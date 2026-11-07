@@ -83,12 +83,12 @@ struct PackDetailView: View {
 
             // Numbers
             VStack(spacing: 14) {
-                HStack {
+                AdaptiveStack(horizontalAlignment: .leading, spacing: 14) {
                     StatView(label: "Avg. pull value", value: d.evCents.formatted)
                     StatView(label: "Return", value: Ratio.percent(bps: d.evRatioBps))
                 }
                 Hairline()
-                HStack {
+                AdaptiveStack(horizontalAlignment: .leading, spacing: 14) {
                     StatView(label: "Beats the price", value: Ratio.percent(ppm: d.chanceAtLeastPricePpm))
                     StatView(label: "Items in pool", value: "\(d.poolSize)")
                 }
@@ -102,15 +102,18 @@ struct PackDetailView: View {
                 RarityBar(rows: d.rarityOdds)
                 VStack(spacing: 8) {
                     ForEach(d.rarityOdds.reversed(), id: \.rarity) { row in
-                        HStack {
+                        AdaptiveStack(horizontalAlignment: .leading, spacing: 6) {
                             RarityChip(rarity: row.rarity)
-                            Spacer()
-                            Text(Ratio.oneIn(ppm: row.probabilityPpm)).font(.ripFootnote).foregroundStyle(Theme.textTertiary).monospacedDigit()
-                            Text(Ratio.percent(ppm: row.probabilityPpm))
-                                .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(Theme.textPrimary)
-                                .frame(width: 64, alignment: .trailing)
+                            AdaptiveSpacer()
+                            HStack(spacing: 10) {
+                                Text(Ratio.oneIn(ppm: row.probabilityPpm)).font(.ripFootnote).foregroundStyle(Theme.textTertiary).monospacedDigit().numberFit()
+                                Text(Ratio.percent(ppm: row.probabilityPpm))
+                                    .font(.ripSubheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .numberFit()
+                            }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 Text("Tiers compare an item's market value to the pack price: Legendary is 5x or more, Epic 2x to 5x, Rare 1x to 2x.")
@@ -143,9 +146,9 @@ struct PackDetailView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let f = d.fairness ?? app.fairness {
                         ProofRow(label: "Your next pull is committed to server seed hash", value: f.serverSeedHash)
-                        HStack {
+                        AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .top, spacing: 12) {
                             ProofRow(label: "Client seed", value: f.clientSeed)
-                            Spacer()
+                            AdaptiveSpacer()
                             ProofRow(label: "Next nonce", value: "\(f.nextNonce)")
                         }
                     }
@@ -165,11 +168,12 @@ struct PackDetailView: View {
         let affordable = app.balance >= d.priceCents
         return VStack(spacing: 0) {
             Hairline()
-            HStack(spacing: 14) {
+            AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(d.priceCents.formatted).font(.ripHeadline.monospacedDigit()).foregroundStyle(Theme.textPrimary)
-                    Text(affordable ? "Balance \(app.balance.formatted)" : "Balance too low").font(.ripFootnote).foregroundStyle(affordable ? Theme.textTertiary : Theme.caution).monospacedDigit()
+                    Text(d.priceCents.formatted).font(.ripHeadline.monospacedDigit()).foregroundStyle(Theme.textPrimary).numberFit()
+                    Text(affordable ? "Balance \(app.balance.formatted)" : "Balance too low").font(.ripFootnote).foregroundStyle(affordable ? Theme.textTertiary : Theme.caution).monospacedDigit().numberFit()
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 if d.status == .paused {
                     Button("Restocking") {}.buttonStyle(.primary).disabled(true)
                 } else if affordable {
@@ -219,21 +223,30 @@ struct RarityBar: View {
 
 struct OddsRowView: View {
     let row: OddsRow
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             CoinArt(metal: row.item.metal).frame(width: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.item.title).font(.ripSubheadline.weight(.medium)).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                HStack(spacing: 6) {
-                    Circle().fill(row.rarity.color).frame(width: 6, height: 6)
-                    Text(row.item.subtitle).font(.ripFootnote).foregroundStyle(Theme.textTertiary).lineLimit(1)
+            AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .top, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.item.title)
+                        .font(.ripSubheadline.weight(.medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Circle().fill(row.rarity.color).frame(width: 6, height: 6)
+                        Text(row.item.subtitle).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(row.item.fmvCents.formatted).font(.ripSubheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.textPrimary)
-                Text(Ratio.percent(ppm: row.probabilityPpm)).font(.ripFootnote.monospacedDigit()).foregroundStyle(Theme.textTertiary)
+                AdaptiveSpacer()
+                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
+                    Text(row.item.fmvCents.formatted).font(.ripSubheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.textPrimary).numberFit()
+                    Text(Ratio.percent(ppm: row.probabilityPpm)).font(.ripFootnote.monospacedDigit()).foregroundStyle(Theme.textTertiary).numberFit()
+                }
+                .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
             }
         }
         .padding(.horizontal, 14)

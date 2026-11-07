@@ -70,53 +70,60 @@ struct PackCard: View {
     var body: some View {
         let theme = PackTheme.forTier(pack.tier)
         VStack(spacing: 0) {
-            ZStack {
-                LinearGradient(colors: [theme.base.opacity(0.95), theme.baseDeep], startPoint: .top, endPoint: .bottom)
-                GuillocheWaves(lines: 22, waves: 2)
-                    .stroke(theme.foil.opacity(0.08), lineWidth: 0.5)
-                HStack(alignment: .center, spacing: 18) {
-                    PackArt(name: pack.name, tier: pack.tier, price: pack.priceCents)
-                        .frame(width: 104)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Top pulls").font(.ripCaption).textCase(.uppercase).tracking(0.6).foregroundStyle(theme.foil.opacity(0.8))
-                        ForEach(pack.topItems.prefix(3)) { item in
-                            HStack(spacing: 8) {
-                                CoinArt(metal: item.metal).frame(width: 22)
-                                Text(item.fmvCents.formattedCompact)
-                                    .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(theme.ink)
-                                Spacer(minLength: 0)
-                            }
+            // Art panel: content sets the height (min 190), decoration sits behind it.
+            AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .center, spacing: 18) {
+                PackArt(name: pack.name, tier: pack.tier, price: pack.priceCents)
+                    .frame(width: 104)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Top pulls").font(.ripCaption).textCase(.uppercase).tracking(0.6).foregroundStyle(theme.foil.opacity(0.8))
+                    ForEach(pack.topItems.prefix(3)) { item in
+                        HStack(spacing: 8) {
+                            CoinArt(metal: item.metal).frame(width: 22)
+                            Text(item.fmvCents.formattedCompact)
+                                .font(.ripSubheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(theme.ink)
+                                .numberFit()
+                            Spacer(minLength: 0)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 18)
+            .frame(maxWidth: .infinity, minHeight: 190, alignment: .leading)
+            .background {
+                ZStack {
+                    LinearGradient(colors: [theme.base.opacity(0.95), theme.baseDeep], startPoint: .top, endPoint: .bottom)
+                    GuillocheWaves(lines: 22, waves: 2)
+                        .stroke(theme.foil.opacity(0.08), lineWidth: 0.5)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
                 if pack.status == .paused {
                     Text("Restocking").font(.ripCaption).foregroundStyle(.white)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.black.opacity(0.5), in: .capsule)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .padding(12)
                 }
             }
-            .frame(height: 190)
             .clipped()
 
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
+                AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .firstTextBaseline, spacing: 4) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pack.tier.uppercased()).eyebrow()
                         Text(pack.name).font(.ripTitle).foregroundStyle(Theme.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Spacer()
+                    AdaptiveSpacer()
                     Text(pack.priceCents.formattedCompact)
                         .font(.ripTitle.monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
+                        .numberFit()
                 }
                 Hairline()
-                HStack {
+                AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
                     StatView(label: "Avg. pull", value: pack.evCents.formatted)
                     StatView(label: "Return", value: Ratio.percent(bps: pack.evRatioBps))
                     StatView(label: "Beats price", value: Ratio.percent(ppm: pack.chanceAtLeastPricePpm))

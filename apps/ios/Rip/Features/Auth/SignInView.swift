@@ -32,12 +32,12 @@ struct SignInView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Monogram(size: 52, color: Theme.textPrimary)
-                .padding(.top, 40)
+            BottleTurntable()
+                .frame(height: 210)
+                .padding(.top, 20)
                 .entrance(appeared, index: 0, reduceMotion: reduceMotion)
             Text(step == .email ? "Real fragrances,\nopened on your phone." : "Check your email")
-                .font(.ripDisplay)
-                .displayTracking()
+                .font(.ripProductDisplay)
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 28)

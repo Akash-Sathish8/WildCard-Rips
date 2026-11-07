@@ -19,9 +19,12 @@ struct FlipCard<Front: View, Back: View>: View, Animatable {
     }
 
     var body: some View {
-        let showingFront = angle.truncatingRemainder(dividingBy: 360) >= 90
-        // Lift toward the viewer at the edge-on point, settle flat at both ends.
-        let lift = 1 + 0.07 * sin(min(max(angle, 0), 180) * .pi / 180)
+        // Front faces the viewer between 90 and 270 of every turn; multi-turn spins
+        // pass through the back again, unmirrored.
+        let turn = angle.truncatingRemainder(dividingBy: 360)
+        let showingFront = turn >= 90 && turn < 270
+        // Lift toward the viewer at every edge-on pass, flat whenever a face is square.
+        let lift = 1 + 0.07 * abs(sin(angle * .pi / 180))
         ZStack {
             back.opacity(showingFront ? 0 : 1)
             front
@@ -124,66 +127,6 @@ struct EdgeTrace: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-/// Metal flakes thrown out on a hit. Deterministic per seed; runs once.
-struct FlakeBurst: View {
-    let color: Color
-    let highlight: Color
-    let count: Int
-    let start: Date
-    var seed: UInt64 = 7
-
-    private struct Flake {
-        let angle: Double
-        let speed: Double
-        let size: Double
-        let spin: Double
-        let life: Double
-        let light: Bool
-    }
-
-    var body: some View {
-        let flakes = makeFlakes()
-        TimelineView(.animation) { timeline in
-            let elapsed = timeline.date.timeIntervalSince(start)
-            Canvas { ctx, size in
-                let origin = CGPoint(x: size.width / 2, y: size.height * 0.45)
-                for f in flakes {
-                    let age = elapsed
-                    guard age >= 0, age < f.life else { continue }
-                    let k = age / f.life
-                    // Exponential drag + gentle gravity.
-                    let dist = f.speed * (1 - exp(-3.2 * age)) / 3.2
-                    let x = origin.x + cos(f.angle) * dist
-                    let y = origin.y + sin(f.angle) * dist + 140 * age * age
-                    var c = ctx
-                    c.translateBy(x: x, y: y)
-                    c.rotate(by: .radians(f.spin * age))
-                    c.opacity = (1 - k) * (1 - k)
-                    let rect = CGRect(x: -f.size / 2, y: -f.size / 4, width: f.size, height: f.size / 2)
-                    c.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(f.light ? highlight : color))
-                }
-            }
-        }
-        .blendMode(.plusLighter)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func makeFlakes() -> [Flake] {
-        var rng = SeededRandom(seed: seed)
-        return (0..<count).map { _ in
-            Flake(
-                angle: rng.next(in: 0..<(.pi * 2)),
-                speed: rng.next(in: 260..<820),
-                size: rng.next(in: 3..<8),
-                spin: rng.next(in: -9..<9),
-                life: rng.next(in: 0.9..<1.8),
-                light: rng.next(in: 0..<1) > 0.55
-            )
-        }
     }
 }
 

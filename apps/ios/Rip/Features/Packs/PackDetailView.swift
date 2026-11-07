@@ -9,6 +9,8 @@ struct PackDetailView: View {
     @State private var depositing = false
     @State private var showAllOdds = false
     @State private var tilt = TiltMotion()
+    /// Pack hero -> rip stage zoom: you open the pack you were looking at.
+    @Namespace private var zoom
 
     var body: some View {
         ScrollView {
@@ -43,6 +45,7 @@ struct PackDetailView: View {
                     ripping = false
                     Task { try? await Task.sleep(for: .milliseconds(450)); depositing = true }
                 })
+                .navigationTransition(.zoom(sourceID: "pack-hero", in: zoom))
             }
         }
         .sheet(isPresented: $depositing) { DepositSheet() }
@@ -72,6 +75,7 @@ struct PackDetailView: View {
                 }
             .clipShape(.rect(cornerRadius: Theme.radiusLarge, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).strokeBorder(Theme.hairline) }
+            .matchedTransitionSource(id: "pack-hero", in: zoom)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(d.tier.uppercased()).eyebrow()

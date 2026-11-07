@@ -5,6 +5,8 @@ struct PacksView: View {
     @State private var packs: [PackSummary] = []
     @State private var error: String?
     @State private var path = NavigationPath()
+    /// Shelf card -> pack detail zoom: the pack you tapped is the page that opens.
+    @Namespace private var zoom
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -16,6 +18,7 @@ struct PacksView: View {
                     ForEach(packs) { pack in
                         NavigationLink(value: pack.id) {
                             PackCard(pack: pack)
+                                .matchedTransitionSource(id: pack.id, in: zoom)
                         }
                         .buttonStyle(.pressable)
                     }
@@ -40,6 +43,7 @@ struct PacksView: View {
             }
             .navigationDestination(for: String.self) { id in
                 PackDetailView(packId: id)
+                    .navigationTransition(.zoom(sourceID: id, in: zoom))
             }
             .refreshable { await load() }
             .task { await load() }
@@ -74,6 +78,11 @@ struct PackCard: View {
             AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .center, spacing: 18) {
                 PackArt(name: pack.name, tier: pack.tier, price: pack.priceCents)
                     .frame(width: 104)
+                    .scrollTransition(axis: .vertical) { content, phase in
+                        content
+                            .rotation3DEffect(.degrees(phase.value * 14), axis: (1, 0, 0), perspective: 0.5)
+                            .rotationEffect(.degrees(phase.value * -3))
+                    }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Top pulls").font(.ripCaption).textCase(.uppercase).tracking(0.6).foregroundStyle(theme.foil.opacity(0.8))
                     ForEach(pack.topItems.prefix(3)) { item in

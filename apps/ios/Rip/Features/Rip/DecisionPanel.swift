@@ -1,6 +1,10 @@
 import SwiftUI
 
 /// What to do with the pull: sell back, keep in the vault, or ship.
+///
+/// Reads like the label on the bottle: house, name, then the details. The value
+/// is the hero (it flies in from the stage count-up), the win sits beside it as a
+/// chip, and the sell button carries its own deadline as a draining band of light.
 struct DecisionPanel: View {
     let pull: PullView
     let decision: RipModel.Decision
@@ -12,12 +16,16 @@ struct DecisionPanel: View {
     var onDismissError: () -> Void
     /// Panel never grows past this; content scrolls inside instead (large text sizes).
     var maxHeight: CGFloat = .infinity
+    /// Shared with the stage's count-up so the number docks into the panel.
+    var valueNamespace: Namespace.ID? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var rarity: Rarity { pull.rarity }
+
     var body: some View {
         // Actions stay pinned; at large text sizes the item details scroll above them.
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .vertical) {
                 header
                 ScrollView { header }
@@ -28,20 +36,12 @@ struct DecisionPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 20)
+        .padding(.top, 22)
         .padding(.bottom, 12)
         .frame(maxHeight: maxHeight, alignment: .bottom)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
-                .fill(Color(hex: 0x111113))
-                .overlay {
-                    UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
-                        .strokeBorder(Theme.stageHairline)
-                }
-                .ignoresSafeArea(edges: .bottom)
-        }
+        .background { PanelSurface(rarity: rarity) }
         .animation(Motion.standard, value: decision)
     }
 
@@ -49,46 +49,103 @@ struct DecisionPanel: View {
     private var actions: some View {
         switch decision {
         case let .sold(amount):
-            outcome(icon: "checkmark.circle.fill", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
+            outcome(icon: "checkmark", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
         case .vaulted:
-            outcome(icon: "archivebox.fill", tint: Theme.stageText, title: "In your vault", detail: "Sell it back or ship it any time.")
+            outcome(icon: "archivebox.fill", tint: rarity.highlight, title: "In your vault", detail: "Insured and held for you. Sell it back or ship it any time.")
         default:
-            choices
+            choices.transition(.blurReplace)
         }
     }
 
+    // MARK: Header
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
-                RarityChip(rarity: pull.rarity, onStage: true)
+        VStack(alignment: .leading, spacing: 16) {
+            AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .center, spacing: 10) {
+                RarityChip(rarity: rarity, onStage: true)
                 AdaptiveSpacer()
                 Button(action: onVerify) {
                     Label("Provably fair", systemImage: "checkmark.shield")
                         .font(.ripCaption)
                         .foregroundStyle(Theme.stageSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .overlay { Capsule().strokeBorder(Theme.stageHairline) }
+                        .contentShape(.capsule)
                 }
                 .buttonStyle(.pressable)
             }
-            Text(pull.item.title)
-                .font(.ripProductHeadline)
-                .foregroundStyle(Theme.stageText)
-                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                .fixedSize(horizontal: false, vertical: true)
-            AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .firstTextBaseline, spacing: 18) {
-                valueColumn("Market value", pull.fmvAtRevealCents.formatted, Theme.stageText)
-                valueColumn("Pack price", pull.priceCents.formatted, Theme.stageSecondary)
-                let delta = pull.fmvAtRevealCents - pull.priceCents
-                valueColumn("Result", (delta.value >= 0 ? "+" : "") + delta.formatted, delta.value >= 0 ? Theme.positive : Theme.stageSecondary)
+
+            VStack(alignment: .leading, spacing: 4) {
+                if let brand = pull.item.brand {
+                    Text(brand.uppercased())
+                        .font(.ripCaption)
+                        .tracking(1.4)
+                        .foregroundStyle(rarity.highlight.opacity(0.85))
+                }
+                Text(pull.item.fragranceName ?? pull.item.title)
+                    .font(.system(.largeTitle, design: .serif))
+                    .foregroundStyle(Theme.stageText)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(metaLine)
+                    .font(.ripFootnote)
+                    .foregroundStyle(Theme.stageSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+
+            valueBlock
         }
     }
 
-    private func valueColumn(_ label: String, _ value: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.ripCaption).foregroundStyle(Theme.stageSecondary.opacity(0.8))
-            Text(value).font(.ripValueSmall).foregroundStyle(color).numberFit(0.7)
-        }
+    private var metaLine: String {
+        [pull.item.concentration, pull.item.sizeLabel, pull.item.condition]
+            .compactMap(\.self)
+            .joined(separator: " · ")
     }
+
+    private var valueBlock: some View {
+        let delta = pull.fmvAtRevealCents - pull.priceCents
+        let won = delta.value >= 0
+        return AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .lastTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Market value").font(.ripCaption).foregroundStyle(Theme.stageSecondary)
+                Text(pull.fmvAtRevealCents.formatted)
+                    .font(.system(.title, design: .default).weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Theme.stageText)
+                    .numberFit(0.7)
+                    .modifier(MatchedValue(namespace: valueNamespace))
+            }
+            AdaptiveSpacer()
+            VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                Text((won ? "+" : "") + delta.formatted + (multiple.map { " · \($0)" } ?? ""))
+                    .font(.ripSubheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(won ? Theme.positive : Theme.stageSecondary)
+                    .numberFit(0.75)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background((won ? Theme.positive : Color.white).opacity(won ? 0.13 : 0.06), in: .capsule)
+                Text("vs \(pull.priceCents.formatted) pack")
+                    .font(.ripCaption)
+                    .foregroundStyle(Theme.stageSecondary)
+                    .monospacedDigit()
+            }
+        }
+        .padding(16)
+        .background(Color.white.opacity(0.04), in: .rect(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.stageHairline) }
+    }
+
+    /// "8.8×" when the pull beat the pack, from integer cents (tenths, rounded down).
+    private var multiple: String? {
+        let price = max(pull.priceCents.value, 1)
+        let tenths = pull.fmvAtRevealCents.value * 10 / price
+        guard tenths >= 10 else { return nil }
+        return "\(tenths / 10).\(tenths % 10)×"
+    }
+
+    // MARK: Choices
 
     private var choices: some View {
         VStack(spacing: 10) {
@@ -103,35 +160,30 @@ struct DecisionPanel: View {
                 .background(Theme.caution.opacity(0.10), in: .rect(cornerRadius: 12, style: .continuous))
             }
 
-            Button(action: onSell) {
-                Text("Sell for \(pull.buyback.offerCents.formatted)").monospacedDigit().numberFit(0.7)
-            }
-            .buttonStyle(.primary(loading: decision == .working(.sell)))
-            .disabled(!pull.buyback.available || isWorking)
-
-            BuybackWindow(offer: pull.buyback)
+            SellButton(offer: pull.buyback, loading: decision == .working(.sell), action: onSell)
+                .disabled(!pull.buyback.available || isWorking)
 
             AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
-                Button("Keep in vault", action: onVault)
-                    .buttonStyle(SecondaryButtonStyle())
+                ActionTile(icon: "archivebox", title: "Keep in vault", detail: "Insured · sell any time",
+                           loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
-                    .overlay { if decision == .working(.vault) { ProgressView().tint(Theme.stageText) } }
-                Button {} label: {
-                    HStack(spacing: 6) {
-                        Text("Ship")
-                        Text("Soon").font(.ripCaption).foregroundStyle(Theme.stageSecondary)
-                    }
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(true)
+                ActionTile(icon: "shippingbox", title: "Ship to me", detail: "Ground only", badge: "Soon", action: {})
+                    .disabled(true)
             }
         }
     }
 
+    // MARK: Outcome
+
     private func outcome(icon: String, tint: Color, title: String, detail: String) -> some View {
-        VStack(spacing: 14) {
-            AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
-                Image(systemName: icon).font(.title2).foregroundStyle(tint)
+        VStack(spacing: 12) {
+            AdaptiveStack(horizontalAlignment: .leading, spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(tint)
+                    .frame(width: 40, height: 40)
+                    .background(tint.opacity(0.14), in: .circle)
+                    .overlay { Circle().strokeBorder(tint.opacity(0.3)) }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.ripHeadline).foregroundStyle(Theme.stageText).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
@@ -142,7 +194,8 @@ struct DecisionPanel: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .surfaceCard(radius: 16, fill: Color.white.opacity(0.04))
+            .background(Color.white.opacity(0.04), in: .rect(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.stageHairline) }
             if typeSize.isAccessibilitySize {
                 // Stacked: primary first, the way iOS orders stacked actions.
                 VStack(spacing: 10) {
@@ -159,7 +212,7 @@ struct DecisionPanel: View {
                 }
             }
         }
-        .transition(.opacity)
+        .transition(.blurReplace)
     }
 
     private var againButton: some View {
@@ -175,42 +228,149 @@ struct DecisionPanel: View {
     }
 }
 
-/// "100% of value for 1:52" with a depleting bar, live to the second.
-struct BuybackWindow: View {
-    let offer: BuybackOffer
+// MARK: - Pieces
+
+/// The panel's surface: near-black, lit from the top edge in the rarity color.
+private struct PanelSurface: View {
+    let rarity: Rarity
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let remaining = offer.nextChangeAt.map { max(0, $0.timeIntervalSince(context.date)) }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(label(remaining: remaining))
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.stageSecondary)
-                        .monospacedDigit()
-                        .contentTransition(.numericText(countsDown: true))
-                    Spacer()
-                }
-                if let remaining, offer.bps == 10_000 {
-                    GeometryReader { geo in
-                        Capsule().fill(Color.white.opacity(0.08))
-                            .overlay(alignment: .leading) {
-                                Capsule().fill(Theme.positive).frame(width: geo.size.width * min(1, remaining / 120))
-                            }
-                    }
-                    .frame(height: 3)
-                    .animation(.linear(duration: 1), value: remaining)
-                }
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
+        shape
+            .fill(Color(hex: 0x0E0E10))
+            .overlay {
+                // Glow spilling down from the reveal above.
+                shape.fill(RadialGradient(
+                    colors: [rarity.color.opacity(rarity.isHit ? 0.20 : 0.08), .clear],
+                    center: UnitPoint(x: 0.5, y: 0), startRadius: 0, endRadius: 320
+                ))
             }
+            .overlay {
+                shape.strokeBorder(LinearGradient(
+                    colors: [rarity.color.opacity(0.05), rarity.highlight.opacity(rarity.isHit ? 0.55 : 0.2), rarity.color.opacity(0.05)],
+                    startPoint: .leading, endPoint: .trailing
+                ), lineWidth: 1)
+            }
+            .ignoresSafeArea(edges: .bottom)
+    }
+}
+
+/// Docks the value into the panel from the stage count-up, when a namespace is given.
+private struct MatchedValue: ViewModifier {
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.matchedGeometryEffect(id: "pull-value", in: namespace, properties: .position)
+        } else {
+            content
         }
     }
+}
 
-    private func label(remaining: TimeInterval?) -> String {
+/// Primary sell action that carries its own deadline: a bright band drains across
+/// the button while the full-value window runs, and the time sits inside it.
+private struct SellButton: View {
+    let offer: BuybackOffer
+    var loading = false
+    var action: () -> Void
+
+    /// Length of the full-value window, matching the server's buyback policy.
+    private let window: TimeInterval = 120
+
+    var body: some View {
+        Button(action: action) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let remaining = offer.nextChangeAt.map { max(0, $0.timeIntervalSince(context.date)) }
+                let fraction = remaining.map { offer.bps == 10_000 ? min(1, $0 / window) : 0 } ?? 1
+                VStack(spacing: 2) {
+                    Text("Sell for \(offer.offerCents.formatted)")
+                        .font(.ripHeadline)
+                        .monospacedDigit()
+                        .numberFit(0.7)
+                    Text(caption(remaining: remaining))
+                        .font(.ripCaption)
+                        .monospacedDigit()
+                        .opacity(0.62)
+                        .contentTransition(.numericText(countsDown: true))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(Color(hex: 0x0C0C0D))
+                .frame(maxWidth: .infinity, minHeight: 60)
+                .background {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Color(hex: 0xD9D9D6)
+                            Color(hex: 0xF7F7F5)
+                                .frame(width: geo.size.width * fraction)
+                                .animation(.linear(duration: 1), value: fraction)
+                        }
+                    }
+                }
+                .clipShape(.rect(cornerRadius: Theme.radius, style: .continuous))
+                .opacity(loading ? 0 : 1)
+                .overlay { if loading { ProgressView().tint(Color(hex: 0x0C0C0D)) } }
+            }
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Sell for \(offer.offerCents.formatted)")
+    }
+
+    private func caption(remaining: TimeInterval?) -> String {
         let pct = Ratio.percent(bps: offer.bps, decimals: 0)
         guard let remaining, let next = offer.nextBps else { return "\(pct) of market value" }
         if remaining <= 0 { return "Offer updating…" }
         let s = Int(remaining.rounded(.up))
         let time = s >= 3600 ? "\(s / 3600)h \((s % 3600) / 60)m" : String(format: "%d:%02d", s / 60, s % 60)
-        return "\(pct) of market value for \(time), then \(Ratio.percent(bps: next, decimals: 0))"
+        let lead = offer.bps == 10_000 ? "Full value" : pct
+        return "\(lead) for \(time) · then \(Ratio.percent(bps: next, decimals: 0))"
+    }
+}
+
+/// Square-ish secondary action: icon, title, one line of detail, optional tag.
+private struct ActionTile: View {
+    let icon: String
+    let title: String
+    let detail: String
+    var badge: String? = nil
+    var loading = false
+    var action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    Image(systemName: icon)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(Theme.stageText)
+                    Spacer(minLength: 4)
+                    if let badge {
+                        Text(badge.uppercased())
+                            .font(.system(size: 10, weight: .semibold))
+                            .tracking(0.8)
+                            .foregroundStyle(Theme.stageSecondary)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .overlay { Capsule().strokeBorder(Theme.stageHairline) }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.stageText)
+                    Text(detail).font(.ripCaption).foregroundStyle(Theme.stageSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .opacity(loading ? 0 : 1)
+            .overlay { if loading { ProgressView().tint(Theme.stageText) } }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(isEnabled ? 0.06 : 0.03), in: .rect(cornerRadius: 16, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.stageHairline) }
+            // "Soon" tiles stay legible; plainly disabled ones recede.
+            .opacity(isEnabled ? 1 : (badge != nil ? 0.72 : 0.5))
+        }
+        .buttonStyle(.pressable)
     }
 }

@@ -35,6 +35,20 @@ struct RipView: View {
     @State private var revealed = false
     /// Liquid swing after the flip: starts tipped, springs back to level.
     @State private var slosh: CGFloat = 0
+    /// Face-down corkscrew as the card rises out of the pack (degrees).
+    @State private var riseSpin: Double = 0
+    /// 0...1: the card hops toward the viewer while it spins face up.
+    @State private var hop: Double = 0
+    /// 0...1 after the reveal: the orbiting wisps fling out and dissolve.
+    @State private var wispRelease: Double = 0
+    /// In-plane twirl as a sold card spins into the balance pill (degrees).
+    @State private var sellSpin: Double = 0
+    @State private var tornAt: Date?
+    @State private var pillCatch = 0
+    /// The stage count-up and the panel's value are one number: it docks into the panel.
+    @Namespace private var valueSpace
+    /// Measured height of the decision panel, so the card can fit the space above it.
+    @State private var panelHeight: CGFloat = 0
     @State private var burstAt: Date?
     @State private var flash: Double = 0
     @State private var count: Double = 0
@@ -49,10 +63,16 @@ struct RipView: View {
         GeometryReader { geo in
             let packW = min(geo.size.width * 0.64, 290)
             let packH = packW / 0.66
-            // With a large-text decision panel showing, the card steps back so it stays visible.
-            let roomy = !(showPanel && typeSize.isAccessibilitySize)
-            let cardW = min(geo.size.width * 0.6, 270) * (roomy ? 1 : 0.6)
-            let stageCenter = CGPoint(x: geo.size.width / 2, y: geo.size.height * (showPanel ? (roomy ? 0.36 : 0.25) : 0.47))
+            let cardW = min(geo.size.width * 0.6, 270)
+            // With the panel up, the whole card fits the space between the top bar and the
+            // panel: it steps back (scales) rather than hiding behind the sheet.
+            let topChrome: CGFloat = 60
+            let room = geo.size.height - panelHeight - topChrome - 28
+            let cardScale = showPanel && panelHeight > 0 ? min(1, max(0.34, room / (cardW / CardMetrics.aspect))) : 1
+            let stageCenter = CGPoint(
+                x: geo.size.width / 2,
+                y: showPanel && panelHeight > 0 ? topChrome + 10 + room / 2 : geo.size.height * 0.47
+            )
 
             ZStack {
                 StageBackground(rarity: pull?.rarity, build: hitBuild, revealed: revealed)
@@ -68,9 +88,30 @@ struct RipView: View {
                         .position(stageCenter)
                 }
 
+                if let rarity = pull?.rarity, rarity.isHit, cardUp, !reduceMotion {
+                    wisps(.behind, rarity: rarity, cardW: cardW, geo: geo)
+                        .position(stageCenter)
+                        .zIndex(0.5)
+                }
+
                 card(width: cardW, geo: geo)
+                    .scaleEffect(flyAway == nil ? cardScale : 1)
                     .position(cardPosition(center: stageCenter, packH: packH, geo: geo))
                     .zIndex(1)
+
+                if let rarity = pull?.rarity, rarity.isHit, cardUp, !reduceMotion {
+                    wisps(.inFront, rarity: rarity, cardW: cardW, geo: geo)
+                        .position(stageCenter)
+                        .zIndex(1.5)
+                }
+
+                if let tornAt, !reduceMotion {
+                    // A breath of scent escapes along the tear line.
+                    MistPuff(color: PackTheme.forTier(pack.tier).foilLight, start: tornAt, width: packW)
+                        .frame(width: packW * 1.25, height: 170)
+                        .position(x: geo.size.width / 2 + packW * 0.06, y: geo.size.height * 0.47 - packH / 2 + packH * PackArt.tearLine - 85 + 12)
+                        .zIndex(2.5)
+                }
 
                 if !packAway || !reduceMotion {
                     packStack(width: packW, height: packH)
@@ -81,7 +122,8 @@ struct RipView: View {
                 }
 
                 if let rarity = pull?.rarity, let burstAt, rarity.isHit, !reduceMotion {
-                    FlakeBurst(color: rarity.color, highlight: rarity.highlight, count: flakeCount(rarity), start: burstAt, seed: UInt64(abs(pull?.id.hashValue ?? 7)))
+                    ScentBurst(color: rarity.color, highlight: rarity.highlight, juice: pull?.item.bottle.juice ?? rarity.color,
+                               droplets: flakeCount(rarity), glints: glintCount(rarity), start: burstAt, seed: UInt64(abs(pull?.id.hashValue ?? 7)))
                         .frame(width: geo.size.width, height: geo.size.height)
                         .position(x: geo.size.width / 2, y: stageCenter.y + geo.size.height * 0.03)
                         .zIndex(3)
@@ -107,11 +149,15 @@ struct RipView: View {
                             onAgain: { again() },
                             onDone: onClose,
                             onDismissError: { model.clearDecisionError() },
-                            maxHeight: geo.size.height * 0.66
+                            maxHeight: geo.size.height * 0.66,
+                            valueNamespace: reduceMotion ? nil : valueSpace
                         )
                         // Same cap as the stage hints: big enough to read, small enough that the
                         // item details and the actions fit together.
                         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
+                            withAnimation(Motion.sheet) { panelHeight = new }
+                        }
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                     }
                 }
@@ -242,13 +288,18 @@ struct RipView: View {
             stripGone = true
         }
         withAnimation(.easeOut(duration: 0.12)) { openGlow = 1 }
+        if !reduceMotion { tornAt = Date() }
         Task {
             try? await Task.sleep(for: .milliseconds(140))
             withAnimation(.easeOut(duration: 0.6)) { openGlow = 0 }
             withAnimation(reduceMotion ? Motion.fade : .spring(response: 0.55, dampingFraction: 0.78)) { cardUp = true }
+            // Two face-down turns on the way up, launched at speed so it never eases in.
+            if !reduceMotion { withAnimation(SpinPlan.rise.animation) { riseSpin = SpinPlan.rise.degrees } }
             try? await Task.sleep(for: .milliseconds(260))
             withAnimation(reduceMotion ? Motion.fade : .spring(response: 0.6, dampingFraction: 1)) { packAway = true }
-            try? await Task.sleep(for: .milliseconds(260))
+            // Land when the corkscrew squares up to the viewer, not on a guessed delay.
+            let squared = reduceMotion ? 0.52 : SpinPlan.rise.time(toPass: SpinPlan.rise.degrees - 8) + 0.14
+            try? await Task.sleep(for: .seconds(max(0.12, squared - 0.4)))
             Haptics.shared.land()
             await buildUp()
         }
@@ -277,7 +328,11 @@ struct RipView: View {
             }
         }
         .frame(width: width)
+        .modifier(FaceDownSpin(angle: riseSpin))
         .modifier(Tremble(amount: pull?.rarity == .legendary && !revealed && !reduceMotion ? hitBuild : 0))
+        .scaleEffect(1 + hop * (pull?.rarity == .legendary ? 0.14 : 0.09))
+        .offset(y: -hop * (pull?.rarity == .legendary ? 44 : 30))
+        .rotationEffect(.degrees(sellSpin))
         .scaleEffect(flyAway == nil ? 1 : 0.16)
         .opacity(cardUp || reduceMotion ? (flyAway == nil ? 1 : 0) : (stripGone ? 1 : 0))
         .contentShape(Rectangle())
@@ -323,7 +378,21 @@ struct RipView: View {
     }
 
     private func flakeCount(_ r: Rarity) -> Int {
-        switch r { case .legendary: 140; case .epic: 90; default: 50 }
+        switch r { case .legendary: 150; case .epic: 100; default: 60 }
+    }
+
+    private func glintCount(_ r: Rarity) -> Int {
+        switch r { case .legendary: 28; case .epic: 14; default: 6 }
+    }
+
+    private func wisps(_ layer: ScentWisps.Layer, rarity: Rarity, cardW: CGFloat, geo: GeometryProxy) -> some View {
+        let cardH = cardW / CardMetrics.aspect
+        return ScentWisps(
+            layer: layer, color: rarity.color, highlight: rarity.highlight,
+            count: rarity == .legendary ? 6 : rarity == .epic ? 4 : 3,
+            intensity: hitBuild, release: wispRelease, cardSize: CGSize(width: cardW, height: cardH)
+        )
+        .frame(width: geo.size.width, height: cardH * 1.7)
     }
 
     private func buildUp() async {
@@ -360,24 +429,37 @@ struct RipView: View {
         case .epic: 1.2
         case .legendary: 1.6
         }
+        // Bigger hits get more turns. The spin is the lead; every accent lands on the
+        // frame its face squares up, not on the tap.
+        let plan = reduceMotion ? nil : SpinPlan.reveal(rarity)
+        let faceUp: Double
         if reduceMotion {
             withAnimation(Motion.fade) { flipAngle = 180 }
+            faceUp = 0
+        } else if let plan {
+            withAnimation(plan.animation) { flipAngle = plan.degrees }
+            withAnimation(Motion.enter) { hop = 1 }
+            slosh = 1 // centrifugal: the juice rides up one wall while it spins
+            faceUp = plan.time(toPass: plan.degrees - 90)
         } else {
             withAnimation(Motion.flip) { flipAngle = 180 }
-            // The flip throws the juice to one side; an underdamped spring lets it
-            // swing back and settle, like a real bottle set down.
             slosh = 1
-            withAnimation(.spring(response: 0.75, dampingFraction: 0.32).delay(0.12)) { slosh = 0 }
+            faceUp = 0.15
         }
         Task {
-            // The face swaps at 90 degrees, ~150ms into the flip spring.
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 150))
+            try? await Task.sleep(for: .seconds(faceUp))
             revealed = true
             Haptics.shared.reveal(rarity)
+            if !reduceMotion {
+                // Caught: the hop lands with a little bounce and the liquid swings back to level.
+                withAnimation(.spring(duration: 0.5, bounce: 0.3)) { hop = 0 }
+                withAnimation(.spring(response: 0.75, dampingFraction: 0.32)) { slosh = 0 }
+            }
             if rarity.isHit {
                 burstAt = Date()
                 flash = 0
                 withAnimation(.easeOut(duration: 0.8)) { flash = 1 }
+                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.9)) { wispRelease = 1 }
             }
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: countDuration)) { count = 1 }
             try? await Task.sleep(for: .seconds(countDuration * 0.75))
@@ -401,7 +483,13 @@ struct RipView: View {
         await model.sell()
         if case .sold = model.decision {
             Haptics.shared.success()
-            withAnimation(reduceMotion ? Motion.fade : Motion.momentum) { flyAway = .toBalance }
+            withAnimation(reduceMotion ? Motion.fade : Motion.momentum) {
+                flyAway = .toBalance
+                if !reduceMotion { sellSpin = 540 }
+            }
+            // The pill catches the card as it arrives.
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 300))
+            pillCatch += 1
         } else if case .failed = model.decision {
             Haptics.shared.error()
         }
@@ -412,7 +500,10 @@ struct RipView: View {
         await model.keepInVault()
         if case .vaulted = model.decision {
             Haptics.shared.tap()
-            withAnimation(reduceMotion ? Motion.fade : Motion.momentum) { flyAway = .toVault }
+            withAnimation(reduceMotion ? Motion.fade : Motion.momentum) {
+                flyAway = .toVault
+                if !reduceMotion { riseSpin += 360 }
+            }
         }
     }
 
@@ -421,6 +512,7 @@ struct RipView: View {
         withAnimation(reduceMotion ? Motion.fade : Motion.sheet) { showPanel = false }
         tear = 0; stripGone = false; lastTick = 0; awaitingResult = false
         cardUp = false; build = 0; readyToFlip = false; flipAngle = 0; revealed = false; slosh = 0
+        riseSpin = 0; hop = 0; wispRelease = 0; sellSpin = 0; tornAt = nil; panelHeight = 0
         burstAt = nil; flash = 0; count = 0; hold = 0; flyAway = nil
         packAway = true
         withAnimation(reduceMotion ? Motion.fade : Motion.momentum.delay(0.1)) { packAway = false }
@@ -449,7 +541,14 @@ struct RipView: View {
             }
             Spacer()
             // Money never truncates; the pack name gives way first.
-            BalancePill(balance: app.balance).layoutPriority(1)
+            BalancePill(balance: app.balance)
+                .keyframeAnimator(initialValue: 1.0, trigger: pillCatch) { content, scale in
+                    content.scaleEffect(scale)
+                } keyframes: { _ in
+                    CubicKeyframe(1.12, duration: 0.12)
+                    SpringKeyframe(1.0, duration: 0.45, spring: .bouncy)
+                }
+                .layoutPriority(1)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
@@ -492,6 +591,7 @@ struct RipView: View {
                 VStack(spacing: 6) {
                     RarityChip(rarity: pull.rarity, onStage: true)
                     CountingValue(progress: count, target: pull.fmvAtRevealCents)
+                        .matchedGeometryEffect(id: "pull-value", in: valueSpace, properties: .position)
                 }
                 .position(x: geo.size.width / 2, y: bottomY)
                 .transition(.opacity)

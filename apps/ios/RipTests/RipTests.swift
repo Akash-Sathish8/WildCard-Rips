@@ -153,3 +153,23 @@ import Testing
         }
     }
 }
+
+@Suite struct TwirlTests {
+    @Test func everyRevealSpinEndsFaceUpAndLandsQuickly() {
+        for rarity in Rarity.allCases {
+            guard let plan = SpinPlan.reveal(rarity) else { continue }
+            #expect(plan.degrees.truncatingRemainder(dividingBy: 360) == 180, "\(rarity) must end on the front")
+            let faceUp = plan.time(toPass: plan.degrees - 90)
+            #expect(faceUp > 0.2 && faceUp < 0.8, "\(rarity) face lands at \(faceUp)s")
+        }
+        // The rise ends face down: a whole number of turns.
+        #expect(SpinPlan.rise.degrees.truncatingRemainder(dividingBy: 360) == 0)
+    }
+
+    @Test func biggerHitsSpinMore() {
+        let rare = SpinPlan.reveal(.rare)!.degrees
+        let legendary = SpinPlan.reveal(.legendary)!.degrees
+        #expect(legendary > rare)
+        #expect(SpinPlan.reveal(.common) == nil)
+    }
+}

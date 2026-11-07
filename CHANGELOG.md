@@ -1,5 +1,26 @@
 # Changelog
 
+## Motion: the twirl, and a new decision panel (iOS)
+
+Built to Emil Kowalski's animation and choreography rules: the rip is the one place
+motion performs; every accent lands on the lead's impact; Reduce Motion collapses it all
+to cross-fades.
+
+- The card corkscrews two turns face down as it rises out of the pack; a breath of mist
+  escapes along the tear line.
+- Scent wisps orbit a building hit on tilted rings, passing behind and in front of the card.
+- The reveal is a spin scaled to the pull: half a turn for commons, 1.5 for rare and epic,
+  2.5 for legendary. Springs launch with velocity (no ease-in) and land with a small
+  overshoot; the haptic, mist burst, flash, wisp release and liquid swing all fire on the
+  frame the face squares up, computed from the same spring.
+- Sold cards twirl into the balance pill, which catches them; vaulted cards revolve down.
+- Decision panel redesigned: house, name and details like a label; the value docks in from
+  the stage count-up; a profit chip with the multiple; the sell button carries its own
+  deadline as a draining band; vault and ship as tiles; rarity-lit surface. The card scales
+  to fit the space above the panel instead of hiding behind it.
+- Zoom transitions: shelf card to pack page, pack hero to rip stage. Pack art leans back as
+  the shelf scrolls. Sign-in opens on a turntable of bottles you can flick.
+
 ## Category: fragrances replaces coins
 
 - `@rip/category-fragrances` replaces `@rip/category-coins` (removed; it stays in git history).

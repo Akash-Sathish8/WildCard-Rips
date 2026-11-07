@@ -21,7 +21,7 @@ export interface TemplatePluginDeps {
 
 export function createTemplatePlugin(_deps: TemplatePluginDeps = {}): CategoryPlugin<TemplateAttributes> {
   return {
-    id: 'template', // TODO: stable slug, e.g. "gold" or "fragrance"
+    id: 'template', // TODO: stable slug, e.g. "gold" or "watches"
     displayName: 'Template', // TODO
     itemSchema: templateAttributesSchema,
 

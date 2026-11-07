@@ -7,7 +7,7 @@ import type { Cents } from '../money';
  * category must never require a change in @rip/core.
  */
 export interface CategoryPlugin<TAttrs = unknown> {
-  /** Stable slug: "coins", "gold", "fragrance". */
+  /** Stable slug: "fragrances", "gold", "watches". */
   id: string;
   displayName: string;
 

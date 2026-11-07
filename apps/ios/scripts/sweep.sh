@@ -37,7 +37,7 @@ shot 02-signin-code 2.5 DEMO_SCREEN=signin DEMO_SIGNIN_STEP=code
 shot 03-packs-top 2.5 DEMO_SCREEN=packs
 shot 04-packs-bottom 2.5 DEMO_SCREEN=packs DEMO_SCROLL=bottom
 n=5
-for slug in silver-standard mint-condition gold-reserve; do
+for slug in daily-wear designer-edit niche-reserve; do
   for pos in top middle bottom; do
     shot "$(printf %02d $n)-pack-$slug-$pos" 3.5 DEMO_SCREEN=pack DEMO_PACK=$slug DEMO_SCROLL=$pos
     n=$((n + 1))
@@ -49,7 +49,7 @@ shot 16-rip-building 7 DEMO_SCREEN=rip DEMO_RIP_STAGE=building DEMO_RARITY=legen
 shot 17-rip-revealed 9.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=revealed DEMO_RARITY=legendary
 shot 18-rip-decision 10.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=decision DEMO_RARITY=legendary
 shot 19-rip-decision-common 8.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=decision DEMO_RARITY=common
-shot 20-rip-sold 12.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=sold DEMO_RARITY=epic DEMO_PACK=gold-reserve
+shot 20-rip-sold 12.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=sold DEMO_RARITY=epic DEMO_PACK=niche-reserve
 shot 21-rip-vaulted 12.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=vaulted DEMO_RARITY=rare
 shot 22-rip-error 4.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=error
 shot 23-vault 3 DEMO_SCREEN=vault DEMO_SEED_PULLS=1

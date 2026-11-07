@@ -29,11 +29,7 @@ struct ItemCard: Codable, Hashable, Sendable, Identifiable {
     let imageUrl: URL?
     let fmvCents: Cents
 
-    /// Metal from the category facts, used to tint procedural coin art.
-    var metal: String? { facts.first { $0.label.lowercased() == "metal" }?.value.lowercased() }
-    var grade: String? { facts.first { $0.label.lowercased() == "grade" }?.value }
-    var grader: String? { facts.first { $0.label.lowercased() == "grader" }?.value }
-    var year: String? { facts.first { $0.label.lowercased() == "year" }?.value }
+    // Fragrance facts (brand, size, family, ...) are read in BottleArt.swift.
 }
 
 struct BuybackOffer: Codable, Hashable, Sendable {

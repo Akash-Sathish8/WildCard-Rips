@@ -75,7 +75,7 @@ struct PackDetailView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(d.tier.uppercased()).eyebrow()
-                Text(d.name).font(.ripDisplay).displayTracking().foregroundStyle(Theme.textPrimary)
+                Text(d.name).font(.ripProductDisplay).foregroundStyle(Theme.textPrimary)
                 if let desc = d.description {
                     Text(desc).font(.ripBody).foregroundStyle(Theme.textSecondary)
                 }
@@ -227,7 +227,7 @@ struct OddsRowView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            CoinArt(metal: row.item.metal).frame(width: 36)
+            BottleThumb(item: row.item).frame(width: 40)
             AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .top, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.item.title)

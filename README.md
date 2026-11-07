@@ -1,13 +1,13 @@
 # rip-platform (working name)
 
-Digital pack rips backed by real, vaulted collectibles. Buy a pack, rip it, get
-a real item: vault it, sell it back at a decaying share of fair market value,
-or ship it. Coins and bullion first; categories are plug-ins.
+Digital pack rips backed by real, vaulted fragrances. Buy a pack, rip it, get
+a real bottle: vault it, sell it back at a decaying share of fair market value,
+or ship it. Colognes first; categories are plug-ins.
 
 - `apps/ios`: SwiftUI iOS app (the only client)
 - `apps/api`: Fastify API server. The contract is [`docs/api-contract.md`](docs/api-contract.md)
 - `packages/core`: ledger, pack engine, fairness, buyback, compliance (no category code)
-- `packages/categories/coins`: first category plug-in; `_template` to start a new one ([guide](packages/categories/README.md))
+- `packages/categories/fragrances`: the fragrance (cologne) plug-in; `_template` to start a new one ([guide](packages/categories/README.md))
 - `packages/db`: Drizzle schema, migrations (including the SQL ledger guards)
 
 ## Setup (macOS)
@@ -38,7 +38,9 @@ PACK=$(curl -s $API/packs -H "$R" | jq -r '.packs[0].id')
 curl -s -XPOST $API/packs/$PACK/purchase -H "$R" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(uuidgen)" -H 'content-type: application/json' -d '{}' | jq .pull.item
 ```
 
-The seed creates `demo@rip.local` with $1,000 and three packs ($25, $100, $500) at about 90% EV.
+The seed creates `demo@rip.local` with $1,000 and three fragrance packs (Daily Wear $25, Designer Edit
+$100, Niche Reserve $500) at about 90% EV. Pack contents come from
+[`docs/fragrance-catalog.json`](docs/fragrance-catalog.json), shared with the iOS mock server.
 In development the login code comes back in the response (`devCode`), and location comes
 from the `X-Dev-Region` header (refused in production).
 

@@ -1,8 +1,9 @@
 # Category plug-ins
 
-Every product vertical (coins, gold jewelry, fragrance, ...) is a plug-in that
+Every product vertical (fragrances, gold jewelry, watches, ...) is a plug-in that
 implements `CategoryPlugin` from `@rip/core`. The core never imports a category;
-apps register plug-ins in a `CategoryRegistry` at startup.
+apps register plug-ins in a `CategoryRegistry` at startup. `fragrances/` is the
+worked example.
 
 **Rule:** adding a category must not require any change in `packages/core`. If it
 does, the interface is wrong. Fix the interface first, in its own change.
@@ -19,9 +20,11 @@ does, the interface is wrong. Fix the interface first, in its own change.
    hallmark registry, batch-code lookup). Return `ok: false` with reasons for a
    failed check; throw only for infrastructure errors.
 5. Implement `priceOracle()` (and `valueFloor()` if the item has a hard floor such
-   as melt value). The core re-applies the floor to every quote.
+   as melt value). The core re-applies the floor to every quote. Leave it out when
+   there is no floor (fragrances have none); the core then stores none.
 6. Set `buybackPolicy`, `shippingRules` (hazmat, signature threshold, blocked
-   ship regions) and `restrictedRegions` (where it may not be sold at all).
+   ship regions as ISO 3166-1/2 codes such as `US-AK`) and `restrictedRegions`
+   (where it may not be sold at all).
 7. Optionally implement `presentItem()` so the app can render item cards.
 8. Make the contract suite pass: `runCategoryPluginContract(() => createX(), fixtures)`
    from `@rip/core/testing`, plus category-specific tests.

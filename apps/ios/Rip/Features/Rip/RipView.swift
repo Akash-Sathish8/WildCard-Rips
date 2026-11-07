@@ -33,6 +33,8 @@ struct RipView: View {
     @State private var readyToFlip = false
     @State private var flipAngle: Double = 0
     @State private var revealed = false
+    /// Liquid swing after the flip: starts tipped, springs back to level.
+    @State private var slosh: CGFloat = 0
     @State private var burstAt: Date?
     @State private var flash: Double = 0
     @State private var count: Double = 0
@@ -260,7 +262,7 @@ struct RipView: View {
         Group {
             if let pull {
                 FlipCard(angle: flipAngle) {
-                    ItemFrontCard(item: pull.item, rarity: rarity, tilt: tilt.tilt)
+                    ItemFrontCard(item: pull.item, rarity: rarity, tilt: tilt.tilt, slosh: slosh)
                 } back: {
                     CardBack(tint: rarity.isHit && build > 0 ? rarity.highlight : Color(hex: 0xBFC4CB))
                         .overlay {
@@ -362,6 +364,10 @@ struct RipView: View {
             withAnimation(Motion.fade) { flipAngle = 180 }
         } else {
             withAnimation(Motion.flip) { flipAngle = 180 }
+            // The flip throws the juice to one side; an underdamped spring lets it
+            // swing back and settle, like a real bottle set down.
+            slosh = 1
+            withAnimation(.spring(response: 0.75, dampingFraction: 0.32).delay(0.12)) { slosh = 0 }
         }
         Task {
             // The face swaps at 90 degrees, ~150ms into the flip spring.
@@ -414,7 +420,7 @@ struct RipView: View {
         model?.reset()
         withAnimation(reduceMotion ? Motion.fade : Motion.sheet) { showPanel = false }
         tear = 0; stripGone = false; lastTick = 0; awaitingResult = false
-        cardUp = false; build = 0; readyToFlip = false; flipAngle = 0; revealed = false
+        cardUp = false; build = 0; readyToFlip = false; flipAngle = 0; revealed = false; slosh = 0
         burstAt = nil; flash = 0; count = 0; hold = 0; flyAway = nil
         packAway = true
         withAnimation(reduceMotion ? Motion.fade : Motion.momentum.delay(0.1)) { packAway = false }

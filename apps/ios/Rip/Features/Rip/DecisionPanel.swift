@@ -70,7 +70,7 @@ struct DecisionPanel: View {
                 .buttonStyle(.pressable)
             }
             Text(pull.item.title)
-                .font(.ripHeadline)
+                .font(.ripProductHeadline)
                 .foregroundStyle(Theme.stageText)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)

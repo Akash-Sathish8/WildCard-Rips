@@ -53,63 +53,86 @@ struct Monogram: View {
     }
 }
 
-/// The face-up card: the item sitting in a graded holder, with its label.
+/// The face-up card: the bottle on a tinted stage, with a collector label below.
 struct ItemFrontCard: View {
     let item: ItemCard
     let rarity: Rarity
     var tilt: CGSize = .zero
+    /// Extra liquid lean, -1...1, for the swing after a flip.
+    var slosh: CGFloat = 0
 
     var body: some View {
+        let spec = item.bottle
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
             VStack(spacing: 0) {
-                // Holder label
-                VStack(alignment: .leading, spacing: h * 0.006) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(item.grader ?? "Raw")
-                            .font(.system(size: w * 0.05, weight: .bold))
-                            .tracking(w * 0.004)
-                        Spacer()
-                        Text(item.grade ?? "")
-                            .font(.system(size: w * 0.075, weight: .bold).monospacedDigit())
-                    }
-                    Text(item.title)
-                        .font(.system(size: w * 0.048, weight: .semibold))
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                    Text(item.facts.first { $0.label == "Mint" }?.value ?? item.subtitle)
-                        .font(.system(size: w * 0.038, weight: .medium))
-                        .opacity(0.6)
-                }
-                .foregroundStyle(Color(hex: 0x111214))
-                .padding(.horizontal, w * 0.06)
-                .padding(.vertical, h * 0.03)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(hex: 0xF4F2EC))
-                .overlay(alignment: .bottom) { Rectangle().fill(rarity.color).frame(height: max(h * 0.006, 2)) }
-
-                // Coin well
+                // Stage
                 ZStack {
-                    LinearGradient(colors: [Color(hex: 0x1E2024), Color(hex: 0x111215)], startPoint: .top, endPoint: .bottom)
-                    Circle()
-                        .fill(Color.black.opacity(0.35))
-                        .frame(width: w * 0.74, height: w * 0.74)
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-                        .frame(width: w * 0.74, height: w * 0.74)
-                    CoinArt(metal: item.metal, year: item.year, caption: item.coinCaption, tilt: tilt)
-                        .frame(width: w * 0.66)
+                    LinearGradient(colors: [Color(hex: 0x1C1C20), Color(hex: 0x0C0C0E)], startPoint: .top, endPoint: .bottom)
+                    RadialGradient(
+                        colors: [spec.juice.opacity(0.30), spec.juice.opacity(0.06), .clear],
+                        center: UnitPoint(x: 0.5 + tilt.width * 0.06, y: 0.62), startRadius: 0, endRadius: w * 0.62
+                    )
+                    // Plinth line the bottle stands on
+                    Rectangle()
+                        .fill(LinearGradient(colors: [.clear, Color.white.opacity(0.16), .clear], startPoint: .leading, endPoint: .trailing))
+                        .frame(height: max(h / 400, 0.75))
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, h * 0.05)
+                    BottleArt(spec: spec, tilt: tilt, slosh: slosh)
+                        .padding(.top, h * 0.07)
+                        .padding(.bottom, h * 0.05)
+                        .padding(.horizontal, w * 0.14)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
                 }
-                .frame(maxHeight: .infinity)
+                .overlay(alignment: .topLeading) {
+                    if let badge = item.highlightBadge {
+                        Text(badge.uppercased())
+                            .font(.system(size: w * 0.036, weight: .semibold))
+                            .tracking(w * 0.004)
+                            .foregroundStyle(rarity.highlight)
+                            .padding(.horizontal, w * 0.03)
+                            .padding(.vertical, w * 0.014)
+                            .background(rarity.color.opacity(0.16), in: .capsule)
+                            .overlay { Capsule().strokeBorder(rarity.color.opacity(0.35), lineWidth: 0.75) }
+                            .padding(w * 0.05)
+                    }
+                }
+
+                // Label
+                VStack(alignment: .leading, spacing: h * 0.004) {
+                    Text((item.brand ?? "").uppercased())
+                        .font(.system(size: w * 0.04, weight: .semibold))
+                        .tracking(w * 0.008)
+                        .opacity(0.55)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(item.fragranceName ?? item.title)
+                        .font(.system(size: w * 0.088, weight: .regular, design: .serif))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                    Text([item.concentration, item.sizeLabel].compactMap(\.self).joined(separator: " · "))
+                        .font(.system(size: w * 0.038, weight: .medium))
+                        .opacity(0.55)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                .foregroundStyle(Color(hex: 0x141416))
+                .padding(.horizontal, w * 0.07)
+                .padding(.top, h * 0.028)
+                .padding(.bottom, h * 0.032)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(hex: 0xF4F1EA))
+                .overlay(alignment: .top) { Rectangle().fill(rarity.color).frame(height: max(h * 0.006, 2)) }
             }
             .clipShape(.rect(cornerRadius: CardMetrics.corner, style: .continuous))
             .overlay {
-                // Clear holder edge and a glint that follows tilt
+                // Glint that follows tilt
                 RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
                     .fill(LinearGradient(stops: [
                         .init(color: .white.opacity(0), location: max(0, 0.3 + tilt.width * 0.3)),
-                        .init(color: .white.opacity(0.14), location: min(1, 0.45 + tilt.width * 0.3)),
+                        .init(color: .white.opacity(0.10), location: min(1, 0.45 + tilt.width * 0.3)),
                         .init(color: .white.opacity(0), location: min(1, 0.6 + tilt.width * 0.3)),
                     ], startPoint: .topLeading, endPoint: .bottomTrailing))
                     .blendMode(.plusLighter)

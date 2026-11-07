@@ -1,0 +1,559 @@
+{
+ "starter": [
+  {
+   "brand": "Nautica",
+   "name": "Voyage",
+   "conc": "edt",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "aquatic",
+   "guide": 16,
+   "units": 10,
+   "mockWeight": 212
+  },
+  {
+   "brand": "Versace",
+   "name": "Pour Homme",
+   "conc": "edt",
+   "ml": 5,
+   "condition": "sealed",
+   "family": "fresh",
+   "guide": 11,
+   "units": 10,
+   "mockWeight": 405
+  },
+  {
+   "brand": "Giorgio Armani",
+   "name": "Acqua di Giò",
+   "conc": "edt",
+   "ml": 15,
+   "condition": "sealed",
+   "family": "aquatic",
+   "guide": 24,
+   "units": 8,
+   "mockWeight": 105
+  },
+  {
+   "brand": "Lattafa",
+   "name": "Khamrah",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "gourmand",
+   "guide": 30,
+   "units": 6,
+   "mockWeight": 71
+  },
+  {
+   "brand": "Dior",
+   "name": "Sauvage",
+   "conc": "edt",
+   "ml": 10,
+   "condition": "sealed",
+   "family": "aromatic",
+   "guide": 32,
+   "units": 8,
+   "mockWeight": 64
+  },
+  {
+   "brand": "Armaf",
+   "name": "Club de Nuit Intense Man",
+   "conc": "edt",
+   "ml": 105,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 34,
+   "units": 6,
+   "mockWeight": 57
+  },
+  {
+   "brand": "Jean Paul Gaultier",
+   "name": "Le Male",
+   "conc": "edt",
+   "ml": 75,
+   "condition": "tester",
+   "family": "aromatic",
+   "guide": 45,
+   "units": 4,
+   "mockWeight": 35
+  },
+  {
+   "brand": "Versace",
+   "name": "Eros",
+   "conc": "edt",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "aromatic",
+   "guide": 62,
+   "units": 3,
+   "mockWeight": 20
+  },
+  {
+   "brand": "Dior",
+   "name": "Sauvage",
+   "conc": "edt",
+   "ml": 60,
+   "condition": "sealed",
+   "family": "aromatic",
+   "guide": 78,
+   "units": 2,
+   "mockWeight": 14
+  },
+  {
+   "brand": "Chanel",
+   "name": "Bleu de Chanel",
+   "conc": "edp",
+   "ml": 50,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 105,
+   "units": 1,
+   "mockWeight": 8
+  },
+  {
+   "brand": "Tom Ford",
+   "name": "Ombré Leather",
+   "conc": "edp",
+   "ml": 50,
+   "condition": "sealed",
+   "family": "leather",
+   "guide": 120,
+   "units": 1,
+   "mockWeight": 6
+  },
+  {
+   "brand": "Parfums de Marly",
+   "name": "Layton",
+   "conc": "edp",
+   "ml": 125,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 220,
+   "units": 1,
+   "mockWeight": 2
+  }
+ ],
+ "core": [
+  {
+   "brand": "Prada",
+   "name": "Luna Rossa Carbon",
+   "conc": "edt",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "fresh",
+   "guide": 70,
+   "units": 8,
+   "mockWeight": 205
+  },
+  {
+   "brand": "Yves Saint Laurent",
+   "name": "Y",
+   "conc": "edp",
+   "ml": 60,
+   "condition": "sealed",
+   "family": "aromatic",
+   "guide": 68,
+   "units": 8,
+   "mockWeight": 221
+  },
+  {
+   "brand": "Versace",
+   "name": "Eros",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 72,
+   "units": 8,
+   "mockWeight": 191
+  },
+  {
+   "brand": "Valentino",
+   "name": "Uomo Born in Roma Intense",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 95,
+   "units": 6,
+   "mockWeight": 94
+  },
+  {
+   "brand": "Jean Paul Gaultier",
+   "name": "Le Male Elixir",
+   "conc": "parfum",
+   "ml": 125,
+   "condition": "sealed",
+   "family": "gourmand",
+   "guide": 98,
+   "units": 6,
+   "mockWeight": 87
+  },
+  {
+   "brand": "Dior",
+   "name": "Sauvage",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "aromatic",
+   "guide": 105,
+   "units": 5,
+   "mockWeight": 73
+  },
+  {
+   "brand": "Dior",
+   "name": "Homme Intense",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 125,
+   "units": 4,
+   "mockWeight": 47
+  },
+  {
+   "brand": "Chanel",
+   "name": "Bleu de Chanel",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 140,
+   "units": 4,
+   "mockWeight": 35
+  },
+  {
+   "brand": "Tom Ford",
+   "name": "Ombré Leather",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "leather",
+   "guide": 165,
+   "units": 3,
+   "mockWeight": 23
+  },
+  {
+   "brand": "Parfums de Marly",
+   "name": "Layton",
+   "conc": "edp",
+   "ml": 125,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 220,
+   "units": 2,
+   "mockWeight": 11
+  },
+  {
+   "brand": "Maison Francis Kurkdjian",
+   "name": "Baccarat Rouge 540",
+   "conc": "edp",
+   "ml": 70,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 290,
+   "units": 1,
+   "mockWeight": 5
+  },
+  {
+   "brand": "Tom Ford",
+   "name": "Tobacco Vanille",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "gourmand",
+   "guide": 330,
+   "units": 1,
+   "mockWeight": 4
+  },
+  {
+   "brand": "Creed",
+   "name": "Aventus",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 360,
+   "units": 1,
+   "mockWeight": 3
+  },
+  {
+   "brand": "Dior",
+   "name": "Homme",
+   "conc": "edt",
+   "ml": 100,
+   "condition": "unboxed",
+   "family": "woody",
+   "guide": 520,
+   "units": 1,
+   "mockWeight": 1,
+   "year": 2006,
+   "discontinued": true
+  },
+  {
+   "brand": "Roja",
+   "name": "Haute Luxe",
+   "conc": "parfum",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 900,
+   "units": 1,
+   "mockWeight": 1
+  }
+ ],
+ "elite": [
+  {
+   "brand": "Tom Ford",
+   "name": "Noir Extreme",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 150,
+   "units": 6,
+   "mockWeight": 81
+  },
+  {
+   "brand": "Xerjoff",
+   "name": "Erba Pura",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "citrus",
+   "guide": 185,
+   "units": 6,
+   "mockWeight": 73
+  },
+  {
+   "brand": "Parfums de Marly",
+   "name": "Pegasus",
+   "conc": "edp",
+   "ml": 125,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 190,
+   "units": 6,
+   "mockWeight": 72
+  },
+  {
+   "brand": "Parfums de Marly",
+   "name": "Layton",
+   "conc": "edp",
+   "ml": 125,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 220,
+   "units": 5,
+   "mockWeight": 67
+  },
+  {
+   "brand": "Xerjoff",
+   "name": "Naxos",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "gourmand",
+   "guide": 230,
+   "units": 5,
+   "mockWeight": 65
+  },
+  {
+   "brand": "Tom Ford",
+   "name": "Oud Wood",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 270,
+   "units": 4,
+   "mockWeight": 60
+  },
+  {
+   "brand": "Maison Francis Kurkdjian",
+   "name": "Baccarat Rouge 540",
+   "conc": "edp",
+   "ml": 70,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 290,
+   "units": 4,
+   "mockWeight": 58
+  },
+  {
+   "brand": "Amouage",
+   "name": "Interlude Man",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 310,
+   "units": 3,
+   "mockWeight": 56
+  },
+  {
+   "brand": "Tom Ford",
+   "name": "Tobacco Vanille",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "gourmand",
+   "guide": 330,
+   "units": 3,
+   "mockWeight": 54
+  },
+  {
+   "brand": "Initio",
+   "name": "Oud for Greatness",
+   "conc": "edp",
+   "ml": 90,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 330,
+   "units": 2,
+   "mockWeight": 54
+  },
+  {
+   "brand": "Roja",
+   "name": "Elysium Pour Homme",
+   "conc": "parfum",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "fresh",
+   "guide": 340,
+   "units": 2,
+   "mockWeight": 53
+  },
+  {
+   "brand": "Creed",
+   "name": "Aventus",
+   "conc": "edp",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 360,
+   "units": 3,
+   "mockWeight": 52
+  },
+  {
+   "brand": "Maison Francis Kurkdjian",
+   "name": "Baccarat Rouge 540",
+   "conc": "extrait",
+   "ml": 70,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 420,
+   "units": 2,
+   "mockWeight": 48
+  },
+  {
+   "brand": "Dior",
+   "name": "Homme",
+   "conc": "edt",
+   "ml": 100,
+   "condition": "unboxed",
+   "family": "woody",
+   "guide": 520,
+   "units": 1,
+   "mockWeight": 43,
+   "year": 2006,
+   "discontinued": true
+  },
+  {
+   "brand": "Clive Christian",
+   "name": "No. 1 Masculine",
+   "conc": "parfum",
+   "ml": 50,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 780,
+   "units": 1,
+   "mockWeight": 35
+  },
+  {
+   "brand": "Roja",
+   "name": "Haute Luxe",
+   "conc": "parfum",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "amber",
+   "guide": 900,
+   "units": 1,
+   "mockWeight": 32
+  },
+  {
+   "brand": "Creed",
+   "name": "Aventus",
+   "conc": "edp",
+   "ml": 500,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 1150,
+   "units": 1,
+   "mockWeight": 29
+  },
+  {
+   "brand": "Roja",
+   "name": "Diaghilev",
+   "conc": "parfum",
+   "ml": 100,
+   "condition": "sealed",
+   "family": "leather",
+   "guide": 1450,
+   "units": 1,
+   "mockWeight": 25
+  },
+  {
+   "brand": "Creed",
+   "name": "Aventus",
+   "conc": "edp",
+   "ml": 120,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 1600,
+   "units": 1,
+   "mockWeight": 24,
+   "year": 2014,
+   "discontinued": true
+  },
+  {
+   "brand": "Creed",
+   "name": "Aventus",
+   "conc": "edp",
+   "ml": 250,
+   "condition": "sealed",
+   "family": "woody",
+   "guide": 2800,
+   "units": 1,
+   "mockWeight": 18,
+   "year": 2010,
+   "discontinued": true
+  }
+ ],
+ "packs": [
+  {
+   "slug": "daily-wear",
+   "name": "Daily Wear",
+   "tier": "starter",
+   "price": 25,
+   "pool": "starter",
+   "description": "Travel sprays and everyday full bottles, with a shot at niche."
+  },
+  {
+   "slug": "designer-edit",
+   "name": "Designer Edit",
+   "tier": "core",
+   "price": 100,
+   "pool": "core",
+   "description": "Full-size designer bottles, with niche houses at the top."
+  },
+  {
+   "slug": "niche-reserve",
+   "name": "Niche Reserve",
+   "tier": "elite",
+   "price": 500,
+   "pool": "elite",
+   "description": "Niche and luxury houses, up to a 2010 Aventus flacon."
+  }
+ ]
+}

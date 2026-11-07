@@ -1,5 +1,24 @@
 # Changelog
 
+## Category: fragrances replaces coins
+
+- `@rip/category-fragrances` replaces `@rip/category-coins` (removed; it stays in git history).
+  Item fields: brand, line, concentration, size, condition, fill, family, batch code, year.
+- Batch-code verifier behind an interface (fixture implementation). Authentication fails unknown
+  codes, a year on file that differs from the claimed one, and partials under 50% full. Testers pass.
+- Pricing: intake guide value, scaled by fill for partials. No value floor.
+- Shipping: hazmat (flammable liquid, ground only), insured, signature above $500, no shipping
+  to Alaska, Hawaii, Puerto Rico or other US territories.
+- `FRAGRANCE_BATCH_VERIFIER` replaces `COINS_CERT_VERIFIER` and `METALS_SPOT_PROVIDER`.
+- Seed reads `docs/fragrance-catalog.json`, shared with the iOS mock: Daily Wear $25,
+  Designer Edit $100, Niche Reserve $500, each at 90% EV. The weight solver now also tilts
+  toward pricier units when a pool's plain average is below target (Niche Reserve).
+- iOS: procedural bottles replace coin art. Six generic silhouettes (no house's flacon), five cap
+  materials, juice tinted by scent family, a heavy glass base, and liquid that stays level as the
+  phone tilts and swings back after the flip. Card front is a bottle stage with an ivory label.
+- iOS: mock catalog generated from the same JSON; product and pack names set in New York serif;
+  Designer Edit gets an apothecary green pack; fragrance thumbnails in lists, odds and the vault.
+
 ## M4: Reveal UX (iOS)
 
 - Native SwiftUI app replaces the planned Next.js web app and Expo client. Light and dark

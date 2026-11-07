@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@rip/category-coins": "workspace:*",
+    "@rip/category-fragrances": "workspace:*",
     "@rip/core": "workspace:*",
     "@rip/db": "workspace:*",
     "drizzle-orm": "0.45.4",

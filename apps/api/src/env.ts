@@ -12,8 +12,7 @@ const EnvSchema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   GEOIP_PROVIDER: z.enum(['header']).default('header'),
   EMAIL_PROVIDER: z.enum(['console']).default('console'),
-  COINS_CERT_VERIFIER: z.enum(['fixture']).default('fixture'),
-  METALS_SPOT_PROVIDER: z.enum(['fixture']).default('fixture'),
+  FRAGRANCE_BATCH_VERIFIER: z.enum(['fixture']).default('fixture'),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

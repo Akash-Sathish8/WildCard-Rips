@@ -2,7 +2,7 @@
  * The contract test suite every category plug-in must pass.
  *
  *   import { runCategoryPluginContract } from '@rip/core/testing';
- *   runCategoryPluginContract(() => createCoinsPlugin(fixtureDeps), fixtures);
+ *   runCategoryPluginContract(() => createFragrancePlugin(fixtureDeps), fixtures);
  */
 import { describe, expect, it } from 'vitest';
 import { buybackOfferAt, validateBuybackPolicy } from '../buyback/policy';

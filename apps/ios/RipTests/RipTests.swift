@@ -116,3 +116,40 @@ import Testing
         }
     }
 }
+
+@Suite struct FragranceArtTests {
+    private func card(size: Int, condition: String = "Sealed", family: String = "Woody", brand: String = "Creed", name: String = "Aventus") -> ItemCard {
+        ItemCard(
+            id: "x", categoryId: "fragrances", title: "\(brand) \(name)", subtitle: "Eau de Parfum · \(size) ml",
+            badges: [], facts: [
+                ItemFact(label: "Brand", value: brand), ItemFact(label: "Fragrance", value: name),
+                ItemFact(label: "Concentration", value: "Eau de Parfum"), ItemFact(label: "Size", value: "\(size) ml"),
+                ItemFact(label: "Condition", value: condition), ItemFact(label: "Family", value: family),
+            ], imageUrl: nil, fmvCents: Cents(100)
+        )
+    }
+
+    @Test func readsFactsTheServerSends() {
+        let c = card(size: 100)
+        #expect(c.brand == "Creed")
+        #expect(c.fragranceName == "Aventus")
+        #expect(c.sizeMl == 100)
+        #expect(c.fillFraction == 1)
+        #expect(card(size: 100, condition: "Partial, 80% full").fillFraction == 0.8)
+    }
+
+    @Test func sameLineSameBottleAcrossSizes() {
+        #expect(card(size: 100).bottle.silhouette == card(size: 250).bottle.silhouette)
+        #expect(card(size: 100).bottle.cap == card(size: 50).bottle.cap)
+        #expect(card(size: 10).bottle.silhouette == .travel)
+    }
+
+    @Test func mockCardsCarryEveryFactTheArtNeeds() {
+        for pack in MockCatalog.packs {
+            for entry in pack.pool {
+                let c = MockCatalog.card(for: entry.item, id: entry.item.key)
+                #expect(c.brand != nil && c.fragranceName != nil && c.sizeMl != nil && c.family != nil, "\(c.title)")
+            }
+        }
+    }
+}

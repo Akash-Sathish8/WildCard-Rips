@@ -16,6 +16,12 @@ extension Font {
     static let ripValue = Font.system(.largeTitle, design: .default).weight(.semibold).monospacedDigit()
     static let ripValueSmall = Font.system(.headline, design: .default).weight(.semibold).monospacedDigit()
     static let ripMono = Font.system(.footnote, design: .monospaced)
+
+    /// Product names (packs and bottles) set in New York, the way fragrance houses
+    /// set a name on a label. Chrome, numbers and controls stay in SF Pro.
+    static let ripProductDisplay = Font.system(.largeTitle, design: .serif).weight(.regular)
+    static let ripProductTitle = Font.system(.title2, design: .serif).weight(.regular)
+    static let ripProductHeadline = Font.system(.title3, design: .serif).weight(.regular)
 }
 
 extension View {

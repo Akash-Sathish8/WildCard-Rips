@@ -60,7 +60,7 @@ final class MockAPIClient: APIClient {
         return MeResponse(user: user(email: "you@example.com"), balanceCents: balance, fairness: fairness)
     }
 
-    func categories() async throws -> [Category] { [Category(id: "coins", displayName: "Coins")] }
+    func categories() async throws -> [Category] { [Category(id: "fragrances", displayName: "Fragrances")] }
 
     func packs() async throws -> [PackSummary] {
         try await pause(short: true)
@@ -121,12 +121,12 @@ final class MockAPIClient: APIClient {
             attempts += 1
         } while forcedRarity != nil && attempts < 5_000 && rarityOf(itemId: draw.selectedItemId, pack: pack) != forcedRarity
 
-        let coin = coinFor(itemId: draw.selectedItemId, pack: pack)
+        let fragrance = itemFor(itemId: draw.selectedItemId, pack: pack)
         balance = balance - price
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "pack_purchase", description: pack.name, amountCents: Cents(-price.value), createdAt: now()))
 
         let pullId = UUID().uuidString.lowercased()
-        let card = MockCatalog.card(for: coin, id: "\(draw.selectedItemId)")
+        let card = MockCatalog.card(for: fragrance, id: "\(draw.selectedItemId)")
         let created = now()
         let proof = FairnessProof(
             serverSeedHash: FairnessVerifier.sha256Hex(serverSeed), clientSeed: clientSeed, nonce: usedNonce,
@@ -213,8 +213,8 @@ final class MockAPIClient: APIClient {
         latency = .zero
         if Demo.seedPulls {
             let plan: [(String, Rarity)] = [
-                ("gold-reserve", .legendary), ("mint-condition", .epic), ("silver-standard", .rare),
-                ("mint-condition", .uncommon), ("silver-standard", .common),
+                ("niche-reserve", .legendary), ("designer-edit", .epic), ("daily-wear", .rare),
+                ("designer-edit", .uncommon), ("daily-wear", .common),
             ]
             for (slug, rarity) in plan {
                 guard let pack = catalog.first(where: { $0.slug == slug }) else { continue }
@@ -242,38 +242,38 @@ final class MockAPIClient: APIClient {
     }
 
     private func itemId(_ pack: MockCatalog.Pack, _ index: Int) -> String {
-        "\(pack.slug)-\(String(format: "%02d", index))-\(pack.pool[index].coin.key)"
+        "\(pack.slug)-\(String(format: "%02d", index))-\(pack.pool[index].item.key)"
     }
 
     private func poolEntries(_ pack: MockCatalog.Pack) -> [PoolEntry] {
         pack.pool.indices.map { PoolEntry(itemId: itemId(pack, $0), weight: pack.pool[$0].weight) }
     }
 
-    private func coinFor(itemId: String, pack: MockCatalog.Pack) -> MockCatalog.Coin {
-        pack.pool.indices.first { self.itemId(pack, $0) == itemId }.map { pack.pool[$0].coin } ?? pack.pool[0].coin
+    private func itemFor(itemId: String, pack: MockCatalog.Pack) -> MockCatalog.Fragrance {
+        pack.pool.indices.first { self.itemId(pack, $0) == itemId }.map { pack.pool[$0].item } ?? pack.pool[0].item
     }
 
     private func rarityOf(itemId: String, pack: MockCatalog.Pack) -> Rarity {
-        MockCatalog.rarity(fmv: Cents(coinFor(itemId: itemId, pack: pack).fmv), price: Cents(pack.price))
+        MockCatalog.rarity(fmv: Cents(itemFor(itemId: itemId, pack: pack).fmv), price: Cents(pack.price))
     }
 
     private func detail(for pack: MockCatalog.Pack) -> PackDetail {
         let price = Cents(pack.price)
         let total = pack.pool.reduce(0) { $0 + $1.weight }
-        let weighted = pack.pool.reduce(Int64(0)) { $0 + Int64($1.weight) * $1.coin.fmv }
+        let weighted = pack.pool.reduce(Int64(0)) { $0 + Int64($1.weight) * $1.item.fmv }
         let ev = Cents(weighted / Int64(total))
         let evBps = Int(weighted * 10_000 / (Int64(total) * pack.price))
-        let atLeast = pack.pool.filter { $0.coin.fmv >= pack.price }.reduce(0) { $0 + $1.weight }
+        let atLeast = pack.pool.filter { $0.item.fmv >= pack.price }.reduce(0) { $0 + $1.weight }
         let odds = pack.pool.indices.map { i -> OddsRow in
             let entry = pack.pool[i]
-            let card = MockCatalog.card(for: entry.coin, id: itemId(pack, i))
+            let card = MockCatalog.card(for: entry.item, id: itemId(pack, i))
             return OddsRow(item: card, rarity: MockCatalog.rarity(fmv: card.fmvCents, price: price), weight: entry.weight, probabilityPpm: entry.weight * 1_000_000 / total)
         }.sorted { $0.item.fmvCents > $1.item.fmvCents }
         let rarityOdds = Rarity.allCases.map { r in
             RarityOdds(rarity: r, probabilityPpm: odds.filter { $0.rarity == r }.reduce(0) { $0 + $1.weight } * 1_000_000 / total)
         }
         return PackDetail(
-            id: pack.id, slug: pack.slug, name: pack.name, description: pack.description, categoryId: "coins", tier: pack.tier,
+            id: pack.id, slug: pack.slug, name: pack.name, description: pack.description, categoryId: "fragrances", tier: pack.tier,
             priceCents: price, imageUrl: nil, status: .active, evCents: ev, evRatioBps: evBps, poolSize: pack.pool.count,
             chanceAtLeastPricePpm: atLeast * 1_000_000 / total, topItems: Array(odds.prefix(3).map(\.item)),
             totalWeight: String(total), evBand: EvBand(targetBps: 9_000, lowBps: 8_500, highBps: 9_500),

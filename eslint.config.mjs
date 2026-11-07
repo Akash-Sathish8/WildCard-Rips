@@ -22,7 +22,7 @@ export default tseslint.config(
         'error',
         {
           patterns: [
-            { group: ['@rip/category-*', '**/categories/coins/**', '**/categories/_template/**'], message: 'Core may not import a category. Go through the CategoryRegistry.' },
+            { group: ['@rip/category-*', '**/categories/fragrances/**', '**/categories/_template/**'], message: 'Core may not import a category. Go through the CategoryRegistry.' },
           ],
         },
       ],

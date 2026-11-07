@@ -46,7 +46,7 @@ struct PacksView: View {
             .task {
                 if ["pack", "rip"].contains(Demo.screen ?? "") {
                     if packs.isEmpty { await load() }
-                    let slug = Demo.pack ?? "silver-standard"
+                    let slug = Demo.pack ?? "daily-wear"
                     if let p = packs.first(where: { $0.slug == slug }) { path.append(p.id) }
                 }
             }
@@ -78,7 +78,7 @@ struct PackCard: View {
                     Text("Top pulls").font(.ripCaption).textCase(.uppercase).tracking(0.6).foregroundStyle(theme.foil.opacity(0.8))
                     ForEach(pack.topItems.prefix(3)) { item in
                         HStack(spacing: 8) {
-                            CoinArt(metal: item.metal).frame(width: 22)
+                            BottleThumb(item: item, corner: 6).frame(width: 26)
                             Text(item.fmvCents.formattedCompact)
                                 .font(.ripSubheadline.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(theme.ink)
@@ -113,7 +113,7 @@ struct PackCard: View {
                 AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .firstTextBaseline, spacing: 4) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pack.tier.uppercased()).eyebrow()
-                        Text(pack.name).font(.ripTitle).foregroundStyle(Theme.textPrimary)
+                        Text(pack.name).font(.ripProductTitle).foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     AdaptiveSpacer()

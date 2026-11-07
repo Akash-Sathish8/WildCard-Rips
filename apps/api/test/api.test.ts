@@ -12,7 +12,7 @@ const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({ COINS_CERT_VERIFIER: 'fixture', METALS_SPOT_PROVIDER: 'fixture' }),
+  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
   seedKey: randomBytes(32),
   alerts: { send() {} },
   now: () => clock.now,
@@ -40,18 +40,18 @@ beforeAll(async () => {
   const values = [1500, 1800, 2200, 2600, 4500, 9000];
   for (const [i, guide] of values.entries()) {
     const { item } = await intakeItem(ctx, actor, {
-      categoryId: 'coins',
-      title: `Test coin ${i}`,
+      categoryId: 'fragrances',
+      title: `Test House Scent ${i} EDP 100 ml`,
       attributes: {
-        grader: 'PCGS', certNumber: `3${String(i).padStart(7, '0')}`, grade: 'MS65', designation: null, year: 2000 + i,
-        mintMark: null, denomination: '1c', country: 'US', series: 'Test', metal: 'copper', metalContentMicroOzt: 0, guideValueCents: String(guide),
+        brand: 'Test House', name: `Scent ${i}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100,
+        family: 'woody', batchCode: `T${String(i).padStart(5, '0')}`, productionYear: null, discontinued: false, guideValueCents: String(guide),
       },
       costBasisCents: BigInt(guide) * 8n / 10n,
     });
     ids.push(item.id);
   }
   const pack = await createPack(ctx, actor, {
-    slug: 'api-test', name: 'API Test Pack', categoryId: 'coins', tier: 'starter', priceCents: 2500n,
+    slug: 'api-test', name: 'API Test Pack', categoryId: 'fragrances', tier: 'starter', priceCents: 2500n,
     targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 1_000_000,
   });
   await addToPool(ctx, actor, pack.id, ids.map((itemId) => ({ itemId, weight: 1 })));
@@ -90,6 +90,9 @@ describe('API main flow', () => {
     const depAgain = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-000001' }), payload: { amountCents: '10000' } });
     expect(depAgain.json().balanceCents).toBe('10000');
 
+    const cats = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
+    expect(cats.json()).toEqual({ categories: [{ id: 'fragrances', displayName: 'Fragrances' }] });
+
     const list = await app.inject({ method: 'GET', url: '/packs', headers: REGION });
     const summary = list.json().packs.find((p: { id: string }) => p.id === packId);
     expect(summary).toMatchObject({ priceCents: '2500', status: 'active', poolSize: 6 });
@@ -109,7 +112,9 @@ describe('API main flow', () => {
     expect(pull).toMatchObject({ status: 'revealed', packName: 'API Test Pack', priceCents: '2500', buyback: { available: true, bps: 10_000 } });
     expect(pull.fairness.poolSnapshot).toHaveLength(6);
     expect(pull.fairness.selectedItemId).toBe(pull.item.id);
-    expect(pull.item.subtitle).toBe('PCGS MS65 · Copper');
+    expect(pull.item).toMatchObject({ categoryId: 'fragrances', subtitle: 'Eau de Parfum · 100 ml', badges: ['Sealed'] });
+    expect(pull.item.facts.map((f: { label: string }) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Condition', 'Family', 'Batch']);
+    expect(pull.item.facts[0]).toEqual({ label: 'Brand', value: 'Test House' });
     expect(pull.createdAt).toBe('2026-11-06T15:00:00.000Z');
 
     const replay = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500' } });

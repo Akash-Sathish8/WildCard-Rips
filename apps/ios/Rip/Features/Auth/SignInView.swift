@@ -35,7 +35,7 @@ struct SignInView: View {
             Monogram(size: 52, color: Theme.textPrimary)
                 .padding(.top, 40)
                 .entrance(appeared, index: 0, reduceMotion: reduceMotion)
-            Text(step == .email ? "Real collectibles,\nopened on your phone." : "Check your email")
+            Text(step == .email ? "Real fragrances,\nopened on your phone." : "Check your email")
                 .font(.ripDisplay)
                 .displayTracking()
                 .foregroundStyle(Theme.textPrimary)
@@ -44,7 +44,7 @@ struct SignInView: View {
                 .entrance(appeared, index: 1, reduceMotion: reduceMotion)
                 .contentTransition(.opacity)
             Text(step == .email
-                 ? "Every pack is backed by graded coins held in our vault. Keep them, sell them back, or have them shipped."
+                 ? "Every pack is backed by authenticated fragrances held in our vault. Keep a bottle, sell it back, or have it shipped."
                  : "We sent a 6-digit code to \(email).")
                 .font(.ripBody)
                 .foregroundStyle(Theme.textSecondary)

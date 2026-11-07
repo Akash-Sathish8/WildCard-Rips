@@ -72,8 +72,9 @@ struct VaultTile: View {
         VStack(alignment: .leading, spacing: 10) {
             ZStack {
                 Color(hex: 0x15161A)
-                CoinArt(metal: pull.item.metal, year: pull.item.year, caption: pull.item.coinCaption)
-                    .padding(18)
+                RadialGradient(colors: [pull.item.bottle.juice.opacity(0.24), .clear], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 90)
+                BottleArt(spec: pull.item.bottle)
+                    .padding(.vertical, 16)
             }
             .aspectRatio(1, contentMode: .fit)
             .clipShape(.rect(cornerRadius: 10, style: .continuous))
@@ -124,7 +125,7 @@ struct VaultItemSheet: View {
                     ItemFrontCard(item: pull.item, rarity: pull.rarity).frame(width: 200)
                         .padding(.top, 8)
                     VStack(spacing: 4) {
-                        Text(pull.item.title).font(.ripHeadline).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.center)
+                        Text(pull.item.title).font(.ripProductHeadline).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.center)
                         Text(pull.item.subtitle).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                     }
                     HStack {

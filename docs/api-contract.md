@@ -28,11 +28,11 @@ type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 interface ItemCard {
   id: string;
-  categoryId: string;          // "coins"
-  title: string;               // "2021 American Gold Eagle 1 oz"
-  subtitle: string;            // from plugin.presentItem, e.g. "PCGS MS70 · Gold"
-  badges: string[];            // e.g. ["PCGS", "MS70", "First Strike"]
-  facts: { label: string; value: string }[];
+  categoryId: string;          // "fragrances"
+  title: string;               // "Creed Aventus EDP 250 ml, 2010 batch"
+  subtitle: string;            // from plugin.presentItem, e.g. "Eau de Parfum · 250 ml"
+  badges: string[];            // e.g. ["Sealed", "Discontinued", "2010 batch"]
+  facts: { label: string; value: string }[];  // see "Fragrance item cards"
   imageUrl: string | null;     // null -> the app renders procedural category art
   fmvCents: string;            // current effective FMV
 }
@@ -116,6 +116,18 @@ interface PackDetail extends PackSummary {
   fairness: FairnessState | null; // null when unauthenticated
 }
 ```
+
+### Fragrance item cards
+
+For `categoryId: "fragrances"` the app may rely on these exact strings:
+
+- `subtitle`: `"<concentration> · <size> ml"`, concentration one of `Eau de Cologne`, `Eau de Toilette`,
+  `Eau de Parfum`, `Parfum`, `Extrait de Parfum`.
+- `badges`: the condition (`Sealed`, `Unboxed`, `Tester`, `Partial`), then `Discontinued` if discontinued,
+  then `"<year> batch"` if discontinued with a known production year.
+- `facts`, in this order: `Brand`, `Fragrance` (the line, e.g. "Aventus"), `Concentration` (full label),
+  `Size` ("100 ml"), `Condition` ("Sealed", "Unboxed", "Tester" or "Partial, 80% full"), `Family`
+  ("Woody"), `Batch` (the batch code), and `Produced` ("2010") only when the production year is known.
 
 ## Endpoints
 

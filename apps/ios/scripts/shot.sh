@@ -4,9 +4,9 @@
 #   scripts/shot.sh <se|pro|promax> <light|dark> <large|ax5> <out.png> <wait-seconds> [KEY=VALUE ...]
 set -u
 case $1 in
-  se) UDID=C41DF7F6-F594-4EDC-AD49-38E1DCE587CD ;;
-  pro) UDID=40BF8C67-42EC-41CF-A1C1-F0CD5D8C1B4C ;;
-  promax) UDID=BAF211DB-A976-4032-901B-30863F0DF2C3 ;;
+  se) UDID=A5B67245-844E-41E3-8C52-25400B1DFE4B ;;
+  pro) UDID=C10B9FB0-3DCD-4B7A-BB0C-6D89833D4C5E ;;
+  promax) UDID=67D25875-3F31-44B1-A958-FCEF8735AADE ;;
   *) echo "unknown device $1" >&2; exit 2 ;;
 esac
 SIZE=$3

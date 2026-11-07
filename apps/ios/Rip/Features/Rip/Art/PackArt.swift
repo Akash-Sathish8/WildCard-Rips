@@ -16,7 +16,7 @@ struct PackTheme {
         case "elite":
             PackTheme(base: Color(hex: 0x16140F), baseDeep: Color(hex: 0x070605), foil: Color(hex: 0xD3AE5E), foilLight: Color(hex: 0xFBE6AE), ink: Color(hex: 0xF4E3B5), numeral: "III")
         case "core":
-            PackTheme(base: Color(hex: 0x16263D), baseDeep: Color(hex: 0x08111D), foil: Color(hex: 0xA9B8CC), foilLight: Color(hex: 0xEEF3FA), ink: Color(hex: 0xE4EBF5), numeral: "II")
+            PackTheme(base: Color(hex: 0x14271F), baseDeep: Color(hex: 0x06110C), foil: Color(hex: 0xC2AE7A), foilLight: Color(hex: 0xF3E8C6), ink: Color(hex: 0xEDE6D2), numeral: "II")
         default:
             PackTheme(base: Color(hex: 0x2A2C30), baseDeep: Color(hex: 0x111214), foil: Color(hex: 0xBFC4CB), foilLight: Color(hex: 0xF5F6F8), ink: Color(hex: 0xE9EBEE), numeral: "I")
         }
@@ -137,8 +137,7 @@ struct PackArt: View {
                         .frame(width: w * 0.44, height: w * 0.44)
                     Spacer(minLength: 0)
                     Text(name)
-                        .font(.system(size: w * 0.095, weight: .semibold))
-                        .tracking(-w * 0.002)
+                        .font(.system(size: w * 0.105, weight: .regular, design: .serif))
                         .foregroundStyle(t.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -194,9 +193,9 @@ struct TearGuide: View {
 
 #Preview {
     HStack {
-        PackArt(name: "Silver Standard", tier: "Starter", price: Cents(2500)).frame(width: 120)
-        PackArt(name: "Mint Condition", tier: "Core", price: Cents(10000)).frame(width: 120)
-        PackArt(name: "Gold Reserve", tier: "Elite", price: Cents(50000), showTearGuide: true).frame(width: 120)
+        PackArt(name: "Daily Wear", tier: "Starter", price: Cents(2500)).frame(width: 120)
+        PackArt(name: "Designer Edit", tier: "Core", price: Cents(10000)).frame(width: 120)
+        PackArt(name: "Niche Reserve", tier: "Elite", price: Cents(50000), showTearGuide: true).frame(width: 120)
     }
     .padding()
 }

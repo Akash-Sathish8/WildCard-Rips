@@ -14,6 +14,7 @@ struct RipView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model: RipModel?
     @State private var tilt = TiltMotion()
     @State private var packImage: Image?
@@ -46,8 +47,10 @@ struct RipView: View {
         GeometryReader { geo in
             let packW = min(geo.size.width * 0.64, 290)
             let packH = packW / 0.66
-            let cardW = min(geo.size.width * 0.6, 270)
-            let stageCenter = CGPoint(x: geo.size.width / 2, y: geo.size.height * (showPanel ? 0.36 : 0.47))
+            // With a large-text decision panel showing, the card steps back so it stays visible.
+            let roomy = !(showPanel && typeSize.isAccessibilitySize)
+            let cardW = min(geo.size.width * 0.6, 270) * (roomy ? 1 : 0.6)
+            let stageCenter = CGPoint(x: geo.size.width / 2, y: geo.size.height * (showPanel ? (roomy ? 0.36 : 0.25) : 0.47))
 
             ZStack {
                 StageBackground(rarity: pull?.rarity, build: hitBuild, revealed: revealed)
@@ -101,8 +104,12 @@ struct RipView: View {
                             onVerify: { showVerify = true },
                             onAgain: { again() },
                             onDone: onClose,
-                            onDismissError: { model.clearDecisionError() }
+                            onDismissError: { model.clearDecisionError() },
+                            maxHeight: geo.size.height * 0.66
                         )
+                        // Same cap as the stage hints: big enough to read, small enough that the
+                        // item details and the actions fit together.
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom))
                     }
                 }
@@ -431,18 +438,23 @@ struct RipView: View {
             Spacer()
             VStack(spacing: 2) {
                 Text(pack.name).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.stageText)
+                    .lineLimit(1).minimumScaleFactor(0.8)
                 Text(pack.priceCents.formatted).font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()
             }
             Spacer()
-            BalancePill(balance: app.balance)
+            // Money never truncates; the pack name gives way first.
+            BalancePill(balance: app.balance).layoutPriority(1)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        // Stage chrome, like a media viewer's: grows with text size up to a point, then holds.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     @ViewBuilder
     private func hintLayer(geo: GeometryProxy, stageCenter: CGPoint, cardW: CGFloat) -> some View {
         let bottomY = geo.size.height * 0.84
+        Group {
         if let error = model?.purchaseError {
             PurchaseErrorView(error: error, onRetry: { Task { await model?.buy() } }, onAddFunds: onAddFunds, onClose: onClose)
                 .padding(.horizontal, 24)
@@ -479,6 +491,8 @@ struct RipView: View {
                 .transition(.opacity)
             }
         }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     // MARK: - Lifecycle
@@ -601,7 +615,7 @@ private struct PurchaseErrorView: View {
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.stageText)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 10) {
+            AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
                 if error.code == "INSUFFICIENT_FUNDS", let onAddFunds {
                     Button("Add funds", action: onAddFunds).buttonStyle(.primary)
                 } else if error.code == nil || error.code == "PRICE_CHANGED" {

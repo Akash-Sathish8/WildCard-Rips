@@ -10,22 +10,28 @@ struct DecisionPanel: View {
     var onAgain: () -> Void
     var onDone: () -> Void
     var onDismissError: () -> Void
+    /// Panel never grows past this; content scrolls inside instead (large text sizes).
+    var maxHeight: CGFloat = .infinity
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Actions stay pinned; at large text sizes the item details scroll above them.
         VStack(alignment: .leading, spacing: 16) {
-            header
-            switch decision {
-            case let .sold(amount):
-                outcome(icon: "checkmark.circle.fill", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
-            case .vaulted:
-                outcome(icon: "archivebox.fill", tint: Theme.stageText, title: "In your vault", detail: "Sell it back or ship it any time.")
-            default:
-                choices
+            ViewThatFits(in: .vertical) {
+                header
+                ScrollView { header }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollIndicators(.visible)
             }
+            actions
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 20)
         .padding(.top, 20)
         .padding(.bottom, 12)
+        .frame(maxHeight: maxHeight, alignment: .bottom)
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
@@ -39,11 +45,23 @@ struct DecisionPanel: View {
         .animation(Motion.standard, value: decision)
     }
 
+    @ViewBuilder
+    private var actions: some View {
+        switch decision {
+        case let .sold(amount):
+            outcome(icon: "checkmark.circle.fill", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
+        case .vaulted:
+            outcome(icon: "archivebox.fill", tint: Theme.stageText, title: "In your vault", detail: "Sell it back or ship it any time.")
+        default:
+            choices
+        }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
                 RarityChip(rarity: pull.rarity, onStage: true)
-                Spacer()
+                AdaptiveSpacer()
                 Button(action: onVerify) {
                     Label("Provably fair", systemImage: "checkmark.shield")
                         .font(.ripCaption)
@@ -54,8 +72,9 @@ struct DecisionPanel: View {
             Text(pull.item.title)
                 .font(.ripHeadline)
                 .foregroundStyle(Theme.stageText)
-                .lineLimit(2)
-            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .fixedSize(horizontal: false, vertical: true)
+            AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .firstTextBaseline, spacing: 18) {
                 valueColumn("Market value", pull.fmvAtRevealCents.formatted, Theme.stageText)
                 valueColumn("Pack price", pull.priceCents.formatted, Theme.stageSecondary)
                 let delta = pull.fmvAtRevealCents - pull.priceCents
@@ -67,7 +86,7 @@ struct DecisionPanel: View {
     private func valueColumn(_ label: String, _ value: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.ripCaption).foregroundStyle(Theme.stageSecondary.opacity(0.8))
-            Text(value).font(.ripValueSmall).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).font(.ripValueSmall).foregroundStyle(color).numberFit(0.7)
         }
     }
 
@@ -85,14 +104,14 @@ struct DecisionPanel: View {
             }
 
             Button(action: onSell) {
-                Text("Sell for \(pull.buyback.offerCents.formatted)").monospacedDigit()
+                Text("Sell for \(pull.buyback.offerCents.formatted)").monospacedDigit().numberFit(0.7)
             }
             .buttonStyle(.primary(loading: decision == .working(.sell)))
             .disabled(!pull.buyback.available || isWorking)
 
             BuybackWindow(offer: pull.buyback)
 
-            HStack(spacing: 10) {
+            AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
                 Button("Keep in vault", action: onVault)
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(isWorking)
@@ -111,25 +130,43 @@ struct DecisionPanel: View {
 
     private func outcome(icon: String, tint: Color, title: String, detail: String) -> some View {
         VStack(spacing: 14) {
-            HStack(spacing: 12) {
+            AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
                 Image(systemName: icon).font(.title2).foregroundStyle(tint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.ripHeadline).foregroundStyle(Theme.stageText).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(detail).font(.ripFootnote).foregroundStyle(Theme.stageSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
+                AdaptiveSpacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
             .surfaceCard(radius: 16, fill: Color.white.opacity(0.04))
-            HStack(spacing: 10) {
-                Button("Done", action: onDone).buttonStyle(.secondary)
-                Button(action: onAgain) {
-                    Text("Open another · \(pull.priceCents.formattedCompact)").monospacedDigit()
+            if typeSize.isAccessibilitySize {
+                // Stacked: primary first, the way iOS orders stacked actions.
+                VStack(spacing: 10) {
+                    againButton
+                    Button("Done", action: onDone).buttonStyle(.secondary)
                 }
-                .buttonStyle(.primary)
+            } else {
+                // "Done" sizes to its label; the primary action takes the rest and never wraps.
+                HStack(spacing: 10) {
+                    Button(action: onDone) { Text("Done").padding(.horizontal, 18) }
+                        .buttonStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    againButton
+                }
             }
         }
         .transition(.opacity)
+    }
+
+    private var againButton: some View {
+        Button(action: onAgain) {
+            Text("Open another · \(pull.priceCents.formattedCompact)").monospacedDigit().numberFit(0.75)
+        }
+        .buttonStyle(.primary)
     }
 
     private var isWorking: Bool {

@@ -53,7 +53,7 @@ struct RarityChip: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(rarity.color).frame(width: 6, height: 6)
-            Text(rarity.label)
+            Text(rarity.label).lineLimit(1).fixedSize()
         }
         .font(.ripCaption)
         .foregroundStyle(onStage ? rarity.highlight : rarity.color)
@@ -79,6 +79,8 @@ struct BalancePill: View {
                 .font(.ripSubheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
                 .contentTransition(.numericText(value: Double(balance.value)))
+                .lineLimit(1)
+                .fixedSize()
         }
         .padding(.horizontal, framed ? 12 : 4)
         .frame(height: 34)

@@ -1,0 +1,88 @@
+import CryptoKit
+import Foundation
+
+/// On-device re-implementation of the server's draw (packages/core/src/fairness/fairness.ts).
+/// Once a server seed is revealed, anyone can confirm a pull without trusting us.
+///
+///   commitment = sha256_hex(serverSeed)
+///   hmac       = HMAC_SHA256(key: serverSeed utf8, msg: "\(clientSeed):\(nonce)")
+///   roll       = uint256(hmac) mod totalWeight
+///   winner     = first entry (ascending itemId) whose cumulative weight > roll
+nonisolated enum FairnessVerifier {
+    struct Draw: Equatable, Sendable {
+        let hmacHex: String
+        let roll: UInt64
+        let totalWeight: UInt64
+        let selectedIndex: Int
+        let selectedItemId: String
+    }
+
+    struct Report: Equatable, Sendable {
+        let commitmentMatches: Bool
+        let hmacMatches: Bool
+        let rollMatches: Bool
+        let winnerMatches: Bool
+        let recomputed: Draw?
+        var isValid: Bool { commitmentMatches && hmacMatches && rollMatches && winnerMatches }
+    }
+
+    static func sha256Hex(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func hmac(serverSeed: String, clientSeed: String, nonce: Int) -> [UInt8] {
+        let key = SymmetricKey(data: Data(serverSeed.utf8))
+        let mac = HMAC<SHA256>.authenticationCode(for: Data("\(clientSeed):\(nonce)".utf8), using: key)
+        return Array(mac)
+    }
+
+    static func hex(_ bytes: [UInt8]) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+
+    /// Big-endian 256-bit integer mod `modulus`, without a big-int library.
+    static func mod(_ bytes: [UInt8], _ modulus: UInt64) -> UInt64 {
+        precondition(modulus > 0)
+        var r: UInt64 = 0
+        for b in bytes {
+            let (hi, lo) = r.multipliedFullWidth(by: 256)
+            let (sum, carry) = lo.addingReportingOverflow(UInt64(b))
+            r = modulus.dividingFullWidth((hi + (carry ? 1 : 0), sum)).remainder
+        }
+        return r
+    }
+
+    static func canonical(_ pool: [PoolEntry]) -> [PoolEntry] {
+        // Plain code-unit ordering, matching JavaScript's < on strings for ASCII ids.
+        pool.sorted { Array($0.itemId.utf16).lexicographicallyPrecedes(Array($1.itemId.utf16)) }
+    }
+
+    static func draw(serverSeed: String, clientSeed: String, nonce: Int, pool: [PoolEntry]) -> Draw? {
+        let ordered = canonical(pool)
+        let total = ordered.reduce(UInt64(0)) { $0 + UInt64(max($1.weight, 0)) }
+        guard total > 0 else { return nil }
+        let mac = hmac(serverSeed: serverSeed, clientSeed: clientSeed, nonce: nonce)
+        let roll = mod(mac, total)
+        var cumulative: UInt64 = 0
+        for (i, entry) in ordered.enumerated() {
+            cumulative += UInt64(entry.weight)
+            if roll < cumulative {
+                return Draw(hmacHex: hex(mac), roll: roll, totalWeight: total, selectedIndex: i, selectedItemId: entry.itemId)
+            }
+        }
+        return nil
+    }
+
+    /// Verify a pull's proof. Requires the revealed server seed.
+    static func verify(_ proof: FairnessProof, serverSeed: String) -> Report {
+        let commitment = sha256Hex(serverSeed) == proof.serverSeedHash
+        guard let d = draw(serverSeed: serverSeed, clientSeed: proof.clientSeed, nonce: proof.nonce, pool: proof.poolSnapshot) else {
+            return Report(commitmentMatches: commitment, hmacMatches: false, rollMatches: false, winnerMatches: false, recomputed: nil)
+        }
+        return Report(
+            commitmentMatches: commitment,
+            hmacMatches: d.hmacHex == proof.hmacHex,
+            rollMatches: String(d.roll) == proof.roll,
+            winnerMatches: d.selectedItemId == proof.selectedItemId,
+            recomputed: d
+        )
+    }
+}

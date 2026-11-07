@@ -1,0 +1,70 @@
+import SwiftUI
+
+/// Filled ink button: the one primary action on a screen.
+struct PrimaryButtonStyle: ButtonStyle {
+    var isLoading = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        ZStack {
+            configuration.label
+                .font(.ripHeadline)
+                .opacity(isLoading ? 0 : 1)
+            if isLoading {
+                ProgressView().tint(Theme.onInk)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 54)
+        .foregroundStyle(Theme.onInk)
+        .background(Theme.ink.opacity(isEnabled ? 1 : 0.3), in: .rect(cornerRadius: Theme.radius, style: .continuous))
+        .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
+        .scaleEffect(configuration.isPressed ? 0.97 : 1)
+        .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+/// Quiet bordered button for secondary actions.
+struct SecondaryButtonStyle: ButtonStyle {
+    var compact = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(compact ? .ripSubheadline.weight(.semibold) : .ripHeadline)
+            .foregroundStyle(Theme.textPrimary.opacity(isEnabled ? 1 : 0.35))
+            .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 40 : 54)
+            .padding(.horizontal, compact ? 14 : 0)
+            .background(configuration.isPressed ? Theme.surfacePressed : Theme.surfaceRaised, in: .rect(cornerRadius: compact ? Theme.radiusSmall + 2 : Theme.radius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: compact ? Theme.radiusSmall + 2 : Theme.radius, style: .continuous)
+                    .strokeBorder(Theme.hairline)
+            }
+            .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+/// Press feedback for custom tappable surfaces (cards, rows).
+struct PressableStyle: ButtonStyle {
+    var scale: CGFloat = 0.98
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .animation(Motion.press, value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PrimaryButtonStyle {
+    static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+    static func primary(loading: Bool) -> PrimaryButtonStyle { PrimaryButtonStyle(isLoading: loading) }
+}
+
+extension ButtonStyle where Self == SecondaryButtonStyle {
+    static var secondary: SecondaryButtonStyle { SecondaryButtonStyle() }
+    static var secondaryCompact: SecondaryButtonStyle { SecondaryButtonStyle(compact: true) }
+}
+
+extension ButtonStyle where Self == PressableStyle {
+    static var pressable: PressableStyle { PressableStyle() }
+}

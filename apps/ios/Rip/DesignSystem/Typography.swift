@@ -1,0 +1,28 @@
+import SwiftUI
+
+/// SF Pro throughout: it ships optical sizes and tracking tables, and it reads
+/// as native and trustworthy. Hierarchy comes from weight + size + tracking together.
+/// Every style scales with Dynamic Type.
+extension Font {
+    static let ripDisplay = Font.system(.largeTitle, design: .default).weight(.semibold)
+    static let ripTitle = Font.system(.title2, design: .default).weight(.semibold)
+    static let ripHeadline = Font.system(.headline, design: .default).weight(.semibold)
+    static let ripBody = Font.system(.body)
+    static let ripCallout = Font.system(.callout)
+    static let ripSubheadline = Font.system(.subheadline)
+    static let ripFootnote = Font.system(.footnote)
+    static let ripCaption = Font.system(.caption).weight(.medium)
+    /// Large money figures. Tabular digits so counting never jitters.
+    static let ripValue = Font.system(.largeTitle, design: .default).weight(.semibold).monospacedDigit()
+    static let ripValueSmall = Font.system(.headline, design: .default).weight(.semibold).monospacedDigit()
+    static let ripMono = Font.system(.footnote, design: .monospaced)
+}
+
+extension View {
+    /// Tight tracking for large display text.
+    func displayTracking() -> some View { tracking(-0.6) }
+    /// Small caps-style labels above values.
+    func eyebrow() -> some View {
+        font(.ripCaption).textCase(.uppercase).tracking(0.6).foregroundStyle(Theme.textTertiary)
+    }
+}

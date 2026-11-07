@@ -1,0 +1,303 @@
+import Foundation
+
+/// An in-memory server that follows the same rules as apps/api: provably fair
+/// HMAC draws, integer-cent money, buyback decay, idempotent purchases. Used
+/// for previews, offline work and screenshot QA. Never shipped as the live backend.
+@MainActor
+final class MockAPIClient: APIClient {
+    private struct StoredPull {
+        var view: PullView
+        let fmv: Cents
+        let createdAt: Date
+    }
+
+    private let catalog = MockCatalog.packs
+    private var signedIn: Bool
+    private var balance = Cents(100_000)
+    private var transactions: [WalletTransaction] = []
+    private var serverSeed = MockAPIClient.randomHex(32)
+    private var clientSeed = String(UUID().uuidString.prefix(12)).lowercased().replacingOccurrences(of: "-", with: "")
+    private var nonce = 0
+    private var pulls: [String: StoredPull] = [:]
+    private var order: [String] = []
+    private var idempotent: [String: PurchaseResponse] = [:]
+    private var sold: [String: SellResponse] = [:]
+    private var now: () -> Date = Date.init
+
+    /// DEBUG only: steer demo pulls to a rarity by consuming nonces until one lands there.
+    /// Every pull still carries a valid proof for the nonce it actually used.
+    var forcedRarity: Rarity?
+    var latency: Duration = .milliseconds(350)
+
+    init(signedIn: Bool = false) {
+        self.signedIn = signedIn
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: balance, createdAt: Date().addingTimeInterval(-86_400)))
+    }
+
+    var isAuthenticated: Bool { signedIn }
+
+    // MARK: Auth
+
+    func startEmailAuth(email: String) async throws -> AuthStartResponse {
+        try await pause()
+        guard email.contains("@") else { throw APIError.server(status: 400, code: "VALIDATION", message: "Enter a valid email address.") }
+        return AuthStartResponse(ok: true, devCode: "424242")
+    }
+
+    func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse {
+        try await pause()
+        guard code == "424242" else { throw APIError.server(status: 400, code: "VALIDATION", message: "That code is incorrect or expired.") }
+        signedIn = true
+        return AuthVerifyResponse(token: "mock", user: user(email: email))
+    }
+
+    func logout() async { signedIn = false }
+
+    // MARK: Reads
+
+    func me() async throws -> MeResponse {
+        try await pause(short: true)
+        return MeResponse(user: user(email: "you@example.com"), balanceCents: balance, fairness: fairness)
+    }
+
+    func categories() async throws -> [Category] { [Category(id: "coins", displayName: "Coins")] }
+
+    func packs() async throws -> [PackSummary] {
+        try await pause(short: true)
+        return catalog.map { detail(for: $0).summary }
+    }
+
+    func pack(id: String) async throws -> PackDetail {
+        try await pause(short: true)
+        guard let p = catalog.first(where: { $0.id == id }) else { throw notFound() }
+        return detail(for: p)
+    }
+
+    func pulls(limit: Int) async throws -> [PullView] {
+        try await pause(short: true)
+        return order.reversed().prefix(limit).compactMap { refreshed($0) }
+    }
+
+    func pull(id: String) async throws -> PullView {
+        guard let v = refreshed(id) else { throw notFound() }
+        return v
+    }
+
+    func vault() async throws -> VaultResponse {
+        try await pause(short: true)
+        let items = order.reversed().compactMap { refreshed($0) }.filter { $0.status == .revealed || $0.status == .vaulted }
+        return VaultResponse(items: items, totalValueCents: items.reduce(.zero) { $0 + $1.item.fmvCents })
+    }
+
+    func wallet() async throws -> WalletResponse {
+        try await pause(short: true)
+        return WalletResponse(balanceCents: balance, transactions: transactions.reversed())
+    }
+
+    // MARK: Money
+
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String) async throws -> PurchaseResponse {
+        try await pause()
+        if let replay = idempotent[idempotencyKey] {
+            return PurchaseResponse(pull: refreshed(replay.pull.id) ?? replay.pull, balanceCents: balance, replayed: true)
+        }
+        guard let pack = catalog.first(where: { $0.id == packId }) else { throw notFound() }
+        let price = Cents(pack.price)
+        if let expectedPrice, expectedPrice != price {
+            throw APIError.server(status: 409, code: "PRICE_CHANGED", message: "The price changed to \(price.formatted).")
+        }
+        guard balance >= price else {
+            throw APIError.server(status: 402, code: "INSUFFICIENT_FUNDS", message: "Not enough balance for this pack.")
+        }
+
+        let pool = poolEntries(pack)
+        var draw: FairnessVerifier.Draw
+        var usedNonce: Int
+        var attempts = 0
+        repeat {
+            usedNonce = nonce
+            nonce += 1
+            draw = FairnessVerifier.draw(serverSeed: serverSeed, clientSeed: clientSeed, nonce: usedNonce, pool: pool)!
+            attempts += 1
+        } while forcedRarity != nil && attempts < 5_000 && rarityOf(itemId: draw.selectedItemId, pack: pack) != forcedRarity
+
+        let coin = coinFor(itemId: draw.selectedItemId, pack: pack)
+        balance = balance - price
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "pack_purchase", description: pack.name, amountCents: Cents(-price.value), createdAt: now()))
+
+        let pullId = UUID().uuidString.lowercased()
+        let card = MockCatalog.card(for: coin, id: "\(draw.selectedItemId)")
+        let created = now()
+        let proof = FairnessProof(
+            serverSeedHash: FairnessVerifier.sha256Hex(serverSeed), clientSeed: clientSeed, nonce: usedNonce,
+            hmacHex: draw.hmacHex, roll: String(draw.roll), totalWeight: String(draw.totalWeight),
+            selectedIndex: draw.selectedIndex, serverSeed: nil, poolSize: pool.count,
+            poolSnapshot: FairnessVerifier.canonical(pool), selectedItemId: draw.selectedItemId
+        )
+        let view = PullView(
+            id: pullId, packId: pack.id, packName: pack.name, status: .revealed, priceCents: price,
+            fmvAtRevealCents: card.fmvCents, rarity: MockCatalog.rarity(fmv: card.fmvCents, price: price), item: card,
+            buyback: offer(fmv: card.fmvCents, createdAt: created, status: .revealed), fairness: proof,
+            createdAt: created, soldForCents: nil
+        )
+        pulls[pullId] = StoredPull(view: view, fmv: card.fmvCents, createdAt: created)
+        order.append(pullId)
+        let res = PurchaseResponse(pull: view, balanceCents: balance, replayed: false)
+        idempotent[idempotencyKey] = res
+        return res
+    }
+
+    func sell(pullId: String, expectedOffer: Cents?, idempotencyKey: String) async throws -> SellResponse {
+        try await pause()
+        if let replay = sold[idempotencyKey] { return replay }
+        guard let stored = pulls[pullId], let current = refreshed(pullId) else { throw notFound() }
+        guard current.buyback.available else {
+            throw APIError.server(status: 409, code: "INVALID_STATE", message: "This item can't be sold back.")
+        }
+        if let expectedOffer, current.buyback.offerCents < expectedOffer {
+            throw APIError.server(status: 409, code: "PRICE_CHANGED", message: "The offer is now \(current.buyback.offerCents.formatted).")
+        }
+        let amount = current.buyback.offerCents
+        balance = balance + amount
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "buyback", description: "Sold \(stored.view.item.title)", amountCents: amount, createdAt: now()))
+        pulls[pullId]?.view = copy(stored.view, status: .sold, soldFor: amount)
+        let res = SellResponse(pull: refreshed(pullId)!, balanceCents: balance, soldForCents: amount)
+        sold[idempotencyKey] = res
+        return res
+    }
+
+    func keepInVault(pullId: String) async throws -> PullView {
+        try await pause(short: true)
+        guard let stored = pulls[pullId] else { throw notFound() }
+        if stored.view.status == .revealed { pulls[pullId]?.view = copy(stored.view, status: .vaulted, soldFor: nil) }
+        return refreshed(pullId)!
+    }
+
+    func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse {
+        try await pause()
+        guard (100...1_000_000).contains(amount.value) else { throw APIError.server(status: 400, code: "VALIDATION", message: "Deposits must be between $1.00 and $10,000.00.") }
+        balance = balance + amount
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: amount, createdAt: now()))
+        return DepositResponse(deposit: DepositInfo(id: UUID().uuidString, status: "succeeded", amountCents: amount), clientSecret: nil, balanceCents: balance)
+    }
+
+    // MARK: Fairness
+
+    func setClientSeed(_ seed: String) async throws -> FairnessState {
+        try await pause(short: true)
+        guard seed.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil else {
+            throw APIError.server(status: 400, code: "VALIDATION", message: "Use 1 to 64 letters, numbers, dashes or underscores.")
+        }
+        clientSeed = seed
+        return fairness
+    }
+
+    func rotateSeed() async throws -> RotateResponse {
+        try await pause()
+        let revealed = RevealedSeed(serverSeed: serverSeed, serverSeedHash: FairnessVerifier.sha256Hex(serverSeed), clientSeed: clientSeed, noncesUsed: nonce)
+        // Reveal the old seed on every pull that used it.
+        for (id, stored) in pulls where stored.view.fairness.serverSeedHash == revealed.serverSeedHash && stored.view.fairness.serverSeed == nil {
+            pulls[id]?.view = copy(stored.view, revealedSeed: serverSeed)
+        }
+        serverSeed = Self.randomHex(32)
+        nonce = 0
+        return RotateResponse(revealed: revealed, next: fairness)
+    }
+
+    // MARK: Helpers
+
+    private var fairness: FairnessState {
+        FairnessState(serverSeedHash: FairnessVerifier.sha256Hex(serverSeed), clientSeed: clientSeed, nextNonce: nonce)
+    }
+
+    private func user(email: String) -> User {
+        User(id: "00000000-0000-4000-8000-00000000c0de", email: email, displayName: nil, role: .user, kycStatus: .none, createdAt: Date().addingTimeInterval(-86_400 * 3))
+    }
+
+    private func itemId(_ pack: MockCatalog.Pack, _ index: Int) -> String {
+        "\(pack.slug)-\(String(format: "%02d", index))-\(pack.pool[index].coin.key)"
+    }
+
+    private func poolEntries(_ pack: MockCatalog.Pack) -> [PoolEntry] {
+        pack.pool.indices.map { PoolEntry(itemId: itemId(pack, $0), weight: pack.pool[$0].weight) }
+    }
+
+    private func coinFor(itemId: String, pack: MockCatalog.Pack) -> MockCatalog.Coin {
+        pack.pool.indices.first { self.itemId(pack, $0) == itemId }.map { pack.pool[$0].coin } ?? pack.pool[0].coin
+    }
+
+    private func rarityOf(itemId: String, pack: MockCatalog.Pack) -> Rarity {
+        MockCatalog.rarity(fmv: Cents(coinFor(itemId: itemId, pack: pack).fmv), price: Cents(pack.price))
+    }
+
+    private func detail(for pack: MockCatalog.Pack) -> PackDetail {
+        let price = Cents(pack.price)
+        let total = pack.pool.reduce(0) { $0 + $1.weight }
+        let weighted = pack.pool.reduce(Int64(0)) { $0 + Int64($1.weight) * $1.coin.fmv }
+        let ev = Cents(weighted / Int64(total))
+        let evBps = Int(weighted * 10_000 / (Int64(total) * pack.price))
+        let atLeast = pack.pool.filter { $0.coin.fmv >= pack.price }.reduce(0) { $0 + $1.weight }
+        let odds = pack.pool.indices.map { i -> OddsRow in
+            let entry = pack.pool[i]
+            let card = MockCatalog.card(for: entry.coin, id: itemId(pack, i))
+            return OddsRow(item: card, rarity: MockCatalog.rarity(fmv: card.fmvCents, price: price), weight: entry.weight, probabilityPpm: entry.weight * 1_000_000 / total)
+        }.sorted { $0.item.fmvCents > $1.item.fmvCents }
+        let rarityOdds = Rarity.allCases.map { r in
+            RarityOdds(rarity: r, probabilityPpm: odds.filter { $0.rarity == r }.reduce(0) { $0 + $1.weight } * 1_000_000 / total)
+        }
+        return PackDetail(
+            id: pack.id, slug: pack.slug, name: pack.name, description: pack.description, categoryId: "coins", tier: pack.tier,
+            priceCents: price, imageUrl: nil, status: .active, evCents: ev, evRatioBps: evBps, poolSize: pack.pool.count,
+            chanceAtLeastPricePpm: atLeast * 1_000_000 / total, topItems: Array(odds.prefix(3).map(\.item)),
+            totalWeight: String(total), evBand: EvBand(targetBps: 9_000, lowBps: 8_500, highBps: 9_500),
+            odds: odds, rarityOdds: rarityOdds, fairness: signedIn ? fairness : nil
+        )
+    }
+
+    private func offer(fmv: Cents, createdAt: Date, status: PullStatus) -> BuybackOffer {
+        let available = status == .revealed || status == .vaulted
+        let elapsed = now().timeIntervalSince(createdAt)
+        let steps: [(until: TimeInterval?, bps: Int)] = [(120, 10_000), (86_400, 9_000), (nil, 8_000)]
+        var bps = 8_000
+        var next: Date?
+        var nextBps: Int?
+        for (i, step) in steps.enumerated() {
+            if let until = step.until, elapsed >= until { continue }
+            bps = step.bps
+            if let until = step.until { next = createdAt.addingTimeInterval(until); nextBps = steps[i + 1].bps }
+            break
+        }
+        return BuybackOffer(available: available, offerCents: available ? fmv.applying(bps: bps) : .zero, bps: bps, nextChangeAt: available ? next : nil, nextBps: available ? nextBps : nil)
+    }
+
+    private func refreshed(_ id: String) -> PullView? {
+        guard let s = pulls[id] else { return nil }
+        let v = s.view
+        return PullView(id: v.id, packId: v.packId, packName: v.packName, status: v.status, priceCents: v.priceCents,
+                        fmvAtRevealCents: v.fmvAtRevealCents, rarity: v.rarity, item: v.item,
+                        buyback: offer(fmv: s.fmv, createdAt: s.createdAt, status: v.status), fairness: v.fairness,
+                        createdAt: v.createdAt, soldForCents: v.soldForCents)
+    }
+
+    private func copy(_ v: PullView, status: PullStatus? = nil, soldFor: Cents? = nil, revealedSeed: String? = nil) -> PullView {
+        let f = v.fairness
+        let proof = revealedSeed == nil ? f : FairnessProof(
+            serverSeedHash: f.serverSeedHash, clientSeed: f.clientSeed, nonce: f.nonce, hmacHex: f.hmacHex, roll: f.roll,
+            totalWeight: f.totalWeight, selectedIndex: f.selectedIndex, serverSeed: revealedSeed, poolSize: f.poolSize,
+            poolSnapshot: f.poolSnapshot, selectedItemId: f.selectedItemId)
+        return PullView(id: v.id, packId: v.packId, packName: v.packName, status: status ?? v.status, priceCents: v.priceCents,
+                        fmvAtRevealCents: v.fmvAtRevealCents, rarity: v.rarity, item: v.item, buyback: v.buyback,
+                        fairness: proof, createdAt: v.createdAt, soldForCents: soldFor ?? v.soldForCents)
+    }
+
+    private func notFound() -> APIError { .server(status: 404, code: "NOT_FOUND", message: "Not found.") }
+
+    private func pause(short: Bool = false) async throws {
+        try await Task.sleep(for: short ? latency / 3 : latency)
+    }
+
+    private static func randomHex(_ bytes: Int) -> String {
+        var g = SystemRandomNumberGenerator()
+        return (0..<bytes).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &g)) }.joined()
+    }
+}

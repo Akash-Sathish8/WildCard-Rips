@@ -1,0 +1,74 @@
+name: Rip
+options:
+  bundleIdPrefix: dev.akash
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 0.1.0
+targets:
+  Rip:
+    type: application
+    platform: iOS
+    sources:
+      - path: Rip
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
+        PRODUCT_NAME: Rip
+        INFOPLIST_KEY_CFBundleDisplayName: Rip
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_NSMotionUsageDescription: Tilting your phone moves the light across packs and cards.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+        # Dev server allows plain http on localhost only.
+    info:
+      path: Rip/Resources/Info.plist
+      properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        RipAPIBaseURL: http://localhost:4000
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+  RipTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: RipTests
+    dependencies:
+      - target: Rip
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.akash.RipTests
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: $(TEST_HOST)
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Rip.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Rip
+schemes:
+  Rip:
+    build:
+      targets:
+        Rip: all
+        RipTests: [test]
+    run:
+      config: Debug
+      environmentVariables:
+        RIP_API_MODE: mock
+    test:
+      config: Debug
+      targets:
+        - RipTests

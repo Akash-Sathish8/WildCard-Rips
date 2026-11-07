@@ -33,6 +33,7 @@ struct PacksView: View {
                 .padding(.bottom, 24)
             }
             .background(Theme.background)
+            .demoScrollAnchor()
             .navigationTitle("Packs")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) }
@@ -43,9 +44,9 @@ struct PacksView: View {
             .refreshable { await load() }
             .task { await load() }
             .task {
-                if ProcessInfo.processInfo.environment["DEMO_SCREEN"].map({ ["pack", "rip"].contains($0) }) == true {
+                if ["pack", "rip"].contains(Demo.screen ?? "") {
                     if packs.isEmpty { await load() }
-                    let slug = ProcessInfo.processInfo.environment["DEMO_PACK"] ?? "silver-standard"
+                    let slug = Demo.pack ?? "silver-standard"
                     if let p = packs.first(where: { $0.slug == slug }) { path.append(p.id) }
                 }
             }

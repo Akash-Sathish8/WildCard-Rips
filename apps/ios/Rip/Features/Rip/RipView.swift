@@ -332,7 +332,7 @@ struct RipView: View {
         }
         withAnimation(Motion.standard) { readyToFlip = true }
         #if DEBUG
-        if ProcessInfo.processInfo.environment["DEMO_AUTOPLAY"] != nil {
+        if Demo.ripReaches("revealed") {
             try? await Task.sleep(for: .milliseconds(500))
             flip()
         }
@@ -368,7 +368,16 @@ struct RipView: View {
             }
             withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: countDuration)) { count = 1 }
             try? await Task.sleep(for: .seconds(countDuration * 0.75))
+            #if DEBUG
+            if Demo.ripStage == "revealed" { return }
+            #endif
             withAnimation(reduceMotion ? Motion.fade : Motion.sheet) { showPanel = true }
+            #if DEBUG
+            if Demo.ripStage == "sold" || Demo.ripStage == "vaulted" {
+                try? await Task.sleep(for: .milliseconds(900))
+                if Demo.ripStage == "sold" { await sell() } else { await vault() }
+            }
+            #endif
         }
     }
 
@@ -490,7 +499,10 @@ struct RipView: View {
             withAnimation(Motion.standard) { tear = 0 }
         }
         #if DEBUG
-        if ProcessInfo.processInfo.environment["DEMO_AUTOPLAY"] != nil, pull != nil {
+        if pull != nil, Demo.ripStage == "tearing" {
+            try? await Task.sleep(for: .milliseconds(500))
+            tear = 0.55
+        } else if pull != nil, Demo.ripReaches("building") {
             try? await Task.sleep(for: .milliseconds(700))
             for step in 1...20 {
                 tear = CGFloat(step) / 20 * 0.8

@@ -3,9 +3,9 @@ import SwiftUI
 struct SignInView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var email = ""
+    @State private var email = Demo.signInStep == "code" ? "you@example.com" : ""
     @State private var code = ""
-    @State private var step: Step = .email
+    @State private var step: Step = Demo.signInStep == "code" ? .code : .email
     @State private var working = false
     @State private var error: String?
     @State private var appeared = false

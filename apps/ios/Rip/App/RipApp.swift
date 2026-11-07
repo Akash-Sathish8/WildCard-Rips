@@ -57,7 +57,7 @@ struct MainTabs: View {
     }
 
     private static var initialTab: TabID {
-        switch ProcessInfo.processInfo.environment["DEMO_SCREEN"] {
+        switch Demo.screen {
         case "vault": .vault
         case "wallet": .wallet
         case "profile", "fairness": .profile

@@ -204,6 +204,33 @@ final class MockAPIClient: APIClient {
         return RotateResponse(revealed: revealed, next: fairness)
     }
 
+    #if DEBUG
+    /// Pre-fill state for QA launches: a vault with one pull of each tier and a
+    /// revealed seed (so proofs verify), or an empty balance for the error stage.
+    func prepareDemo() async {
+        let savedLatency = latency
+        let savedRarity = forcedRarity
+        latency = .zero
+        if Demo.seedPulls {
+            let plan: [(String, Rarity)] = [
+                ("gold-reserve", .legendary), ("mint-condition", .epic), ("silver-standard", .rare),
+                ("mint-condition", .uncommon), ("silver-standard", .common),
+            ]
+            for (slug, rarity) in plan {
+                guard let pack = catalog.first(where: { $0.slug == slug }) else { continue }
+                forcedRarity = rarity
+                if let res = try? await purchase(packId: pack.id, expectedPrice: nil, idempotencyKey: IdempotencyKey.make("demo")) {
+                    _ = try? await keepInVault(pullId: res.pull.id)
+                }
+            }
+            _ = try? await rotateSeed()
+        }
+        if Demo.ripStage == "error" { balance = .zero }
+        forcedRarity = savedRarity
+        latency = savedLatency
+    }
+    #endif
+
     // MARK: Helpers
 
     private var fairness: FairnessState {

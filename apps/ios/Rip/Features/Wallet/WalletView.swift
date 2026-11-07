@@ -65,6 +65,7 @@ struct WalletView: View {
             .navigationTitle("Wallet")
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
+            .task { if Demo.sheet == "deposit" { depositing = true } }
             .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) { DepositSheet() }
         }
     }

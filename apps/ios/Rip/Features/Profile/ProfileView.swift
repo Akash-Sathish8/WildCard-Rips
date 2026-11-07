@@ -46,7 +46,7 @@ struct ProfileView: View {
             .navigationTitle("Profile")
             .navigationDestination(for: String.self) { _ in FairnessView() }
             .onAppear {
-                if ProcessInfo.processInfo.environment["DEMO_SCREEN"] == "fairness", path.isEmpty { path.append("fairness") }
+                if Demo.screen == "fairness", path.isEmpty { path.append("fairness") }
             }
         }
     }
@@ -136,6 +136,7 @@ struct FairnessView: View {
         .task {
             clientSeed = app.fairness?.clientSeed ?? ""
             await loadPulls()
+            if Demo.sheet == "proof", proof == nil { proof = pulls.first }
         }
         .sheet(item: $proof) { PullFairnessSheet(pull: $0) }
     }

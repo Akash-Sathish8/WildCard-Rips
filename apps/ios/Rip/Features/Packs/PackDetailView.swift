@@ -21,6 +21,7 @@ struct PackDetailView: View {
             }
         }
         .background(Theme.background)
+        .demoScrollAnchor()
         .navigationTitle(detail?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) } }
@@ -28,7 +29,7 @@ struct PackDetailView: View {
         .task { await load() }
         .task {
             #if DEBUG
-            if ProcessInfo.processInfo.environment["DEMO_SCREEN"] == "rip" {
+            if Demo.screen == "rip" {
                 try? await Task.sleep(for: .milliseconds(400))
                 ripping = true
             }
@@ -51,18 +52,24 @@ struct PackDetailView: View {
     private func content(_ d: PackDetail) -> some View {
         let theme = PackTheme.forTier(d.tier)
         VStack(alignment: .leading, spacing: 24) {
-            // Hero
-            ZStack {
-                LinearGradient(colors: [theme.base, theme.baseDeep], startPoint: .top, endPoint: .bottom)
-                GuillocheRosette(loops: 12, layers: 10, inner: 0.2, amplitude: 0.2)
-                    .stroke(theme.foil.opacity(0.07), lineWidth: 0.5)
-                    .frame(width: 520, height: 520)
-                PackArt(name: d.name, tier: d.tier, price: d.priceCents, tilt: tilt.tilt)
-                    .frame(width: 168)
-                    .rotation3DEffect(.degrees(Double(tilt.tilt.width) * 8), axis: (0, 1, 0), perspective: 0.6)
-                    .padding(.vertical, 28)
-            }
-            .frame(height: 320)
+            // Hero. The layout size is fixed by the frame alone; decorative layers
+            // live in background/overlay so they can never widen the scroll content.
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 320)
+                .background {
+                    ZStack {
+                        LinearGradient(colors: [theme.base, theme.baseDeep], startPoint: .top, endPoint: .bottom)
+                        GuillocheRosette(loops: 12, layers: 10, inner: 0.2, amplitude: 0.2)
+                            .stroke(theme.foil.opacity(0.07), lineWidth: 0.5)
+                            .frame(width: 520, height: 520)
+                    }
+                }
+                .overlay {
+                    PackArt(name: d.name, tier: d.tier, price: d.priceCents, tilt: tilt.tilt)
+                        .frame(width: 168)
+                        .rotation3DEffect(.degrees(Double(tilt.tilt.width) * 8), axis: (0, 1, 0), perspective: 0.6)
+                }
             .clipShape(.rect(cornerRadius: Theme.radiusLarge, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).strokeBorder(Theme.hairline) }
 

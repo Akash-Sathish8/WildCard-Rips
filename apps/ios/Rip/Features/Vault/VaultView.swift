@@ -42,6 +42,7 @@ struct VaultView: View {
                 }
             }
             .background(Theme.background)
+            .demoScrollAnchor()
             .navigationTitle("Vault")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) } }
             .refreshable { await load() }
@@ -56,6 +57,7 @@ struct VaultView: View {
         do {
             let v = try await app.api.vault()
             withAnimation(Motion.standard) { vault = v }
+            if Demo.sheet == "item", selected == nil, let first = v.items.first { selected = first }
             error = nil
         } catch {
             self.error = error.localizedDescription

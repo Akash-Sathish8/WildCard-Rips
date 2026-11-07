@@ -30,14 +30,17 @@ final class AppModel {
             let raw = env["RIP_API_BASE_URL"] ?? (Bundle.main.object(forInfoDictionaryKey: "RipAPIBaseURL") as? String) ?? "http://localhost:4000"
             return AppModel(api: LiveAPIClient(baseURL: URL(string: raw)!))
         }
-        let mock = MockAPIClient(signedIn: env["DEMO_SCREEN"] != nil && env["DEMO_SCREEN"] != "signin")
+        let mock = MockAPIClient(signedIn: Demo.screen != nil && Demo.screen != "signin")
         #if DEBUG
-        if let r = env["DEMO_RARITY"].flatMap(Rarity.init(rawValue:)) { mock.forcedRarity = r }
+        if let r = Demo.value("DEMO_RARITY").flatMap(Rarity.init(rawValue:)) { mock.forcedRarity = r }
         #endif
         return AppModel(api: mock)
     }
 
     func bootstrap() async {
+        #if DEBUG
+        if let mock = api as? MockAPIClient { await mock.prepareDemo() }
+        #endif
         guard api.isAuthenticated else { phase = .signedOut; return }
         await refresh()
         if phase == .launching { phase = user == nil ? .signedOut : .signedIn }

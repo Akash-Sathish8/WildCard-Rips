@@ -1,0 +1,88 @@
+import { eq } from 'drizzle-orm';
+import { schema, type DbOrTx } from '@rip/db';
+import { writeAudit } from '../audit';
+import type { Item } from '../categories/plugin';
+import { inTransaction, type Actor, type CoreContext } from '../context';
+import { DomainError } from '../errors';
+import { postInventoryIntake } from '../ledger/operations';
+import type { Cents } from '../money';
+import { refreshItemPrice } from '../pricing/pricing';
+
+export type ItemRow = typeof schema.items.$inferSelect;
+
+/** Map a DB row to the plugin-facing Item, re-validating attributes against the category schema. */
+export function toPluginItem(ctx: CoreContext, row: ItemRow): Item {
+  const plugin = ctx.registry.get(row.categoryId);
+  const parsed = plugin.itemSchema.safeParse(row.attributes);
+  if (!parsed.success) throw new Error(`item ${row.id} has attributes invalid for ${row.categoryId}`);
+  return { id: row.id, categoryId: row.categoryId, title: row.title, attributes: parsed.data, costBasisCents: row.costBasisCents };
+}
+
+export async function getItem(db: DbOrTx, itemId: string): Promise<ItemRow> {
+  const [row] = await db.select().from(schema.items).where(eq(schema.items.id, itemId));
+  if (!row) throw new DomainError('NOT_FOUND', 'Item not found', { itemId });
+  return row;
+}
+
+export interface IntakeInput {
+  categoryId: string;
+  title: string;
+  attributes: unknown;
+  costBasisCents: Cents;
+  storageLocation?: string;
+  photos?: string[];
+}
+
+export interface IntakeResult {
+  item: ItemRow;
+  authenticated: boolean;
+  reasons: string[];
+}
+
+/**
+ * Receive an item into inventory: validate category fields, authenticate it
+ * (outside any DB transaction, since it may call an external service), record
+ * it with its cost basis on the ledger, then fetch an initial price.
+ */
+export async function intakeItem(ctx: CoreContext, actor: Actor, input: IntakeInput): Promise<IntakeResult> {
+  const plugin = ctx.registry.get(input.categoryId);
+  const parsed = plugin.itemSchema.safeParse(input.attributes);
+  if (!parsed.success) {
+    throw new DomainError('VALIDATION', 'Item attributes are invalid for this category', {
+      issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+    });
+  }
+  if (!input.title.trim()) throw new DomainError('VALIDATION', 'Title is required');
+  if (input.costBasisCents < 0n) throw new DomainError('VALIDATION', 'Cost basis cannot be negative');
+
+  const auth = await plugin.authenticate({ categoryId: input.categoryId, title: input.title, attributes: parsed.data });
+
+  const item = await inTransaction(ctx.db, async (tx) => {
+    const [row] = await tx
+      .insert(schema.items)
+      .values({
+        categoryId: input.categoryId,
+        title: input.title.trim(),
+        attributes: parsed.data as Record<string, unknown>,
+        status: auth.ok ? 'available' : 'auth_failed',
+        costBasisCents: input.costBasisCents,
+        authResult: { ...auth, checkedAt: auth.checkedAt.toISOString() },
+        authenticatedAt: auth.ok ? auth.checkedAt : null,
+        storageLocation: input.storageLocation ?? null,
+        photos: input.photos ?? [],
+      })
+      .returning();
+    await postInventoryIntake(tx, { itemId: row!.id, cost: input.costBasisCents });
+    await writeAudit(tx, {
+      actor,
+      action: 'inventory.intake',
+      entityType: 'item',
+      entityId: row!.id,
+      after: { categoryId: row!.categoryId, title: row!.title, status: row!.status, costBasisCents: row!.costBasisCents, auth: { ok: auth.ok, method: auth.method, reasons: auth.reasons } },
+    });
+    return row!;
+  });
+
+  if (auth.ok) await refreshItemPrice(ctx, item.id);
+  return { item: await getItem(ctx.db, item.id), authenticated: auth.ok, reasons: auth.reasons };
+}

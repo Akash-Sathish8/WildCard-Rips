@@ -1,0 +1,66 @@
+export type DomainErrorCode =
+  | 'VALIDATION'
+  | 'NOT_FOUND'
+  | 'FORBIDDEN'
+  | 'UNAUTHENTICATED'
+  | 'INVALID_STATE'
+  | 'CATEGORY_UNKNOWN'
+  | 'INSUFFICIENT_FUNDS'
+  | 'PACK_UNAVAILABLE'
+  | 'PRICE_CHANGED'
+  | 'IDEMPOTENCY_CONFLICT'
+  | 'LEDGER_UNBALANCED'
+  | 'REGION_UNKNOWN'
+  | 'REGION_BLOCKED'
+  | 'FEATURE_DISABLED'
+  | 'KYC_REQUIRED'
+  | 'AGE_RESTRICTED'
+  | 'LIMIT_EXCEEDED'
+  | 'SELF_EXCLUDED'
+  | 'COOL_OFF'
+  | 'RATE_LIMITED'
+  | 'INTERNAL';
+
+const HTTP_STATUS: Record<DomainErrorCode, number> = {
+  INTERNAL: 500,
+  VALIDATION: 400,
+  NOT_FOUND: 404,
+  FORBIDDEN: 403,
+  UNAUTHENTICATED: 401,
+  INVALID_STATE: 409,
+  CATEGORY_UNKNOWN: 400,
+  INSUFFICIENT_FUNDS: 402,
+  PACK_UNAVAILABLE: 409,
+  PRICE_CHANGED: 409,
+  IDEMPOTENCY_CONFLICT: 422,
+  LEDGER_UNBALANCED: 500,
+  REGION_UNKNOWN: 451,
+  REGION_BLOCKED: 451,
+  FEATURE_DISABLED: 451,
+  KYC_REQUIRED: 403,
+  AGE_RESTRICTED: 403,
+  LIMIT_EXCEEDED: 403,
+  SELF_EXCLUDED: 403,
+  COOL_OFF: 403,
+  RATE_LIMITED: 429,
+};
+
+export class DomainError extends Error {
+  readonly code: DomainErrorCode;
+  readonly details: Record<string, unknown> | undefined;
+
+  constructor(code: DomainErrorCode, message: string, details?: Record<string, unknown>) {
+    super(message);
+    this.name = 'DomainError';
+    this.code = code;
+    this.details = details;
+  }
+
+  get httpStatus(): number {
+    return HTTP_STATUS[this.code];
+  }
+}
+
+export function isDomainError(err: unknown, code?: DomainErrorCode): err is DomainError {
+  return err instanceof DomainError && (code === undefined || err.code === code);
+}

@@ -1,0 +1,216 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { schema } from '@rip/db';
+import { createTestDb, truncateAll } from '@rip/db/testing';
+import { activatePack, addToPool, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
+import { buildApp } from '../src/app';
+import { fakePayments, headerGeoProvider } from '../src/providers';
+import { buildRegistry } from '../src/registry';
+
+const handle = createTestDb();
+const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
+const ctx: CoreContext = {
+  db: handle.db,
+  registry: buildRegistry({ COINS_CERT_VERIFIER: 'fixture', METALS_SPOT_PROVIDER: 'fixture' }),
+  seedKey: randomBytes(32),
+  alerts: { send() {} },
+  now: () => clock.now,
+};
+let app: FastifyInstance;
+let packId: string;
+const REGION = { 'x-dev-region': 'US-NC' };
+
+beforeAll(async () => {
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  await handle.db.insert(schema.blockedRegions).values({ code: 'US-WA' });
+  app = await buildApp({
+    ctx,
+    geo: headerGeoProvider,
+    payments: fakePayments,
+    email: { name: 'test', async sendLoginCode() {} },
+    sessionSecret: 'x'.repeat(48),
+    exposeDevCodes: true,
+    logger: false,
+  });
+
+  const actor = { type: 'system', name: 'test' } as const;
+  const ids: string[] = [];
+  const values = [1500, 1800, 2200, 2600, 4500, 9000];
+  for (const [i, guide] of values.entries()) {
+    const { item } = await intakeItem(ctx, actor, {
+      categoryId: 'coins',
+      title: `Test coin ${i}`,
+      attributes: {
+        grader: 'PCGS', certNumber: `3${String(i).padStart(7, '0')}`, grade: 'MS65', designation: null, year: 2000 + i,
+        mintMark: null, denomination: '1c', country: 'US', series: 'Test', metal: 'copper', metalContentMicroOzt: 0, guideValueCents: String(guide),
+      },
+      costBasisCents: BigInt(guide) * 8n / 10n,
+    });
+    ids.push(item.id);
+  }
+  const pack = await createPack(ctx, actor, {
+    slug: 'api-test', name: 'API Test Pack', categoryId: 'coins', tier: 'starter', priceCents: 2500n,
+    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 1_000_000,
+  });
+  await addToPool(ctx, actor, pack.id, ids.map((itemId) => ({ itemId, weight: 1 })));
+  await activatePack(ctx, actor, pack.id);
+  packId = pack.id;
+});
+
+afterAll(async () => {
+  await app.close();
+  await handle.close();
+});
+
+async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
+  const start = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email }, headers: REGION });
+  expect(start.statusCode).toBe(200);
+  const { devCode } = start.json();
+  expect(devCode).toMatch(/^\d{6}$/);
+  const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: devCode }, headers: REGION });
+  expect(verify.statusCode).toBe(200);
+  return verify.json().token;
+}
+
+const auth = (token: string, extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...extra });
+
+describe('API main flow', () => {
+  it('auth -> deposit -> browse -> purchase -> sell', async () => {
+    const token = await signIn();
+
+    const me = await app.inject({ method: 'GET', url: '/me', headers: auth(token) });
+    expect(me.json()).toMatchObject({ balanceCents: '0', user: { role: 'user', kycStatus: 'none' } });
+    expect(me.json().fairness.serverSeedHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-000001' }), payload: { amountCents: '10000' } });
+    expect(dep.statusCode).toBe(200);
+    expect(dep.json()).toMatchObject({ deposit: { status: 'succeeded', amountCents: '10000' }, clientSecret: null, balanceCents: '10000' });
+    const depAgain = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-000001' }), payload: { amountCents: '10000' } });
+    expect(depAgain.json().balanceCents).toBe('10000');
+
+    const list = await app.inject({ method: 'GET', url: '/packs', headers: REGION });
+    const summary = list.json().packs.find((p: { id: string }) => p.id === packId);
+    expect(summary).toMatchObject({ priceCents: '2500', status: 'active', poolSize: 6 });
+    expect(summary.topItems).toHaveLength(3);
+    expect(summary.topItems[0].fmvCents).toBe('9000');
+
+    const detail = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) });
+    expect(detail.json().odds).toHaveLength(6);
+    expect(detail.json().odds[0]).toMatchObject({ rarity: 'epic', weight: 1, probabilityPpm: 166_666 });
+    expect(detail.json().fairness.serverSeedHash).toBe(me.json().fairness.serverSeedHash);
+
+    const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500' } });
+    expect(buy.statusCode).toBe(200);
+    const { pull, balanceCents, replayed } = buy.json();
+    expect(replayed).toBe(false);
+    expect(balanceCents).toBe('7500');
+    expect(pull).toMatchObject({ status: 'revealed', packName: 'API Test Pack', priceCents: '2500', buyback: { available: true, bps: 10_000 } });
+    expect(pull.fairness.poolSnapshot).toHaveLength(6);
+    expect(pull.fairness.selectedItemId).toBe(pull.item.id);
+    expect(pull.item.subtitle).toBe('PCGS MS65 · Copper');
+    expect(pull.createdAt).toBe('2026-11-06T15:00:00.000Z');
+
+    const replay = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500' } });
+    expect(replay.json()).toMatchObject({ replayed: true, pull: { id: pull.id }, balanceCents: '7500' });
+
+    clock.now = new Date(clock.now.getTime() + 121_000);
+    const stale = await app.inject({ method: 'POST', url: `/pulls/${pull.id}/sell`, headers: auth(token, { 'idempotency-key': 'sell-000001' }), payload: { expectedOfferCents: pull.buyback.offerCents } });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe('PRICE_CHANGED');
+    const expected = ((BigInt(pull.fmvAtRevealCents) * 9000n) / 10000n).toString();
+    expect(stale.json().error.details.offerCents).toBe(expected);
+
+    const sell = await app.inject({ method: 'POST', url: `/pulls/${pull.id}/sell`, headers: auth(token, { 'idempotency-key': 'sell-000002' }), payload: { expectedOfferCents: expected } });
+    expect(sell.statusCode).toBe(200);
+    expect(sell.json()).toMatchObject({ soldForCents: expected, pull: { status: 'sold', buyback: { available: false } } });
+    expect(sell.json().balanceCents).toBe((7500n + BigInt(expected)).toString());
+
+    const wallet = await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) });
+    expect(wallet.json().transactions.map((t: { kind: string }) => t.kind)).toEqual(['buyback', 'pack_purchase', 'deposit']);
+  });
+
+  it('vault, pull history and seed rotation reveal', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-vault-1' }), payload: { amountCents: '5000' } });
+    const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-vault-1' }), payload: {} });
+    const pullId = buy.json().pull.id;
+
+    const vaulted = await app.inject({ method: 'POST', url: `/pulls/${pullId}/vault`, headers: { ...auth(token), 'content-type': 'application/json' } });
+    expect(vaulted.statusCode).toBe(200);
+    expect(vaulted.json().pull.status).toBe('vaulted');
+
+    const vault = await app.inject({ method: 'GET', url: '/vault', headers: auth(token) });
+    expect(vault.json().items.map((p: { id: string }) => p.id)).toEqual([pullId]);
+    expect(vault.json().totalValueCents).toBe(vault.json().items[0].item.fmvCents);
+
+    const seed = await app.inject({ method: 'POST', url: '/fairness/client-seed', headers: auth(token), payload: { clientSeed: 'abc_123' } });
+    expect(seed.json()).toMatchObject({ clientSeed: 'abc_123', nextNonce: 1 });
+
+    const rotate = await app.inject({ method: 'POST', url: '/fairness/rotate', headers: auth(token) });
+    expect(rotate.statusCode).toBe(200);
+    expect(rotate.json().revealed.noncesUsed).toBe(1);
+
+    const pulls = await app.inject({ method: 'GET', url: '/pulls?limit=10', headers: auth(token) });
+    expect(pulls.json().pulls[0].fairness.serverSeed).toBe(rotate.json().revealed.serverSeed);
+  });
+});
+
+describe('API errors and guards', () => {
+  it('uses the error envelope and status codes from the contract', async () => {
+    const token = await signIn();
+    const noAuth = await app.inject({ method: 'GET', url: '/me' });
+    expect(noAuth.statusCode).toBe(401);
+    expect(noAuth.json()).toEqual({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue', details: {} } });
+
+    const noKey = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token), payload: {} });
+    expect(noKey.statusCode).toBe(400);
+    expect(noKey.json().error.code).toBe('VALIDATION');
+
+    const broke = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-broke-1' }), payload: {} });
+    expect(broke.statusCode).toBe(402);
+    expect(broke.json().error.code).toBe('INSUFFICIENT_FUNDS');
+
+    const badMoney = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-bad-01' }), payload: { amountCents: 10.5 } });
+    expect(badMoney.statusCode).toBe(400);
+    expect(badMoney.json().error.code).toBe('VALIDATION');
+
+    const missing = await app.inject({ method: 'GET', url: `/pulls/${randomUUID()}`, headers: auth(token) });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error.code).toBe('NOT_FOUND');
+
+    const unknownRoute = await app.inject({ method: 'GET', url: '/nope' });
+    expect(unknownRoute.json().error.code).toBe('NOT_FOUND');
+  });
+
+  it('blocks Washington and requires a location for purchases', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-wa-001' }), payload: { amountCents: '5000' } });
+    const wa = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: { authorization: `Bearer ${token}`, 'x-dev-region': 'US-WA', 'idempotency-key': 'buy-wa-001' }, payload: {} });
+    expect(wa.statusCode).toBe(451);
+    expect(wa.json().error.code).toBe('REGION_BLOCKED');
+    const none = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'buy-none-01' }, payload: {} });
+    expect(none.json().error.code).toBe('REGION_UNKNOWN');
+
+    const signupWa = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email: 'wa@test.local' }, headers: { 'x-dev-region': 'US-WA' } });
+    const verifyWa = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email: 'wa@test.local', code: signupWa.json().devCode }, headers: { 'x-dev-region': 'US-WA' } });
+    expect(verifyWa.json().error.code).toBe('REGION_BLOCKED');
+  });
+
+  it('rejects wrong login codes and rate-limits code requests', async () => {
+    const email = `${randomUUID()}@test.local`;
+    await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email } });
+    const wrong = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: '000000' } });
+    expect(wrong.statusCode).toBe(401);
+    for (let i = 0; i < 4; i++) await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email } });
+    const limited = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email } });
+    expect(limited.statusCode).toBe(429);
+  });
+
+  it('logout revokes the token', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/auth/logout', headers: auth(token) });
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).statusCode).toBe(401);
+  });
+});

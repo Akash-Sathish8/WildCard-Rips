@@ -1,0 +1,482 @@
+/**
+ * Database schema. Money columns are always integer cents in `bigint`,
+ * surfaced to TypeScript as `bigint` (never `number`).
+ *
+ * Invariants enforced in SQL (see migrations/*_ledger_guards.sql):
+ *  - ledger entries per transaction sum to zero (deferred constraint trigger)
+ *  - ledger entries/transactions are immutable
+ *  - ledger_accounts.balance can only change via the entry-insert trigger
+ *  - user cash balances can never be overdrawn (CHECK)
+ *  - audit_log is append-only
+ */
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  bigserial,
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+const money = (name: string) => bigint(name, { mode: 'bigint' });
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+
+// ---------------------------------------------------------------------------
+// Users and auth
+// ---------------------------------------------------------------------------
+
+export const userRole = pgEnum('user_role', ['user', 'admin']);
+export const kycStatus = pgEnum('kyc_status', ['none', 'pending', 'verified', 'rejected']);
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  /** Always stored lower-cased and trimmed. */
+  email: text('email').notNull().unique(),
+  displayName: text('display_name'),
+  role: userRole('role').notNull().default('user'),
+  kycStatus: kycStatus('kyc_status').notNull().default('none'),
+  kycVerifiedAt: ts('kyc_verified_at'),
+  /** Set from the KYC provider; never self-reported. */
+  dateOfBirth: date('date_of_birth', { mode: 'string' }),
+  /** ISO 3166-2 region seen at signup, e.g. "US-NC". */
+  signupRegion: text('signup_region'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** sha256 of the opaque session token. The raw token is never stored. */
+    tokenHash: text('token_hash').notNull().unique(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    expiresAt: ts('expires_at').notNull(),
+    lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
+    revokedAt: ts('revoked_at'),
+    userAgent: text('user_agent'),
+    ip: text('ip'),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);
+
+export const emailLoginCodes = pgTable(
+  'email_login_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    email: text('email').notNull(),
+    codeHash: text('code_hash').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: ts('expires_at').notNull(),
+    consumedAt: ts('consumed_at'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('email_login_codes_email_idx').on(t.email, t.createdAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Double-entry ledger
+// ---------------------------------------------------------------------------
+
+export const ledgerAccountType = pgEnum('ledger_account_type', [
+  'asset',
+  'liability',
+  'equity',
+  'revenue',
+  'expense',
+]);
+
+export const ledgerAccounts = pgTable(
+  'ledger_accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** Stable unique code, e.g. "system:platform_revenue" or "user:<uuid>:cash". */
+    code: text('code').notNull().unique(),
+    /** Account role, e.g. "user_cash", "platform_revenue". */
+    kind: text('kind').notNull(),
+    type: ledgerAccountType('type').notNull(),
+    userId: uuid('user_id').references(() => users.id),
+    currency: text('currency').notNull().default('USD'),
+    /**
+     * Cached signed balance = SUM(ledger_entries.amount) (debits positive).
+     * Maintained only by the ledger_entries insert trigger.
+     */
+    balance: money('balance').notNull().default(sql`0`),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('ledger_accounts_user_kind_uq')
+      .on(t.userId, t.kind)
+      .where(sql`${t.userId} IS NOT NULL`),
+    // A user's cash account is a liability: its signed balance is <= 0.
+    // A positive balance would mean the user owes us money (an overdraft).
+    check('ledger_accounts_user_cash_no_overdraft', sql`${t.kind} <> 'user_cash' OR ${t.balance} <= 0`),
+  ],
+);
+
+export const ledgerTransactions = pgTable('ledger_transactions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull(),
+  /** Globally unique. Re-posting the same key is a no-op at the app layer. */
+  idempotencyKey: text('idempotency_key').notNull().unique(),
+  description: text('description'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const ledgerEntries = pgTable(
+  'ledger_entries',
+  {
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
+    transactionId: uuid('transaction_id')
+      .notNull()
+      .references(() => ledgerTransactions.id),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => ledgerAccounts.id),
+    /** Signed cents. Positive = debit, negative = credit. Never zero. */
+    amount: money('amount').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('ledger_entries_txn_idx').on(t.transactionId),
+    index('ledger_entries_account_idx').on(t.accountId, t.id),
+    check('ledger_entries_nonzero', sql`${t.amount} <> 0`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Payments
+// ---------------------------------------------------------------------------
+
+export const depositStatus = pgEnum('deposit_status', ['pending', 'succeeded', 'failed']);
+
+export const deposits = pgTable(
+  'deposits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    provider: text('provider').notNull(),
+    /** e.g. Stripe PaymentIntent id. */
+    providerRef: text('provider_ref').unique(),
+    amountCents: money('amount_cents').notNull(),
+    status: depositStatus('status').notNull().default('pending'),
+    idempotencyKey: text('idempotency_key').notNull(),
+    ledgerTransactionId: uuid('ledger_transaction_id').references(() => ledgerTransactions.id),
+    failureReason: text('failure_reason'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('deposits_user_idem_uq').on(t.userId, t.idempotencyKey),
+    check('deposits_positive', sql`${t.amountCents} > 0`),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Inventory and pricing
+// ---------------------------------------------------------------------------
+
+export const itemStatus = pgEnum('item_status', [
+  'pending_auth', // intake started, authentication not yet passed
+  'auth_failed', // authentication failed; never sellable
+  'available', // platform-owned, in vault, may be placed in a pool
+  'owned', // pulled by a user, held in vault on their behalf
+  'ship_requested',
+  'shipped',
+  'retired',
+]);
+
+export const items = pgTable(
+  'items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    categoryId: text('category_id').notNull(),
+    title: text('title').notNull(),
+    /** Category-specific fields, validated by the plugin's itemSchema. */
+    attributes: jsonb('attributes').$type<Record<string, unknown>>().notNull(),
+    status: itemStatus('status').notNull().default('pending_auth'),
+    ownerUserId: uuid('owner_user_id').references(() => users.id),
+    /** What the platform paid (or bought it back for). Drives inventory book value. */
+    costBasisCents: money('cost_basis_cents').notNull(),
+    oracleFmvCents: money('oracle_fmv_cents'),
+    oracleFmvSource: text('oracle_fmv_source'),
+    oracleFmvAt: ts('oracle_fmv_at'),
+    fmvOverrideCents: money('fmv_override_cents'),
+    fmvOverrideReason: text('fmv_override_reason'),
+    fmvOverrideAt: ts('fmv_override_at'),
+    /** Effective FMV: a manual override wins over the oracle. */
+    fmvCents: money('fmv_cents').generatedAlwaysAs(
+      sql`COALESCE(fmv_override_cents, oracle_fmv_cents)`,
+    ),
+    authResult: jsonb('auth_result').$type<Record<string, unknown>>(),
+    authenticatedAt: ts('authenticated_at'),
+    vaultProvider: text('vault_provider').notNull().default('internal'),
+    storageLocation: text('storage_location'),
+    photos: jsonb('photos').$type<string[]>().notNull().default([]),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('items_category_status_idx').on(t.categoryId, t.status),
+    index('items_owner_idx').on(t.ownerUserId),
+    check('items_cost_nonneg', sql`${t.costBasisCents} >= 0`),
+    check(
+      'items_owner_matches_status',
+      sql`(${t.status} IN ('owned','ship_requested','shipped')) = (${t.ownerUserId} IS NOT NULL)`,
+    ),
+  ],
+);
+
+export const priceQuotes = pgTable(
+  'price_quotes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => items.id),
+    cents: money('cents').notNull(),
+    floorCents: money('floor_cents'),
+    source: text('source').notNull(),
+    asOf: ts('as_of').notNull(),
+    components: jsonb('components').$type<Record<string, unknown>>().notNull().default({}),
+    isOverride: boolean('is_override').notNull().default(false),
+    reason: text('reason'),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('price_quotes_item_idx').on(t.itemId, t.createdAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Packs, pools, fairness, pulls
+// ---------------------------------------------------------------------------
+
+export const packStatus = pgEnum('pack_status', ['draft', 'active', 'paused', 'archived']);
+
+export const packs = pgTable(
+  'packs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: text('slug').notNull().unique(),
+    name: text('name').notNull(),
+    description: text('description'),
+    categoryId: text('category_id').notNull(),
+    tier: text('tier').notNull(),
+    priceCents: money('price_cents').notNull(),
+    /** Expected value as a ratio of price, in basis points (9000 = 90%). */
+    targetEvBps: integer('target_ev_bps').notNull(),
+    evBandLowBps: integer('ev_band_low_bps').notNull(),
+    evBandHighBps: integer('ev_band_high_bps').notNull(),
+    status: packStatus('status').notNull().default('draft'),
+    pausedReason: text('paused_reason'),
+    pausedAt: ts('paused_at'),
+    imageUrl: text('image_url'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('packs_price_positive', sql`${t.priceCents} > 0`),
+    check(
+      'packs_ev_band_valid',
+      sql`0 <= ${t.evBandLowBps} AND ${t.evBandLowBps} <= ${t.targetEvBps} AND ${t.targetEvBps} <= ${t.evBandHighBps}`,
+    ),
+  ],
+);
+
+export const poolEntryStatus = pgEnum('pool_entry_status', ['active', 'pulled', 'removed']);
+
+export const poolEntries = pgTable(
+  'pool_entries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    packId: uuid('pack_id')
+      .notNull()
+      .references(() => packs.id),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => items.id),
+    weight: integer('weight').notNull(),
+    status: poolEntryStatus('status').notNull().default('active'),
+    addedAt: ts('added_at').notNull().defaultNow(),
+    removedAt: ts('removed_at'),
+    pulledAt: ts('pulled_at'),
+  },
+  (t) => [
+    index('pool_entries_pack_idx').on(t.packId, t.status),
+    // An item may sit in at most one active pool at a time.
+    uniqueIndex('pool_entries_item_active_uq')
+      .on(t.itemId)
+      .where(sql`${t.status} = 'active'`),
+    check('pool_entries_weight_positive', sql`${t.weight} > 0`),
+  ],
+);
+
+export const fairnessSeedStatus = pgEnum('fairness_seed_status', ['active', 'revealed']);
+
+export const fairnessSeeds = pgTable(
+  'fairness_seeds',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** AES-256-GCM ciphertext of the server seed. Never returned while active. */
+    serverSeedEnc: text('server_seed_enc').notNull(),
+    /** sha256(serverSeed), hex. Published before any purchase with this seed. */
+    serverSeedHash: text('server_seed_hash').notNull(),
+    /** Plaintext server seed, populated only once the seed is revealed. */
+    serverSeedRevealed: text('server_seed_revealed'),
+    clientSeed: text('client_seed').notNull(),
+    nextNonce: integer('next_nonce').notNull().default(0),
+    status: fairnessSeedStatus('status').notNull().default('active'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    revealedAt: ts('revealed_at'),
+  },
+  (t) => [
+    uniqueIndex('fairness_seeds_user_active_uq')
+      .on(t.userId)
+      .where(sql`${t.status} = 'active'`),
+  ],
+);
+
+export const pullStatus = pgEnum('pull_status', [
+  'revealed', // drawn and shown; user has not chosen yet (item is held in vault)
+  'vaulted',
+  'sold',
+  'ship_requested',
+  'shipped',
+]);
+
+export const pulls = pgTable(
+  'pulls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    packId: uuid('pack_id')
+      .notNull()
+      .references(() => packs.id),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => items.id),
+    priceCents: money('price_cents').notNull(),
+    /** FMV snapshot at reveal. Every buyback offer is computed from this. */
+    fmvAtRevealCents: money('fmv_at_reveal_cents').notNull(),
+    fmvSource: text('fmv_source').notNull(),
+    /** Snapshot of the category buyback policy at reveal time. */
+    buybackPolicy: jsonb('buyback_policy').$type<unknown>().notNull(),
+    // Fairness proof
+    seedId: uuid('seed_id')
+      .notNull()
+      .references(() => fairnessSeeds.id),
+    serverSeedHash: text('server_seed_hash').notNull(),
+    clientSeed: text('client_seed').notNull(),
+    nonce: integer('nonce').notNull(),
+    /** HMAC_SHA256(serverSeed, clientSeed:nonce), hex. */
+    hmacHex: text('hmac_hex').notNull(),
+    roll: text('roll').notNull(),
+    totalWeight: bigint('total_weight', { mode: 'bigint' }).notNull(),
+    /** Pool at draw time in canonical order: [{ entryId, itemId, weight }]. */
+    poolSnapshot: jsonb('pool_snapshot').$type<unknown>().notNull(),
+    selectedIndex: integer('selected_index').notNull(),
+    purchaseTransactionId: uuid('purchase_transaction_id')
+      .notNull()
+      .references(() => ledgerTransactions.id),
+    status: pullStatus('status').notNull().default('revealed'),
+    decidedAt: ts('decided_at'),
+    soldForCents: money('sold_for_cents'),
+    soldAt: ts('sold_at'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('pulls_seed_nonce_uq').on(t.seedId, t.nonce),
+    // Backstop against double-pulls: an item can belong to at most one
+    // un-sold pull at a time. (Sold items return to inventory and may be pulled again.)
+    uniqueIndex('pulls_item_live_uq')
+      .on(t.itemId)
+      .where(sql`${t.status} <> 'sold'`),
+    index('pulls_user_idx').on(t.userId, t.createdAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Idempotency, audit, compliance config
+// ---------------------------------------------------------------------------
+
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** "user:<uuid>" or "system". */
+    principal: text('principal').notNull(),
+    scope: text('scope').notNull(),
+    key: text('key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    responseStatus: integer('response_status').notNull(),
+    responseBody: jsonb('response_body').$type<unknown>().notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('idempotency_keys_uq').on(t.principal, t.scope, t.key)],
+);
+
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
+    actorUserId: uuid('actor_user_id').references(() => users.id),
+    actorType: text('actor_type').notNull(), // 'admin' | 'user' | 'system'
+    action: text('action').notNull(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    before: jsonb('before').$type<unknown>(),
+    after: jsonb('after').$type<unknown>(),
+    reason: text('reason'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('audit_log_entity_idx').on(t.entityType, t.entityId)],
+);
+
+/** ISO 3166-1 alpha-2 ("KP") or ISO 3166-2 ("US-WA") codes where the product is blocked. */
+export const blockedRegions = pgTable('blocked_regions', {
+  code: text('code').primaryKey(),
+  reason: text('reason'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+/**
+ * Per-jurisdiction feature switches. region "*" is the global default;
+ * a more specific region row (country, then subdivision) overrides it.
+ */
+export const featureFlags = pgTable(
+  'feature_flags',
+  {
+    flag: text('flag').notNull(),
+    region: text('region').notNull(),
+    enabled: boolean('enabled').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.flag, t.region] })],
+);
+
+/** Runtime-editable policy values (JSON), so policy changes need no deploy. */
+export const settings = pgTable('settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').$type<unknown>().notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});

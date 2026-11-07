@@ -1,0 +1,355 @@
+/**
+ * Read models in the exact JSON shape of docs/api-contract.md.
+ * Money leaves this module as integer-cent strings.
+ */
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { schema, type DbOrTx } from '@rip/db';
+import { buybackOfferAt } from '../buyback/policy';
+import type { BuybackPolicy } from '../categories/plugin';
+import { enabledCategoriesFor } from '../compliance/regions';
+import type { CoreContext } from '../context';
+import { DomainError } from '../errors';
+import type { PoolSnapshotEntry } from '../fairness/fairness';
+import { getActiveSeed, type PublicSeedState } from '../fairness/seeds';
+import { getUserCashBalance, getUserCashHistory } from '../ledger/ledger';
+import type { Cents } from '../money';
+import { chanceAtLeastPpm, expectedValue, oddsFor, type EvEntry } from '../packs/ev';
+import type { PoolRow } from '../packs/pool';
+
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
+export const RARITIES: readonly Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+
+/** < 0.5x common, < 1x uncommon, < 2x rare, < 5x epic, >= 5x legendary (of the pack price). */
+export function rarityFor(fmv: Cents, price: Cents): Rarity {
+  if (fmv * 2n < price) return 'common';
+  if (fmv < price) return 'uncommon';
+  if (fmv < price * 2n) return 'rare';
+  if (fmv < price * 5n) return 'epic';
+  return 'legendary';
+}
+
+export interface ItemCardDto {
+  id: string;
+  categoryId: string;
+  title: string;
+  subtitle: string;
+  badges: string[];
+  facts: { label: string; value: string }[];
+  imageUrl: string | null;
+  fmvCents: string;
+}
+
+export interface BuybackOfferDto {
+  available: boolean;
+  offerCents: string;
+  bps: number;
+  nextChangeAt: string | null;
+  nextBps: number | null;
+}
+
+export interface FairnessStateDto {
+  serverSeedHash: string;
+  clientSeed: string;
+  nextNonce: number;
+}
+
+export interface FairnessProofDto {
+  serverSeedHash: string;
+  clientSeed: string;
+  nonce: number;
+  hmacHex: string;
+  roll: string;
+  totalWeight: string;
+  selectedIndex: number;
+  serverSeed: string | null;
+  poolSize: number;
+  poolSnapshot: { itemId: string; weight: number }[];
+  selectedItemId: string;
+}
+
+export type PullStatus = (typeof schema.pullStatus.enumValues)[number];
+
+export interface PullViewDto {
+  id: string;
+  packId: string;
+  packName: string;
+  status: PullStatus;
+  priceCents: string;
+  fmvAtRevealCents: string;
+  rarity: Rarity;
+  item: ItemCardDto;
+  buyback: BuybackOfferDto;
+  fairness: FairnessProofDto;
+  createdAt: string;
+  soldForCents: string | null;
+}
+
+export interface PackSummaryDto {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  categoryId: string;
+  tier: string;
+  priceCents: string;
+  imageUrl: string | null;
+  status: 'active' | 'paused';
+  evCents: string;
+  evRatioBps: number;
+  poolSize: number;
+  chanceAtLeastPricePpm: number;
+  topItems: ItemCardDto[];
+}
+
+export interface OddsRowDto {
+  item: ItemCardDto;
+  rarity: Rarity;
+  weight: number;
+  probabilityPpm: number;
+}
+
+export interface PackDetailDto extends PackSummaryDto {
+  totalWeight: string;
+  evBand: { targetBps: number; lowBps: number; highBps: number };
+  odds: OddsRowDto[];
+  rarityOdds: { rarity: Rarity; probabilityPpm: number }[];
+  fairness: FairnessStateDto | null;
+}
+
+type ItemRow = typeof schema.items.$inferSelect;
+type PackRow = typeof schema.packs.$inferSelect;
+
+export function fairnessStateDto(s: PublicSeedState): FairnessStateDto {
+  return { serverSeedHash: s.serverSeedHash, clientSeed: s.clientSeed, nextNonce: s.nextNonce };
+}
+
+/** Build an item card through the category's presentItem hook. Never throws on bad attributes. */
+export function itemCard(
+  ctx: CoreContext,
+  item: Pick<ItemRow, 'id' | 'categoryId' | 'title' | 'attributes' | 'photos'> & { fmvCents: Cents | null },
+  fallbackFmv: Cents = 0n,
+): ItemCardDto {
+  let presentation = { subtitle: '', badges: [] as string[], facts: [] as { label: string; value: string }[] };
+  if (ctx.registry.has(item.categoryId)) {
+    const plugin = ctx.registry.get(item.categoryId);
+    const parsed = plugin.itemSchema.safeParse(item.attributes);
+    if (parsed.success && plugin.presentItem) presentation = plugin.presentItem(parsed.data);
+  }
+  return {
+    id: item.id,
+    categoryId: item.categoryId,
+    title: item.title,
+    subtitle: presentation.subtitle,
+    badges: presentation.badges,
+    facts: presentation.facts,
+    imageUrl: item.photos[0] ?? null,
+    fmvCents: (item.fmvCents ?? fallbackFmv).toString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Packs
+// ---------------------------------------------------------------------------
+
+function poolRowCard(ctx: CoreContext, p: PoolRow): ItemCardDto {
+  return itemCard(ctx, { id: p.itemId, categoryId: p.categoryId, title: p.title, attributes: p.attributes, photos: p.photos, fmvCents: p.fmvCents });
+}
+
+function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[]): PackSummaryDto {
+  const entries: EvEntry[] = pool.map((p) => ({ itemId: p.itemId, weight: p.weight, fmvCents: p.fmvCents }));
+  const ev = expectedValue(entries);
+  const evRatioBps = ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0;
+  const top = [...pool]
+    .sort((a, b) => ((b.fmvCents ?? 0n) > (a.fmvCents ?? 0n) ? 1 : (b.fmvCents ?? 0n) < (a.fmvCents ?? 0n) ? -1 : 0))
+    .slice(0, 3);
+  return {
+    id: pack.id,
+    slug: pack.slug,
+    name: pack.name,
+    description: pack.description,
+    categoryId: pack.categoryId,
+    tier: pack.tier,
+    priceCents: pack.priceCents.toString(),
+    imageUrl: pack.imageUrl,
+    status: pack.status === 'active' ? 'active' : 'paused',
+    evCents: (ev?.evCents ?? 0n).toString(),
+    evRatioBps,
+    poolSize: pool.length,
+    chanceAtLeastPricePpm: chanceAtLeastPpm(entries, pack.priceCents),
+    topItems: top.map((p) => poolRowCard(ctx, p)),
+  };
+}
+
+async function loadPools(db: DbOrTx, packIds: string[]): Promise<Map<string, PoolRow[]>> {
+  const byPack = new Map<string, PoolRow[]>(packIds.map((id) => [id, []]));
+  if (packIds.length === 0) return byPack;
+  const pe = schema.poolEntries;
+  const i = schema.items;
+  const rows = await db
+    .select({
+      packId: pe.packId,
+      entryId: pe.id,
+      itemId: pe.itemId,
+      weight: pe.weight,
+      title: i.title,
+      categoryId: i.categoryId,
+      itemStatus: i.status,
+      fmvCents: i.fmvCents,
+      fmvSource: i.oracleFmvSource,
+      costBasisCents: i.costBasisCents,
+      attributes: i.attributes,
+      photos: i.photos,
+    })
+    .from(pe)
+    .innerJoin(i, eq(i.id, pe.itemId))
+    .where(and(inArray(pe.packId, packIds), eq(pe.status, 'active')));
+  for (const { packId, ...row } of rows) byPack.get(packId)!.push(row);
+  return byPack;
+}
+
+/** Packs on sale (or paused) for categories enabled in `region`. */
+export async function listPacks(
+  ctx: CoreContext,
+  opts: { categoryId?: string; region: string | null },
+): Promise<PackSummaryDto[]> {
+  const enabled = new Set((await enabledCategoriesFor(ctx, opts.region)).map((c) => c.id));
+  const packs = (
+    await ctx.db
+      .select()
+      .from(schema.packs)
+      .where(inArray(schema.packs.status, ['active', 'paused']))
+      .orderBy(schema.packs.priceCents)
+  ).filter((p) => enabled.has(p.categoryId) && (!opts.categoryId || p.categoryId === opts.categoryId));
+  const pools = await loadPools(ctx.db, packs.map((p) => p.id));
+  return packs.map((p) => summarize(ctx, p, pools.get(p.id) ?? []));
+}
+
+export async function getPackDetail(ctx: CoreContext, packId: string, userId: string | null): Promise<PackDetailDto> {
+  const [pack] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
+  if (!pack || (pack.status !== 'active' && pack.status !== 'paused')) {
+    throw new DomainError('NOT_FOUND', 'Pack not found');
+  }
+  const pool = (await loadPools(ctx.db, [pack.id])).get(pack.id) ?? [];
+  const summary = summarize(ctx, pack, pool);
+  const { totalWeight, rows } = oddsFor(pool);
+  const odds: OddsRowDto[] = pool
+    .map((p, idx) => ({
+      item: poolRowCard(ctx, p),
+      rarity: rarityFor(p.fmvCents ?? 0n, pack.priceCents),
+      weight: p.weight,
+      probabilityPpm: rows[idx]!.probabilityPpm,
+      fmv: p.fmvCents ?? 0n,
+    }))
+    .sort((a, b) => (b.fmv > a.fmv ? 1 : b.fmv < a.fmv ? -1 : 0))
+    .map(({ fmv: _fmv, ...row }) => row);
+  const rarityWeight = new Map<Rarity, bigint>(RARITIES.map((r) => [r, 0n]));
+  for (const p of pool) {
+    const r = rarityFor(p.fmvCents ?? 0n, pack.priceCents);
+    rarityWeight.set(r, rarityWeight.get(r)! + BigInt(p.weight));
+  }
+  return {
+    ...summary,
+    totalWeight: totalWeight.toString(),
+    evBand: { targetBps: pack.targetEvBps, lowBps: pack.evBandLowBps, highBps: pack.evBandHighBps },
+    odds,
+    rarityOdds: RARITIES.map((rarity) => ({
+      rarity,
+      probabilityPpm: totalWeight === 0n ? 0 : Number((rarityWeight.get(rarity)! * 1_000_000n) / totalWeight),
+    })),
+    fairness: userId ? fairnessStateDto(await getActiveSeed(ctx, userId)) : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pulls, vault, wallet
+// ---------------------------------------------------------------------------
+
+const LIVE_STATUSES: PullStatus[] = ['revealed', 'vaulted'];
+
+async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit: number): Promise<PullViewDto[]> {
+  const p = schema.pulls;
+  const rows = await ctx.db
+    .select({
+      pull: p,
+      packName: schema.packs.name,
+      item: schema.items,
+      serverSeed: schema.fairnessSeeds.serverSeedRevealed,
+    })
+    .from(p)
+    .innerJoin(schema.packs, eq(schema.packs.id, p.packId))
+    .innerJoin(schema.items, eq(schema.items.id, p.itemId))
+    .innerJoin(schema.fairnessSeeds, eq(schema.fairnessSeeds.id, p.seedId))
+    .where(where)
+    .orderBy(desc(p.createdAt), desc(p.id))
+    .limit(limit);
+  const now = ctx.now();
+  return rows.map(({ pull, packName, item, serverSeed }) => {
+    const live = LIVE_STATUSES.includes(pull.status);
+    const offer = live ? buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now) : null;
+    const snapshot = pull.poolSnapshot as PoolSnapshotEntry[];
+    return {
+      id: pull.id,
+      packId: pull.packId,
+      packName,
+      status: pull.status,
+      priceCents: pull.priceCents.toString(),
+      fmvAtRevealCents: pull.fmvAtRevealCents.toString(),
+      rarity: rarityFor(pull.fmvAtRevealCents, pull.priceCents),
+      item: itemCard(ctx, item, pull.fmvAtRevealCents),
+      buyback: offer
+        ? {
+            available: true,
+            offerCents: offer.cents.toString(),
+            bps: offer.bps,
+            nextChangeAt: offer.nextChangeAt?.toISOString() ?? null,
+            nextBps: offer.nextBps,
+          }
+        : { available: false, offerCents: '0', bps: 0, nextChangeAt: null, nextBps: null },
+      fairness: {
+        serverSeedHash: pull.serverSeedHash,
+        clientSeed: pull.clientSeed,
+        nonce: pull.nonce,
+        hmacHex: pull.hmacHex,
+        roll: pull.roll,
+        totalWeight: pull.totalWeight.toString(),
+        selectedIndex: pull.selectedIndex,
+        serverSeed: serverSeed ?? null,
+        poolSize: snapshot.length,
+        poolSnapshot: snapshot.map((e) => ({ itemId: e.itemId, weight: e.weight })),
+        selectedItemId: pull.itemId,
+      },
+      createdAt: pull.createdAt.toISOString(),
+      soldForCents: pull.soldForCents?.toString() ?? null,
+    };
+  });
+}
+
+export async function getPullView(ctx: CoreContext, pullId: string, userId: string): Promise<PullViewDto> {
+  const [view] = await pullViews(ctx, and(eq(schema.pulls.id, pullId), eq(schema.pulls.userId, userId)), 1);
+  if (!view) throw new DomainError('NOT_FOUND', 'Pull not found');
+  return view;
+}
+
+export function listPulls(ctx: CoreContext, userId: string, limit = 50): Promise<PullViewDto[]> {
+  return pullViews(ctx, and(eq(schema.pulls.userId, userId)), Math.min(Math.max(limit, 1), 100));
+}
+
+export async function getVault(ctx: CoreContext, userId: string): Promise<{ items: PullViewDto[]; totalValueCents: string }> {
+  const items = await pullViews(ctx, and(eq(schema.pulls.userId, userId), inArray(schema.pulls.status, LIVE_STATUSES)), 1000);
+  const total = items.reduce((s, v) => s + BigInt(v.item.fmvCents), 0n);
+  return { items, totalValueCents: total.toString() };
+}
+
+export async function getWallet(ctx: CoreContext, userId: string, limit = 50) {
+  const [balance, history] = await Promise.all([getUserCashBalance(ctx.db, userId), getUserCashHistory(ctx.db, userId, limit)]);
+  return {
+    balanceCents: balance.toString(),
+    transactions: history.map((h) => ({
+      id: h.transactionId,
+      kind: h.kind,
+      description: h.description,
+      amountCents: h.amount.toString(),
+      createdAt: h.createdAt.toISOString(),
+    })),
+  };
+}

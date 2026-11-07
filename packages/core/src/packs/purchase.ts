@@ -1,0 +1,165 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import { assertRegionAllows, type GeoContext } from '../compliance/regions';
+import { inTransaction, type Alert, type CoreContext } from '../context';
+import { DomainError } from '../errors';
+import { draw } from '../fairness/fairness';
+import { claimNonce } from '../fairness/seeds';
+import { withIdempotency } from '../idempotency';
+import { lockUserCash } from '../ledger/ledger';
+import { postPackSale } from '../ledger/operations';
+import { formatUsd, type Cents } from '../money';
+import { checkEvBand, type EvCheck } from './ev';
+import { applyEvGuard, enforceEvBand, loadActivePool, lockPack } from './pool';
+
+export interface PurchaseInput {
+  userId: string;
+  packId: string;
+  idempotencyKey: string;
+  geo: GeoContext;
+  /** The price the client showed. If the pack price changed since, the purchase is refused. */
+  expectedPriceCents?: Cents;
+}
+
+export interface PurchaseResult {
+  pullId: string;
+  /** True when this idempotency key was already processed and the original pull is returned. */
+  replayed: boolean;
+}
+
+/** Thrown inside the transaction to abort it; handled by pausing the pack in a separate transaction. */
+class EvOutOfBand extends Error {
+  constructor(readonly check: EvCheck) {
+    super('ev out of band');
+  }
+}
+
+/**
+ * Buy and rip a pack. In one transaction: lock the pack, verify it is sellable,
+ * debit the user, draw provably-fairly from the live pool, hand the item to the
+ * user, record the pull, and re-check the remaining pool's EV. Either all of it
+ * happens or none of it does.
+ *
+ * Lock order: pack row -> user cash row -> fairness seed row -> pool entry/item rows
+ * -> system ledger rows (in account-code order).
+ */
+export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Promise<PurchaseResult> {
+  const [packMeta] = await ctx.db
+    .select({ categoryId: schema.packs.categoryId })
+    .from(schema.packs)
+    .where(eq(schema.packs.id, input.packId));
+  if (!packMeta) throw new DomainError('NOT_FOUND', 'Pack not found');
+  await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId });
+
+  const alerts: Alert[] = [];
+  try {
+    const { result, replayed } = await inTransaction(ctx.db, (tx) =>
+      withIdempotency(
+        tx,
+        {
+          principal: `user:${input.userId}`,
+          scope: 'packs.purchase',
+          key: input.idempotencyKey,
+          request: { packId: input.packId, expectedPriceCents: input.expectedPriceCents },
+        },
+        async () => {
+          alerts.length = 0; // a retried transaction starts clean
+          const now = ctx.now();
+          const pack = await lockPack(tx, input.packId);
+          if (pack.status !== 'active') {
+            throw new DomainError('PACK_UNAVAILABLE', 'This pack is not on sale right now', { status: pack.status });
+          }
+          if (input.expectedPriceCents !== undefined && input.expectedPriceCents !== pack.priceCents) {
+            throw new DomainError('PRICE_CHANGED', `The price changed to ${formatUsd(pack.priceCents)}`, {
+              priceCents: pack.priceCents.toString(),
+            });
+          }
+
+          const pool = await loadActivePool(tx, pack.id);
+          const pre = checkEvBand(pack, pool);
+          if (!pre.ok) throw new EvOutOfBand(pre);
+          const notAvailable = pool.find((p) => p.itemStatus !== 'available');
+          if (notAvailable) throw new Error(`integrity: pooled item ${notAvailable.itemId} is ${notAvailable.itemStatus}`);
+
+          const cash = await lockUserCash(tx, input.userId);
+          if (cash.available < pack.priceCents) {
+            throw new DomainError('INSUFFICIENT_FUNDS', 'Not enough balance for this pack', {
+              availableCents: cash.available.toString(),
+              priceCents: pack.priceCents.toString(),
+            });
+          }
+
+          const { seed, serverSeed, nonce } = await claimNonce(tx, ctx.seedKey, input.userId);
+          const result = draw({
+            serverSeed,
+            clientSeed: seed.clientSeed,
+            nonce,
+            pool: pool.map((p) => ({ entryId: p.entryId, itemId: p.itemId, weight: p.weight })),
+          });
+          const chosen = pool.find((p) => p.entryId === result.selected.entryId)!;
+
+          // Guarded state transitions: each must affect exactly one row.
+          const entry = await tx
+            .update(schema.poolEntries)
+            .set({ status: 'pulled', pulledAt: now })
+            .where(and(eq(schema.poolEntries.id, chosen.entryId), eq(schema.poolEntries.status, 'active')))
+            .returning({ id: schema.poolEntries.id });
+          const item = await tx
+            .update(schema.items)
+            .set({ status: 'owned', ownerUserId: input.userId, updatedAt: now })
+            .where(and(eq(schema.items.id, chosen.itemId), eq(schema.items.status, 'available')))
+            .returning({ id: schema.items.id });
+          if (entry.length !== 1 || item.length !== 1) throw new Error('integrity: selected item was not available');
+
+          const pullId = randomUUID();
+          const sale = await postPackSale(tx, {
+            pullId,
+            userId: input.userId,
+            packId: pack.id,
+            itemId: chosen.itemId,
+            price: pack.priceCents,
+            itemCost: chosen.costBasisCents,
+          });
+
+          await tx.insert(schema.pulls).values({
+            id: pullId,
+            userId: input.userId,
+            packId: pack.id,
+            itemId: chosen.itemId,
+            priceCents: pack.priceCents,
+            fmvAtRevealCents: chosen.fmvCents!,
+            fmvSource: chosen.fmvSource ?? 'unknown',
+            buybackPolicy: ctx.registry.get(pack.categoryId).buybackPolicy,
+            seedId: seed.id,
+            serverSeedHash: seed.serverSeedHash,
+            clientSeed: seed.clientSeed,
+            nonce,
+            hmacHex: result.hmacHex,
+            roll: result.roll.toString(),
+            totalWeight: result.totalWeight,
+            poolSnapshot: result.snapshot,
+            selectedIndex: result.selectedIndex,
+            purchaseTransactionId: sale.transactionId,
+            createdAt: now,
+          });
+
+          // The pull changed the pool: re-check EV for the next buyer.
+          const remaining = pool.filter((p) => p.entryId !== chosen.entryId);
+          const guard = await applyEvGuard(tx, pack, remaining, 'pull', now);
+          if (guard.alert) alerts.push(guard.alert);
+
+          return { pullId };
+        },
+      ),
+    );
+    for (const a of alerts) await ctx.alerts.send(a);
+    return { pullId: result.pullId, replayed };
+  } catch (err) {
+    if (err instanceof EvOutOfBand) {
+      await enforceEvBand(ctx, input.packId, 'purchase_precheck');
+      throw new DomainError('PACK_UNAVAILABLE', 'This pack is temporarily unavailable', { reason: err.check.ok ? null : err.check.reason });
+    }
+    throw err;
+  }
+}

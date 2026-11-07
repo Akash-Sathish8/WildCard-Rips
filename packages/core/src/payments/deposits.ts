@@ -1,0 +1,123 @@
+import { and, eq } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import { assertRegionAllows, type GeoContext } from '../compliance/regions';
+import { inTransaction, type CoreContext } from '../context';
+import { DomainError } from '../errors';
+import { withIdempotency } from '../idempotency';
+import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
+import { postDepositSettled } from '../ledger/operations';
+import type { Cents } from '../money';
+
+export type DepositRow = typeof schema.deposits.$inferSelect;
+
+export const MIN_DEPOSIT_CENTS = 100n; // $1
+export const MAX_DEPOSIT_CENTS = 1_000_000n; // $10,000 per deposit
+
+/** A card processor (Stripe in production, a fake in dev/test). */
+export interface PaymentsProvider {
+  readonly name: string;
+  /**
+   * Start collecting `amount` for a deposit. `settled: true` means the money is
+   * already captured (fake provider); otherwise a webhook settles it later.
+   */
+  createPayment(p: { depositId: string; userId: string; amount: Cents }): Promise<{
+    providerRef: string;
+    clientSecret: string | null;
+    settled: boolean;
+  }>;
+}
+
+export interface DepositResult {
+  deposit: DepositRow;
+  clientSecret: string | null;
+  balanceCents: Cents;
+  replayed: boolean;
+}
+
+/**
+ * Create (or replay) a deposit. The deposit row is created idempotently first;
+ * the provider call happens outside the DB transaction, then the deposit is
+ * settled onto the ledger if the provider captured it synchronously.
+ */
+export async function startDeposit(
+  ctx: CoreContext,
+  provider: PaymentsProvider,
+  input: { userId: string; amountCents: Cents; idempotencyKey: string; geo: GeoContext },
+): Promise<DepositResult> {
+  if (input.amountCents < MIN_DEPOSIT_CENTS || input.amountCents > MAX_DEPOSIT_CENTS) {
+    throw new DomainError('VALIDATION', 'Deposit must be between $1.00 and $10,000.00', {
+      minCents: MIN_DEPOSIT_CENTS.toString(),
+      maxCents: MAX_DEPOSIT_CENTS.toString(),
+    });
+  }
+  await assertRegionAllows(ctx, input.geo, { feature: 'deposits' });
+
+  const { result, replayed } = await inTransaction(ctx.db, (tx) =>
+    withIdempotency(
+      tx,
+      {
+        principal: `user:${input.userId}`,
+        scope: 'wallet.deposit',
+        key: input.idempotencyKey,
+        request: { amountCents: input.amountCents },
+      },
+      async () => {
+        const [row] = await tx
+          .insert(schema.deposits)
+          .values({ userId: input.userId, provider: provider.name, amountCents: input.amountCents, idempotencyKey: input.idempotencyKey })
+          .returning({ id: schema.deposits.id });
+        return { depositId: row!.id };
+      },
+    ),
+  );
+
+  let deposit = await getDeposit(ctx, result.depositId);
+  let clientSecret: string | null = null;
+  if (deposit.status === 'pending' && (!deposit.providerRef || provider.name === 'fake')) {
+    const payment = await provider.createPayment({ depositId: deposit.id, userId: input.userId, amount: deposit.amountCents });
+    clientSecret = payment.clientSecret;
+    if (!deposit.providerRef) {
+      await ctx.db
+        .update(schema.deposits)
+        .set({ providerRef: payment.providerRef, updatedAt: ctx.now() })
+        .where(eq(schema.deposits.id, deposit.id));
+    }
+    if (payment.settled) await settleDeposit(ctx, deposit.id);
+    deposit = await getDeposit(ctx, deposit.id);
+  }
+  return { deposit, clientSecret, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
+}
+
+async function getDeposit(ctx: CoreContext, id: string): Promise<DepositRow> {
+  const [row] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, id));
+  if (!row) throw new DomainError('NOT_FOUND', 'Deposit not found');
+  return row;
+}
+
+/** Credit a captured deposit to the user's balance. Safe to call more than once (webhook retries). */
+export async function settleDeposit(ctx: CoreContext, depositId: string): Promise<DepositRow> {
+  return inTransaction(ctx.db, async (tx) => {
+    const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
+    if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    await lockUserCash(tx, peek.userId);
+    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
+    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    if (dep.status === 'succeeded') return dep;
+    if (dep.status === 'failed') throw new DomainError('INVALID_STATE', 'Deposit already failed');
+    const posted = await postDepositSettled(tx, { depositId: dep.id, userId: dep.userId, amount: dep.amountCents, provider: dep.provider });
+    const [updated] = await tx
+      .update(schema.deposits)
+      .set({ status: 'succeeded', ledgerTransactionId: posted.transactionId, updatedAt: ctx.now() })
+      .where(eq(schema.deposits.id, dep.id))
+      .returning();
+    return updated!;
+  });
+}
+
+/** Mark a deposit failed (processor declined). No ledger movement. */
+export async function failDeposit(ctx: CoreContext, depositId: string, reason: string): Promise<void> {
+  await ctx.db
+    .update(schema.deposits)
+    .set({ status: 'failed', failureReason: reason, updatedAt: ctx.now() })
+    .where(and(eq(schema.deposits.id, depositId), eq(schema.deposits.status, 'pending')));
+}

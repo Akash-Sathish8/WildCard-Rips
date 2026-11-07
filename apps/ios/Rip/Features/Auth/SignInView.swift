@@ -15,14 +15,31 @@ struct SignInView: View {
     enum Field { case email, code }
 
     var body: some View {
+        // Scrolls when the keyboard or a large text size leaves too little room, so
+        // text is never compressed into an ellipsis; fills the screen when it fits.
+        GeometryReader { geo in
+            ScrollView {
+                form
+                    .frame(minHeight: geo.size.height, alignment: .topLeading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(Theme.background)
+        .onAppear { appeared = true; focus = .email }
+        .animation(Motion.standard, value: step)
+    }
+
+    private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Spacer(minLength: 40)
             Monogram(size: 52, color: Theme.textPrimary)
+                .padding(.top, 40)
                 .entrance(appeared, index: 0, reduceMotion: reduceMotion)
             Text(step == .email ? "Real collectibles,\nopened on your phone." : "Check your email")
                 .font(.ripDisplay)
                 .displayTracking()
                 .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 28)
                 .entrance(appeared, index: 1, reduceMotion: reduceMotion)
                 .contentTransition(.opacity)
@@ -31,6 +48,7 @@ struct SignInView: View {
                  : "We sent a 6-digit code to \(email).")
                 .font(.ripBody)
                 .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
                 .entrance(appeared, index: 2, reduceMotion: reduceMotion)
 
@@ -58,17 +76,15 @@ struct SignInView: View {
             .padding(.top, 32)
             .entrance(appeared, index: 3, reduceMotion: reduceMotion)
 
-            Spacer()
+            Spacer(minLength: 32)
             Text("You must be 18 or older. Availability varies by state.")
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 8)
         }
         .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.background)
-        .onAppear { appeared = true; focus = .email }
-        .animation(Motion.standard, value: step)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
     private func field(_ title: String, text: Binding<String>, field: Field, content: UITextContentType, keyboard: UIKeyboardType) -> some View {

@@ -73,7 +73,7 @@ struct VaultTile: View {
             ZStack {
                 Color(hex: 0x15161A)
                 RadialGradient(colors: [pull.item.bottle.juice.opacity(0.24), .clear], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 90)
-                BottleArt(spec: pull.item.bottle)
+                ItemVisual(item: pull.item)
                     .padding(.vertical, 16)
             }
             .aspectRatio(1, contentMode: .fit)
@@ -147,6 +147,12 @@ struct VaultItemSheet: View {
                     }
                     .padding(16)
                     .surfaceCard()
+
+                    if let credit = pull.item.imageCredit {
+                        // Required by the image's license (attribution).
+                        Text(credit).font(.ripCaption).foregroundStyle(Theme.textTertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
 
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 

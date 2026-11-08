@@ -9,6 +9,7 @@ import Foundation
 ///   DEMO_SIGNIN_STEP  email | code
 ///   DEMO_RIP_STAGE    sealed | tearing | building | revealed | decision | sold | vaulted | error
 ///   DEMO_RARITY       steer the mock draw (proof stays valid for the nonce used)
+///   DEMO_ITEM         steer the mock draw to one fragrance key, e.g. versace-eros-edt-100
 ///   DEMO_SHEET        item | deposit | proof
 ///   DEMO_SEED_PULLS   1 = pre-fill the mock vault and reveal the seed
 enum Demo {

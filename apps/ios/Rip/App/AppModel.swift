@@ -33,6 +33,7 @@ final class AppModel {
         let mock = MockAPIClient(signedIn: Demo.screen != nil && Demo.screen != "signin")
         #if DEBUG
         if let r = Demo.value("DEMO_RARITY").flatMap(Rarity.init(rawValue:)) { mock.forcedRarity = r }
+        if let key = Demo.value("DEMO_ITEM") { mock.forcedItemKey = key }
         #endif
         return AppModel(api: mock)
     }

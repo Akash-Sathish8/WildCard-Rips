@@ -433,7 +433,7 @@ struct BottleThumb: View {
         ZStack {
             Color(hex: 0x16161A)
             RadialGradient(colors: [item.bottle.juice.opacity(0.22), .clear], center: UnitPoint(x: 0.5, y: 0.6), startRadius: 0, endRadius: 40)
-            BottleArt(spec: item.bottle).padding(.vertical, 5)
+            ItemVisual(item: item).padding(.vertical, 5)
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(.rect(cornerRadius: corner, style: .continuous))

@@ -80,7 +80,7 @@ struct ItemFrontCard: View {
                         .frame(height: max(h / 400, 0.75))
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, h * 0.05)
-                    BottleArt(spec: spec, tilt: tilt, slosh: slosh)
+                    ItemVisual(item: item, tilt: tilt, slosh: slosh)
                         .padding(.top, h * 0.07)
                         .padding(.bottom, h * 0.05)
                         .padding(.horizontal, w * 0.14)

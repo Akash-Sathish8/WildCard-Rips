@@ -27,6 +27,8 @@ final class MockAPIClient: APIClient {
     /// DEBUG only: steer demo pulls to a rarity by consuming nonces until one lands there.
     /// Every pull still carries a valid proof for the nonce it actually used.
     var forcedRarity: Rarity?
+    /// QA only: re-roll (with fresh nonces, so proofs stay valid) until this fragrance key is drawn.
+    var forcedItemKey: String?
     var latency: Duration = .milliseconds(350)
 
     init(signedIn: Bool = false) {
@@ -119,7 +121,10 @@ final class MockAPIClient: APIClient {
             nonce += 1
             draw = FairnessVerifier.draw(serverSeed: serverSeed, clientSeed: clientSeed, nonce: usedNonce, pool: pool)!
             attempts += 1
-        } while forcedRarity != nil && attempts < 5_000 && rarityOf(itemId: draw.selectedItemId, pack: pack) != forcedRarity
+        } while attempts < 20_000 && (
+            (forcedRarity != nil && rarityOf(itemId: draw.selectedItemId, pack: pack) != forcedRarity)
+            || (forcedItemKey != nil && itemFor(itemId: draw.selectedItemId, pack: pack).key != forcedItemKey)
+        )
 
         let fragrance = itemFor(itemId: draw.selectedItemId, pack: pack)
         balance = balance - price

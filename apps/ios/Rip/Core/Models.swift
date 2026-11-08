@@ -28,6 +28,8 @@ struct ItemCard: Codable, Hashable, Sendable, Identifiable {
     let facts: [ItemFact]
     let imageUrl: URL?
     let fmvCents: Cents
+    /// Attribution the image's license requires ("Photo: name / source / license"), if any.
+    var imageCredit: String? = nil
 
     // Fragrance facts (brand, size, family, ...) are read in BottleArt.swift.
 }

@@ -34,6 +34,7 @@ interface ItemCard {
   badges: string[];            // e.g. ["Sealed", "Discontinued", "2010 batch"]
   facts: { label: string; value: string }[];  // see "Fragrance item cards"
   imageUrl: string | null;     // null -> the app renders procedural category art
+  imageCredit?: string | null; // attribution the image license requires; the app shows it on the item sheet
   fmvCents: string;            // current effective FMV
 }
 

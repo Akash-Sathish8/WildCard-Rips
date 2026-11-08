@@ -141,6 +141,7 @@ enum MockCatalog {
             ItemFact(label: "Batch", value: f.batch),
         ]
         if let year = f.year { facts.append(ItemFact(label: "Produced", value: String(year))) }
+        let photo = photos[f.key]
         return ItemCard(
             id: id,
             categoryId: "fragrances",
@@ -148,10 +149,21 @@ enum MockCatalog {
             subtitle: "\(f.conc.label) · \(f.ml) ml",
             badges: badges,
             facts: facts,
-            imageUrl: nil,
-            fmvCents: Cents(f.fmv)
+            imageUrl: photo.flatMap { Bundle.main.url(forResource: $0.file, withExtension: "png") },
+            fmvCents: Cents(f.fmv),
+            imageCredit: photo?.credit
         )
     }
+
+    // MARK: Photos (hand-maintained)
+
+    /// Licensed product cutouts bundled for the mock, keyed by fragrance key. Only exact
+    /// matches (same line, concentration and bottle design); a wrong bottle is worse than
+    /// the drawn one. Sources and licenses: docs/image-credits.md.
+    static let photos: [String: (file: String, credit: String)] = [
+        "versace-eros-edt-100": ("versace-eros-edt", "Photo: Benny191, Wikimedia Commons, CC BY-SA 4.0"),
+        "jean-paul-gaultier-le-male-edt-75": ("jpg-le-male-edt", "Photo: Bruce The Deus, Wikimedia Commons, CC BY-SA 3.0"),
+    ]
 
     /// Mirrors the server's thresholds (docs/api-contract.md).
     static func rarity(fmv: Cents, price: Cents) -> Rarity {

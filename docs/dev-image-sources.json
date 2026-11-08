@@ -1,0 +1,159 @@
+{
+ "note": "Unlicensed retailer and brand product photos used as DEV PLACEHOLDERS only. Files live in apps/ios/Rip/Resources/BottlesDev (gitignored, excluded from Release). Replace with licensed or our own photos before any launch. versace-eros-edt-100 uses a licensed CC BY-SA fixture instead (docs/image-credits.md).",
+ "images": {
+  "amouage-interlude-man-edp-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0823/5099/7796/files/INTERLUDE_MAN_100_ML.jpg",
+   "pick": "largest"
+  },
+  "armaf-club-de-nuit-intense-man-edt-105": {
+   "source": "https://cdn.shopify.com/s/files/1/0875/1513/6299/files/Intense_Man_Bottle-2_copy.jpg",
+   "pick": "largest"
+  },
+  "chanel-bleu-de-chanel-edp-100": {
+   "same_as": "chanel-bleu-de-chanel-edp-50"
+  },
+  "chanel-bleu-de-chanel-edp-50": {
+   "source": "https://www.sephora.com/productimages/sku/s1695972-main-zoom.jpg?imwidth=1600",
+   "pick": "largest"
+  },
+  "clive-christian-no-1-masculine-parfum-50": {
+   "source": "https://images.selfridges.com/is/image/selfridges/R04321692_M?wid=1600&hei=2084&qlt=90",
+   "pick": "largest"
+  },
+  "creed-aventus-edp-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0271/3298/5441/files/Aventus_100ml_Mobile_1_0e7694fb-2806-484a-83ca-197c61011d63.jpg",
+   "pick": "largest"
+  },
+  "creed-aventus-edp-120-2014": {
+   "source": "https://media.johnlewiscontent.com/i/JohnLewis/231555076",
+   "pick": "largest"
+  },
+  "creed-aventus-edp-250-2010": {
+   "source": "https://cdn.shopify.com/s/files/1/0271/3298/5441/files/Aventus_240ml_Mobile_1_6391456d-85bd-4256-a8dc-2b5b202bf2d3.jpg",
+   "pick": "largest"
+  },
+  "creed-aventus-edp-500": {
+   "source": "https://cdn.shopify.com/s/files/1/0271/3298/5441/files/Aventus_490ml_Mobile_1_455e31a1-889e-4cce-9ec0-8c18771b9d92.jpg",
+   "pick": "largest"
+  },
+  "dior-homme-edt-100-2006": {
+   "source": "https://fimgs.net/mdimg/perfume/o.230.jpg",
+   "pick": "largest"
+  },
+  "dior-homme-intense-edp-100": {
+   "source": "https://www.sephora.com/productimages/sku/s2939486-main-zoom.jpg?imwidth=1600",
+   "pick": "largest"
+  },
+  "dior-sauvage-edp-100": {
+   "source": "https://n.nordstrommedia.com/id/sr3/908eecba-b9cc-4c66-866f-b550c93f381f.jpeg?w=1600",
+   "pick": "largest"
+  },
+  "dior-sauvage-edt-10": {
+   "same_as": "dior-sauvage-edt-60"
+  },
+  "dior-sauvage-edt-60": {
+   "source": "https://n.nordstrommedia.com/id/sr3/e40bf137-9e2b-4465-a2bd-badf70606bfc.jpeg?w=1600",
+   "pick": "largest"
+  },
+  "giorgio-armani-acqua-di-gio-edt-15": {
+   "source": "https://cdn.shopify.com/s/files/1/0550/3392/1608/files/giorgio-armani-acqua-di-gio-men-eau-de-toilette-spray-15ml-465903.jpg",
+   "pick": "largest"
+  },
+  "initio-oud-for-greatness-edp-90": {
+   "source": "https://cdn.shopify.com/s/files/1/0583/2350/1233/files/OUDFORGREATNESS_MasterProductPackshot_22edba13-5137-48ea-b47b-49f8bb94f161.png",
+   "pick": "largest"
+  },
+  "jean-paul-gaultier-le-male-edt-75": {
+   "source": "https://medias.jeanpaulgaultier.com/medias/sys_master/images/hfd/hdd/10602973462558/10602973397022/10602973397022.png",
+   "pick": "largest"
+  },
+  "jean-paul-gaultier-le-male-elixir-parfum-125": {
+   "source": "https://slimages.macysassets.com/is/image/MCY/products/2/optimized/25228132_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
+   "pick": "largest"
+  },
+  "lattafa-khamrah-edp-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0754/4936/8799/files/Khamrah-1_0ffa4f52-30e3-4dea-9399-9bae4b8cb4af.png",
+   "pick": "largest"
+  },
+  "maison-francis-kurkdjian-baccarat-rouge-540-edp-70": {
+   "source": "https://hrd-live.cdn.scayle.cloud/images/6d8a010be003973c130c7e9891351a5f.jpg",
+   "pick": "largest"
+  },
+  "maison-francis-kurkdjian-baccarat-rouge-540-extrait-70": {
+   "source": "https://hrd-live.cdn.scayle.cloud/images/928a47003eedc37cb1fc66e70200f44b.jpg",
+   "pick": "largest"
+  },
+  "nautica-voyage-edt-100": {
+   "source": "https://slimages.macysassets.com/is/image/MCY/products/6/optimized/220376_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
+   "pick": "largest"
+  },
+  "parfums-de-marly-layton-edp-125": {
+   "source": "https://n.nordstrommedia.com/id/sr3/c51145fc-b70a-4fe9-86e8-d96984afaa53.jpeg?w=1600",
+   "pick": "largest"
+  },
+  "parfums-de-marly-pegasus-edp-125": {
+   "source": "https://cdn.shopify.com/s/files/1/0525/0239/7079/files/PEGASUS-PERFUME-125-PACK1-1X1_CENTERED_d3297627-c8b1-4b62-b09f-d14238ee595d.png",
+   "pick": "largest"
+  },
+  "prada-luna-rossa-carbon-edt-100": {
+   "source": "https://www.sephora.com/productimages/sku/s1918911-main-zoom.jpg?imwidth=1600",
+   "pick": "largest"
+  },
+  "roja-diaghilev-parfum-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0554/4702/7869/files/diaghilev-parfum-roja-parfums-334330.jpg",
+   "pick": "largest"
+  },
+  "roja-elysium-pour-homme-parfum-100": {
+   "source": "https://hrd-live.cdn.scayle.cloud/images/56da6fc2b9bd91b34aae45d088a0e097.jpg",
+   "pick": "largest"
+  },
+  "roja-haute-luxe-parfum-100": {
+   "source": "https://hrd-live.cdn.scayle.cloud/images/c6dce6b80daa2638f62c041a713b5c33.jpg",
+   "pick": "largest"
+  },
+  "tom-ford-noir-extreme-edp-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0761/9690/5173/files/tf_sku_T2TM01_2000x2000_0.png",
+   "pick": "largest"
+  },
+  "tom-ford-ombre-leather-edp-100": {
+   "source": "https://www.sephora.com/productimages/sku/s2101327-main-zoom.jpg?imwidth=1600",
+   "pick": "largest"
+  },
+  "tom-ford-ombre-leather-edp-50": {
+   "source": "https://www.sephora.com/productimages/sku/s2101319-main-zoom.jpg?imwidth=1600",
+   "pick": "largest"
+  },
+  "tom-ford-oud-wood-edp-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0761/9690/5173/files/tf_sku_T1XG01_2000x2000_0.png",
+   "pick": "largest"
+  },
+  "tom-ford-tobacco-vanille-edp-100": {
+   "source": "https://slimages.macysassets.com/is/image/MCY/products/3/optimized/13825643_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
+   "pick": "largest"
+  },
+  "valentino-uomo-born-in-roma-intense-edp-100": {
+   "source": "https://www.sephora.com/productimages/sku/s2639813-main-zoom.jpg?imwidth=1600",
+   "pick": "largest"
+  },
+  "versace-eros-edp-100": {
+   "source": "https://slimages.macysassets.com/is/image/MCY/products/6/optimized/21970036_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
+   "pick": "largest"
+  },
+  "versace-pour-homme-edt-5": {
+   "source": "https://i5.walmartimages.com/asr/8fd54680-e4ef-4490-b660-d5828efd3490_1.5161998ec333eab132cefa9a050cf231.jpeg?odnHeight=1500&odnWidth=1500&odnBg=ffffff",
+   "pick": "largest"
+  },
+  "xerjoff-erba-pura-edp-100": {
+   "source": "https://images.selfridges.com/is/image/selfridges/496-3005037-SOS019EPU_M?wid=1600&hei=2084&qlt=90",
+   "pick": "largest"
+  },
+  "xerjoff-naxos-edp-100": {
+   "source": "https://images.selfridges.com/is/image/selfridges/496-3005038-XJNAX100_M?wid=1600&hei=2084&qlt=90",
+   "pick": "largest"
+  },
+  "yves-saint-laurent-y-edp-60": {
+   "source": "https://n.nordstrommedia.com/id/sr3/c608c6e0-ebbd-4b81-b173-62c34a6ec159.jpeg?w=1600",
+   "pick": "largest"
+  }
+ }
+}

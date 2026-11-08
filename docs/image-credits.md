@@ -13,4 +13,11 @@ CC BY-SA photo is an adaptation and is shared under the same license.
 | apps/ios/Rip/Resources/Bottles/jpg-le-male-edt.png | Jean Paul Gaultier Le Male EDT | https://commons.wikimedia.org/wiki/File:Gaultier_Le_M%C3%A2le.jpg | Bruce The Deus | CC BY-SA 3.0 |
 
 These two are development fixtures from the only freely licensed photos that match the catalog.
-The production source is being chosen (licensed feed, press assets, or our own intake photos).
+
+## Dev placeholders (unlicensed)
+
+Every other catalog SKU currently shows a brand or retailer packshot pulled from the web
+(sources in `docs/dev-image-sources.json`, fetched and cut out with `tools/dev-images`). They
+live in `apps/ios/Rip/Resources/BottlesDev/`, which is gitignored and excluded from Release
+builds, and the app labels them "Placeholder image, not licensed" on the item sheet. They must
+be replaced with licensed or our own photos before any launch (see docs/image-permissions.md).

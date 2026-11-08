@@ -26,12 +26,21 @@ def main(sel_path, work, out_dir, manifest_path):
             print(f"{key}: candidate #{choice['n']} missing", flush=True)
             continue
         out = f"{out_dir}/{key}.png"
-        src = files[0]
+        # Flatten onto white first: brand PNGs often arrive with transparency, and Vision
+        # reads transparent (black) pixels as part of the scene.
+        im = Image.open(files[0])
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            flat = Image.new("RGB", rgba.size, "white")
+            flat.paste(rgba, mask=rgba.split()[3])
+            im = flat
+        else:
+            im = im.convert("RGB")
         if "crop" in choice:
-            im = Image.open(src).convert("RGB")
             x0, y0, x1, y1 = choice["crop"]
-            src = os.path.join(tempfile.mkdtemp(), f"{key}.png")
-            im.crop((int(x0 * im.width), int(y0 * im.height), int(x1 * im.width), int(y1 * im.height))).save(src)
+            im = im.crop((int(x0 * im.width), int(y0 * im.height), int(x1 * im.width), int(y1 * im.height)))
+        src = os.path.join(tempfile.mkdtemp(), f"{key}.png")
+        im.save(src)
         res = subprocess.run(["swift", cutout, src, out, "--pick", choice.get("pick", "largest"), "--max", "1200"],
                              capture_output=True, text=True)
         print(res.stdout.strip() or res.stderr.strip(), flush=True)

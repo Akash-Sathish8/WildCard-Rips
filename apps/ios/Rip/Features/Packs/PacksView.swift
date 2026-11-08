@@ -48,7 +48,7 @@ struct PacksView: View {
             .refreshable { await load() }
             .task { await load() }
             .task {
-                if ["pack", "rip"].contains(Demo.screen ?? "") {
+                if ["pack", "rip"].contains(Demo.screen ?? ""), Demo.once("open-pack") {
                     if packs.isEmpty { await load() }
                     let slug = Demo.pack ?? "daily-wear"
                     if let p = packs.first(where: { $0.slug == slug }) { path.append(p.id) }

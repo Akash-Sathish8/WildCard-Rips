@@ -66,18 +66,60 @@ struct VerifyRow: View {
     }
 }
 
+/// A label and a cryptographic value. Long values break into fixed 32-character lines,
+/// never hyphenated mid-hex (a hyphen would read as part of the value), and the copy
+/// button copies the exact string.
 struct ProofRow: View {
     let label: String
     let value: String
+    @State private var copied = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.ripCaption).foregroundStyle(Theme.textTertiary)
-            Text(value)
-                .font(.ripMono)
-                .foregroundStyle(Theme.textPrimary)
-                .textSelection(.enabled)
-                .lineLimit(3)
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).font(.ripCaption).foregroundStyle(Theme.textTertiary)
+                Spacer(minLength: 8)
+                if value.count > 12 {
+                    Button {
+                        UIPasteboard.general.string = value
+                        Haptics.shared.select()
+                        copied = true
+                        Task { try? await Task.sleep(for: .seconds(1.4)); copied = false }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.ripCaption.weight(.semibold))
+                            .foregroundStyle(copied ? Theme.positive : Theme.textTertiary)
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(minWidth: 28, minHeight: 28)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityLabel(copied ? "Copied" : "Copy \(label)")
+                }
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.ripMono)
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(value)
         }
         .padding(.vertical, 2)
+    }
+
+    private var lines: [String] {
+        guard value.count > 32 else { return [value] }
+        var out: [String] = []
+        var rest = Substring(value)
+        while !rest.isEmpty {
+            out.append(String(rest.prefix(32)))
+            rest = rest.dropFirst(32)
+        }
+        return out
     }
 }

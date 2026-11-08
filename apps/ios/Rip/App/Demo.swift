@@ -10,7 +10,7 @@ import Foundation
 ///   DEMO_RIP_STAGE    sealed | tearing | building | revealed | decision | sold | vaulted | error
 ///   DEMO_RARITY       steer the mock draw (proof stays valid for the nonce used)
 ///   DEMO_ITEM         steer the mock draw to one fragrance key, e.g. versace-eros-edt-100
-///   DEMO_SHEET        item | deposit | proof
+///   DEMO_SHEET        item | deposit | proof | fairness
 ///   DEMO_SEED_PULLS   1 = pre-fill the mock vault and reveal the seed
 enum Demo {
     static func value(_ key: String) -> String? {
@@ -30,6 +30,16 @@ enum Demo {
 
     /// Rip stage to run to and hold. DEMO_AUTOPLAY is kept as an alias for "decision".
     static var ripStage: String? { value("DEMO_RIP_STAGE") ?? (value("DEMO_AUTOPLAY") != nil ? "decision" : nil) }
+
+    /// True the first time it's called for `key` in this launch. QA navigation lives in
+    /// `.task`, which re-runs whenever a view reappears; without this, a reappearing shelf
+    /// pushes a second pack page and starts a second rip.
+    @MainActor static func once(_ key: String) -> Bool {
+        guard !fired.contains(key) else { return false }
+        fired.insert(key)
+        return true
+    }
+    @MainActor private static var fired: Set<String> = []
 
     static func ripReaches(_ stage: String) -> Bool {
         let order = ["sealed", "tearing", "building", "revealed", "decision", "sold"]

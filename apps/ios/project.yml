@@ -21,7 +21,19 @@ targets:
     platform: iOS
     sources:
       - path: Rip
+        excludes:
+          - "Resources/BottlesDev"
+          - "Resources/BottlesDev/**"
+      # Unlicensed retailer photos used as dev placeholders. Gitignored, optional on a fresh
+      # clone (tools/dev-images re-fetches them), and excluded from Release builds below.
+      - path: Rip/Resources/BottlesDev
+        type: folder
+        optional: true
+        buildPhase: resources
     settings:
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: BottlesDev
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip

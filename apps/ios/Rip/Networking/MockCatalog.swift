@@ -141,7 +141,7 @@ enum MockCatalog {
             ItemFact(label: "Batch", value: f.batch),
         ]
         if let year = f.year { facts.append(ItemFact(label: "Produced", value: String(year))) }
-        let photo = photos[f.key]
+        let photo = photo(for: f.key)
         return ItemCard(
             id: id,
             categoryId: "fragrances",
@@ -149,13 +149,25 @@ enum MockCatalog {
             subtitle: "\(f.conc.label) · \(f.ml) ml",
             badges: badges,
             facts: facts,
-            imageUrl: photo.flatMap { Bundle.main.url(forResource: $0.file, withExtension: "png") },
+            imageUrl: photo?.url,
             fmvCents: Cents(f.fmv),
             imageCredit: photo?.credit
         )
     }
 
-    // MARK: Photos (hand-maintained)
+    // MARK: Photos
+
+    /// Best available photo: a dev placeholder (retailer studio shot, unlicensed, never in
+    /// Release) when present, else a licensed fixture, else nil and the app draws the bottle.
+    static func photo(for key: String) -> (url: URL, credit: String)? {
+        if let dev = Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "BottlesDev") {
+            return (dev, "Placeholder image, not licensed. Replace before launch.")
+        }
+        if let licensed = photos[key], let url = Bundle.main.url(forResource: licensed.file, withExtension: "png") {
+            return (url, licensed.credit)
+        }
+        return nil
+    }
 
     /// Licensed product cutouts bundled for the mock, keyed by fragrance key. Only exact
     /// matches (same line, concentration and bottle design); a wrong bottle is worse than

@@ -8,9 +8,8 @@ struct PackDetailView: View {
     @State private var ripping = false
     @State private var depositing = false
     @State private var showAllOdds = false
+    @State private var showFairness = false
     @State private var tilt = TiltMotion()
-    /// Pack hero -> rip stage zoom: you open the pack you were looking at.
-    @Namespace private var zoom
 
     var body: some View {
         ScrollView {
@@ -31,7 +30,11 @@ struct PackDetailView: View {
         .task { await load() }
         .task {
             #if DEBUG
-            if Demo.screen == "rip" {
+            if Demo.sheet == "fairness", Demo.once("fairness-sheet") {
+                try? await Task.sleep(for: .milliseconds(600))
+                showFairness = true
+            }
+            if Demo.screen == "rip", Demo.once("open-rip") {
                 try? await Task.sleep(for: .milliseconds(400))
                 ripping = true
             }
@@ -45,10 +48,12 @@ struct PackDetailView: View {
                     ripping = false
                     Task { try? await Task.sleep(for: .milliseconds(450)); depositing = true }
                 })
-                .navigationTransition(.zoom(sourceID: "pack-hero", in: zoom))
+                // No zoom transition here: a zoom-presented cover dismissed the rip on its own
+                // mid-reveal (5 of 5 recorded runs). Plain slide-up cover until that's solved.
             }
         }
         .sheet(isPresented: $depositing) { DepositSheet() }
+        .sheet(isPresented: $showFairness) { FairnessInfoSheet(fairness: detail?.fairness ?? app.fairness) }
     }
 
     @ViewBuilder
@@ -75,7 +80,6 @@ struct PackDetailView: View {
                 }
             .clipShape(.rect(cornerRadius: Theme.radiusLarge, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).strokeBorder(Theme.hairline) }
-            .matchedTransitionSource(id: "pack-hero", in: zoom)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(d.tier.uppercased()).eyebrow()
@@ -102,7 +106,22 @@ struct PackDetailView: View {
 
             // Rarity distribution
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "Odds by tier")
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Odds by tier").font(.ripHeadline).foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Button { showFairness = true } label: {
+                        HStack(spacing: 4) {
+                            Text("Provably fair")
+                            Image(systemName: "info.circle")
+                        }
+                        .font(.ripFootnote.weight(.medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.vertical, 6)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityHint("Explains how every pull is locked in and how to check it")
+                }
                 RarityBar(rows: d.rarityOdds)
                 VStack(spacing: 8) {
                     ForEach(d.rarityOdds.reversed(), id: \.rarity) { row in
@@ -144,25 +163,6 @@ struct PackDetailView: View {
                 }
             }
 
-            // Fairness
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: "Provably fair")
-                VStack(alignment: .leading, spacing: 12) {
-                    if let f = d.fairness ?? app.fairness {
-                        ProofRow(label: "Your next pull is committed to server seed hash", value: f.serverSeedHash)
-                        AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .top, spacing: 12) {
-                            ProofRow(label: "Client seed", value: f.clientSeed)
-                            AdaptiveSpacer()
-                            ProofRow(label: "Next nonce", value: "\(f.nextNonce)")
-                        }
-                    }
-                    Text("The draw is fixed by this hash before you pay. Rotate your seed any time to reveal it and check past pulls on your phone.")
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                .padding(16)
-                .surfaceCard()
-            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)

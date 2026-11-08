@@ -167,9 +167,10 @@ struct DecisionPanel: View {
                 ActionTile(icon: "archivebox", title: "Keep in vault", detail: "Insured · sell any time",
                            loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
-                ActionTile(icon: "shippingbox", title: "Ship to me", detail: "Ground only", badge: "Soon", action: {})
+                ActionTile(icon: "shippingbox", title: "Ship to me", badge: "Soon", action: {})
                     .disabled(true)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -332,7 +333,7 @@ private struct SellButton: View {
 private struct ActionTile: View {
     let icon: String
     let title: String
-    let detail: String
+    var detail: String? = nil
     var badge: String? = nil
     var loading = false
     var action: () -> Void
@@ -358,14 +359,17 @@ private struct ActionTile: View {
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.stageText)
-                    Text(detail).font(.ripCaption).foregroundStyle(Theme.stageSecondary)
+                    if let detail {
+                        Text(detail).font(.ripCaption).foregroundStyle(Theme.stageSecondary)
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
             .opacity(loading ? 0 : 1)
             .overlay { if loading { ProgressView().tint(Theme.stageText) } }
             .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Fill the row's height so side-by-side tiles match even when one has less text.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color.white.opacity(isEnabled ? 0.06 : 0.03), in: .rect(cornerRadius: 16, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.stageHairline) }
             // "Soon" tiles stay legible; plainly disabled ones recede.

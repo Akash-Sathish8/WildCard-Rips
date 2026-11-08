@@ -16,3 +16,5 @@ apps/ios/android
 apps/ios/build/
 apps/ios/qa/
 apps/ios/*.xcodeproj
+# Unlicensed retailer product photos: dev placeholders only, never committed or shipped
+apps/ios/Rip/Resources/BottlesDev/

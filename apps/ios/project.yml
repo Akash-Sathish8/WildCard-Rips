@@ -67,8 +67,8 @@ targets:
         # Google Sign-In: the iOS OAuth client id from Google Cloud and its reversed form
         # (com.googleusercontent.apps.<id>), which is the redirect URL scheme. Empty keeps
         # the Google button working in mock mode only; live mode explains it isn't set up.
-        GOOGLE_IOS_CLIENT_ID: ""
-        GOOGLE_REVERSED_CLIENT_ID: ""
+        GOOGLE_IOS_CLIENT_ID: 404178662972-uoqi7i3i0emggod61us2ues13oni0ure.apps.googleusercontent.com
+        GOOGLE_REVERSED_CLIENT_ID: com.googleusercontent.apps.404178662972-uoqi7i3i0emggod61us2ues13oni0ure
     info:
       path: Rip/Resources/Info.plist
       properties:

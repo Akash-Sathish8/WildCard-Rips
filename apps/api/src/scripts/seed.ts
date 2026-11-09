@@ -1,7 +1,7 @@
 /**
  * Development seed: an admin, a demo user with $1,000, the fragrance catalog
- * (with multiple physical units of the common bottles) and three active packs
- * whose expected value sits near 90% inside an 85-95% band.
+ * (with multiple physical units of the common bottles) and the catalog's packs, For Him
+ * and For Her, each with expected value near 90% inside an 85-95% band.
  *
  * The catalog is docs/fragrance-catalog.json, the single source of truth shared
  * with the iOS mock. `mockWeight` there is for the mock only; weights here are
@@ -53,6 +53,7 @@ const CatalogPack = z.object({
   slug: z.string().min(1),
   name: z.string().min(1),
   tier: z.string().min(1),
+  audience: z.enum(['him', 'her']),
   price: z.number().int().positive(), // whole dollars
   pool: z.string().min(1),
   description: z.string(),
@@ -166,7 +167,7 @@ async function main() {
             title,
             attributes: attributesFor(c, guideCents),
             costBasisCents: (guideCents * 85n) / 100n,
-            storageLocation: `VAULT-A/${spec.tier.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`,
+            storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`,
           });
           if (!authenticated) throw new Error(`seed item failed auth: ${title}: ${reasons.join('; ')}`);
           units.push({ id: item.id, fmv: item.fmvCents! });
@@ -179,6 +180,7 @@ async function main() {
         description: spec.description,
         categoryId: 'fragrances',
         tier: spec.tier,
+        audience: spec.audience,
         priceCents,
         targetEvBps: 9000,
         evBandLowBps: 8500,

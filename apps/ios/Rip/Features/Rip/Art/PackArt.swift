@@ -11,11 +11,26 @@ struct PackTheme {
     /// Tier mark stamped in the seal.
     let numeral: String
 
-    static func forTier(_ tier: String) -> PackTheme {
-        switch tier.lowercased() {
-        case "signature":
-            // For Her: deep rose pouch, rose-gold foil.
-            PackTheme(base: Color(hex: 0x3A1622), baseDeep: Color(hex: 0x16070C), foil: Color(hex: 0xE3B3A0), foilLight: Color(hex: 0xFBE3DA), ink: Color(hex: 0xF7E4DE), numeral: "S")
+    /// For Him packs are cool metals and greens; For Her packs are a rose family, one per tier,
+    /// so the two shelves read differently at a glance.
+    static func forTier(_ tier: String, audience: PackAudience = .him) -> PackTheme {
+        if audience == .her {
+            return switch tier.lowercased() {
+            case "minis":
+                // Dusty mauve, pearl foil.
+                PackTheme(base: Color(hex: 0x2A1F2B), baseDeep: Color(hex: 0x110B12), foil: Color(hex: 0xD2B4CC), foilLight: Color(hex: 0xF5E8F1), ink: Color(hex: 0xF1E4EE), numeral: "M")
+            case "elite":
+                // Deep wine, gold foil.
+                PackTheme(base: Color(hex: 0x2A0E16), baseDeep: Color(hex: 0x0F0407), foil: Color(hex: 0xE0B872), foilLight: Color(hex: 0xFBE8BD), ink: Color(hex: 0xF6E5C8), numeral: "III")
+            case "core":
+                // Deep rose, rose-gold foil.
+                PackTheme(base: Color(hex: 0x3A1622), baseDeep: Color(hex: 0x16070C), foil: Color(hex: 0xE3B3A0), foilLight: Color(hex: 0xFBE3DA), ink: Color(hex: 0xF7E4DE), numeral: "II")
+            default:
+                // Blush, soft pink foil.
+                PackTheme(base: Color(hex: 0x33202A), baseDeep: Color(hex: 0x140A0F), foil: Color(hex: 0xE6BFC4), foilLight: Color(hex: 0xFBEDEE), ink: Color(hex: 0xF6E6E8), numeral: "I")
+            }
+        }
+        return switch tier.lowercased() {
         case "minis":
             // Minis: cool slate, silver-blue foil.
             PackTheme(base: Color(hex: 0x1C2431), baseDeep: Color(hex: 0x0A0E15), foil: Color(hex: 0xAFC0D6), foilLight: Color(hex: 0xEEF3FA), ink: Color(hex: 0xE5ECF6), numeral: "M")
@@ -95,6 +110,7 @@ struct PackShape: Shape {
 struct PackArt: View {
     let name: String
     let tier: String
+    var audience: PackAudience = .him
     let price: Cents
     var tilt: CGSize = .zero
     /// Show the dashed tear guide under the top seal.
@@ -103,7 +119,7 @@ struct PackArt: View {
     static let tearLine: CGFloat = 0.13
 
     var body: some View {
-        let t = PackTheme.forTier(tier)
+        let t = PackTheme.forTier(tier, audience: audience)
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height

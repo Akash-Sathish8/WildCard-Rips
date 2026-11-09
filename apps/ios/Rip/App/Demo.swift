@@ -4,12 +4,16 @@ import Foundation
 /// accessor returns nil in Release, so none of this can affect a shipped app.
 ///
 ///   DEMO_SCREEN       signin | packs | pack | rip | vault | wallet | profile | fairness
-///   DEMO_PACK         pack slug for pack/rip
+///                     | vault-open (the vault sequence on its own; DEMO_ITEM picks the bottle inside)
+///   DEMO_PACK         pack slug for pack/rip (her-daily-wear etc. switch to the For Her shelf)
+///   DEMO_AUDIENCE     him | her: which shelf the Packs tab shows
 ///   DEMO_SCROLL       top | middle | bottom
 ///   DEMO_SIGNIN_STEP  email | code
-///   DEMO_RIP_STAGE    sealed | tearing | building | revealed | decision | sold | vaulted | error
+///   DEMO_RIP_STAGE    decision | sold | vaulted | error (the opening plays itself; sold and
+///                     vaulted pick that action once the panel is up, error fails the purchase)
 ///   DEMO_RARITY       steer the mock draw (proof stays valid for the nonce used)
-///   DEMO_ITEM         steer the mock draw to one fragrance key, e.g. versace-eros-edt-100
+///   DEMO_ITEM         steer the mock draw to one fragrance key, e.g. versace-eros-edt-100;
+///                     with vault-open, the bottle the vault reveals
 ///   DEMO_SHEET        item | deposit | proof | fairness
 ///   DEMO_SEED_PULLS   1 = pre-fill the mock vault and reveal the seed
 enum Demo {
@@ -28,8 +32,7 @@ enum Demo {
     static var sheet: String? { value("DEMO_SHEET") }
     static var seedPulls: Bool { value("DEMO_SEED_PULLS") == "1" }
 
-    /// Rip stage to run to and hold. DEMO_AUTOPLAY is kept as an alias for "decision".
-    static var ripStage: String? { value("DEMO_RIP_STAGE") ?? (value("DEMO_AUTOPLAY") != nil ? "decision" : nil) }
+    static var ripStage: String? { value("DEMO_RIP_STAGE") }
 
     /// True the first time it's called for `key` in this launch. QA navigation lives in
     /// `.task`, which re-runs whenever a view reappears; without this, a reappearing shelf
@@ -40,12 +43,4 @@ enum Demo {
         return true
     }
     @MainActor private static var fired: Set<String> = []
-
-    static func ripReaches(_ stage: String) -> Bool {
-        let order = ["sealed", "tearing", "building", "revealed", "decision", "sold"]
-        guard let current = ripStage else { return false }
-        if current == "vaulted" { return stage != "sold" && order.contains(stage) }
-        guard let i = order.firstIndex(of: current), let j = order.firstIndex(of: stage) else { return false }
-        return i >= j
-    }
 }

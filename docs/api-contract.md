@@ -91,7 +91,8 @@ interface PackSummary {
   name: string;
   description: string | null;
   categoryId: string;
-  tier: string;                // "starter" | "core" | "elite" (display label)
+  tier: string;                // "minis" | "starter" | "core" | "elite" (display label)
+  audience: "him" | "her";     // shelf: the For Him or For Her tab
   priceCents: string;
   imageUrl: string | null;
   status: 'active' | 'paused';

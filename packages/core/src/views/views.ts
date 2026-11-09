@@ -91,6 +91,7 @@ export interface PackSummaryDto {
   description: string | null;
   categoryId: string;
   tier: string;
+  audience: 'him' | 'her';
   priceCents: string;
   imageUrl: string | null;
   status: 'active' | 'paused';
@@ -169,6 +170,7 @@ function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[]): PackSummar
     description: pack.description,
     categoryId: pack.categoryId,
     tier: pack.tier,
+    audience: pack.audience,
     priceCents: pack.priceCents.toString(),
     imageUrl: pack.imageUrl,
     status: pack.status === 'active' ? 'active' : 'paused',

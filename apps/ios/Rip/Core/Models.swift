@@ -90,6 +90,18 @@ struct PullView: Codable, Hashable, Sendable, Identifiable {
 
 enum PackStatus: String, Codable, Sendable { case active, paused }
 
+/// Which shelf a pack sits on: the For Him tab or the For Her tab.
+enum PackAudience: String, Codable, Hashable, Sendable, CaseIterable {
+    case him, her
+
+    var label: String {
+        switch self {
+        case .him: "For Him"
+        case .her: "For Her"
+        }
+    }
+}
+
 struct PackSummary: Codable, Hashable, Sendable, Identifiable {
     let id: String
     let slug: String
@@ -97,6 +109,7 @@ struct PackSummary: Codable, Hashable, Sendable, Identifiable {
     let description: String?
     let categoryId: String
     let tier: String
+    let audience: PackAudience
     let priceCents: Cents
     let imageUrl: URL?
     let status: PackStatus
@@ -132,6 +145,7 @@ struct PackDetail: Codable, Hashable, Sendable, Identifiable {
     let description: String?
     let categoryId: String
     let tier: String
+    let audience: PackAudience
     let priceCents: Cents
     let imageUrl: URL?
     let status: PackStatus
@@ -147,7 +161,7 @@ struct PackDetail: Codable, Hashable, Sendable, Identifiable {
     let fairness: FairnessState?
 
     var summary: PackSummary {
-        PackSummary(id: id, slug: slug, name: name, description: description, categoryId: categoryId, tier: tier,
+        PackSummary(id: id, slug: slug, name: name, description: description, categoryId: categoryId, tier: tier, audience: audience,
                     priceCents: priceCents, imageUrl: imageUrl, status: status, evCents: evCents, evRatioBps: evRatioBps,
                     poolSize: poolSize, chanceAtLeastPricePpm: chanceAtLeastPricePpm, topItems: topItems)
     }

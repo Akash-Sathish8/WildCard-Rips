@@ -267,6 +267,8 @@ export const priceQuotes = pgTable(
 // ---------------------------------------------------------------------------
 
 export const packStatus = pgEnum('pack_status', ['draft', 'active', 'paused', 'archived']);
+/** Which shelf a pack sits on: the For Him tab or the For Her tab. */
+export const packAudience = pgEnum('pack_audience', ['him', 'her']);
 
 export const packs = pgTable(
   'packs',
@@ -277,6 +279,7 @@ export const packs = pgTable(
     description: text('description'),
     categoryId: text('category_id').notNull(),
     tier: text('tier').notNull(),
+    audience: packAudience('audience').notNull().default('him'),
     priceCents: money('price_cents').notNull(),
     /** Expected value as a ratio of price, in basis points (9000 = 90%). */
     targetEvBps: integer('target_ev_bps').notNull(),

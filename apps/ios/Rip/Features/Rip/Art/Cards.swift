@@ -1,39 +1,9 @@
 import SwiftUI
 
-/// Card proportions shared by the back and the front so the flip lines up.
+/// Proportions of the item card (the Vault tab's detail view).
 enum CardMetrics {
     static let aspect: CGFloat = 0.68
     static let corner: CGFloat = 18
-}
-
-/// The face-down card that rises out of the pack.
-struct CardBack: View {
-    var tint: Color = Color(hex: 0xBFC4CB)
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            ZStack {
-                RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(hex: 0x17181B), Color(hex: 0x0B0B0D)], startPoint: .top, endPoint: .bottom))
-                GuillocheRosette(loops: 13, layers: 11, inner: 0.22, amplitude: 0.2)
-                    .stroke(tint.opacity(0.20), lineWidth: 0.6)
-                    .frame(width: w * 0.92, height: w * 0.92)
-                GuillocheWaves(lines: 14, waves: 3)
-                    .stroke(tint.opacity(0.08), lineWidth: 0.5)
-                    .padding(w * 0.06)
-                RoundedRectangle(cornerRadius: CardMetrics.corner - 6, style: .continuous)
-                    .strokeBorder(tint.opacity(0.25), lineWidth: 0.75)
-                    .padding(w * 0.045)
-                Monogram(size: w * 0.2, color: tint)
-            }
-            .clipShape(.rect(cornerRadius: CardMetrics.corner, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: CardMetrics.corner, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75)
-            }
-        }
-        .aspectRatio(CardMetrics.aspect, contentMode: .fit)
-    }
 }
 
 /// Placeholder brand mark until the product is named: a struck-metal disc with an "R".

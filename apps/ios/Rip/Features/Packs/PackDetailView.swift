@@ -58,7 +58,7 @@ struct PackDetailView: View {
 
     @ViewBuilder
     private func content(_ d: PackDetail) -> some View {
-        let theme = PackTheme.forTier(d.tier)
+        let theme = PackTheme.forTier(d.tier, audience: d.audience)
         VStack(alignment: .leading, spacing: 24) {
             // Hero. The layout size is fixed by the frame alone; decorative layers
             // live in background/overlay so they can never widen the scroll content.
@@ -74,7 +74,7 @@ struct PackDetailView: View {
                     }
                 }
                 .overlay {
-                    PackArt(name: d.name, tier: d.tier, price: d.priceCents, tilt: tilt.tilt)
+                    PackArt(name: d.name, tier: d.tier, audience: d.audience, price: d.priceCents, tilt: tilt.tilt)
                         .frame(width: 168)
                         .rotation3DEffect(.degrees(Double(tilt.tilt.width) * 8), axis: (0, 1, 0), perspective: 0.6)
                 }

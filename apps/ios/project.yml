@@ -40,7 +40,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip
-        INFOPLIST_KEY_CFBundleDisplayName: Rip
+        INFOPLIST_KEY_CFBundleDisplayName: WildCard
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait

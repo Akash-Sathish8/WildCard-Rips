@@ -5,6 +5,8 @@ struct PacksView: View {
     @State private var packs: [PackSummary] = []
     @State private var error: String?
     @State private var path = NavigationPath()
+    /// The shelf on show. Remembered between launches.
+    @AppStorage("packs.audience") private var audience: PackAudience = .him
     /// Shelf card -> pack detail zoom: the pack you tapped is the page that opens.
     @Namespace private var zoom
 
@@ -12,10 +14,19 @@ struct PacksView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(spacing: 14) {
+                    Picker("Shelf", selection: $audience) {
+                        ForEach(PackAudience.allCases, id: \.self) { a in
+                            Text(a.label).tag(a)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .sensoryFeedback(.selection, trigger: audience)
+                    .padding(.bottom, 2)
+
                     if let error, packs.isEmpty {
                         ErrorState(message: error) { Task { await load() } }
                     }
-                    ForEach(packs) { pack in
+                    ForEach(packs.filter { $0.audience == audience }) { pack in
                         NavigationLink(value: pack.id) {
                             PackCard(pack: pack)
                                 .matchedTransitionSource(id: pack.id, in: zoom)
@@ -34,6 +45,7 @@ struct PacksView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
                 .padding(.bottom, 24)
+                .animation(Motion.standard, value: audience)
             }
             .background(Theme.background)
             .demoScrollAnchor()
@@ -48,10 +60,16 @@ struct PacksView: View {
             .refreshable { await load() }
             .task { await load() }
             .task {
+                if let a = Demo.value("DEMO_AUDIENCE").flatMap(PackAudience.init(rawValue:)), Demo.once("audience") {
+                    audience = a
+                }
                 if ["pack", "rip"].contains(Demo.screen ?? ""), Demo.once("open-pack") {
                     if packs.isEmpty { await load() }
                     let slug = Demo.pack ?? "daily-wear"
-                    if let p = packs.first(where: { $0.slug == slug }) { path.append(p.id) }
+                    if let p = packs.first(where: { $0.slug == slug }) {
+                        audience = p.audience
+                        path.append(p.id)
+                    }
                 }
             }
         }
@@ -67,17 +85,18 @@ struct PacksView: View {
     }
 }
 
-/// A pack on the shelf: art on its own tinted panel, then the numbers that matter.
+/// A pack on the shelf: art and top pulls on its own tinted panel, then the name and price.
+/// The odds and return live on the pack page, one tap in.
 struct PackCard: View {
     let pack: PackSummary
 
     var body: some View {
-        let theme = PackTheme.forTier(pack.tier)
+        let theme = PackTheme.forTier(pack.tier, audience: pack.audience)
         VStack(spacing: 0) {
-            // Art panel: content sets the height (min 190), decoration sits behind it.
+            // Art panel: content sets the height (min 168), decoration sits behind it.
             AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .center, spacing: 18) {
-                PackArt(name: pack.name, tier: pack.tier, price: pack.priceCents)
-                    .frame(width: 104)
+                PackArt(name: pack.name, tier: pack.tier, audience: pack.audience, price: pack.priceCents)
+                    .frame(width: 96)
                     .scrollTransition(axis: .vertical) { content, phase in
                         content
                             .rotation3DEffect(.degrees(phase.value * 14), axis: (1, 0, 0), perspective: 0.5)
@@ -99,8 +118,8 @@ struct PackCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 18)
-            .frame(maxWidth: .infinity, minHeight: 190, alignment: .leading)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)
             .background {
                 ZStack {
                     LinearGradient(colors: [theme.base.opacity(0.95), theme.baseDeep], startPoint: .top, endPoint: .bottom)
@@ -118,27 +137,20 @@ struct PackCard: View {
             }
             .clipped()
 
-            VStack(alignment: .leading, spacing: 12) {
-                AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .firstTextBaseline, spacing: 4) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(pack.tier.uppercased()).eyebrow()
-                        Text(pack.name).font(.ripProductTitle).foregroundStyle(Theme.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    AdaptiveSpacer()
-                    Text(pack.priceCents.formattedCompact)
-                        .font(.ripTitle.monospacedDigit())
-                        .foregroundStyle(Theme.textPrimary)
-                        .numberFit()
+            AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .firstTextBaseline, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pack.tier.uppercased()).eyebrow()
+                    Text(pack.name).font(.ripProductTitle).foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Hairline()
-                AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
-                    StatView(label: "Avg. pull", value: pack.evCents.formatted)
-                    StatView(label: "Return", value: Ratio.percent(bps: pack.evRatioBps))
-                    StatView(label: "Beats price", value: Ratio.percent(ppm: pack.chanceAtLeastPricePpm))
-                }
+                AdaptiveSpacer()
+                Text(pack.priceCents.formattedCompact)
+                    .font(.ripTitle.monospacedDigit())
+                    .foregroundStyle(Theme.textPrimary)
+                    .numberFit()
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
         }
         .surfaceCard(radius: Theme.radiusLarge)
         .clipShape(.rect(cornerRadius: Theme.radiusLarge, style: .continuous))

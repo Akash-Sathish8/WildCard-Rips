@@ -1,13 +1,13 @@
 """Build docs/fragrance-catalog.json (v2) from the curated bottles plus a FragranceNet harvest.
 
-    python3 tools/catalog/build.py <harvest.json> docs/fragrance-catalog.json
+    python3 tools/catalog/build.py tools/catalog/data/harvest.json docs/fragrance-catalog.json
 
 harvest.json: [[designer, line, conc, gender, reviews, score, family, launched, [[sku, ml, price], ...]], ...]
 (collected from FragranceNet's listing and product data in a browser tab; prices are their
 retail "our price", used here as an illustrative market value).
 
 Curated items (the original 40, including niche and vintage bottles) always win a key
-collision. Each pack's pool is filled by gender and price band, most-reviewed first, and its
+collision. Packs are split by audience (For Him / For Her). Each pack's pool is filled by gender and price band, most-reviewed first, and its
 mockWeights are solved so the pool sits at 90% EV (the API seed re-solves its own weights).
 """
 import json, re, sys, unicodedata
@@ -79,26 +79,41 @@ def solve(fmvs, price, target=0.90):
     w = weights((lo + hi) / 2)
     return w, ev(w)
 
+# Two shelves, one per audience. Each mirrors the same four tiers; a pack's pool only draws
+# its audience's bottles plus unisex ones. Her Niche Reserve is priced at $250 because the
+# women's market tops out lower: at $500 its best bottle would be under 2x the price.
 PACKS = [
-    dict(slug="minis", name="Minis", tier="minis", price=15, pool="minis",
+    dict(slug="minis", name="Minis", tier="minis", audience="him", price=15, pool="minis",
          description="Travel sprays and minis from the houses everyone knows."),
-    dict(slug="daily-wear", name="Daily Wear", tier="starter", price=25, pool="starter",
+    dict(slug="daily-wear", name="Daily Wear", tier="starter", audience="him", price=25, pool="starter",
          description="Everyday colognes and travel sprays, with a shot at niche."),
-    dict(slug="for-her", name="For Her", tier="signature", price=60, pool="signature",
-         description="Bestselling perfumes, from fresh florals to luxury houses."),
-    dict(slug="designer-edit", name="Designer Edit", tier="core", price=100, pool="core",
+    dict(slug="designer-edit", name="Designer Edit", tier="core", audience="him", price=100, pool="core",
          description="Full-size designer bottles, with niche houses at the top."),
-    dict(slug="niche-reserve", name="Niche Reserve", tier="elite", price=500, pool="elite",
+    dict(slug="niche-reserve", name="Niche Reserve", tier="elite", audience="him", price=500, pool="elite",
          description="Niche and luxury houses, up to a 2010 Aventus flacon."),
+    dict(slug="her-minis", name="Minis", tier="minis", audience="her", price=15, pool="her-minis",
+         description="Travel sprays and minis of the perfumes everyone knows."),
+    dict(slug="her-daily-wear", name="Daily Wear", tier="starter", audience="her", price=25, pool="her-starter",
+         description="Everyday perfumes and travel sprays, with a shot at niche."),
+    dict(slug="her-designer-edit", name="Designer Edit", tier="core", audience="her", price=100, pool="her-core",
+         description="Full-size designer perfumes, with niche houses at the top."),
+    dict(slug="her-niche-reserve", name="Niche Reserve", tier="elite", audience="her", price=250, pool="her-elite",
+         description="Niche and luxury houses, from Kurkdjian to Bond No. 9."),
 ]
+
+HIM = {"men", "unisex"}
+HER = {"women", "unisex"}
 
 # pool -> (genders, min $, max $, ml filter, cap on harvested items)
 BANDS = {
-    "minis": ({"men", "women", "unisex"}, 5, 120, lambda ml: ml <= 15, 480),
-    "starter": ({"men", "unisex"}, 8, 260, lambda ml: True, 420),
-    "signature": ({"women", "unisex"}, 20, 520, lambda ml: ml >= 30, 460),
-    "core": ({"men", "unisex"}, 40, 700, lambda ml: ml >= 30, 360),
-    "elite": ({"men", "unisex"}, 140, 3000, lambda ml: ml >= 30, 220),
+    "minis": (HIM, 5, 120, lambda ml: ml <= 15, 480),
+    "starter": (HIM, 8, 260, lambda ml: True, 420),
+    "core": (HIM, 40, 700, lambda ml: ml >= 30, 360),
+    "elite": (HIM, 140, 3000, lambda ml: ml >= 30, 220),
+    "her-minis": (HER, 5, 120, lambda ml: ml <= 15, 480),
+    "her-starter": (HER, 8, 260, lambda ml: True, 420),
+    "her-core": (HER, 40, 700, lambda ml: ml >= 30, 360),
+    "her-elite": (HER, 140, 3000, lambda ml: ml >= 30, 220),
 }
 
 def main(harvest_path, catalog_path):
@@ -148,7 +163,7 @@ def main(harvest_path, catalog_path):
             i["mockWeight"] = w
         chosen.sort(key=lambda i: -(i.get("guideCents") or i["guide"] * 100))
         pools[p] = chosen
-        print(f"{pack['name']:<14} ${pack['price']:>4}  {len(chosen):>4} items  EV {ev * 100:.2f}%")
+        print(f"{pack['audience']:<4} {pack['name']:<14} ${pack['price']:>4}  {len(chosen):>4} items  EV {ev * 100:.2f}%")
 
     out = {"version": 2, "packs": PACKS, "pools": pools}
     json.dump(out, open(catalog_path, "w"), indent=1, ensure_ascii=False)

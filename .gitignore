@@ -18,3 +18,6 @@ apps/ios/qa/
 apps/ios/*.xcodeproj
 # Unlicensed retailer product photos: dev placeholders only, never committed or shipped
 apps/ios/Rip/Resources/BottlesDev/
+
+# FragranceNet harvest (retailer listing data) used to rebuild docs/fragrance-catalog.json; local only
+tools/catalog/data/

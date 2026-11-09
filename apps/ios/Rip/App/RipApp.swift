@@ -19,15 +19,19 @@ struct RootView: View {
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
-            switch model.phase {
-            case .launching:
-                ProgressView().tint(Theme.textTertiary)
-            case .signedOut:
-                SignInView()
-                    .transition(.opacity)
-            case .signedIn:
-                MainTabs()
-                    .transition(.opacity)
+            if Demo.screen == "vault-open" {
+                VaultOpeningDemo()
+            } else {
+                switch model.phase {
+                case .launching:
+                    ProgressView().tint(Theme.textTertiary)
+                case .signedOut:
+                    SignInView()
+                        .transition(.opacity)
+                case .signedIn:
+                    MainTabs()
+                        .transition(.opacity)
+                }
             }
         }
         .animation(Motion.fade, value: model.phase)

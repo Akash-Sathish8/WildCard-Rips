@@ -125,6 +125,8 @@ export interface CreatePackInput {
   description?: string;
   categoryId: string;
   tier: string;
+  /** Shelf: For Him or For Her. Defaults to him. */
+  audience?: 'him' | 'her';
   priceCents: Cents;
   targetEvBps: number;
   evBandLowBps: number;

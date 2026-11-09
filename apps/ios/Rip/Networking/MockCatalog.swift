@@ -71,6 +71,7 @@ enum MockCatalog {
         let slug: String
         let name: String
         let tier: String
+        let audience: PackAudience
         let description: String
         let price: Int64
         let pool: [(item: Fragrance, weight: Int)]
@@ -81,6 +82,7 @@ enum MockCatalog {
     private struct File: Decodable {
         struct PackSpec: Decodable {
             let slug, name, tier, pool, description: String
+            let audience: PackAudience
             let price: Int64 // whole dollars
         }
         struct ItemSpec: Decodable {
@@ -118,7 +120,7 @@ enum MockCatalog {
                         year: i.year, discontinued: i.discontinued ?? false, gender: i.gender, launched: i.launched
                     ), weight: i.mockWeight)
                 }
-                return Pack(id: uuid(for: spec.slug), slug: spec.slug, name: spec.name, tier: spec.tier.capitalized,
+                return Pack(id: uuid(for: spec.slug), slug: spec.slug, name: spec.name, tier: spec.tier.capitalized, audience: spec.audience,
                             description: spec.description, price: spec.price * 100, pool: items)
             }
         } catch {

@@ -8,7 +8,6 @@ final class Haptics {
     static let shared = Haptics()
 
     private var engine: CHHapticEngine?
-    private var tearPlayer: CHHapticAdvancedPatternPlayer?
     private let light = UIImpactFeedbackGenerator(style: .light)
     private let rigid = UIImpactFeedbackGenerator(style: .rigid)
     private let heavy = UIImpactFeedbackGenerator(style: .heavy)
@@ -37,47 +36,23 @@ final class Haptics {
     func warning() { notify.notificationOccurred(.warning) }
     func error() { notify.notificationOccurred(.error) }
 
-    /// One "tooth" of the foil tearing. Intensity rises as the tear progresses.
-    func tearTick(progress: Double) {
-        rigid.impactOccurred(intensity: 0.35 + 0.5 * min(max(progress, 0), 1))
+    // MARK: - Vault
+
+    /// A mine clamping onto the door: a hard metal clack.
+    func mineSet() {
+        rigid.impactOccurred(intensity: 0.85)
     }
 
-    /// The pack giving way.
-    func tearComplete() {
-        heavy.impactOccurred(intensity: 1)
+    /// One blink of the arming lights. Firmer as the countdown speeds up.
+    func armTick(progress: Double) {
+        rigid.impactOccurred(intensity: 0.3 + 0.5 * CGFloat(min(max(progress, 0), 1)))
     }
 
-    /// Card landing in place after rising from the pack.
-    func land() { soft.impactOccurred(intensity: 0.8) }
-
-    /// Heartbeat pulses for the build-up before a hit. `beats` scales with rarity.
-    func heartbeat(beats: Int, intensity: Float) {
-        var events: [CHHapticEvent] = []
-        for i in 0..<beats {
-            let t = Double(i) * 0.62
-            let gain = intensity * (0.75 + 0.25 * Float(i) / Float(max(beats - 1, 1)))
-            events.append(transient(at: t, intensity: gain, sharpness: 0.25))
-            events.append(transient(at: t + 0.14, intensity: gain * 0.6, sharpness: 0.2))
-        }
-        play(events) { [heavy] in heavy.impactOccurred(intensity: CGFloat(intensity)) }
-    }
-
-    /// The flip. Hits get a swell that blooms with the light.
-    func reveal(_ rarity: Rarity) {
-        switch rarity {
-        case .common, .uncommon:
-            rigid.impactOccurred(intensity: 0.6)
-        case .rare:
-            play([transient(at: 0, intensity: 0.9, sharpness: 0.6), continuous(at: 0.02, duration: 0.35, intensity: 0.5, sharpness: 0.3)]) { [notify] in notify.notificationOccurred(.success) }
-        case .epic:
-            play([transient(at: 0, intensity: 1, sharpness: 0.7), continuous(at: 0.02, duration: 0.6, intensity: 0.7, sharpness: 0.35)]) { [notify] in notify.notificationOccurred(.success) }
-        case .legendary:
-            play([
-                transient(at: 0, intensity: 1, sharpness: 0.8),
-                continuous(at: 0.02, duration: 0.9, intensity: 0.9, sharpness: 0.4),
-                transient(at: 0.45, intensity: 0.8, sharpness: 0.5),
-            ]) { [heavy] in heavy.impactOccurred(intensity: 1) }
-        }
+    /// The mines going off in a chain: a hit per mine, then a long low rumble.
+    func detonate(count: Int, stagger: Double) {
+        var events = (0..<count).map { transient(at: Double($0) * stagger, intensity: 1, sharpness: 0.35) }
+        events.append(continuous(at: 0.02, duration: 0.9, intensity: 0.85, sharpness: 0.1))
+        play(events) { [heavy] in heavy.impactOccurred(intensity: 1) }
     }
 
     // MARK: - Pattern helpers

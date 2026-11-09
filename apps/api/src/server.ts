@@ -2,7 +2,8 @@ import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { createDb } from '@rip/db';
 import { buildApp } from './app';
 import { loadEnv } from './env';
-import { consoleEmailSender, fakePayments, headerGeoProvider, stripePayments } from './providers';
+import { appleTokenClient, jwtIdentityVerifier } from './identity';
+import { cloudflareClientIp, cloudflareGeoProvider, consoleEmailSender, fakePayments, headerGeoProvider, resendEmailSender, stripePayments } from './providers';
 import { buildRegistry } from './registry';
 
 const env = loadEnv();
@@ -18,9 +19,17 @@ const ctx: CoreContext = {
 
 const app = await buildApp({
   ctx,
-  geo: headerGeoProvider,
+  geo: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareGeoProvider(env.ORIGIN_SECRET!) : headerGeoProvider,
+  originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
+  clientIp: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareClientIp : undefined,
+  reviewAccount: env.REVIEW_ACCOUNT_EMAIL && env.REVIEW_ACCOUNT_CODE ? { email: env.REVIEW_ACCOUNT_EMAIL, code: env.REVIEW_ACCOUNT_CODE } : null,
   payments: env.PAYMENTS_PROVIDER === 'stripe' ? stripePayments(env.STRIPE_SECRET_KEY!) : fakePayments,
-  email: consoleEmailSender((m) => app.log.info(m)),
+  email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!) : consoleEmailSender((m) => app.log.info(m)),
+  identity: jwtIdentityVerifier({ appleAudience: env.APPLE_BUNDLE_ID, googleAudience: env.GOOGLE_IOS_CLIENT_ID ?? null }),
+  appleTokens:
+    env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY
+      ? appleTokenClient({ clientId: env.APPLE_BUNDLE_ID, teamId: env.APPLE_TEAM_ID, keyId: env.APPLE_KEY_ID, privateKey: env.APPLE_PRIVATE_KEY })
+      : null,
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
   stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,

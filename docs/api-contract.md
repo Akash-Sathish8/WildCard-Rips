@@ -5,7 +5,7 @@ The iOS app (`apps/ios`, SwiftUI) and the API server (`apps/api`, Fastify) both 
 ## Conventions
 
 - **Base URL**: `API_PUBLIC_URL` (dev `http://localhost:4000`). JSON in, JSON out.
-- **Auth**: `Authorization: Bearer <token>`. Tokens come from `POST /auth/email/verify` and are opaque; the server stores only a hash.
+- **Auth**: `Authorization: Bearer <token>`. Tokens come from `POST /auth/email/verify`, `/auth/apple` or `/auth/google` and are opaque; the server stores only a hash.
 - **Money**: integer cents as a **string**, field names end in `Cents`. Example: `"priceCents": "2500"` = $25.00. Never a JSON number, never a decimal.
 - **Ratios**: basis points as integers (`9000` = 90%). Probabilities as parts per million (`probabilityPpm: 12500` = 1.25%).
 - **Timestamps**: ISO 8601 UTC with milliseconds, e.g. `"2026-11-06T22:10:12.533Z"`.
@@ -136,10 +136,17 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/auth/email/start` | `{ email }` | `{ ok: true, devCode?: string }` (`devCode` only when `EMAIL_PROVIDER=console` and not production) |
+| POST | `/auth/email/start` | `{ email, password }` | `{ ok: true, newAccount: boolean, devCode?: string }` (`devCode` only when `EMAIL_PROVIDER=console` and not production). See Email and password. |
 | POST | `/auth/email/verify` | `{ email, code }` | `{ token, user: User }` |
+| POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
+| POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
+| POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
 | POST | `/auth/logout` | none | `{ ok: true }` |
+| DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }` (see Deleting an account) |
 | GET | `/me` | none | `{ user: User, balanceCents, fairness: FairnessState }` |
+| PUT | `/me/profile` | `{ legalFirstName, legalLastName, dateOfBirth }` (`YYYY-MM-DD`) | `{ user: User }`; `403 AGE_RESTRICTED` under 18, `409 INVALID_STATE` once KYC is verified |
+| PUT | `/me/address` | `{ line1, line2?, city, region, postalCode }` (`region` = 2-letter US state or DC, ZIP or ZIP+4) | `{ user: User }`; `451 REGION_BLOCKED` for blocked states |
+| POST | `/me/onboarding/complete` | none | `{ user: User }`; `403 ONBOARDING_REQUIRED` until profile and address are saved |
 | GET | `/categories` | none | `{ categories: { id, displayName }[] }` (enabled for caller's region) |
 | GET | `/packs?category=` | none | `{ packs: PackSummary[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
@@ -161,9 +168,57 @@ interface User {
   displayName: string | null;
   role: 'user' | 'admin';
   kycStatus: 'none' | 'pending' | 'verified' | 'rejected';
+  /** Self-reported at onboarding; KYC verifies it before the first withdrawal or shipment. */
+  legalName: { first: string; last: string } | null;
+  /** Self-reported birthday, `YYYY-MM-DD`. */
+  dateOfBirth: string | null;
+  address: Address | null;
+  /** Null until the onboarding flow is finished; the app shows onboarding while null. */
+  onboardedAt: string | null;
   createdAt: string;
 }
+
+interface Address {
+  line1: string;
+  line2: string | null;
+  city: string;
+  region: string;      // "NC"
+  postalCode: string;  // "27514" or "27514-1234"
+  country: 'US';
+  verified: boolean;   // set by KYC
+}
 ```
+
+### Email and password
+
+- Email sign-in is a password, then a 6-digit code sent to the inbox. No code is sent until the password checks out.
+- An account with a password must match it: `401 UNAUTHENTICATED` otherwise.
+- A new email (or an Apple/Google account with no password yet) chooses its password here, at least 8 characters (`400 VALIDATION` otherwise). It is saved, hashed with argon2id, only when the code is verified; the account itself is created then too. `newAccount` tells the app which copy to show.
+- Password attempts are limited to 10 per address per IP per 15 minutes (`429 RATE_LIMITED`), on top of 5 codes per address per 15 minutes.
+
+### Sign in with Apple / Google
+
+- **Apple**: the app generates a random `rawNonce`, puts `sha256(rawNonce)` (lowercase hex) in the Apple request, and sends the raw value here. The server checks the token against Apple's keys, issuer `https://appleid.apple.com`, audience `APPLE_BUNDLE_ID`, and the nonce. Apple sends the user's name only on the first authorization, so the app forwards it as `firstName` / `lastName`.
+- **Google**: same nonce scheme (`sha256(rawNonce)` goes to the Google SDK, the raw value comes here). The server checks the ID token against Google's keys, audience `GOOGLE_IOS_CLIENT_ID`, the nonce, and requires `email_verified`. Without a configured client id the route returns `409 INVALID_STATE`.
+- A known identity signs in its user. Otherwise a verified email links to the account with that email, otherwise a new account is created (refused from blocked regions, like email sign-up).
+- Linking to an existing account needs a provider that controls the address: Apple always, Google only for `gmail.com` and Workspace (`hd` claim) addresses. Any other Google address that matches an existing account gets `401` ("sign in the way you did before").
+- **Apple tokens**: when the app sends `authorizationCode` and the Sign in with Apple key is configured (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`), the server trades it for a refresh token and stores it encrypted, only so it can be revoked on account deletion. A failed exchange never fails the sign-in.
+- **Apple notifications**: `consent-revoked` and `account-delete` end every session of the linked user. The link stays, so the same Apple ID signs back into the same account.
+
+### Deleting an account
+
+`DELETE /me` is permanent and immediate (App Store Review Guideline 5.1.1(v)).
+
+- Erased: sign-in links, address, sessions, login codes, and the email, password, names and birthdays on the user row. The email can sign up again as a new account.
+- Given up: the cash balance (posted to platform revenue as `balance_forfeited`) and bottles still in the vault (back to inventory at zero cost; their pulls close as `sold` for 0). `forfeitedCents` and `forfeitedItems` report what was. The app shows both before the user confirms.
+- Kept, with nothing personal in them: the blank user row, ledger entries, pulls and the audit log (append-only financial records).
+- Apple refresh tokens are revoked at Apple after the deletion commits; a failed revocation raises an `APPLE_REVOKE_FAILED` alert and does not undo the deletion.
+
+### Onboarding
+
+- Order in the app: account, legal name + birthday, address, how it works. `onboardedAt` marks the end.
+- `POST /packs/:id/purchase` and `POST /wallet/deposit` return `403 ONBOARDING_REQUIRED` until the legal name and birthday are saved.
+- The saved address's state joins the IP region in every region check (purchase, sell-back, deposit).
 
 ### Sell-back rules
 

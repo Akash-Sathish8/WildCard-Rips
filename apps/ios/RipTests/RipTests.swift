@@ -182,3 +182,155 @@ import Testing
         #expect(coach.title == "Coach EDP 90 ml")
     }
 }
+
+// MARK: - Onboarding
+
+@Suite struct BirthdayTests {
+    private let utc: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }()
+    private func day(_ iso: String) -> Date { Birthday.date(fromISO: iso, calendar: utc)! }
+
+    @Test func pickerStopsAtEighteenYearsAgo() {
+        let range = Birthday.range(today: day("2026-11-09"), calendar: utc)
+        #expect(Birthday.iso(range.upperBound, calendar: utc) == "2008-11-09")
+        #expect(Birthday.iso(range.lowerBound, calendar: utc) == "1900-01-01")
+    }
+
+    @Test func ageByTheCalendar() {
+        let today = day("2026-11-09")
+        #expect(Birthday.age(of: day("2008-11-09"), on: today, calendar: utc) == 18)
+        #expect(Birthday.age(of: day("2008-11-10"), on: today, calendar: utc) == 17)
+        // Leap-day birthdays: like the server, the picker treats them as 18 on March 1, not February 28.
+        #expect(!Birthday.range(today: day("2018-02-28"), calendar: utc).contains(day("2000-02-29")))
+        #expect(Birthday.range(today: day("2018-03-01"), calendar: utc).contains(day("2000-02-29")))
+    }
+
+    @Test func storesTheCalendarDateNotUTC() {
+        // 11pm on June 15 in Los Angeles is already June 16 in UTC; the birthday is still the 15th.
+        var la = Calendar(identifier: .gregorian)
+        la.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let lateEvening = la.date(from: DateComponents(year: 1995, month: 6, day: 15, hour: 23))!
+        #expect(Birthday.iso(lateEvening, calendar: la) == "1995-06-15")
+        #expect(Birthday.date(fromISO: "1995-06-15", calendar: la).map { Birthday.iso($0, calendar: la) } == "1995-06-15")
+        #expect(Birthday.date(fromISO: "06/15/1995") == nil)
+    }
+}
+
+@Suite struct OnboardingStepTests {
+    private func user(name: Bool = false, address: Bool = false, done: Bool = false) -> User {
+        var u = User(id: "u", email: "a@b.c", displayName: nil, role: .user, kycStatus: .none, createdAt: .now)
+        if name { u.legalName = LegalName(first: "A", last: "B"); u.dateOfBirth = "1990-01-01" }
+        if address { u.address = Address(line1: "1 Main St", city: "Durham", region: "NC", postalCode: "27701") }
+        if done { u.onboardedAt = .now }
+        return u
+    }
+
+    @Test func resumesAtTheFirstMissingStep() {
+        #expect(OnboardingStep.first(for: nil) == .account)
+        #expect(OnboardingStep.first(for: user()) == .about)
+        #expect(OnboardingStep.first(for: user(address: true)) == .about)
+        #expect(OnboardingStep.first(for: user(name: true)) == .address)
+        #expect(OnboardingStep.first(for: user(name: true, address: true)) == .howItWorks)
+    }
+
+    @Test func progressSkipsTheAccountStep() {
+        #expect(OnboardingStep.account.progressIndex == nil)
+        #expect(OnboardingStep.about.progressIndex == 0)
+        #expect(OnboardingStep.howItWorks.progressIndex == 2)
+    }
+
+    @Test func zipAndStates() {
+        #expect(PostalCode.isValid("27514"))
+        #expect(PostalCode.isValid("27514-1234"))
+        #expect(!PostalCode.isValid("2751"))
+        #expect(!PostalCode.isValid("27514-12"))
+        #expect(USState.all.count == 51)
+        #expect(USState.code(forName: "North Carolina") == "NC")
+        #expect(USState.code(forName: "nc") == "NC")
+        #expect(USState.named("WA") == "Washington")
+    }
+}
+
+@MainActor
+@Suite struct MockOnboardingTests {
+    @Test func newAccountWalksThroughEveryStep() async throws {
+        let api = MockAPIClient(start: .signedOut)
+        api.latency = .zero
+        let signedIn = try await api.signInWithApple(AppleAuthRequest(identityToken: "mock", rawNonce: "n", firstName: "Jordan", lastName: "Ellis"))
+        #expect(!signedIn.user.isOnboarded)
+        #expect(signedIn.user.displayName == "Jordan Ellis")
+        #expect(OnboardingStep.first(for: signedIn.user) == .about)
+
+        await #expect(throws: APIError.self) { try await api.completeOnboarding() }
+
+        let profiled = try await api.updateProfile(ProfileUpdate(legalFirstName: " Jordan ", legalLastName: "Ellis", dateOfBirth: "1996-05-21"))
+        #expect(profiled.legalName == LegalName(first: "Jordan", last: "Ellis"))
+        #expect(OnboardingStep.first(for: profiled) == .address)
+
+        let addressed = try await api.updateAddress(AddressUpdate(line1: "1 Main St", line2: nil, city: "Durham", region: "nc", postalCode: "27701"))
+        #expect(addressed.address?.region == "NC")
+        #expect(OnboardingStep.first(for: addressed) == .howItWorks)
+
+        let done = try await api.completeOnboarding()
+        #expect(done.isOnboarded)
+        #expect(try await api.me().user.isOnboarded)
+    }
+
+    @Test func refusesMinorsAndBlockedStates() async throws {
+        let api = MockAPIClient(start: .fresh)
+        api.latency = .zero
+        let year = Calendar.current.component(.year, from: .now) - 10
+        await #expect(throws: APIError.server(status: 403, code: "AGE_RESTRICTED", message: "You must be 18 or older.")) {
+            try await api.updateProfile(ProfileUpdate(legalFirstName: "Kid", legalLastName: "Test", dateOfBirth: "\(year)-01-01"))
+        }
+        do {
+            _ = try await api.updateAddress(AddressUpdate(line1: "1 Pike St", line2: nil, city: "Seattle", region: "WA", postalCode: "98101"))
+            Issue.record("Washington should be blocked")
+        } catch let e as APIError {
+            #expect(e.code == "REGION_BLOCKED")
+        }
+    }
+
+    @Test func emailNeedsAPasswordBeforeTheCode() async throws {
+        let api = MockAPIClient(start: .signedOut)
+        api.latency = .zero
+        await #expect(throws: APIError.self) { try await api.startEmailAuth(email: "a@b.co", password: "short") }
+        let started = try await api.startEmailAuth(email: "a@b.co", password: "long enough")
+        #expect(started.newAccount)
+        _ = try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
+        await api.logout()
+        await #expect(throws: APIError.server(status: 401, code: "UNAUTHENTICATED", message: "Wrong email or password.")) {
+            try await api.startEmailAuth(email: "a@b.co", password: "wrong password")
+        }
+        let again = try await api.startEmailAuth(email: "A@b.co", password: "long enough")
+        #expect(!again.newAccount)
+    }
+
+    @Test func deletingAnAccountEndsTheSessionAndFreesTheEmail() async throws {
+        let api = MockAPIClient(start: .signedOut)
+        api.latency = .zero
+        _ = try await api.startEmailAuth(email: "a@b.co", password: "long enough")
+        _ = try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
+        try await api.deleteAccount()
+        #expect(!api.isAuthenticated)
+        await #expect(throws: APIError.unauthenticated) { try await api.me() }
+        // The email signs up again as a new account, with any password.
+        #expect(try await api.startEmailAuth(email: "a@b.co", password: "another password").newAccount)
+    }
+
+    @Test func deleteConfirmationSaysExactlyWhatIsGivenUp() {
+        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 0) == "Your account and everything in it will be gone for good. This can't be undone.")
+        #expect(DeleteAccountCopy.message(balance: Cents(7_500), bottles: 0).hasPrefix("You'll give up your $75.00 balance. "))
+        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 1).hasPrefix("You'll give up 1 bottle in your vault. "))
+        #expect(DeleteAccountCopy.message(balance: Cents(1_250), bottles: 3).hasPrefix("You'll give up your $12.50 balance and 3 bottles in your vault. "))
+    }
+
+    @Test func existingDemoAccountsStartOnboarded() async throws {
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        #expect(try await api.me().user.isOnboarded)
+    }
+}

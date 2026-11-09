@@ -1,5 +1,22 @@
 # Changelog
 
+## Sign-in ready for review: Apple, Google, account deletion, production wiring
+
+- **Google** sign-in carries a nonce end to end, signs out of the SDK with the app, and only
+  links to an existing account for addresses Google is the authority for (gmail.com, Workspace).
+- **Apple**: the one-time name survives a failed first request (kept in the Keychain until the
+  server has it); the app signs out when access is revoked in Settings; the server stores an
+  encrypted refresh token and handles Apple's server-to-server notifications.
+- **Delete account** (Profile and the onboarding menu): a system confirmation states the exact
+  balance and bottle count given up. `DELETE /me` erases everything personal, forfeits holdings
+  with balanced ledger entries, revokes the Apple token and frees the email. Migration
+  `0004_account_deletion`.
+- **Production**: Resend email, Cloudflare location with an origin secret, a fixed-code account
+  for App Review, `Dockerfile` + `railway.json`; Release builds use the production API URL and
+  send no dev region header. The API will not boot in production on dev providers.
+- Privacy Policy, Terms and Help pages (`apps/site`), linked from sign-in and Profile.
+
+
 ## Catalog: 1,317 bottles, five packs
 
 - docs/fragrance-catalog.json moves to v2 (`packs` plus named `pools`) and grows from 40 to 1,317

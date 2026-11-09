@@ -6,6 +6,7 @@ import { schema } from '@rip/db';
 import {
   DomainError,
   assertIdempotencyKey,
+  decryptSecret,
   enabledCategoriesFor,
   fairnessStateDto,
   getActiveSeed,
@@ -26,7 +27,21 @@ import {
   type GeoContext,
 } from '@rip/core';
 import type { AppDeps } from './app';
-import { bearerToken, revokeSession, startEmailLogin, userDto, verifyEmailLogin, type UserRow } from './auth';
+import {
+  PASSWORD_MAX,
+  bearerToken,
+  deleteAccount,
+  endAppleAccess,
+  loadUserDto,
+  normalizeEmail,
+  revokeSession,
+  saveAppleRefreshToken,
+  signInWithIdentity,
+  startEmailLogin,
+  verifyEmailLogin,
+  type UserRow,
+} from './auth';
+import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requireProfile, updateAddress, updateProfile } from './profile';
 import { verifyStripeSignature } from './providers';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
@@ -49,7 +64,13 @@ function idempotencyKey(req: FastifyRequest): string {
 export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Promise<void> {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const { ctx } = deps;
-  const geoOf = (req: FastifyRequest): GeoContext => ({ ipRegion: deps.geo.regionFor(req), addressRegion: null });
+  // Spec §8: both the IP region and the address region must be allowed.
+  const geoOf = async (req: FastifyRequest): Promise<GeoContext> => ({
+    ipRegion: deps.geo.regionFor(req),
+    addressRegion: req.user ? await addressRegionFor(ctx.db, req.user.id) : null,
+  });
+  const clientIp = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
+  const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
 
   app.get('/health', async () => ({ ok: true }));
 
@@ -57,11 +78,29 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Auth
   // -------------------------------------------------------------------------
 
-  app.post('/auth/email/start', { schema: { body: z.object({ email: z.string().email().max(254) }) } }, async (req) => {
-    const { email, code } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, ctx.now());
-    await deps.email.sendLoginCode(email, code);
-    return deps.exposeDevCodes ? { ok: true, devCode: code } : { ok: true };
-  });
+  app.post(
+    '/auth/email/start',
+    {
+      schema: { body: z.object({ email: z.string().email().max(254), password: z.string().min(1).max(PASSWORD_MAX) }) },
+      // Password guesses: 10 per address per IP per 15 minutes (@fastify/rate-limit).
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: '15 minutes',
+          hook: 'preHandler',
+          keyGenerator: (req: FastifyRequest) => `${clientIp(req)}|${normalizeEmail((req.body as { email: string }).email)}`,
+        },
+      },
+    },
+    async (req) => {
+      // App Review's account gets its fixed code and no email; the password check is the same.
+      const review = deps.reviewAccount;
+      const fixedCode = review && normalizeEmail(req.body.email) === normalizeEmail(review.email) ? review.code : undefined;
+      const { email, code, newAccount } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), fixedCode);
+      if (!fixedCode) await deps.email.sendLoginCode(email, code);
+      return deps.exposeDevCodes ? { ok: true, newAccount, devCode: code } : { ok: true, newAccount };
+    },
+  );
 
   app.post(
     '/auth/email/verify',
@@ -70,13 +109,59 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       const { token, user } = await verifyEmailLogin(ctx, deps.sessionSecret, {
         email: req.body.email,
         code: req.body.code,
-        region: deps.geo.regionFor(req),
-        userAgent: req.headers['user-agent'] ?? null,
-        ip: req.ip,
+        ...sessionMeta(req),
       });
-      return { token, user: userDto(user) };
+      return { token, user: await loadUserDto(ctx.db, user) };
     },
   );
+
+  const NamePart = z.string().trim().min(1).max(60);
+
+  app.post(
+    '/auth/apple',
+    {
+      schema: {
+        body: z.object({
+          identityToken: z.string().min(1).max(8192),
+          rawNonce: z.string().min(16).max(128),
+          firstName: NamePart.optional(),
+          lastName: NamePart.optional(),
+          authorizationCode: z.string().min(1).max(2048).optional(),
+        }),
+      },
+    },
+    async (req) => {
+      const identity = await deps.identity.verifyApple(req.body.identityToken, req.body.rawNonce);
+      const displayName = [req.body.firstName, req.body.lastName].filter(Boolean).join(' ') || null;
+      const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName });
+      // Keep a refresh token so access can be revoked at Apple if the account is deleted.
+      // Sign-in itself doesn't depend on it, so a failure here is logged, not returned.
+      if (req.body.authorizationCode && deps.appleTokens) {
+        try {
+          await saveAppleRefreshToken(ctx, identity.subject, await deps.appleTokens.exchangeCode(req.body.authorizationCode));
+        } catch (err) {
+          req.log.warn({ err }, 'Apple authorization code exchange failed');
+        }
+      }
+      return { token, user: await loadUserDto(ctx.db, user) };
+    },
+  );
+
+  // Apple's server-to-server notifications (set the URL on the App ID's Sign in with Apple settings).
+  app.post('/auth/apple/notifications', { schema: { body: z.object({ payload: z.string().min(1).max(16384) }) } }, async (req) => {
+    const event = await deps.identity.verifyAppleNotification(req.body.payload);
+    if (event && (event.type === 'consent-revoked' || event.type === 'account-delete')) await endAppleAccess(ctx, event.subject);
+    return { ok: true };
+  });
+
+  const RawNonce = z.string().min(16).max(128);
+
+  app.post('/auth/google', { schema: { body: z.object({ idToken: z.string().min(1).max(8192), rawNonce: RawNonce }) } }, async (req) => {
+    const identity = await deps.identity.verifyGoogle(req.body.idToken, req.body.rawNonce);
+    const displayName = [identity.givenName, identity.familyName].filter(Boolean).join(' ') || null;
+    const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName });
+    return { token, user: await loadUserDto(ctx.db, user) };
+  });
 
   app.post('/auth/logout', async (req) => {
     const token = bearerToken(req);
@@ -87,7 +172,69 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.get('/me', async (req) => {
     const user = requireUser(req);
     const [balance, seed] = await Promise.all([getUserCashBalance(ctx.db, user.id), getActiveSeed(ctx, user.id)]);
-    return { user: userDto(user), balanceCents: balance.toString(), fairness: fairnessStateDto(seed) };
+    return { user: await loadUserDto(ctx.db, user), balanceCents: balance.toString(), fairness: fairnessStateDto(seed) };
+  });
+
+  app.delete('/me', async (req) => {
+    const user = requireUser(req);
+    const deleted = await deleteAccount(ctx, user.id);
+    // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
+    for (const enc of deleted.appleRefreshTokens) {
+      try {
+        if (!deps.appleTokens) throw new Error('Sign in with Apple key is not configured');
+        await deps.appleTokens.revoke(decryptSecret(enc, ctx.seedKey));
+      } catch (err) {
+        req.log.error({ err }, 'Apple token revocation failed');
+        await ctx.alerts.send({ severity: 'warning', code: 'APPLE_REVOKE_FAILED', message: 'Could not revoke an Apple token for a deleted account', data: { userId: user.id } });
+      }
+    }
+    return { ok: true, forfeitedCents: deleted.forfeitedCents.toString(), forfeitedItems: deleted.forfeitedItems };
+  });
+
+  // -------------------------------------------------------------------------
+  // Onboarding: legal name, birthday, address
+  // -------------------------------------------------------------------------
+
+  app.put(
+    '/me/profile',
+    {
+      schema: {
+        body: z.object({
+          legalFirstName: NamePart,
+          legalLastName: NamePart,
+          dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD'),
+        }),
+      },
+    },
+    async (req) => {
+      const user = await updateProfile(ctx, requireUser(req), req.body);
+      return { user: await loadUserDto(ctx.db, user) };
+    },
+  );
+
+  app.put(
+    '/me/address',
+    {
+      schema: {
+        body: z.object({
+          line1: z.string().trim().min(1).max(100),
+          line2: z.string().trim().max(100).nullish(),
+          city: z.string().trim().min(1).max(60),
+          region: z.string().trim().toUpperCase().refine((r) => (US_STATES as readonly string[]).includes(r), 'Choose a US state'),
+          postalCode: z.string().trim().regex(POSTAL_CODE_RE, 'Enter a 5-digit ZIP'),
+        }),
+      },
+    },
+    async (req) => {
+      const user = requireUser(req);
+      await updateAddress(ctx, user, req.body);
+      return { user: await loadUserDto(ctx.db, user) };
+    },
+  );
+
+  app.post('/me/onboarding/complete', async (req) => {
+    const user = await completeOnboarding(ctx, requireUser(req));
+    return { user: await loadUserDto(ctx.db, user) };
   });
 
   // -------------------------------------------------------------------------
@@ -111,11 +258,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional() }) } },
     async (req) => {
       const user = requireUser(req);
+      requireProfile(user);
       const { pullId, replayed } = await purchasePack(ctx, {
         userId: user.id,
         packId: req.params.id,
         idempotencyKey: idempotencyKey(req),
-        geo: geoOf(req),
+        geo: await geoOf(req),
         expectedPriceCents: req.body.expectedPriceCents === undefined ? undefined : BigInt(req.body.expectedPriceCents),
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, pullId, user.id), getUserCashBalance(ctx.db, user.id)]);
@@ -143,7 +291,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         userId: user.id,
         pullId: req.params.id,
         idempotencyKey: idempotencyKey(req),
-        geo: geoOf(req),
+        geo: await geoOf(req),
         expectedOfferCents: req.body.expectedOfferCents === undefined ? undefined : BigInt(req.body.expectedOfferCents),
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, req.params.id, user.id), getUserCashBalance(ctx.db, user.id)]);
@@ -167,11 +315,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
+    requireProfile(user);
     const res = await startDeposit(ctx, deps.payments, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),
       idempotencyKey: idempotencyKey(req),
-      geo: geoOf(req),
+      geo: await geoOf(req),
     });
     return {
       deposit: { id: res.deposit.id, status: res.deposit.status, amountCents: res.deposit.amountCents.toString() },

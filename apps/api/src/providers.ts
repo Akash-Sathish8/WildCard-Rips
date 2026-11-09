@@ -19,6 +19,45 @@ export const headerGeoProvider: GeoProvider = {
   },
 };
 
+/** Header Cloudflare adds (Transform Rule) so the origin can tell its traffic from anyone else's. */
+export const ORIGIN_SECRET_HEADER = 'x-origin-secret';
+
+function header(req: FastifyRequest, name: string): string | undefined {
+  const raw = req.headers[name];
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
+/** True when the request carries the secret only Cloudflare knows. */
+export function cameThroughCloudflare(req: FastifyRequest, originSecret: string): boolean {
+  const a = Buffer.from(header(req, ORIGIN_SECRET_HEADER) ?? '', 'utf8');
+  const b = Buffer.from(originSecret, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Production: the region Cloudflare resolved from the visitor's IP. Needs the
+ * "Add visitor location headers" managed transform (cf-ipcountry, cf-region-code).
+ * The headers are believed only on requests that carry the origin secret; app.ts
+ * turns away everything else, so a client can't supply its own location.
+ */
+export function cloudflareGeoProvider(originSecret: string): GeoProvider {
+  return {
+    regionFor(req) {
+      if (!cameThroughCloudflare(req, originSecret)) return null;
+      const country = header(req, 'cf-ipcountry')?.toUpperCase();
+      // XX: unknown. T1: Tor. Neither is a place.
+      if (!country || !/^[A-Z]{2}$/.test(country) || country === 'XX' || country === 'T1') return null;
+      const region = header(req, 'cf-region-code')?.toUpperCase();
+      return normalizeRegion(region && /^[A-Z0-9]{1,3}$/.test(region) ? `${country}-${region}` : country);
+    },
+  };
+}
+
+/** The visitor's address as Cloudflare saw it (the socket address is Cloudflare's or the host's proxy). */
+export function cloudflareClientIp(req: FastifyRequest): string {
+  return header(req, 'cf-connecting-ip') ?? req.ip;
+}
+
 // ---------------------------------------------------------------------------
 // Email
 // ---------------------------------------------------------------------------
@@ -33,6 +72,26 @@ export function consoleEmailSender(log: (msg: string) => void): EmailSender {
     name: 'console',
     async sendLoginCode(to, code) {
       log(`[email] login code for ${to}: ${code}`);
+    },
+  };
+}
+
+/** Resend's REST API. `from` must be on a domain verified in Resend, e.g. "WildCard <login@wildcard.example.com>". */
+export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch): EmailSender {
+  return {
+    name: 'resend',
+    async sendLoginCode(to, code) {
+      const res = await doFetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          from,
+          to: [to],
+          subject: `${code} is your WildCard code`,
+          text: `Your WildCard sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
+        }),
+      });
+      if (!res.ok) throw new Error(`Resend error ${res.status}: ${(await res.text()).slice(0, 200)}`);
     },
   };
 }

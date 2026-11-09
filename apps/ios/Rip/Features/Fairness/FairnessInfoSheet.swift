@@ -17,16 +17,16 @@ struct FairnessInfoSheet: View {
                         Text("Provably fair")
                             .font(.ripProductDisplay)
                             .foregroundStyle(Theme.textPrimary)
-                        Text("Every pull is locked in before you pay, and you can check it yourself.")
+                        Text("Every pull is locked before you pay. Check it yourself.")
                             .font(.ripBody)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
                     VStack(alignment: .leading, spacing: 16) {
-                        step(1, "Locked before you pay", "Your next pull is fixed by a secret server seed. You see its fingerprint (the hash below) before buying, so it can't change after.")
-                        step(2, "Your seed counts too", "The draw mixes our seed with your own client seed and a counter, so neither side can steer the result.")
-                        step(3, "Check it any time", "Rotate your seed to reveal the old one, then re-run every past pull on your phone and confirm it matches.")
+                        step(1, "Locked before you pay", "A secret seed fixes your next pull. You see its hash first, so it can't change.")
+                        step(2, "Your seed counts too", "Your seed is mixed in, so neither side can steer the result.")
+                        step(3, "Check it any time", "Rotate to reveal the old seed and re-check every past pull.")
                     }
 
                     if let f = fairness {

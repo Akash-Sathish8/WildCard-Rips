@@ -1,0 +1,68 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload } from 'jose';
+import { jwtIdentityVerifier, type AppleTokenClient, type IdentityVerifier } from '../src/identity';
+
+export const APPLE_AUD = 'dev.akash.Rip';
+export const GOOGLE_AUD = 'test-client.apps.googleusercontent.com';
+
+/** A local key set standing in for Apple's and Google's, so the real verifier runs in tests. */
+export async function testIdentity(opts: { google?: boolean } = {}) {
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'RS256' };
+  const keys = createLocalJWKSet({ keys: [jwk] });
+  const verifier: IdentityVerifier = jwtIdentityVerifier({
+    appleAudience: APPLE_AUD,
+    googleAudience: opts.google === false ? null : GOOGLE_AUD,
+    appleKeys: keys,
+    googleKeys: keys,
+  });
+
+  async function sign(claims: JWTPayload, { iss, aud, expiresIn = '10m' }: { iss: string; aud: string; expiresIn?: string | number }) {
+    return new SignJWT(claims)
+      .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
+      .setIssuer(iss)
+      .setAudience(aud)
+      .setIssuedAt()
+      .setExpirationTime(expiresIn)
+      .sign(privateKey);
+  }
+
+  return {
+    verifier,
+    /** An Apple identity token plus the raw nonce the app would send alongside it. */
+    async apple(claims: JWTPayload, overrides: { aud?: string; nonceFor?: string; expiresIn?: string | number } = {}) {
+      const rawNonce = randomBytes(16).toString('hex');
+      const nonce = createHash('sha256').update(overrides.nonceFor ?? rawNonce).digest('hex');
+      const identityToken = await sign({ nonce, ...claims }, { iss: 'https://appleid.apple.com', aud: overrides.aud ?? APPLE_AUD, expiresIn: overrides.expiresIn });
+      return { identityToken, rawNonce };
+    },
+    /** The signed body of an Apple server-to-server notification. */
+    async appleNotification(event: { type: string; sub: string }, overrides: { aud?: string } = {}) {
+      const events = JSON.stringify({ ...event, event_time: Date.now() });
+      return { payload: await sign({ events }, { iss: 'https://appleid.apple.com', aud: overrides.aud ?? APPLE_AUD }) };
+    },
+    /** A Google ID token plus the raw nonce, as the `/auth/google` body. */
+    async google(claims: JWTPayload, overrides: { aud?: string; nonceFor?: string } = {}) {
+      const rawNonce = randomBytes(16).toString('hex');
+      const nonce = createHash('sha256').update(overrides.nonceFor ?? rawNonce).digest('hex');
+      const idToken = await sign({ nonce, ...claims }, { iss: 'https://accounts.google.com', aud: overrides.aud ?? GOOGLE_AUD });
+      return { idToken, rawNonce };
+    },
+  };
+}
+
+/** Stands in for Apple's token endpoints and records what was asked of it. */
+export function fakeAppleTokens() {
+  const calls = { exchanged: [] as string[], revoked: [] as string[] };
+  const client: AppleTokenClient = {
+    async exchangeCode(code) {
+      if (code === 'bad-code') throw new Error('invalid_grant');
+      calls.exchanged.push(code);
+      return `refresh-for-${code}`;
+    },
+    async revoke(refreshToken) {
+      calls.revoked.push(refreshToken);
+    },
+  };
+  return { client, calls };
+}

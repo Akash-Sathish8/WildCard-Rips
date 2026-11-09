@@ -3,10 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { activatePack, addToPool, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
+import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
+import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
+import { testIdentity } from './identity-keys';
 
 const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
@@ -20,6 +22,7 @@ const ctx: CoreContext = {
 let app: FastifyInstance;
 let packId: string;
 const REGION = { 'x-dev-region': 'US-NC' };
+const PASSWORD = 'correct horse battery';
 
 beforeAll(async () => {
   await truncateAll();
@@ -30,6 +33,7 @@ beforeAll(async () => {
     geo: headerGeoProvider,
     payments: fakePayments,
     email: { name: 'test', async sendLoginCode() {} },
+    identity: (await testIdentity()).verifier,
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
     logger: false,
@@ -65,13 +69,20 @@ afterAll(async () => {
 });
 
 async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
-  const start = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email }, headers: REGION });
+  const start = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: REGION });
   expect(start.statusCode).toBe(200);
   const { devCode } = start.json();
   expect(devCode).toMatch(/^\d{6}$/);
   const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: devCode }, headers: REGION });
   expect(verify.statusCode).toBe(200);
-  return verify.json().token;
+  const token: string = verify.json().token;
+  // Purchases and deposits need the onboarding profile; the address is in an allowed state.
+  const headers = { authorization: `Bearer ${token}`, ...REGION };
+  const profile = await app.inject({ method: 'PUT', url: '/me/profile', headers, payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } });
+  expect(profile.statusCode).toBe(200);
+  const address = await app.inject({ method: 'PUT', url: '/me/address', headers, payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+  expect(address.statusCode).toBe(200);
+  return token;
 }
 
 const auth = (token: string, extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...extra });
@@ -198,18 +209,18 @@ describe('API errors and guards', () => {
     const none = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'buy-none-01' }, payload: {} });
     expect(none.json().error.code).toBe('REGION_UNKNOWN');
 
-    const signupWa = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email: 'wa@test.local' }, headers: { 'x-dev-region': 'US-WA' } });
+    const signupWa = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email: 'wa@test.local', password: PASSWORD }, headers: { 'x-dev-region': 'US-WA' } });
     const verifyWa = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email: 'wa@test.local', code: signupWa.json().devCode }, headers: { 'x-dev-region': 'US-WA' } });
     expect(verifyWa.json().error.code).toBe('REGION_BLOCKED');
   });
 
   it('rejects wrong login codes and rate-limits code requests', async () => {
     const email = `${randomUUID()}@test.local`;
-    await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email } });
+    await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD } });
     const wrong = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: '000000' } });
     expect(wrong.statusCode).toBe(401);
-    for (let i = 0; i < 4; i++) await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email } });
-    const limited = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email } });
+    for (let i = 0; i < 4; i++) await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD } });
+    const limited = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD } });
     expect(limited.statusCode).toBe(429);
   });
 
@@ -219,3 +230,43 @@ describe('API errors and guards', () => {
     expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).statusCode).toBe(401);
   });
 });
+
+describe('Deleting an account with money and bottles in it', () => {
+  it('gives up the balance and returns vaulted bottles to inventory, keeping the books balanced', async () => {
+    const token = await signIn();
+    const h = (key: string) => auth(token, { 'idempotency-key': key });
+    const me = (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json();
+
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: h(`del-dep-${randomUUID()}`), payload: { amountCents: '10000' } });
+    const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: h(`del-buy-${randomUUID()}`), payload: {} });
+    expect(buy.statusCode).toBe(200);
+    const pull = buy.json().pull;
+    expect((await app.inject({ method: 'POST', url: `/pulls/${pull.id}/vault`, headers: auth(token) })).statusCode).toBe(200);
+
+    const revenueBefore = await balanceOf('system:platform_revenue');
+    const res = await app.inject({ method: 'DELETE', url: '/me', headers: auth(token) });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true, forfeitedCents: '7500', forfeitedItems: 1 });
+
+    // Cash: the user's liability is zero and the same amount is now revenue (credits are negative).
+    expect(await balanceOf(`user:${me.user.id}:cash`)).toBe(0n);
+    expect(revenueBefore - (await balanceOf('system:platform_revenue'))).toBe(7500n);
+
+    // Bottle: back in inventory at no cost, and the pull is closed.
+    const [item] = await handle.db.select().from(schema.items).where(eq(schema.items.id, pull.item.id));
+    expect(item).toMatchObject({ status: 'available', ownerUserId: null, costBasisCents: 0n });
+    const [closed] = await handle.db.select().from(schema.pulls).where(eq(schema.pulls.id, pull.id));
+    expect(closed).toMatchObject({ status: 'sold', soldForCents: 0n });
+
+    const report = await checkLedgerInvariants(handle.db);
+    expect(report).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+
+    const [audit] = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, me.user.id));
+    expect(audit).toMatchObject({ action: 'account.deleted', after: { forfeitedCents: '7500', forfeitedItems: 1 } });
+  });
+});
+
+async function balanceOf(code: string): Promise<bigint> {
+  const [row] = await handle.db.select({ balance: schema.ledgerAccounts.balance }).from(schema.ledgerAccounts).where(eq(schema.ledgerAccounts.code, code));
+  return row!.balance;
+}

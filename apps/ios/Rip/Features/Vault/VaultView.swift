@@ -97,7 +97,7 @@ private struct EmptyVault: View {
         VStack(spacing: 10) {
             Image(systemName: "archivebox").font(.title).foregroundStyle(Theme.textTertiary)
             Text("Nothing here yet").font(.ripHeadline).foregroundStyle(Theme.textPrimary)
-            Text("Items you keep from packs are stored, insured and ready to sell back or ship.")
+            Text("Bottles you keep land here, insured and ready to sell or ship.")
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)

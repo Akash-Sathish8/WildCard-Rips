@@ -1,0 +1,528 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { schema } from '@rip/db';
+import { createTestDb, truncateAll } from '@rip/db/testing';
+import { ensureSystemAccounts, isDomainError, type CoreContext } from '@rip/core';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/app';
+import { ageOn, parseDate } from '../src/profile';
+import { cloudflareClientIp, cloudflareGeoProvider, fakePayments, headerGeoProvider, resendEmailSender } from '../src/providers';
+import { loadEnv } from '../src/env';
+import { buildRegistry } from '../src/registry';
+import { fakeAppleTokens, testIdentity } from './identity-keys';
+
+const handle = createTestDb();
+const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
+const ctx: CoreContext = {
+  db: handle.db,
+  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  seedKey: randomBytes(32),
+  alerts: { send() {} },
+  now: () => clock.now,
+};
+const REGION = { 'x-dev-region': 'US-NC' };
+let app: FastifyInstance;
+let ids: Awaited<ReturnType<typeof testIdentity>>;
+const appleTokens = fakeAppleTokens();
+
+beforeAll(async () => {
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  await handle.db.insert(schema.blockedRegions).values({ code: 'US-WA' });
+  ids = await testIdentity();
+  app = await buildApp({
+    ctx,
+    geo: headerGeoProvider,
+    payments: fakePayments,
+    email: { name: 'test', async sendLoginCode() {} },
+    identity: ids.verifier,
+    appleTokens: appleTokens.client,
+    sessionSecret: 'x'.repeat(48),
+    exposeDevCodes: true,
+    logger: false,
+  });
+});
+
+afterAll(async () => {
+  await app.close();
+  await handle.close();
+});
+
+const eqEmail = (email: string) => eq(schema.users.email, email);
+const auth = (token: string) => ({ authorization: `Bearer ${token}`, ...REGION });
+
+const PASSWORD = 'correct horse battery';
+
+const start = (email: string, password = PASSWORD) =>
+  app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password }, headers: REGION });
+
+async function emailSignIn(email: string, password = PASSWORD) {
+  const started = await start(email, password);
+  expect(started.statusCode).toBe(200);
+  const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: started.json().devCode }, headers: REGION });
+  expect(verify.statusCode).toBe(200);
+  return verify.json() as { token: string; user: { id: string } };
+}
+
+async function appleSignIn(claims: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  const { identityToken, rawNonce } = await ids.apple(claims);
+  return app.inject({ method: 'POST', url: '/auth/apple', headers: REGION, payload: { identityToken, rawNonce, ...extra } });
+}
+
+describe('Email and password', () => {
+  it('signs up with a password, then needs that password to get a code', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const short = await start(email, 'short');
+    expect(short.statusCode).toBe(400);
+    expect(short.json().error.code).toBe('VALIDATION');
+
+    const first = await start(email);
+    expect(first.json()).toMatchObject({ ok: true, newAccount: true });
+    // Nothing is created until the code proves the inbox.
+    expect(await handle.db.select().from(schema.users).where(eqEmail(email))).toHaveLength(0);
+    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: first.json().devCode }, headers: REGION });
+    expect(verify.statusCode).toBe(200);
+    const [row] = await handle.db.select().from(schema.users).where(eqEmail(email));
+    expect(row!.passwordHash).toMatch(/^\$argon2id\$/);
+
+    const wrong = await start(email, 'not the password');
+    expect(wrong.statusCode).toBe(401);
+    expect(wrong.json().error.code).toBe('UNAUTHENTICATED');
+    expect(wrong.json().devCode).toBeUndefined();
+
+    const again = await start(email);
+    expect(again.json()).toMatchObject({ ok: true, newAccount: false });
+  });
+
+  it('lets an Apple account add a password once the code proves the inbox', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const apple = await appleSignIn({ sub: `apple-${randomUUID()}`, email, email_verified: 'true' });
+    const viaEmail = await emailSignIn(email, 'a brand new password');
+    expect(viaEmail.user.id).toBe(apple.json().user.id);
+    expect((await start(email, PASSWORD)).statusCode).toBe(401); // the new password is now the password
+    expect((await start(email, 'a brand new password')).statusCode).toBe(200);
+  });
+
+  it('limits password guesses per address', async () => {
+    const email = `${randomUUID()}@test.local`;
+    await emailSignIn(email);
+    for (let i = 0; i < 9; i++) expect((await start(email, `guess-${i}-wrong`)).statusCode).toBe(401);
+    const limited = await start(email);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json().error.code).toBe('RATE_LIMITED');
+  });
+});
+
+describe('Sign in with Apple', () => {
+  it('creates an account on first sign-in and reuses it after', async () => {
+    const sub = `apple-${randomUUID()}`;
+    const first = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { firstName: 'Ada', lastName: 'Lovelace' });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().user).toMatchObject({
+      email: `${sub}@privaterelay.appleid.com`,
+      displayName: 'Ada Lovelace',
+      legalName: null,
+      dateOfBirth: null,
+      address: null,
+      onboardedAt: null,
+    });
+    expect(first.json().token).toMatch(/^[A-Za-z0-9_-]{20,}$/);
+
+    // Apple may leave the email off later tokens; the subject alone finds the account.
+    const again = await appleSignIn({ sub });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().user.id).toBe(first.json().user.id);
+
+    const me = await app.inject({ method: 'GET', url: '/me', headers: auth(again.json().token) });
+    expect(me.json().user.id).toBe(first.json().user.id);
+  });
+
+  it('links to an existing account with the same email', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const viaEmail = await emailSignIn(email);
+    const viaApple = await appleSignIn({ sub: `apple-${randomUUID()}`, email, email_verified: true });
+    expect(viaApple.json().user.id).toBe(viaEmail.user.id);
+  });
+
+  it('rejects a bad nonce, wrong audience, expired token and a garbage token', async () => {
+    const claims = { sub: 'apple-x', email: 'x@test.local', email_verified: 'true' };
+    const replayed = await ids.apple(claims, { nonceFor: 'a-different-nonce-value' });
+    const wrongNonce = await app.inject({ method: 'POST', url: '/auth/apple', headers: REGION, payload: replayed });
+    expect(wrongNonce.statusCode).toBe(401);
+    expect(wrongNonce.json().error.code).toBe('UNAUTHENTICATED');
+
+    const otherApp = await ids.apple(claims, { aud: 'com.someone.else' });
+    expect((await app.inject({ method: 'POST', url: '/auth/apple', headers: REGION, payload: otherApp })).statusCode).toBe(401);
+
+    const expired = await ids.apple(claims, { expiresIn: Math.floor(Date.now() / 1000) - 3600 });
+    expect((await app.inject({ method: 'POST', url: '/auth/apple', headers: REGION, payload: expired })).statusCode).toBe(401);
+
+    const garbage = await app.inject({ method: 'POST', url: '/auth/apple', headers: REGION, payload: { identityToken: 'not.a.jwt', rawNonce: 'x'.repeat(32) } });
+    expect(garbage.statusCode).toBe(401);
+  });
+
+  it('refuses new sign-ups from blocked regions', async () => {
+    const { identityToken, rawNonce } = await ids.apple({ sub: `apple-${randomUUID()}`, email: `${randomUUID()}@test.local`, email_verified: 'true' });
+    const res = await app.inject({ method: 'POST', url: '/auth/apple', headers: { 'x-dev-region': 'US-WA' }, payload: { identityToken, rawNonce } });
+    expect(res.statusCode).toBe(451);
+    expect(res.json().error.code).toBe('REGION_BLOCKED');
+  });
+});
+
+describe('Google sign-in', () => {
+  const googleSignIn = async (claims: Record<string, unknown>, overrides: { aud?: string; nonceFor?: string } = {}) =>
+    app.inject({ method: 'POST', url: '/auth/google', headers: REGION, payload: await ids.google(claims, overrides) });
+
+  it('creates an account from a verified Google email', async () => {
+    const res = await googleSignIn({ sub: `g-${randomUUID()}`, email: `${randomUUID()}@gmail.com`, email_verified: true, given_name: 'Grace', family_name: 'Hopper' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().user).toMatchObject({ displayName: 'Grace Hopper', onboardedAt: null });
+  });
+
+  it('refuses an unverified Google email', async () => {
+    const res = await googleSignIn({ sub: `g-${randomUUID()}`, email: `${randomUUID()}@gmail.com`, email_verified: false });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('refuses a token minted for another client', async () => {
+    const res = await googleSignIn({ sub: 'g-1', email: 'g@gmail.com', email_verified: true }, { aud: 'someone-else.apps.googleusercontent.com' });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('refuses a token whose nonce is not the one this sign-in made', async () => {
+    const res = await googleSignIn({ sub: 'g-1', email: 'g@gmail.com', email_verified: true }, { nonceFor: 'another-sign-in' });
+    expect(res.statusCode).toBe(401);
+    const missing = await ids.google({ sub: 'g-1', email: 'g@gmail.com', email_verified: true, nonce: undefined });
+    expect((await app.inject({ method: 'POST', url: '/auth/google', headers: REGION, payload: missing })).statusCode).toBe(401);
+  });
+
+  it('links to an existing account only for addresses Google is the authority for', async () => {
+    // gmail.com: Google runs the inbox, so the email account and the Google sign-in are one user.
+    const gmail = `${randomUUID()}@gmail.com`;
+    const viaEmail = await emailSignIn(gmail);
+    const linked = await googleSignIn({ sub: `g-${randomUUID()}`, email: gmail, email_verified: true });
+    expect(linked.statusCode).toBe(200);
+    expect(linked.json().user.id).toBe(viaEmail.user.id);
+
+    // Workspace domain (`hd`): same.
+    const work = `${randomUUID()}@corp.example`;
+    const workUser = await emailSignIn(work);
+    const workLinked = await googleSignIn({ sub: `g-${randomUUID()}`, email: work, email_verified: true, hd: 'corp.example' });
+    expect(workLinked.json().user.id).toBe(workUser.user.id);
+
+    // Any other domain: a Google account can carry the address without controlling the inbox.
+    const other = `${randomUUID()}@outlook.example`;
+    await emailSignIn(other);
+    const sub = `g-${randomUUID()}`;
+    const refused = await googleSignIn({ sub, email: other, email_verified: true });
+    expect(refused.statusCode).toBe(401);
+    expect(refused.json().error.message).toMatch(/already has an account/);
+    expect(await handle.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.subject, sub))).toHaveLength(0);
+
+    // With no existing account, the same kind of address still signs up.
+    const fresh = await googleSignIn({ sub: `g-${randomUUID()}`, email: `${randomUUID()}@outlook.example`, email_verified: true });
+    expect(fresh.statusCode).toBe(200);
+  });
+
+  it('is off when no client id is configured', async () => {
+    const off = await testIdentity({ google: false });
+    const { idToken, rawNonce } = await off.google({ sub: 'g-1', email: 'g@gmail.com', email_verified: true });
+    await expect(off.verifier.verifyGoogle(idToken, rawNonce)).rejects.toSatisfy((e) => isDomainError(e, 'INVALID_STATE'));
+  });
+});
+
+describe('Onboarding profile and address', () => {
+  it('walks a new account through profile, address and completion', async () => {
+    const { token } = await emailSignIn(`${randomUUID()}@test.local`);
+    const h = auth(token);
+
+    const early = await app.inject({ method: 'POST', url: '/me/onboarding/complete', headers: h });
+    expect(early.statusCode).toBe(403);
+    expect(early.json().error.code).toBe('ONBOARDING_REQUIRED');
+
+    const profile = await app.inject({ method: 'PUT', url: '/me/profile', headers: h, payload: { legalFirstName: '  Maya ', legalLastName: 'Okafor', dateOfBirth: '1999-03-14' } });
+    expect(profile.statusCode).toBe(200);
+    expect(profile.json().user).toMatchObject({ legalName: { first: 'Maya', last: 'Okafor' }, dateOfBirth: '1999-03-14', onboardedAt: null });
+
+    const address = await app.inject({
+      method: 'PUT', url: '/me/address', headers: h,
+      payload: { line1: '100 E Franklin St', line2: 'Apt 4', city: 'Chapel Hill', region: 'nc', postalCode: '27514-1234' },
+    });
+    expect(address.statusCode).toBe(200);
+    expect(address.json().user.address).toEqual({
+      line1: '100 E Franklin St', line2: 'Apt 4', city: 'Chapel Hill', region: 'NC', postalCode: '27514-1234', country: 'US', verified: false,
+    });
+
+    // Saving again replaces the one home address.
+    const moved = await app.inject({ method: 'PUT', url: '/me/address', headers: h, payload: { line1: '9 Main St', city: 'Durham', region: 'NC', postalCode: '27701' } });
+    expect(moved.json().user.address).toMatchObject({ line1: '9 Main St', line2: null, city: 'Durham' });
+
+    const done = await app.inject({ method: 'POST', url: '/me/onboarding/complete', headers: h });
+    expect(done.statusCode).toBe(200);
+    expect(done.json().user.onboardedAt).toBe(clock.now.toISOString());
+
+    const me = await app.inject({ method: 'GET', url: '/me', headers: h });
+    expect(me.json().user).toMatchObject({ onboardedAt: clock.now.toISOString(), address: { city: 'Durham' }, legalName: { first: 'Maya' } });
+  });
+
+  it('enforces 18+ with the exact birthday boundary', async () => {
+    const { token } = await emailSignIn(`${randomUUID()}@test.local`);
+    const put = (dateOfBirth: string) =>
+      app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Kid', legalLastName: 'Test', dateOfBirth } });
+
+    const dayShort = await put('2008-11-07'); // turns 18 tomorrow
+    expect(dayShort.statusCode).toBe(403);
+    expect(dayShort.json().error.code).toBe('AGE_RESTRICTED');
+
+    expect((await put('2008-11-06')).statusCode).toBe(200); // 18 today
+    expect((await put('2001-02-30')).json().error.code).toBe('VALIDATION');
+    expect((await put('2030-01-01')).json().error.code).toBe('VALIDATION');
+    expect((await put('11/06/2000')).statusCode).toBe(400);
+  });
+
+  it('validates addresses and refuses blocked states', async () => {
+    const { token } = await emailSignIn(`${randomUUID()}@test.local`);
+    const put = (payload: Record<string, unknown>) =>
+      app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Pike St', city: 'Seattle', region: 'NC', postalCode: '27514', ...payload } });
+
+    expect((await put({ postalCode: '2751' })).statusCode).toBe(400);
+    expect((await put({ region: 'XX' })).statusCode).toBe(400);
+    expect((await put({ line1: '   ' })).statusCode).toBe(400);
+
+    const wa = await put({ region: 'WA', postalCode: '98101' });
+    expect(wa.statusCode).toBe(451);
+    expect(wa.json().error).toMatchObject({ code: 'REGION_BLOCKED', details: { region: 'US-WA' } });
+  });
+
+  it('blocks deposits and purchases until the profile is on file', async () => {
+    const { token } = await emailSignIn(`${randomUUID()}@test.local`);
+    const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-onb-0001' }, payload: { amountCents: '1000' } });
+    expect(dep.statusCode).toBe(403);
+    expect(dep.json().error.code).toBe('ONBOARDING_REQUIRED');
+
+    const buy = await app.inject({ method: 'POST', url: `/packs/${randomUUID()}/purchase`, headers: { ...auth(token), 'idempotency-key': 'buy-onb-0001' }, payload: {} });
+    expect(buy.json().error.code).toBe('ONBOARDING_REQUIRED');
+  });
+
+  it('locks the legal name and birthday once identity is verified', async () => {
+    const { token, user } = await emailSignIn(`${randomUUID()}@test.local`);
+    await handle.db.update(schema.users).set({ kycStatus: 'verified' }).where(eq(schema.users.id, user.id));
+    const res = await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'New', legalLastName: 'Name', dateOfBirth: '1990-01-01' } });
+    expect(res.statusCode).toBe(409);
+  });
+});
+
+describe('age math', () => {
+  it('counts whole years and handles leap-day birthdays', () => {
+    const at = (iso: string) => new Date(`${iso}T12:00:00Z`);
+    expect(ageOn(parseDate('2000-11-06')!, at('2018-11-06'))).toBe(18);
+    expect(ageOn(parseDate('2000-11-07')!, at('2018-11-06'))).toBe(17);
+    expect(ageOn(parseDate('2000-02-29')!, at('2018-02-28'))).toBe(17);
+    expect(ageOn(parseDate('2000-02-29')!, at('2018-03-01'))).toBe(18);
+    expect(parseDate('2001-02-29')).toBeNull();
+    expect(parseDate('2000-02-29')).toEqual({ y: 2000, m: 2, d: 29 });
+  });
+});
+
+describe('Deleting an account', () => {
+  it('wipes personal data, ends every session and frees the email', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const first = await emailSignIn(email);
+    const second = await emailSignIn(email);
+    const h = auth(first.token);
+    await app.inject({ method: 'PUT', url: '/me/profile', headers: h, payload: { legalFirstName: 'Ada', legalLastName: 'Lovelace', dateOfBirth: '1990-04-12' } });
+    await app.inject({ method: 'PUT', url: '/me/address', headers: h, payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+
+    expect((await app.inject({ method: 'DELETE', url: '/me', headers: REGION })).statusCode).toBe(401);
+    const res = await app.inject({ method: 'DELETE', url: '/me', headers: h });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true, forfeitedCents: '0', forfeitedItems: 0 });
+
+    // Both devices are signed out.
+    expect((await app.inject({ method: 'GET', url: '/me', headers: h })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(second.token) })).statusCode).toBe(401);
+
+    const [row] = await handle.db.select().from(schema.users).where(eq(schema.users.id, first.user.id));
+    expect(row).toMatchObject({
+      email: `deleted+${first.user.id}@deleted.invalid`,
+      displayName: null,
+      legalFirstName: null,
+      legalLastName: null,
+      claimedDateOfBirth: null,
+      passwordHash: null,
+    });
+    expect(row!.deletedAt).not.toBeNull();
+    expect(await handle.db.select().from(schema.addresses).where(eq(schema.addresses.userId, first.user.id))).toHaveLength(0);
+    expect(await handle.db.select().from(schema.sessions).where(eq(schema.sessions.userId, first.user.id))).toHaveLength(0);
+    expect(await handle.db.select().from(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, email))).toHaveLength(0);
+
+    // The same email starts over as a brand new account, with any password.
+    const fresh = await emailSignIn(email, 'a different password');
+    expect(fresh.user.id).not.toBe(first.user.id);
+  });
+
+  it('revokes the Apple token and lets the same Apple ID sign up fresh', async () => {
+    const sub = `apple-${randomUUID()}`;
+    const claims = { sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' };
+    const signedIn = await appleSignIn(claims, { authorizationCode: `code-${sub}` });
+    expect(signedIn.statusCode).toBe(200);
+    expect(appleTokens.calls.exchanged).toContain(`code-${sub}`);
+    // Stored encrypted, never as Apple issued it.
+    const [identity] = await handle.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.subject, sub));
+    expect(identity!.refreshTokenEnc).toBeTruthy();
+    expect(identity!.refreshTokenEnc).not.toContain('refresh-for');
+
+    const res = await app.inject({ method: 'DELETE', url: '/me', headers: auth(signedIn.json().token) });
+    expect(res.statusCode).toBe(200);
+    expect(appleTokens.calls.revoked).toEqual([`refresh-for-code-${sub}`]);
+    expect(await handle.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.subject, sub))).toHaveLength(0);
+
+    const again = await appleSignIn(claims);
+    expect(again.statusCode).toBe(200);
+    expect(again.json().user.id).not.toBe(signedIn.json().user.id);
+    expect(again.json().user.onboardedAt).toBeNull();
+  });
+
+  it('still signs in when Apple refuses the authorization code', async () => {
+    const sub = `apple-${randomUUID()}`;
+    const res = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' }, { authorizationCode: 'bad-code' });
+    expect(res.statusCode).toBe(200);
+    const [identity] = await handle.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.subject, sub));
+    expect(identity!.refreshTokenEnc).toBeNull();
+  });
+});
+
+describe('Apple server-to-server notifications', () => {
+  const notify = (payload: unknown) => app.inject({ method: 'POST', url: '/auth/apple/notifications', payload: payload as object });
+
+  it('signs the user out everywhere when they stop using Apple ID with the app', async () => {
+    const sub = `apple-${randomUUID()}`;
+    const claims = { sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' };
+    const signedIn = await appleSignIn(claims, { authorizationCode: `code-${sub}` });
+    const h = auth(signedIn.json().token);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: h })).statusCode).toBe(200);
+
+    // Other event types change nothing.
+    expect((await notify(await ids.appleNotification({ type: 'email-disabled', sub }))).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: h })).statusCode).toBe(200);
+
+    expect((await notify(await ids.appleNotification({ type: 'consent-revoked', sub }))).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: h })).statusCode).toBe(401);
+    const [identity] = await handle.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.subject, sub));
+    expect(identity!.refreshTokenEnc).toBeNull();
+
+    // Signing in with the same Apple ID again reaches the same account.
+    const back = await appleSignIn(claims);
+    expect(back.json().user.id).toBe(signedIn.json().user.id);
+  });
+
+  it('ignores notifications Apple did not sign for this app', async () => {
+    const sub = `apple-${randomUUID()}`;
+    const signedIn = await appleSignIn({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' });
+    const h = auth(signedIn.json().token);
+
+    expect((await notify(await ids.appleNotification({ type: 'consent-revoked', sub }, { aud: 'com.someone.else' }))).statusCode).toBe(401);
+    expect((await notify({ payload: 'not.a.jwt' })).statusCode).toBe(401);
+    expect((await notify({})).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: h })).statusCode).toBe(200);
+  });
+});
+
+describe('Production wiring', () => {
+  const SECRET = 's'.repeat(40);
+  const REVIEW = { email: 'review@wildcard.test', code: '135790' };
+  const sent: string[] = [];
+  let prod: FastifyInstance;
+
+  beforeAll(async () => {
+    prod = await buildApp({
+      ctx,
+      geo: cloudflareGeoProvider(SECRET),
+      originSecret: SECRET,
+      clientIp: cloudflareClientIp,
+      reviewAccount: REVIEW,
+      payments: fakePayments,
+      email: { name: 'test', async sendLoginCode(to) { sent.push(to); } },
+      identity: ids.verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: false,
+      logger: false,
+    });
+  });
+  afterAll(() => prod.close());
+
+  const viaCloudflare = (extra: Record<string, string> = {}) => ({ 'x-origin-secret': SECRET, 'cf-ipcountry': 'US', 'cf-region-code': 'NC', 'cf-connecting-ip': '203.0.113.7', ...extra });
+
+  it('only answers requests that came through Cloudflare', async () => {
+    expect((await prod.inject({ method: 'GET', url: '/packs' })).statusCode).toBe(403);
+    expect((await prod.inject({ method: 'GET', url: '/packs', headers: { 'x-origin-secret': 'wrong' } })).statusCode).toBe(403);
+    expect((await prod.inject({ method: 'GET', url: '/packs', headers: viaCloudflare() })).statusCode).toBe(200);
+    // The host's health check reaches the container directly.
+    expect((await prod.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
+  });
+
+  it("takes the region from Cloudflare's headers, never from the client's", async () => {
+    const signUp = async (headers: Record<string, string>) => {
+      const sub = `apple-${randomUUID()}`;
+      const body = await ids.apple({ sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' });
+      return prod.inject({ method: 'POST', url: '/auth/apple', headers, payload: body });
+    };
+    expect((await signUp(viaCloudflare())).statusCode).toBe(200);
+    // Washington is blocked in this suite. The dev header can't talk its way past that.
+    const blocked = await signUp(viaCloudflare({ 'cf-region-code': 'WA', 'x-dev-region': 'US-NC' }));
+    expect(blocked.statusCode).toBe(451);
+
+    const [session] = await handle.db.select().from(schema.sessions).where(eq(schema.sessions.ip, '203.0.113.7')).limit(1);
+    expect(session).toBeDefined();
+  });
+
+  it('gives App Review a fixed code, with the password still required and no email sent', async () => {
+    const start = (email: string, password: string) =>
+      prod.inject({ method: 'POST', url: '/auth/email/start', headers: viaCloudflare(), payload: { email, password } });
+    const verify = (email: string, code: string) =>
+      prod.inject({ method: 'POST', url: '/auth/email/verify', headers: viaCloudflare(), payload: { email, code } });
+
+    const first = await start('Review@WildCard.test', PASSWORD);
+    expect(first.json()).toEqual({ ok: true, newAccount: true }); // no devCode in production
+    expect(sent).not.toContain(REVIEW.email);
+    expect((await verify(REVIEW.email, '000000')).statusCode).toBe(401);
+    expect((await verify(REVIEW.email, REVIEW.code)).statusCode).toBe(200);
+    expect((await start(REVIEW.email, 'not the password')).statusCode).toBe(401);
+
+    // Everyone else gets a random code by email.
+    const other = `${randomUUID()}@test.local`;
+    await start(other, PASSWORD);
+    expect(sent).toContain(other);
+    expect((await verify(other, REVIEW.code)).statusCode).toBe(401);
+  });
+
+  it('sends login codes through Resend', async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const fake = (async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(url), init: init! });
+      return new Response('{"id":"1"}', { status: 200 });
+    }) as typeof fetch;
+    await resendEmailSender('re_key', 'WildCard <login@wildcard.test>', fake).sendLoginCode('a@b.co', '123456');
+    expect(requests[0]!.url).toBe('https://api.resend.com/emails');
+    expect((requests[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer re_key');
+    expect(JSON.parse(requests[0]!.init.body as string)).toMatchObject({ from: 'WildCard <login@wildcard.test>', to: ['a@b.co'], subject: '123456 is your WildCard code' });
+
+    const failing = (async () => new Response('nope', { status: 422 })) as typeof fetch;
+    await expect(resendEmailSender('re_key', 'x@y.z', failing).sendLoginCode('a@b.co', '123456')).rejects.toThrow(/Resend error 422/);
+  });
+
+  it('refuses to boot in production without real providers', () => {
+    const base = { DATABASE_URL: 'postgres://localhost/x', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', NODE_ENV: 'production' };
+    const apple = { APPLE_TEAM_ID: 'T', APPLE_KEY_ID: 'K', APPLE_PRIVATE_KEY: 'pem' };
+    const geo = { GEOIP_PROVIDER: 'cloudflare', ORIGIN_SECRET: SECRET };
+    const email = { EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're', EMAIL_FROM: 'a@b.co' };
+    expect(() => loadEnv({ ...base, ...apple, ...email })).toThrow(/GEOIP_PROVIDER=header/);
+    expect(() => loadEnv({ ...base, ...apple, ...email, GEOIP_PROVIDER: 'cloudflare' })).toThrow(/ORIGIN_SECRET/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo })).toThrow(/EMAIL_PROVIDER=console/);
+    expect(() => loadEnv({ ...base, ...geo, ...email })).toThrow(/APPLE_TEAM_ID/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, REVIEW_ACCOUNT_EMAIL: 'r@b.co' })).toThrow(/REVIEW_ACCOUNT/);
+    // Railway provides PORT.
+    expect(loadEnv({ ...base, ...apple, ...geo, ...email, PORT: '8080' })).toMatchObject({ API_PORT: 8080, NODE_ENV: 'production' });
+  });
+});

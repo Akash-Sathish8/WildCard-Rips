@@ -11,7 +11,32 @@ struct User: Codable, Hashable, Sendable, Identifiable {
     let displayName: String?
     let role: Role
     let kycStatus: KycStatus
+    /// Self-reported at onboarding; KYC verifies it before the first withdrawal or shipment.
+    var legalName: LegalName?
+    /// Self-reported birthday, `YYYY-MM-DD`.
+    var dateOfBirth: String?
+    var address: Address?
+    /// Nil until onboarding is finished.
+    var onboardedAt: Date?
     let createdAt: Date
+
+    var isOnboarded: Bool { onboardedAt != nil }
+}
+
+struct LegalName: Codable, Hashable, Sendable {
+    let first: String
+    let last: String
+}
+
+struct Address: Codable, Hashable, Sendable {
+    var line1: String
+    var line2: String?
+    var city: String
+    /// Two-letter state code, e.g. "NC".
+    var region: String
+    var postalCode: String
+    var country: String = "US"
+    var verified: Bool = false
 }
 
 struct ItemFact: Codable, Hashable, Sendable {
@@ -183,8 +208,52 @@ struct Category: Codable, Hashable, Sendable, Identifiable {
 // MARK: - Responses
 
 struct MeResponse: Codable, Sendable { let user: User; let balanceCents: Cents; let fairness: FairnessState }
-struct AuthStartResponse: Codable, Sendable { let ok: Bool; let devCode: String? }
+struct AuthStartResponse: Codable, Sendable {
+    let ok: Bool
+    /// True when this email has no account yet; the code creates it.
+    var newAccount: Bool = false
+    let devCode: String?
+
+    init(ok: Bool, newAccount: Bool = false, devCode: String?) {
+        self.ok = ok
+        self.newAccount = newAccount
+        self.devCode = devCode
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decode(Bool.self, forKey: .ok)
+        newAccount = try c.decodeIfPresent(Bool.self, forKey: .newAccount) ?? false
+        devCode = try c.decodeIfPresent(String.self, forKey: .devCode)
+    }
+}
 struct AuthVerifyResponse: Codable, Sendable { let token: String; let user: User }
+struct UserResponse: Codable, Sendable { let user: User }
+
+// MARK: - Requests
+
+struct AppleAuthRequest: Encodable, Sendable {
+    let identityToken: String
+    let rawNonce: String
+    let firstName: String?
+    let lastName: String?
+    /// One-time code the server trades with Apple, so it can revoke access if the account is deleted.
+    var authorizationCode: String? = nil
+}
+struct GoogleAuthRequest: Encodable, Sendable { let idToken: String; let rawNonce: String }
+struct ProfileUpdate: Encodable, Sendable, Hashable {
+    let legalFirstName: String
+    let legalLastName: String
+    /// `YYYY-MM-DD`
+    let dateOfBirth: String
+}
+struct AddressUpdate: Encodable, Sendable, Hashable {
+    let line1: String
+    let line2: String?
+    let city: String
+    let region: String
+    let postalCode: String
+}
 struct CategoriesResponse: Codable, Sendable { let categories: [Category] }
 struct PacksResponse: Codable, Sendable { let packs: [PackSummary] }
 struct PurchaseResponse: Codable, Sendable { let pull: PullView; let balanceCents: Cents; let replayed: Bool }

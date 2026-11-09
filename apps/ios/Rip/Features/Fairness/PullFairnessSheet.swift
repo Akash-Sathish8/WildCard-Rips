@@ -11,12 +11,12 @@ struct PullFairnessSheet: View {
                 Section {
                     if let seed = pull.fairness.serverSeed {
                         let report = FairnessVerifier.verify(pull.fairness, serverSeed: seed)
-                        VerifyRow(ok: report.commitmentMatches, text: "Server seed matches the hash published before you bought")
-                        VerifyRow(ok: report.hmacMatches && report.rollMatches, text: "Roll recomputed on this phone: \(pull.fairness.roll) of \(pull.fairness.totalWeight)")
-                        VerifyRow(ok: report.winnerMatches, text: "The roll selects this exact item from the \(pull.fairness.poolSize)-item pool")
+                        VerifyRow(ok: report.commitmentMatches, text: "Seed matches the hash shown before purchase")
+                        VerifyRow(ok: report.hmacMatches && report.rollMatches, text: "Roll recomputed: \(pull.fairness.roll) of \(pull.fairness.totalWeight)")
+                        VerifyRow(ok: report.winnerMatches, text: "Roll picks this item from \(pull.fairness.poolSize) in the pool")
                     } else {
                         Label {
-                            Text("Rotate your seed in Profile > Provably fair to reveal it. This pull can then be checked on your phone.")
+                            Text("Rotate your seed in Profile > Provably fair to check this pull.")
                                 .font(.ripFootnote)
                         } icon: {
                             Image(systemName: "lock").foregroundStyle(Theme.textTertiary)
@@ -36,7 +36,7 @@ struct PullFairnessSheet: View {
                 }
 
                 Section {
-                    Text("Before you buy, we publish a hash of a secret server seed. Your pull is HMAC-SHA256(server seed, \"client seed:nonce\"), read as a number and reduced modulo the pool's total weight. That number picks the item by walking the pool's cumulative weights. When you rotate your seed we reveal the secret, so you can confirm we couldn't have changed the outcome.")
+                    Text("We publish the server seed's hash before you buy. Your roll is HMAC-SHA256(server seed, \"client seed:nonce\") mod the pool's total weight, which picks the item. Rotating reveals the seed so you can confirm the result.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                 } header: {

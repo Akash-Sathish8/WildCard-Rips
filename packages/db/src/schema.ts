@@ -48,9 +48,68 @@ export const users = pgTable('users', {
   kycVerifiedAt: ts('kyc_verified_at'),
   /** Set from the KYC provider; never self-reported. */
   dateOfBirth: date('date_of_birth', { mode: 'string' }),
+  /**
+   * Self-reported at onboarding. KYC checks these against the government ID
+   * before the first withdrawal or shipment; they are never treated as verified.
+   */
+  legalFirstName: text('legal_first_name'),
+  legalLastName: text('legal_last_name'),
+  claimedDateOfBirth: date('claimed_date_of_birth', { mode: 'string' }),
+  /** Set when the user finishes the onboarding flow. */
+  onboardedAt: ts('onboarded_at'),
+  /** argon2id (PHC string) for email sign-in. Null for Apple/Google-only accounts. */
+  passwordHash: text('password_hash'),
   /** ISO 3166-2 region seen at signup, e.g. "US-NC". */
   signupRegion: text('signup_region'),
+  /**
+   * Set when the user deletes their account. The row stays (the ledger and audit log point
+   * at it and are append-only) but every personal field on it has been blanked.
+   */
+  deletedAt: ts('deleted_at'),
   createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+export const authProvider = pgEnum('auth_provider', ['apple', 'google']);
+
+/** A Sign in with Apple / Google account linked to a user. */
+export const authIdentities = pgTable(
+  'auth_identities',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    provider: authProvider('provider').notNull(),
+    /** The provider's stable user id (`sub`). */
+    subject: text('subject').notNull(),
+    /** Email the provider reported when the identity was linked. */
+    email: text('email'),
+    /**
+     * Apple only: the refresh token from the sign-in's authorization code, encrypted
+     * (AES-256-GCM, SEED_ENCRYPTION_KEY). Kept for one purpose: revoking it at Apple
+     * when the account is deleted.
+     */
+    refreshTokenEnc: text('refresh_token_enc'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('auth_identities_provider_subject_idx').on(t.provider, t.subject), index('auth_identities_user_idx').on(t.userId)],
+);
+
+/** The user's home address. Self-reported; `verifiedAt` is set by KYC. One per user for now. */
+export const addresses = pgTable('addresses', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  line1: text('line1').notNull(),
+  line2: text('line2'),
+  city: text('city').notNull(),
+  /** Two-letter state or territory code, e.g. "NC". */
+  region: text('region').notNull(),
+  postalCode: text('postal_code').notNull(),
+  /** ISO 3166-1 alpha-2. US only for now. */
+  country: text('country').notNull().default('US'),
+  verifiedAt: ts('verified_at'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
 export const sessions = pgTable(
@@ -78,6 +137,11 @@ export const emailLoginCodes = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     email: text('email').notNull(),
     codeHash: text('code_hash').notNull(),
+    /**
+     * argon2id of the password chosen with this code, for a new account or an account
+     * without one yet. Applied only once the code proves the user owns the inbox.
+     */
+    pendingPasswordHash: text('pending_password_hash'),
     attempts: integer('attempts').notNull().default(0),
     expiresAt: ts('expires_at').notNull(),
     consumedAt: ts('consumed_at'),

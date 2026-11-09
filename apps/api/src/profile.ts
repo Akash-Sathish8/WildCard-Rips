@@ -1,0 +1,126 @@
+import { eq } from 'drizzle-orm';
+import { schema, type DbOrTx } from '@rip/db';
+import { DomainError, isRegionListed, loadComplianceSnapshot, type CoreContext } from '@rip/core';
+import { addressFor, type UserRow } from './auth';
+
+/** Spec §8: users must be 18 or older. KYC confirms it before the first withdrawal or shipment. */
+export const MINIMUM_AGE = 18;
+
+/** The 50 states plus DC. Territories are out of scope for now. */
+export const US_STATES = [
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS',
+  'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC',
+  'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
+] as const;
+
+export const POSTAL_CODE_RE = /^\d{5}(-\d{4})?$/;
+
+/** Parse a `YYYY-MM-DD` calendar date, rejecting impossible dates like 2001-02-30. */
+export function parseDate(iso: string): { y: number; m: number; d: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return null;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== m - 1 || probe.getUTCDate() !== d) return null;
+  return { y, m, d };
+}
+
+/** Whole years between a birth date and `today` (UTC calendar date). */
+export function ageOn(dob: { y: number; m: number; d: number }, today: Date): number {
+  const ty = today.getUTCFullYear();
+  const tm = today.getUTCMonth() + 1;
+  const td = today.getUTCDate();
+  const hadBirthday = tm > dob.m || (tm === dob.m && td >= dob.d);
+  return ty - dob.y - (hadBirthday ? 0 : 1);
+}
+
+export interface ProfileInput {
+  legalFirstName: string;
+  legalLastName: string;
+  dateOfBirth: string;
+}
+
+/** Save the self-reported legal name and birthday. Refuses under-18s. */
+export async function updateProfile(ctx: CoreContext, user: UserRow, input: ProfileInput): Promise<UserRow> {
+  if (user.kycStatus === 'verified') {
+    throw new DomainError('INVALID_STATE', 'Verified details can only be changed by support.');
+  }
+  const dob = parseDate(input.dateOfBirth);
+  if (!dob) throw new DomainError('VALIDATION', 'Enter a real birthday.', { field: 'dateOfBirth' });
+  const age = ageOn(dob, ctx.now());
+  if (age < 0 || age > 120) throw new DomainError('VALIDATION', 'Enter a real birthday.', { field: 'dateOfBirth' });
+  if (age < MINIMUM_AGE) {
+    throw new DomainError('AGE_RESTRICTED', `You must be ${MINIMUM_AGE} or older.`, { minimumAge: MINIMUM_AGE });
+  }
+  const [row] = await ctx.db
+    .update(schema.users)
+    .set({ legalFirstName: input.legalFirstName.trim(), legalLastName: input.legalLastName.trim(), claimedDateOfBirth: input.dateOfBirth })
+    .where(eq(schema.users.id, user.id))
+    .returning();
+  return row!;
+}
+
+export interface AddressInput {
+  line1: string;
+  line2?: string | null;
+  city: string;
+  region: string;
+  postalCode: string;
+}
+
+/** Save the home address. Refuses addresses in blocked states. Editing clears any verification. */
+export async function updateAddress(ctx: CoreContext, user: UserRow, input: AddressInput) {
+  const region = input.region.trim().toUpperCase();
+  if (!(US_STATES as readonly string[]).includes(region)) {
+    throw new DomainError('VALIDATION', 'Choose a US state.', { field: 'region' });
+  }
+  const postalCode = input.postalCode.trim();
+  if (!POSTAL_CODE_RE.test(postalCode)) throw new DomainError('VALIDATION', 'Enter a 5-digit ZIP.', { field: 'postalCode' });
+
+  const snap = await loadComplianceSnapshot(ctx.db);
+  if (isRegionListed(snap.blockedRegions, `US-${region}`)) {
+    throw new DomainError('REGION_BLOCKED', 'Not available in your state yet.', { region: `US-${region}` });
+  }
+
+  const values = {
+    line1: input.line1.trim(),
+    line2: input.line2?.trim() || null,
+    city: input.city.trim(),
+    region,
+    postalCode,
+    country: 'US',
+    verifiedAt: null,
+    updatedAt: ctx.now(),
+  };
+  const [row] = await ctx.db
+    .insert(schema.addresses)
+    .values({ userId: user.id, ...values })
+    .onConflictDoUpdate({ target: schema.addresses.userId, set: values })
+    .returning();
+  return row!;
+}
+
+/** Mark onboarding finished. Needs the legal name, birthday and address first. */
+export async function completeOnboarding(ctx: CoreContext, user: UserRow): Promise<UserRow> {
+  if (!hasProfile(user) || !(await addressFor(ctx.db, user.id))) {
+    throw new DomainError('ONBOARDING_REQUIRED', 'Add your name, birthday and address first.');
+  }
+  if (user.onboardedAt) return user;
+  const [row] = await ctx.db.update(schema.users).set({ onboardedAt: ctx.now() }).where(eq(schema.users.id, user.id)).returning();
+  return row!;
+}
+
+export function hasProfile(user: UserRow): boolean {
+  return Boolean(user.legalFirstName && user.legalLastName && user.claimedDateOfBirth);
+}
+
+/** Money-moving routes need the age-checked profile on file. */
+export function requireProfile(user: UserRow): void {
+  if (!hasProfile(user)) throw new DomainError('ONBOARDING_REQUIRED', 'Finish sign-up first.');
+}
+
+/** "US-NC" from the saved address, for the region gate. */
+export async function addressRegionFor(db: DbOrTx, userId: string): Promise<string | null> {
+  const address = await addressFor(db, userId);
+  return address ? `${address.country}-${address.region}` : null;
+}

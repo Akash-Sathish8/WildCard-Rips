@@ -32,7 +32,7 @@ Start over: `dropdb rip_dev && createdb rip_dev && pnpm db:migrate && pnpm db:se
 
 ```sh
 API=http://localhost:4000; R='X-Dev-Region: US-NC'
-CODE=$(curl -s -XPOST $API/auth/email/start -H "$R" -H 'content-type: application/json' -d '{"email":"demo@rip.local"}' | jq -r .devCode)
+CODE=$(curl -s -XPOST $API/auth/email/start -H "$R" -H 'content-type: application/json' -d '{"email":"demo@rip.local","password":"wildcard-demo"}' | jq -r .devCode)
 TOKEN=$(curl -s -XPOST $API/auth/email/verify -H "$R" -H 'content-type: application/json' -d "{\"email\":\"demo@rip.local\",\"code\":\"$CODE\"}" | jq -r .token)
 PACK=$(curl -s $API/packs -H "$R" | jq -r '.packs[0].id')
 curl -s -XPOST $API/packs/$PACK/purchase -H "$R" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(uuidgen)" -H 'content-type: application/json' -d '{}' | jq .pull.item
@@ -43,6 +43,22 @@ $100, Niche Reserve $500) at about 90% EV. Pack contents come from
 [`docs/fragrance-catalog.json`](docs/fragrance-catalog.json), shared with the iOS mock server.
 In development the login code comes back in the response (`devCode`), and location comes
 from the `X-Dev-Region` header (refused in production).
+
+## Production (Railway behind Cloudflare)
+
+`Dockerfile` and `railway.json` build and run `apps/api`; every deploy applies new migrations
+first. The API refuses to start with `NODE_ENV=production` unless these are real:
+
+| Setting | Why |
+|---|---|
+| `GEOIP_PROVIDER=cloudflare`, `ORIGIN_SECRET` | Location comes from Cloudflare's visitor location headers. Cloudflare adds `X-Origin-Secret` to every request (Transform Rule); anything without it gets `403`, so the Railway URL can't be used to skip Cloudflare. `/health` is exempt for Railway's health check. |
+| `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` | Login codes are emailed, never logged. Register the sender with Apple (Sign in with Apple for Email Communication) or codes won't reach Hide My Email addresses. |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Deleting an account revokes its Apple token. |
+| `GOOGLE_IOS_CLIENT_ID` | Optional; unset turns Google sign-in off. |
+| `REVIEW_ACCOUNT_EMAIL`, `REVIEW_ACCOUNT_CODE` | Optional; App Review's account signs in with a fixed code. `REVIEW_ACCOUNT_PASSWORD` is read by `pnpm db:seed`, which creates the account. |
+
+Also set `DATABASE_URL`, `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`. Seed once after the first
+deploy (`pnpm db:seed`). `apps/site` is the static site (privacy, terms, help) the app links to.
 
 ## Checks
 

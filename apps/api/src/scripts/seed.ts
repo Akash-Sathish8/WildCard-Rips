@@ -9,6 +9,7 @@
  *
  *   pnpm db:migrate && pnpm db:seed
  */
+import { hash as hashPassword } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { createDb, schema } from '@rip/db';
@@ -30,6 +31,17 @@ import catalogJson from '../../../../docs/fragrance-catalog.json' with { type: '
 import { loadEnv } from '../env';
 import { fakePayments } from '../providers';
 import { buildRegistry } from '../registry';
+
+/**
+ * The seeded demo account. In production this is App Review's login: set
+ * REVIEW_ACCOUNT_EMAIL (the same one the API gives a fixed code to) and
+ * REVIEW_ACCOUNT_PASSWORD before seeding. The defaults are for development only.
+ */
+const DEMO_EMAIL = (process.env.REVIEW_ACCOUNT_EMAIL || 'demo@rip.local').trim().toLowerCase();
+const DEMO_PASSWORD = process.env.REVIEW_ACCOUNT_PASSWORD || 'wildcard-demo';
+if (process.env.NODE_ENV === 'production' && (!process.env.REVIEW_ACCOUNT_EMAIL || !process.env.REVIEW_ACCOUNT_PASSWORD)) {
+  throw new Error('Seeding production needs REVIEW_ACCOUNT_EMAIL and REVIEW_ACCOUNT_PASSWORD (the demo account must not use the dev defaults)');
+}
 
 const CatalogItem = z.object({
   brand: z.string().min(1),
@@ -191,9 +203,14 @@ async function main() {
       console.log(`${spec.name.padEnd(15)} ${formatUsd(priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  EV ${check.ok ? (check.ratioBps / 100).toFixed(2) : '?'}%`);
     }
 
-    const [demo] = await db.insert(schema.users).values({ email: 'demo@rip.local', displayName: 'Demo' }).returning();
+    const [demo] = await db
+      .insert(schema.users)
+      .values({ email: DEMO_EMAIL, displayName: 'Demo', passwordHash: await hashPassword(DEMO_PASSWORD), legalFirstName: 'Demo', legalLastName: 'User', claimedDateOfBirth: '1995-06-15', onboardedAt: new Date() })
+      .returning();
+    await db.insert(schema.addresses).values({ userId: demo!.id, line1: '100 E Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' });
     await startDeposit(ctx, fakePayments, { userId: demo!.id, amountCents: 100_000n, idempotencyKey: 'seed-demo-deposit', geo: { ipRegion: 'US-NC', addressRegion: null } });
-    console.log('Users: admin@rip.local (admin), demo@rip.local ($1,000.00). Sign in with POST /auth/email/start; dev responses include devCode.');
+    const shown = process.env.NODE_ENV === 'production' ? '(REVIEW_ACCOUNT_PASSWORD)' : DEMO_PASSWORD;
+    console.log(`Users: admin@rip.local (admin), ${DEMO_EMAIL} / ${shown} ($1,000.00). Sign in with POST /auth/email/start; dev responses include devCode.`);
   } finally {
     await close();
   }

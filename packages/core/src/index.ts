@@ -24,6 +24,7 @@ export * from './buyback/policy';
 export * from './buyback/actions';
 
 export * from './inventory/items';
+export * from './accounts/closure';
 export * from './pricing/pricing';
 export * from './payments/deposits';
 export * from './compliance/regions';

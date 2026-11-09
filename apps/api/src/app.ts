@@ -1,8 +1,10 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { DomainError, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, userForToken, type UserRow } from './auth';
-import type { EmailSender, GeoProvider } from './providers';
+import type { AppleTokenClient, IdentityVerifier } from './identity';
+import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
 import { registerRoutes } from './routes';
 
 export interface AppDeps {
@@ -10,10 +12,20 @@ export interface AppDeps {
   geo: GeoProvider;
   payments: PaymentsProvider;
   email: EmailSender;
+  /** Checks Sign in with Apple / Google ID tokens. */
+  identity: IdentityVerifier;
+  /** Apple token exchange and revocation. Null until the Sign in with Apple key is configured. */
+  appleTokens?: AppleTokenClient | null;
   sessionSecret: string;
   /** Return login codes in the response (console email, non-production). */
   exposeDevCodes: boolean;
   stripeWebhookSecret?: string;
+  /** Behind Cloudflare: refuse requests that didn't come through it (they lack this secret). */
+  originSecret?: string;
+  /** The visitor's IP, for rate limits and session records. Defaults to the socket address. */
+  clientIp?: (req: FastifyRequest) => string;
+  /** App Review's account: signs in with this fixed code instead of an emailed one. */
+  reviewAccount?: { email: string; code: string } | null;
   logger?: boolean;
 }
 
@@ -30,7 +42,7 @@ export function errorBody(code: string, message: string, details?: Record<string
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: deps.logger === false ? false : { redact: ['req.headers.authorization'] },
+    logger: deps.logger === false ? false : { redact: ['req.headers.authorization', `req.headers["${ORIGIN_SECRET_HEADER}"]`] },
     bodyLimit: 64 * 1024,
   }).withTypeProvider<ZodTypeProvider>();
 
@@ -52,6 +64,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.decorateRequest('user', null);
+  if (deps.originSecret) {
+    const secret = deps.originSecret;
+    app.addHook('onRequest', async (req) => {
+      // The host's health check calls the container directly.
+      if (req.url === '/health') return;
+      if (!cameThroughCloudflare(req, secret)) throw new DomainError('FORBIDDEN', 'Not available at this address');
+    });
+  }
   app.addHook('onRequest', async (req) => {
     const token = bearerToken(req);
     req.user = token ? await userForToken(deps.ctx.db, token, deps.ctx.now()) : null;
@@ -76,6 +96,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.setNotFoundHandler((req, reply) => reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`)));
+
+  // Per-route limits only (routes opt in with `config.rateLimit`), answered in the contract's envelope.
+  await app.register(rateLimit, {
+    global: false,
+    errorResponseBuilder: () => new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.'),
+  });
 
   await registerRoutes(app, deps);
   return app;

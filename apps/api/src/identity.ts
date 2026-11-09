@@ -1,0 +1,206 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { SignJWT, createRemoteJWKSet, importPKCS8, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { DomainError } from '@rip/core';
+
+/** A Sign in with Apple / Google account, after its ID token has been checked. */
+export interface VerifiedIdentity {
+  provider: 'apple' | 'google';
+  /** The provider's stable user id (`sub`). */
+  subject: string;
+  /** Lower-cased email, or null if the provider did not share one. */
+  email: string | null;
+  emailVerified: boolean;
+  /**
+   * True when the provider is the authority for this address, so it may link to an
+   * existing account with the same email. Apple always is. Google is for gmail.com and
+   * Workspace (`hd`) addresses only: its `email_verified` for any other domain reflects
+   * a one-time check, not current control of the inbox.
+   */
+  emailAuthoritative: boolean;
+  givenName: string | null;
+  familyName: string | null;
+}
+
+/** What Apple tells our server about a Sign in with Apple account, outside of any sign-in. */
+export interface AppleAccountEvent {
+  /** `consent-revoked`: the user stopped using Apple ID with the app. `account-delete`: the Apple ID is gone. */
+  type: 'consent-revoked' | 'account-delete' | 'email-disabled' | 'email-enabled';
+  subject: string;
+}
+
+export interface IdentityVerifier {
+  /** Checks the signed payload of an Apple server-to-server notification. Null for event types we don't know. */
+  verifyAppleNotification(payload: string): Promise<AppleAccountEvent | null>;
+  /** `rawNonce` is the value the app generated; Apple's token carries its sha256 (hex). */
+  verifyApple(identityToken: string, rawNonce: string): Promise<VerifiedIdentity>;
+  /** `rawNonce` as for Apple: the app gave Google its sha256 (hex), which the token echoes. */
+  verifyGoogle(idToken: string, rawNonce: string): Promise<VerifiedIdentity>;
+}
+
+const APPLE_ISSUER = 'https://appleid.apple.com';
+const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
+
+export interface JwtIdentityOptions {
+  /** Apple `aud`: the app's bundle id. */
+  appleAudience: string;
+  /** Google `aud`: the iOS OAuth client id. Null turns Google sign-in off. */
+  googleAudience: string | null;
+  /** Overridable for tests; default to the providers' published key sets. */
+  appleKeys?: JWTVerifyGetKey;
+  googleKeys?: JWTVerifyGetKey;
+}
+
+const rejected = () => new DomainError('UNAUTHENTICATED', 'Couldn’t verify that sign-in. Try again.');
+
+/** `true`, `"true"` and the like: Apple sends booleans as strings. */
+function truthy(v: unknown): boolean {
+  return v === true || v === 'true';
+}
+
+function str(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
+}
+
+function sameHex(a: string, b: string): boolean {
+  const x = Buffer.from(a, 'utf8');
+  const y = Buffer.from(b, 'utf8');
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+async function verify(token: string, keys: JWTVerifyGetKey, issuer: string | string[], audience: string): Promise<JWTPayload> {
+  try {
+    const { payload } = await jwtVerify(token, keys, { issuer, audience, clockTolerance: 30 });
+    return payload;
+  } catch {
+    throw rejected();
+  }
+}
+
+/** The token must carry the sha256 of the nonce the app made for this sign-in (replay protection). */
+function checkNonce(p: JWTPayload, rawNonce: string): void {
+  const expected = createHash('sha256').update(rawNonce).digest('hex');
+  if (typeof p.nonce !== 'string' || !sameHex(p.nonce, expected)) throw rejected();
+}
+
+/** Checks ID tokens against Apple's and Google's signing keys. */
+export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier {
+  const appleKeys = opts.appleKeys ?? createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
+  const googleKeys = opts.googleKeys ?? createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+
+  return {
+    async verifyApple(identityToken, rawNonce) {
+      const p = await verify(identityToken, appleKeys, APPLE_ISSUER, opts.appleAudience);
+      checkNonce(p, rawNonce);
+      if (!p.sub) throw rejected();
+      const appleEmail = str(p.email)?.toLowerCase() ?? null;
+      return {
+        provider: 'apple',
+        subject: p.sub,
+        email: appleEmail,
+        // Apple only issues addresses it has verified, including private relay ones.
+        emailVerified: p.email_verified === undefined ? appleEmail !== null : truthy(p.email_verified),
+        emailAuthoritative: true,
+        givenName: null,
+        familyName: null,
+      };
+    },
+
+    async verifyAppleNotification(payload) {
+      const p = await verify(payload, appleKeys, APPLE_ISSUER, opts.appleAudience);
+      let event: unknown = p.events;
+      // Apple sends `events` as a JSON string.
+      if (typeof event === 'string') {
+        try {
+          event = JSON.parse(event);
+        } catch {
+          throw rejected();
+        }
+      }
+      const { type, sub } = (event ?? {}) as { type?: unknown; sub?: unknown };
+      if (typeof sub !== 'string' || sub === '') throw rejected();
+      const known = ['consent-revoked', 'account-delete', 'email-disabled', 'email-enabled'] as const;
+      const match = known.find((k) => k === type);
+      return match ? { type: match, subject: sub } : null;
+    },
+
+    async verifyGoogle(idToken, rawNonce) {
+      if (!opts.googleAudience) throw new DomainError('INVALID_STATE', 'Google sign-in isn’t set up.');
+      const p = await verify(idToken, googleKeys, GOOGLE_ISSUERS, opts.googleAudience);
+      checkNonce(p, rawNonce);
+      if (!p.sub) throw rejected();
+      const email = str(p.email)?.toLowerCase() ?? null;
+      return {
+        provider: 'google',
+        subject: p.sub,
+        email,
+        emailVerified: truthy(p.email_verified),
+        emailAuthoritative: (email?.endsWith('@gmail.com') ?? false) || str(p.hd) !== null,
+        givenName: str(p.given_name),
+        familyName: str(p.family_name),
+      };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Apple tokens: needed only so access can be revoked when an account is deleted
+// (App Store Review Guideline 5.1.1(v)).
+// ---------------------------------------------------------------------------
+
+export interface AppleTokenClient {
+  /** Trade a sign-in's one-time authorization code for a refresh token. */
+  exchangeCode(authorizationCode: string): Promise<string>;
+  /** Invalidate a refresh token: the app disappears from the user's Sign in with Apple list. */
+  revoke(refreshToken: string): Promise<void>;
+}
+
+export interface AppleTokenOptions {
+  /** The app's bundle id. */
+  clientId: string;
+  teamId: string;
+  /** Id of the Sign in with Apple key (.p8) from the developer account. */
+  keyId: string;
+  /** The .p8 file's contents (PKCS#8 PEM). Literal `\n` sequences are accepted, for single-line env vars. */
+  privateKey: string;
+  fetch?: typeof fetch;
+  now?: () => Date;
+}
+
+const APPLE_TOKEN_URL = 'https://appleid.apple.com/auth/token';
+const APPLE_REVOKE_URL = 'https://appleid.apple.com/auth/revoke';
+
+export function appleTokenClient(opts: AppleTokenOptions): AppleTokenClient {
+  const doFetch = opts.fetch ?? fetch;
+  const key = importPKCS8(opts.privateKey.replace(/\\n/g, '\n').trim(), 'ES256');
+
+  /** Apple's "client secret" is a short-lived JWT signed with the team's key. */
+  async function clientSecret(): Promise<string> {
+    const iat = Math.floor((opts.now?.() ?? new Date()).getTime() / 1000);
+    return new SignJWT({})
+      .setProtectedHeader({ alg: 'ES256', kid: opts.keyId })
+      .setIssuer(opts.teamId)
+      .setSubject(opts.clientId)
+      .setAudience(APPLE_ISSUER)
+      .setIssuedAt(iat)
+      .setExpirationTime(iat + 300)
+      .sign(await key);
+  }
+
+  async function post(url: string, fields: Record<string, string>): Promise<Response> {
+    const body = new URLSearchParams({ client_id: opts.clientId, client_secret: await clientSecret(), ...fields });
+    return doFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
+  }
+
+  return {
+    async exchangeCode(authorizationCode) {
+      const res = await post(APPLE_TOKEN_URL, { grant_type: 'authorization_code', code: authorizationCode });
+      const json = (await res.json().catch(() => ({}))) as { refresh_token?: string; error?: string };
+      if (!res.ok || !json.refresh_token) throw new Error(`Apple token exchange failed: ${json.error ?? res.status}`);
+      return json.refresh_token;
+    },
+    async revoke(refreshToken) {
+      const res = await post(APPLE_REVOKE_URL, { token: refreshToken, token_type_hint: 'refresh_token' });
+      if (!res.ok) throw new Error(`Apple token revocation failed: ${res.status}`);
+    },
+  };
+}

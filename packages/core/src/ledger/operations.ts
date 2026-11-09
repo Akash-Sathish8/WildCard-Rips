@@ -70,6 +70,17 @@ export function postBuyback(
   });
 }
 
+/** Account deleted with money left in it: the user gives it up, so the liability becomes revenue. */
+export function postBalanceForfeited(tx: Tx, p: { userId: string; amount: Cents }): Promise<PostedTransaction> {
+  return postTransaction(tx, {
+    kind: 'balance_forfeited',
+    idempotencyKey: `account_closed:${p.userId}`,
+    description: 'Balance given up on account deletion',
+    metadata: { userId: p.userId },
+    lines: [debit(userCashAccountCode(p.userId), p.amount), credit(sys('platform_revenue'), p.amount)],
+  });
+}
+
 /** User asks to withdraw: cash moves to pending until the payout settles. */
 export function postWithdrawalRequested(
   tx: Tx,

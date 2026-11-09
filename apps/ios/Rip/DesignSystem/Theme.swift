@@ -43,7 +43,9 @@ enum Theme {
     static let radius: CGFloat = 14
     static let radiusLarge: CGFloat = 22
 
-    private static func dynamic(light: UInt32, lightAlpha: CGFloat = 1, dark: UInt32, darkAlpha: CGFloat = 1) -> Color {
+    /// Nonisolated: UIKit resolves dynamic colors on whatever thread renders them (SwiftUI's
+    /// async renderer included), and a main-actor closure traps there under Swift 6.
+    nonisolated private static func dynamic(light: UInt32, lightAlpha: CGFloat = 1, dark: UInt32, darkAlpha: CGFloat = 1) -> Color {
         Color(UIColor { trait in
             trait.userInterfaceStyle == .dark
                 ? UIColor(hex: dark, alpha: darkAlpha)
@@ -65,7 +67,7 @@ extension Color {
 }
 
 extension UIColor {
-    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+    nonisolated convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(
             red: CGFloat((hex >> 16) & 0xFF) / 255,
             green: CGFloat((hex >> 8) & 0xFF) / 255,

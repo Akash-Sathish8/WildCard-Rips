@@ -17,8 +17,8 @@ enum APIError: Error, Equatable, LocalizedError {
         switch self {
         case let .server(_, _, message): message
         case .unauthenticated: "Please sign in again."
-        case .network: "Can't reach the server. Check your connection and try again."
-        case .decoding: "Something went wrong reading the response."
+        case .network: "Can't connect. Check your connection."
+        case .decoding: "Something went wrong. Try again."
         }
     }
 }
@@ -29,9 +29,19 @@ enum APIError: Error, Equatable, LocalizedError {
 protocol APIClient: AnyObject {
     var isAuthenticated: Bool { get }
 
-    func startEmailAuth(email: String) async throws -> AuthStartResponse
+    /// Checks the password (or sets it for a new account), then emails a 6-digit code.
+    func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse
     func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse
+    func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse
+    func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse
     func logout() async
+    /// Deletes the account for good and ends the session. Any balance and vaulted bottles are given up.
+    func deleteAccount() async throws
+
+    // Onboarding
+    func updateProfile(_ profile: ProfileUpdate) async throws -> User
+    func updateAddress(_ address: AddressUpdate) async throws -> User
+    func completeOnboarding() async throws -> User
 
     func me() async throws -> MeResponse
     func categories() async throws -> [Category]

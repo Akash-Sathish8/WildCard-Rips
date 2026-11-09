@@ -1,0 +1,11 @@
+**/node_modules
+.git
+.env
+.env.*
+.turbo
+apps/ios
+apps/site
+tools
+docs/*
+!docs/fragrance-catalog.json
+**/*.log

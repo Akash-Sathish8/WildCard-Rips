@@ -1,0 +1,177 @@
+import SwiftUI
+
+/// Step 3: home address, on a system Form. MapKit suggestions fill the fields below,
+/// which stay editable. Also opened from Profile to change the address.
+struct AddressStep: View {
+    @Environment(AppModel.self) private var app
+    var saveTitle = "Continue"
+    var onSaved: (User) -> Void
+
+    @State private var search = AddressSearch()
+    @State private var resolving: AddressSearch.Suggestion.ID?
+    @State private var line1 = ""
+    @State private var line2 = ""
+    @State private var city = ""
+    @State private var region = ""
+    @State private var postalCode = ""
+    @State private var regionError: String?
+    @State private var error: String?
+    @State private var working = false
+    @FocusState private var focus: Field?
+
+    enum Field: Hashable { case search, line1, line2, city, postalCode }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Search address", text: $search.query)
+                    .textContentType(.fullStreetAddress)
+                    .autocorrectionDisabled()
+                    .focused($focus, equals: .search)
+                ForEach(search.suggestions) { s in
+                    Button { Task { await pick(s) } } label: {
+                        LabeledContent {
+                            if resolving == s.id { ProgressView() }
+                        } label: {
+                            Text(s.title)
+                            Text(s.subtitle)
+                        }
+                    }
+                    .foregroundStyle(Theme.textPrimary)
+                    .disabled(resolving != nil)
+                }
+            } header: {
+                Text("For availability and shipping.")
+                    .textCase(nil)
+                    .font(.ripSubheadline)
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.bottom, 8)
+            } footer: {
+                if search.failed { Text("Search unavailable. Enter it below.") }
+            }
+            .listRowBackground(Theme.surface)
+
+            Section {
+                TextField("Street address", text: $line1)
+                    .textContentType(.streetAddressLine1)
+                    .submitLabel(.next)
+                    .focused($focus, equals: .line1)
+                    .onSubmit { focus = .line2 }
+                TextField("Apt or suite (optional)", text: $line2)
+                    .textContentType(.streetAddressLine2)
+                    .submitLabel(.next)
+                    .focused($focus, equals: .line2)
+                    .onSubmit { focus = .city }
+                TextField("City", text: $city)
+                    .textContentType(.addressCity)
+                    .textInputAutocapitalization(.words)
+                    .submitLabel(.next)
+                    .focused($focus, equals: .city)
+                    .onSubmit { focus = .postalCode }
+                Picker("State", selection: $region) {
+                    Text("Choose").tag("")
+                    ForEach(USState.all) { Text($0.name).tag($0.code) }
+                }
+                .onChange(of: region) { regionError = nil }
+                TextField("ZIP code", text: $postalCode)
+                    .textContentType(.postalCode)
+                    .keyboardType(.numberPad)
+                    .focused($focus, equals: .postalCode)
+                    .onChange(of: postalCode) { _, new in
+                        let digits = String(new.filter(\.isNumber).prefix(5))
+                        if digits != new { postalCode = digits }
+                    }
+            } header: {
+                Text("Address")
+            } footer: {
+                if let regionError {
+                    Label(regionError, systemImage: "exclamationmark.circle.fill").foregroundStyle(Theme.negative)
+                }
+            }
+            .listRowBackground(Theme.surface)
+
+            if let error {
+                Section {
+                    Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(Theme.negative)
+                }
+                .listRowBackground(Theme.surface)
+            }
+        }
+        .themedForm()
+        .navigationTitle("Home address")
+        .animation(Motion.snappy, value: search.suggestions)
+        .onboardingFooter {
+            Button(saveTitle) { Task { await save() } }
+                .buttonStyle(.primary(loading: working))
+                .disabled(!canSave || working)
+        }
+        .onAppear(perform: prefill)
+        .task {
+            try? await Task.sleep(for: .milliseconds(250))
+            if line1.isEmpty { focus = .search }
+        }
+    }
+
+    private var canSave: Bool {
+        !line1.trimmed.isEmpty && !city.trimmed.isEmpty && !region.isEmpty && PostalCode.isValid(postalCode)
+    }
+
+    private func pick(_ s: AddressSearch.Suggestion) async {
+        resolving = s.id
+        defer { resolving = nil }
+        if let r = await search.resolve(s) {
+            line1 = r.line1
+            city = r.city
+            region = r.region
+            postalCode = String(r.postalCode.prefix(5))
+            Haptics.shared.select()
+            search.query = ""
+            // Most people still owe an apartment number; land them there.
+            focus = .line2
+        } else {
+            line1 = s.title
+            focus = .city
+        }
+    }
+
+    private func prefill() {
+        if let a = app.user?.address, line1.isEmpty {
+            line1 = a.line1
+            line2 = a.line2 ?? ""
+            city = a.city
+            region = a.region
+            postalCode = a.postalCode
+        }
+        #if DEBUG
+        if Demo.address == "manual", line1.isEmpty {
+            line1 = "100 E Franklin St"; city = "Chapel Hill"; region = "NC"; postalCode = "27514"
+        } else if Demo.address == "search" {
+            search.query = "100 E Franklin"
+        }
+        #endif
+    }
+
+    private func save() async {
+        error = nil
+        regionError = nil
+        working = true
+        defer { working = false }
+        do {
+            let user = try await app.api.updateAddress(AddressUpdate(
+                line1: line1.trimmed,
+                line2: line2.trimmed.isEmpty ? nil : line2.trimmed,
+                city: city.trimmed,
+                region: region,
+                postalCode: postalCode
+            ))
+            Haptics.shared.success()
+            onSaved(user)
+        } catch let e as APIError where e.code == "REGION_BLOCKED" {
+            Haptics.shared.error()
+            withAnimation(Motion.snappy) { regionError = "Not available in \(USState.named(region)) yet." }
+        } catch {
+            Haptics.shared.error()
+            withAnimation(Motion.snappy) { self.error = error.localizedDescription }
+        }
+    }
+}

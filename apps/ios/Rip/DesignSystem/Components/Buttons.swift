@@ -16,7 +16,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         }
         .frame(maxWidth: .infinity, minHeight: 54)
         .foregroundStyle(Theme.onInk)
-        .background(Theme.ink.opacity(isEnabled ? 1 : 0.3), in: .rect(cornerRadius: Theme.radius, style: .continuous))
+        .background(Theme.ink.opacity(isEnabled || isLoading ? 1 : 0.3), in: .rect(cornerRadius: Theme.radius, style: .continuous))
         .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
         .scaleEffect(configuration.isPressed ? 0.97 : 1)
         .animation(Motion.press, value: configuration.isPressed)
@@ -26,12 +26,16 @@ struct PrimaryButtonStyle: ButtonStyle {
 /// Quiet bordered button for secondary actions.
 struct SecondaryButtonStyle: ButtonStyle {
     var compact = false
+    var isLoading = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        ZStack {
+            configuration.label.opacity(isLoading ? 0 : 1)
+            if isLoading { ProgressView().tint(Theme.textSecondary) }
+        }
             .font(compact ? .ripSubheadline.weight(.semibold) : .ripHeadline)
-            .foregroundStyle(Theme.textPrimary.opacity(isEnabled ? 1 : 0.35))
+            .foregroundStyle(Theme.textPrimary.opacity(isEnabled || isLoading ? 1 : 0.35))
             .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 40 : 54)
             .padding(.horizontal, compact ? 14 : 0)
             .background(configuration.isPressed ? Theme.surfacePressed : Theme.surfaceRaised, in: .rect(cornerRadius: compact ? Theme.radiusSmall + 2 : Theme.radius, style: .continuous))

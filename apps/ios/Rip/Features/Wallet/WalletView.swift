@@ -22,7 +22,7 @@ struct WalletView: View {
                             Button {} label: { Text("Withdraw") }.buttonStyle(.secondary).disabled(true)
                         }
                         .padding(.top, 10)
-                        Text("Withdrawals open after identity verification.")
+                        Text("Withdrawals open after ID verification.")
                             .font(.ripFootnote)
                             .foregroundStyle(Theme.textTertiary)
                     }

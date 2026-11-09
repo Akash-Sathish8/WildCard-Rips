@@ -120,7 +120,7 @@ struct PackDetailView: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.pressable)
-                    .accessibilityHint("Explains how every pull is locked in and how to check it")
+                    .accessibilityHint("How pulls are verified")
                 }
                 RarityBar(rows: d.rarityOdds)
                 VStack(spacing: 8) {
@@ -139,7 +139,7 @@ struct PackDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                Text("Tiers compare an item's market value to the pack price: Legendary is 5x or more, Epic 2x to 5x, Rare 1x to 2x.")
+                Text("Tier = value vs pack price. Legendary 5x+, Epic 2x to 5x, Rare 1x to 2x.")
                     .font(.ripFootnote)
                     .foregroundStyle(Theme.textTertiary)
             }

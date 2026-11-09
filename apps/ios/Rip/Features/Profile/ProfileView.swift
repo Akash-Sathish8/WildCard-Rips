@@ -3,6 +3,9 @@ import SwiftUI
 struct ProfileView: View {
     @Environment(AppModel.self) private var app
     @State private var path = NavigationPath()
+    @State private var showHowItWorks = Demo.screen == "how-it-works"
+    @State private var editingAddress = false
+    @State private var confirmingDelete = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -16,7 +19,10 @@ struct ProfileView: View {
                             .background(Theme.surfaceRaised, in: .circle)
                             .overlay { Circle().strokeBorder(Theme.hairline) }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(app.user?.email ?? "").font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                            Text(displayName).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                            if app.user?.legalName != nil {
+                                Text(app.user?.email ?? "").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                            }
                             Text(kycLabel).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                         }
                     }
@@ -24,23 +30,45 @@ struct ProfileView: View {
                 }
 
                 Section {
+                    Button { showHowItWorks = true } label: {
+                        Label("How WildCard works", systemImage: "sparkles.rectangle.stack")
+                    }
+                    .foregroundStyle(Theme.textPrimary)
                     NavigationLink(value: "fairness") {
                         Label("Provably fair", systemImage: "checkmark.shield")
                     }
+                    Button { editingAddress = true } label: {
+                        Label {
+                            HStack {
+                                Text("Home address")
+                                Spacer()
+                                Text(addressSummary).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                            }
+                        } icon: { Image(systemName: "house") }
+                    }
+                    .foregroundStyle(Theme.textPrimary)
                     Label {
                         HStack { Text("Spending limits"); Spacer(); Text("Soon").foregroundStyle(Theme.textTertiary) }
                     } icon: { Image(systemName: "gauge.with.dots.needle.33percent") }
-                    Label {
-                        HStack { Text("Shipping address"); Spacer(); Text("Soon").foregroundStyle(Theme.textTertiary) }
-                    } icon: { Image(systemName: "shippingbox") }
                 }
                 .listRowBackground(Theme.surface)
 
                 Section {
-                    Button("Sign out", role: .destructive) { Task { await app.signOut() } }
+                    Link(destination: Links.support) { Label("Help", systemImage: "questionmark.circle") }
+                    Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
+                    Link(destination: Links.terms) { Label("Terms", systemImage: "doc.text") }
+                }
+                .foregroundStyle(Theme.textPrimary)
+                .listRowBackground(Theme.surface)
+
+                Section {
+                    Button("Sign out") { Task { await app.signOut() } }
+                        .foregroundStyle(Theme.textPrimary)
+                    Button("Delete account", role: .destructive) { confirmingDelete = true }
                 }
                 .listRowBackground(Theme.surface)
             }
+            .deleteAccountConfirmation(isPresented: $confirmingDelete)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Profile")
@@ -48,7 +76,31 @@ struct ProfileView: View {
             .onAppear {
                 if Demo.screen == "fairness", path.isEmpty { path.append("fairness") }
             }
+            .sheet(isPresented: $showHowItWorks) {
+                NavigationStack {
+                    HowItWorksView(presentation: .sheet) { showHowItWorks = false }
+                }
+            }
+            .sheet(isPresented: $editingAddress) {
+                NavigationStack {
+                    AddressStep(saveTitle: "Save") { user in
+                        app.update(user: user)
+                        editingAddress = false
+                    }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editingAddress = false } } }
+                }
+            }
         }
+    }
+
+    private var displayName: String {
+        if let n = app.user?.legalName { return "\(n.first) \(n.last)" }
+        return app.user?.email ?? ""
+    }
+
+    private var addressSummary: String {
+        guard let a = app.user?.address else { return "Add" }
+        return "\(a.city), \(a.region)"
     }
 
     private var kycLabel: String {
@@ -91,7 +143,7 @@ struct FairnessView: View {
             } header: {
                 Text("Your seeds")
             } footer: {
-                Text("Rotating reveals your current server seed, so every pull made with it can be checked on this phone, and starts a new one.")
+                Text("Rotating reveals your current seed so you can check past pulls, then starts a new one.")
             }
             .listRowBackground(Theme.surface)
 

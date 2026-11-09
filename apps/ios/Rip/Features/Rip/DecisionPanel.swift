@@ -51,7 +51,7 @@ struct DecisionPanel: View {
         case let .sold(amount):
             outcome(icon: "checkmark", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
         case .vaulted:
-            outcome(icon: "archivebox.fill", tint: rarity.highlight, title: "In your vault", detail: "Insured and held for you. Sell it back or ship it any time.")
+            outcome(icon: "archivebox.fill", tint: rarity.highlight, title: "In your vault", detail: "Insured. Sell or ship any time.")
         default:
             choices.transition(.blurReplace)
         }

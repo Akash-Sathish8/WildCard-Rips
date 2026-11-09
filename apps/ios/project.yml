@@ -5,6 +5,10 @@ options:
     iOS: "18.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
+packages:
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: 10.1.0
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -33,13 +37,22 @@ targets:
       # The catalog the mock server reads; the same file seeds the API.
       - path: ../../docs/fragrance-catalog.json
         buildPhase: resources
+    dependencies:
+      - package: GoogleSignIn
     settings:
       configs:
+        Debug:
+          # Live mode in Debug (RIP_API_MODE=live) talks to the API on this Mac.
+          RIP_API_BASE_URL: http://localhost:4000
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: BottlesDev fragrance-catalog.json
+          RIP_API_BASE_URL: https://wildcard-api.akashsathish.com
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip
+        # Akash Sathish (paid team; same as MailSentry). Automatic signing for device runs.
+        DEVELOPMENT_TEAM: 6LUH3937N2
+        CODE_SIGN_STYLE: Automatic
         INFOPLIST_KEY_CFBundleDisplayName: WildCard
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -50,13 +63,24 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
-        # Dev server allows plain http on localhost only.
+        CODE_SIGN_ENTITLEMENTS: Rip/Rip.entitlements
+        # Google Sign-In: the iOS OAuth client id from Google Cloud and its reversed form
+        # (com.googleusercontent.apps.<id>), which is the redirect URL scheme. Empty keeps
+        # the Google button working in mock mode only; live mode explains it isn't set up.
+        GOOGLE_IOS_CLIENT_ID: ""
+        GOOGLE_REVERSED_CLIENT_ID: ""
     info:
       path: Rip/Resources/Info.plist
       properties:
+        # Plain http is allowed on the local network only (the dev server); everything else is https.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        RipAPIBaseURL: http://localhost:4000
+        RipAPIBaseURL: $(RIP_API_BASE_URL)
+        GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
+        CFBundleURLTypes:
+          - CFBundleURLName: google-sign-in
+            CFBundleURLSchemes:
+              - $(GOOGLE_REVERSED_CLIENT_ID)
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -73,12 +97,26 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         BUNDLE_LOADER: $(TEST_HOST)
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Rip.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Rip
+  RipUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: RipUITests
+    dependencies:
+      - target: Rip
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.akash.RipUITests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Rip
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 schemes:
   Rip:
     build:
       targets:
         Rip: all
         RipTests: [test]
+        RipUITests: [test]
     run:
       config: Debug
       environmentVariables:
@@ -87,3 +125,4 @@ schemes:
       config: Debug
       targets:
         - RipTests
+        - RipUITests

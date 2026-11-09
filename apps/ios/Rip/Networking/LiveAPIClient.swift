@@ -7,8 +7,13 @@ final class LiveAPIClient: APIClient {
     private let session: URLSession
     private let keychain = Keychain(service: "dev.akash.Rip.session")
     private var token: String?
-    /// Dev-only region header (the server ignores it outside GEOIP_PROVIDER=header).
+    /// Dev-only region header for the local server (GEOIP_PROVIDER=header). Release sends none:
+    /// in production the region comes from the network, never from the app.
+    #if DEBUG
     var devRegion: String? = "US-NC"
+    #else
+    let devRegion: String? = nil
+    #endif
 
     private static let decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -31,12 +36,23 @@ final class LiveAPIClient: APIClient {
 
     // MARK: Auth
 
-    func startEmailAuth(email: String) async throws -> AuthStartResponse {
-        try await send("POST", "/auth/email/start", body: ["email": email], authed: false)
+    func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse {
+        try await send("POST", "/auth/email/start", body: ["email": email, "password": password], authed: false)
     }
 
     func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse {
-        let res: AuthVerifyResponse = try await send("POST", "/auth/email/verify", body: ["email": email, "code": code], authed: false)
+        signedIn(try await send("POST", "/auth/email/verify", body: ["email": email, "code": code], authed: false))
+    }
+
+    func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse {
+        signedIn(try await send("POST", "/auth/apple", body: request, authed: false))
+    }
+
+    func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse {
+        signedIn(try await send("POST", "/auth/google", body: GoogleAuthRequest(idToken: idToken, rawNonce: rawNonce), authed: false))
+    }
+
+    private func signedIn(_ res: AuthVerifyResponse) -> AuthVerifyResponse {
         token = res.token
         keychain.write("token", res.token)
         return res
@@ -46,6 +62,26 @@ final class LiveAPIClient: APIClient {
         let _: EmptyOK? = try? await send("POST", "/auth/logout")
         token = nil
         keychain.delete("token")
+    }
+
+    func deleteAccount() async throws {
+        let _: EmptyOK = try await send("DELETE", "/me")
+        token = nil
+        keychain.delete("token")
+    }
+
+    // MARK: Onboarding
+
+    func updateProfile(_ profile: ProfileUpdate) async throws -> User {
+        (try await send("PUT", "/me/profile", body: profile) as UserResponse).user
+    }
+
+    func updateAddress(_ address: AddressUpdate) async throws -> User {
+        (try await send("PUT", "/me/address", body: address) as UserResponse).user
+    }
+
+    func completeOnboarding() async throws -> User {
+        (try await send("POST", "/me/onboarding/complete") as UserResponse).user
     }
 
     // MARK: Reads
@@ -94,7 +130,7 @@ final class LiveAPIClient: APIClient {
     private func send<T: Decodable>(
         _ method: String,
         _ path: String,
-        body: [String: String]? = nil,
+        body: (any Encodable)? = nil,
         idempotencyKey: String? = nil,
         authed: Bool = true
     ) async throws -> T {
@@ -105,7 +141,7 @@ final class LiveAPIClient: APIClient {
         if let body {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONEncoder().encode(body)
-        } else if method == "POST" {
+        } else if method == "POST" || method == "PUT" {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = Data("{}".utf8)
         }

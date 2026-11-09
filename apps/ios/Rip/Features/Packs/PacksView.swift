@@ -34,7 +34,7 @@ struct PacksView: View {
                         .buttonStyle(.pressable)
                     }
                     if !packs.isEmpty {
-                        Text("Odds and expected value are calculated from the live pool before every purchase.")
+                        Text("Odds update live from each pack's pool.")
                             .font(.ripFootnote)
                             .foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)

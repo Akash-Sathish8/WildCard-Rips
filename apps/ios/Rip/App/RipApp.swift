@@ -1,14 +1,27 @@
+import AuthenticationServices
 import SwiftUI
 
 @main
 struct RipApp: App {
     @State private var model = AppModel.makeDefault()
 
+    init() {
+        // The system page dots (How it works) in the app's ink, in both themes.
+        UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Theme.textPrimary)
+        UIPageControl.appearance().pageIndicatorTintColor = UIColor(Theme.hairlineStrong)
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
                 .task { await model.bootstrap() }
+                .onOpenURL { url in _ = GoogleSignInFlow.handle(url) }
+                .task {
+                    for await _ in NotificationCenter.default.notifications(named: ASAuthorizationAppleIDProvider.credentialRevokedNotification).map({ _ in () }) {
+                        await model.endSessionIfAppleRevoked()
+                    }
+                }
         }
     }
 }
@@ -17,6 +30,13 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        content
+            // Text scales with the user's setting up to the largest standard size. Past that
+            // (the accessibility sizes) the display type and layouts stop holding together.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var content: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
             if Demo.screen == "vault-open" {
@@ -25,8 +45,9 @@ struct RootView: View {
                 switch model.phase {
                 case .launching:
                     ProgressView().tint(Theme.textTertiary)
-                case .signedOut:
-                    SignInView()
+                // One case for both, so signing in carries on inside the same flow.
+                case .signedOut, .onboarding:
+                    OnboardingFlow()
                         .transition(.opacity)
                 case .signedIn:
                     MainTabs()
@@ -64,7 +85,7 @@ struct MainTabs: View {
         switch Demo.screen {
         case "vault": .vault
         case "wallet": .wallet
-        case "profile", "fairness": .profile
+        case "profile", "fairness", "how-it-works": .profile
         default: .packs
         }
     }

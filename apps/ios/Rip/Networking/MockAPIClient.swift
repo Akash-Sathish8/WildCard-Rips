@@ -11,8 +11,15 @@ final class MockAPIClient: APIClient {
         let createdAt: Date
     }
 
+    /// Where the account starts. Every QA screen except onboarding starts `.onboarded`.
+    enum Start: Sendable { case signedOut, fresh, profiled, addressed, onboarded }
+
     private let catalog = MockCatalog.packs
-    private var signedIn: Bool
+    private var account: User?
+    /// Email accounts made this session (the mock keeps them in plain text; it's in-memory QA only).
+    private var passwords: [String: String] = [:]
+    private var pendingPassword: (email: String, password: String)?
+    private var signedIn: Bool { account != nil }
     private var balance = Cents(100_000)
     private var transactions: [WalletTransaction] = []
     private var serverSeed = MockAPIClient.randomHex(32)
@@ -31,8 +38,12 @@ final class MockAPIClient: APIClient {
     var forcedItemKey: String?
     var latency: Duration = .milliseconds(350)
 
-    init(signedIn: Bool = false) {
-        self.signedIn = signedIn
+    convenience init(signedIn: Bool = false) {
+        self.init(start: signedIn ? .onboarded : .signedOut)
+    }
+
+    init(start: Start) {
+        account = Self.account(start)
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: balance, createdAt: Date().addingTimeInterval(-86_400)))
     }
 
@@ -40,26 +51,102 @@ final class MockAPIClient: APIClient {
 
     // MARK: Auth
 
-    func startEmailAuth(email: String) async throws -> AuthStartResponse {
+    func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse {
         try await pause()
+        let email = email.lowercased()
         guard email.contains("@") else { throw APIError.server(status: 400, code: "VALIDATION", message: "Enter a valid email address.") }
-        return AuthStartResponse(ok: true, devCode: "424242")
+        if let saved = passwords[email] {
+            guard saved == password else { throw APIError.server(status: 401, code: "UNAUTHENTICATED", message: "Wrong email or password.") }
+            pendingPassword = nil
+        } else {
+            guard password.count >= 8 else { throw APIError.server(status: 400, code: "VALIDATION", message: "Password needs at least 8 characters.") }
+            pendingPassword = (email, password)
+        }
+        return AuthStartResponse(ok: true, newAccount: passwords[email] == nil, devCode: "424242")
     }
 
     func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse {
         try await pause()
         guard code == "424242" else { throw APIError.server(status: 400, code: "VALIDATION", message: "That code is incorrect or expired.") }
-        signedIn = true
-        return AuthVerifyResponse(token: "mock", user: user(email: email))
+        if let pending = pendingPassword, pending.email == email.lowercased() { passwords[pending.email] = pending.password }
+        pendingPassword = nil
+        return signIn(email: email, displayName: nil)
     }
 
-    func logout() async { signedIn = false }
+    func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse {
+        try await pause()
+        let name = [request.firstName, request.lastName].compactMap { $0 }.joined(separator: " ")
+        return signIn(email: "jordan@privaterelay.appleid.com", displayName: name.isEmpty ? nil : name)
+    }
+
+    func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse {
+        try await pause()
+        return signIn(email: "jordan.ellis@gmail.com", displayName: "Jordan Ellis")
+    }
+
+    func logout() async { account = nil }
+
+    func deleteAccount() async throws {
+        try await pause()
+        let user = try current()
+        passwords[user.email] = nil
+        account = nil
+        balance = .zero
+        transactions = []
+        pulls = [:]
+        order = []
+    }
+
+    // MARK: Onboarding (same rules as apps/api/src/profile.ts)
+
+    func updateProfile(_ profile: ProfileUpdate) async throws -> User {
+        try await pause()
+        var user = try current()
+        let first = profile.legalFirstName.trimmingCharacters(in: .whitespaces)
+        let last = profile.legalLastName.trimmingCharacters(in: .whitespaces)
+        guard !first.isEmpty, !last.isEmpty else { throw APIError.server(status: 400, code: "VALIDATION", message: "Enter your first and last name.") }
+        guard let dob = Birthday.date(fromISO: profile.dateOfBirth), let age = Birthday.age(of: dob, on: now()), (0...120).contains(age) else {
+            throw APIError.server(status: 400, code: "VALIDATION", message: "Enter a real birthday.")
+        }
+        guard age >= Birthday.minimumAge else {
+            throw APIError.server(status: 403, code: "AGE_RESTRICTED", message: "You must be 18 or older.")
+        }
+        user.legalName = LegalName(first: first, last: last)
+        user.dateOfBirth = profile.dateOfBirth
+        account = user
+        return user
+    }
+
+    func updateAddress(_ address: AddressUpdate) async throws -> User {
+        try await pause()
+        var user = try current()
+        let region = address.region.uppercased()
+        guard USState.all.contains(where: { $0.code == region }) else { throw APIError.server(status: 400, code: "VALIDATION", message: "Choose a US state.") }
+        guard PostalCode.isValid(address.postalCode) else { throw APIError.server(status: 400, code: "VALIDATION", message: "Enter a 5-digit ZIP.") }
+        if Self.blockedStates.contains(region) {
+            throw APIError.server(status: 451, code: "REGION_BLOCKED", message: "Not available in your state yet.")
+        }
+        user.address = Address(line1: address.line1, line2: address.line2, city: address.city, region: region, postalCode: address.postalCode)
+        account = user
+        return user
+    }
+
+    func completeOnboarding() async throws -> User {
+        try await pause(short: true)
+        var user = try current()
+        guard user.legalName != nil, user.address != nil else {
+            throw APIError.server(status: 403, code: "ONBOARDING_REQUIRED", message: "Add your name, birthday and address first.")
+        }
+        if user.onboardedAt == nil { user.onboardedAt = now() }
+        account = user
+        return user
+    }
 
     // MARK: Reads
 
     func me() async throws -> MeResponse {
         try await pause(short: true)
-        return MeResponse(user: user(email: "you@example.com"), balanceCents: balance, fairness: fairness)
+        return MeResponse(user: try current(), balanceCents: balance, fairness: fairness)
     }
 
     func categories() async throws -> [Category] { [Category(id: "fragrances", displayName: "Fragrances")] }
@@ -242,8 +329,35 @@ final class MockAPIClient: APIClient {
         FairnessState(serverSeedHash: FairnessVerifier.sha256Hex(serverSeed), clientSeed: clientSeed, nextNonce: nonce)
     }
 
-    private func user(email: String) -> User {
-        User(id: "00000000-0000-4000-8000-00000000c0de", email: email, displayName: nil, role: .user, kycStatus: .none, createdAt: Date().addingTimeInterval(-86_400 * 3))
+    /// Mirrors the server's default blocked list (spec §8: Washington).
+    static let blockedStates: Set<String> = ["WA"]
+
+    private func current() throws -> User {
+        guard let account else { throw APIError.unauthenticated }
+        return account
+    }
+
+    /// Sign-in creates a new account with nothing filled in, so the full onboarding runs.
+    private func signIn(email: String, displayName: String?) -> AuthVerifyResponse {
+        let user = User(id: Self.userID, email: email.lowercased(), displayName: displayName, role: .user, kycStatus: .none, createdAt: now())
+        account = user
+        return AuthVerifyResponse(token: "mock", user: user)
+    }
+
+    private static let userID = "00000000-0000-4000-8000-00000000c0de"
+
+    private static func account(_ start: Start) -> User? {
+        guard start != .signedOut else { return nil }
+        var user = User(id: userID, email: "jordan@example.com", displayName: "Jordan Ellis", role: .user, kycStatus: .none, createdAt: Date().addingTimeInterval(-86_400 * 3))
+        if start != .fresh {
+            user.legalName = LegalName(first: "Jordan", last: "Ellis")
+            user.dateOfBirth = "1996-05-21"
+        }
+        if start == .addressed || start == .onboarded {
+            user.address = Address(line1: "100 E Franklin St", line2: "Apt 4", city: "Chapel Hill", region: "NC", postalCode: "27514")
+        }
+        if start == .onboarded { user.onboardedAt = Date().addingTimeInterval(-86_400 * 3) }
+        return user
     }
 
     /// "<slug>:<index>:<key>". The index makes lookups O(1); pools run to hundreds of items.

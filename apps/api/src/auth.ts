@@ -1,16 +1,33 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
-import { schema, type Db } from '@rip/db';
-import { DomainError, ensureUserCashAccount, inTransaction, isRegionListed, loadComplianceSnapshot, normalizeRegion, type CoreContext } from '@rip/core';
+import { schema, type Db, type DbOrTx } from '@rip/db';
+import {
+  DomainError,
+  encryptSecret,
+  ensureUserCashAccount,
+  forfeitHoldings,
+  inTransaction,
+  isRegionListed,
+  loadComplianceSnapshot,
+  normalizeRegion,
+  writeAudit,
+  type CoreContext,
+} from '@rip/core';
+import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
+import type { VerifiedIdentity } from './identity';
 
 export type UserRow = typeof schema.users.$inferSelect;
+export type AddressRow = typeof schema.addresses.$inferSelect;
 
 const CODE_TTL_MS = 10 * 60_000;
 const MAX_CODES_PER_WINDOW = 5;
 const CODE_WINDOW_MS = 15 * 60_000;
 const MAX_ATTEMPTS = 5;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
+/** NIST 800-63B: at least 8 characters, no composition rules. */
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -24,19 +41,95 @@ export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export function userDto(u: UserRow) {
+export function addressDto(a: AddressRow) {
+  return {
+    line1: a.line1,
+    line2: a.line2,
+    city: a.city,
+    region: a.region,
+    postalCode: a.postalCode,
+    country: a.country,
+    verified: a.verifiedAt !== null,
+  };
+}
+
+export function userDto(u: UserRow, address: AddressRow | null) {
   return {
     id: u.id,
     email: u.email,
     displayName: u.displayName,
     role: u.role,
     kycStatus: u.kycStatus,
+    legalName: u.legalFirstName && u.legalLastName ? { first: u.legalFirstName, last: u.legalLastName } : null,
+    dateOfBirth: u.claimedDateOfBirth,
+    address: address ? addressDto(address) : null,
+    onboardedAt: u.onboardedAt?.toISOString() ?? null,
     createdAt: u.createdAt.toISOString(),
   };
 }
 
-/** Issue a 6-digit code. Rate limited per email. Returns the code so the caller can send it. */
-export async function startEmailLogin(db: Db, secret: string, rawEmail: string, now: Date): Promise<{ email: string; code: string }> {
+export async function addressFor(db: DbOrTx, userId: string): Promise<AddressRow | null> {
+  const [row] = await db.select().from(schema.addresses).where(eq(schema.addresses.userId, userId));
+  return row ?? null;
+}
+
+/** The user as the API returns it, with their address. */
+export async function loadUserDto(db: DbOrTx, user: UserRow) {
+  return userDto(user, await addressFor(db, user.id));
+}
+
+interface SessionMeta {
+  region: string | null;
+  userAgent: string | null;
+  ip: string | null;
+}
+
+/** Create a user, refusing sign-ups from blocked regions (purchases re-check on every request). */
+async function createUser(
+  tx: DbOrTx,
+  values: { email: string; displayName?: string | null; passwordHash?: string | null },
+  region: string | null,
+): Promise<UserRow> {
+  if (region) {
+    const snap = await loadComplianceSnapshot(tx);
+    if (isRegionListed(snap.blockedRegions, region)) {
+      throw new DomainError('REGION_BLOCKED', 'Sign-ups are not available in your region', { region });
+    }
+  }
+  const [user] = await tx
+    .insert(schema.users)
+    .values({ email: values.email, displayName: values.displayName ?? null, passwordHash: values.passwordHash ?? null, signupRegion: region })
+    .returning();
+  return user!;
+}
+
+async function openSession(tx: DbOrTx, userId: string, now: Date, meta: SessionMeta): Promise<string> {
+  await ensureUserCashAccount(tx, userId);
+  const token = randomBytes(32).toString('base64url');
+  await tx.insert(schema.sessions).values({
+    tokenHash: hashToken(token),
+    userId,
+    expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+    userAgent: meta.userAgent,
+    ip: meta.ip,
+  });
+  return token;
+}
+
+/**
+ * Check the password, then issue a 6-digit code. An account with a password must
+ * match it; a new account (or one that only used Apple/Google) chooses one here,
+ * which is saved only after the code proves the inbox. Rate limited per email.
+ */
+export async function startEmailLogin(
+  db: Db,
+  secret: string,
+  rawEmail: string,
+  password: string,
+  now: Date,
+  /** App Review's account only: use this code instead of a random one. */
+  fixedCode?: string,
+): Promise<{ email: string; code: string; newAccount: boolean }> {
   const email = normalizeEmail(rawEmail);
   const recent = await db
     .select({ id: schema.emailLoginCodes.id })
@@ -45,14 +138,29 @@ export async function startEmailLogin(db: Db, secret: string, rawEmail: string, 
   if (recent.length >= MAX_CODES_PER_WINDOW) {
     throw new DomainError('RATE_LIMITED', 'Too many codes requested. Try again in a few minutes.');
   }
-  const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+
+  const [user] = await db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email));
+  let pendingPasswordHash: string | null = null;
+  if (user?.passwordHash) {
+    if (!(await verifyPassword(user.passwordHash, password))) {
+      throw new DomainError('UNAUTHENTICATED', 'Wrong email or password.');
+    }
+  } else {
+    if (password.length < PASSWORD_MIN) {
+      throw new DomainError('VALIDATION', `Password needs at least ${PASSWORD_MIN} characters.`, { field: 'password' });
+    }
+    pendingPasswordHash = await hashPassword(password);
+  }
+
+  const code = fixedCode ?? randomInt(0, 1_000_000).toString().padStart(6, '0');
   await db.insert(schema.emailLoginCodes).values({
     email,
     codeHash: hashCode(secret, email, code),
+    pendingPasswordHash,
     expiresAt: new Date(now.getTime() + CODE_TTL_MS),
     createdAt: now,
   });
-  return { email, code };
+  return { email, code, newAccount: !user };
 }
 
 /**
@@ -95,24 +203,56 @@ export async function verifyEmailLogin(
 
     let [user] = await tx.select().from(schema.users).where(eq(schema.users.email, email));
     if (!user) {
-      if (region) {
-        const snap = await loadComplianceSnapshot(tx);
-        if (isRegionListed(snap.blockedRegions, region)) {
-          throw new DomainError('REGION_BLOCKED', 'Sign-ups are not available in your region', { region });
-        }
-      }
-      [user] = await tx.insert(schema.users).values({ email, signupRegion: region }).returning();
+      user = await createUser(tx, { email, passwordHash: row.pendingPasswordHash }, region);
+    } else if (!user.passwordHash && row.pendingPasswordHash) {
+      // An Apple/Google account adding a password: the code just proved the inbox.
+      [user] = await tx.update(schema.users).set({ passwordHash: row.pendingPasswordHash }).where(eq(schema.users.id, user.id)).returning();
     }
-    await ensureUserCashAccount(tx, user!.id);
-    const token = randomBytes(32).toString('base64url');
-    await tx.insert(schema.sessions).values({
-      tokenHash: hashToken(token),
-      userId: user!.id,
-      expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
-      userAgent: input.userAgent,
-      ip: input.ip,
-    });
+    const token = await openSession(tx, user!.id, now, input);
     return { token, user: user! };
+  });
+}
+
+/**
+ * Sign in with a verified Apple or Google identity. A known identity signs in
+ * its user; otherwise a verified email links to the existing account with that
+ * email (only when the provider is the authority for the address); otherwise a
+ * new account is created.
+ */
+export async function signInWithIdentity(
+  ctx: CoreContext,
+  identity: VerifiedIdentity,
+  input: SessionMeta & { displayName?: string | null },
+): Promise<{ token: string; user: UserRow }> {
+  const now = ctx.now();
+  const region = normalizeRegion(input.region);
+  return inTransaction(ctx.db, async (tx) => {
+    const [linked] = await tx
+      .select({ user: schema.users })
+      .from(schema.authIdentities)
+      .innerJoin(schema.users, eq(schema.users.id, schema.authIdentities.userId))
+      .where(and(eq(schema.authIdentities.provider, identity.provider), eq(schema.authIdentities.subject, identity.subject)));
+    let user = linked?.user;
+
+    if (!user) {
+      if (!identity.email) throw new DomainError('VALIDATION', 'No email was shared. Try another option.');
+      if (!identity.emailVerified) throw new DomainError('UNAUTHENTICATED', 'Verify that email with your provider first.');
+      [user] = await tx.select().from(schema.users).where(eq(schema.users.email, identity.email));
+      // Joining an existing account needs a provider that actually controls the address.
+      if (user && !identity.emailAuthoritative) {
+        throw new DomainError('UNAUTHENTICATED', 'That email already has an account. Sign in the way you did before.');
+      }
+      if (!user) user = await createUser(tx, { email: identity.email, displayName: input.displayName }, region);
+      await tx.insert(schema.authIdentities).values({
+        userId: user.id,
+        provider: identity.provider,
+        subject: identity.subject,
+        email: identity.email,
+      });
+    }
+
+    const token = await openSession(tx, user.id, now, input);
+    return { token, user };
   });
 }
 
@@ -128,10 +268,109 @@ export async function userForToken(db: Db, token: string, now: Date): Promise<Us
     .select({ user: schema.users })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
-    .where(and(eq(schema.sessions.tokenHash, hashToken(token)), isNull(schema.sessions.revokedAt), gt(schema.sessions.expiresAt, now)));
+    .where(
+      and(
+        eq(schema.sessions.tokenHash, hashToken(token)),
+        isNull(schema.sessions.revokedAt),
+        gt(schema.sessions.expiresAt, now),
+        isNull(schema.users.deletedAt),
+      ),
+    );
   return row?.user ?? null;
 }
 
 export async function revokeSession(db: Db, token: string, now: Date): Promise<void> {
   await db.update(schema.sessions).set({ revokedAt: now }).where(eq(schema.sessions.tokenHash, hashToken(token)));
+}
+
+// ---------------------------------------------------------------------------
+// Sign in with Apple upkeep
+// ---------------------------------------------------------------------------
+
+/** Keep the Apple refresh token (encrypted) so it can be revoked if the account is deleted. */
+export async function saveAppleRefreshToken(ctx: CoreContext, subject: string, refreshToken: string): Promise<void> {
+  await ctx.db
+    .update(schema.authIdentities)
+    .set({ refreshTokenEnc: encryptSecret(refreshToken, ctx.seedKey) })
+    .where(and(eq(schema.authIdentities.provider, 'apple'), eq(schema.authIdentities.subject, subject)));
+}
+
+/**
+ * The user stopped sharing their Apple ID with the app (or deleted the Apple ID):
+ * end their sessions and drop the now-dead refresh token. The link itself stays, so
+ * signing in with the same Apple ID again reaches the same account.
+ */
+export async function endAppleAccess(ctx: CoreContext, subject: string): Promise<void> {
+  const now = ctx.now();
+  await inTransaction(ctx.db, async (tx) => {
+    const [identity] = await tx
+      .update(schema.authIdentities)
+      .set({ refreshTokenEnc: null })
+      .where(and(eq(schema.authIdentities.provider, 'apple'), eq(schema.authIdentities.subject, subject)))
+      .returning({ userId: schema.authIdentities.userId });
+    if (!identity) return;
+    await tx.update(schema.sessions).set({ revokedAt: now }).where(and(eq(schema.sessions.userId, identity.userId), isNull(schema.sessions.revokedAt)));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Account deletion
+// ---------------------------------------------------------------------------
+
+export interface DeletedAccount {
+  forfeitedCents: bigint;
+  forfeitedItems: number;
+  /** Encrypted Apple refresh tokens to revoke at Apple once the deletion has committed. */
+  appleRefreshTokens: string[];
+}
+
+/**
+ * Delete an account for good. Everything personal goes: sign-in links, address,
+ * sessions (IP and device), login codes, and the name, birthday, email and password
+ * on the user row. The row itself stays, blank, because the ledger, pulls and audit
+ * log point at it and are append-only financial records. Whatever the user still
+ * held (cash, bottles in the vault) is given up; the app shows them exactly what
+ * before they confirm. The email is free to sign up again afterwards.
+ */
+export async function deleteAccount(ctx: CoreContext, userId: string): Promise<DeletedAccount> {
+  const now = ctx.now();
+  return inTransaction(ctx.db, async (tx) => {
+    const forfeited = await forfeitHoldings(tx, userId, now);
+    const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
+    if (!user) throw new DomainError('NOT_FOUND', 'Account not found');
+    if (user.deletedAt) return { forfeitedCents: 0n, forfeitedItems: 0, appleRefreshTokens: [] };
+
+    const identities = await tx
+      .delete(schema.authIdentities)
+      .where(eq(schema.authIdentities.userId, userId))
+      .returning({ provider: schema.authIdentities.provider, refreshTokenEnc: schema.authIdentities.refreshTokenEnc });
+    await tx.delete(schema.addresses).where(eq(schema.addresses.userId, userId));
+    await tx.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
+    await tx.delete(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, user.email));
+    await tx
+      .update(schema.users)
+      .set({
+        email: `deleted+${userId}@deleted.invalid`,
+        displayName: null,
+        legalFirstName: null,
+        legalLastName: null,
+        claimedDateOfBirth: null,
+        dateOfBirth: null,
+        passwordHash: null,
+        deletedAt: now,
+      })
+      .where(eq(schema.users.id, userId));
+    await writeAudit(tx, {
+      actor: { type: 'user', userId },
+      action: 'account.deleted',
+      entityType: 'user',
+      entityId: userId,
+      after: { forfeitedCents: forfeited.cents, forfeitedItems: forfeited.items },
+    });
+    return {
+      forfeitedCents: forfeited.cents,
+      forfeitedItems: forfeited.items,
+      appleRefreshTokens: identities.flatMap((i) => (i.provider === 'apple' && i.refreshTokenEnc ? [i.refreshTokenEnc] : [])),
+    };
+  });
 }

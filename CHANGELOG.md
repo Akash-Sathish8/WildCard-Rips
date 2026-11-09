@@ -1,5 +1,21 @@
 # Changelog
 
+## Catalog: 1,317 bottles, five packs
+
+- docs/fragrance-catalog.json moves to v2 (`packs` plus named `pools`) and grows from 40 to 1,317
+  bottles: the 40 curated ones (they win any collision) plus 1,277 sizes harvested from
+  FragranceNet's top sellers (918 lines, 177 houses), with market prices, gender, launch year and a
+  scent family inferred from the notes. tools/catalog/build.py rebuilds it and solves every pool
+  to 90% EV.
+- New packs: Minis ($15, travel sizes from every line) and For Her ($60). Daily Wear, Designer Edit
+  and Niche Reserve now draw from hundreds of bottles each.
+- Fragrance items gain optional `gender` and `launchYear` (facts "For" and "Launched"); titles
+  never repeat an eponymous name ("Coach EDP 90 ml").
+- The iOS mock loads the same JSON at runtime (bundled in Debug only); item ids carry their pool
+  index for O(1) lookup; the odds list is lazy; dev photos are indexed once.
+- 1,199 bottles show real photos (unlicensed dev placeholders, gitignored and excluded from
+  Release); the rest use the drawn bottle.
+
 ## Motion: the twirl, and a new decision panel (iOS)
 
 Built to Emil Kowalski's animation and choreography rules: the rip is the one place

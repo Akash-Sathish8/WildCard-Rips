@@ -246,8 +246,9 @@ final class MockAPIClient: APIClient {
         User(id: "00000000-0000-4000-8000-00000000c0de", email: email, displayName: nil, role: .user, kycStatus: .none, createdAt: Date().addingTimeInterval(-86_400 * 3))
     }
 
+    /// "<slug>:<index>:<key>". The index makes lookups O(1); pools run to hundreds of items.
     private func itemId(_ pack: MockCatalog.Pack, _ index: Int) -> String {
-        "\(pack.slug)-\(String(format: "%02d", index))-\(pack.pool[index].item.key)"
+        "\(pack.slug):\(index):\(pack.pool[index].item.key)"
     }
 
     private func poolEntries(_ pack: MockCatalog.Pack) -> [PoolEntry] {
@@ -255,7 +256,9 @@ final class MockAPIClient: APIClient {
     }
 
     private func itemFor(itemId: String, pack: MockCatalog.Pack) -> MockCatalog.Fragrance {
-        pack.pool.indices.first { self.itemId(pack, $0) == itemId }.map { pack.pool[$0].item } ?? pack.pool[0].item
+        let parts = itemId.split(separator: ":")
+        if parts.count == 3, let i = Int(parts[1]), pack.pool.indices.contains(i) { return pack.pool[i].item }
+        return pack.pool[0].item
     }
 
     private func rarityOf(itemId: String, pack: MockCatalog.Pack) -> Rarity {

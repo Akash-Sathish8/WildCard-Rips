@@ -128,7 +128,8 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
   then `"<year> batch"` if discontinued with a known production year.
 - `facts`, in this order: `Brand`, `Fragrance` (the line, e.g. "Aventus"), `Concentration` (full label),
   `Size` ("100 ml"), `Condition` ("Sealed", "Unboxed", "Tester" or "Partial, 80% full"), `Family`
-  ("Woody"), `Batch` (the batch code), and `Produced` ("2010") only when the production year is known.
+  ("Woody"), `Batch` (the batch code), and `Produced` ("2010") only when the production year is known, then
+  `Launched` ("2015", the year the line launched) and `For` ("Men", "Women" or "Everyone") when known.
 
 ## Endpoints
 

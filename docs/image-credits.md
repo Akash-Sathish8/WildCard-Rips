@@ -21,3 +21,9 @@ Every other catalog SKU currently shows a brand or retailer packshot pulled from
 live in `apps/ios/Rip/Resources/BottlesDev/`, which is gitignored and excluded from Release
 builds, and the app labels them "Placeholder image, not licensed" on the item sheet. They must
 be replaced with licensed or our own photos before any launch (see docs/image-permissions.md).
+
+Harvested catalog items (`"source": "fragrancenet"` in the catalog) use FragranceNet's bottle-only
+image for their size variant (`tools/dev-images/fragrancenet.py`, keyed by `sku`), under the same
+dev-placeholder rules. The CDN's "photo coming soon" graphic is detected and dropped; a size with no
+photo borrows a sibling size's photo of the same line, or falls back to the drawn bottle.
+

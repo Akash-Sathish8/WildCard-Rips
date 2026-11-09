@@ -139,6 +139,8 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
         { label: 'Batch', value: a.batchCode },
       ];
       if (a.productionYear !== null) facts.push({ label: 'Produced', value: String(a.productionYear) });
+      if (a.launchYear !== null) facts.push({ label: 'Launched', value: String(a.launchYear) });
+      if (a.gender !== null) facts.push({ label: 'For', value: a.gender === 'unisex' ? 'Everyone' : a.gender === 'men' ? 'Men' : 'Women' });
       return { subtitle: `${CONCENTRATION_LABEL[a.concentration]} · ${a.sizeMl} ml`, badges, facts };
     },
   };

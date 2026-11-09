@@ -173,3 +173,23 @@ import Testing
         #expect(SpinPlan.reveal(.common) == nil)
     }
 }
+
+@Suite struct CatalogTests {
+    @Test func catalogIsLargeAndWellFormed() {
+        let packs = MockCatalog.packs
+        #expect(packs.count >= 5)
+        let items = packs.flatMap { $0.pool.map(\.item) }
+        let unique = Set(items.map(\.key))
+        #expect(unique.count >= 1_000, "only \(unique.count) bottles")
+        for pack in packs {
+            // Keys are unique within a pack, so item ids and odds rows never collide.
+            #expect(Set(pack.pool.map(\.item.key)).count == pack.pool.count, "\(pack.slug) has duplicate keys")
+            #expect(pack.pool.allSatisfy { $0.weight > 0 && $0.item.fmv > 0 }, "\(pack.slug) has an empty weight or price")
+        }
+    }
+
+    @Test func titlesNeverRepeatTheBrand() {
+        let coach = MockCatalog.Fragrance(key: "coach-coach-edp-90", brand: "Coach", name: "Coach", conc: .edp, ml: 90, condition: .sealed, family: "floral", fmv: 8_999)
+        #expect(coach.title == "Coach EDP 90 ml")
+    }
+}

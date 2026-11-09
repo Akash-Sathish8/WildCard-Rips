@@ -147,7 +147,8 @@ struct PackDetailView: View {
             // Every item and its odds
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Every item", trailing: "\(d.poolSize) in pool")
-                VStack(spacing: 0) {
+                // Lazy: big pools run to hundreds of bottles, each with a photo.
+                LazyVStack(spacing: 0) {
                     let rows = showAllOdds ? d.odds : Array(d.odds.prefix(6))
                     ForEach(Array(rows.enumerated()), id: \.element.item.id) { i, row in
                         OddsRowView(row: row)

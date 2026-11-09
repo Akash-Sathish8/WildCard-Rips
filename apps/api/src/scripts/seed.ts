@@ -25,7 +25,7 @@ import {
   type Actor,
   type CoreContext,
 } from '@rip/core';
-import { CONCENTRATION_ABBR, CONCENTRATIONS, CONDITIONS, FAMILIES, type FragranceAttributes } from '@rip/category-fragrances';
+import { CONCENTRATION_ABBR, CONCENTRATIONS, CONDITIONS, FAMILIES, GENDERS, type FragranceAttributes } from '@rip/category-fragrances';
 import catalogJson from '../../../../docs/fragrance-catalog.json' with { type: 'json' };
 import { loadEnv } from '../env';
 import { fakePayments } from '../providers';
@@ -38,11 +38,15 @@ const CatalogItem = z.object({
   ml: z.number().int().positive(),
   condition: z.enum(CONDITIONS),
   family: z.enum(FAMILIES),
-  guide: z.number().int().positive(), // whole dollars
+  key: z.string().min(1),
+  guide: z.number().int().positive().optional(), // whole dollars (curated items)
+  guideCents: z.number().int().positive().optional(), // cents (harvested market prices)
   units: z.number().int().positive(),
-  year: z.number().int().optional(),
+  year: z.number().int().optional(), // production year of a vintage batch
   discontinued: z.boolean().optional(),
-});
+  gender: z.enum(GENDERS).optional(),
+  launched: z.number().int().optional(), // launch year of the line
+}).refine((c) => c.guide !== undefined || c.guideCents !== undefined, { message: 'item needs guide or guideCents' });
 type CatalogItem = z.infer<typeof CatalogItem>;
 
 const CatalogPack = z.object({
@@ -54,12 +58,15 @@ const CatalogPack = z.object({
   description: z.string(),
 });
 
-// Every top-level key other than `packs` is a named pool of catalog items.
-const { packs: PACKS, ...POOLS } = z.object({ packs: z.array(CatalogPack).min(1) }).catchall(z.array(CatalogItem)).parse(catalogJson);
+// Catalog v2: packs name a pool; pools are lists of catalog items (an item can sit in several).
+const { packs: PACKS, pools: POOLS } = z
+  .object({ version: z.literal(2), packs: z.array(CatalogPack).min(1), pools: z.record(z.string(), z.array(CatalogItem)) })
+  .parse(catalogJson);
 
 /** "Creed Aventus EDP 250 ml, 2010 batch" */
 function titleFor(c: CatalogItem): string {
-  const base = `${c.brand} ${c.name} ${CONCENTRATION_ABBR[c.conc]} ${c.ml} ml`;
+  const label = c.name.toLowerCase() === c.brand.toLowerCase() ? c.brand : `${c.brand} ${c.name}`;
+  const base = `${label} ${CONCENTRATION_ABBR[c.conc]} ${c.ml} ml`;
   return c.discontinued && c.year ? `${base}, ${c.year} batch` : base;
 }
 
@@ -89,6 +96,8 @@ function attributesFor(c: CatalogItem, guideCents: bigint): FragranceAttributes 
     batchCode: batchCodeFor(c.brand),
     productionYear: c.year ?? null,
     discontinued: c.discontinued ?? false,
+    gender: c.gender ?? null,
+    launchYear: c.launched ?? null,
     guideValueCents: guideCents.toString(),
   };
 }
@@ -151,7 +160,7 @@ async function main() {
       for (const c of pool) {
         const title = titleFor(c);
         for (let u = 0; u < c.units; u++) {
-          const guideCents = BigInt(c.guide) * 100n;
+          const guideCents = c.guideCents !== undefined ? BigInt(c.guideCents) : BigInt(c.guide!) * 100n;
           const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
             categoryId: 'fragrances',
             title,

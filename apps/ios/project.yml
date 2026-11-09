@@ -30,10 +30,13 @@ targets:
         type: folder
         optional: true
         buildPhase: resources
+      # The catalog the mock server reads; the same file seeds the API.
+      - path: ../../docs/fragrance-catalog.json
+        buildPhase: resources
     settings:
       configs:
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: BottlesDev
+          EXCLUDED_SOURCE_FILE_NAMES: BottlesDev fragrance-catalog.json
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip

@@ -13,6 +13,12 @@ struct PackTheme {
 
     static func forTier(_ tier: String) -> PackTheme {
         switch tier.lowercased() {
+        case "signature":
+            // For Her: deep rose pouch, rose-gold foil.
+            PackTheme(base: Color(hex: 0x3A1622), baseDeep: Color(hex: 0x16070C), foil: Color(hex: 0xE3B3A0), foilLight: Color(hex: 0xFBE3DA), ink: Color(hex: 0xF7E4DE), numeral: "S")
+        case "minis":
+            // Minis: cool slate, silver-blue foil.
+            PackTheme(base: Color(hex: 0x1C2431), baseDeep: Color(hex: 0x0A0E15), foil: Color(hex: 0xAFC0D6), foilLight: Color(hex: 0xEEF3FA), ink: Color(hex: 0xE5ECF6), numeral: "M")
         case "elite":
             PackTheme(base: Color(hex: 0x16140F), baseDeep: Color(hex: 0x070605), foil: Color(hex: 0xD3AE5E), foilLight: Color(hex: 0xFBE6AE), ink: Color(hex: 0xF4E3B5), numeral: "III")
         case "core":

@@ -23,6 +23,8 @@ const aventus: FragranceAttributes = {
   batchCode: 'A4223E01',
   productionYear: null,
   discontinued: false,
+  gender: null,
+  launchYear: null,
   guideValueCents: '36000',
 };
 
@@ -240,6 +242,16 @@ describe('fragrance item cards', () => {
     expect(present({ ...aventus, productionYear: 2022 }).facts.at(-1)).toEqual({ label: 'Produced', value: '2022' });
     expect(present({ ...diorHomme, productionYear: null }).badges).toEqual(['Unboxed', 'Discontinued']);
     expect(present(leMaleTester).badges).toEqual(['Tester']);
+  });
+
+  it('adds launch year and audience after the batch facts', () => {
+    const p = present({ ...aventus, launchYear: 2010, gender: 'men' });
+    expect(p.facts.slice(-2)).toEqual([
+      { label: 'Launched', value: '2010' },
+      { label: 'For', value: 'Men' },
+    ]);
+    expect(present({ ...aventus, gender: 'unisex' }).facts.at(-1)).toEqual({ label: 'For', value: 'Everyone' });
+    expect(present({ ...aventus, gender: 'women' }).facts.at(-1)).toEqual({ label: 'For', value: 'Women' });
   });
 
   it('labels every concentration', () => {

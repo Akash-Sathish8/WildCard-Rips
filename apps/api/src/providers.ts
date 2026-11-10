@@ -113,9 +113,10 @@ export const fakePayments: PaymentsProvider = {
  * the returned client secret; the `payment_intent.succeeded` webhook settles it.
  * Not yet exercised against live Stripe; see README "Payments".
  */
-export function stripePayments(secretKey: string): PaymentsProvider {
+export function stripePayments(secretKey: string, publishableKey: string): PaymentsProvider {
   return {
     name: 'stripe',
+    publishableKey,
     async createPayment({ depositId, userId, amount }: { depositId: string; userId: string; amount: Cents }) {
       const body = new URLSearchParams({
         amount: amount.toString(),
@@ -136,6 +137,16 @@ export function stripePayments(secretKey: string): PaymentsProvider {
       const json = (await res.json()) as { id?: string; client_secret?: string; error?: { message?: string } };
       if (!res.ok || !json.id || !json.client_secret) throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
       return { providerRef: json.id, clientSecret: json.client_secret, settled: false };
+    },
+    async resumePayment(providerRef: string) {
+      const res = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(providerRef)}`, {
+        headers: { authorization: `Bearer ${secretKey}` },
+      });
+      const json = (await res.json()) as { client_secret?: string; status?: string; error?: { message?: string } };
+      if (!res.ok) throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
+      // A canceled or finished intent has nothing left to pay; the webhook settles or fails the deposit.
+      const payable = json.status === 'requires_payment_method' || json.status === 'requires_confirmation' || json.status === 'requires_action';
+      return { clientSecret: payable ? (json.client_secret ?? null) : null };
     },
   };
 }

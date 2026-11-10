@@ -119,7 +119,7 @@ function attributesFor(c: CatalogItem, guideCents: bigint): FragranceAttributes 
  * Pick integer weights w_i proportional to (minFmv / fmv_i)^alpha, scaled so the
  * largest is 1e6, with alpha found by bisection so the pool's EV ratio lands at
  * the target. alpha > 0 favors cheaper units; alpha < 0 favors pricier ones, which
- * a pool needs when its plain unit average sits below the target (Niche Reserve).
+ * a pool needs when its plain unit average sits below the target (Ace).
  * For alpha >= 0 the scale factor is 1, i.e. w_i = round(1e6 * (minFmv / fmv_i)^alpha).
  * Weights are not money, so floating point is fine here; the EV check itself is exact.
  */

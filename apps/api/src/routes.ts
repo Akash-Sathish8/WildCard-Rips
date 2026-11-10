@@ -1,13 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   DomainError,
   assertIdempotencyKey,
   decryptSecret,
   enabledCategoriesFor,
+  failDeposit,
   fairnessStateDto,
   getActiveSeed,
   getPackDetail,
@@ -325,7 +326,22 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return {
       deposit: { id: res.deposit.id, status: res.deposit.status, amountCents: res.deposit.amountCents.toString() },
       clientSecret: res.clientSecret,
+      publishableKey: res.clientSecret ? (deps.payments.publishableKey ?? null) : null,
       balanceCents: res.balanceCents.toString(),
+    };
+  });
+
+  // The app checks here after paying, until the webhook has credited the deposit.
+  app.get('/wallet/deposits/:id', { schema: { params: IdParams } }, async (req) => {
+    const user = requireUser(req);
+    const [dep] = await ctx.db
+      .select()
+      .from(schema.deposits)
+      .where(and(eq(schema.deposits.id, req.params.id), eq(schema.deposits.userId, user.id)));
+    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    return {
+      deposit: { id: dep.id, status: dep.status, amountCents: dep.amountCents.toString() },
+      balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString(),
     };
   });
 
@@ -355,10 +371,41 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     if (!verifyStripeSignature(req.rawBody ?? '', Array.isArray(sig) ? sig[0] : sig, deps.stripeWebhookSecret)) {
       return reply.status(400).send({ error: { code: 'VALIDATION', message: 'Bad signature', details: {} } });
     }
-    const event = req.body as { type?: string; data?: { object?: { id?: string } } };
-    if (event.type === 'payment_intent.succeeded' && event.data?.object?.id) {
-      const [dep] = await ctx.db.select({ id: schema.deposits.id }).from(schema.deposits).where(eq(schema.deposits.providerRef, event.data.object.id));
-      if (dep) await settleDeposit(ctx, dep.id);
+    const event = req.body as {
+      type?: string;
+      data?: { object?: { id?: string; amount_received?: number; currency?: string; last_payment_error?: { message?: string }; cancellation_reason?: string | null } };
+    };
+    const intent = event.data?.object;
+    if (!intent?.id || !event.type?.startsWith('payment_intent.')) return { received: true };
+    const [dep] = await ctx.db
+      .select({ id: schema.deposits.id, amountCents: schema.deposits.amountCents })
+      .from(schema.deposits)
+      .where(eq(schema.deposits.providerRef, intent.id));
+    if (!dep) return { received: true };
+
+    if (event.type === 'payment_intent.succeeded') {
+      // Credit exactly what was asked for, in dollars, or nothing.
+      const received = typeof intent.amount_received === 'number' ? BigInt(intent.amount_received) : null;
+      if (intent.currency !== 'usd' || received !== dep.amountCents) {
+        await ctx.alerts.send({
+          severity: 'critical',
+          code: 'DEPOSIT_AMOUNT_MISMATCH',
+          message: 'Stripe reported a different amount or currency than the deposit; not credited',
+          data: { depositId: dep.id, paymentIntent: intent.id, expectedCents: dep.amountCents.toString(), receivedCents: received?.toString() ?? null, currency: intent.currency ?? null },
+        });
+        return { received: true };
+      }
+      await settleDeposit(ctx, dep.id);
+    } else if (event.type === 'payment_intent.payment_failed') {
+      // A declined attempt is not the end: the user can retry on the same intent and it can still succeed.
+      // Keep the deposit pending and note why the attempt failed.
+      await ctx.db
+        .update(schema.deposits)
+        .set({ failureReason: intent.last_payment_error?.message ?? 'payment attempt failed', updatedAt: ctx.now() })
+        .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending')));
+    } else if (event.type === 'payment_intent.canceled') {
+      // Canceled is final for a PaymentIntent.
+      await failDeposit(ctx, dep.id, `canceled: ${intent.cancellation_reason ?? 'unknown'}`);
     }
     return { received: true };
   });

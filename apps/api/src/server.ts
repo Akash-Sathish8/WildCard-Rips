@@ -23,7 +23,7 @@ const app = await buildApp({
   originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
   clientIp: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareClientIp : undefined,
   reviewAccount: env.REVIEW_ACCOUNT_EMAIL && env.REVIEW_ACCOUNT_CODE ? { email: env.REVIEW_ACCOUNT_EMAIL, code: env.REVIEW_ACCOUNT_CODE } : null,
-  payments: env.PAYMENTS_PROVIDER === 'stripe' ? stripePayments(env.STRIPE_SECRET_KEY!) : fakePayments,
+  payments: env.PAYMENTS_PROVIDER === 'stripe' ? stripePayments(env.STRIPE_SECRET_KEY!, env.STRIPE_PUBLISHABLE_KEY!) : fakePayments,
   email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!) : consoleEmailSender((m) => app.log.info(m)),
   identity: jwtIdentityVerifier({ appleAudience: env.APPLE_BUNDLE_ID, googleAudience: env.GOOGLE_IOS_CLIENT_ID ?? null }),
   appleTokens:

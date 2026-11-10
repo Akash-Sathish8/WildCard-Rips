@@ -10,12 +10,15 @@ import type { Cents } from '../money';
 
 export type DepositRow = typeof schema.deposits.$inferSelect;
 
-export const MIN_DEPOSIT_CENTS = 100n; // $1
+/** $10: card fees are 2.9% + 30¢, so the fixed part stays near 3% of the smallest top-up. */
+export const MIN_DEPOSIT_CENTS = 1_000n;
 export const MAX_DEPOSIT_CENTS = 1_000_000n; // $10,000 per deposit
 
 /** A card processor (Stripe in production, a fake in dev/test). */
 export interface PaymentsProvider {
   readonly name: string;
+  /** The app-side key that pairs with this provider's secret key (Stripe `pk_…`), or null. */
+  readonly publishableKey?: string | null;
   /**
    * Start collecting `amount` for a deposit. `settled: true` means the money is
    * already captured (fake provider); otherwise a webhook settles it later.
@@ -25,6 +28,11 @@ export interface PaymentsProvider {
     clientSecret: string | null;
     settled: boolean;
   }>;
+  /**
+   * The client secret of a payment started earlier, so a retried request (same idempotency
+   * key, e.g. after the user closed the card sheet) can finish the same payment.
+   */
+  resumePayment?(providerRef: string): Promise<{ clientSecret: string | null }>;
 }
 
 export interface DepositResult {
@@ -45,7 +53,7 @@ export async function startDeposit(
   input: { userId: string; amountCents: Cents; idempotencyKey: string; geo: GeoContext },
 ): Promise<DepositResult> {
   if (input.amountCents < MIN_DEPOSIT_CENTS || input.amountCents > MAX_DEPOSIT_CENTS) {
-    throw new DomainError('VALIDATION', 'Deposit must be between $1.00 and $10,000.00', {
+    throw new DomainError('VALIDATION', 'Deposit must be between $10.00 and $10,000.00', {
       minCents: MIN_DEPOSIT_CENTS.toString(),
       maxCents: MAX_DEPOSIT_CENTS.toString(),
     });
@@ -84,6 +92,8 @@ export async function startDeposit(
     }
     if (payment.settled) await settleDeposit(ctx, deposit.id);
     deposit = await getDeposit(ctx, deposit.id);
+  } else if (deposit.status === 'pending' && deposit.providerRef && deposit.provider === provider.name && provider.resumePayment) {
+    clientSecret = (await provider.resumePayment(deposit.providerRef)).clientSecret;
   }
   return { deposit, clientSecret, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
 }

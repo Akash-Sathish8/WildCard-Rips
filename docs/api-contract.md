@@ -157,7 +157,8 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | POST | `/pulls/:id/vault` | none | `{ pull: PullView }` |
 | GET | `/vault` | none | `{ items: PullView[], totalValueCents }` (status `revealed` or `vaulted`) |
 | GET | `/wallet` | none | `{ balanceCents, transactions: { id, kind, description, amountCents, createdAt }[] }` (`amountCents` signed from the user's view) |
-| POST | `/wallet/deposit` | `{ amountCents }` + `Idempotency-Key` | `{ deposit: { id, status, amountCents }, clientSecret: string \| null, balanceCents }` (fake provider settles instantly) |
+| POST | `/wallet/deposit` | `{ amountCents }` + `Idempotency-Key` | `{ deposit: { id, status, amountCents }, clientSecret: string \| null, publishableKey: string \| null, balanceCents }`. $10 to $10,000. The fake provider settles instantly (`clientSecret` null). Stripe returns `pending` plus the PaymentIntent client secret and the matching `pk_…` key; repeating the request with the same key returns the same payment while it is still open. The `payment_intent.succeeded` webhook credits it only if the amount and currency match. |
+| GET | `/wallet/deposits/:id` | none | `{ deposit: { id, status, amountCents }, balanceCents }` (the caller's own deposits only; the app checks this after paying until `status` is `succeeded`) |
 | POST | `/fairness/client-seed` | `{ clientSeed }` | `FairnessState` |
 | POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }` |
 

@@ -24,11 +24,11 @@ struct HowItWorksView: View {
     enum Art { case packs, rip, verified, choices, fair }
 
     static let pages: [Page] = [
-        Page(id: 0, title: "Pick a pack", body: "Real bottles, already in our vault. The odds are shown before you buy.", art: .packs),
-        Page(id: 1, title: "Rip it open", body: "Each rip pulls one bottle by those odds. Rarer pulls are worth more.", art: .rip),
-        Page(id: 2, title: "Verified real", body: "All perfume is real and authenticated.", art: .verified),
-        Page(id: 3, title: "Keep, sell, or ship", body: "Vault it, sell it back for instant credit, or ship it home.", art: .choices),
-        Page(id: 4, title: "Provably fair", body: "Every pull is locked before you pay. Check it yourself.", art: .fair),
+        Page(id: 0, title: "Pick a pack", body: "Real bottles, chance to win big on every pull.", art: .packs),
+        Page(id: 1, title: "Rip it open", body: "Each rip pulls one bottle by the pack's odds.", art: .rip),
+        Page(id: 2, title: "Keep, sell, or ship", body: "Keep it, sell it back for instant credit, or ship it home.", art: .choices),
+        Page(id: 3, title: "Verified real", body: "All perfume is real and authenticated.", art: .verified),
+        Page(id: 4, title: "Provable Odds", body: "Every pull is locked before you pay. Check it yourself.", art: .fair),
     ]
 
     private var isLast: Bool { page == Self.pages.count - 1 }
@@ -36,7 +36,7 @@ struct HowItWorksView: View {
     var body: some View {
         TabView(selection: $page) {
             ForEach(Self.pages) { p in
-                PageView(page: p, onFairness: { showFairness = true })
+                PageView(page: p, isCurrent: page == p.id, onFairness: { showFairness = true })
                     .tag(p.id)
             }
         }
@@ -80,6 +80,8 @@ struct HowItWorksView: View {
 
 private struct PageView: View {
     let page: HowItWorksView.Page
+    /// The page on screen. The rip art only plays while it is.
+    let isCurrent: Bool
     let onFairness: () -> Void
 
     var body: some View {
@@ -122,7 +124,7 @@ private struct PageView: View {
     @ViewBuilder private var art: some View {
         switch page.art {
         case .packs: PacksArt()
-        case .rip: RipArt()
+        case .rip: RipArt(playing: isCurrent)
         case .verified: ReceiptArt()
         case .choices: ChoicesArt()
         case .fair: FairArt()
@@ -132,37 +134,51 @@ private struct PageView: View {
 
 // MARK: - Art (existing pieces, arranged)
 
-/// Three pack faces, fanned.
+/// Three packs standing together, the best one in front.
 private struct PacksArt: View {
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width * 0.36
-            ZStack {
-                PackArt(name: "Daily Wear", tier: "starter", price: Cents(2_500))
-                    .frame(width: w).rotationEffect(.degrees(-12), anchor: .bottom).offset(x: -geo.size.width * 0.25)
-                PackArt(name: "Designer Edit", tier: "core", price: Cents(10_000))
-                    .frame(width: w).rotationEffect(.degrees(12), anchor: .bottom).offset(x: geo.size.width * 0.25)
-                PackArt(name: "Niche Reserve", tier: "elite", price: Cents(50_000))
-                    .frame(width: w).offset(y: -geo.size.height * 0.04)
+            let w = min(geo.size.width * 0.37, geo.size.height * 0.66)
+            ZStack(alignment: .bottom) {
+                PackArt(name: "Jack", tier: "starter", heroURL: MockCatalog.photo(for: "dior-sauvage-edp-100")?.url)
+                    .frame(width: w * 0.86).offset(x: -w * 0.86)
+                PackArt(name: "King", tier: "core", heroURL: MockCatalog.photo(for: "parfums-de-marly-layton-edp-125")?.url)
+                    .frame(width: w * 0.86).offset(x: w * 0.86)
+                PackArt(name: "Ace", tier: "elite", heroURL: MockCatalog.photo(for: "creed-aventus-edp-100")?.url, sheen: .idle(delay: 0))
+                    .frame(width: w).offset(y: geo.size.height * 0.03)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
     }
 }
 
-/// The rip stage (always dark, like the real one): light rays, a bottle, its rarity.
+/// The real vault opening, small and on a loop: mines, blast, the bottle inside. Quicker than
+/// the real thing and silent (no haptics). It starts over each time the page comes into view.
 private struct RipArt: View {
+    let playing: Bool
+
+    /// A bottle everyone knows. Built here rather than read from the catalog, which Release
+    /// builds don't ship; without a photo the drawn bottle stands in.
+    private static let bottle = ItemCard(
+        id: "how-it-works-aventus", categoryId: "fragrances", title: "Creed Aventus EDP 100 ml",
+        subtitle: "Eau de Parfum · 100 ml", badges: [],
+        facts: [
+            ItemFact(label: "Brand", value: "Creed"), ItemFact(label: "Fragrance", value: "Aventus"),
+            ItemFact(label: "Concentration", value: "Eau de Parfum"), ItemFact(label: "Size", value: "100 ml"),
+            ItemFact(label: "Condition", value: "Sealed"), ItemFact(label: "Family", value: "Woody"),
+        ],
+        imageUrl: MockCatalog.photo(for: "creed-aventus-edp-100")?.url, fmvCents: Cents(49_500)
+    )
+
     var body: some View {
         GeometryReader { geo in
             let s = geo.size.width
             ZStack {
                 Theme.stage
-                LightRays(color: Rarity.legendary.color, intensity: 0.9)
-                CatalogBottle(key: "creed-aventus-edp-100", fallback: BottleSpec(silhouette: .orb, cap: .gold, juice: BottleSpec.juice(forFamily: "amber"), smoked: false, fill: 1))
-                    .frame(height: s * 0.52)
-                    .offset(y: -s * 0.03)
-                RarityChip(rarity: .legendary, onStage: true)
-                    .offset(y: s * 0.36)
+                if playing {
+                    VaultOpeningView(item: Self.bottle, rarity: .legendary, standalone: false, haptics: false, pace: 0.7, loops: true, caption: false)
+                        .transition(.opacity)
+                }
             }
             .frame(width: s, height: s)
             .clipShape(.rect(cornerRadius: Theme.radiusLarge, style: .continuous))
@@ -206,7 +222,7 @@ private struct ReceiptArt: View {
 private struct ChoicesArt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            choice("Keep", "Insured in your vault", "archivebox.fill", Rarity.epic.color)
+            choice("Keep", "Insured in your collection", "cabinet.fill", Rarity.epic.color)
             Hairline()
             choice("Sell back", "Instant credit", "arrow.uturn.backward.circle.fill", Theme.positive)
             Hairline()

@@ -14,7 +14,7 @@ struct FairnessInfoSheet: View {
                         Image(systemName: "checkmark.shield")
                             .font(.system(size: 28, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
-                        Text("Provably fair")
+                        Text("Provable Odds")
                             .font(.ripProductDisplay)
                             .foregroundStyle(Theme.textPrimary)
                         Text("Every pull is locked before you pay. Check it yourself.")

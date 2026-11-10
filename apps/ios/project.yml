@@ -9,6 +9,10 @@ packages:
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     from: 10.1.0
+  # Stripe's card + Apple Pay sheet for deposits (SPM-only mirror of stripe-ios).
+  Stripe:
+    url: https://github.com/stripe/stripe-ios-spm
+    from: 26.16.0
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -39,6 +43,8 @@ targets:
         buildPhase: resources
     dependencies:
       - package: GoogleSignIn
+      - package: Stripe
+        product: StripePaymentSheet
     settings:
       configs:
         Debug:
@@ -51,7 +57,11 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip
         # Akash Sathish (paid team; same as MailSentry). Automatic signing for device runs.
+        # Moving to another Apple Developer account: see "Switching Apple Developer accounts" in TODO.md.
         DEVELOPMENT_TEAM: 6LUH3937N2
+        # Apple Pay merchant id, registered under DEVELOPMENT_TEAM (Identifiers > Merchant IDs) with
+        # Stripe's payment processing certificate. Read by Rip.entitlements and CardPayment.swift.
+        APPLE_MERCHANT_ID: merchant.dev.akash.Rip
         CODE_SIGN_STYLE: Automatic
         INFOPLIST_KEY_CFBundleDisplayName: WildCard
         GENERATE_INFOPLIST_FILE: YES
@@ -76,6 +86,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         RipAPIBaseURL: $(RIP_API_BASE_URL)
+        AppleMerchantID: $(APPLE_MERCHANT_ID)
         GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
         CFBundleURLTypes:
           - CFBundleURLName: google-sign-in

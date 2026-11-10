@@ -1,63 +1,68 @@
 import SwiftUI
 
-struct VaultView: View {
+/// The Collection tab: your bottles, standing on shelves.
+struct CollectionView: View {
     @Environment(AppModel.self) private var app
-    @State private var vault: VaultResponse?
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var holdings: VaultResponse?
     @State private var error: String?
     @State private var selected: PullView?
-
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    /// The page's width, measured: the shelves size everything from it.
+    @State private var width: CGFloat = 0
 
     var body: some View {
+        let palette = ShelfPalette.of(colorScheme)
         NavigationStack {
             ScrollView {
-                if let vault {
-                    VStack(alignment: .leading, spacing: 20) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Vault value").eyebrow()
-                            Text(vault.totalValueCents.formatted)
-                                .font(.ripValue)
-                                .foregroundStyle(Theme.textPrimary)
-                                .contentTransition(.numericText(value: Double(vault.totalValueCents.value)))
-                            Text("\(vault.items.count) \(vault.items.count == 1 ? "item" : "items") held for you, insured")
-                                .font(.ripFootnote)
-                                .foregroundStyle(Theme.textTertiary)
-                        }
-                        if vault.items.isEmpty {
-                            EmptyVault()
-                        } else {
-                            LazyVGrid(columns: columns, spacing: 12) {
-                                ForEach(vault.items) { pull in
-                                    Button { selected = pull } label: { VaultTile(pull: pull) }
-                                        .buttonStyle(.pressable)
-                                }
-                            }
-                        }
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                    if let error, holdings == nil {
+                        ErrorState(message: error) { Task { await load() } }
+                    } else if width > 0 {
+                        CollectionShelves(pulls: holdings?.items ?? [], loaded: holdings != nil, metrics: ShelfMetrics(width: width),
+                                          palette: palette, dark: colorScheme == .dark) { selected = $0 }
                     }
-                    .padding(16)
-                } else if let error {
-                    ErrorState(message: error) { Task { await load() } }
-                } else {
-                    ProgressView().tint(Theme.textTertiary).padding(.top, 120)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .padding(.bottom, 24)
             }
-            .background(Theme.background)
             .demoScrollAnchor()
-            .navigationTitle("Vault")
+            .background { ShelfWall(palette: palette, dark: colorScheme == .dark).ignoresSafeArea() }
+            .navigationTitle("Collection")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) } }
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
             .sheet(item: $selected, onDismiss: { Task { await load() } }) { pull in
-                VaultItemSheet(pull: pull)
+                CollectionItemSheet(pull: pull)
             }
         }
     }
 
+    private var header: some View {
+        let count = holdings?.items.count ?? 0
+        let total = holdings?.totalValueCents ?? .zero
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Value").eyebrow()
+            Text(total.formatted)
+                .font(.ripValue)
+                .foregroundStyle(Theme.textPrimary)
+                .contentTransition(.numericText(value: Double(total.value)))
+            Text(count == 1 ? "1 bottle" : "\(count) bottles")
+                .font(.ripFootnote)
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .opacity(holdings == nil ? 0 : 1)
+        .accessibilityElement(children: .combine)
+    }
+
     private func load() async {
         do {
-            let v = try await app.api.vault()
-            withAnimation(Motion.standard) { vault = v }
-            if Demo.sheet == "item", selected == nil, let first = v.items.first { selected = first }
+            let fresh = try await app.api.vault()
+            withAnimation(Motion.standard) { holdings = fresh }
+            if Demo.sheet == "item", selected == nil, let first = fresh.items.first { selected = first }
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -65,51 +70,8 @@ struct VaultView: View {
     }
 }
 
-struct VaultTile: View {
-    let pull: PullView
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ZStack {
-                Color(hex: 0x15161A)
-                RadialGradient(colors: [pull.item.bottle.juice.opacity(0.24), .clear], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 90)
-                ItemVisual(item: pull.item)
-                    .padding(.vertical, 16)
-            }
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
-            .overlay(alignment: .topLeading) {
-                Circle().fill(pull.rarity.color).frame(width: 8, height: 8).padding(10)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(pull.item.title).font(.ripFootnote.weight(.semibold)).foregroundStyle(Theme.textPrimary).lineLimit(2, reservesSpace: true)
-                Text(pull.item.fmvCents.formatted).font(.ripSubheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.textPrimary)
-                Text("Sell for \(pull.buyback.offerCents.formatted)").font(.ripCaption).foregroundStyle(Theme.textTertiary).monospacedDigit()
-            }
-        }
-        .padding(10)
-        .surfaceCard()
-    }
-}
-
-private struct EmptyVault: View {
-    var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "archivebox").font(.title).foregroundStyle(Theme.textTertiary)
-            Text("Nothing here yet").font(.ripHeadline).foregroundStyle(Theme.textPrimary)
-            Text("Bottles you keep land here, insured and ready to sell or ship.")
-                .font(.ripFootnote)
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 56)
-        .padding(.horizontal, 24)
-        .surfaceCard()
-    }
-}
-
-struct VaultItemSheet: View {
+/// One bottle from the collection: what it is, what it's worth, and what you can do with it.
+struct CollectionItemSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State var pull: PullView

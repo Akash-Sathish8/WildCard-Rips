@@ -324,13 +324,73 @@ import Testing
     @Test func deleteConfirmationSaysExactlyWhatIsGivenUp() {
         #expect(DeleteAccountCopy.message(balance: .zero, bottles: 0) == "Your account and everything in it will be gone for good. This can't be undone.")
         #expect(DeleteAccountCopy.message(balance: Cents(7_500), bottles: 0).hasPrefix("You'll give up your $75.00 balance. "))
-        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 1).hasPrefix("You'll give up 1 bottle in your vault. "))
-        #expect(DeleteAccountCopy.message(balance: Cents(1_250), bottles: 3).hasPrefix("You'll give up your $12.50 balance and 3 bottles in your vault. "))
+        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 1).hasPrefix("You'll give up 1 bottle in your collection. "))
+        #expect(DeleteAccountCopy.message(balance: Cents(1_250), bottles: 3).hasPrefix("You'll give up your $12.50 balance and 3 bottles in your collection. "))
     }
 
     @Test func existingDemoAccountsStartOnboarded() async throws {
         let api = MockAPIClient(signedIn: true)
         api.latency = .zero
         #expect(try await api.me().user.isOnboarded)
+    }
+}
+
+@Suite struct ShelfLayoutTests {
+    @Test func bottlesStandAsTallAsTheirSize() {
+        #expect(ShelfLayout.scale(sizeMl: 8) < ShelfLayout.scale(sizeMl: 30))
+        #expect(ShelfLayout.scale(sizeMl: 30) < ShelfLayout.scale(sizeMl: 50))
+        #expect(ShelfLayout.scale(sizeMl: 50) < ShelfLayout.scale(sizeMl: 100))
+        #expect(ShelfLayout.scale(sizeMl: 100) < ShelfLayout.scale(sizeMl: 125))
+        #expect(ShelfLayout.scale(sizeMl: 125) < ShelfLayout.scale(sizeMl: 250))
+        #expect(ShelfLayout.scale(sizeMl: 100) == ShelfLayout.scale(sizeMl: 75))
+        #expect(ShelfLayout.scale(sizeMl: nil) < 1)
+    }
+
+    @Test func aCollectionFillsShelvesOfFourInOrder() {
+        #expect(ShelfLayout.shelves([Int]()).isEmpty)
+        #expect(ShelfLayout.shelves(Array(0..<3)).map(\.count) == [3])
+        #expect(ShelfLayout.shelves(Array(0..<4)).map(\.count) == [4])
+        #expect(ShelfLayout.shelves(Array(0..<5)).map(\.count) == [4, 1])
+        #expect(ShelfLayout.shelves(Array(0..<24)).map(\.count) == [4, 4, 4, 4, 4, 4])
+        #expect(ShelfLayout.shelves(Array(0..<23)).flatMap { $0 } == Array(0..<23))
+    }
+
+    @Test func aNewBottleMovesNothingAlreadyOnAShelf() {
+        // Bottle n always stands on shelf n / 4, in place n % 4, however many come after it.
+        let few = ShelfLayout.shelves(Array(0..<6))
+        let more = ShelfLayout.shelves(Array(0..<19))
+        for (shelf, bottles) in few.enumerated() {
+            #expect(Array(more[shelf].prefix(bottles.count)) == bottles)
+        }
+    }
+
+    @Test func theWallAlwaysShowsShelves() {
+        #expect(ShelfLayout.shelfCount(bottles: 0) == ShelfLayout.minimumShelves)
+        #expect(ShelfLayout.shelfCount(bottles: 5) == ShelfLayout.minimumShelves)
+        #expect(ShelfLayout.shelfCount(bottles: 12) == 3)
+        #expect(ShelfLayout.shelfCount(bottles: 13) == 4)
+        #expect(ShelfLayout.shelfCount(bottles: 24) == 6)
+    }
+
+    @Test func theShelvesScaleWithTheirWidth() {
+        for width in [320.0, 402.0, 440.0] {
+            let m = ShelfMetrics(width: width)
+            #expect(m.base > m.bay && m.base < m.bay + m.topDepth)
+            #expect(m.rowHeight == m.bay + m.topDepth + m.edge)
+            var previousRight = CGFloat(0)
+            for place in 0..<ShelfLayout.perShelf {
+                // The largest size, the worst case, in every place.
+                let scale = ShelfLayout.scale(sizeMl: 250)
+                let c = m.center(place: place, scale: scale)
+                let left = c.x - m.bottleWidth(scale: scale) / 2
+                let right = c.x + m.bottleWidth(scale: scale) / 2
+                // On the board, clear of its neighbour, and under the shelf above.
+                #expect(left >= m.inset && right <= m.inset + m.shelfWidth)
+                #expect(left >= previousRight)
+                #expect(c.y - m.height(scale: scale) / 2 > 0)
+                #expect(abs(c.y + m.height(scale: scale) / 2 - m.base) < 0.001)
+                previousRight = right
+            }
+        }
     }
 }

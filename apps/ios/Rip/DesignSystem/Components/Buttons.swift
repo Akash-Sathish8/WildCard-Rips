@@ -20,6 +20,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
         .scaleEffect(configuration.isPressed ? 0.97 : 1)
         .animation(Motion.press, value: configuration.isPressed)
+        .pressFeedback(.impact(weight: .medium, intensity: 0.7), pressed: configuration.isPressed)
     }
 }
 
@@ -46,6 +47,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(Motion.press, value: configuration.isPressed)
+            .pressFeedback(.impact(weight: .light, intensity: 0.7), pressed: configuration.isPressed)
     }
 }
 
@@ -56,6 +58,15 @@ struct PressableStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? scale : 1)
             .animation(Motion.press, value: configuration.isPressed)
+            .pressFeedback(.impact(flexibility: .soft, intensity: 0.6), pressed: configuration.isPressed)
+    }
+}
+
+private extension View {
+    /// A tap under the finger the moment a button goes down: the heavier the action, the
+    /// firmer the tap. Nothing on release; what the action did speaks for itself.
+    func pressFeedback(_ feedback: SensoryFeedback, pressed: Bool) -> some View {
+        sensoryFeedback(feedback, trigger: pressed) { _, now in now }
     }
 }
 

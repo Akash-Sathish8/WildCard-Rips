@@ -16,7 +16,7 @@ struct PullFairnessSheet: View {
                         VerifyRow(ok: report.winnerMatches, text: "Roll picks this item from \(pull.fairness.poolSize) in the pool")
                     } else {
                         Label {
-                            Text("Rotate your seed in Profile > Provably fair to check this pull.")
+                            Text("Rotate your seed in Profile > Provable Odds to check this pull.")
                                 .font(.ripFootnote)
                         } icon: {
                             Image(systemName: "lock").foregroundStyle(Theme.textTertiary)
@@ -43,7 +43,7 @@ struct PullFairnessSheet: View {
                     Text("How it works")
                 }
             }
-            .navigationTitle("Provably fair")
+            .navigationTitle("Provable Odds")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }

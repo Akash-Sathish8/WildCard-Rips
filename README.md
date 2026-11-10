@@ -38,8 +38,8 @@ PACK=$(curl -s $API/packs -H "$R" | jq -r '.packs[0].id')
 curl -s -XPOST $API/packs/$PACK/purchase -H "$R" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(uuidgen)" -H 'content-type: application/json' -d '{}' | jq .pull.item
 ```
 
-The seed creates `demo@rip.local` with $1,000 and three fragrance packs (Daily Wear $25, Designer Edit
-$100, Niche Reserve $500) at about 90% EV. Pack contents come from
+The seed creates `demo@rip.local` with $1,000 and eight fragrance packs, For Him and For Her: Deuce $15,
+Jack $25, King $100 and Ace $500 ($250 For Her), at about 90% EV. Pack contents come from
 [`docs/fragrance-catalog.json`](docs/fragrance-catalog.json), shared with the iOS mock server.
 In development the login code comes back in the response (`devCode`), and location comes
 from the `X-Dev-Region` header (refused in production).
@@ -79,12 +79,26 @@ pnpm lint && pnpm typecheck && pnpm test   # tests reset the rip_test database
 ## Payments
 
 `PAYMENTS_PROVIDER=fake` settles deposits instantly. `stripe` creates PaymentIntents through the REST
-API and settles on the `payment_intent.succeeded` webhook (`POST /webhooks/stripe`, signature checked).
-The Stripe path is written but has not been run against a live Stripe account yet.
+API; the app pays them in Stripe's PaymentSheet (cards + Apple Pay, `apps/ios/Rip/Features/Wallet/CardPayment.swift`)
+and then checks `GET /wallet/deposits/:id` until the `payment_intent.succeeded` webhook
+(`POST /webhooks/stripe`, signature checked) has credited it. The webhook credits only an exact
+amount/currency match (a mismatch raises a critical `DEPOSIT_AMOUNT_MISMATCH` alert), leaves a
+deposit open after a declined card so the user can retry, and fails it on `payment_intent.canceled`.
+Deposits are $10 to $10,000.
+
+Needs `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` (same mode; the API hands it to the app) and
+`STRIPE_WEBHOOK_SECRET`. Locally: `stripe listen --forward-to localhost:4000/webhooks/stripe` prints the
+webhook secret. Test cards: `4242 4242 4242 4242` (succeeds), `4000 0000 0000 0002` (declined),
+`4000 0027 6000 3184` (3D Secure). Apple Pay needs the merchant id `merchant.dev.akash.Rip` (in
+`Rip.entitlements`) registered in Apple Developer with Stripe's processing certificate.
+Test mode only until Stripe confirms in writing that it will process paid random pulls (its restricted
+list prohibits "entry fee … prize of value").
 
 ## iOS app (`apps/ios`)
 
 SwiftUI, iOS 18+, Swift 6. The Xcode project is generated with XcodeGen (`brew install xcodegen`).
+The vault opening's smoke and light are Metal shaders, which need Xcode's Metal Toolchain once:
+`xcodebuild -downloadComponent MetalToolchain`.
 
 ```sh
 cd apps/ios && xcodegen generate && open Rip.xcodeproj
@@ -96,7 +110,7 @@ xcodebuild -project Rip.xcodeproj -scheme Rip -destination 'platform=iOS Simulat
   rules as the API: real HMAC draws, integer cents, buyback decay, idempotent purchases.
 - Point it at the real server with `RIP_API_MODE=live` (and optionally `RIP_API_BASE_URL`), after
   `pnpm --filter @rip/api dev`. Sign in as `demo@rip.local`; the dev code comes back in the response.
-- Screenshot/QA launch flags (Debug + mock only): `DEMO_SCREEN=packs|pack|rip|vault|wallet|fairness`,
+- Screenshot/QA launch flags (Debug + mock only): `DEMO_SCREEN=packs|pack|rip|collection|wallet|fairness`,
   `DEMO_PACK=<slug>`, `DEMO_RARITY=common|uncommon|rare|epic|legendary`, `DEMO_AUTOPLAY=1`.
   Pass them with `SIMCTL_CHILD_` prefixes to `xcrun simctl launch`.
 - `FairnessVerifier.swift` re-runs the server's draw with CryptoKit; tests pin it to vectors from node:crypto.

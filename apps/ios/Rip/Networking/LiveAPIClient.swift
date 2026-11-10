@@ -117,6 +117,8 @@ final class LiveAPIClient: APIClient {
         try await send("POST", "/wallet/deposit", body: ["amountCents": String(amount.value)], idempotencyKey: idempotencyKey)
     }
 
+    func depositStatus(id: String) async throws -> DepositStatusResponse { try await send("GET", "/wallet/deposits/\(id)") }
+
     func setClientSeed(_ seed: String) async throws -> FairnessState {
         try await send("POST", "/fairness/client-seed", body: ["clientSeed": seed])
     }

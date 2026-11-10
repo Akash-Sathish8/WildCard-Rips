@@ -1,19 +1,28 @@
 import SwiftUI
 
+/// The Packs tab: one shelf (For Him or For Her) shown a pack at a time. The pack in the
+/// middle is large; its neighbours peek in at the edges. Swipe, or tap a neighbour, to bring
+/// it to the middle; tap the middle pack to open it.
 struct PacksView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
     @State private var packs: [PackSummary] = []
     @State private var error: String?
     @State private var path = NavigationPath()
     /// The shelf on show. Remembered between launches.
     @AppStorage("packs.audience") private var audience: PackAudience = .him
-    /// Shelf card -> pack detail zoom: the pack you tapped is the page that opens.
+    /// The pack in the middle of the shelf.
+    @State private var focused: String?
+    /// Shelf -> pack page zoom: the pack you tapped is the page that opens.
     @Namespace private var zoom
+
+    private var shelf: [PackSummary] { packs.filter { $0.audience == audience } }
+    private var current: PackSummary? { shelf.first { $0.id == focused } ?? shelf.first }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                LazyVStack(spacing: 14) {
+                VStack(spacing: 0) {
                     Picker("Shelf", selection: $audience) {
                         ForEach(PackAudience.allCases, id: \.self) { a in
                             Text(a.label).tag(a)
@@ -21,34 +30,28 @@ struct PacksView: View {
                     }
                     .pickerStyle(.segmented)
                     .sensoryFeedback(.selection, trigger: audience)
-                    .padding(.bottom, 2)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
 
                     if let error, packs.isEmpty {
                         ErrorState(message: error) { Task { await load() } }
-                    }
-                    ForEach(packs.filter { $0.audience == audience }) { pack in
-                        NavigationLink(value: pack.id) {
-                            PackCard(pack: pack)
-                                .matchedTransitionSource(id: pack.id, in: zoom)
+                    } else if let current {
+                        PackCarousel(packs: shelf, focused: $focused, zoom: zoom, open: open)
+                            .padding(.top, 8)
+                            .id(audience)
+                            .transition(.opacity)
+                        PackShelfInfo(pack: current, index: shelf.firstIndex { $0.id == current.id } ?? 0, count: shelf.count) {
+                            open(current)
                         }
-                        .buttonStyle(.pressable)
-                    }
-                    if !packs.isEmpty {
-                        Text("Odds update live from each pack's pool.")
-                            .font(.ripFootnote)
-                            .foregroundStyle(Theme.textTertiary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 8)
+                        .padding(.horizontal, 16)
+                    } else {
+                        ProgressView().tint(Theme.textTertiary).padding(.top, 160)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
                 .padding(.bottom, 24)
                 .animation(Motion.standard, value: audience)
             }
-            .background(Theme.background)
-            .demoScrollAnchor()
+            .background { background }
             .navigationTitle("Packs")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) }
@@ -63,16 +66,51 @@ struct PacksView: View {
                 if let a = Demo.value("DEMO_AUDIENCE").flatMap(PackAudience.init(rawValue:)), Demo.once("audience") {
                     audience = a
                 }
+                if packs.isEmpty { await load() }
+                if Demo.screen == "packs", let slug = Demo.pack, let p = packs.first(where: { $0.slug == slug }), Demo.once("shelf-pack") {
+                    audience = p.audience
+                    focused = p.id
+                }
                 if ["pack", "rip"].contains(Demo.screen ?? ""), Demo.once("open-pack") {
-                    if packs.isEmpty { await load() }
                     let slug = Demo.pack ?? "daily-wear"
                     if let p = packs.first(where: { $0.slug == slug }) {
                         audience = p.audience
+                        focused = p.id
                         path.append(p.id)
                     }
                 }
             }
+            .onChange(of: audience) {
+                // A new shelf starts at its first pack (unless a pack on it was just picked).
+                if !shelf.contains(where: { $0.id == focused }) { focused = shelf.first?.id }
+            }
         }
+    }
+
+    /// The page, lit in the colour of the pack in the middle.
+    private var background: some View {
+        let theme = current.map { PackTheme.forTier($0.tier, audience: $0.audience) }
+        let dark = colorScheme == .dark
+        return ZStack {
+            Theme.background
+            if let theme {
+                GeometryReader { geo in
+                    RadialGradient(
+                        colors: [theme.light.opacity(dark ? 0.30 : 0.22), theme.base.opacity(dark ? 0.12 : 0.08), .clear],
+                        center: UnitPoint(x: 0.5, y: 0.34), startRadius: 0, endRadius: geo.size.width * 0.9
+                    )
+                }
+                .id(current?.id)
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.standard, value: current?.id)
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+
+    private func open(_ pack: PackSummary) {
+        path.append(pack.id)
     }
 
     private func load() async {
@@ -85,76 +123,173 @@ struct PacksView: View {
     }
 }
 
-/// A pack on the shelf: art and top pulls on its own tinted panel, then the name and price.
-/// The odds and return live on the pack page, one tap in.
-struct PackCard: View {
+/// The packs on one shelf, side by side. Snaps to a pack at a time; the ones either side
+/// sit smaller and dimmer, leaning away.
+private struct PackCarousel: View {
+    let packs: [PackSummary]
+    @Binding var focused: String?
+    let zoom: Namespace.ID
+    var open: (PackSummary) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            // Each pack gets half the screen, so its neighbours show at the edges.
+            let slot = width * 0.5
+            let box = min(width * 0.54, 250)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(Array(packs.enumerated()), id: \.element.id) { index, pack in
+                        let middle = pack.id == (focused ?? packs.first?.id)
+                        Button {
+                            if middle {
+                                open(pack)
+                            } else {
+                                withAnimation(Motion.standard) { focused = pack.id }
+                            }
+                        } label: {
+                            PackArt(name: pack.name, tier: pack.tier, audience: pack.audience,
+                                    heroURL: pack.topItems.first?.imageUrl, heroURLs: pack.topItems.compactMap(\.imageUrl),
+                                    sheen: .idle(delay: Double(index % 3) * 0.9), rotatesHero: middle)
+                                .frame(width: box)
+                                .background(alignment: .bottom) {
+                                    // Where the box meets the ground.
+                                    Ellipse()
+                                        .fill(RadialGradient(colors: [.black.opacity(colorScheme == .dark ? 0.5 : 0.16), .clear], center: .center, startRadius: 0, endRadius: box * 0.45))
+                                        .frame(width: box * 0.9, height: box * 0.09)
+                                        .offset(y: box * 0.04)
+                                }
+                                .opacity(pack.status == .paused ? 0.6 : 1)
+                        }
+                        .buttonStyle(.pressable)
+                        .matchedTransitionSource(id: pack.id, in: zoom)
+                        .frame(width: slot, height: geo.size.height)
+                        .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                            let away = min(abs(phase.value), 1)
+                            return content
+                                .scaleEffect(1 - 0.38 * away)
+                                .opacity(1 - 0.58 * away)
+                                .rotationEffect(.degrees(reduceMotion ? 0 : phase.value * 4))
+                        }
+                        .zIndex(middle ? 1 : 0)
+                        .accessibilityLabel("\(pack.name), \(pack.priceCents.formatted)\(pack.status == .paused ? ", restocking" : "")")
+                        .accessibilityHint(middle ? "Opens the pack" : "Shows this pack")
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, (width - slot) / 2, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollPosition(id: $focused, anchor: .center)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .sensoryFeedback(.selection, trigger: focused)
+        }
+        // Tall enough for the box (0.54 of the width, 0.8 aspect) and its shadow.
+        .aspectRatio(1.3, contentMode: .fit)
+    }
+}
+
+/// Under the shelf: the middle pack's name and price, where it sits on the shelf, and its
+/// best bottles.
+private struct PackShelfInfo: View {
+    let pack: PackSummary
+    let index: Int
+    let count: Int
+    var open: () -> Void
+    @ScaledMetric(relativeTo: .largeTitle) private var nameSize: CGFloat = 44
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button(action: open) {
+                VStack(spacing: 4) {
+                    if pack.status == .paused {
+                        Text("Restocking")
+                            .font(.ripCaption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .overlay { Capsule().strokeBorder(Theme.hairlineStrong) }
+                    }
+                    Text(pack.name)
+                        .font(.system(size: nameSize, weight: .regular, design: .serif))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(pack.priceCents.formattedCompact)
+                        .font(.ripTitle.monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(.rect)
+                .id(pack.id)
+                .transition(.opacity)
+            }
+            .buttonStyle(.pressable)
+            .accessibilityLabel("\(pack.name), \(pack.priceCents.formatted)")
+            .accessibilityHint("Opens the pack")
+
+            PageDots(count: count, index: index)
+                .padding(.top, 16)
+
+            TopPulls(pack: pack)
+                .padding(.top, 24)
+                .id(pack.id)
+                .transition(.opacity)
+        }
+        .animation(Motion.standard, value: pack.id)
+    }
+}
+
+/// Which pack of the shelf is in the middle. VoiceOver reads the packs themselves instead.
+private struct PageDots: View {
+    let count: Int
+    let index: Int
+
+    var body: some View {
+        HStack(spacing: 7) {
+            ForEach(0..<count, id: \.self) { i in
+                Capsule()
+                    .fill(i == index ? Theme.textPrimary : Theme.hairlineStrong)
+                    .frame(width: i == index ? 18 : 6, height: 6)
+            }
+        }
+        .animation(Motion.snappy, value: index)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The pack's three most valuable bottles.
+private struct TopPulls: View {
     let pack: PackSummary
 
     var body: some View {
-        let theme = PackTheme.forTier(pack.tier, audience: pack.audience)
-        VStack(spacing: 0) {
-            // Art panel: content sets the height (min 168), decoration sits behind it.
-            AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .center, spacing: 18) {
-                PackArt(name: pack.name, tier: pack.tier, audience: pack.audience, price: pack.priceCents)
-                    .frame(width: 96)
-                    .scrollTransition(axis: .vertical) { content, phase in
-                        content
-                            .rotation3DEffect(.degrees(phase.value * 14), axis: (1, 0, 0), perspective: 0.5)
-                            .rotationEffect(.degrees(phase.value * -3))
-                    }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Top pulls").font(.ripCaption).textCase(.uppercase).tracking(0.6).foregroundStyle(theme.foil.opacity(0.8))
-                    ForEach(pack.topItems.prefix(3)) { item in
-                        HStack(spacing: 8) {
-                            BottleThumb(item: item, corner: 6).frame(width: 26)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Top pulls").eyebrow()
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(pack.topItems.prefix(3)) { item in
+                    HStack(spacing: 9) {
+                        BottleThumb(item: item, corner: 8).frame(width: 40)
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(item.fmvCents.formattedCompact)
                                 .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(theme.ink)
+                                .foregroundStyle(Theme.textPrimary)
                                 .numberFit()
-                            Spacer(minLength: 0)
+                            Text(item.fragranceName ?? item.title)
+                                .font(.ripCaption)
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1)
                         }
                     }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)
-            .background {
-                ZStack {
-                    LinearGradient(colors: [theme.base.opacity(0.95), theme.baseDeep], startPoint: .top, endPoint: .bottom)
-                    GuillocheWaves(lines: 22, waves: 2)
-                        .stroke(theme.foil.opacity(0.08), lineWidth: 0.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(item.title), \(item.fmvCents.formatted)")
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if pack.status == .paused {
-                    Text("Restocking").font(.ripCaption).foregroundStyle(.white)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(.black.opacity(0.5), in: .capsule)
-                        .padding(12)
-                }
-            }
-            .clipped()
-
-            AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .firstTextBaseline, spacing: 4) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(pack.tier.uppercased()).eyebrow()
-                    Text(pack.name).font(.ripProductTitle).foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                AdaptiveSpacer()
-                Text(pack.priceCents.formattedCompact)
-                    .font(.ripTitle.monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
-                    .numberFit()
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
         }
-        .surfaceCard(radius: Theme.radiusLarge)
-        .clipShape(.rect(cornerRadius: Theme.radiusLarge, style: .continuous))
-        .opacity(pack.status == .paused ? 0.6 : 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

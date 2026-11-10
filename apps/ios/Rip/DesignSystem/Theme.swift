@@ -39,6 +39,10 @@ enum Theme {
     static let stageSecondary = Color(hex: 0x9C9CA3)
     static let stageHairline = Color.white.opacity(0.10)
 
+    /// Lamp light: the warm gold of the app icon's glow, softened. Lights the sign-in
+    /// turntable and the collection's shelves.
+    static let warmLight = Color(hex: 0xE9C98F)
+
     static let radiusSmall: CGFloat = 8
     static let radius: CGFloat = 14
     static let radiusLarge: CGFloat = 22

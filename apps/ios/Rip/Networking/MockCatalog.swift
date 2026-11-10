@@ -177,7 +177,7 @@ enum MockCatalog {
     /// Best available photo: a dev placeholder (retailer or brand shot, unlicensed, never in
     /// Release) when present, else a licensed fixture, else nil and the app draws the bottle.
     static func photo(for key: String) -> (url: URL, credit: String)? {
-        if let dev = devPhotos[key] {
+        if let dev = devPhotos[key], Demo.value("DEMO_NO_DEV_PHOTOS") != "1" {
             return (dev, "Placeholder image, not licensed. Replace before launch.")
         }
         if let licensed = photos[key], let url = Bundle.main.url(forResource: licensed.file, withExtension: "png") {

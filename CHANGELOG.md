@@ -1,5 +1,101 @@
 # Changelog
 
+## The vault's W, smooth promo footage
+
+- **The W on the vault door is the icon's W**: the same single stroke with round ends and a
+  lower middle peak, traced from the icon with the card's tilt taken out (`WildMark`), in
+  place of a rounded-font W.
+- **Promo takes are shot in slow motion.** The simulator can't draw the opening's smoke and
+  blast at full speed, so real-time takes dropped to 12-20 fps and froze for up to 0.4 s at the
+  detonation; the lag also stretched the opening's timing. `DEMO_TIME_SCALE=<n>` (Debug only)
+  now runs everything timed in the rip n times slower: animations (`Animation.paced`, and the
+  `Motion` tokens), keyframes, effect timelines and timestamps (`Demo.clock`), pauses, the
+  count-up, the sell timer and the mock's buyback clock. `SLOW=5 tools/promo/shoot.sh ...`
+  records at that pace and speeds the footage back up to a steady 60 fps; the sound log is
+  kept on the same clock. `tools/promo/shoot-all.sh` shoots every take the cut needs.
+- **The cut itself was dropping frames too**: the phone shots' looped stills ran at ffmpeg's
+  default 25 fps (so those shots were 25 fps), and their slow push moved in whole-pixel steps.
+  Stills now loop at 60 and the push is a sub-pixel zoom.
+- **Title and end cards use the WildCard logo** (`tools/promo/assets/logo.png`) as motion: the
+  logo's own glow is run out to the full frame, the card rises and settles out of it, a light
+  runs along its rim, the words follow, and the camera creeps in.
+
+## Collection: shelves
+
+- **The dresser is now shelves.** Your bottles stand four to a shelf on floating boards (dark
+  walnut under a warm lamp, pale oak on an ivory wall), still sized by their real volume. The
+  page scrolls down the wall instead of sideways along a dresser, and the wall gains a shelf
+  as the collection grows; there are always at least three, so a new account sees empty
+  shelves waiting. A bottle's place depends only on its position in the collection, so a new
+  bottle moves nothing already there (selling one still closes the gap).
+- Code: `ShelfLayout` / `ShelfMetrics` (tested), `CollectionShelves`, `ShelfBoard`, `ShelfWall`
+  replace the `Dresser*` types. `DEMO_SCROLL=bottom` shows the last shelf.
+
+## Vault opening: build-up, tier climb, sound
+
+- **The opening has three acts now** and takes about twice as long (tap still skips). Set: the
+  three mines are thrown at the door, each landing sooner than the last, kicking the door and
+  lighting a third of the rim. Tension: the countdown blinks faster while the door's lights run
+  from mint to red, the stage darkens, the camera creeps in and trembles; then everything
+  stops, the lights burn white and light is drawn into the mines. Release: the explosion itself
+  is unchanged (flash, fireballs, sparks, the door blown at the camera).
+- **The reveal is staged.** The vault is left full of smoke with a silhouette in it; the light
+  inside climbs the tiers one colour at a time (white, green, blue, purple, gold) and stops at
+  the pull's own; only then is the bottle lit, with a glint across the glass, and it comes
+  forward out of the vault, larger than the door was. Its name appears under it and it is left
+  alone for a moment before the panel rises. A common is over quickly in a quiet white light;
+  a legendary climbs all four steps, gets a flare and glints, and is held longest.
+- **The panel finishes it**: the market value counts up from zero and the gain or loss lands
+  with it. The bottle is larger against a smaller vault once the panel is up, and the vault no
+  longer runs under the top bar (it was ignoring the safe area).
+- **Sound**: every beat has one (mine clamps, arming ticks that rise in pitch, a drone under
+  the countdown, a whine in the held breath, the blast, a note per tier that resolves into a
+  chord at the reveal, ticks under the count-up). All synthesized by `tools/sounds/synth.py`,
+  no samples. They play on the ambient session: under the user's own audio, silent when the
+  phone is. `Sounds.shared.isOn` turns them off; there is no switch for it in the app yet.
+- **Haptics**: matching patterns for each beat of the opening, a tap under the finger on every
+  button, and feedback on tab changes, a failed purchase, keeping a bottle and the
+  delete-account warning.
+- **Smoke and light are shaders** (`VaultShaders.metal`). Building needs Xcode's Metal
+  Toolchain once: `xcodebuild -downloadComponent MetalToolchain`.
+- "Open another" plays the build-up about a quarter faster; nothing after the blast is hurried.
+  Reduce Motion keeps its fade-only path, now ending in the tier's light.
+- `tools/promo` shoots and cuts the promo videos from the app itself (`shoot.sh`, then
+  `cut.py`); `DEMO_CUE_LOG=1` logs each sound so the cut can lay them back under the footage.
+- Catalog: Dior's "Jadore" lines read "J'adore".
+
+## Collection dresser, gift-box packs
+
+- The **Vault tab is now Collection**: your bottles stand on a dresser (dark walnut under a lamp
+  in dark mode, pale oak in light), tallest at the back, sized by their real volume, mirrored in
+  the polished top. The dresser grows a section per seven bottles and you swipe along it. Tap a
+  bottle for its page. Copy about your holdings says "collection"; the opening is still a vault,
+  and the API keeps its `/vault` routes.
+- **Packs are cologne gift boxes**: a lidded box per pack in its own colour (copper, cobalt,
+  emerald, gold; lilac, peony, ruby, plum), a satin band closed with a foil seal, the pack's best
+  bottle printed on the front, and light sweeping across. Without a photo the seal is the
+  centrepiece. Larger on the shelf and the pack page; the tilt sensor redraws only the box.
+- **Packs are named for card ranks**: Deuce $15, Jack $25, King $100, Ace $500 ($250 For Her),
+  replacing Minis, Daily Wear, Designer Edit and Niche Reserve. Each box's seal carries its mark
+  (2, J, K, A), and the small tier tag above pack names is gone. Slugs (`daily-wear` etc.) are
+  unchanged.
+- **Packs shelf is a carousel** (For Him and For Her): one large box in the middle, its neighbours
+  peeking in smaller and dimmer; swipe or tap a neighbour to centre it, tap the middle one to open
+  it. Name, price, page dots and the top three pulls sit underneath, and the page is lit in the
+  centred pack's colour. The centred pack's window cycles through its top bottles, one every
+  couple of seconds.
+- **How it works**: "Pick a pack" reads "Real bottles, chance to win big on every pull."; "Rip it
+  open" drops "Rarer pulls are worth more." and its art is now the real vault opening, looping,
+  faster and without haptics (`VaultOpeningView` gains `haptics`, `pace`, `loops`); "Verified
+  real" moves after "Keep, sell, or ship".
+- **Pack page, simpler**: the stats card (avg pull, return, beats the price, items in pool) is gone,
+  the odds by tier moved into a sheet behind "Odds by tier (i)" at the foot of the page (with the
+  Provable Odds link), and bottles in the list show their price only. "Provably fair" is now
+  "Provable Odds" throughout the app; Profile rows that open something show a disclosure arrow.
+- Debug builds only: signing in with `user` / `pwd` goes straight into the demo account.
+- QA: `DEMO_SCREEN=collection`, `DEMO_SEED_PULLS=<n>` for a long dresser, `DEMO_NO_DEV_PHOTOS=1`
+  to see what a Release build shows.
+
 ## Sign-in ready for review: Apple, Google, account deletion, production wiring
 
 - **Google** sign-in carries a nonce end to end, signs out of the SDK with the app, and only

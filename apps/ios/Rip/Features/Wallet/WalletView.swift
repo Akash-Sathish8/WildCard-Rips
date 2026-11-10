@@ -1,3 +1,4 @@
+import StripePaymentSheet
 import SwiftUI
 
 struct WalletView: View {
@@ -90,6 +91,8 @@ struct WalletView: View {
     }
 }
 
+/// Picks an amount, then pays: instantly with the mock/fake provider, or through Stripe's card and
+/// Apple Pay sheet, after which it waits for the server to credit the deposit (Stripe's webhook).
 struct DepositSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -98,8 +101,13 @@ struct DepositSheet: View {
     @State private var working = false
     @State private var error: String?
     @State private var key = IdempotencyKey.make("deposit")
+    @State private var paymentSheet: PaymentSheet?
+    @State private var showingPayment = false
+    @State private var depositId: String?
+    @State private var paidAwaitingCredit = false
 
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
+    private var amountAllowed: Bool { (Cents.minDeposit...Cents.maxDeposit).contains(amount) }
 
     var body: some View {
         NavigationStack {
@@ -127,20 +135,33 @@ struct DepositSheet: View {
                         }
                     }
                 }
+                .disabled(working || paidAwaitingCredit)
                 TextField("Other amount", text: $custom)
                     .keyboardType(.decimalPad)
                     .padding(.horizontal, 14)
                     .frame(height: 48)
                     .surfaceCard()
+                    .disabled(working || paidAwaitingCredit)
                     .onChange(of: custom) { _, new in if let c = Cents.parse(new) { amount = c } }
-                if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
+                if let error {
+                    Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
+                } else if !custom.isEmpty && amount < Cents.minDeposit {
+                    Text("Minimum \(Cents.minDeposit.formatted)").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                }
                 Spacer()
-                Text("Test mode. No real card is charged.")
-                    .font(.ripFootnote)
-                    .foregroundStyle(Theme.textTertiary)
-                Button("Add \(amount.formatted)") { Task { await submit() } }
-                    .buttonStyle(.primary(loading: working))
-                    .disabled(working || !(100...1_000_000).contains(amount.value))
+                if paidAwaitingCredit {
+                    Text("Paid. Your balance will update shortly.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                    Button("Done") { dismiss() }.buttonStyle(.primary)
+                } else {
+                    Text("Test mode. No real card is charged.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textTertiary)
+                    Button("Add \(amount.formatted)") { Task { await submit() } }
+                        .buttonStyle(.primary(loading: working))
+                        .disabled(working || !amountAllowed)
+                }
             }
             .padding(20)
             .background(Theme.background)
@@ -149,20 +170,91 @@ struct DepositSheet: View {
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
         }
         .presentationDetents([.medium])
-        .onChange(of: amount) { key = IdempotencyKey.make("deposit") }
+        .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
+        .background {
+            if let paymentSheet {
+                // Stripe's presenter only opens on a false -> true change it sees after it's mounted,
+                // so flip the flag on appear. A new sheet (retry) gets a new presenter via .id.
+                Color.clear
+                    .paymentSheet(isPresented: $showingPayment, paymentSheet: paymentSheet, onCompletion: onPayment)
+                    .onAppear { showingPayment = true }
+                    .id(ObjectIdentifier(paymentSheet))
+            }
+        }
     }
 
     private func submit() async {
         working = true
-        defer { working = false }
+        error = nil
         do {
             let res = try await app.api.deposit(amount: amount, idempotencyKey: key)
-            app.apply(balance: res.balanceCents)
-            Haptics.shared.success()
-            dismiss()
+            switch res.deposit.status {
+            case "succeeded":
+                finish(balance: res.balanceCents)
+            case "pending":
+                guard let secret = res.clientSecret, let publishableKey = res.publishableKey else {
+                    // Nothing left to pay on this deposit (paid on an earlier try); wait for the credit.
+                    await waitForCredit(res.deposit.id)
+                    return
+                }
+                depositId = res.deposit.id
+                showingPayment = false
+                paymentSheet = CardPayment.sheet(clientSecret: secret, publishableKey: publishableKey)
+                working = false
+            default:
+                key = IdempotencyKey.make("deposit")
+                fail("That payment didn't go through. Try again.")
+            }
         } catch {
-            Haptics.shared.error()
-            self.error = error.localizedDescription
+            fail(error.localizedDescription)
         }
+    }
+
+    private func onPayment(_ result: PaymentSheetResult) {
+        switch result {
+        case .completed:
+            if let depositId { Task { await waitForCredit(depositId) } }
+        case .canceled:
+            // Same idempotency key: tapping Add again reopens this payment rather than starting another.
+            break
+        case .failed(let failure):
+            fail(failure.localizedDescription)
+        }
+    }
+
+    /// Stripe tells the server a moment after the card sheet closes. Check for up to ~20 s.
+    private func waitForCredit(_ id: String) async {
+        working = true
+        for attempt in 0..<20 {
+            if Task.isCancelled { return }
+            if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
+            guard let res = try? await app.api.depositStatus(id: id) else { continue }
+            switch res.deposit.status {
+            case "succeeded":
+                finish(balance: res.balanceCents)
+                return
+            case "failed":
+                key = IdempotencyKey.make("deposit")
+                fail("That payment didn't go through. Try again.")
+                return
+            default:
+                continue
+            }
+        }
+        working = false
+        paidAwaitingCredit = true
+    }
+
+    private func finish(balance: Cents) {
+        working = false
+        app.apply(balance: balance)
+        Haptics.shared.success()
+        dismiss()
+    }
+
+    private func fail(_ message: String) {
+        working = false
+        Haptics.shared.error()
+        error = message
     }
 }

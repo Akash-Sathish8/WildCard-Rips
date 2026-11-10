@@ -46,10 +46,10 @@ final class OnboardingUITests: XCTestCase {
 
         // 4. How it works: five pages, including the authenticity receipt.
         XCTAssertTrue(app.staticTexts["Pick a pack"].waitForExistence(timeout: 5))
-        for _ in 0..<2 { app.buttons["Next"].waitAndTap() }
+        for _ in 0..<3 { app.buttons["Next"].waitAndTap() }
         XCTAssertTrue(app.staticTexts["Verified real"].waitForExistence(timeout: 3))
-        for _ in 0..<2 { app.buttons["Next"].waitAndTap() }
-        XCTAssertTrue(app.staticTexts["Provably fair"].waitForExistence(timeout: 3))
+        app.buttons["Next"].waitAndTap()
+        XCTAssertTrue(app.staticTexts["Provable Odds"].waitForExistence(timeout: 3))
         app.buttons["Start ripping"].waitAndTap()
 
         // 5. Packs
@@ -70,6 +70,16 @@ final class OnboardingUITests: XCTestCase {
         app.buttons["Sign in"].waitAndTap()
         XCTAssertTrue(app.navigationBars["About you"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.textFields.element(boundBy: 0).value as? String, "Required") // nothing to prefill from email
+    }
+
+    /// Debug shortcut: "user" / "pwd" goes straight to the app, no code, no onboarding.
+    func testDevLoginGoesStraightIn() {
+        app.buttons["Continue with email"].waitAndTap()
+        app.textFields["Email"].fill("user\n")
+        app.typeText("pwd")
+        app.buttons["Continue"].waitAndTap()
+        XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Check your email"].exists)
     }
 
     func testSignOutMidFlowReturnsToAccount() {
@@ -131,5 +141,28 @@ private extension XCUIElement {
     func waitAndTap(timeout: TimeInterval = 5, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(waitForExistence(timeout: timeout), "\(self) never appeared", file: file, line: line)
         tap()
+    }
+}
+
+/// The Packs shelf: tap a neighbour to bring it to the middle, tap again to open it.
+final class ShelfUITests: XCTestCase {
+    func testTapNeighbourThenOpen() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["RIP_API_MODE"] = "mock"
+        app.launchEnvironment["DEMO_SCREEN"] = "packs"
+        app.launchEnvironment["DEMO_AUDIENCE"] = "him"
+        app.launch()
+
+        let jack = app.buttons["Jack, $25.00"].firstMatch
+        XCTAssertTrue(jack.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Deuce, $15.00").count, 2) // the box and the name
+        jack.tap()
+        // Jack is in the middle now: its name shows under the shelf.
+        let deadline = Date().addingTimeInterval(3)
+        while app.buttons.matching(identifier: "Jack, $25.00").count < 2, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        XCTAssertEqual(app.buttons.matching(identifier: "Jack, $25.00").count, 2)
+        app.buttons["Jack, $25.00"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Jack"].waitForExistence(timeout: 5))
     }
 }

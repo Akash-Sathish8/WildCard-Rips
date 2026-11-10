@@ -20,6 +20,10 @@ struct DecisionPanel: View {
     var valueNamespace: Namespace.ID? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The value has started counting up, and then arrived.
+    @State private var counting = false
+    @State private var landed = false
 
     private var rarity: Rarity { pull.rarity }
 
@@ -43,6 +47,32 @@ struct DecisionPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { PanelSurface(rarity: rarity) }
         .animation(Motion.standard, value: decision)
+        .task { await countUp() }
+    }
+
+    /// The last beat of the opening: once the panel has landed, the value runs up from zero
+    /// and the result lands with it. A bigger pull gets a longer run.
+    private func countUp() async {
+        guard !counting else { return }
+        if reduceMotion {
+            counting = true
+            landed = true
+            return
+        }
+        try? await Task.sleep(for: .seconds(Demo.seconds(0.36)))
+        let run = 0.6 + 0.22 * Double(rarity.rank)
+        Haptics.shared.countUp(duration: run)
+        Sounds.shared.play([.count0, .count1, .count2, .count3, .count4][rarity.rank], volume: 0.6)
+        withAnimation(Animation.timingCurve(0.2, 0.7, 0.2, 1, duration: run).paced) { counting = true }
+        try? await Task.sleep(for: .seconds(Demo.seconds(run * 0.9)))
+        withAnimation(Animation.spring(response: 0.38, dampingFraction: 0.58).paced) { landed = true }
+        if pull.fmvAtRevealCents >= pull.priceCents {
+            Haptics.shared.success()
+            Sounds.shared.play(.landWin, volume: 0.8)
+        } else {
+            Haptics.shared.tap()
+            Sounds.shared.play(.landEven, volume: 0.7)
+        }
     }
 
     @ViewBuilder
@@ -51,7 +81,7 @@ struct DecisionPanel: View {
         case let .sold(amount):
             outcome(icon: "checkmark", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
         case .vaulted:
-            outcome(icon: "archivebox.fill", tint: rarity.highlight, title: "In your vault", detail: "Insured. Sell or ship any time.")
+            outcome(icon: "cabinet.fill", tint: rarity.highlight, title: "In your collection", detail: "Insured. Sell or ship any time.")
         default:
             choices.transition(.blurReplace)
         }
@@ -65,7 +95,7 @@ struct DecisionPanel: View {
                 RarityChip(rarity: rarity, onStage: true)
                 AdaptiveSpacer()
                 Button(action: onVerify) {
-                    Label("Provably fair", systemImage: "checkmark.shield")
+                    Label("Provable Odds", systemImage: "checkmark.shield")
                         .font(.ripCaption)
                         .foregroundStyle(Theme.stageSecondary)
                         .padding(.horizontal, 10)
@@ -111,10 +141,19 @@ struct DecisionPanel: View {
         return AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .lastTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Market value").font(.ripCaption).foregroundStyle(Theme.stageSecondary)
+                // The final figure holds the space; the running one is drawn over it.
                 Text(pull.fmvAtRevealCents.formatted)
                     .font(.system(.title, design: .default).weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Theme.stageText)
                     .numberFit(0.7)
+                    .hidden()
+                    .overlay(alignment: .leading) {
+                        CountingCents(cents: counting ? Double(pull.fmvAtRevealCents.value) : 0)
+                            .font(.system(.title, design: .default).weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Theme.stageText)
+                            .numberFit(0.7)
+                    }
+                    .accessibilityElement()
+                    .accessibilityLabel(pull.fmvAtRevealCents.formatted)
                     .modifier(MatchedValue(namespace: valueNamespace))
             }
             AdaptiveSpacer()
@@ -131,6 +170,9 @@ struct DecisionPanel: View {
                     .foregroundStyle(Theme.stageSecondary)
                     .monospacedDigit()
             }
+            // The verdict lands with the number, not before it.
+            .opacity(landed ? 1 : 0)
+            .scaleEffect(landed || reduceMotion ? 1 : 0.85, anchor: typeSize.isAccessibilitySize ? .leading : .trailing)
         }
         .padding(16)
         .background(Color.white.opacity(0.04), in: .rect(cornerRadius: 18, style: .continuous))
@@ -164,7 +206,7 @@ struct DecisionPanel: View {
                 .disabled(!pull.buyback.available || isWorking)
 
             AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
-                ActionTile(icon: "archivebox", title: "Keep in vault", detail: "Insured · sell any time",
+                ActionTile(icon: "cabinet", title: "Keep", detail: "Insured · sell any time",
                            loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
                 ActionTile(icon: "shippingbox", title: "Ship to me", badge: "Soon", action: {})
@@ -256,6 +298,20 @@ private struct PanelSurface: View {
     }
 }
 
+/// A dollar amount that can be animated: SwiftUI interpolates the cents, the text follows.
+private struct CountingCents: View, Animatable {
+    var cents: Double
+
+    var animatableData: Double {
+        get { cents }
+        set { cents = newValue }
+    }
+
+    var body: some View {
+        Text(Cents(Int64(cents.rounded())).formatted)
+    }
+}
+
 /// Docks the value into the panel from the stage count-up, when a namespace is given.
 private struct MatchedValue: ViewModifier {
     let namespace: Namespace.ID?
@@ -281,8 +337,8 @@ private struct SellButton: View {
 
     var body: some View {
         Button(action: action) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let remaining = offer.nextChangeAt.map { max(0, $0.timeIntervalSince(context.date)) }
+            TimelineView(.periodic(from: .now, by: Demo.seconds(1))) { context in
+                let remaining = offer.nextChangeAt.map { max(0, $0.timeIntervalSince(Demo.clock(context.date))) }
                 let fraction = remaining.map { offer.bps == 10_000 ? min(1, $0 / window) : 0 } ?? 1
                 VStack(spacing: 2) {
                     Text("Sell for \(offer.offerCents.formatted)")
@@ -305,7 +361,7 @@ private struct SellButton: View {
                             Color(hex: 0xD9D9D6)
                             Color(hex: 0xF7F7F5)
                                 .frame(width: geo.size.width * fraction)
-                                .animation(.linear(duration: 1), value: fraction)
+                                .animation(Animation.linear(duration: 1).paced, value: fraction)
                         }
                     }
                 }

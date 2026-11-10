@@ -3,8 +3,9 @@ import Foundation
 /// Launch flags for simulator QA and screenshots. Debug builds only; every
 /// accessor returns nil in Release, so none of this can affect a shipped app.
 ///
-///   DEMO_SCREEN       onboarding | signin | packs | pack | rip | vault | wallet | profile | fairness
-///                     | vault-open (the vault sequence on its own; DEMO_ITEM picks the bottle inside)
+///   DEMO_SCREEN       onboarding | signin | packs | pack | rip | collection | wallet | profile | fairness
+///                     | vault-open (the vault sequence on its own; DEMO_ITEM picks the bottle inside,
+///                       DEMO_RARITY overrides its tier)
 ///                     | how-it-works (the explainer as the Profile sheet)
 ///   DEMO_ONBOARDING_STEP  account | email | code | about | address | explainer (with onboarding;
 ///                     signin is the same as onboarding at the account step)
@@ -12,17 +13,37 @@ import Foundation
 ///   DEMO_ADDRESS      search | manual: open the address step searching or with fields filled
 ///   DEMO_PACK         pack slug for pack/rip (her-daily-wear etc. switch to the For Her shelf)
 ///   DEMO_AUDIENCE     him | her: which shelf the Packs tab shows
-///   DEMO_SCROLL       top | middle | bottom
+///   DEMO_SCROLL       top | middle | bottom (on the collection, bottom = the last shelf)
 ///   DEMO_SIGNIN_STEP  email | code (alias for DEMO_ONBOARDING_STEP)
 ///   DEMO_RIP_STAGE    decision | sold | vaulted | error (the opening plays itself; sold and
 ///                     vaulted pick that action once the panel is up, error fails the purchase)
 ///   DEMO_RARITY       steer the mock draw (proof stays valid for the nonce used)
 ///   DEMO_ITEM         steer the mock draw to one fragrance key, e.g. versace-eros-edt-100;
 ///                     with vault-open, the bottle the vault reveals
-///   DEMO_SHEET        item | deposit | proof | fairness
-///   DEMO_SEED_PULLS   1 = pre-fill the mock vault and reveal the seed
+///   DEMO_SHEET        item | deposit | proof | odds (pack page) | fairness (pack page, via odds)
+///   DEMO_NO_DEV_PHOTOS 1 = hide the dev placeholder photos, to see what a Release build shows
+///   DEMO_SEED_PULLS   1 = pre-fill the mock collection (five bottles, one per tier) and reveal
+///                     the seed; a larger number = that many bottles, for a full wall of shelves
+///   DEMO_CUE_LOG      1 = log every sound played, with its time, to tmp/cues.log in the app's
+///                     container (tools/promo lays them back under screen recordings)
+///   DEMO_TIME_SCALE   e.g. 5 = the rip runs five times slower (animations, effects, pauses, the
+///                     sell timer), so the simulator can draw every frame of a recording;
+///                     tools/promo speeds the footage back up
 enum Demo {
-    static func value(_ key: String) -> String? {
+    /// How many times slower than real time the rip runs. 1 unless DEMO_TIME_SCALE says
+    /// otherwise, and always 1 in Release.
+    nonisolated static let timeScale: Double = value("DEMO_TIME_SCALE").flatMap(Double.init).map { max(1, $0) } ?? 1
+    /// A length of time on the demo clock.
+    nonisolated static func seconds(_ s: Double) -> Double { s * timeScale }
+    /// A wall-clock moment on the demo clock, where time since launch runs `timeScale` times
+    /// slower. Every timeline and timestamp in the rip goes through this.
+    nonisolated static func clock(_ date: Date) -> Date {
+        timeScale == 1 ? date : launch.addingTimeInterval(date.timeIntervalSince(launch) / timeScale)
+    }
+    nonisolated static var now: Date { clock(.now) }
+    nonisolated private static let launch = Date.now
+
+    nonisolated static func value(_ key: String) -> String? {
         #if DEBUG
         ProcessInfo.processInfo.environment[key]
         #else
@@ -50,7 +71,8 @@ enum Demo {
         }
     }
     static var sheet: String? { value("DEMO_SHEET") }
-    static var seedPulls: Bool { value("DEMO_SEED_PULLS") == "1" }
+    /// How many bottles to pre-fill: 0 = none, 1 = the standard five, more = that many.
+    static var seedPulls: Int { value("DEMO_SEED_PULLS").flatMap(Int.init) ?? 0 }
 
     static var ripStage: String? { value("DEMO_RIP_STAGE") }
 

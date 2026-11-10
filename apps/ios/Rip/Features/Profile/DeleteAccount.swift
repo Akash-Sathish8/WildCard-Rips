@@ -5,7 +5,7 @@ enum DeleteAccountCopy {
     static func message(balance: Cents, bottles: Int) -> String {
         var losses: [String] = []
         if balance > .zero { losses.append("your \(balance.formatted) balance") }
-        if bottles > 0 { losses.append(bottles == 1 ? "1 bottle in your vault" : "\(bottles) bottles in your vault") }
+        if bottles > 0 { losses.append(bottles == 1 ? "1 bottle in your collection" : "\(bottles) bottles in your collection") }
         let tail = "This can't be undone."
         guard !losses.isEmpty else { return "Your account and everything in it will be gone for good. \(tail)" }
         return "You'll give up \(losses.joined(separator: " and ")). Your account will be gone for good. \(tail)"
@@ -15,7 +15,7 @@ enum DeleteAccountCopy {
 private struct DeleteAccountConfirmation: ViewModifier {
     @Environment(AppModel.self) private var app
     @Binding var isPresented: Bool
-    /// Bottles still in the vault, counted when the dialog opens.
+    /// Bottles still in the collection, counted when the dialog opens.
     @State private var bottles = 0
     @State private var deleting = false
     @State private var error: String?

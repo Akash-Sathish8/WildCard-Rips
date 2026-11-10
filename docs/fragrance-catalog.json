@@ -3,7 +3,7 @@
  "packs": [
   {
    "slug": "minis",
-   "name": "Minis",
+   "name": "Deuce",
    "tier": "minis",
    "audience": "him",
    "price": 15,
@@ -12,7 +12,7 @@
   },
   {
    "slug": "daily-wear",
-   "name": "Daily Wear",
+   "name": "Jack",
    "tier": "starter",
    "audience": "him",
    "price": 25,
@@ -21,7 +21,7 @@
   },
   {
    "slug": "designer-edit",
-   "name": "Designer Edit",
+   "name": "King",
    "tier": "core",
    "audience": "him",
    "price": 100,
@@ -30,7 +30,7 @@
   },
   {
    "slug": "niche-reserve",
-   "name": "Niche Reserve",
+   "name": "Ace",
    "tier": "elite",
    "audience": "him",
    "price": 500,
@@ -39,7 +39,7 @@
   },
   {
    "slug": "her-minis",
-   "name": "Minis",
+   "name": "Deuce",
    "tier": "minis",
    "audience": "her",
    "price": 15,
@@ -48,7 +48,7 @@
   },
   {
    "slug": "her-daily-wear",
-   "name": "Daily Wear",
+   "name": "Jack",
    "tier": "starter",
    "audience": "her",
    "price": 25,
@@ -57,7 +57,7 @@
   },
   {
    "slug": "her-designer-edit",
-   "name": "Designer Edit",
+   "name": "King",
    "tier": "core",
    "audience": "her",
    "price": 100,
@@ -66,7 +66,7 @@
   },
   {
    "slug": "her-niche-reserve",
-   "name": "Niche Reserve",
+   "name": "Ace",
    "tier": "elite",
    "audience": "her",
    "price": 250,
@@ -24058,7 +24058,7 @@
    {
     "key": "dior-jadore-edp-5",
     "brand": "Dior",
-    "name": "Jadore",
+    "name": "J'adore",
     "conc": "edp",
     "ml": 5,
     "condition": "sealed",
@@ -25091,7 +25091,7 @@
    {
     "key": "dior-jadore-edt-8",
     "brand": "Dior",
-    "name": "Jadore",
+    "name": "J'adore",
     "conc": "edt",
     "ml": 8,
     "condition": "sealed",
@@ -30625,7 +30625,7 @@
    {
     "key": "dior-jadore-edp-100",
     "brand": "Dior",
-    "name": "Jadore",
+    "name": "J'adore",
     "conc": "edp",
     "ml": 100,
     "condition": "sealed",
@@ -34087,7 +34087,7 @@
    {
     "key": "dior-jadore-edp-5",
     "brand": "Dior",
-    "name": "Jadore",
+    "name": "J'adore",
     "conc": "edp",
     "ml": 5,
     "condition": "sealed",
@@ -38862,7 +38862,7 @@
    {
     "key": "dior-jadore-parfum-d-eau-edp-100",
     "brand": "Dior",
-    "name": "Jadore Parfum d'Eau",
+    "name": "J'adore Parfum d'Eau",
     "conc": "edp",
     "ml": 100,
     "condition": "sealed",
@@ -38897,7 +38897,7 @@
    {
     "key": "dior-jadore-edp-100",
     "brand": "Dior",
-    "name": "Jadore",
+    "name": "J'adore",
     "conc": "edp",
     "ml": 100,
     "condition": "sealed",
@@ -39039,7 +39039,7 @@
    {
     "key": "dior-jadore-edt-100",
     "brand": "Dior",
-    "name": "Jadore",
+    "name": "J'adore",
     "conc": "edt",
     "ml": 100,
     "condition": "sealed",
@@ -45355,7 +45355,7 @@
    {
     "key": "dior-jadore-l-or-parfum-80",
     "brand": "Dior",
-    "name": "Jadore L'Or",
+    "name": "J'adore L'Or",
     "conc": "parfum",
     "ml": 80,
     "condition": "sealed",
@@ -45692,7 +45692,7 @@
    {
     "key": "dior-jadore-parfum-d-eau-edp-100",
     "brand": "Dior",
-    "name": "Jadore Parfum d'Eau",
+    "name": "J'adore Parfum d'Eau",
     "conc": "edp",
     "ml": 100,
     "condition": "sealed",
@@ -45780,7 +45780,7 @@
    {
     "key": "dior-jadore-edp-100",
     "brand": "Dior",
-    "name": "Jadore",
+    "name": "J'adore",
     "conc": "edp",
     "ml": 100,
     "condition": "sealed",
@@ -45975,7 +45975,7 @@
    {
     "key": "dior-jadore-edt-100",
     "brand": "Dior",
-    "name": "Jadore",
+    "name": "J'adore",
     "conc": "edt",
     "ml": 100,
     "condition": "sealed",

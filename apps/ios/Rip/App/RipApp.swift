@@ -61,7 +61,7 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
-    enum TabID: Hashable { case packs, vault, wallet, profile }
+    enum TabID: Hashable { case packs, collection, wallet, profile }
     @State private var selection: TabID = MainTabs.initialTab
 
     var body: some View {
@@ -69,8 +69,8 @@ struct MainTabs: View {
             Tab("Packs", systemImage: "square.stack.3d.up", value: TabID.packs) {
                 PacksView()
             }
-            Tab("Vault", systemImage: "archivebox", value: TabID.vault) {
-                VaultView()
+            Tab("Collection", systemImage: "cabinet", value: TabID.collection) {
+                CollectionView()
             }
             Tab("Wallet", systemImage: "wallet.bifold", value: TabID.wallet) {
                 WalletView()
@@ -79,11 +79,12 @@ struct MainTabs: View {
                 ProfileView()
             }
         }
+        .sensoryFeedback(.selection, trigger: selection)
     }
 
     private static var initialTab: TabID {
         switch Demo.screen {
-        case "vault": .vault
+        case "collection", "vault": .collection
         case "wallet": .wallet
         case "profile", "fairness", "how-it-works": .profile
         default: .packs

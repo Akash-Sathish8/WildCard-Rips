@@ -1,29 +1,5 @@
 import SwiftUI
 
-/// Slowly turning light rays behind a hit.
-struct LightRays: View {
-    let color: Color
-    var intensity: Double
-    var rays: Int = 14
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            let stops: [Gradient.Stop] = (0..<rays * 2).map { i in
-                .init(color: i.isMultiple(of: 2) ? color.opacity(0.55) : color.opacity(0), location: Double(i) / Double(rays * 2))
-            }
-            AngularGradient(gradient: Gradient(stops: stops + [.init(color: color.opacity(0.55), location: 1)]), center: .center, angle: .degrees(t * 9))
-                .mask {
-                    RadialGradient(colors: [.white, .white.opacity(0.4), .clear], center: .center, startRadius: 30, endRadius: 360)
-                }
-                .opacity(intensity)
-                .blendMode(.plusLighter)
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
 /// Small deterministic RNG for visual effects (never used for anything that matters).
 struct SeededRandom {
     private var state: UInt64

@@ -263,7 +263,9 @@ struct VaultActionResponse: Codable, Sendable { let pull: PullView }
 struct VaultResponse: Codable, Sendable { let items: [PullView]; let totalValueCents: Cents }
 struct WalletResponse: Codable, Sendable { let balanceCents: Cents; let transactions: [WalletTransaction] }
 struct DepositInfo: Codable, Sendable { let id: String; let status: String; let amountCents: Cents }
-struct DepositResponse: Codable, Sendable { let deposit: DepositInfo; let clientSecret: String?; let balanceCents: Cents }
+/// `clientSecret` and `publishableKey` are set when a card payment is still to be made (Stripe); null when the deposit settled at once.
+struct DepositResponse: Codable, Sendable { let deposit: DepositInfo; let clientSecret: String?; let publishableKey: String?; let balanceCents: Cents }
+struct DepositStatusResponse: Codable, Sendable { let deposit: DepositInfo; let balanceCents: Cents }
 struct RevealedSeed: Codable, Sendable, Hashable { let serverSeed: String; let serverSeedHash: String; let clientSeed: String; let noncesUsed: Int }
 struct RotateResponse: Codable, Sendable { let revealed: RevealedSeed; let next: FairnessState }
 

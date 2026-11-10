@@ -31,11 +31,11 @@ struct ProfileView: View {
 
                 Section {
                     Button { showHowItWorks = true } label: {
-                        Label("How WildCard works", systemImage: "sparkles.rectangle.stack")
+                        DisclosureLabel("How WildCard works", systemImage: "sparkles.rectangle.stack")
                     }
                     .foregroundStyle(Theme.textPrimary)
                     NavigationLink(value: "fairness") {
-                        Label("Provably fair", systemImage: "checkmark.shield")
+                        Label("Provable Odds", systemImage: "checkmark.shield")
                     }
                     Button { editingAddress = true } label: {
                         Label {
@@ -47,16 +47,13 @@ struct ProfileView: View {
                         } icon: { Image(systemName: "house") }
                     }
                     .foregroundStyle(Theme.textPrimary)
-                    Label {
-                        HStack { Text("Spending limits"); Spacer(); Text("Soon").foregroundStyle(Theme.textTertiary) }
-                    } icon: { Image(systemName: "gauge.with.dots.needle.33percent") }
                 }
                 .listRowBackground(Theme.surface)
 
                 Section {
-                    Link(destination: Links.support) { Label("Help", systemImage: "questionmark.circle") }
-                    Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
-                    Link(destination: Links.terms) { Label("Terms", systemImage: "doc.text") }
+                    Link(destination: Links.support) { DisclosureLabel("Help", systemImage: "questionmark.circle") }
+                    Link(destination: Links.privacy) { DisclosureLabel("Privacy Policy", systemImage: "hand.raised") }
+                    Link(destination: Links.terms) { DisclosureLabel("Terms", systemImage: "doc.text") }
                 }
                 .foregroundStyle(Theme.textPrimary)
                 .listRowBackground(Theme.surface)
@@ -69,6 +66,7 @@ struct ProfileView: View {
                 .listRowBackground(Theme.surface)
             }
             .deleteAccountConfirmation(isPresented: $confirmingDelete)
+            .sensoryFeedback(.warning, trigger: confirmingDelete) { _, now in now }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Profile")
@@ -183,7 +181,7 @@ struct FairnessView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle("Provably fair")
+        .navigationTitle("Provable Odds")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             clientSeed = app.fairness?.clientSeed ?? ""
@@ -220,6 +218,35 @@ struct FairnessView: View {
             Haptics.shared.success()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A row label with the list's disclosure arrow. Buttons and links in a List don't get one
+/// (only NavigationLink does), so rows that open something draw the same arrow themselves.
+struct DisclosureLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Label {
+            HStack {
+                Text(title)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward")
+                    .font(.body.weight(.semibold))
+                    .imageScale(.small)
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    .padding(.trailing, 2)
+                    .accessibilityHidden(true)
+            }
+        } icon: {
+            Image(systemName: systemImage)
         }
     }
 }

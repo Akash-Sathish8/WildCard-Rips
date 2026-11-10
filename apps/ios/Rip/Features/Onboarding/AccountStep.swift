@@ -212,7 +212,12 @@ struct AccountStep: View {
         }
     }
 
-    private var canSendCode: Bool { email.contains("@") && !password.isEmpty }
+    private var canSendCode: Bool {
+        #if DEBUG
+        if DevLogin.matches(email: email, password: password) { return true }
+        #endif
+        return email.contains("@") && !password.isEmpty
+    }
 
     private var codeForm: some View {
         VStack(spacing: 12) {
@@ -323,6 +328,18 @@ struct AccountStep: View {
         error = nil
         working = .email
         defer { working = nil }
+        #if DEBUG
+        if DevLogin.matches(email: email, password: password) {
+            do {
+                let user = try await DevLogin.signIn(app.api)
+                Haptics.shared.success()
+                await app.didSignIn(user)
+            } catch {
+                show(error.localizedDescription)
+            }
+            return
+        }
+        #endif
         do {
             let res = try await app.api.startEmailAuth(email: normalizedEmail, password: password)
             #if DEBUG
@@ -360,3 +377,35 @@ struct AccountStep: View {
         }
     }
 }
+
+#if DEBUG
+/// Debug builds only: "user" / "pwd" signs straight in as the seeded demo account, with no
+/// code to type. Compiled out of Release, so a shipped app has no fixed login.
+/// Works with the in-app mock and with the local API (it exposes the code when email goes
+/// to the console). Against an API that really sends email there is no code to read, so it
+/// says so instead.
+enum DevLogin {
+    static let username = "user"
+    static let password = "pwd"
+    /// The account it signs in as: the one `pnpm db:seed` creates (and the mock mirrors).
+    static let email = "demo@rip.local"
+    static let accountPassword = "wildcard-demo"
+
+    static func matches(email: String, password: String) -> Bool {
+        email.trimmingCharacters(in: .whitespaces).lowercased() == username && password == Self.password
+    }
+
+    static func signIn(_ api: any APIClient) async throws -> User {
+        let start = try await api.startEmailAuth(email: email, password: accountPassword)
+        guard let code = start.devCode else {
+            throw DevLoginError.noCode
+        }
+        return try await api.verifyEmailAuth(email: email, code: code).user
+    }
+
+    enum DevLoginError: LocalizedError {
+        case noCode
+        var errorDescription: String? { "Dev login needs the local API with console email." }
+    }
+}
+#endif

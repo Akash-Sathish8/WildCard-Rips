@@ -37,7 +37,9 @@ struct RipView: View {
                     standalone: false,
                     reserved: EdgeInsets(top: Self.topBarHeight, leading: 0, bottom: showPanel ? panelHeight : 0, trailing: 0),
                     exit: exit,
-                    onOpened: { opened() }
+                    onOpened: { opened() },
+                    panelUp: showPanel,
+                    quick: run > 0
                 )
                 .id(run)
 
@@ -77,6 +79,7 @@ struct RipView: View {
         .background(Theme.stage)
         .preferredColorScheme(.dark)
         .task { await start() }
+        .sensoryFeedback(.error, trigger: model?.purchaseError != nil) { _, failed in failed }
         .sheet(isPresented: $showVerify) {
             if let pull { PullFairnessSheet(pull: pull) }
         }
@@ -110,8 +113,8 @@ struct RipView: View {
                 .keyframeAnimator(initialValue: 1.0, trigger: pillCatch) { content, scale in
                     content.scaleEffect(scale)
                 } keyframes: { _ in
-                    CubicKeyframe(1.12, duration: 0.12)
-                    SpringKeyframe(1.0, duration: 0.45, spring: .bouncy)
+                    CubicKeyframe(1.12, duration: Demo.seconds(0.12))
+                    SpringKeyframe(1.0, duration: Demo.seconds(0.45), spring: Spring.bouncy.paced)
                 }
                 .layoutPriority(1)
         }
@@ -127,6 +130,7 @@ struct RipView: View {
             model = RipModel(pack: pack, api: app.api, onBalance: { app.apply(balance: $0) }, onHoldingsChanged: { app.holdingsChanged() })
         }
         Haptics.shared.prepare()
+        Sounds.shared.prepare()
         await model?.buy()
     }
 
@@ -135,7 +139,8 @@ struct RipView: View {
         #if DEBUG
         if Demo.ripStage == "sold" || Demo.ripStage == "vaulted" {
             Task {
-                try? await Task.sleep(for: .milliseconds(900))
+                // After the value has finished counting up.
+                try? await Task.sleep(for: .seconds(Demo.seconds(3)))
                 if Demo.ripStage == "sold" { await sell() } else { await vault() }
             }
         }
@@ -147,9 +152,10 @@ struct RipView: View {
         await model.sell()
         if case .sold = model.decision {
             Haptics.shared.success()
+            Sounds.shared.play(.landWin, volume: 0.7)
             withAnimation(reduceMotion ? Motion.fade : Motion.momentum) { exit = .toBalance }
             // The pill catches the bottle as it arrives.
-            try? await Task.sleep(for: .milliseconds(reduceMotion ? 0 : 300))
+            try? await Task.sleep(for: .seconds(Demo.seconds(reduceMotion ? 0 : 0.3)))
             pillCatch += 1
         } else if case .failed = model.decision {
             Haptics.shared.error()
@@ -160,7 +166,8 @@ struct RipView: View {
         guard let model else { return }
         await model.keepInVault()
         if case .vaulted = model.decision {
-            Haptics.shared.tap()
+            Haptics.shared.keep()
+            Sounds.shared.play(.landEven, volume: 0.8)
             withAnimation(reduceMotion ? Motion.fade : Motion.momentum) { exit = .toVault }
         }
     }

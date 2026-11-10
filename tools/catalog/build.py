@@ -43,6 +43,15 @@ def slug(s):
 def key_of(brand, name, conc, ml, year=None):
     return slug(f"{brand}-{name}-{conc}-{ml}" + (f"-{year}" if year else ""))
 
+# How the retailer's feed spells a name -> how the house does. Only what's shown changes:
+# keys keep the feed's spelling, so photos and seeded rows still match.
+DISPLAY = [(re.compile(r"^Jadore\b"), "J'adore")]
+
+def display(name):
+    for pattern, proper in DISPLAY:
+        name = pattern.sub(proper, name)
+    return name
+
 def split_name(designer, line):
     brand = BRAND.get(designer, designer)
     prefixes = PREFIX.get(brand, []) + [designer, brand]
@@ -80,24 +89,24 @@ def solve(fmvs, price, target=0.90):
     return w, ev(w)
 
 # Two shelves, one per audience. Each mirrors the same four tiers; a pack's pool only draws
-# its audience's bottles plus unisex ones. Her Niche Reserve is priced at $250 because the
+# its audience's bottles plus unisex ones. Her Ace is priced at $250 because the
 # women's market tops out lower: at $500 its best bottle would be under 2x the price.
 PACKS = [
-    dict(slug="minis", name="Minis", tier="minis", audience="him", price=15, pool="minis",
+    dict(slug="minis", name="Deuce", tier="minis", audience="him", price=15, pool="minis",
          description="Travel sprays and minis from the houses everyone knows."),
-    dict(slug="daily-wear", name="Daily Wear", tier="starter", audience="him", price=25, pool="starter",
+    dict(slug="daily-wear", name="Jack", tier="starter", audience="him", price=25, pool="starter",
          description="Everyday colognes and travel sprays, with a shot at niche."),
-    dict(slug="designer-edit", name="Designer Edit", tier="core", audience="him", price=100, pool="core",
+    dict(slug="designer-edit", name="King", tier="core", audience="him", price=100, pool="core",
          description="Full-size designer bottles, with niche houses at the top."),
-    dict(slug="niche-reserve", name="Niche Reserve", tier="elite", audience="him", price=500, pool="elite",
+    dict(slug="niche-reserve", name="Ace", tier="elite", audience="him", price=500, pool="elite",
          description="Niche and luxury houses, up to a 2010 Aventus flacon."),
-    dict(slug="her-minis", name="Minis", tier="minis", audience="her", price=15, pool="her-minis",
+    dict(slug="her-minis", name="Deuce", tier="minis", audience="her", price=15, pool="her-minis",
          description="Travel sprays and minis of the perfumes everyone knows."),
-    dict(slug="her-daily-wear", name="Daily Wear", tier="starter", audience="her", price=25, pool="her-starter",
+    dict(slug="her-daily-wear", name="Jack", tier="starter", audience="her", price=25, pool="her-starter",
          description="Everyday perfumes and travel sprays, with a shot at niche."),
-    dict(slug="her-designer-edit", name="Designer Edit", tier="core", audience="her", price=100, pool="her-core",
+    dict(slug="her-designer-edit", name="King", tier="core", audience="her", price=100, pool="her-core",
          description="Full-size designer perfumes, with niche houses at the top."),
-    dict(slug="her-niche-reserve", name="Niche Reserve", tier="elite", audience="her", price=250, pool="her-elite",
+    dict(slug="her-niche-reserve", name="Ace", tier="elite", audience="her", price=250, pool="her-elite",
          description="Niche and luxury houses, from Kurkdjian to Bond No. 9."),
 ]
 
@@ -141,7 +150,7 @@ def main(harvest_path, catalog_path):
             k = key_of(brand, name, conc, ml)
             if k in curated or k in harvested:
                 continue
-            item = dict(key=k, brand=brand, name=name, conc=conc, ml=int(ml), condition="sealed", family=family,
+            item = dict(key=k, brand=brand, name=display(name), conc=conc, ml=int(ml), condition="sealed", family=family,
                         guideCents=int(round(price * 100)), units=1, gender=gender, source="fragrancenet", sku=str(sku),
                         reviews=reviews, rating=score)
             if launched:

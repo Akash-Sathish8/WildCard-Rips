@@ -1,0 +1,117 @@
+import SwiftUI
+
+/// The shelves: every bottle you own, four to a shelf. The wall gains a shelf as the
+/// collection grows, and scrolls with the page.
+struct CollectionShelves: View {
+    let pulls: [PullView]
+    /// False until the first load lands; the shelves stand empty meanwhile.
+    let loaded: Bool
+    let metrics: ShelfMetrics
+    let palette: ShelfPalette
+    let dark: Bool
+    var onSelect: (PullView) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Bottles on the first shelves rise into place once, the first time they show.
+    @State private var appeared = false
+
+    var body: some View {
+        let shelves = ShelfLayout.shelves(pulls)
+        LazyVStack(spacing: 0) {
+            ForEach(0..<ShelfLayout.shelfCount(bottles: pulls.count), id: \.self) { index in
+                ShelfRow(pulls: index < shelves.count ? shelves[index] : [], index: index, metrics: metrics, palette: palette, dark: dark,
+                         visible: index > 1 || appeared, reduceMotion: reduceMotion, onSelect: onSelect)
+                    .overlay(alignment: .top) {
+                        if index == 0 { status.frame(height: metrics.bay) }
+                    }
+            }
+        }
+        .task(id: pulls.isEmpty) {
+            if !pulls.isEmpty { appeared = true }
+        }
+    }
+
+    /// On the wall over the first shelf while there's nothing to stand on it.
+    @ViewBuilder
+    private var status: some View {
+        if !loaded {
+            ProgressView().tint(palette.wallText)
+        } else if pulls.isEmpty {
+            Text("Bottles you keep stand here.")
+                .font(.ripSubheadline)
+                .foregroundStyle(palette.wallText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+    }
+}
+
+/// One shelf, the wall above it, and the bottles standing on it.
+private struct ShelfRow: View {
+    let pulls: [PullView]
+    let index: Int
+    let metrics: ShelfMetrics
+    let palette: ShelfPalette
+    let dark: Bool
+    let visible: Bool
+    let reduceMotion: Bool
+    var onSelect: (PullView) -> Void
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(pulls.enumerated()), id: \.element.id) { place, pull in
+                let scale = ShelfLayout.scale(sizeMl: pull.item.sizeMl)
+                ShelfBottle(pull: pull, palette: palette) { onSelect(pull) }
+                    .frame(width: metrics.bottleWidth(scale: scale), height: metrics.height(scale: scale))
+                    .entrance(visible, index: index * ShelfLayout.perShelf + place, reduceMotion: reduceMotion)
+                    .position(metrics.center(place: place, scale: scale))
+            }
+        }
+        .frame(width: metrics.width, height: metrics.rowHeight, alignment: .topLeading)
+        // Reflections stop at the board's front edge.
+        .mask(alignment: .top) { Rectangle().frame(height: metrics.bay + metrics.topDepth) }
+        .background(alignment: .top) {
+            ShelfBoard(metrics: metrics, palette: palette, seed: UInt64(index) &* 7)
+                .offset(y: metrics.bay)
+        }
+        .background(alignment: .bottom) {
+            if dark {
+                // Display light: the wall behind the bottles glows, warmest at the board.
+                RadialGradient(colors: [palette.wallLight.opacity(0.13), palette.wallLight.opacity(0.04), .clear],
+                               center: .bottom, startRadius: 0, endRadius: metrics.shelfWidth * 0.62)
+                    .frame(width: metrics.shelfWidth, height: metrics.bay)
+                    .padding(.bottom, metrics.topDepth + metrics.edge)
+                    .blendMode(.plusLighter)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A bottle standing on a shelf. Tap it for its page.
+private struct ShelfBottle: View {
+    let pull: PullView
+    let palette: ShelfPalette
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ItemVisual(item: pull.item, reflection: palette.reflection, drawnWhileLoading: false)
+                .background(alignment: .bottom) {
+                    // Where the glass meets the wood.
+                    GeometryReader { geo in
+                        let d = geo.size.width * 0.72
+                        Circle()
+                            .fill(RadialGradient(colors: [palette.contact, palette.contact.opacity(0)], center: .center, startRadius: 0, endRadius: d / 2))
+                            .frame(width: d, height: d)
+                            .scaleEffect(x: 1, y: 0.16)
+                            .position(x: geo.size.width / 2, y: geo.size.height)
+                    }
+                }
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressableStyle(scale: 0.97))
+        .accessibilityLabel("\(pull.item.title), \(pull.item.fmvCents.formatted), \(pull.rarity.label)")
+    }
+}

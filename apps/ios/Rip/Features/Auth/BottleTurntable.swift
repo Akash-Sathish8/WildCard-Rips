@@ -20,8 +20,7 @@ struct BottleTurntable: View {
         "chanel-bleu-de-chanel-edp-100", "parfums-de-marly-layton-edp-125", "jean-paul-gaultier-le-male-edt-75",
     ]
 
-    /// The spotlight's color: the warm gold of the app icon's glow, softened.
-    private static let warm = Color(hex: 0xE9C98F)
+    private static let warm = Theme.warmLight
 
     private static let bottles: [BottleSpec] = [
         BottleSpec(silhouette: .block, cap: .wood, juice: BottleSpec.juice(forFamily: "woody"), smoked: false, fill: 1),

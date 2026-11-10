@@ -57,6 +57,8 @@ protocol APIClient: AnyObject {
 
     func wallet() async throws -> WalletResponse
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse
+    /// Checked after paying by card, until the server has credited the deposit.
+    func depositStatus(id: String) async throws -> DepositStatusResponse
 
     func setClientSeed(_ seed: String) async throws -> FairnessState
     func rotateSeed() async throws -> RotateResponse

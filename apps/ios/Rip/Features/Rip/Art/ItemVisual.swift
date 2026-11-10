@@ -46,24 +46,37 @@ struct ItemVisual: View {
     let item: ItemCard
     var tilt: CGSize = .zero
     var slosh: CGFloat = 0
+    /// 0...1: how strongly the surface under the bottle mirrors it. The mirror image is
+    /// drawn below the frame, so the bottle still stands on the frame's bottom edge.
+    var reflection: Double = 0
+    /// Show the drawn bottle while the photo loads. Off where many bottles scroll past
+    /// (the collection's shelves), so a fast scroll never flashes drawings before the photos land.
+    var drawnWhileLoading = true
+    /// 0...1: a band of light crossing the glass, left to right, once. nil = none. Animate it
+    /// for the moment a light finds the bottle.
+    var glint: Double? = nil
 
     @State private var photo: UIImage?
+    /// The photo was asked for and didn't come.
+    @State private var photoMissing = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
             if let photo {
-                PhotoBottle(image: photo, tilt: tilt)
+                PhotoBottle(image: photo, tilt: tilt, reflection: reflection, glint: glint)
                     .transition(.blurReplace)
-            } else {
+            } else if drawnWhileLoading || item.imageUrl == nil || photoMissing {
                 BottleArt(spec: item.bottle, tilt: tilt, slosh: slosh)
                     .transition(.blurReplace)
             }
         }
-        .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.28), value: photo != nil)
+        .animation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.28).paced, value: photo != nil)
         .task(id: item.imageUrl) {
+            photoMissing = false
             guard let url = item.imageUrl else { photo = nil; return }
             if let hit = ImagePipeline.shared.cached(url) { photo = hit; return }
             photo = await ImagePipeline.shared.image(for: url)
+            photoMissing = photo == nil
         }
     }
 }
@@ -73,10 +86,23 @@ struct ItemVisual: View {
 private struct PhotoBottle: View {
     let image: UIImage
     var tilt: CGSize
+    var reflection: Double = 0
+    var glint: Double? = nil
 
     var body: some View {
         let shape = Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
         shape
+            .overlay(alignment: .bottom) {
+                if reflection > 0 {
+                    // The mirror image: the foot of the bottle, flipped under itself and
+                    // fading out fast, the way polished wood gives back what stands on it.
+                    shape
+                        .mask(LinearGradient(colors: [.clear, .white], startPoint: UnitPoint(x: 0.5, y: 0.5), endPoint: .bottom))
+                        .scaleEffect(x: 1, y: -1, anchor: .bottom)
+                        .opacity(reflection)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay {
                 LinearGradient(stops: [
                     .init(color: .white.opacity(0), location: max(0, 0.25 + tilt.width * 0.3)),
@@ -86,6 +112,25 @@ private struct PhotoBottle: View {
                 .blendMode(.plusLighter)
                 .mask { shape }
                 .allowsHitTesting(false)
+            }
+            .overlay {
+                if let glint {
+                    // A hard, narrow highlight travelling across the glass: off the left edge
+                    // at 0, off the right at 1.
+                    GeometryReader { geo in
+                        LinearGradient(stops: [
+                            .init(color: .white.opacity(0), location: 0),
+                            .init(color: .white.opacity(0.85), location: 0.5),
+                            .init(color: .white.opacity(0), location: 1),
+                        ], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: geo.size.width * 0.34, height: geo.size.height * 1.6)
+                        .rotationEffect(.degrees(18))
+                        .position(x: geo.size.width * (-0.4 + 1.8 * glint), y: geo.size.height / 2)
+                    }
+                    .blendMode(.plusLighter)
+                    .mask { shape }
+                    .allowsHitTesting(false)
+                }
             }
             .rotation3DEffect(.degrees(Double(tilt.width) * 7), axis: (0, 1, 0), anchor: .bottom, perspective: 0.5)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)

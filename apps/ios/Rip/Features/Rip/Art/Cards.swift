@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Proportions of the item card (the Vault tab's detail view).
+/// Proportions of the item card (the Collection tab's detail view).
 enum CardMetrics {
     static let aspect: CGFloat = 0.68
     static let corner: CGFloat = 18

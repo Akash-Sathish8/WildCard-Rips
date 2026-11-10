@@ -52,9 +52,9 @@ shot 19-rip-decision-common 8.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=decision DEMO_RAR
 shot 20-rip-sold 12.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=sold DEMO_RARITY=epic DEMO_PACK=niche-reserve
 shot 21-rip-vaulted 12.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=vaulted DEMO_RARITY=rare
 shot 22-rip-error 4.5 DEMO_SCREEN=rip DEMO_RIP_STAGE=error
-shot 23-vault 3 DEMO_SCREEN=vault DEMO_SEED_PULLS=1
-shot 24-vault-bottom 3 DEMO_SCREEN=vault DEMO_SEED_PULLS=1 DEMO_SCROLL=bottom
-shot 25-vault-item 4 DEMO_SCREEN=vault DEMO_SEED_PULLS=1 DEMO_SHEET=item
+shot 23-collection 3 DEMO_SCREEN=collection DEMO_SEED_PULLS=1
+shot 24-collection-end 3 DEMO_SCREEN=collection DEMO_SEED_PULLS=24 DEMO_SCROLL=bottom
+shot 25-collection-item 4 DEMO_SCREEN=collection DEMO_SEED_PULLS=1 DEMO_SHEET=item
 shot 26-wallet 3 DEMO_SCREEN=wallet DEMO_SEED_PULLS=1
 shot 27-deposit 4 DEMO_SCREEN=wallet DEMO_SEED_PULLS=1 DEMO_SHEET=deposit
 shot 28-profile 3 DEMO_SCREEN=profile

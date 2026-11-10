@@ -22,6 +22,7 @@ final class MockAPIClient: APIClient {
     private var signedIn: Bool { account != nil }
     private var balance = Cents(100_000)
     private var transactions: [WalletTransaction] = []
+    private var deposits: [String: DepositInfo] = [:]
     private var serverSeed = MockAPIClient.randomHex(32)
     private var clientSeed = String(UUID().uuidString.prefix(12)).lowercased().replacingOccurrences(of: "-", with: "")
     private var nonce = 0
@@ -29,7 +30,7 @@ final class MockAPIClient: APIClient {
     private var order: [String] = []
     private var idempotent: [String: PurchaseResponse] = [:]
     private var sold: [String: SellResponse] = [:]
-    private var now: () -> Date = Date.init
+    private var now: () -> Date = { Demo.now }
 
     /// DEBUG only: steer demo pulls to a rarity by consuming nonces until one lands there.
     /// Every pull still carries a valid proof for the nonce it actually used.
@@ -44,6 +45,7 @@ final class MockAPIClient: APIClient {
 
     init(start: Start) {
         account = Self.account(start)
+        passwords[Self.demoEmail] = "wildcard-demo"
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: balance, createdAt: Date().addingTimeInterval(-86_400)))
     }
 
@@ -267,10 +269,20 @@ final class MockAPIClient: APIClient {
 
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse {
         try await pause()
-        guard (100...1_000_000).contains(amount.value) else { throw APIError.server(status: 400, code: "VALIDATION", message: "Deposits must be between $1.00 and $10,000.00.") }
+        guard (Cents.minDeposit.value...Cents.maxDeposit.value).contains(amount.value) else {
+            throw APIError.server(status: 400, code: "VALIDATION", message: "Deposits must be between $10.00 and $10,000.00.")
+        }
         balance = balance + amount
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: amount, createdAt: now()))
-        return DepositResponse(deposit: DepositInfo(id: UUID().uuidString, status: "succeeded", amountCents: amount), clientSecret: nil, balanceCents: balance)
+        let info = DepositInfo(id: UUID().uuidString, status: "succeeded", amountCents: amount)
+        deposits[info.id] = info
+        return DepositResponse(deposit: info, clientSecret: nil, publishableKey: nil, balanceCents: balance)
+    }
+
+    func depositStatus(id: String) async throws -> DepositStatusResponse {
+        try await pause(short: true)
+        guard let info = deposits[id] else { throw APIError.server(status: 404, code: "NOT_FOUND", message: "Deposit not found") }
+        return DepositStatusResponse(deposit: info, balanceCents: balance)
     }
 
     // MARK: Fairness
@@ -303,7 +315,7 @@ final class MockAPIClient: APIClient {
         let savedLatency = latency
         let savedRarity = forcedRarity
         latency = .zero
-        if Demo.seedPulls {
+        if Demo.seedPulls > 0 {
             let plan: [(String, Rarity)] = [
                 ("niche-reserve", .legendary), ("designer-edit", .epic), ("daily-wear", .rare),
                 ("designer-edit", .uncommon), ("daily-wear", .common),
@@ -311,6 +323,16 @@ final class MockAPIClient: APIClient {
             for (slug, rarity) in plan {
                 guard let pack = catalog.first(where: { $0.slug == slug }) else { continue }
                 forcedRarity = rarity
+                if let res = try? await purchase(packId: pack.id, expectedPrice: nil, idempotencyKey: IdempotencyKey.make("demo")) {
+                    _ = try? await keepInVault(pullId: res.pull.id)
+                }
+            }
+            // A bigger collection for a full wall of shelves: unsteered pulls across every pack,
+            // paid for with a top-up so the balance on screen stays where the five left it.
+            forcedRarity = nil
+            for i in 0..<max(0, Demo.seedPulls - plan.count) {
+                let pack = catalog[i % catalog.count]
+                balance = balance + Cents(pack.price)
                 if let res = try? await purchase(packId: pack.id, expectedPrice: nil, idempotencyKey: IdempotencyKey.make("demo")) {
                     _ = try? await keepInVault(pullId: res.pull.id)
                 }
@@ -339,16 +361,22 @@ final class MockAPIClient: APIClient {
 
     /// Sign-in creates a new account with nothing filled in, so the full onboarding runs.
     private func signIn(email: String, displayName: String?) -> AuthVerifyResponse {
-        let user = User(id: Self.userID, email: email.lowercased(), displayName: displayName, role: .user, kycStatus: .none, createdAt: now())
+        var user = User(id: Self.userID, email: email.lowercased(), displayName: displayName, role: .user, kycStatus: .none, createdAt: now())
+        // The seeded demo account is already set up, as it is on the local API.
+        if email.lowercased() == Self.demoEmail, let demo = Self.account(.onboarded, email: Self.demoEmail) {
+            user = demo
+        }
         account = user
         return AuthVerifyResponse(token: "mock", user: user)
     }
 
     private static let userID = "00000000-0000-4000-8000-00000000c0de"
+    /// Same as the API's seed (apps/api/src/scripts/seed.ts).
+    private static let demoEmail = "demo@rip.local"
 
-    private static func account(_ start: Start) -> User? {
+    private static func account(_ start: Start, email: String = "jordan@example.com") -> User? {
         guard start != .signedOut else { return nil }
-        var user = User(id: userID, email: "jordan@example.com", displayName: "Jordan Ellis", role: .user, kycStatus: .none, createdAt: Date().addingTimeInterval(-86_400 * 3))
+        var user = User(id: userID, email: email, displayName: "Jordan Ellis", role: .user, kycStatus: .none, createdAt: Date().addingTimeInterval(-86_400 * 3))
         if start != .fresh {
             user.legalName = LegalName(first: "Jordan", last: "Ellis")
             user.dateOfBirth = "1996-05-21"

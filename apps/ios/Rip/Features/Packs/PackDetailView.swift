@@ -1,5 +1,33 @@
 import SwiftUI
 
+/// The pack, large, on its panel. It owns the tilt sensor so the phone's motion redraws
+/// only this, not the whole page.
+private struct PackHero: View {
+    let detail: PackDetail
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tilt = TiltMotion()
+
+    var body: some View {
+        let theme = PackTheme.forTier(detail.tier, audience: detail.audience)
+        // The layout size is fixed by the frame alone; decorative layers live in
+        // background/overlay so they can never widen the scroll content.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: 336)
+            .background { PackPanel(theme: theme, spotRadius: 260) }
+            .overlay {
+                PackArt(name: detail.name, tier: detail.tier, audience: detail.audience, heroURL: detail.topItems.first?.imageUrl,
+                        tilt: tilt.tilt, sheen: .idle(delay: 0))
+                    .frame(width: 216)
+                    .rotation3DEffect(.degrees(Double(tilt.tilt.width) * 8), axis: (0, 1, 0), perspective: 0.6)
+            }
+            .clipShape(.rect(cornerRadius: Theme.radiusLarge, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).strokeBorder(Theme.hairline) }
+            .onAppear { if !reduceMotion { tilt.start() } }
+            .onDisappear { tilt.stop() }
+    }
+}
+
 struct PackDetailView: View {
     let packId: String
     @Environment(AppModel.self) private var app
@@ -8,8 +36,7 @@ struct PackDetailView: View {
     @State private var ripping = false
     @State private var depositing = false
     @State private var showAllOdds = false
-    @State private var showFairness = false
-    @State private var tilt = TiltMotion()
+    @State private var showOdds = false
 
     var body: some View {
         ScrollView {
@@ -30,18 +57,18 @@ struct PackDetailView: View {
         .task { await load() }
         .task {
             #if DEBUG
-            if Demo.sheet == "fairness", Demo.once("fairness-sheet") {
+            if Demo.sheet == "odds" || Demo.sheet == "fairness", Demo.once("odds-sheet") {
                 try? await Task.sleep(for: .milliseconds(600))
-                showFairness = true
+                showOdds = true
             }
             if Demo.screen == "rip", Demo.once("open-rip") {
                 try? await Task.sleep(for: .milliseconds(400))
+                // A big pool can still be loading: the cover has nothing to show until it's in.
+                while detail == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
                 ripping = true
             }
             #endif
         }
-        .onAppear { tilt.start() }
-        .onDisappear { tilt.stop() }
         .fullScreenCover(isPresented: $ripping, onDismiss: { Task { await load() } }) {
             if let detail {
                 RipView(pack: detail.summary, onClose: { ripping = false }, onAddFunds: {
@@ -53,98 +80,24 @@ struct PackDetailView: View {
             }
         }
         .sheet(isPresented: $depositing) { DepositSheet() }
-        .sheet(isPresented: $showFairness) { FairnessInfoSheet(fairness: detail?.fairness ?? app.fairness) }
+        .sheet(isPresented: $showOdds) {
+            if let detail { PackOddsSheet(detail: detail, fairness: detail.fairness ?? app.fairness) }
+        }
     }
 
     @ViewBuilder
     private func content(_ d: PackDetail) -> some View {
-        let theme = PackTheme.forTier(d.tier, audience: d.audience)
         VStack(alignment: .leading, spacing: 24) {
-            // Hero. The layout size is fixed by the frame alone; decorative layers
-            // live in background/overlay so they can never widen the scroll content.
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: 320)
-                .background {
-                    ZStack {
-                        LinearGradient(colors: [theme.base, theme.baseDeep], startPoint: .top, endPoint: .bottom)
-                        GuillocheRosette(loops: 12, layers: 10, inner: 0.2, amplitude: 0.2)
-                            .stroke(theme.foil.opacity(0.07), lineWidth: 0.5)
-                            .frame(width: 520, height: 520)
-                    }
-                }
-                .overlay {
-                    PackArt(name: d.name, tier: d.tier, audience: d.audience, price: d.priceCents, tilt: tilt.tilt)
-                        .frame(width: 168)
-                        .rotation3DEffect(.degrees(Double(tilt.tilt.width) * 8), axis: (0, 1, 0), perspective: 0.6)
-                }
-            .clipShape(.rect(cornerRadius: Theme.radiusLarge, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).strokeBorder(Theme.hairline) }
+            PackHero(detail: d)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(d.tier.uppercased()).eyebrow()
                 Text(d.name).font(.ripProductDisplay).foregroundStyle(Theme.textPrimary)
                 if let desc = d.description {
                     Text(desc).font(.ripBody).foregroundStyle(Theme.textSecondary)
                 }
             }
 
-            // Numbers
-            VStack(spacing: 14) {
-                AdaptiveStack(horizontalAlignment: .leading, spacing: 14) {
-                    StatView(label: "Avg. pull value", value: d.evCents.formatted)
-                    StatView(label: "Return", value: Ratio.percent(bps: d.evRatioBps))
-                }
-                Hairline()
-                AdaptiveStack(horizontalAlignment: .leading, spacing: 14) {
-                    StatView(label: "Beats the price", value: Ratio.percent(ppm: d.chanceAtLeastPricePpm))
-                    StatView(label: "Items in pool", value: "\(d.poolSize)")
-                }
-            }
-            .padding(16)
-            .surfaceCard()
-
-            // Rarity distribution
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Odds by tier").font(.ripHeadline).foregroundStyle(Theme.textPrimary)
-                    Spacer()
-                    Button { showFairness = true } label: {
-                        HStack(spacing: 4) {
-                            Text("Provably fair")
-                            Image(systemName: "info.circle")
-                        }
-                        .font(.ripFootnote.weight(.medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .padding(.vertical, 6)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityHint("How pulls are verified")
-                }
-                RarityBar(rows: d.rarityOdds)
-                VStack(spacing: 8) {
-                    ForEach(d.rarityOdds.reversed(), id: \.rarity) { row in
-                        AdaptiveStack(horizontalAlignment: .leading, spacing: 6) {
-                            RarityChip(rarity: row.rarity)
-                            AdaptiveSpacer()
-                            HStack(spacing: 10) {
-                                Text(Ratio.oneIn(ppm: row.probabilityPpm)).font(.ripFootnote).foregroundStyle(Theme.textTertiary).monospacedDigit().numberFit()
-                                Text(Ratio.percent(ppm: row.probabilityPpm))
-                                    .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(Theme.textPrimary)
-                                    .numberFit()
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                Text("Tier = value vs pack price. Legendary 5x+, Epic 2x to 5x, Rare 1x to 2x.")
-                    .font(.ripFootnote)
-                    .foregroundStyle(Theme.textTertiary)
-            }
-
-            // Every item and its odds
+            // Every bottle in the pack
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Every item", trailing: "\(d.poolSize) in pool")
                 // Lazy: big pools run to hundreds of bottles, each with a photo.
@@ -164,6 +117,19 @@ struct PackDetailView: View {
                 }
             }
 
+            // The odds, one tap away.
+            Button { showOdds = true } label: {
+                HStack(spacing: 4) {
+                    Text("Odds by tier")
+                    Image(systemName: "info.circle")
+                }
+                .font(.ripFootnote.weight(.medium))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.pressable)
+            .accessibilityHint("Chance of each tier, and how pulls are verified")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
@@ -183,7 +149,6 @@ struct PackDetailView: View {
                     Button("Restocking") {}.buttonStyle(.primary).disabled(true)
                 } else if affordable {
                     Button("Open pack") {
-                        Haptics.shared.tap()
                         ripping = true
                     }
                     .buttonStyle(.primary)
@@ -247,15 +212,68 @@ struct OddsRowView: View {
                     }
                 }
                 AdaptiveSpacer()
-                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
-                    Text(row.item.fmvCents.formatted).font(.ripSubheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.textPrimary).numberFit()
-                    Text(Ratio.percent(ppm: row.probabilityPpm)).font(.ripFootnote.monospacedDigit()).foregroundStyle(Theme.textTertiary).numberFit()
-                }
-                .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+                Text(row.item.fmvCents.formatted).font(.ripSubheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.textPrimary).numberFit()
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The pack's odds by tier, opened from the (i) at the foot of the pack page.
+private struct PackOddsSheet: View {
+    let detail: PackDetail
+    let fairness: FairnessState?
+    @Environment(\.dismiss) private var dismiss
+    @State private var showFairness = Demo.sheet == "fairness"
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    RarityBar(rows: detail.rarityOdds)
+                    VStack(spacing: 8) {
+                        ForEach(detail.rarityOdds.reversed(), id: \.rarity) { row in
+                            AdaptiveStack(horizontalAlignment: .leading, spacing: 6) {
+                                RarityChip(rarity: row.rarity)
+                                AdaptiveSpacer()
+                                HStack(spacing: 10) {
+                                    Text(Ratio.oneIn(ppm: row.probabilityPpm)).font(.ripFootnote).foregroundStyle(Theme.textTertiary).monospacedDigit().numberFit()
+                                    Text(Ratio.percent(ppm: row.probabilityPpm))
+                                        .font(.ripSubheadline.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(Theme.textPrimary)
+                                        .numberFit()
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    Text("Tier = value vs pack price. Legendary 5x+, Epic 2x to 5x, Rare 1x to 2x.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textTertiary)
+                    Button { showFairness = true } label: {
+                        HStack(spacing: 4) {
+                            Text("Provable Odds")
+                            Image(systemName: "info.circle")
+                        }
+                        .font(.ripFootnote.weight(.medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityHint("How pulls are verified")
+                }
+                .padding(16)
+            }
+            .background(Theme.background)
+            .navigationTitle("Odds by tier")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $showFairness) { FairnessInfoSheet(fairness: fairness) }
+        }
+        .presentationDetents([.medium, .large])
     }
 }

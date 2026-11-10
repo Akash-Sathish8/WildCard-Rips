@@ -222,11 +222,11 @@ private struct ReceiptArt: View {
 private struct ChoicesArt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            choice("Keep", "Insured in your collection", "cabinet.fill", Rarity.epic.color)
+            choice("Keep", "Stored in your collection", "cabinet.fill", Rarity.epic.color)
             Hairline()
             choice("Sell back", "Instant credit", "arrow.uturn.backward.circle.fill", Theme.positive)
             Hairline()
-            choice("Ship", "Insured delivery", "shippingbox.fill", Theme.gold)
+            choice("Ship", "Sent to your door", "shippingbox.fill", Theme.gold)
         }
         .padding(20)
         .background(Theme.surface, in: .rect(cornerRadius: Theme.radiusLarge, style: .continuous))

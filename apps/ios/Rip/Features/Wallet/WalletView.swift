@@ -83,7 +83,9 @@ struct WalletView: View {
 
     private func load() async {
         do {
-            wallet = try await app.api.wallet()
+            let wallet = try await app.api.wallet()
+            self.wallet = wallet
+            app.set(balance: wallet.balanceCents)
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -155,9 +157,11 @@ struct DepositSheet: View {
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
                 } else {
+                    #if DEBUG
                     Text("Test mode. No real card is charged.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textTertiary)
+                    #endif
                     Button("Add \(amount.formatted)") { Task { await submit() } }
                         .buttonStyle(.primary(loading: working))
                         .disabled(working || !amountAllowed)
@@ -243,6 +247,7 @@ struct DepositSheet: View {
         }
         working = false
         paidAwaitingCredit = true
+        app.watchDeposit(id)
     }
 
     private func finish(balance: Cents) {

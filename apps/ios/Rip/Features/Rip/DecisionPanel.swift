@@ -81,7 +81,7 @@ struct DecisionPanel: View {
         case let .sold(amount):
             outcome(icon: "checkmark", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
         case .vaulted:
-            outcome(icon: "cabinet.fill", tint: rarity.highlight, title: "In your collection", detail: "Insured. Sell or ship any time.")
+            outcome(icon: "cabinet.fill", tint: rarity.highlight, title: "In your collection", detail: "Sell it back any time.")
         default:
             choices.transition(.blurReplace)
         }
@@ -206,7 +206,7 @@ struct DecisionPanel: View {
                 .disabled(!pull.buyback.available || isWorking)
 
             AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
-                ActionTile(icon: "cabinet", title: "Keep", detail: "Insured · sell any time",
+                ActionTile(icon: "cabinet", title: "Keep", detail: "Sell back any time",
                            loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
                 ActionTile(icon: "shippingbox", title: "Ship to me", badge: "Soon", action: {})

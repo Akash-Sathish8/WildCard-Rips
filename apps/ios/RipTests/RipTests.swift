@@ -394,3 +394,54 @@ import Testing
         }
     }
 }
+
+@Suite struct SessionResilienceTests {
+    /// Every call fails the way it does with no connection; the saved session is still there.
+    @MainActor final class OfflineAPI: APIClient {
+        var isAuthenticated: Bool { true }
+        private func offline<T>() throws -> T { throw APIError.network("offline") }
+        func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse { try offline() }
+        func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse { try offline() }
+        func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse { try offline() }
+        func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse { try offline() }
+        func logout() async {}
+        func deleteAccount() async throws { throw APIError.network("offline") }
+        func updateProfile(_ profile: ProfileUpdate) async throws -> User { try offline() }
+        func updateAddress(_ address: AddressUpdate) async throws -> User { try offline() }
+        func completeOnboarding() async throws -> User { try offline() }
+        func me() async throws -> MeResponse { try offline() }
+        func categories() async throws -> [Rip.Category] { try offline() }
+        func packs() async throws -> [PackSummary] { try offline() }
+        func pack(id: String) async throws -> PackDetail { try offline() }
+        func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String) async throws -> PurchaseResponse { try offline() }
+        func pulls(limit: Int) async throws -> [PullView] { try offline() }
+        func pull(id: String) async throws -> PullView { try offline() }
+        func sell(pullId: String, expectedOffer: Cents?, idempotencyKey: String) async throws -> SellResponse { try offline() }
+        func keepInVault(pullId: String) async throws -> PullView { try offline() }
+        func vault() async throws -> VaultResponse { try offline() }
+        func wallet() async throws -> WalletResponse { try offline() }
+        func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse { try offline() }
+        func depositStatus(id: String) async throws -> DepositStatusResponse { try offline() }
+        func setClientSeed(_ seed: String) async throws -> FairnessState { try offline() }
+        func rotateSeed() async throws -> RotateResponse { try offline() }
+    }
+
+    @Test @MainActor func offlineLaunchKeepsTheSession() async {
+        let model = AppModel(api: OfflineAPI())
+        await model.bootstrap()
+        #expect(model.phase == .unreachable) // not sent to sign-in
+        model.sessionExpired()
+        #expect(model.phase == .signedOut)
+    }
+
+    @Test func onlyARefusalStartsANewPurchase() {
+        // A new idempotency key is safe only when the server refused; otherwise the purchase
+        // may have gone through and a retry must get the same pull back, not buy another.
+        #expect(APIError.server(status: 409, code: "PRICE_CHANGED", message: "").isDefiniteRefusal)
+        #expect(APIError.server(status: 402, code: "INSUFFICIENT_FUNDS", message: "").isDefiniteRefusal)
+        #expect(APIError.unauthenticated.isDefiniteRefusal)
+        #expect(!APIError.server(status: 500, code: "INTERNAL", message: "").isDefiniteRefusal)
+        #expect(!APIError.network("timed out").isDefiniteRefusal)
+        #expect(!APIError.decoding("missing key").isDefiniteRefusal)
+    }
+}

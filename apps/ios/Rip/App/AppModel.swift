@@ -6,7 +6,8 @@ import Observation
 @Observable
 final class AppModel {
     /// `onboarding`: signed in, but the legal name, birthday, address or explainer is still to do.
-    enum Phase: Equatable { case launching, signedOut, onboarding, signedIn }
+    /// `unreachable`: a saved session, but the server couldn't be reached at launch.
+    enum Phase: Equatable { case launching, signedOut, onboarding, signedIn, unreachable }
 
     let api: APIClient
     private(set) var phase: Phase = .launching
@@ -46,7 +47,27 @@ final class AppModel {
         guard api.isAuthenticated else { phase = .signedOut; return }
         if await endSessionIfAppleRevoked() { return }
         await refresh()
-        if phase == .launching { phase = Self.phase(for: user) }
+        // Offline or a server hiccup: the session is still good, so don't send them to sign-in.
+        if phase == .launching { phase = user == nil ? .unreachable : Self.phase(for: user) }
+    }
+
+    func retryLaunch() async {
+        phase = .launching
+        await bootstrap()
+    }
+
+    /// The server said the session is gone (expired or revoked) partway through.
+    func sessionExpired() {
+        guard phase == .signedIn || phase == .onboarding || phase == .unreachable else { return }
+        user = nil
+        balance = .zero
+        phase = .signedOut
+    }
+
+    /// Back in the foreground: the balance may have moved (a deposit credited late).
+    func didBecomeActive() async {
+        guard phase == .signedIn || phase == .onboarding else { return }
+        await refresh()
     }
 
     /// True when the in-memory API is in use (Debug QA); sign-in providers return canned credentials.
@@ -119,6 +140,28 @@ final class AppModel {
         await signOut()
         return true
     }
+
+    /// A fresh balance read with nothing else changed (no list refresh).
+    func set(balance: Cents) {
+        self.balance = balance
+    }
+
+    /// A card payment went through but the server hadn't credited it when the sheet gave up
+    /// waiting. Keep checking for a couple of minutes so the balance updates on its own.
+    func watchDeposit(_ id: String) {
+        depositWatch?.cancel()
+        depositWatch = Task { [weak self] in
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled else { return }
+                guard let res = try? await self.api.depositStatus(id: id) else { continue }
+                if res.deposit.status == "succeeded" { self.apply(balance: res.balanceCents); return }
+                if res.deposit.status == "failed" { return }
+            }
+        }
+    }
+
+    private var depositWatch: Task<Void, Never>?
 
     func apply(balance: Cents) {
         self.balance = balance

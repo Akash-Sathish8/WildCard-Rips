@@ -22,18 +22,27 @@ struct RipApp: App {
                         await model.endSessionIfAppleRevoked()
                     }
                 }
+                .task {
+                    for await _ in NotificationCenter.default.notifications(named: .ripSessionExpired).map({ _ in () }) {
+                        model.sessionExpired()
+                    }
+                }
         }
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         content
             // Text scales with the user's setting up to the largest standard size. Past that
             // (the accessibility sizes) the display type and layouts stop holding together.
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await model.didBecomeActive() } }
+            }
     }
 
     private var content: some View {
@@ -52,6 +61,16 @@ struct RootView: View {
                 case .signedIn:
                     MainTabs()
                         .transition(.opacity)
+                case .unreachable:
+                    ContentUnavailableView {
+                        Label("Can't connect", systemImage: "wifi.exclamationmark")
+                    } description: {
+                        Text("Check your connection and try again.")
+                    } actions: {
+                        Button("Try again") { Task { await model.retryLaunch() } }
+                            .buttonStyle(.primary)
+                    }
+                    .transition(.opacity)
                 }
             }
         }

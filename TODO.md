@@ -45,7 +45,7 @@ Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on
 
 ## Design pass of 2026-11-09 (Collection, packs, How it works)
 
-- [ ] **Commit.** Everything since `a0d00c9` is uncommitted on `feat/onboarding`, mixed with the Stripe work. Split it: Collection shelves; gift-box packs, card-rank names and shelf carousel; simpler pack page (odds sheet); How it works changes; Provable Odds + Profile arrows; Debug `user`/`pwd` login; Stripe.
+- [x] **Commit.** Done 2026-11-10 (`cb014b7` server Stripe, `6708227` iOS checkpoint).
 - [ ] **Redeploy the site.** `apps/site` now says "collection" instead of "vault"; the live site still says "vault". `cd apps/site && npx -y wrangler@4.40.0 pages deploy . --project-name wildcard --branch main`
 - [ ] Legal check of the new explainer line "Real bottles, chance to win big on every pull." (goes with the legal opinion above).
 - [ ] Real iPhone pass: shelf carousel swipe and haptics, pack page tilt light, collection shelves scroll, the looping vault on How it works.
@@ -58,3 +58,37 @@ Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on
 ## Switching Apple Developer accounts (planned)
 
 Checklist (team id, bundle id, Google iOS client, Apple Pay merchant id and certificate, Sign in with Apple key) is in [TODO-payments.md §5](TODO-payments.md#5-switching-apple-developer-accounts-planned).
+
+## Once-over of 2026-11-10: still open
+
+Fixed that day: fake payments refused in production, email-code brute force, per-IP sign-in limits,
+deposits landing after account deletion (cancel + refund), address required for money routes, DB lock
+timeouts (503 BUSY), purchase retry key on unreadable responses, Release "Test mode" line, privacy
+manifest, version/build from project.yml, offline launch screen, session expiry, foreground balance refresh,
+"Insured" claims removed.
+
+- [ ] **Git remote.** There is none. Create a private GitHub repo and push, so the work lives somewhere besides this Mac.
+- [ ] `/vault` and `/pulls` send each pull's full pool snapshot (~25 KB each; ~7 MB for 300 bottles), decoded on the main thread. Drop `poolSnapshot` from list views, serve it from the pull's fairness endpoint.
+- [ ] Closing the rip while the purchase is in flight cancels the request; the server may have bought it. Own the purchase Task in the model, refresh balance and collection after close.
+- [ ] Sell offer goes stale after its step-down (first Sell fails with PRICE_CHANGED). Re-fetch the pull at `nextChangeAt`.
+- [ ] Production seed: the review account's $1,000 goes through the fake provider (Stripe owes money it never charged) and would be withdrawable once withdrawals ship. Fund it with a promo grant account, and block withdrawals for it.
+- [ ] Stripe 3-D Secure / redirect methods: no `returnURL` or URL callback for PaymentSheet.
+- [ ] Stripe signature header: only the last `v1=` is checked; a webhook secret roll can reject good events.
+- [ ] `DELETE /me` needs no re-auth (a stolen token can wipe balance and collection).
+- [ ] Dockerfile `sh -c ... pnpm ... start`: SIGTERM may not reach node; Drizzle migrator has no lock if two replicas boot.
+- [ ] Bottle photos aren't downsampled; image cache caps count, not bytes.
+- [ ] "Open another" has no double-tap guard.
+- [ ] Rate limits are in memory: fine for one API instance, move to Redis before scaling out.
+- [ ] VoiceOver: announce the pull when the vault opens; Sell label should include the countdown.
+
+Product (weak or unappealing), biggest first:
+- [ ] Show the sell-back rule (100% for 2 min, 90% to 24 h, then 80%) and expected value on the pack page, before paying. Needs the policy in the pack detail response.
+- [ ] Collection total is market value, but the offer is based on value at pull; lead with what they'd get.
+- [ ] No share card, no recent big pulls, no notification before the offer drops, no multi-open, no chase bottle with odds on the shelf.
+- [ ] Wallet rows say only "Pack purchase"/"Sell-back"; add pack/bottle names, tap through to the pull, overall gain/loss.
+- [ ] Collection: sort, filter, list view; empty state needs a button to the packs.
+- [ ] Odds: per-bottle chance on each row; define Uncommon and Common.
+- [ ] Provable Odds screen leads with seeds and HMAC; put the 3 plain steps first, add "Verify this pull" on the pull sheet.
+- [ ] Settings (sound switch exists in code but isn't reachable) and an in-app Contact support.
+- [ ] Dead buttons: Ship · Soon (twice), Withdraw, Restocking have no ETA or "notify me".
+- [ ] Deposit presets ($25/50/100/250) don't fit pack prices ($15, $500): offer "Add $X to open this pack".

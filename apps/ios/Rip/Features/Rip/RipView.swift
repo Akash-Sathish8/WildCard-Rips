@@ -204,7 +204,7 @@ private struct PurchaseErrorView: View {
             AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
                 if error.code == "INSUFFICIENT_FUNDS", let onAddFunds {
                     Button("Add funds", action: onAddFunds).buttonStyle(.primary)
-                } else if error.code == nil || error.code == "PRICE_CHANGED" {
+                } else if error.code == nil || error.code == "PRICE_CHANGED" || error.code == "BUSY" {
                     Button("Try again", action: onRetry).buttonStyle(.primary)
                 }
                 Button("Close", action: onClose).buttonStyle(.secondary)

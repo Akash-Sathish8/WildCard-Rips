@@ -161,7 +161,12 @@ final class LiveAPIClient: APIClient {
         guard (200..<300).contains(status) else {
             // A 401 on an authed call means the session is gone. On sign-in calls
             // (wrong or expired code) it's an ordinary error to show inline.
-            if status == 401, authed { token = nil; keychain.delete("token"); throw APIError.unauthenticated }
+            if status == 401, authed {
+                token = nil
+                keychain.delete("token")
+                NotificationCenter.default.post(name: .ripSessionExpired, object: nil)
+                throw APIError.unauthenticated
+            }
             if let env = try? Self.decoder.decode(APIErrorBody.self, from: data) {
                 throw APIError.server(status: status, code: env.error.code, message: env.error.message)
             }
@@ -182,4 +187,9 @@ enum ISO8601 {
         return f
     }()
     nonisolated(unsafe) static let plain = ISO8601DateFormatter()
+}
+
+extension Notification.Name {
+    /// Posted when an authed request comes back 401: the saved session is gone.
+    static let ripSessionExpired = Notification.Name("ripSessionExpired")
 }

@@ -59,8 +59,10 @@ final class RipModel {
             onBalance(res.balanceCents)
         } catch let e as APIError {
             purchase = .failed(e)
-            // Same key on retry only for transport failures, where the server may have committed.
-            if case .network = e {} else { purchaseKey = IdempotencyKey.make("purchase") }
+            // A new key only when the server answered with a refusal (4xx): nothing was bought.
+            // A dropped connection, a 5xx or a response we couldn't read may follow a completed
+            // purchase, so a retry must reuse the key and get that same pull back.
+            if e.isDefiniteRefusal { purchaseKey = IdempotencyKey.make("purchase") }
         } catch {
             purchase = .failed(.network(error.localizedDescription))
         }

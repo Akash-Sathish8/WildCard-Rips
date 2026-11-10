@@ -13,6 +13,15 @@ enum APIError: Error, Equatable, LocalizedError {
         return nil
     }
 
+    /// The server refused the request (4xx, or the session is gone), so it changed nothing.
+    var isDefiniteRefusal: Bool {
+        switch self {
+        case let .server(status, _, _): (400..<500).contains(status)
+        case .unauthenticated: true
+        case .network, .decoding: false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case let .server(_, _, message): message

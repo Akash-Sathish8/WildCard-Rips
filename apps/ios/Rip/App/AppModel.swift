@@ -26,7 +26,9 @@ final class AppModel {
         #if DEBUG
         let mode = env["RIP_API_MODE"] ?? "mock"
         #else
-        let mode = "live"
+        // "mock" only in the Beta (TestFlight demo) config; Release leaves it empty, which means live.
+        let configured = Bundle.main.object(forInfoDictionaryKey: "RipAPIMode") as? String ?? ""
+        let mode = configured.isEmpty ? "live" : configured
         #endif
         if mode == "live" {
             let raw = env["RIP_API_BASE_URL"] ?? (Bundle.main.object(forInfoDictionaryKey: "RipAPIBaseURL") as? String) ?? "http://localhost:4000"

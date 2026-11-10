@@ -161,6 +161,10 @@ struct DepositSheet: View {
                     Text("Test mode. No real card is charged.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textTertiary)
+                    #elseif DEMO_BUILD
+                    Text("Demo mode. No real card is charged.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textTertiary)
                     #endif
                     Button("Add \(amount.formatted)") { Task { await submit() } }
                         .buttonStyle(.primary(loading: working))

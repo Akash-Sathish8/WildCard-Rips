@@ -40,6 +40,8 @@
 	</dict>
 	<key>RipAPIBaseURL</key>
 	<string>$(RIP_API_BASE_URL)</string>
+	<key>RipAPIMode</key>
+	<string>$(RIP_API_MODE)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

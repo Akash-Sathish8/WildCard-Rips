@@ -14,6 +14,7 @@ apps/ios/android
 
 # iOS (XcodeGen generates the project; build output and QA captures stay local)
 apps/ios/build/
+apps/ios/build-archive/
 apps/ios/qa/
 apps/ios/*.xcodeproj
 # Unlicensed retailer product photos: dev placeholders only, never committed or shipped

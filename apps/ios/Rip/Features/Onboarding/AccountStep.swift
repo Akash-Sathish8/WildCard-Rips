@@ -342,7 +342,8 @@ struct AccountStep: View {
         #endif
         do {
             let res = try await app.api.startEmailAuth(email: normalizedEmail, password: password)
-            #if DEBUG
+            #if DEBUG || DEMO_BUILD
+            // The mock (and the local API) hand back the code; TestFlight demo builds have no inbox.
             if let dev = res.devCode { code = dev }
             #endif
             switchTo(.code)

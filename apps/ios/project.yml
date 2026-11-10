@@ -1,4 +1,9 @@
 name: Rip
+# Beta = Release build that runs the in-app mock server: what goes to TestFlight until the API is deployed.
+configs:
+  Debug: debug
+  Release: release
+  Beta: release
 options:
   bundleIdPrefix: dev.akash
   deploymentTarget:
@@ -53,6 +58,12 @@ targets:
         Release:
           EXCLUDED_SOURCE_FILE_NAMES: BottlesDev fragrance-catalog.json
           RIP_API_BASE_URL: https://wildcard-api.akashsathish.com
+        Beta:
+          # TestFlight demo: in-memory mock server (fake money), catalog + placeholder photos included.
+          # Archive uses this config (scheme below). Internal testers only: the photos are unlicensed.
+          RIP_API_MODE: mock
+          RIP_API_BASE_URL: https://wildcard-api.akashsathish.com
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEMO_BUILD
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip
@@ -89,6 +100,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         RipAPIBaseURL: $(RIP_API_BASE_URL)
+        # "mock" only in the Beta config; empty (live) in Release.
+        RipAPIMode: $(RIP_API_MODE)
         AppleMerchantID: $(APPLE_MERCHANT_ID)
         GIDClientID: $(GOOGLE_IOS_CLIENT_ID)
         CFBundleURLTypes:
@@ -135,6 +148,8 @@ schemes:
       config: Debug
       environmentVariables:
         RIP_API_MODE: mock
+    archive:
+      config: Beta
     test:
       config: Debug
       targets:

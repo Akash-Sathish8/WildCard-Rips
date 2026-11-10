@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { ACCOUNT_DELETED_REASON, checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
@@ -35,7 +35,17 @@ const stripeLike: PaymentsProvider = {
   async resumePayment(providerRef) {
     return { clientSecret: `${providerRef}_secret_test` };
   },
+  async cancelPayment(providerRef) {
+    if (alreadyPaid.has(providerRef)) throw new Error('This PaymentIntent has already succeeded');
+    canceled.push(providerRef);
+  },
+  async refundPayment(providerRef) {
+    refunded.push(providerRef);
+  },
 };
+const canceled: string[] = [];
+const refunded: string[] = [];
+const alreadyPaid = new Set<string>();
 
 let app: FastifyInstance;
 let token: string;
@@ -186,5 +196,41 @@ describe('Stripe deposits', () => {
   it('keeps the ledger balanced', async () => {
     const report = await checkLedgerInvariants(handle.db);
     expect(report).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+});
+
+describe('Deleting an account with a card payment open', () => {
+  async function newUser() {
+    const email = `${randomUUID()}@test.local`;
+    const start = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: REGION });
+    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: start.json().devCode }, headers: REGION });
+    const t: string = verify.json().token;
+    const h = (extra: Record<string, string> = {}) => ({ authorization: `Bearer ${t}`, ...REGION, ...extra });
+    await app.inject({ method: 'PUT', url: '/me/profile', headers: h(), payload: { legalFirstName: 'Del', legalLastName: 'User', dateOfBirth: '1990-04-12' } });
+    await app.inject({ method: 'PUT', url: '/me/address', headers: h(), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+    const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: h({ 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '2500' } });
+    const row = await status(dep.json().deposit.id);
+    return { h, row };
+  }
+
+  it('cancels a payment nobody has paid yet', async () => {
+    const { h, row } = await newUser();
+    expect((await app.inject({ method: 'DELETE', url: '/me', headers: h() })).statusCode).toBe(200);
+    expect(canceled).toContain(row.providerRef);
+    expect(await status(row.id)).toMatchObject({ status: 'failed', failureReason: ACCOUNT_DELETED_REASON });
+  });
+
+  it('refunds a payment that lands after deletion instead of crediting it', async () => {
+    const { h, row } = await newUser();
+    alreadyPaid.add(row.providerRef!); // the card sheet was confirmed just before deleting
+    expect((await app.inject({ method: 'DELETE', url: '/me', headers: h() })).statusCode).toBe(200);
+    const before = alerts.length;
+    const paid = { id: row.providerRef, amount_received: 2500, currency: 'usd' };
+    expect((await webhook('payment_intent.succeeded', paid)).statusCode).toBe(200);
+    expect((await webhook('payment_intent.succeeded', paid)).statusCode).toBe(200); // Stripe retries
+    expect(refunded.filter((r) => r === row.providerRef)).toHaveLength(2); // same idempotency key: one refund at Stripe
+    expect(await status(row.id)).toMatchObject({ status: 'failed', failureReason: ACCOUNT_DELETED_REASON, ledgerTransactionId: null });
+    expect(alerts.length).toBe(before);
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 });

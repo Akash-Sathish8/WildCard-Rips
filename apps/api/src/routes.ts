@@ -5,9 +5,11 @@ import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   DomainError,
+  isDomainError,
   assertIdempotencyKey,
   decryptSecret,
   enabledCategoriesFor,
+  ACCOUNT_DELETED_REASON,
   failDeposit,
   fairnessStateDto,
   getActiveSeed,
@@ -193,6 +195,20 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.delete('/me', async (req) => {
     const user = requireUser(req);
     const deleted = await deleteAccount(ctx, user.id);
+    // Stop card payments still open. One already paid is refunded when its webhook arrives.
+    const open = await ctx.db
+      .select({ id: schema.deposits.id, providerRef: schema.deposits.providerRef })
+      .from(schema.deposits)
+      .where(and(eq(schema.deposits.userId, user.id), eq(schema.deposits.status, 'pending'), eq(schema.deposits.provider, deps.payments.name)));
+    for (const d of open) {
+      if (!d.providerRef || !deps.payments.cancelPayment) continue;
+      try {
+        await deps.payments.cancelPayment(d.providerRef);
+        await failDeposit(ctx, d.id, ACCOUNT_DELETED_REASON);
+      } catch (err) {
+        req.log.warn({ err, depositId: d.id }, 'could not cancel an open payment for a deleted account');
+      }
+    }
     // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
     for (const enc of deleted.appleRefreshTokens) {
       try {
@@ -409,7 +425,28 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         });
         return { received: true };
       }
-      await settleDeposit(ctx, dep.id);
+      const settled = await settleDeposit(ctx, dep.id).catch(async (err: unknown) => {
+        if (!isDomainError(err) || err.code !== 'INVALID_STATE') throw err;
+        const [row] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, dep.id));
+        return row!;
+      });
+      if (settled.status === 'failed') {
+        // Paid after the account was deleted (or after we closed the deposit): give the money back.
+        const forDeleted = settled.failureReason === ACCOUNT_DELETED_REASON;
+        try {
+          if (!deps.payments.refundPayment) throw new Error(`${deps.payments.name} cannot refund`);
+          await deps.payments.refundPayment(intent.id, dep.id);
+          if (forDeleted) return { received: true };
+        } catch (err) {
+          req.log.error({ err }, 'refund of an uncredited deposit failed');
+        }
+        await ctx.alerts.send({
+          severity: 'critical',
+          code: forDeleted ? 'DEPOSIT_REFUND_FAILED' : 'DEPOSIT_SUCCEEDED_AFTER_FAILED',
+          message: 'A payment succeeded for a deposit that will not be credited; check the refund in Stripe',
+          data: { depositId: dep.id, paymentIntent: intent.id, reason: settled.failureReason },
+        });
+      }
     } else if (event.type === 'payment_intent.payment_failed') {
       // A declined attempt is not the end: the user can retry on the same intent and it can still succeed.
       // Keep the deposit pending and note why the attempt failed.

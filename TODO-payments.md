@@ -15,6 +15,7 @@ Everything about adding money: what was decided, what's built, accounts and IDs,
   - [ ] make sure the live account has the Apple Pay certificate (sandbox settings are separate; if missing, see "Apple Pay certificate" in §6);
   - [ ] create the live webhook endpoint (§2).
 - [ ] **Disputes.** Handle `charge.dispute.created`: freeze the user's buying and selling, claw the disputed amount back from the balance, and raise an alert. Each dispute costs $15, plus $15 to contest it (refunded if you win).
+- [ ] **Refunds you issue in the Stripe dashboard.** `charge.refunded` isn't handled, so a refunded deposit stays spendable. Until it is, don't refund from the dashboard; or debit the balance by hand first. Needs a receivable account for when the user has already spent it (the ledger forbids negative user balances). Same plumbing as disputes.
 - [ ] **Decide on Link and Bank.** Stripe's sheet currently shows Apple Pay, Link (Stripe's saved-card button), Card, and Bank (Stripe's instant bank payments, 2.6% + 30¢). Turn off what you don't want in Dashboard → Settings → Payment methods.
 - [ ] **Remove the "Test mode. No real card is charged." line** in `DepositSheet` (`apps/ios/Rip/Features/Wallet/WalletView.swift`). Alternative: show it only when the publishable key starts with `pk_test_`.
 

@@ -33,7 +33,14 @@ export interface PaymentsProvider {
    * key, e.g. after the user closed the card sheet) can finish the same payment.
    */
   resumePayment?(providerRef: string): Promise<{ clientSecret: string | null }>;
+  /** Stop a payment that hasn't been paid yet (account deleted mid-deposit). Throws if it can't. */
+  cancelPayment?(providerRef: string): Promise<void>;
+  /** Give back a captured payment in full. Throws if it can't. */
+  refundPayment?(providerRef: string, depositId: string): Promise<void>;
 }
+
+/** failureReason of a deposit captured after its account was deleted: never credited, refunded instead. */
+export const ACCOUNT_DELETED_REASON = 'account deleted before the payment settled';
 
 export interface DepositResult {
   deposit: DepositRow;
@@ -114,6 +121,17 @@ export async function settleDeposit(ctx: CoreContext, depositId: string): Promis
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     if (dep.status === 'succeeded') return dep;
     if (dep.status === 'failed') throw new DomainError('INVALID_STATE', 'Deposit already failed');
+    // Money that lands after the account was deleted would be credited to nobody. Close the
+    // deposit uncredited; the caller refunds it.
+    const [owner] = await tx.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, dep.userId));
+    if (owner?.deletedAt) {
+      const [closed] = await tx
+        .update(schema.deposits)
+        .set({ status: 'failed', failureReason: ACCOUNT_DELETED_REASON, updatedAt: ctx.now() })
+        .where(eq(schema.deposits.id, dep.id))
+        .returning();
+      return closed!;
+    }
     const posted = await postDepositSettled(tx, { depositId: dep.id, userId: dep.userId, amount: dep.amountCents, provider: dep.provider });
     const [updated] = await tx
       .update(schema.deposits)

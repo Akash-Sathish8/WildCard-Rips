@@ -148,6 +148,31 @@ export function stripePayments(secretKey: string, publishableKey: string): Payme
       const payable = json.status === 'requires_payment_method' || json.status === 'requires_confirmation' || json.status === 'requires_action';
       return { clientSecret: payable ? (json.client_secret ?? null) : null };
     },
+    async cancelPayment(providerRef: string) {
+      const res = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(providerRef)}/cancel`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${secretKey}` },
+      });
+      if (!res.ok) {
+        const json = (await res.json()) as { error?: { message?: string } };
+        throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
+      }
+    },
+    async refundPayment(providerRef: string, depositId: string) {
+      const res = await fetch('https://api.stripe.com/v1/refunds', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${secretKey}`,
+          'content-type': 'application/x-www-form-urlencoded',
+          'idempotency-key': `refund:${depositId}`,
+        },
+        body: new URLSearchParams({ payment_intent: providerRef, 'metadata[depositId]': depositId }),
+      });
+      if (!res.ok) {
+        const json = (await res.json()) as { error?: { message?: string } };
+        throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
+      }
+    },
   };
 }
 

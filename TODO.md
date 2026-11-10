@@ -2,6 +2,27 @@
 
 Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on `feat/onboarding`).
 
+## TestFlight (demo build)
+
+App Store Connect app **"WildCard Rips"** (id 6833111378; "WildCard" was taken), bundle `dev.akash.Rip`, SKU `wildcard-ios`.
+Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10.
+
+The **Beta** configuration (what Archive builds) runs the in-app mock server: fake money, $1,000 start, email code
+autofills, placeholder photos included, everything resets on a cold launch. Release stays live-only.
+Internal testers only: the photos are unlicensed, and external testing needs Beta App Review.
+
+To upload a new build: bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`, then
+```
+cd apps/ios && xcodegen generate
+xcodebuild -project Rip.xcodeproj -scheme Rip -configuration Beta -destination 'generic/platform=iOS' \
+  -derivedDataPath build-archive -archivePath build/WildCard-Beta-<n>.xcarchive -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath build/WildCard-Beta-<n>.xcarchive -exportPath build/export \
+  -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates
+```
+ExportOptions.plist: `method app-store-connect`, `destination upload`, `teamID 6LUH3937N2`, `signingStyle automatic`.
+Add testers: App Store Connect → Users and Access → invite their Apple ID (no developer account needed), then add them to the group.
+Once the API is deployed, switch Beta to live (drop `RIP_API_MODE: mock`) or archive Release.
+
 ## Sign-in: finish and verify
 
 - [ ] **Phone test.** Plug in the iPhone, install the build, sign in with Apple and with Google against the API on the Mac. Then delete the account and confirm WildCard is gone from Settings → Apple Account → Sign in with Apple.

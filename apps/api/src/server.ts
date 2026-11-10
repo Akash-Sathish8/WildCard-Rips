@@ -7,7 +7,8 @@ import { cloudflareClientIp, cloudflareGeoProvider, consoleEmailSender, fakePaym
 import { buildRegistry } from './registry';
 
 const env = loadEnv();
-const { db, close } = createDb(env.DATABASE_URL, { max: 20 });
+// A rush on one pack queues buyers on row locks; time out rather than starve /me and sign-in of connections.
+const { db, close } = createDb(env.DATABASE_URL, { max: 20, lockTimeoutMs: 5_000, statementTimeoutMs: 15_000 });
 
 const ctx: CoreContext = {
   db,

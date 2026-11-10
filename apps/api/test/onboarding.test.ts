@@ -317,6 +317,11 @@ describe('Onboarding profile and address', () => {
 
     const buy = await app.inject({ method: 'POST', url: `/packs/${randomUUID()}/purchase`, headers: { ...auth(token), 'idempotency-key': 'buy-onb-0001' }, payload: {} });
     expect(buy.json().error.code).toBe('ONBOARDING_REQUIRED');
+ 
+    // Name and birthday alone aren't enough: the address's state feeds the region gate.
+    await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'No', legalLastName: 'Address', dateOfBirth: '1990-04-12' } });
+    const noAddress = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-onb-0002' }, payload: { amountCents: '1000' } });
+    expect(noAddress.json().error.code).toBe('ONBOARDING_REQUIRED');
   });
 
   it('locks the legal name and birthday once identity is verified', async () => {

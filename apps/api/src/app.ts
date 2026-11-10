@@ -88,6 +88,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         }),
       );
     }
+    // Postgres gave up on a row lock (lock_timeout) or a slow statement: busy, not broken. Nothing was committed.
+    const pgCode = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code;
+    if (pgCode === '55P03' || pgCode === '57014') {
+      req.log.warn({ pgCode }, 'database busy');
+      return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again in a moment.'));
+    }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
       const code = status === 401 ? 'UNAUTHENTICATED' : status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMITED' : 'VALIDATION';

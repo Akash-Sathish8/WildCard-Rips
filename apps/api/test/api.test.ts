@@ -2,9 +2,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
-import { createTestDb, truncateAll } from '@rip/db/testing';
+import { createDb } from '@rip/db';
+import { TEST_DATABASE_URL, createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -20,6 +21,7 @@ const ctx: CoreContext = {
   now: () => clock.now,
 };
 let app: FastifyInstance;
+let appDeps: Parameters<typeof buildApp>[0];
 let packId: string;
 const REGION = { 'x-dev-region': 'US-NC' };
 const PASSWORD = 'correct horse battery';
@@ -28,7 +30,7 @@ beforeAll(async () => {
   await truncateAll();
   await ensureSystemAccounts(handle.db);
   await handle.db.insert(schema.blockedRegions).values({ code: 'US-WA' });
-  app = await buildApp({
+  appDeps = {
     ctx,
     geo: headerGeoProvider,
     payments: fakePayments,
@@ -37,7 +39,8 @@ beforeAll(async () => {
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
     logger: false,
-  });
+  };
+  app = await buildApp(appDeps);
 
   const actor = { type: 'system', name: 'test' } as const;
   const ids: string[] = [];
@@ -270,3 +273,30 @@ async function balanceOf(code: string): Promise<bigint> {
   const [row] = await handle.db.select({ balance: schema.ledgerAccounts.balance }).from(schema.ledgerAccounts).where(eq(schema.ledgerAccounts.code, code));
   return row!.balance;
 }
+
+describe('Database timeouts', () => {
+  it('answers 503 BUSY when a row lock wait times out, and the purchase can be retried', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '5000' } });
+    const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
+    // Hold the pack's row lock in another session, longer than the request's lock_timeout.
+    const blocker = createDb(TEST_DATABASE_URL, { max: 1 });
+    const holding = blocker.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from packs where id = ${pack!.id} for update`);
+      await tx.execute(sql`select pg_sleep(1.5)`);
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    const timed = createDb(TEST_DATABASE_URL, { max: 2, lockTimeoutMs: 300 });
+    const busyApp = await buildApp({ ...appDeps, ctx: { ...ctx, db: timed.db } });
+    try {
+      const res = await busyApp.inject({ method: 'POST', url: `/packs/${pack!.id}/purchase`, headers: { ...auth(token), 'idempotency-key': `buy-${randomUUID()}` }, payload: {} });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error.code).toBe('BUSY');
+    } finally {
+      await holding;
+      await busyApp.close();
+      await timed.close();
+      await blocker.close();
+    }
+  });
+});

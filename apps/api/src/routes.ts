@@ -289,7 +289,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional() }) } },
     async (req) => {
       const user = requireUser(req);
-      requireProfile(user);
+      await requireProfile(ctx.db, user);
       const { pullId, replayed } = await purchasePack(ctx, {
         userId: user.id,
         packId: req.params.id,
@@ -346,7 +346,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
-    requireProfile(user);
+    await requireProfile(ctx.db, user);
     const res = await startDeposit(ctx, deps.payments, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),

@@ -15,9 +15,24 @@ export interface DbHandle {
   close: () => Promise<void>;
 }
 
-export function createDb(url: string, opts: { max?: number } = {}): DbHandle {
+export interface DbOptions {
+  max?: number;
+  /** Give up waiting for a row lock after this long (a queue of buyers on one pack, say) instead of holding a connection. */
+  lockTimeoutMs?: number;
+  /** Cancel any single statement that runs longer than this. */
+  statementTimeoutMs?: number;
+}
+
+export function createDb(url: string, opts: DbOptions = {}): DbHandle {
+  const connection: Record<string, string> = {};
+  if (opts.lockTimeoutMs) connection.lock_timeout = String(opts.lockTimeoutMs);
+  if (opts.statementTimeoutMs) {
+    connection.statement_timeout = String(opts.statementTimeoutMs);
+    connection.idle_in_transaction_session_timeout = String(opts.statementTimeoutMs * 2);
+  }
   const client = postgres(url, {
     max: opts.max ?? 10,
+    connection,
     // int8 comes back as string by default; Drizzle bigint columns convert to BigInt.
     onnotice: () => {},
   });

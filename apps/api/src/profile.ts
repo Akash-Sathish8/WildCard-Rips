@@ -114,9 +114,12 @@ export function hasProfile(user: UserRow): boolean {
   return Boolean(user.legalFirstName && user.legalLastName && user.claimedDateOfBirth);
 }
 
-/** Money-moving routes need the age-checked profile on file. */
-export function requireProfile(user: UserRow): void {
-  if (!hasProfile(user)) throw new DomainError('ONBOARDING_REQUIRED', 'Finish sign-up first.');
+/**
+ * Money-moving routes need the age-checked profile and a home address on file. The address
+ * matters: its state feeds the region gate, which would otherwise fall back to the IP alone.
+ */
+export async function requireProfile(db: DbOrTx, user: UserRow): Promise<void> {
+  if (!hasProfile(user) || !(await addressFor(db, user.id))) throw new DomainError('ONBOARDING_REQUIRED', 'Finish sign-up first.');
 }
 
 /** "US-NC" from the saved address, for the region gate. */

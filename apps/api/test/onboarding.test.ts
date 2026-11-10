@@ -40,6 +40,7 @@ beforeAll(async () => {
     appleTokens: appleTokens.client,
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
+    emailAuthPerIp: 1000, // every test signs in from the same address
     logger: false,
   });
 });
@@ -102,6 +103,19 @@ describe('Email and password', () => {
     expect(viaEmail.user.id).toBe(apple.json().user.id);
     expect((await start(email, PASSWORD)).statusCode).toBe(401); // the new password is now the password
     expect((await start(email, 'a brand new password')).statusCode).toBe(200);
+  });
+
+  it('counts every code guess, even when they arrive at once', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const started = await start(email);
+    const code: string = started.json().devCode;
+    const wrong = String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+    const verify = (c: string) => app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: c }, headers: REGION });
+    const burst = await Promise.all(Array.from({ length: 20 }, () => verify(wrong)));
+    expect(burst.every((r) => r.statusCode === 401)).toBe(true);
+    const [row] = await handle.db.select().from(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, email));
+    expect(row!.attempts).toBe(5);
+    expect((await verify(code)).statusCode).toBe(401); // the code is burned
   });
 
   it('limits password guesses per address', async () => {
@@ -454,6 +468,17 @@ describe('Production wiring', () => {
 
   const viaCloudflare = (extra: Record<string, string> = {}) => ({ 'x-origin-secret': SECRET, 'cf-ipcountry': 'US', 'cf-region-code': 'NC', 'cf-connecting-ip': '203.0.113.7', ...extra });
 
+  it('limits email sign-in per IP across addresses', async () => {
+    const from = viaCloudflare({ 'cf-connecting-ip': '198.51.100.9' });
+    const startAs = (email: string) => prod.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: from });
+    for (let i = 0; i < 30; i++) expect((await startAs(`${randomUUID()}@test.local`)).statusCode).toBe(200);
+    const limited = await startAs(`${randomUUID()}@test.local`);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json().error.code).toBe('RATE_LIMITED');
+    // Another visitor is unaffected.
+    expect((await prod.inject({ method: 'POST', url: '/auth/email/start', payload: { email: `${randomUUID()}@test.local`, password: PASSWORD }, headers: viaCloudflare({ 'cf-connecting-ip': '198.51.100.10' }) })).statusCode).toBe(200);
+  });
+
   it('only answers requests that came through Cloudflare', async () => {
     expect((await prod.inject({ method: 'GET', url: '/packs' })).statusCode).toBe(403);
     expect((await prod.inject({ method: 'GET', url: '/packs', headers: { 'x-origin-secret': 'wrong' } })).statusCode).toBe(403);
@@ -517,12 +542,14 @@ describe('Production wiring', () => {
     const apple = { APPLE_TEAM_ID: 'T', APPLE_KEY_ID: 'K', APPLE_PRIVATE_KEY: 'pem' };
     const geo = { GEOIP_PROVIDER: 'cloudflare', ORIGIN_SECRET: SECRET };
     const email = { EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're', EMAIL_FROM: 'a@b.co' };
-    expect(() => loadEnv({ ...base, ...apple, ...email })).toThrow(/GEOIP_PROVIDER=header/);
-    expect(() => loadEnv({ ...base, ...apple, ...email, GEOIP_PROVIDER: 'cloudflare' })).toThrow(/ORIGIN_SECRET/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo })).toThrow(/EMAIL_PROVIDER=console/);
-    expect(() => loadEnv({ ...base, ...geo, ...email })).toThrow(/APPLE_TEAM_ID/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, REVIEW_ACCOUNT_EMAIL: 'r@b.co' })).toThrow(/REVIEW_ACCOUNT/);
+    const stripe = { PAYMENTS_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_PUBLISHABLE_KEY: 'pk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' };
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email })).toThrow(/PAYMENTS_PROVIDER=fake/);
+    expect(() => loadEnv({ ...base, ...apple, ...email, ...stripe })).toThrow(/GEOIP_PROVIDER=header/);
+    expect(() => loadEnv({ ...base, ...apple, ...email, ...stripe, GEOIP_PROVIDER: 'cloudflare' })).toThrow(/ORIGIN_SECRET/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...stripe })).toThrow(/EMAIL_PROVIDER=console/);
+    expect(() => loadEnv({ ...base, ...geo, ...email, ...stripe })).toThrow(/APPLE_TEAM_ID/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...stripe, REVIEW_ACCOUNT_EMAIL: 'r@b.co' })).toThrow(/REVIEW_ACCOUNT/);
     // Railway provides PORT.
-    expect(loadEnv({ ...base, ...apple, ...geo, ...email, PORT: '8080' })).toMatchObject({ API_PORT: 8080, NODE_ENV: 'production' });
+    expect(loadEnv({ ...base, ...apple, ...geo, ...email, ...stripe, PORT: '8080' })).toMatchObject({ API_PORT: 8080, NODE_ENV: 'production' });
   });
 });

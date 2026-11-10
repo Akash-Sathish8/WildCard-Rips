@@ -71,6 +71,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     addressRegion: req.user ? await addressRegionFor(ctx.db, req.user.id) : null,
   });
   const clientIp = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
+  // One IP cycling through many addresses: bounds emails sent, argon2 work and code guesses.
+  // In-memory, so per instance; move to Redis if the API ever runs more than one.
+  const emailAuthPerIp = deps.emailAuthPerIp ?? 30;
+  const ipLimit = (name: string) => {
+    const limiter = app.createRateLimit({ max: emailAuthPerIp, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${clientIp(req)}` });
+    return async (req: FastifyRequest) => {
+      const result = await limiter(req);
+      if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
+    };
+  };
+  const startPerIp = ipLimit('email-start');
+  const verifyPerIp = ipLimit('email-verify');
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
 
   app.get('/health', async () => ({ ok: true }));
@@ -94,6 +106,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       },
     },
     async (req) => {
+      await startPerIp(req);
       // App Review's account gets its fixed code and no email; the password check is the same.
       const review = deps.reviewAccount;
       const fixedCode = review && normalizeEmail(req.body.email) === normalizeEmail(review.email) ? review.code : undefined;
@@ -107,6 +120,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     '/auth/email/verify',
     { schema: { body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/) }) } },
     async (req) => {
+      await verifyPerIp(req);
       const { token, user } = await verifyEmailLogin(ctx, deps.sessionSecret, {
         email: req.body.email,
         code: req.body.code,

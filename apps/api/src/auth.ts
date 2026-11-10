@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
 import { schema, type Db, type DbOrTx } from '@rip/db';
 import {
@@ -181,16 +181,17 @@ export async function verifyEmailLogin(
     .orderBy(desc(schema.emailLoginCodes.createdAt))
     .limit(1);
   const invalid = new DomainError('UNAUTHENTICATED', 'That code is invalid or expired');
-  if (!row || row.attempts >= MAX_ATTEMPTS) throw invalid;
+  if (!row) throw invalid;
+  // Spend an attempt before comparing, atomically, so parallel guesses can't share one.
+  const spent = await ctx.db
+    .update(schema.emailLoginCodes)
+    .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
+    .where(and(eq(schema.emailLoginCodes.id, row.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
+    .returning({ id: schema.emailLoginCodes.id });
+  if (spent.length === 0) throw invalid;
   const a = Buffer.from(row.codeHash, 'hex');
   const b = Buffer.from(hashCode(secret, email, input.code), 'hex');
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
-    await ctx.db
-      .update(schema.emailLoginCodes)
-      .set({ attempts: row.attempts + 1 })
-      .where(eq(schema.emailLoginCodes.id, row.id));
-    throw invalid;
-  }
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw invalid;
 
   const region = normalizeRegion(input.region);
   return inTransaction(ctx.db, async (tx) => {

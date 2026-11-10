@@ -24,6 +24,8 @@ export interface AppDeps {
   originSecret?: string;
   /** The visitor's IP, for rate limits and session records. Defaults to the socket address. */
   clientIp?: (req: FastifyRequest) => string;
+  /** Email sign-in requests per IP per 15 minutes, across all addresses (start and verify each). */
+  emailAuthPerIp?: number;
   /** App Review's account: signs in with this fixed code instead of an emailed one. */
   reviewAccount?: { email: string; code: string } | null;
   logger?: boolean;

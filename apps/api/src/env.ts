@@ -63,6 +63,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.GEOIP_PROVIDER === 'cloudflare' && !env.ORIGIN_SECRET) {
     throw new Error('GEOIP_PROVIDER=cloudflare requires ORIGIN_SECRET');
   }
+  if (env.NODE_ENV === 'production' && env.PAYMENTS_PROVIDER === 'fake') {
+    throw new Error('PAYMENTS_PROVIDER=fake credits deposits without charging anyone and is not allowed in production');
+  }
   if (env.NODE_ENV === 'production' && env.EMAIL_PROVIDER === 'console') {
     throw new Error('EMAIL_PROVIDER=console only logs login codes and is not allowed in production');
   }

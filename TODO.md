@@ -73,7 +73,15 @@ Built on `feat/onboarding`, build 1.0 (4), not uploaded yet. Plan and decisions:
 
 ## Company and Apple account
 
-- [ ] Form the company: NC LLC ($125 to file; ~$200/yr annual report due April 15). Get an EIN (free, irs.gov).
+- [x] Form the company: Delaware C corp, filed 2026-11-11 (Clerky).
+- [ ] **83(b) elections** for every founder stock grant, within 30 days of the grant. Hard deadline, no exceptions.
+- [ ] Founder stock with vesting (Akash, Robby), bylaws, board consent, IP assignment (Clerky's package).
+- [ ] EIN (free, irs.gov) once Delaware confirms.
+- [ ] Register in NC as an out-of-state corp (Certificate of Authority, ~$250; needs a Delaware certificate of good standing).
+- [ ] Business bank account (needs the certificate and EIN).
+- [ ] Anna's equity (3-5%, 4-year vest, 1-year cliff): board approval, restricted stock or options; her own 83(b) if restricted stock.
+- [ ] Delaware franchise tax + annual report every March 1; file with the "assumed par value capital" method or the bill looks huge.
+- [ ] Name the company in the privacy policy and terms (see Legal), then redeploy `apps/site`.
 - [ ] D-U-N-S number through Apple's lookup tool (free; up to 5 business days, then ~2 for Apple to see it).
 - [ ] After the Apple renewal goes through, ask Apple Developer Support to convert the individual membership to an organization (no extra fee listed). MailSentry moves to the company too. Ask whether the team id stays the same: if it does, the "Switching Apple Developer accounts" section below isn't needed.
 

@@ -64,7 +64,7 @@ struct HowItWorksView: View {
                 .disabled(finishing)
             }
         }
-        .sensoryFeedback(.selection, trigger: page)
+        .hapticFeedback(.selection, trigger: page)
         .sheet(isPresented: $showFairness) { FairnessInfoSheet(fairness: app.fairness) }
     }
 

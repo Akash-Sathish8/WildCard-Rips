@@ -66,7 +66,7 @@ private extension View {
     /// A tap under the finger the moment a button goes down: the heavier the action, the
     /// firmer the tap. Nothing on release; what the action did speaks for itself.
     func pressFeedback(_ feedback: SensoryFeedback, pressed: Bool) -> some View {
-        sensoryFeedback(feedback, trigger: pressed) { _, now in now }
+        hapticFeedback(feedback, trigger: pressed) { _, now in now }
     }
 }
 

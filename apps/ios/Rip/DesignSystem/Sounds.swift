@@ -1,8 +1,10 @@
 import AVFoundation
+import CallKit
 
 /// The app's sound effects: short synthesized files (tools/sounds/synth.py), one per beat of
 /// the vault opening. They play on the ambient session, so they sit under whatever the user
-/// is already listening to and stay quiet when the phone is on silent.
+/// is already listening to and stay quiet when the phone is on silent. Nothing plays during a
+/// phone call, and the room's drone stays out when another app is playing music.
 @MainActor
 final class Sounds {
     static let shared = Sounds()
@@ -18,17 +20,25 @@ final class Sounds {
         case landEven = "land-even"
     }
 
-    /// Off = no sound anywhere in the app. Remembered across launches.
+    /// The Profile switch ("Sound"). Off = no sound anywhere in the app. Remembered across launches.
+    static let offKey = "soundOff"
     var isOn: Bool {
-        get { !UserDefaults.standard.bool(forKey: "soundOff") }
+        get { !UserDefaults.standard.bool(forKey: Self.offKey) }
         set {
-            UserDefaults.standard.set(!newValue, forKey: "soundOff")
+            UserDefaults.standard.set(!newValue, forKey: Self.offKey)
             if !newValue { players.values.forEach { $0.stop() } }
         }
     }
 
     private var players: [Sound: AVAudioPlayer] = [:]
     private var prepared = false
+    private let callObserver = CXCallObserver()
+
+    /// On a call (ringing, active or on hold): stay silent rather than play over the other person.
+    private var onCall: Bool { callObserver.calls.contains { !$0.hasEnded } }
+
+    /// Sound may play right now.
+    private var mayPlay: Bool { isOn && !onCall }
 
     private init() {}
 
@@ -48,7 +58,7 @@ final class Sounds {
 
     func play(_ sound: Sound, volume: Float = 1) {
         log("play", sound, volume, 0)
-        guard isOn else { return }
+        guard mayPlay else { return }
         prepare()
         guard let player = players[sound] else { return }
         player.numberOfLoops = 0
@@ -60,8 +70,10 @@ final class Sounds {
     /// Starts a sound looping, fading up from silence.
     func loop(_ sound: Sound, volume: Float, fade: TimeInterval) {
         log("loop", sound, volume, fade)
-        guard isOn else { return }
+        guard mayPlay else { return }
         prepare()
+        // A loop is background, not an effect: when the user's music is playing, leave it out.
+        guard !AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint else { return }
         guard let player = players[sound] else { return }
         player.numberOfLoops = -1
         player.currentTime = 0

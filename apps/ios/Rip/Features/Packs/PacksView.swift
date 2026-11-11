@@ -29,7 +29,7 @@ struct PacksView: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    .sensoryFeedback(.selection, trigger: audience)
+                    .hapticFeedback(.selection, trigger: audience)
                     .padding(.horizontal, 16)
                     .padding(.top, 4)
 
@@ -185,7 +185,7 @@ private struct PackCarousel: View {
             .scrollPosition(id: $focused, anchor: .center)
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
-            .sensoryFeedback(.selection, trigger: focused)
+            .hapticFeedback(.selection, trigger: focused)
         }
         // Tall enough for the box (0.54 of the width, 0.8 aspect) and its shadow.
         .aspectRatio(1.3, contentMode: .fit)

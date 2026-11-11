@@ -1,4 +1,5 @@
 import CoreHaptics
+import SwiftUI
 import UIKit
 
 /// Haptics fire on the same frame as the visual they belong to (causality +
@@ -6,6 +7,13 @@ import UIKit
 @MainActor
 final class Haptics {
     static let shared = Haptics()
+
+    /// The Profile switch ("Haptics"). Off = no taps or rumbles anywhere in the app. Remembered across launches.
+    static let offKey = "hapticsOff"
+    var isOn: Bool {
+        get { !UserDefaults.standard.bool(forKey: Self.offKey) }
+        set { UserDefaults.standard.set(!newValue, forKey: Self.offKey) }
+    }
 
     private var engine: CHHapticEngine?
     private let light = UIImpactFeedbackGenerator(style: .light)
@@ -30,16 +38,17 @@ final class Haptics {
         try? engine?.start()
     }
 
-    func tap() { light.impactOccurred(intensity: 0.7) }
-    func select() { selection.selectionChanged() }
-    func success() { notify.notificationOccurred(.success) }
-    func warning() { notify.notificationOccurred(.warning) }
-    func error() { notify.notificationOccurred(.error) }
+    func tap() { if isOn { light.impactOccurred(intensity: 0.7) } }
+    func select() { if isOn { selection.selectionChanged() } }
+    func success() { if isOn { notify.notificationOccurred(.success) } }
+    func warning() { if isOn { notify.notificationOccurred(.warning) } }
+    func error() { if isOn { notify.notificationOccurred(.error) } }
 
     // MARK: - Vault
 
     /// A mine clamping onto the door: a sharp bite, then the weight of it landing.
     func mineSet() {
+        guard isOn else { return }
         play([
             transient(at: 0, intensity: 1, sharpness: 0.9),
             transient(at: 0.035, intensity: 0.75, sharpness: 0.15),
@@ -48,11 +57,13 @@ final class Haptics {
 
     /// One blink of the arming lights. Firmer as the countdown speeds up.
     func armTick(progress: Double) {
+        guard isOn else { return }
         rigid.impactOccurred(intensity: 0.3 + 0.55 * CGFloat(min(max(progress, 0), 1)))
     }
 
     /// The held breath before the blast: a hum that climbs, then cuts out.
     func charge(duration: Double) {
+        guard isOn else { return }
         let ramp = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
             .init(relativeTime: 0, value: 0.15),
             .init(relativeTime: duration * 0.7, value: 0.6),
@@ -65,6 +76,7 @@ final class Haptics {
 
     /// The mines going off in a chain: a crack per mine, then a long rumble that dies away.
     func detonate(count: Int, stagger: Double) {
+        guard isOn else { return }
         var events = (0..<count).map { transient(at: Double($0) * stagger, intensity: 1, sharpness: $0 == 0 ? 0.7 : 0.35) }
         events.append(continuous(at: 0.02, duration: 1.1, intensity: 1, sharpness: 0.08))
         let fade = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
@@ -77,6 +89,7 @@ final class Haptics {
 
     /// The vault's light climbing a tier. Each step lands harder and brighter than the last.
     func tierStep(_ step: Int) {
+        guard isOn else { return }
         let k = Float(min(max(step, 1), 4) - 1) / 3
         play([
             transient(at: 0, intensity: 0.5 + 0.5 * k, sharpness: 0.45 + 0.4 * k),
@@ -87,6 +100,7 @@ final class Haptics {
     /// The light finding the bottle: one soft, heavy beat. On a hit, a trail of lighter
     /// ones after it, longer the better the pull.
     func reveal(rank: Int) {
+        guard isOn else { return }
         var events = [
             transient(at: 0, intensity: 0.9, sharpness: 0.3),
             continuous(at: 0.01, duration: 0.22, intensity: 0.5, sharpness: 0.2),
@@ -103,6 +117,7 @@ final class Haptics {
 
     /// A bottle set down in the collection: glass on wood, one soft, heavy beat.
     func keep() {
+        guard isOn else { return }
         play([
             transient(at: 0, intensity: 0.85, sharpness: 0.2),
             transient(at: 0.06, intensity: 0.35, sharpness: 0.5),
@@ -111,6 +126,7 @@ final class Haptics {
 
     /// The value counting up: a run of ticks that slows as the number lands.
     func countUp(duration: Double) {
+        guard isOn else { return }
         let ticks = max(6, Int(duration * 16))
         let events = (0..<ticks).map { i in
             // Bunched at the start, spreading out: the counter slowing down.
@@ -145,6 +161,27 @@ final class Haptics {
             try player.start(atTime: CHHapticTimeImmediate)
         } catch {
             fallback()
+        }
+    }
+}
+
+
+extension View {
+    /// `.sensoryFeedback` that stays quiet while Haptics is off in Profile.
+    func hapticFeedback<T: Equatable>(_ feedback: SensoryFeedback, trigger: T, condition: @escaping (T, T) -> Bool = { _, _ in true }) -> some View {
+        modifier(HapticFeedbackModifier(feedback: feedback, trigger: trigger, condition: condition))
+    }
+}
+
+private struct HapticFeedbackModifier<T: Equatable>: ViewModifier {
+    let feedback: SensoryFeedback
+    let trigger: T
+    let condition: (T, T) -> Bool
+    @AppStorage(Haptics.offKey) private var off = false
+
+    func body(content: Content) -> some View {
+        content.sensoryFeedback(trigger: trigger) { old, new in
+            !off && condition(old, new) ? feedback : nil
         }
     }
 }

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Step 3: home address, on a system Form. MapKit suggestions fill the fields below,
-/// which stay editable. Also opened from Profile to change the address.
+/// Shipping address, on a system Form. MapKit suggestions fill the fields below, which stay
+/// editable. Asked the first time something ships, and editable from Profile.
 struct AddressStep: View {
     @Environment(AppModel.self) private var app
+    var title = "Shipping address"
     var saveTitle = "Continue"
     var onSaved: (User) -> Void
 
@@ -41,7 +42,7 @@ struct AddressStep: View {
                     .disabled(resolving != nil)
                 }
             } header: {
-                Text("For availability and shipping.")
+                Text("Where we send bottles you ship.")
                     .textCase(nil)
                     .font(.ripSubheadline)
                     .foregroundStyle(Theme.textSecondary)
@@ -98,7 +99,7 @@ struct AddressStep: View {
             }
         }
         .themedForm()
-        .navigationTitle("Home address")
+        .navigationTitle(title)
         .animation(Motion.snappy, value: search.suggestions)
         .onboardingFooter {
             Button(saveTitle) { Task { await save() } }

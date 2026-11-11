@@ -72,6 +72,10 @@ final class LiveAPIClient: APIClient {
 
     // MARK: Onboarding
 
+    func saveEligibility(_ update: EligibilityUpdate) async throws -> User {
+        (try await send("PUT", "/me/eligibility", body: update) as UserResponse).user
+    }
+
     func updateProfile(_ profile: ProfileUpdate) async throws -> User {
         (try await send("PUT", "/me/profile", body: profile) as UserResponse).user
     }
@@ -82,6 +86,28 @@ final class LiveAPIClient: APIClient {
 
     func completeOnboarding() async throws -> User {
         (try await send("POST", "/me/onboarding/complete") as UserResponse).user
+    }
+
+    // MARK: Usernames and public collections
+
+    func setUsername(_ username: String) async throws -> User {
+        (try await send("PUT", "/me/username", body: ["username": username]) as UserResponse).user
+    }
+
+    func setCollectionPublic(_ isPublic: Bool) async throws -> User {
+        (try await send("PUT", "/me/collection/visibility", body: ["public": isPublic]) as UserResponse).user
+    }
+
+    func publicCollection(username: String) async throws -> PublicCollection {
+        try await send("GET", "/users/\(Self.pathSegment(username))/collection")
+    }
+
+    func report(username: String, reason: ReportReason) async throws {
+        let _: EmptyOK = try await send("POST", "/users/\(Self.pathSegment(username))/report", body: ["reason": reason.rawValue])
+    }
+
+    private static func pathSegment(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) ?? s
     }
 
     // MARK: Reads

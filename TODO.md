@@ -23,6 +23,19 @@ ExportOptions.plist: `method app-store-connect`, `destination upload`, `teamID 6
 Add testers: App Store Connect → Users and Access → invite their Apple ID (no developer account needed), then add them to the group.
 Once the API is deployed, switch Beta to live (drop `RIP_API_MODE: mock`) or archive Release.
 
+## TestFlight 1.0 feedback (Robby, 2026-11-10)
+
+Built on `feat/onboarding`, build 1.0 (4), not uploaded yet. Plan and decisions: [docs/plans/testflight-1.0-feedback.md](docs/plans/testflight-1.0-feedback.md).
+
+- [ ] **Upload build 4** (TestFlight section above) and ask Robby to re-test.
+- [ ] **Retail prices.** Fill `retail_cents` in `docs/catalog-prices.csv` (MSRP, whole cents), run `python3 tools/catalog/prices.py apply`, reseed. Until then the app still shows FragranceNet's price. `cost_cents` is prefilled from FragranceNet; correct it when you buy for less.
+- [ ] **Lawyer:** age is now a self-attested switch ("I'm 18 or older and agree to the Terms") instead of a birthday; ID verification checks it at the first withdrawal. Confirm that's enough until KYC.
+- [ ] **Lawyer, withdrawals:** Robby's proposal "deposits must be spent before withdrawing" (and Withdraw kept away from Add funds, done). Also the stolen-card control (stolen card → top up → rip → sell back → withdraw). Not built.
+- [ ] **Reports have no admin screen.** `POST /users/:username/report` writes an audit row (`user.reported`) and a `USER_REPORTED` alert. Someone has to read them and act (rename or block a username by hand in the DB). App Review expects a working report path for user-generated content (guideline 1.2).
+- [ ] **Profile pictures: skipped.** They're user-generated images: need moderation, reporting and blocking first (guideline 1.2).
+- [ ] **Haptics on Robby's phone.** The vault, count-up, keep and sell already had haptics; build 4 adds a Haptics switch in Profile. If he still feels nothing, check Settings → Sounds & Haptics → System Haptics.
+- [ ] **When shipping opens:** set `Shipping.isOpen = true` (`Features/Shipping/ShippingGate.swift`) and start the shipment in the `shippingAddressPrompt` closures (Collection item sheet, rip decision panel). The street address is asked there the first time.
+
 ## Sign-in: finish and verify
 
 - [ ] **Phone test.** Plug in the iPhone, install the build, sign in with Apple and with Google against the API on the Mac. Then delete the account and confirm WildCard is gone from Settings → Apple Account → Sign in with Apple.
@@ -52,7 +65,7 @@ Once the API is deployed, switch Beta to live (drop `RIP_API_MODE: mock`) or arc
 - [ ] Legal opinion on paid random pulls with cash sell-back (guidelines 5.3 and 3.1.1, state law).
 - [ ] Licensed bottle photos; the current ones are dev placeholders excluded from Release. They now also show on the pack boxes (best bottle on the front), the Collection dresser and the How it works vault; Release falls back to the seal-only box and drawn bottles.
 - [ ] Live payments (Stripe + Apple Pay). Built and tested in test mode; what's left is in **[TODO-payments.md](TODO-payments.md)** (Stripe's written OK, live account, webhook, disputes, phone tests).
-- [ ] Identity verification (KYC).
+- [ ] Identity verification (KYC). Sign-up no longer asks for the legal name or birthday: collect them here, before the first withdrawal (`PUT /me/profile` still exists for it).
 - [ ] Shipping and withdrawals.
 - [ ] Authenticity receipt promised in "How it works".
 - [ ] Forgot-password flow.
@@ -73,7 +86,7 @@ Once the API is deployed, switch Beta to live (drop `RIP_API_MODE: mock`) or arc
 - [ ] Reduce Motion pass: shelf carousel, collection shelves, How it works vault.
 - [ ] Collection with a big collection: `DEMO_SEED_PULLS=200`, scroll end to end, watch memory (fallback: downsample in `ImagePipeline`).
 - [ ] Collection: selling a bottle shifts the bottles after it along the shelves (positions aren't saved). Decide if that's fine.
-- [ ] Profile: "Home address" opens an editor but has no arrow, unlike the other rows.
+- [x] Profile: "Home address" opens an editor but has no arrow. Now "Shipping address", with the arrow (11/10).
 - [ ] `apps/ios/scripts/sweep.sh` still uses removed rip stages (`sealed`, `tearing`, `building`, `revealed`); update it to `decision|sold|vaulted|error`.
 
 ## Switching Apple Developer accounts (planned)

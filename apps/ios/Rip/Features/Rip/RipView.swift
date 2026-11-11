@@ -23,6 +23,7 @@ struct RipView: View {
     @State private var exit: VaultExit?
     @State private var pillCatch = 0
     @State private var showVerify = false
+    @State private var askingAddress = false
 
     /// Height of the top bar, kept clear above the vault.
     private static let topBarHeight: CGFloat = 52
@@ -59,6 +60,7 @@ struct RipView: View {
                             onSell: { Task { await sell() } },
                             onVault: { Task { await vault() } },
                             onVerify: { showVerify = true },
+                            onShip: { requestShipping(user: app.user, askForAddress: $askingAddress) { /* start the shipment when shipping opens */ } },
                             onAgain: { again() },
                             onDone: onClose,
                             onDismissError: { model.clearDecisionError() },
@@ -79,10 +81,11 @@ struct RipView: View {
         .background(Theme.stage)
         .preferredColorScheme(.dark)
         .task { await start() }
-        .sensoryFeedback(.error, trigger: model?.purchaseError != nil) { _, failed in failed }
+        .hapticFeedback(.error, trigger: model?.purchaseError != nil) { _, failed in failed }
         .sheet(isPresented: $showVerify) {
             if let pull { PullFairnessSheet(pull: pull) }
         }
+        .shippingAddressPrompt(isPresented: $askingAddress) { /* start the shipment when shipping opens */ }
     }
 
     private var pull: PullView? { model?.pull }

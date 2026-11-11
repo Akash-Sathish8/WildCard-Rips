@@ -220,26 +220,30 @@ import Testing
 }
 
 @Suite struct OnboardingStepTests {
-    private func user(name: Bool = false, address: Bool = false, done: Bool = false) -> User {
+    private func user(eligible: Bool = false, legacy: Bool = false, done: Bool = false) -> User {
         var u = User(id: "u", email: "a@b.c", displayName: nil, role: .user, kycStatus: .none, createdAt: .now)
-        if name { u.legalName = LegalName(first: "A", last: "B"); u.dateOfBirth = "1990-01-01" }
-        if address { u.address = Address(line1: "1 Main St", city: "Durham", region: "NC", postalCode: "27701") }
+        if eligible { u.homeRegion = "NC"; u.termsAcceptedAt = .now }
+        if legacy {
+            u.legalName = LegalName(first: "A", last: "B"); u.dateOfBirth = "1990-01-01"
+            u.address = Address(line1: "1 Main St", city: "Durham", region: "NC", postalCode: "27701")
+        }
         if done { u.onboardedAt = .now }
         return u
     }
 
     @Test func resumesAtTheFirstMissingStep() {
         #expect(OnboardingStep.first(for: nil) == .account)
-        #expect(OnboardingStep.first(for: user()) == .about)
-        #expect(OnboardingStep.first(for: user(address: true)) == .about)
-        #expect(OnboardingStep.first(for: user(name: true)) == .address)
-        #expect(OnboardingStep.first(for: user(name: true, address: true)) == .howItWorks)
+        #expect(OnboardingStep.first(for: user()) == .eligibility)
+        #expect(OnboardingStep.first(for: user(eligible: true)) == .howItWorks)
+        // Accounts from the old sign-up (name, birthday, address) don't see the new step.
+        #expect(OnboardingStep.first(for: user(legacy: true)) == .howItWorks)
     }
 
     @Test func progressSkipsTheAccountStep() {
         #expect(OnboardingStep.account.progressIndex == nil)
-        #expect(OnboardingStep.about.progressIndex == 0)
-        #expect(OnboardingStep.howItWorks.progressIndex == 2)
+        #expect(OnboardingStep.eligibility.progressIndex == 0)
+        #expect(OnboardingStep.howItWorks.progressIndex == 1)
+        #expect(OnboardingStep.progressCount == 2)
     }
 
     @Test func zipAndStates() {
@@ -256,35 +260,38 @@ import Testing
 
 @MainActor
 @Suite struct MockOnboardingTests {
-    @Test func newAccountWalksThroughEveryStep() async throws {
+    @Test func newAccountNeedsOnlyAStateAndTheTerms() async throws {
         let api = MockAPIClient(start: .signedOut)
         api.latency = .zero
         let signedIn = try await api.signInWithApple(AppleAuthRequest(identityToken: "mock", rawNonce: "n", firstName: "Jordan", lastName: "Ellis"))
         #expect(!signedIn.user.isOnboarded)
         #expect(signedIn.user.displayName == "Jordan Ellis")
-        #expect(OnboardingStep.first(for: signedIn.user) == .about)
+        #expect(OnboardingStep.first(for: signedIn.user) == .eligibility)
 
         await #expect(throws: APIError.self) { try await api.completeOnboarding() }
+        await #expect(throws: APIError.server(status: 400, code: "VALIDATION", message: "Confirm you are 18 or older and accept the Terms.")) {
+            try await api.saveEligibility(EligibilityUpdate(region: "NC", acceptTerms: false))
+        }
 
-        let profiled = try await api.updateProfile(ProfileUpdate(legalFirstName: " Jordan ", legalLastName: "Ellis", dateOfBirth: "1996-05-21"))
-        #expect(profiled.legalName == LegalName(first: "Jordan", last: "Ellis"))
-        #expect(OnboardingStep.first(for: profiled) == .address)
-
-        let addressed = try await api.updateAddress(AddressUpdate(line1: "1 Main St", line2: nil, city: "Durham", region: "nc", postalCode: "27701"))
-        #expect(addressed.address?.region == "NC")
-        #expect(OnboardingStep.first(for: addressed) == .howItWorks)
+        let eligible = try await api.saveEligibility(EligibilityUpdate(region: "nc", acceptTerms: true))
+        #expect(eligible.homeRegion == "NC")
+        #expect(eligible.termsAcceptedAt != nil)
+        #expect(eligible.legalName == nil && eligible.address == nil)
+        #expect(OnboardingStep.first(for: eligible) == .howItWorks)
 
         let done = try await api.completeOnboarding()
         #expect(done.isOnboarded)
         #expect(try await api.me().user.isOnboarded)
     }
 
-    @Test func refusesMinorsAndBlockedStates() async throws {
+    @Test func refusesBlockedStates() async throws {
         let api = MockAPIClient(start: .fresh)
         api.latency = .zero
-        let year = Calendar.current.component(.year, from: .now) - 10
-        await #expect(throws: APIError.server(status: 403, code: "AGE_RESTRICTED", message: "You must be 18 or older.")) {
-            try await api.updateProfile(ProfileUpdate(legalFirstName: "Kid", legalLastName: "Test", dateOfBirth: "\(year)-01-01"))
+        do {
+            _ = try await api.saveEligibility(EligibilityUpdate(region: "WA", acceptTerms: true))
+            Issue.record("Washington should be blocked")
+        } catch let e as APIError {
+            #expect(e.code == "REGION_BLOCKED")
         }
         do {
             _ = try await api.updateAddress(AddressUpdate(line1: "1 Pike St", line2: nil, city: "Seattle", region: "WA", postalCode: "98101"))
@@ -406,9 +413,14 @@ import Testing
         func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse { try offline() }
         func logout() async {}
         func deleteAccount() async throws { throw APIError.network("offline") }
+        func saveEligibility(_ update: EligibilityUpdate) async throws -> User { try offline() }
         func updateProfile(_ profile: ProfileUpdate) async throws -> User { try offline() }
         func updateAddress(_ address: AddressUpdate) async throws -> User { try offline() }
         func completeOnboarding() async throws -> User { try offline() }
+        func setUsername(_ username: String) async throws -> User { try offline() }
+        func setCollectionPublic(_ isPublic: Bool) async throws -> User { try offline() }
+        func publicCollection(username: String) async throws -> PublicCollection { try offline() }
+        func report(username: String, reason: ReportReason) async throws { throw APIError.network("offline") }
         func me() async throws -> MeResponse { try offline() }
         func categories() async throws -> [Rip.Category] { try offline() }
         func packs() async throws -> [PackSummary] { try offline() }
@@ -443,5 +455,49 @@ import Testing
         #expect(!APIError.server(status: 500, code: "INTERNAL", message: "").isDefiniteRefusal)
         #expect(!APIError.network("timed out").isDefiniteRefusal)
         #expect(!APIError.decoding("missing key").isDefiniteRefusal)
+    }
+}
+
+
+// MARK: - Usernames and public collections
+
+@Suite struct UsernameTests {
+    @Test func formatMatchesTheServer() {
+        #expect(Username.normalize("  @Scent_Hunter.92 ") == "scent_hunter.92")
+        #expect(Username.formatProblem("scent_hunter.92") == nil)
+        for bad in ["ab", String(repeating: "a", count: 21), "has space", ".dot", "dot.", "two..dots", "émile"] {
+            #expect(Username.formatProblem(bad) != nil, "\(bad)")
+        }
+    }
+
+    @Test func blocksReservedAndOffensiveButNotOrdinaryWords() {
+        for bad in ["admin", "wild.card", "support_", "fuckboy", "sh1tlord", "sex", "c.u.m"] { #expect(Username.isBlocked(bad), "\(bad)") }
+        for ok in ["grapefruit", "spicy_oud", "analyst", "essex.boy", "cucumber", "dickens_fan"] { #expect(!Username.isBlocked(ok), "\(ok)") }
+    }
+}
+
+@MainActor
+@Suite struct MockCollectorTests {
+    @Test func usernameVisibilityAndReports() async throws {
+        let api = MockAPIClient(start: .onboarded)
+        api.latency = .zero
+        await #expect(throws: APIError.server(status: 409, code: "INVALID_STATE", message: "Choose a username first.")) {
+            try await api.setCollectionPublic(true)
+        }
+        await #expect(throws: APIError.server(status: 409, code: "USERNAME_TAKEN", message: "That username is taken.")) {
+            try await api.setUsername("Scent.Hunter")
+        }
+        let named = try await api.setUsername("@Jordan.E")
+        #expect(named.username == "jordan.e")
+        #expect(try await api.setCollectionPublic(true).isCollectionPublic)
+
+        let other = try await api.publicCollection(username: "scent.hunter")
+        #expect(!other.items.isEmpty)
+        #expect(other.totalValueCents == other.items.reduce(.zero) { $0 + $1.item.fmvCents })
+        await #expect(throws: APIError.self) { try await api.publicCollection(username: "nobody") }
+
+        try await api.report(username: "scent.hunter", reason: .offensiveUsername)
+        #expect(api.reports.count == 1)
+        await #expect(throws: APIError.self) { try await api.report(username: "jordan.e", reason: .spam) }
     }
 }

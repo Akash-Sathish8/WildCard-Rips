@@ -11,6 +11,8 @@ struct DecisionPanel: View {
     var onSell: () -> Void
     var onVault: () -> Void
     var onVerify: () -> Void
+    /// Ship to me. Disabled ("Soon") until `Shipping.isOpen`.
+    var onShip: () -> Void = {}
     var onAgain: () -> Void
     var onDone: () -> Void
     var onDismissError: () -> Void
@@ -209,8 +211,8 @@ struct DecisionPanel: View {
                 ActionTile(icon: "cabinet", title: "Keep", detail: "Sell back any time",
                            loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
-                ActionTile(icon: "shippingbox", title: "Ship to me", badge: "Soon", action: {})
-                    .disabled(true)
+                ActionTile(icon: "shippingbox", title: "Ship to me", badge: Shipping.isOpen ? nil : "Soon", action: onShip)
+                    .disabled(!Shipping.isOpen || isWorking)
             }
             .fixedSize(horizontal: false, vertical: true)
         }

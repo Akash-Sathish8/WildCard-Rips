@@ -18,14 +18,9 @@ struct WalletView: View {
                             .foregroundStyle(Theme.textPrimary)
                             .contentTransition(.numericText(value: Double(app.balance.value)))
                             .animation(Motion.standard, value: app.balance)
-                        HStack(spacing: 10) {
-                            Button("Add funds") { depositing = true }.buttonStyle(.primary)
-                            Button {} label: { Text("Withdraw") }.buttonStyle(.secondary).disabled(true)
-                        }
-                        .padding(.top, 10)
-                        Text("Withdrawals open after ID verification.")
-                            .font(.ripFootnote)
-                            .foregroundStyle(Theme.textTertiary)
+                        Button("Add funds") { depositing = true }
+                            .buttonStyle(.primary)
+                            .padding(.top, 10)
                     }
                     .padding(.vertical, 8)
                     .listRowBackground(Theme.surface)
@@ -60,6 +55,15 @@ struct WalletView: View {
                         ProgressView()
                     }
                 }
+
+                // Out of the way on purpose: cashing out sits at the bottom, not next to Add funds.
+                Section {
+                    Label("Withdraw", systemImage: "arrow.up.forward")
+                        .foregroundStyle(Theme.textTertiary)
+                } footer: {
+                    Text("Opens after ID verification.")
+                }
+                .listRowBackground(Theme.surface)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)

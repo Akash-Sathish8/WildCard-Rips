@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// First run: account, then about you, address and how it works, then Packs.
+/// First run: account, then your state and the 18+ / Terms switch, then how it works, then Packs.
 ///
 /// Signed out it's the account screen; signed in it's a system NavigationStack, so
 /// pushing, the back button, swipe-back and the title bar are all the platform's own.
@@ -17,23 +17,17 @@ struct OnboardingFlow: View {
                     .transition(.opacity)
             } else {
                 NavigationStack(path: $path) {
-                    AboutYouStep { user in
+                    EligibilityStep { user in
                         app.update(user: user)
-                        path = [.address]
+                        path = [.howItWorks]
                     }
-                    .onboardingChrome(.about, onSignOut: signOut, onDelete: deleteAccount)
+                    .onboardingChrome(.eligibility, onSignOut: signOut, onDelete: deleteAccount)
                     .navigationDestination(for: OnboardingStep.self) { step in
                         switch step {
-                        case .address:
-                            AddressStep { user in
-                                app.update(user: user)
-                                path = [.address, .howItWorks]
-                            }
-                            .onboardingChrome(.address, onSignOut: signOut, onDelete: deleteAccount)
                         case .howItWorks:
                             HowItWorksView(presentation: .onboarding) { await finish() }
                                 .onboardingChrome(.howItWorks, onSignOut: signOut, onDelete: deleteAccount)
-                        case .account, .about:
+                        case .account, .eligibility:
                             EmptyView()
                         }
                     }
@@ -51,11 +45,7 @@ struct OnboardingFlow: View {
 
     /// Steps already done stay behind the current one, so Back can still reach them.
     private func resume() {
-        path = switch OnboardingStep.first(for: app.user) {
-        case .address: [.address]
-        case .howItWorks: [.address, .howItWorks]
-        case .account, .about: []
-        }
+        path = OnboardingStep.first(for: app.user) == .howItWorks ? [.howItWorks] : []
     }
 
     private func signOut() {
@@ -73,7 +63,7 @@ struct OnboardingFlow: View {
             app.finishOnboarding(user)
         } catch {
             Haptics.shared.error()
-            // Profile or address is missing on the server: send them back to fill it in.
+            // The state or the Terms are missing on the server: send them back to fill it in.
             await app.refresh()
             resume()
         }

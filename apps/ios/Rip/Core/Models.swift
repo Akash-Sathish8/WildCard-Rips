@@ -16,11 +16,24 @@ struct User: Codable, Hashable, Sendable, Identifiable {
     /// Self-reported birthday, `YYYY-MM-DD`.
     var dateOfBirth: String?
     var address: Address?
+    /// The state they said they live in at sign-up ("NC").
+    var homeRegion: String? = nil
+    /// When they confirmed 18+ and accepted the Terms.
+    var termsAcceptedAt: Date? = nil
+    /// Public handle, lower-case. Nil until chosen.
+    var username: String? = nil
+    /// Whether others can open their collection by username. Nil from older servers means private.
+    var collectionPublic: Bool? = nil
     /// Nil until onboarding is finished.
     var onboardedAt: Date?
     let createdAt: Date
 
     var isOnboarded: Bool { onboardedAt != nil }
+    var isCollectionPublic: Bool { collectionPublic ?? false }
+    /// Sign-up's one required step is done: a state on file and the Terms accepted (or the older name + birthday + address).
+    var isEligible: Bool {
+        (termsAcceptedAt != nil && (homeRegion != nil || address != nil)) || (legalName != nil && dateOfBirth != nil && address != nil)
+    }
 }
 
 struct LegalName: Codable, Hashable, Sendable {
@@ -247,6 +260,25 @@ struct ProfileUpdate: Encodable, Sendable, Hashable {
     /// `YYYY-MM-DD`
     let dateOfBirth: String
 }
+struct EligibilityUpdate: Encodable, Sendable, Hashable {
+    /// Two-letter US state.
+    let region: String
+    let acceptTerms: Bool
+}
+enum ReportReason: String, Codable, Sendable, CaseIterable, Identifiable {
+    case offensiveUsername = "offensive_username"
+    case impersonation, spam, other
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .offensiveUsername: "Offensive username"
+        case .impersonation: "Pretending to be someone"
+        case .spam: "Spam"
+        case .other: "Something else"
+        }
+    }
+}
 struct AddressUpdate: Encodable, Sendable, Hashable {
     let line1: String
     let line2: String?
@@ -261,6 +293,18 @@ struct PullsResponse: Codable, Sendable { let pulls: [PullView] }
 struct SellResponse: Codable, Sendable { let pull: PullView; let balanceCents: Cents; let soldForCents: Cents }
 struct VaultActionResponse: Codable, Sendable { let pull: PullView }
 struct VaultResponse: Codable, Sendable { let items: [PullView]; let totalValueCents: Cents }
+/// Someone else's public collection: only the bottle, its rarity and the pack it came from.
+struct PublicCollectionItem: Codable, Hashable, Sendable, Identifiable {
+    let id: String
+    let item: ItemCard
+    let rarity: Rarity
+    let packName: String
+}
+struct PublicCollection: Codable, Hashable, Sendable {
+    let username: String
+    let items: [PublicCollectionItem]
+    let totalValueCents: Cents
+}
 struct WalletResponse: Codable, Sendable { let balanceCents: Cents; let transactions: [WalletTransaction] }
 struct DepositInfo: Codable, Sendable { let id: String; let status: String; let amountCents: Cents }
 /// `clientSecret` and `publishableKey` are set when a card payment is still to be made (Stripe); null when the deposit settled at once.

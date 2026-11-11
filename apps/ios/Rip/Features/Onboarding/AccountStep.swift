@@ -100,7 +100,8 @@ struct AccountStep: View {
             }
 
             // Markdown links: the system opens them in the browser.
-            Text("18+. Availability varies by state.\nBy continuing you agree to the [Terms](\(Links.terms.absoluteString)) and [Privacy Policy](\(Links.privacy.absoluteString)).")
+            // You agree on the next screen (one switch for 18+ and the Terms); the links are here to read first.
+            Text("18+. Availability varies by state.\n[Terms](\(Links.terms.absoluteString)) · [Privacy Policy](\(Links.privacy.absoluteString))")
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textTertiary)
                 .tint(Theme.textSecondary)

@@ -98,14 +98,14 @@ struct MainTabs: View {
                 ProfileView()
             }
         }
-        .sensoryFeedback(.selection, trigger: selection)
+        .hapticFeedback(.selection, trigger: selection)
     }
 
     private static var initialTab: TabID {
         switch Demo.screen {
         case "collection", "vault": .collection
         case "wallet": .wallet
-        case "profile", "fairness", "how-it-works": .profile
+        case "profile", "fairness", "how-it-works", "username": .profile
         default: .packs
         }
     }

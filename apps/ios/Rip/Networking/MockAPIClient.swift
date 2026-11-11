@@ -12,7 +12,8 @@ final class MockAPIClient: APIClient {
     }
 
     /// Where the account starts. Every QA screen except onboarding starts `.onboarded`.
-    enum Start: Sendable { case signedOut, fresh, profiled, addressed, onboarded }
+    /// `.eligible`: state and Terms saved, the explainer still to go.
+    enum Start: Sendable { case signedOut, fresh, eligible, onboarded }
 
     private let catalog = MockCatalog.packs
     private var account: User?
@@ -101,6 +102,23 @@ final class MockAPIClient: APIClient {
 
     // MARK: Onboarding (same rules as apps/api/src/profile.ts)
 
+    func saveEligibility(_ update: EligibilityUpdate) async throws -> User {
+        try await pause()
+        var user = try current()
+        let region = update.region.uppercased()
+        guard USState.all.contains(where: { $0.code == region }) else { throw APIError.server(status: 400, code: "VALIDATION", message: "Choose a US state.") }
+        guard update.acceptTerms else {
+            throw APIError.server(status: 400, code: "VALIDATION", message: "Confirm you are 18 or older and accept the Terms.")
+        }
+        if Self.blockedStates.contains(region) {
+            throw APIError.server(status: 451, code: "REGION_BLOCKED", message: "Not available in your state yet.")
+        }
+        user.homeRegion = region
+        user.termsAcceptedAt = now()
+        account = user
+        return user
+    }
+
     func updateProfile(_ profile: ProfileUpdate) async throws -> User {
         try await pause()
         var user = try current()
@@ -136,13 +154,75 @@ final class MockAPIClient: APIClient {
     func completeOnboarding() async throws -> User {
         try await pause(short: true)
         var user = try current()
-        guard user.legalName != nil, user.address != nil else {
-            throw APIError.server(status: 403, code: "ONBOARDING_REQUIRED", message: "Add your name, birthday and address first.")
+        guard user.isEligible else {
+            throw APIError.server(status: 403, code: "ONBOARDING_REQUIRED", message: "Choose your state and accept the Terms first.")
         }
         if user.onboardedAt == nil { user.onboardedAt = now() }
         account = user
         return user
     }
+
+    // MARK: Usernames and public collections (same rules as apps/api/src/community.ts)
+
+    func setUsername(_ username: String) async throws -> User {
+        try await pause(short: true)
+        var user = try current()
+        let name = Username.normalize(username)
+        if let problem = Username.formatProblem(name) { throw APIError.server(status: 400, code: "VALIDATION", message: problem) }
+        if Username.isBlocked(name) { throw APIError.server(status: 422, code: "USERNAME_NOT_ALLOWED", message: "That username isn’t available.") }
+        if Self.collectors[name] != nil { throw APIError.server(status: 409, code: "USERNAME_TAKEN", message: "That username is taken.") }
+        user.username = name
+        account = user
+        return user
+    }
+
+    func setCollectionPublic(_ isPublic: Bool) async throws -> User {
+        try await pause(short: true)
+        var user = try current()
+        if isPublic && user.username == nil { throw APIError.server(status: 409, code: "INVALID_STATE", message: "Choose a username first.") }
+        user.collectionPublic = isPublic
+        account = user
+        return user
+    }
+
+    func publicCollection(username: String) async throws -> PublicCollection {
+        try await pause(short: true)
+        _ = try current()
+        let name = Username.normalize(username)
+        if let me = account, me.username == name, me.isCollectionPublic {
+            let items = try await vault().items.map { PublicCollectionItem(id: $0.id, item: $0.item, rarity: $0.rarity, packName: $0.packName) }
+            return PublicCollection(username: name, items: items, totalValueCents: items.reduce(.zero) { $0 + $1.item.fmvCents })
+        }
+        guard let picks = Self.collectors[name] else {
+            throw APIError.server(status: 404, code: "NOT_FOUND", message: "No public collection with that username.")
+        }
+        let items = picks.compactMap { pick -> PublicCollectionItem? in
+            let (slug, rank) = pick
+            guard let pack = catalog.first(where: { $0.slug == slug }), !pack.pool.isEmpty else { return nil }
+            let i = min(rank, pack.pool.count - 1)
+            let card = MockCatalog.card(for: pack.pool[i].item, id: itemId(pack, i))
+            return PublicCollectionItem(id: "\(name)-\(slug)-\(i)", item: card, rarity: MockCatalog.rarity(fmv: card.fmvCents, price: Cents(pack.price)), packName: pack.name)
+        }
+        return PublicCollection(username: name, items: items, totalValueCents: items.reduce(.zero) { $0 + $1.item.fmvCents })
+    }
+
+    func report(username: String, reason: ReportReason) async throws {
+        try await pause(short: true)
+        let me = try current()
+        let name = Username.normalize(username)
+        if me.username == name { throw APIError.server(status: 409, code: "INVALID_STATE", message: "You can’t report yourself.") }
+        guard Self.collectors[name] != nil else { throw APIError.server(status: 404, code: "NOT_FOUND", message: "No public collection with that username.") }
+        reports.append((name, reason))
+    }
+
+    /// Reports filed this session (the real server logs them for review).
+    private(set) var reports: [(username: String, reason: ReportReason)] = []
+
+    /// Other collectors in the demo, with public collections: (pack slug, rank in the pool, 0 = best).
+    static let collectors: [String: [(String, Int)]] = [
+        "scent.hunter": [("niche-reserve", 0), ("niche-reserve", 6), ("designer-edit", 2), ("designer-edit", 30), ("daily-wear", 12), ("minis", 40)],
+        "oud_queen": [("her-niche-reserve", 1), ("her-designer-edit", 4), ("her-daily-wear", 9), ("her-minis", 20)],
+    ]
 
     // MARK: Reads
 
@@ -378,13 +458,13 @@ final class MockAPIClient: APIClient {
         guard start != .signedOut else { return nil }
         var user = User(id: userID, email: email, displayName: "Jordan Ellis", role: .user, kycStatus: .none, createdAt: Date().addingTimeInterval(-86_400 * 3))
         if start != .fresh {
-            user.legalName = LegalName(first: "Jordan", last: "Ellis")
-            user.dateOfBirth = "1996-05-21"
+            user.homeRegion = "NC"
+            user.termsAcceptedAt = Date().addingTimeInterval(-86_400 * 3)
         }
-        if start == .addressed || start == .onboarded {
+        if start == .onboarded {
             user.address = Address(line1: "100 E Franklin St", line2: "Apt 4", city: "Chapel Hill", region: "NC", postalCode: "27514")
+            user.onboardedAt = Date().addingTimeInterval(-86_400 * 3)
         }
-        if start == .onboarded { user.onboardedAt = Date().addingTimeInterval(-86_400 * 3) }
         return user
     }
 

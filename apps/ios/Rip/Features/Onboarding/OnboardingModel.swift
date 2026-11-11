@@ -2,34 +2,32 @@ import Foundation
 
 /// The first-run flow, in order. Account comes first; the rest resume where the user left off.
 enum OnboardingStep: Int, CaseIterable, Comparable, Sendable {
-    case account, about, address, howItWorks
+    case account, eligibility, howItWorks
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
     /// Where to start (or resume) for this user. Nil means signed out.
     static func first(for user: User?) -> OnboardingStep {
         guard let user else { return .account }
-        if user.legalName == nil || user.dateOfBirth == nil { return .about }
-        if user.address == nil { return .address }
-        return .howItWorks
+        return user.isEligible ? .howItWorks : .eligibility
     }
 
     /// Position in the progress bar. The account step sits outside it.
     var progressIndex: Int? {
         switch self {
         case .account: nil
-        case .about: 0
-        case .address: 1
-        case .howItWorks: 2
+        case .eligibility: 0
+        case .howItWorks: 1
         }
     }
 
-    static let progressCount = 3
+    static let progressCount = 2
 }
 
 // MARK: - Birthday
 
-/// Birthday helpers around the system date picker and calendar. Stored as `YYYY-MM-DD`.
+/// Birthday helpers (`YYYY-MM-DD`). Sign-up no longer asks; kept for the ID check before withdrawals
+/// and for the mock's `/me/profile`.
 enum Birthday {
     static let minimumAge = 18
 

@@ -15,28 +15,12 @@ final class OnboardingUITests: XCTestCase {
         // 1. Account
         app.buttons["Continue with Apple"].waitAndTap()
 
-        // 2. About you: Apple shared the name, so it's prefilled; the birthday is not.
-        XCTAssertTrue(app.navigationBars["About you"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textFields.element(boundBy: 0).value as? String, "Jordan")
-        XCTAssertEqual(app.textFields.element(boundBy: 1).value as? String, "Ellis")
-        XCTAssertTrue(app.staticTexts["You must be 18 or older."].exists)
+        // 2. Before you play: your state and one switch for 18+ and the Terms. No name, birthday or address.
+        XCTAssertTrue(app.navigationBars["Before you play"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Continue"].isEnabled)
-        app.buttons["Add birthday"].waitAndTap()
-        // The system date wheel; it stops at 18 years ago, so there's no under-18 date to pick.
-        let year = app.datePickers.pickerWheels.element(boundBy: 2)
-        XCTAssertTrue(year.waitForExistence(timeout: 3))
-        year.adjust(toPickerWheelValue: "1996")
-        app.buttons["Continue"].waitAndTap()
-
-        // 3. Address, typed by hand, first in a blocked state.
-        XCTAssertTrue(app.navigationBars["Home address"].waitForExistence(timeout: 5))
-        app.textFields["Street address"].fill("1 Pike St\n") // return moves on: apt, city, ZIP
-        app.typeText("\n")
-        app.typeText("Seattle\n")
-        app.typeText("98101")
-        app.swipeDown() // put the keyboard away to reach the state picker
         app.buttons["State, Choose"].waitAndTap()
         app.pickState("Washington")
+        app.switches["I'm 18 or older and agree to the Terms and Privacy Policy"].turnOn()
         app.buttons["Continue"].waitAndTap()
         XCTAssertTrue(app.staticTexts["Not available in Washington yet."].waitForExistence(timeout: 5))
         // The menu reopens at the current choice, so pick a neighbour.
@@ -56,7 +40,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
     }
 
-    func testEmailSignUpLandsOnAboutYou() {
+    func testEmailSignUpLandsOnBeforeYouPlay() {
         app.buttons["Continue with email"].waitAndTap()
         app.textFields["Email"].fill("new@example.com\n") // return moves on to the password
         XCTAssertTrue(app.secureTextFields["Password"].hasFocus)
@@ -68,8 +52,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Check your email"].waitForExistence(timeout: 5))
         // Debug builds fill the dev code in.
         app.buttons["Sign in"].waitAndTap()
-        XCTAssertTrue(app.navigationBars["About you"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.textFields.element(boundBy: 0).value as? String, "Required") // nothing to prefill from email
+        XCTAssertTrue(app.navigationBars["Before you play"].waitForExistence(timeout: 5))
     }
 
     /// Debug shortcut: "user" / "pwd" goes straight to the app, no code, no onboarding.
@@ -84,7 +67,7 @@ final class OnboardingUITests: XCTestCase {
 
     func testSignOutMidFlowReturnsToAccount() {
         app.buttons["Continue with Google"].waitAndTap()
-        XCTAssertTrue(app.navigationBars["About you"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Before you play"].waitForExistence(timeout: 5))
         settle()
         app.buttons["More"].tap()
         app.buttons["Sign out"].waitAndTap()
@@ -93,7 +76,7 @@ final class OnboardingUITests: XCTestCase {
 
     func testDeleteAccountMidFlowAsksFirstThenReturnsToAccount() {
         app.buttons["Continue with Google"].waitAndTap()
-        XCTAssertTrue(app.navigationBars["About you"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Before you play"].waitForExistence(timeout: 5))
         settle()
         app.buttons["More"].tap()
         app.buttons["Delete account"].waitAndTap()
@@ -126,6 +109,13 @@ private extension XCUIApplication {
 }
 
 private extension XCUIElement {
+    /// A Form switch: tap the switch itself (its right end), not the label.
+    func turnOn() {
+        XCTAssertTrue(waitForExistence(timeout: 5))
+        if (value as? String) != "1" { coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+        XCTAssertEqual(value as? String, "1")
+    }
+
     /// Tap until the field has keyboard focus, then type into it.
     func fill(_ text: String) {
         XCTAssertTrue(waitForExistence(timeout: 5))

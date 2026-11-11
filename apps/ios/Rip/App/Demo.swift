@@ -64,9 +64,8 @@ enum Demo {
         guard let screen else { return .signedOut }
         guard screen == "onboarding" || screen == "signin" else { return .onboarded }
         switch onboardingStep {
-        case "about": return .fresh
-        case "address": return .profiled
-        case "explainer": return .addressed
+        case "about", "eligibility": return .fresh
+        case "explainer": return .eligible
         default: return .signedOut
         }
     }

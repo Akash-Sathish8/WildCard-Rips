@@ -1,8 +1,9 @@
 import Foundation
 
 /// Demo inventory for the in-memory mock server, loaded from docs/fragrance-catalog.json
-/// (bundled into the app), the same file the API seed reads. Values are illustrative
-/// market prices, not live quotes. Pack weights in the file put each pack near 90% EV.
+/// (bundled into Debug and Beta only), the same file the API seed reads. The value shown is the
+/// retail price where the team has entered one, else the older guide price. Our buy cost isn't
+/// in this file. Pack weights in the file put each pack near 90% EV on the shown value.
 enum MockCatalog {
     enum Concentration: String, Decodable {
         case cologne, edt, edp, parfum, extrait
@@ -94,6 +95,8 @@ enum MockCatalog {
             let family: String
             let guide: Int64?
             let guideCents: Int64?
+            /// The brand's list price, once the team has entered it (docs/catalog-prices.csv). Shown when set.
+            let retailCents: Int64?
             let year: Int?
             let discontinued: Bool?
             let gender: String?
@@ -116,7 +119,7 @@ enum MockCatalog {
                 let items = (file.pools[spec.pool] ?? []).map { i in
                     (item: Fragrance(
                         key: i.key, brand: i.brand, name: i.name, conc: i.conc, ml: i.ml, condition: i.condition,
-                        family: i.family, fmv: i.guideCents ?? (i.guide ?? 0) * 100,
+                        family: i.family, fmv: i.retailCents ?? i.guideCents ?? (i.guide ?? 0) * 100,
                         year: i.year, discontinued: i.discontinued ?? false, gender: i.gender, launched: i.launched
                     ), weight: i.mockWeight)
                 }

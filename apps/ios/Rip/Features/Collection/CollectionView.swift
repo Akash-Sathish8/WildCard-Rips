@@ -9,6 +9,8 @@ struct CollectionView: View {
     @State private var selected: PullView?
     /// The page's width, measured: the shelves size everything from it.
     @State private var width: CGFloat = 0
+    @State private var findingCollector = Demo.sheet == "collector"
+    @State private var choosingUsername = false
 
     var body: some View {
         let palette = ShelfPalette.of(colorScheme)
@@ -32,7 +34,19 @@ struct CollectionView: View {
             .demoScrollAnchor()
             .background { ShelfWall(palette: palette, dark: colorScheme == .dark).ignoresSafeArea() }
             .navigationTitle("Collection")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Find a collector", systemImage: "person.2") { findingCollector = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) }
+            }
+            .sheet(isPresented: $findingCollector) { CollectorSearch() }
+            .sheet(isPresented: $choosingUsername) {
+                NavigationStack {
+                    UsernameEditor { choosingUsername = false }
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingUsername = false } } }
+                }
+            }
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
             .sheet(item: $selected, onDismiss: { Task { await load() } }) { pull in
@@ -53,9 +67,15 @@ struct CollectionView: View {
             Text(count == 1 ? "1 bottle" : "\(count) bottles")
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textTertiary)
+            // The optional nudge: a username lets others find these shelves.
+            if app.user?.username == nil, count > 0 {
+                Button("Choose a username to share your shelves") { choosingUsername = true }
+                    .font(.ripFootnote.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.top, 6)
+            }
         }
         .opacity(holdings == nil ? 0 : 1)
-        .accessibilityElement(children: .combine)
     }
 
     private func load() async {
@@ -79,6 +99,7 @@ struct CollectionItemSheet: View {
     @State private var error: String?
     @State private var showProof = false
     @State private var sellKey = IdempotencyKey.make("sell")
+    @State private var askingAddress = false
 
     var body: some View {
         NavigationStack {
@@ -124,9 +145,11 @@ struct CollectionItemSheet: View {
                             .disabled(!pull.buyback.available || selling)
                         Text("\(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it.")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
-                        Button {} label: { Text("Ship to me · Soon") }
+                        Button {
+                            requestShipping(user: app.user, askForAddress: $askingAddress) { /* start the shipment when shipping opens */ }
+                        } label: { Text(Shipping.isOpen ? "Ship to me" : "Ship to me · Soon") }
                             .buttonStyle(.secondary)
-                            .disabled(true)
+                            .disabled(!Shipping.isOpen)
                         Button("View fairness proof") { showProof = true }
                             .font(.ripSubheadline)
                             .foregroundStyle(Theme.textSecondary)
@@ -139,6 +162,7 @@ struct CollectionItemSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showProof) { PullFairnessSheet(pull: pull) }
+            .shippingAddressPrompt(isPresented: $askingAddress) { /* start the shipment when shipping opens */ }
         }
     }
 

@@ -6,13 +6,17 @@ struct ProfileView: View {
     @State private var showHowItWorks = Demo.screen == "how-it-works"
     @State private var editingAddress = false
     @State private var confirmingDelete = false
+    @State private var savingVisibility = false
+    @State private var visibilityError: String?
+    @AppStorage(Sounds.offKey) private var soundOff = false
+    @AppStorage(Haptics.offKey) private var hapticsOff = false
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        Text(String(app.user?.email.prefix(1).uppercased() ?? "?"))
+                        Text(String((app.user?.username ?? app.user?.email)?.prefix(1).uppercased() ?? "?"))
                             .font(.ripHeadline)
                             .foregroundStyle(Theme.textPrimary)
                             .frame(width: 44, height: 44)
@@ -20,7 +24,7 @@ struct ProfileView: View {
                             .overlay { Circle().strokeBorder(Theme.hairline) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(displayName).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-                            if app.user?.legalName != nil {
+                            if displayName != app.user?.email {
                                 Text(app.user?.email ?? "").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                             }
                             Text(kycLabel).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
@@ -30,21 +34,64 @@ struct ProfileView: View {
                 }
 
                 Section {
+                    NavigationLink(value: ProfileRoute.username) {
+                        LabeledContent {
+                            Text(app.user?.username.map { "@\($0)" } ?? "Choose").lineLimit(1)
+                        } label: {
+                            Label("Username", systemImage: "at")
+                        }
+                    }
+                    Toggle(isOn: Binding(get: { app.user?.isCollectionPublic ?? false }, set: { new in Task { await setPublic(new) } })) {
+                        Label("Public collection", systemImage: "person.2")
+                    }
+                    .disabled(app.user?.username == nil || savingVisibility)
+                } footer: {
+                    if let visibilityError {
+                        Text(visibilityError).foregroundStyle(Theme.negative)
+                    } else if app.user?.username == nil {
+                        Text("Choose a username to share your collection.")
+                    } else {
+                        Text(app.user?.isCollectionPublic == true ? "Anyone on WildCard can see your bottles at @\(app.user?.username ?? "")." : "Only you can see your bottles.")
+                    }
+                }
+                .listRowBackground(Theme.surface)
+
+                Section {
+                    Toggle(isOn: Binding(get: { !soundOff }, set: { Sounds.shared.isOn = $0; soundOff = !$0 })) {
+                        Label("Sound", systemImage: "speaker.wave.2")
+                    }
+                    Toggle(isOn: Binding(get: { !hapticsOff }, set: { on in
+                        hapticsOff = !on
+                        if on { Haptics.shared.select() }
+                    })) {
+                        Label("Haptics", systemImage: "iphone.radiowaves.left.and.right")
+                    }
+                }
+                .tint(Theme.positive)
+                .listRowBackground(Theme.surface)
+
+                Section {
                     Button { showHowItWorks = true } label: {
                         DisclosureLabel("How WildCard works", systemImage: "sparkles.rectangle.stack")
                     }
                     .foregroundStyle(Theme.textPrimary)
-                    NavigationLink(value: "fairness") {
+                    NavigationLink(value: ProfileRoute.fairness) {
                         Label("Provable Odds", systemImage: "checkmark.shield")
                     }
                     Button { editingAddress = true } label: {
                         Label {
                             HStack {
-                                Text("Home address")
+                                Text("Shipping address")
                                 Spacer()
                                 Text(addressSummary).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                                Image(systemName: "chevron.forward")
+                                    .font(.body.weight(.semibold))
+                                    .imageScale(.small)
+                                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                                    .padding(.trailing, 2)
+                                    .accessibilityHidden(true)
                             }
-                        } icon: { Image(systemName: "house") }
+                        } icon: { Image(systemName: "shippingbox") }
                     }
                     .foregroundStyle(Theme.textPrimary)
                 }
@@ -66,13 +113,19 @@ struct ProfileView: View {
                 .listRowBackground(Theme.surface)
             }
             .deleteAccountConfirmation(isPresented: $confirmingDelete)
-            .sensoryFeedback(.warning, trigger: confirmingDelete) { _, now in now }
+            .hapticFeedback(.warning, trigger: confirmingDelete) { _, now in now }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Profile")
-            .navigationDestination(for: String.self) { _ in FairnessView() }
+            .navigationDestination(for: ProfileRoute.self) { route in
+                switch route {
+                case .fairness: FairnessView()
+                case .username: UsernameEditor()
+                }
+            }
             .onAppear {
-                if Demo.screen == "fairness", path.isEmpty { path.append("fairness") }
+                if Demo.screen == "fairness", path.isEmpty { path.append(ProfileRoute.fairness) }
+                if Demo.screen == "username", path.isEmpty { path.append(ProfileRoute.username) }
             }
             .sheet(isPresented: $showHowItWorks) {
                 NavigationStack {
@@ -91,9 +144,12 @@ struct ProfileView: View {
         }
     }
 
+    private enum ProfileRoute: Hashable { case fairness, username }
+
     private var displayName: String {
+        if let u = app.user?.username { return "@\(u)" }
         if let n = app.user?.legalName { return "\(n.first) \(n.last)" }
-        return app.user?.email ?? ""
+        return app.user?.displayName ?? app.user?.email ?? ""
     }
 
     private var addressSummary: String {
@@ -107,6 +163,19 @@ struct ProfileView: View {
         case .pending: "Verification in review"
         case .rejected: "Verification needs attention"
         default: "Identity not verified yet"
+        }
+    }
+
+    private func setPublic(_ isPublic: Bool) async {
+        savingVisibility = true
+        visibilityError = nil
+        defer { savingVisibility = false }
+        do {
+            app.update(user: try await app.api.setCollectionPublic(isPublic))
+            Haptics.shared.success()
+        } catch {
+            Haptics.shared.error()
+            visibilityError = error.localizedDescription
         }
     }
 }

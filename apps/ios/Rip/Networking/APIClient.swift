@@ -48,9 +48,19 @@ protocol APIClient: AnyObject {
     func deleteAccount() async throws
 
     // Onboarding
+    /// Home state and the 18+ / Terms confirmation: sign-up's one required step.
+    func saveEligibility(_ update: EligibilityUpdate) async throws -> User
+    /// Legal name and birthday, for ID verification later. No longer part of sign-up.
     func updateProfile(_ profile: ProfileUpdate) async throws -> User
+    /// Street address, asked the first time something ships (and editable in Profile).
     func updateAddress(_ address: AddressUpdate) async throws -> User
     func completeOnboarding() async throws -> User
+
+    // Usernames and public collections
+    func setUsername(_ username: String) async throws -> User
+    func setCollectionPublic(_ isPublic: Bool) async throws -> User
+    func publicCollection(username: String) async throws -> PublicCollection
+    func report(username: String, reason: ReportReason) async throws
 
     func me() async throws -> MeResponse
     func categories() async throws -> [Category]

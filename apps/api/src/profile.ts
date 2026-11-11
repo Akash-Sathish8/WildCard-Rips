@@ -1,10 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
-import { DomainError, isRegionListed, loadComplianceSnapshot, type CoreContext } from '@rip/core';
+import { DomainError, isRegionListed, loadComplianceSnapshot, writeAudit, type CoreContext } from '@rip/core';
 import { addressFor, type UserRow } from './auth';
 
 /** Spec §8: users must be 18 or older. KYC confirms it before the first withdrawal or shipment. */
 export const MINIMUM_AGE = 18;
+
+/** The "Last updated" date on the live Terms page (apps/site/terms.html). Bump it with every Terms change. */
+export const TERMS_VERSION = '2026-11-09';
 
 /** The 50 states plus DC. Territories are out of scope for now. */
 export const US_STATES = [
@@ -100,10 +103,50 @@ export async function updateAddress(ctx: CoreContext, user: UserRow, input: Addr
   return row!;
 }
 
-/** Mark onboarding finished. Needs the legal name, birthday and address first. */
+export interface EligibilityInput {
+  /** Two-letter US state the user lives in. */
+  region: string;
+  /** The user ticked "I'm 18 or older and agree to the Terms and Privacy Policy". */
+  acceptTerms: boolean;
+}
+
+/**
+ * Sign-up's one required step: the user's state (for the region gate) and their 18+ / Terms
+ * confirmation, recorded with the Terms version and time. Age is self-attested here and
+ * checked against an ID at the first withdrawal.
+ */
+export async function saveEligibility(ctx: CoreContext, user: UserRow, input: EligibilityInput): Promise<UserRow> {
+  const region = input.region.trim().toUpperCase();
+  if (!(US_STATES as readonly string[]).includes(region)) {
+    throw new DomainError('VALIDATION', 'Choose a US state.', { field: 'region' });
+  }
+  if (!input.acceptTerms) {
+    throw new DomainError('VALIDATION', 'Confirm you are 18 or older and accept the Terms.', { field: 'acceptTerms' });
+  }
+  const snap = await loadComplianceSnapshot(ctx.db);
+  if (isRegionListed(snap.blockedRegions, `US-${region}`)) {
+    throw new DomainError('REGION_BLOCKED', 'Not available in your state yet.', { region: `US-${region}` });
+  }
+  const now = ctx.now();
+  const [row] = await ctx.db
+    .update(schema.users)
+    .set({ homeRegion: region, termsAcceptedAt: now, termsVersion: TERMS_VERSION })
+    .where(eq(schema.users.id, user.id))
+    .returning();
+  await writeAudit(ctx.db, {
+    actor: { type: 'user', userId: user.id },
+    action: 'terms.accepted',
+    entityType: 'user',
+    entityId: user.id,
+    after: { termsVersion: TERMS_VERSION, homeRegion: region, adult: true, at: now.toISOString() },
+  });
+  return row!;
+}
+
+/** Mark onboarding finished. Needs the state and the Terms (or, for older accounts, name, birthday and address). */
 export async function completeOnboarding(ctx: CoreContext, user: UserRow): Promise<UserRow> {
-  if (!hasProfile(user) || !(await addressFor(ctx.db, user.id))) {
-    throw new DomainError('ONBOARDING_REQUIRED', 'Add your name, birthday and address first.');
+  if (!(await isEligible(ctx.db, user))) {
+    throw new DomainError('ONBOARDING_REQUIRED', 'Choose your state and accept the Terms first.');
   }
   if (user.onboardedAt) return user;
   const [row] = await ctx.db.update(schema.users).set({ onboardedAt: ctx.now() }).where(eq(schema.users.id, user.id)).returning();
@@ -115,15 +158,26 @@ export function hasProfile(user: UserRow): boolean {
 }
 
 /**
- * Money-moving routes need the age-checked profile and a home address on file. The address
- * matters: its state feeds the region gate, which would otherwise fall back to the IP alone.
+ * Accepted the Terms (18+) and declared a state. Accounts from the old sign-up (name, birthday,
+ * address) also qualify; migration 0005 backfills them, this covers rows written by older code.
  */
-export async function requireProfile(db: DbOrTx, user: UserRow): Promise<void> {
-  if (!hasProfile(user) || !(await addressFor(db, user.id))) throw new DomainError('ONBOARDING_REQUIRED', 'Finish sign-up first.');
+async function isEligible(db: DbOrTx, user: UserRow): Promise<boolean> {
+  if (user.termsAcceptedAt && user.homeRegion) return true;
+  return hasProfile(user) && (await addressFor(db, user.id)) !== null;
 }
 
-/** "US-NC" from the saved address, for the region gate. */
+/**
+ * Money-moving routes need the 18+ / Terms confirmation and a state on file. The state matters:
+ * it joins the IP region in every region check, which would otherwise fall back to the IP alone.
+ */
+export async function requireProfile(db: DbOrTx, user: UserRow): Promise<void> {
+  if (!(await isEligible(db, user))) throw new DomainError('ONBOARDING_REQUIRED', 'Finish sign-up first.');
+}
+
+/** "US-NC" from the saved address, else the declared home state, for the region gate. */
 export async function addressRegionFor(db: DbOrTx, userId: string): Promise<string | null> {
   const address = await addressFor(db, userId);
-  return address ? `${address.country}-${address.region}` : null;
+  if (address) return `${address.country}-${address.region}`;
+  const [row] = await db.select({ homeRegion: schema.users.homeRegion }).from(schema.users).where(eq(schema.users.id, userId));
+  return row?.homeRegion ? `US-${row.homeRegion}` : null;
 }

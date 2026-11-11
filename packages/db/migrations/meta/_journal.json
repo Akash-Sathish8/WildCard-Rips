@@ -36,6 +36,13 @@
       "when": 1794256733583,
       "tag": "0004_account_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794367174649,
+      "tag": "0005_signup_and_usernames",
+      "breakpoints": true
     }
   ]
 }

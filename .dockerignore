@@ -8,4 +8,5 @@ apps/site
 tools
 docs/*
 !docs/fragrance-catalog.json
+!docs/catalog-prices.csv
 **/*.log

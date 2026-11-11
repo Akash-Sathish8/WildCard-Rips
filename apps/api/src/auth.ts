@@ -63,6 +63,10 @@ export function userDto(u: UserRow, address: AddressRow | null) {
     legalName: u.legalFirstName && u.legalLastName ? { first: u.legalFirstName, last: u.legalLastName } : null,
     dateOfBirth: u.claimedDateOfBirth,
     address: address ? addressDto(address) : null,
+    homeRegion: u.homeRegion,
+    termsAcceptedAt: u.termsAcceptedAt?.toISOString() ?? null,
+    username: u.username,
+    collectionPublic: u.collectionPublic,
     onboardedAt: u.onboardedAt?.toISOString() ?? null,
     createdAt: u.createdAt.toISOString(),
   };
@@ -329,7 +333,7 @@ export interface DeletedAccount {
  * Delete an account for good. Everything personal goes: sign-in links, address,
  * sessions (IP and device), login codes, and the name, birthday, email and password
  * on the user row. The row itself stays, blank, because the ledger, pulls and audit
- * log point at it and are append-only financial records. Whatever the user still
+ * log point at it and are append-only financial records. The username is freed. Whatever the user still
  * held (cash, bottles in the vault) is given up; the app shows them exactly what
  * before they confirm. The email is free to sign up again afterwards.
  */
@@ -358,6 +362,9 @@ export async function deleteAccount(ctx: CoreContext, userId: string): Promise<D
         claimedDateOfBirth: null,
         dateOfBirth: null,
         passwordHash: null,
+        homeRegion: null,
+        username: null,
+        collectionPublic: false,
         deletedAt: now,
       })
       .where(eq(schema.users.id, userId));

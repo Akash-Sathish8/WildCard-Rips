@@ -6,7 +6,8 @@ import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, isDomainError, type CoreContext } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
-import { ageOn, parseDate } from '../src/profile';
+import { TERMS_VERSION, ageOn, parseDate } from '../src/profile';
+import { normalizeUsername } from '../src/community';
 import { cloudflareClientIp, cloudflareGeoProvider, fakePayments, headerGeoProvider, resendEmailSender } from '../src/providers';
 import { loadEnv } from '../src/env';
 import { buildRegistry } from '../src/registry';
@@ -329,6 +330,94 @@ describe('Onboarding profile and address', () => {
     await handle.db.update(schema.users).set({ kycStatus: 'verified' }).where(eq(schema.users.id, user.id));
     const res = await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'New', legalLastName: 'Name', dateOfBirth: '1990-01-01' } });
     expect(res.statusCode).toBe(409);
+  });
+});
+
+describe('Sign-up: home state and 18+ / Terms', () => {
+  const eligibility = (token: string, payload: Record<string, unknown>) =>
+    app.inject({ method: 'PUT', url: '/me/eligibility', headers: auth(token), payload });
+
+  it('records the state, Terms version and time, then unlocks money routes and completion', async () => {
+    const { token, user } = await emailSignIn(`${randomUUID()}@test.local`);
+
+    const unticked = await eligibility(token, { region: 'NC', acceptTerms: false });
+    expect(unticked.statusCode).toBe(400);
+    expect((await eligibility(token, { region: 'XX', acceptTerms: true })).statusCode).toBe(400);
+
+    const ok = await eligibility(token, { region: 'nc', acceptTerms: true });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().user).toMatchObject({ homeRegion: 'NC', termsAcceptedAt: clock.now.toISOString(), legalName: null, address: null, username: null });
+    const [row] = await handle.db.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(row).toMatchObject({ termsVersion: TERMS_VERSION, homeRegion: 'NC' });
+    const [audit] = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, user.id));
+    expect(audit).toMatchObject({ action: 'terms.accepted', after: { termsVersion: TERMS_VERSION, homeRegion: 'NC', adult: true } });
+
+    // No name, birthday or street address needed to add money or finish sign-up.
+    const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-elig-0001' }, payload: { amountCents: '1000' } });
+    expect(dep.statusCode).toBe(200);
+    const done = await app.inject({ method: 'POST', url: '/me/onboarding/complete', headers: auth(token) });
+    expect(done.statusCode).toBe(200);
+    expect(done.json().user.onboardedAt).toBe(clock.now.toISOString());
+  });
+
+  it('refuses blocked states, and the declared state joins the region gate', async () => {
+    const { token } = await emailSignIn(`${randomUUID()}@test.local`);
+    const wa = await eligibility(token, { region: 'WA', acceptTerms: true });
+    expect(wa.statusCode).toBe(451);
+    expect(wa.json().error).toMatchObject({ code: 'REGION_BLOCKED', details: { region: 'US-WA' } });
+
+    // Declared NC, then WA gets blocked later: deposits from an NC IP are refused for the declared state.
+    const { token: t2, user } = await emailSignIn(`${randomUUID()}@test.local`);
+    await eligibility(t2, { region: 'NC', acceptTerms: true });
+    await handle.db.update(schema.users).set({ homeRegion: 'WA' }).where(eq(schema.users.id, user.id));
+    const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(t2), 'idempotency-key': 'dep-elig-0002' }, payload: { amountCents: '1000' } });
+    expect(dep.statusCode).toBe(451);
+    expect(dep.json().error.details.region).toBe('US-WA');
+  });
+
+  it('still lets accounts from the old sign-up (name, birthday, address) use money routes', async () => {
+    const { token } = await emailSignIn(`${randomUUID()}@test.local`);
+    await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Old', legalLastName: 'Flow', dateOfBirth: '1990-04-12' } });
+    await app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+    const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-elig-0003' }, payload: { amountCents: '1000' } });
+    expect(dep.statusCode).toBe(200);
+  });
+});
+
+describe('Usernames', () => {
+  it('checks the format and blocks reserved and offensive names', () => {
+    expect(normalizeUsername('  @Scent_Hunter.92 ')).toBe('scent_hunter.92');
+    for (const bad of ['ab', 'a'.repeat(21), 'has space', '.dot', 'dot.', 'two..dots', 'emoji🙂']) {
+      expect(() => normalizeUsername(bad)).toThrow(expect.objectContaining({ code: 'VALIDATION' }));
+    }
+    for (const bad of ['admin', 'Wild.Card', 'support_', 'fuckboy', 'sh1tlord', 'n1gga', 'sex', 'c.u.m']) {
+      expect(() => normalizeUsername(bad)).toThrow(expect.objectContaining({ code: 'USERNAME_NOT_ALLOWED' }));
+    }
+    // Ordinary words that contain a short blocked word are fine.
+    for (const ok of ['grapefruit', 'spicy_oud', 'analyst', 'essex.boy', 'cucumber', 'dickens_fan']) {
+      expect(normalizeUsername(ok)).toBe(ok);
+    }
+  });
+
+  it('is unique ignoring case, can be changed, and is freed when the account is deleted', async () => {
+    const a = await emailSignIn(`${randomUUID()}@test.local`);
+    const b = await emailSignIn(`${randomUUID()}@test.local`);
+    const name = `oud_${randomUUID().slice(0, 6)}`;
+    const put = (token: string, username: string) => app.inject({ method: 'PUT', url: '/me/username', headers: auth(token), payload: { username } });
+
+    expect((await put(a.token, name)).json().user.username).toBe(name);
+    const taken = await put(b.token, name.toUpperCase());
+    expect(taken.statusCode).toBe(409);
+    expect(taken.json().error.code).toBe('USERNAME_TAKEN');
+    expect((await put(a.token, name)).statusCode).toBe(200); // same name again is a no-op
+    expect((await put(b.token, 'admin')).statusCode).toBe(422);
+
+    // Public needs a username first.
+    const early = await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(b.token), payload: { public: true } });
+    expect(early.statusCode).toBe(409);
+
+    await app.inject({ method: 'DELETE', url: '/me', headers: auth(a.token) });
+    expect((await put(b.token, name)).statusCode).toBe(200);
   });
 });
 

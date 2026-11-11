@@ -1,0 +1,117 @@
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import { DomainError, getVault, writeAudit, type CoreContext } from '@rip/core';
+import type { UserRow } from './auth';
+
+/** 3 to 20 of a-z, 0-9, "_" and ".", with no dot at either end and no two dots in a row. */
+export const USERNAME_RE = /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9_.]{3,20}$/;
+
+/** Names that could pass for staff or the app itself. Matched after dots and underscores are removed. */
+const RESERVED = [
+  'admin', 'administrator', 'root', 'support', 'help', 'staff', 'mod', 'moderator', 'official', 'team',
+  'wildcard', 'wildcardrips', 'rip', 'rips', 'system', 'security', 'billing', 'payments', 'apple', 'google',
+  'null', 'undefined', 'me', 'you', 'everyone', 'anonymous', 'deleted', 'test', 'owner', 'ceo', 'founder',
+];
+
+/** A short, basic block list; App Review wants UGC filtered and reportable (guideline 1.2). */
+const BLOCKED_ANYWHERE = [
+  'fuck', 'shit', 'cunt', 'bitch', 'pussy', 'whore', 'slut', 'nigger', 'nigga', 'faggot', 'retard', 'nazi', 'hitler',
+  'kike', 'tranny', 'chink', 'porn', 'penis', 'vagina', 'rapist',
+];
+/** Only blocked as the whole name, since they hide inside ordinary words ("grape", "spicy", "analyst"). */
+const BLOCKED_EXACT = ['dick', 'cock', 'cum', 'anal', 'sex', 'rape', 'spic', 'fag', 'ass', 'tits', 'nude', 'nudes'];
+
+/** Lower-case and check a requested username. Throws a VALIDATION or USERNAME_NOT_ALLOWED error. */
+export function normalizeUsername(raw: string): string {
+  const name = raw.trim().replace(/^@/, '').toLowerCase();
+  if (!USERNAME_RE.test(name)) {
+    throw new DomainError('VALIDATION', 'Use 3 to 20 letters, numbers, _ or .', { field: 'username' });
+  }
+  const squashed = name.replace(/[._]/g, '');
+  const leet = squashed.replace(/0/g, 'o').replace(/1/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't');
+  if (RESERVED.includes(squashed) || BLOCKED_EXACT.includes(leet) || BLOCKED_ANYWHERE.some((w) => squashed.includes(w) || leet.includes(w))) {
+    throw new DomainError('USERNAME_NOT_ALLOWED', 'That username isn’t available.', { field: 'username' });
+  }
+  return name;
+}
+
+export async function setUsername(ctx: CoreContext, user: UserRow, raw: string): Promise<UserRow> {
+  const username = normalizeUsername(raw);
+  if (user.username === username) return user;
+  try {
+    const [row] = await ctx.db.update(schema.users).set({ username }).where(eq(schema.users.id, user.id)).returning();
+    await writeAudit(ctx.db, {
+      actor: { type: 'user', userId: user.id },
+      action: 'username.set',
+      entityType: 'user',
+      entityId: user.id,
+      before: { username: user.username },
+      after: { username },
+    });
+    return row!;
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new DomainError('USERNAME_TAKEN', 'That username is taken.', { field: 'username' });
+    throw err;
+  }
+}
+
+export async function setCollectionVisibility(ctx: CoreContext, user: UserRow, isPublic: boolean): Promise<UserRow> {
+  if (isPublic && !user.username) {
+    throw new DomainError('INVALID_STATE', 'Choose a username first.', { field: 'username' });
+  }
+  const [row] = await ctx.db.update(schema.users).set({ collectionPublic: isPublic }).where(eq(schema.users.id, user.id)).returning();
+  return row!;
+}
+
+async function findByUsername(ctx: CoreContext, raw: string) {
+  const name = raw.trim().replace(/^@/, '').toLowerCase();
+  if (!USERNAME_RE.test(name)) return null;
+  const [row] = await ctx.db
+    .select({ id: schema.users.id, username: schema.users.username, collectionPublic: schema.users.collectionPublic })
+    .from(schema.users)
+    .where(and(sql`lower(${schema.users.username}) = ${name}`, isNull(schema.users.deletedAt)));
+  return row ?? null;
+}
+
+/**
+ * Someone's collection, if they made it public. Private and unknown look the same (404), so
+ * the endpoint can't be used to find out who has an account. Only the bottle, its rarity and
+ * the pack it came from are shown: no prices paid, sell-back offers or fairness proofs.
+ */
+export async function publicCollection(ctx: CoreContext, raw: string) {
+  const owner = await findByUsername(ctx, raw);
+  if (!owner?.collectionPublic) throw new DomainError('NOT_FOUND', 'No public collection with that username.');
+  const vault = await getVault(ctx, owner.id);
+  return {
+    username: owner.username!,
+    items: vault.items.map((p) => ({ id: p.id, item: p.item, rarity: p.rarity, packName: p.packName })),
+    totalValueCents: vault.totalValueCents,
+  };
+}
+
+export const REPORT_REASONS = ['offensive_username', 'impersonation', 'spam', 'other'] as const;
+
+/** Logged for a person to review (audit row + alert). Reporting yourself or a private profile is refused. */
+export async function reportUser(ctx: CoreContext, reporter: UserRow, raw: string, reason: (typeof REPORT_REASONS)[number], note?: string) {
+  const target = await findByUsername(ctx, raw);
+  if (!target?.collectionPublic) throw new DomainError('NOT_FOUND', 'No public collection with that username.');
+  if (target.id === reporter.id) throw new DomainError('INVALID_STATE', 'You can’t report yourself.');
+  await writeAudit(ctx.db, {
+    actor: { type: 'user', userId: reporter.id },
+    action: 'user.reported',
+    entityType: 'user',
+    entityId: target.id,
+    after: { username: target.username, reason, note: note ?? null },
+  });
+  await ctx.alerts.send({
+    severity: 'warning',
+    code: 'USER_REPORTED',
+    message: `@${target.username} was reported (${reason})`,
+    data: { targetUserId: target.id, reporterUserId: reporter.id, reason, note: note ?? null },
+  });
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } };
+  return e?.code === '23505' || e?.cause?.code === '23505';
+}

@@ -20,6 +20,8 @@ export type DomainErrorCode =
   | 'SELF_EXCLUDED'
   | 'COOL_OFF'
   | 'RATE_LIMITED'
+  | 'USERNAME_TAKEN'
+  | 'USERNAME_NOT_ALLOWED'
   | 'INTERNAL';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
@@ -45,6 +47,8 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   SELF_EXCLUDED: 403,
   COOL_OFF: 403,
   RATE_LIMITED: 429,
+  USERNAME_TAKEN: 409,
+  USERNAME_NOT_ALLOWED: 422,
 };
 
 export class DomainError extends Error {

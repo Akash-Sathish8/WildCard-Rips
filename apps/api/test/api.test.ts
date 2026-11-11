@@ -5,7 +5,7 @@ import { schema } from '@rip/db';
 import { createDb } from '@rip/db';
 import { TEST_DATABASE_URL, createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -79,12 +79,10 @@ async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
   const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: devCode }, headers: REGION });
   expect(verify.statusCode).toBe(200);
   const token: string = verify.json().token;
-  // Purchases and deposits need the onboarding profile; the address is in an allowed state.
+  // Purchases and deposits need sign-up's one step: a home state that's allowed, and 18+ / Terms.
   const headers = { authorization: `Bearer ${token}`, ...REGION };
-  const profile = await app.inject({ method: 'PUT', url: '/me/profile', headers, payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } });
-  expect(profile.statusCode).toBe(200);
-  const address = await app.inject({ method: 'PUT', url: '/me/address', headers, payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
-  expect(address.statusCode).toBe(200);
+  const eligibility = await app.inject({ method: 'PUT', url: '/me/eligibility', headers, payload: { region: 'NC', acceptTerms: true } });
+  expect(eligibility.statusCode).toBe(200);
   return token;
 }
 
@@ -176,6 +174,47 @@ describe('API main flow', () => {
   });
 });
 
+describe('Public collections', () => {
+  it('shows a public collection by username, hides private ones, and never sends cost', async () => {
+    const owner = await signIn();
+    const viewer = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(owner, { 'idempotency-key': 'dep-pub-0001' }), payload: { amountCents: '10000' } });
+    const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(owner, { 'idempotency-key': 'buy-pub-0001' }), payload: {} });
+    const pull = buy.json().pull;
+    await app.inject({ method: 'POST', url: `/pulls/${pull.id}/vault`, headers: auth(owner) });
+
+    const name = `Owner_${randomUUID().slice(0, 8)}`;
+    const set = await app.inject({ method: 'PUT', url: '/me/username', headers: auth(owner), payload: { username: name } });
+    expect(set.statusCode).toBe(200);
+    expect(set.json().user).toMatchObject({ username: name.toLowerCase(), collectionPublic: false });
+
+    const view = (who: string, username: string) => app.inject({ method: 'GET', url: `/users/${encodeURIComponent(username)}/collection`, headers: auth(who) });
+    expect((await view(viewer, name)).statusCode).toBe(404); // private by default
+    expect((await view(viewer, 'nobody_here')).statusCode).toBe(404); // looks the same as unknown
+    expect((await app.inject({ method: 'GET', url: `/users/${name}/collection`, headers: REGION })).statusCode).toBe(401);
+
+    const pub = await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(owner), payload: { public: true } });
+    expect(pub.json().user.collectionPublic).toBe(true);
+    const seen = await view(viewer, `@${name.toUpperCase()}`);
+    expect(seen.statusCode).toBe(200);
+    expect(seen.json()).toMatchObject({ username: name.toLowerCase(), totalValueCents: pull.item.fmvCents });
+    expect(seen.json().items).toEqual([{ id: pull.id, item: pull.item, rarity: pull.rarity, packName: 'API Test Pack' }]);
+
+    // What we paid for a bottle stays on the server, everywhere the app reads items.
+    const detail = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(viewer) });
+    for (const body of [seen.body, detail.body, buy.body]) expect(body.toLowerCase()).not.toMatch(/cost/);
+
+    const report = await app.inject({ method: 'POST', url: `/users/${name}/report`, headers: auth(viewer), payload: { reason: 'offensive_username' } });
+    expect(report.json()).toEqual({ ok: true });
+    const [logged] = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'user.reported'));
+    expect(logged).toMatchObject({ entityType: 'user', after: { username: name.toLowerCase(), reason: 'offensive_username' } });
+    expect((await app.inject({ method: 'POST', url: `/users/${name}/report`, headers: auth(owner), payload: { reason: 'spam' } })).statusCode).toBe(409);
+
+    await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(owner), payload: { public: false } });
+    expect((await view(viewer, name)).statusCode).toBe(404);
+  });
+});
+
 describe('API errors and guards', () => {
   it('uses the error envelope and status codes from the contract', async () => {
     const token = await signIn();
@@ -264,7 +303,7 @@ describe('Deleting an account with money and bottles in it', () => {
     const report = await checkLedgerInvariants(handle.db);
     expect(report).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
 
-    const [audit] = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, me.user.id));
+    const [audit] = await handle.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.entityId, me.user.id), eq(schema.auditLog.action, 'account.deleted')));
     expect(audit).toMatchObject({ action: 'account.deleted', after: { forfeitedCents: '7500', forfeitedItems: 1 } });
   });
 });

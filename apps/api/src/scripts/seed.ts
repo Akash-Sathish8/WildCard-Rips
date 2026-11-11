@@ -5,10 +5,13 @@
  *
  * The catalog is docs/fragrance-catalog.json, the single source of truth shared
  * with the iOS mock. `mockWeight` there is for the mock only; weights here are
- * solved per physical unit.
+ * solved per physical unit. Each bottle's shown value is its retail price (`retailCents`)
+ * when the team has entered one, else the older guide price. What we pay for a bottle comes
+ * from docs/catalog-prices.csv (`cost_cents`), which never reaches the app.
  *
  *   pnpm db:migrate && pnpm db:seed
  */
+import { readFileSync } from 'node:fs';
 import { hash as hashPassword } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -29,6 +32,7 @@ import {
 import { CONCENTRATION_ABBR, CONCENTRATIONS, CONDITIONS, FAMILIES, GENDERS, type FragranceAttributes } from '@rip/category-fragrances';
 import catalogJson from '../../../../docs/fragrance-catalog.json' with { type: 'json' };
 import { loadEnv } from '../env';
+import { TERMS_VERSION } from '../profile';
 import { fakePayments } from '../providers';
 import { buildRegistry } from '../registry';
 
@@ -53,6 +57,7 @@ const CatalogItem = z.object({
   key: z.string().min(1),
   guide: z.number().int().positive().optional(), // whole dollars (curated items)
   guideCents: z.number().int().positive().optional(), // cents (harvested market prices)
+  retailCents: z.number().int().positive().optional(), // cents, the brand's list price (docs/catalog-prices.csv)
   units: z.number().int().positive(),
   year: z.number().int().optional(), // production year of a vintage batch
   discontinued: z.boolean().optional(),
@@ -75,6 +80,48 @@ const CatalogPack = z.object({
 const { packs: PACKS, pools: POOLS } = z
   .object({ version: z.literal(2), packs: z.array(CatalogPack).min(1), pools: z.record(z.string(), z.array(CatalogItem)) })
   .parse(catalogJson);
+
+const COSTS = loadCosts(readFileSync(new URL('../../../../docs/catalog-prices.csv', import.meta.url), 'utf8'));
+
+/** The value the app shows: retail when known, else the guide price. */
+function shownCents(c: Pick<CatalogItem, 'retailCents' | 'guideCents' | 'guide'>): bigint {
+  if (c.retailCents !== undefined) return BigInt(c.retailCents);
+  return c.guideCents !== undefined ? BigInt(c.guideCents) : BigInt(c.guide!) * 100n;
+}
+
+/** key -> what we pay for one bottle, from docs/catalog-prices.csv. Server-side only. */
+function loadCosts(csv: string): Map<string, bigint> {
+  const [header, ...lines] = csv.split(/\r?\n/).filter((l) => l.trim() !== '');
+  const cols = header!.split(',');
+  const keyAt = cols.indexOf('key');
+  const costAt = cols.indexOf('cost_cents');
+  const costs = new Map<string, bigint>();
+  for (const line of lines) {
+    const cells = csvCells(line);
+    const cost = cells[costAt]?.trim();
+    if (cells[keyAt] && cost && /^\d+$/.test(cost)) costs.set(cells[keyAt]!, BigInt(cost));
+  }
+  return costs;
+}
+
+/** One CSV line into cells (quoted cells may hold commas and "" for a quote). */
+function csvCells(line: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { cells.push(cell); cell = ''; }
+    else cell += ch;
+  }
+  cells.push(cell);
+  return cells;
+}
 
 /** "Creed Aventus EDP 250 ml, 2010 batch" */
 function titleFor(c: CatalogItem): string {
@@ -173,12 +220,12 @@ async function main() {
       for (const c of pool) {
         const title = titleFor(c);
         for (let u = 0; u < c.units; u++) {
-          const guideCents = c.guideCents !== undefined ? BigInt(c.guideCents) : BigInt(c.guide!) * 100n;
+          const valueCents = shownCents(c);
           const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
             categoryId: 'fragrances',
             title,
-            attributes: attributesFor(c, guideCents),
-            costBasisCents: (guideCents * 85n) / 100n,
+            attributes: attributesFor(c, valueCents),
+            costBasisCents: COSTS.get(c.key) ?? (valueCents * 85n) / 100n,
             storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`,
           });
           if (!authenticated) throw new Error(`seed item failed auth: ${title}: ${reasons.join('; ')}`);
@@ -205,7 +252,7 @@ async function main() {
 
     const [demo] = await db
       .insert(schema.users)
-      .values({ email: DEMO_EMAIL, displayName: 'Demo', passwordHash: await hashPassword(DEMO_PASSWORD), legalFirstName: 'Demo', legalLastName: 'User', claimedDateOfBirth: '1995-06-15', onboardedAt: new Date() })
+      .values({ email: DEMO_EMAIL, displayName: 'Demo', passwordHash: await hashPassword(DEMO_PASSWORD), legalFirstName: 'Demo', legalLastName: 'User', claimedDateOfBirth: '1995-06-15', homeRegion: 'NC', termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION, onboardedAt: new Date() })
       .returning();
     await db.insert(schema.addresses).values({ userId: demo!.id, line1: '100 E Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' });
     await startDeposit(ctx, fakePayments, { userId: demo!.id, amountCents: 100_000n, idempotencyKey: 'seed-demo-deposit', geo: { ipRegion: 'US-NC', addressRegion: null } });

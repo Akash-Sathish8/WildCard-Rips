@@ -35,7 +35,8 @@ interface ItemCard {
   facts: { label: string; value: string }[];  // see "Fragrance item cards"
   imageUrl: string | null;     // null -> the app renders procedural category art
   imageCredit?: string | null; // attribution the image license requires; the app shows it on the item sheet
-  fmvCents: string;            // current effective FMV
+  fmvCents: string;            // current effective FMV: the bottle's retail (list) price once the team has entered it
+                               // in docs/catalog-prices.csv, else the older guide price. Our buy cost is never sent.
 }
 
 interface BuybackOffer {
@@ -146,7 +147,12 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | GET | `/me` | none | `{ user: User, balanceCents, fairness: FairnessState }` |
 | PUT | `/me/profile` | `{ legalFirstName, legalLastName, dateOfBirth }` (`YYYY-MM-DD`) | `{ user: User }`; `403 AGE_RESTRICTED` under 18, `409 INVALID_STATE` once KYC is verified |
 | PUT | `/me/address` | `{ line1, line2?, city, region, postalCode }` (`region` = 2-letter US state or DC, ZIP or ZIP+4) | `{ user: User }`; `451 REGION_BLOCKED` for blocked states |
-| POST | `/me/onboarding/complete` | none | `{ user: User }`; `403 ONBOARDING_REQUIRED` until profile and address are saved |
+| PUT | `/me/eligibility` | `{ region, acceptTerms: true }` (`region` = 2-letter US state or DC) | `{ user: User }`; `400 VALIDATION` unless `acceptTerms` is true, `451 REGION_BLOCKED` for blocked states. Records the state, the Terms version and the time (see Onboarding). |
+| POST | `/me/onboarding/complete` | none | `{ user: User }`; `403 ONBOARDING_REQUIRED` until `/me/eligibility` is saved (older accounts: profile and address) |
+| PUT | `/me/username` | `{ username }` | `{ user: User }`; `400 VALIDATION` (format), `422 USERNAME_NOT_ALLOWED` (reserved or offensive), `409 USERNAME_TAKEN`. See Usernames. |
+| PUT | `/me/collection/visibility` | `{ public: boolean }` | `{ user: User }`; `409 INVALID_STATE` when making it public without a username |
+| GET | `/users/:username/collection` | none (signed in) | `{ username, items: { id, item: ItemCard, rarity, packName }[], totalValueCents }`; `404` when private or unknown |
+| POST | `/users/:username/report` | `{ reason: 'offensive_username' \| 'impersonation' \| 'spam' \| 'other', note? }` | `{ ok: true }`; logged for review (audit `user.reported` + `USER_REPORTED` alert). `404` when not public, `409` for yourself. |
 | GET | `/categories` | none | `{ categories: { id, displayName }[] }` (enabled for caller's region) |
 | GET | `/packs?category=` | none | `{ packs: PackSummary[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
@@ -174,6 +180,14 @@ interface User {
   /** Self-reported birthday, `YYYY-MM-DD`. */
   dateOfBirth: string | null;
   address: Address | null;
+  /** The state the user said they live in at sign-up ("NC"). */
+  homeRegion: string | null;
+  /** When they confirmed 18+ and accepted the Terms and Privacy Policy. */
+  termsAcceptedAt: string | null;
+  /** Public handle, lower-case. Null until chosen. */
+  username: string | null;
+  /** Whether other users can open their collection by username. Default false. */
+  collectionPublic: boolean;
   /** Null until the onboarding flow is finished; the app shows onboarding while null. */
   onboardedAt: string | null;
   createdAt: string;
@@ -217,9 +231,18 @@ interface Address {
 
 ### Onboarding
 
-- Order in the app: account, legal name + birthday, address, how it works. `onboardedAt` marks the end.
-- `POST /packs/:id/purchase` and `POST /wallet/deposit` return `403 ONBOARDING_REQUIRED` until the legal name and birthday are saved.
-- The saved address's state joins the IP region in every region check (purchase, sell-back, deposit).
+- Order in the app: account, **Before you play** (home state + "I'm 18 or older and agree to the Terms and Privacy Policy"), how it works. `onboardedAt` marks the end.
+- `PUT /me/eligibility` stores the state, `terms_accepted_at` and `terms_version` (the "Last updated" date of the live Terms page, `TERMS_VERSION` in `apps/api/src/profile.ts`) and writes a `terms.accepted` audit row. Age is self-attested here; ID verification checks it before the first withdrawal.
+- `POST /packs/:id/purchase` and `POST /wallet/deposit` return `403 ONBOARDING_REQUIRED` until that's saved. Accounts from the earlier sign-up (legal name, birthday, address) qualify too; migration 0005 backfilled them.
+- Region gate: the IP region and the user's state both have to be allowed (purchase, sell-back, deposit). The state is the saved address's when there is one, else the declared home state.
+- Not collected at sign-up any more: the legal name and birthday (ID verification, at the first withdrawal) and the street address (asked the first time the user ships; `PUT /me/address`, also editable in Profile). `PUT /me/profile` stays for that.
+
+### Usernames
+
+- 3 to 20 of `a-z 0-9 _ .`, no dot at either end or twice in a row, stored lower-case, unique ignoring case. A leading `@` is ignored.
+- Refused with `422 USERNAME_NOT_ALLOWED`: reserved names (admin, support, wildcard, …) and a basic offensive-word list (`apps/api/src/community.ts`).
+- Collections are private by default. A public one shows only each bottle's card, rarity and pack name: no prices paid, sell-back offers or fairness proofs. Private and unknown usernames both answer `404`.
+- Deleting the account frees the username and makes the collection private.
 
 ### Sell-back rules
 

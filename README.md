@@ -44,6 +44,14 @@ Jack $25, King $100 and Ace $500 ($250 For Her), at about 90% EV. Pack contents 
 In development the login code comes back in the response (`devCode`), and location comes
 from the `X-Dev-Region` header (refused in production).
 
+**Prices.** The app shows each bottle's retail (list) price; what we pay stays on the server. Both live in
+[`docs/catalog-prices.csv`](docs/catalog-prices.csv), one row per bottle: fill in `retail_cents` (whole cents,
+e.g. `12500` for $125). `cost_cents` is prefilled with the FragranceNet price from the 11/9 harvest; correct it
+when you buy for less. Then `python3 tools/catalog/prices.py apply` copies retail into the catalog and
+re-solves the mock's weights (packs stay at 90% EV on the shown value), and the next seed reads both. Bottles
+with no retail keep showing the old guide price. `prices.py export` adds rows for new catalog bottles and
+keeps what's filled in.
+
 ## Production (Railway behind Cloudflare)
 
 `Dockerfile` and `railway.json` build and run `apps/api`; every deploy applies new migrations

@@ -62,12 +62,24 @@ export const users = pgTable('users', {
   /** ISO 3166-2 region seen at signup, e.g. "US-NC". */
   signupRegion: text('signup_region'),
   /**
+   * The state the user says they live in ("NC"), declared at sign-up. Joins the IP region in
+   * every region check until a full address is on file (then the address's state is used).
+   */
+  homeRegion: text('home_region'),
+  /** When the user confirmed they're 18+ and accepted the Terms and Privacy Policy, and which version. */
+  termsAcceptedAt: ts('terms_accepted_at'),
+  termsVersion: text('terms_version'),
+  /** Public handle, stored lower-case; unique case-insensitively. Null until chosen. */
+  username: text('username'),
+  /** Whether other signed-in users can see this user's collection by username. */
+  collectionPublic: boolean('collection_public').notNull().default(false),
+  /**
    * Set when the user deletes their account. The row stays (the ledger and audit log point
    * at it and are append-only) but every personal field on it has been blanked.
    */
   deletedAt: ts('deleted_at'),
   createdAt: ts('created_at').notNull().defaultNow(),
-});
+}, (t) => [uniqueIndex('users_username_uq').on(sql`lower(${t.username})`)]);
 
 export const authProvider = pgEnum('auth_provider', ['apple', 'google']);
 

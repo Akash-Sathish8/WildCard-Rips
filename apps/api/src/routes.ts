@@ -44,7 +44,8 @@ import {
   verifyEmailLogin,
   type UserRow,
 } from './auth';
-import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requireProfile, updateAddress, updateProfile } from './profile';
+import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requireProfile, saveEligibility, updateAddress, updateProfile } from './profile';
+import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { verifyStripeSignature } from './providers';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
@@ -223,8 +224,25 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   });
 
   // -------------------------------------------------------------------------
-  // Onboarding: legal name, birthday, address
+  // Onboarding: state + 18+ / Terms. Legal name and birthday (KYC) and the street
+  // address (shipping) are collected later, when they're needed.
   // -------------------------------------------------------------------------
+
+  app.put(
+    '/me/eligibility',
+    {
+      schema: {
+        body: z.object({
+          region: z.string().trim().toUpperCase().refine((r) => (US_STATES as readonly string[]).includes(r), 'Choose a US state'),
+          acceptTerms: z.boolean(),
+        }),
+      },
+    },
+    async (req) => {
+      const user = await saveEligibility(ctx, requireUser(req), req.body);
+      return { user: await loadUserDto(ctx.db, user) };
+    },
+  );
 
   app.put(
     '/me/profile',
@@ -267,6 +285,36 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const user = await completeOnboarding(ctx, requireUser(req));
     return { user: await loadUserDto(ctx.db, user) };
   });
+
+  // -------------------------------------------------------------------------
+  // Usernames and public collections
+  // -------------------------------------------------------------------------
+
+  app.put('/me/username', { schema: { body: z.object({ username: z.string().max(40) }) } }, async (req) => {
+    const user = await setUsername(ctx, requireUser(req), req.body.username);
+    return { user: await loadUserDto(ctx.db, user) };
+  });
+
+  app.put('/me/collection/visibility', { schema: { body: z.object({ public: z.boolean() }) } }, async (req) => {
+    const user = await setCollectionVisibility(ctx, requireUser(req), req.body.public);
+    return { user: await loadUserDto(ctx.db, user) };
+  });
+
+  const UsernameParams = z.object({ username: z.string().min(1).max(40) });
+
+  app.get('/users/:username/collection', { schema: { params: UsernameParams } }, async (req) => {
+    requireUser(req);
+    return publicCollection(ctx, req.params.username);
+  });
+
+  app.post(
+    '/users/:username/report',
+    { schema: { params: UsernameParams, body: z.object({ reason: z.enum(REPORT_REASONS), note: z.string().trim().max(500).optional() }) } },
+    async (req) => {
+      await reportUser(ctx, requireUser(req), req.params.username, req.body.reason, req.body.note);
+      return { ok: true };
+    },
+  );
 
   // -------------------------------------------------------------------------
   // Catalog

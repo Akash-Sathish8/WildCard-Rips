@@ -2,6 +2,59 @@
 
 Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on `feat/onboarding`).
 
+## Public launch checklist (written 2026-11-12)
+
+Everything between today's internal TestFlight and a public App Store launch, in rough order. Items marked (→ X) are tracked in detail in section X below; the rest are new here.
+
+**1. Go / no-go gates (nothing else matters until these are yes)**
+- [ ] Legal opinion on paid random pulls with cash sell-back: App Store guidelines 5.3 / 3.1.1 and state gambling / sweepstakes law. Output: allowed or not, which states to block, required copy and disclosures. (→ Still blocks App Review)
+- [ ] Stripe's written OK for this business model, then the live account in the company's name. Fallback processor if they refuse. (→ TODO-payments.md)
+- [ ] Trademark search for "WildCard" in retail / apps (the App Store name "WildCard" was already taken by someone). File if clear, or pick the final name now.
+- [ ] Lawyer review of the Terms and Privacy Policy, with the company named as the operator. (→ Legal)
+
+**2. Company and money**
+- [ ] 83(b)s, EIN, NC registration, bank account, D-U-N-S, Apple organization account. (→ Company and Apple account)
+- [ ] Sales tax: where we must collect it on bottles sold through packs, and how sell-backs are treated. Set it up in Stripe Tax or with an accountant.
+- [ ] Accounting for user balances (they are liabilities), plus a cash reserve that covers every outstanding sell-back offer.
+- [ ] Business insurance (general + product liability; inventory in storage).
+
+**3. Real inventory (the product has to exist)**
+- [ ] Buy the bottles that back every pack's pool, from authorized distributors, so each possible pull is in stock before it can be pulled.
+- [ ] Authentication process for incoming stock (it backs "authentic" claims in the app and on the site), and the authenticity receipt the app promises. (→ Still blocks App Review)
+- [ ] Storage: where the vault physically is, who counts it, and what happens if stock and the app disagree.
+- [ ] Shipping ops: the app and API ship now (manual fulfilment, `ops ship:*`), but pick a carrier for flammable liquids (ground only, AK/HI/territories blocked), packaging and insurance before real orders. (→ TestFlight 1.0 feedback)
+- [ ] Final retail and cost prices in the catalog. FragranceNet's data can't supply retail (see Retail prices below). (→ TestFlight 1.0 feedback, Retail prices)
+- [ ] Licensed photos for every bottle: the app, the site (`apps/site/public/img/dev-*`, `media/dev-the-rip.mp4`), the promo videos and the App Store screenshots. The site currently shows unlicensed ones. (→ Marketing site)
+
+**4. Product features still missing**
+- [ ] Withdrawals are built and switched off (`WITHDRAWALS_ENABLED=false`): play-through rule, Stripe Identity check, ops payout. Turn on only after the lawyer and Stripe agree; set `IDENTITY_PROVIDER=stripe` and subscribe the webhook to `identity.verification_session.*`. (→ Still blocks App Review, TestFlight 1.0 feedback)
+- [ ] Forgot password.
+- [x] Moderation for usernames and public collections: ops CLI (`pnpm --filter @rip/api ops reports | user:rename | user:clear-username | user:block`), plus email alerts to `ALERT_EMAIL`. A web admin screen can come later. (→ TestFlight 1.0 feedback)
+- [ ] Fix the open once-over issues, at least: `DELETE /me` re-auth, purchase-in-flight on close, stale sell offer, 3-D Secure return URL. (→ Once-over of 2026-11-10)
+
+**5. Production backend**
+- [ ] Deploy the API (Railway + Postgres), Resend email, Cloudflare headers. (→ Production server) Put it on `api.ripwildcard.com` (that zone is in the ripswildcard Cloudflare account) instead of `wildcard-api.akashsathish.com`, and update the Release API URL in `apps/ios/project.yml` and the Apple notification URL to match.
+- [ ] Database backups (daily, tested restore), error tracking and uptime alerts on the API and the money flows.
+- [ ] Production seed with real packs and odds; review account funded from a promo grant, not the fake provider. (→ Once-over)
+- [ ] Git remote (private GitHub) so the code isn't only on this Mac. (→ Once-over)
+
+**6. App Store submission**
+- [ ] Release build (not Beta) against production, tested end to end on a real iPhone: sign-in (Apple, Google, email), deposit (card + Apple Pay), rip, sell, keep, ship, withdraw, delete account. (→ Sign-in, Production server)
+- [ ] App Store Connect listing: name, subtitle, description, keywords, category, screenshots (6.9" and 6.5", licensed photos only), app icon, age rating questionnaire (answer the gambling / contests questions as the lawyer advises), price (free), availability (US only, minus blocked states).
+- [x] Privacy policy, support and marketing URLs → ripwildcard.com (2026-11-12).
+- [ ] App Privacy nutrition labels (matches `PrivacyInfo.xcprivacy` and the privacy policy).
+- [ ] Content rights: declare third-party brand content (fragrance brand names and packaging).
+- [ ] Export compliance: set `ITSAppUsesNonExemptEncryption = NO` in Info.plist (standard HTTPS only).
+- [ ] Review notes: how packs, odds and sell-back work, the reviewer login (fixed-code account), the legal opinion summary, where bottles are stored.
+- [ ] Phased release on, then submit.
+
+**7. Website and launch day**
+- [ ] Site: real odds on the odds panel, licensed photos, operator name in the footer, and the App Store button in place of the waitlist form. (→ Marketing site)
+- [ ] Google sign-in branding verification: verify ripwildcard.com in Search Console (as the project owner), then "Verify branding", so the sheet shows "WildCard". (→ Marketing site)
+- [ ] Email the waitlist when the app is live (Resend from support@ or hello@ripwildcard.com; export the list from KV).
+- [ ] Support inbox staffed (support@ripwildcard.com → ripswildcard@gmail.com) with saved replies for: where's my bottle, sell-back, refund / dispute, delete my account.
+- [ ] Watch the first day's purchases, sell-backs and stock levels.
+
 ## TestFlight (demo build)
 
 App Store Connect app **"WildCard Rips"** (id 6833111378; "WildCard" was taken), bundle `dev.akash.Rip`, SKU `wildcard-ios`.
@@ -25,21 +78,39 @@ Once the API is deployed, switch Beta to live (drop `RIP_API_MODE: mock`) or arc
 
 ## TestFlight 1.0 feedback (Robby, 2026-11-10)
 
-Built on `feat/onboarding`, build 1.0 (4), not uploaded yet. Plan and decisions: [docs/plans/testflight-1.0-feedback.md](docs/plans/testflight-1.0-feedback.md).
+Built on `feat/onboarding`. Build 1.0 (5) uploaded 2026-11-12 with everything below that's checked. Plan and decisions: [docs/plans/testflight-1.0-feedback.md](docs/plans/testflight-1.0-feedback.md).
 
-- [ ] **Upload build 4** (TestFlight section above) and ask Robby to re-test.
-- [ ] **Retail prices.** Fill `retail_cents` in `docs/catalog-prices.csv` (MSRP, whole cents), run `python3 tools/catalog/prices.py apply`, reseed. Until then the app still shows FragranceNet's price. `cost_cents` is prefilled from FragranceNet; correct it when you buy for less.
+- [ ] **Ask Robby to re-test build 5.** New since build 4: Ship works (free $100+, else $9.99), "Pay $X and open" on a pack you can't afford, tapping the balance opens Add funds, Profile > Shipments.
+- [ ] **Retail prices.** Fill `retail_cents` in `docs/catalog-prices.csv` (MSRP, whole cents), run `python3 tools/catalog/prices.py apply`, reseed. Until then the app still shows FragranceNet's price. `cost_cents` is prefilled from FragranceNet; correct it when you buy for less. Checked 2026-11-12: FragranceNet's product data has a `retailPrice` field, but it is empty for most designer houses (Dior, Creed, Versace, Lancome) and sometimes below FN's own price, so it can't be used. Needs another source (brand sites, Sephora/Ulta list prices) or manual entry for the bottles actually stocked.
 - [ ] **Lawyer:** age is now a self-attested switch ("I'm 18 or older and agree to the Terms") instead of a birthday; ID verification checks it at the first withdrawal. Confirm that's enough until KYC.
-- [ ] **Lawyer, withdrawals:** Robby's proposal "deposits must be spent before withdrawing" (and Withdraw kept away from Add funds, done). Also the stolen-card control (stolen card → top up → rip → sell back → withdraw). Not built.
-- [ ] **Reports have no admin screen.** `POST /users/:username/report` writes an audit row (`user.reported`) and a `USER_REPORTED` alert. Someone has to read them and act (rename or block a username by hand in the DB). App Review expects a working report path for user-generated content (guideline 1.2).
-- [ ] **Profile pictures: skipped.** They're user-generated images: need moderation, reporting and blocking first (guideline 1.2).
+- [ ] **Lawyer, withdrawals:** Robby's rule "deposits must be spent before withdrawing" is now built (`users.unplayed_deposit_cents`), with Stripe Identity before the first withdrawal and a $10 minimum, all switched off. The stolen-card loop (stolen card → top up → rip → sell back → withdraw) is narrowed by ID checks, not closed: ask the lawyer, and consider refund-to-card.
+- [x] **Reports:** `pnpm --filter @rip/api ops reports` lists them; `user:rename`, `user:clear-username`, `user:block` act on them (blocked accounts can't sign in). Set `ALERT_EMAIL` in production so reports arrive by email. Ops needs an admin user (`users.role = 'admin'`, `OPS_ACTOR_EMAIL`).
 - [ ] **Haptics on Robby's phone.** The vault, count-up, keep and sell already had haptics; build 4 adds a Haptics switch in Profile. If he still feels nothing, check Settings → Sounds & Haptics → System Haptics.
-- [ ] **When shipping opens:** set `Shipping.isOpen = true` (`Features/Shipping/ShippingGate.swift`) and start the shipment in the `shippingAddressPrompt` closures (Collection item sheet, rip decision panel). The street address is asked there the first time.
+- [x] **Shipping is open** (build 5): `ShipSheet` in `Features/Shipping/ShippingGate.swift`, `POST /pulls/:id/ship`. Fulfil with `ops ship:list`, `ship:mark <id> <carrier> <tracking>`, `ship:delivered`, `ship:cancel` (refunds the fee).
+
+## Marketing site (apps/site): LIVE at https://ripwildcard.com (2026-11-12)
+
+Lives in the **ripswildcard@gmail.com Cloudflare account** (ac70971995455ea013592df704d40a3a), not the akashsathish.com one. Pages project `wildcard` (wildcard-1pl.pages.dev), KV `WAITLIST` 5d1d7dfbaacd47db9f0e21d9c29b14bf. Static files in `apps/site/public`, waitlist function in `apps/site/functions`.
+- Deploy: `cd apps/site && npx -y wrangler@4.40.0 pages deploy --branch main` (wrangler must be logged in as ripswildcard@gmail.com).
+- **Bump `?v=` before deploying any CSS/JS change.** The zone caches `.css`/`.js` at the edge for 4h (`max-age=14400`, overriding `_headers`) and a Pages deploy does NOT purge it, so old files keep being served next to new HTML. Every page references `/style.css?v=…` (index also `/site.js?v=…`); change the value in all five HTML files (`sed -i '' 's/?v=OLD/?v=NEW/g' public/*.html`). HTML itself is not cached.
+- Local: `cd apps/site && npx -y wrangler@4.40.0 pages dev --port 8788 --ip 127.0.0.1 --kv WAITLIST` (without `--kv` the binding is undefined locally and the waitlist POST 500s).
+- Read the waitlist: `npx -y wrangler@4.40.0 kv key list --namespace-id 5d1d7dfbaacd47db9f0e21d9c29b14bf --remote` (keys `email:<addr>`).
+- DNS: ripwildcard.com + www CNAME to wildcard-1pl.pages.dev (proxied); redirect rule www -> apex. buywildcard.com + www: placeholder A 192.0.2.1 (proxied) + redirect rule to https://ripwildcard.com (path + query kept).
+- Email: Cloudflare Email Routing, support@ripwildcard.com -> ripswildcard@gmail.com.
+- 2026-11-12 pass: copy cut for concision, every section centered (hero stacked: vault, headline, form), tablet breakpoints (4-up packs and 3-up steps until 760px), details as two cards, film centered, highlights strip removed (user). Added `_headers` (fonts 1y immutable, img/media 1d + SWR), robots.txt, sitemap.xml, 404.html. Live Lighthouse mobile ~97/100/100/100. Pre-pass copy in git history is none (site uncommitted); a backup was taken only in a session scratchpad.
+- 2026-11-12 mobile pass (deployed): email input was 20px tall on phones (flex-basis bug) and the hero's inline form widened its grid column (fixed with `minmax(0, 1fr)`); hero fits above the fold on iPhone SE Safari (nav 56px, vault sized by `svh`); nav pill hidden while the hero form is on screen; How it works is a scroll-snap swipe row with dots on <=760px; pack descriptions shown on phones; hover gated to mouse; safe-area padding; 44px touch targets; 12px eyebrows; exclusive FAQ (`<details name="faq">`, desktop too). Page at 390px went from 9,070px to 7,077px tall. Desktop at 1440 is pixel-identical to before. Lighthouse mobile 98/100/100/100.
+- [ ] Live site shows unlicensed bottle photos (`public/img/dev-*`, `public/media/dev-the-rip.mp4`): the user chose to publish them anyway. Replace with licensed photos.
+- [ ] The odds panel says "Example odds" with made-up numbers. Swap in a real pack's odds.
+- [x] Old site `wildcard.akashsathish.com` removed 2026-11-12 (domain + CNAME). Still in the akakash Cloudflare account: Pages project `wildcard` (wildcard-1zg.pages.dev, now domain-less) and an unused KV 947130387686478cbd07530aab017cd2; delete both if not needed.
+- [x] App Store Connect: privacy policy, support and marketing URLs -> ripwildcard.com (2026-11-12; they were empty before).
+- [x] Google consent screen (wildcard-514220): home/privacy/terms + authorized domain -> ripwildcard.com (2026-11-12). Branding still "needs to be verified" (was already pending): needs ripwildcard.com verified in Search Console by the project owner, then "Verify branding".
+- [x] iOS `Links.site` -> https://ripwildcard.com (build 5).
+- [x] /about company page (2026-11-12), linked from every footer and the legal headers; in the sitemap.
 
 ## Sign-in: finish and verify
 
 - [ ] **Phone test.** Plug in the iPhone, install the build, sign in with Apple and with Google against the API on the Mac. Then delete the account and confirm WildCard is gone from Settings → Apple Account → Sign in with Apple.
-- [ ] **Support mailbox.** The legal pages list `support@wildcard.akashsathish.com`, which receives no mail yet. Add a forward in Cloudflare → Email Routing → Routing rules, or pick another address and update `apps/site` (then redeploy).
+- [ ] **Support mailbox.** Fixed 2026-11-12: the site now lists support@ripwildcard.com, forwarded by Cloudflare Email Routing to ripswildcard@gmail.com. (Old note: the legal pages listed `support@wildcard.akashsathish.com`, which received no mail.) Add a forward in Cloudflare → Email Routing → Routing rules, or pick another address and update `apps/site` (then redeploy).
 - [ ] **Back up the Apple key.** `~/.config/wildcard/AuthKey_5T8SY7L7BF.p8` (copy in Downloads). Apple will not let it be downloaded again.
 
 ## Production server
@@ -57,7 +128,7 @@ Built on `feat/onboarding`, build 1.0 (4), not uploaded yet. Plan and decisions:
 ## Legal
 
 - [ ] Name the operator (company or person) in the privacy policy and terms.
-- [ ] Lawyer review of the privacy policy and terms. They are drafts and already public at https://wildcard.akashsathish.com.
+- [ ] Lawyer review of the privacy policy and terms. They are drafts and already public at https://ripwildcard.com.
 - [ ] Decide whether your personal Gmail should stay as the support email on Google's consent screen.
 
 ## Still blocks App Review (outside sign-in)
@@ -69,7 +140,7 @@ Built on `feat/onboarding`, build 1.0 (4), not uploaded yet. Plan and decisions:
 - [ ] Shipping and withdrawals.
 - [ ] Authenticity receipt promised in "How it works".
 - [ ] Forgot-password flow.
-- [ ] App Store Connect: privacy labels, review notes with the reviewer login, privacy policy URL.
+- [ ] App Store Connect: privacy labels, review notes with the reviewer login. (Privacy policy URL set 2026-11-12.)
 
 ## Company and Apple account
 

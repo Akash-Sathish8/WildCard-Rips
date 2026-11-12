@@ -49,7 +49,7 @@ Source: "Test Flight 1.0 thoughts" tab of the WildCard team doc. Decisions were 
   - `POST /users/:username/report { reason }`: audit row + alert `USER_REPORTED`; idempotent per reporter/target per day is overkill → plain log.
   - Deletion blanks username and makes the collection private.
 - **iOS**: Profile header shows `@username` or "Choose a username"; Username editor; "Public collection" toggle; "Find a collector" search (exact username) → read-only collection page with a Report menu. Optional prompt: Collection tab shows a one-line prompt when no username is set.
-- Profile pictures: skipped (UGC images need moderation, guideline 1.2). Noted in TODO.md.
+- Profile pictures: dropped entirely (Akash, 2026-11-12).
 
 ## Tests
 - API: eligibility (blocked state, missing terms, money routes unlocked, legacy users still pass), username rules (taken, case, reserved, profanity), visibility (private 404, public items), report audit, cost never serialized.

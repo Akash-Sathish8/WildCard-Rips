@@ -651,22 +651,6 @@ section { isolation: isolate; overflow-x: clip; }
 .legal li { position: relative; padding-left: 28px; margin: 10px 0; }
 .legal li::before { content: ""; position: absolute; left: 0; top: 0.8em; width: 14px; height: 1px; background: var(--emerald); }
 .legal a { color: var(--ivory); text-decoration-color: var(--emerald); }
-.legal h3 { font: 400 italic 24px/1.2 var(--serif); margin: 30px 0 6px; color: var(--ivory); }
-.legal h2 + h3 { margin-top: 18px; }
-.legal h3 + p { margin-top: 0; }
-.legal ol { padding-left: 22px; }
-.legal ol li { padding-left: 6px; }
-.legal ol li::before { display: none; }
-.legal ol li::marker { color: var(--emerald); }
-/* Key facts: label column on wide screens, stacked on phones. */
-.legal .facts { margin: 20px 0 0; border-top: 1px solid var(--line); }
-.legal .facts > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 4px 24px; padding: 14px 0; border-bottom: 1px solid var(--line); }
-.legal .facts dt { font: 500 12px/1.6 var(--sans); letter-spacing: 0.18em; text-transform: uppercase; color: var(--ivory-3); padding-top: 2px; }
-.legal .facts dd { margin: 0; color: var(--ivory-2); overflow-wrap: anywhere; }
-@media (max-width: 560px) { .legal .facts > div { grid-template-columns: minmax(0, 1fr); } }
-.legal-cta { margin-top: 64px; padding-top: 40px; border-top: 1px solid var(--line); text-align: center; }
-.legal-cta p { font: 400 italic 28px/1.2 var(--serif); color: var(--ivory); margin: 0 0 20px; }
-.legal a.btn { color: var(--ink); }
 
 /* ---------- Scroll reveal ---------- */
 .js .reveal { opacity: 0; transform: translateY(24px); transition: opacity 900ms var(--ease), transform 900ms var(--ease); transition-delay: var(--d, 0ms); }
@@ -754,7 +738,3 @@ section { isolation: isolate; overflow-x: clip; }
 @media (max-width: 760px) {
   .js .reveal { transform: translateY(16px); transition-duration: 700ms; }
 }
-
-/* Legal nav on narrow phones: four links plus the wordmark fit inside the gutter. */
-@media (max-width: 400px) { .legal-nav .nav-links { gap: 8px; } .legal-nav .wrap { gap: 12px; } }
-@media (max-width: 359px) { .legal-nav .wordmark { font-size: 0; gap: 0; min-width: 44px; } }

@@ -105,7 +105,6 @@ Lives in the **ripswildcard@gmail.com Cloudflare account** (ac70971995455ea01359
 - [x] App Store Connect: privacy policy, support and marketing URLs -> ripwildcard.com (2026-11-12; they were empty before).
 - [x] Google consent screen (wildcard-514220): home/privacy/terms + authorized domain -> ripwildcard.com (2026-11-12). Branding still "needs to be verified" (was already pending): needs ripwildcard.com verified in Search Console by the project owner, then "Verify branding".
 - [x] iOS `Links.site` -> https://ripwildcard.com (build 5).
-- [x] /about company page (2026-11-12), linked from every footer and the legal headers; in the sitemap.
 
 ## Sign-in: finish and verify
 

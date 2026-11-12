@@ -1,0 +1,44 @@
+// POST /api/waitlist  { email, company? }
+// Stores one KV entry per email. Always answers { ok: true } for a well-formed email, so the
+// endpoint never reveals who is already on the list. `company` is a honeypot: bots fill it,
+// people never see it.
+
+interface Env {
+  WAITLIST: KVNamespace;
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const LIMIT = 8; // submissions per IP
+const WINDOW = 600; // seconds
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
+
+export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  let body: { email?: unknown; company?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ ok: false, error: 'bad_request' }, 400);
+  }
+
+  if (typeof body.company === 'string' && body.company.length > 0) return json({ ok: true });
+
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (email.length > 254 || !EMAIL.test(email)) return json({ ok: false, error: 'invalid_email' }, 400);
+
+  const ip = request.headers.get('cf-connecting-ip') ?? 'local';
+  const rateKey = `rate:${ip}`;
+  const hits = Number((await env.WAITLIST.get(rateKey)) ?? 0);
+  if (hits >= LIMIT) return json({ ok: false, error: 'rate_limited' }, 429);
+  await env.WAITLIST.put(rateKey, String(hits + 1), { expirationTtl: WINDOW });
+
+  const key = `email:${email}`;
+  if (!(await env.WAITLIST.get(key))) {
+    await env.WAITLIST.put(key, JSON.stringify({ createdAt: new Date().toISOString(), country: request.cf?.country ?? null }));
+  }
+  return json({ ok: true });
+};

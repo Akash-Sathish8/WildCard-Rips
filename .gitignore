@@ -25,3 +25,10 @@ tools/catalog/data/
 
 # Promo takes, working files and finished cuts (tools/promo): large, and rebuilt from the app.
 tools/promo/out/
+
+# Marketing site: raw captures, and dev-photo screenshots/video (unlicensed bottles, local preview only)
+apps/site/img/raw/
+apps/site/public/img/dev-*
+apps/site/public/media/dev-*
+apps/site/.wrangler/
+.wrangler/

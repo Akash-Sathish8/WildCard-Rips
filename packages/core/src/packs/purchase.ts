@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Alert, type CoreContext } from '../context';
@@ -75,6 +75,11 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
               priceCents: pack.priceCents.toString(),
             });
           }
+          // Spending plays through deposited money first.
+          await tx
+            .update(schema.users)
+            .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${pack.priceCents}, 0)` })
+            .where(eq(schema.users.id, input.userId));
 
           const pool = await loadActivePool(tx, pack.id);
           const pre = checkEvBand(pack, pool);

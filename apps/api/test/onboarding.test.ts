@@ -266,7 +266,7 @@ describe('Onboarding profile and address', () => {
     });
     expect(address.statusCode).toBe(200);
     expect(address.json().user.address).toEqual({
-      line1: '100 E Franklin St', line2: 'Apt 4', city: 'Chapel Hill', region: 'NC', postalCode: '27514-1234', country: 'US', verified: false,
+      recipientName: null, line1: '100 E Franklin St', line2: 'Apt 4', city: 'Chapel Hill', region: 'NC', postalCode: '27514-1234', country: 'US', verified: false,
     });
 
     // Saving again replaces the one home address.

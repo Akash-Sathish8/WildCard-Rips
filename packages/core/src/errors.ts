@@ -22,6 +22,9 @@ export type DomainErrorCode =
   | 'RATE_LIMITED'
   | 'USERNAME_TAKEN'
   | 'USERNAME_NOT_ALLOWED'
+  | 'ADDRESS_REQUIRED'
+  | 'SHIP_REGION_BLOCKED'
+  | 'ACCOUNT_BLOCKED'
   | 'INTERNAL';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
@@ -49,6 +52,9 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   RATE_LIMITED: 429,
   USERNAME_TAKEN: 409,
   USERNAME_NOT_ALLOWED: 422,
+  ADDRESS_REQUIRED: 409,
+  SHIP_REGION_BLOCKED: 451,
+  ACCOUNT_BLOCKED: 403,
 };
 
 export class DomainError extends Error {

@@ -69,7 +69,7 @@ async function findByUsername(ctx: CoreContext, raw: string) {
   const [row] = await ctx.db
     .select({ id: schema.users.id, username: schema.users.username, collectionPublic: schema.users.collectionPublic })
     .from(schema.users)
-    .where(and(sql`lower(${schema.users.username}) = ${name}`, isNull(schema.users.deletedAt)));
+    .where(and(sql`lower(${schema.users.username}) = ${name}`, isNull(schema.users.deletedAt), isNull(schema.users.blockedAt)));
   return row ?? null;
 }
 

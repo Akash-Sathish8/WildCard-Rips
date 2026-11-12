@@ -27,5 +27,7 @@ export * from './inventory/items';
 export * from './accounts/closure';
 export * from './pricing/pricing';
 export * from './payments/deposits';
+export * from './payments/withdrawals';
+export * from './shipping/shipments';
 export * from './compliance/regions';
 export * from './views/views';

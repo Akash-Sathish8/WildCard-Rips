@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type CoreContext } from '../context';
@@ -133,6 +133,11 @@ export async function settleDeposit(ctx: CoreContext, depositId: string): Promis
       return closed!;
     }
     const posted = await postDepositSettled(tx, { depositId: dep.id, userId: dep.userId, amount: dep.amountCents, provider: dep.provider });
+    // Deposited money has to be played before it can be withdrawn (see users.unplayedDepositCents).
+    await tx
+      .update(schema.users)
+      .set({ unplayedDepositCents: sql`${schema.users.unplayedDepositCents} + ${dep.amountCents}` })
+      .where(eq(schema.users.id, dep.userId));
     const [updated] = await tx
       .update(schema.deposits)
       .set({ status: 'succeeded', ledgerTransactionId: posted.transactionId, updatedAt: ctx.now() })

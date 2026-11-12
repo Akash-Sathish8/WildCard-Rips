@@ -27,7 +27,16 @@ import {
   settleDeposit,
   startDeposit,
   vaultPull,
+  shipQuote,
+  requestShipment,
+  listShipments,
+  withdrawalLimits,
+  requestWithdrawal,
+  listWithdrawals,
+  setKycStatus,
   type GeoContext,
+  type ShipmentRow,
+  type WithdrawalRow,
 } from '@rip/core';
 import type { AppDeps } from './app';
 import {
@@ -46,11 +55,36 @@ import {
 } from './auth';
 import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requireProfile, saveEligibility, updateAddress, updateProfile } from './profile';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
-import { verifyStripeSignature } from './providers';
+import { fakeIdVerification, verifyStripeSignature } from './providers';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
 const IdParams = z.object({ id: Uuid });
+
+function shipmentDto(s: ShipmentRow) {
+  return {
+    id: s.id,
+    pullId: s.pullId,
+    status: s.status,
+    feeCents: s.feeCents.toString(),
+    address: { recipientName: s.recipientName, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postalCode: s.postalCode },
+    carrier: s.carrier,
+    trackingNumber: s.trackingNumber,
+    createdAt: s.createdAt.toISOString(),
+    shippedAt: s.shippedAt?.toISOString() ?? null,
+    deliveredAt: s.deliveredAt?.toISOString() ?? null,
+  };
+}
+
+function withdrawalDto(w: WithdrawalRow) {
+  return {
+    id: w.id,
+    amountCents: w.amountCents.toString(),
+    status: w.status,
+    createdAt: w.createdAt.toISOString(),
+    decidedAt: w.decidedAt?.toISOString() ?? null,
+  };
+}
 
 function requireUser(req: FastifyRequest): UserRow {
   if (!req.user) throw new DomainError('UNAUTHENTICATED', 'Sign in to continue');
@@ -271,6 +305,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
           city: z.string().trim().min(1).max(60),
           region: z.string().trim().toUpperCase().refine((r) => (US_STATES as readonly string[]).includes(r), 'Choose a US state'),
           postalCode: z.string().trim().regex(POSTAL_CODE_RE, 'Enter a 5-digit ZIP'),
+          recipientName: z.string().trim().min(2).max(80).nullish(),
         }),
       },
     },
@@ -387,10 +422,83 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.get('/vault', async (req) => getVault(ctx, requireUser(req).id));
 
   // -------------------------------------------------------------------------
+  // Shipping
+  // -------------------------------------------------------------------------
+
+  app.get('/pulls/:id/ship-quote', { schema: { params: IdParams } }, async (req) => {
+    const q = await shipQuote(ctx, requireUser(req).id, req.params.id);
+    return { quote: { ...q, valueCents: q.valueCents.toString(), feeCents: q.feeCents.toString() } };
+  });
+
+  app.post(
+    '/pulls/:id/ship',
+    { schema: { params: IdParams, body: z.object({ expectedFeeCents: CentsString.optional() }) } },
+    async (req) => {
+      const user = requireUser(req);
+      await requireProfile(ctx.db, user);
+      const { shipment } = await requestShipment(ctx, {
+        userId: user.id,
+        pullId: req.params.id,
+        idempotencyKey: idempotencyKey(req),
+        geo: await geoOf(req),
+        expectedFeeCents: req.body.expectedFeeCents === undefined ? undefined : BigInt(req.body.expectedFeeCents),
+      });
+      const [pull, balance] = await Promise.all([getPullView(ctx, req.params.id, user.id), getUserCashBalance(ctx.db, user.id)]);
+      return { shipment: shipmentDto(shipment), pull, balanceCents: balance.toString() };
+    },
+  );
+
+  app.get('/shipments', async (req) => ({ shipments: (await listShipments(ctx, requireUser(req).id)).map(shipmentDto) }));
+
+  // -------------------------------------------------------------------------
   // Wallet
   // -------------------------------------------------------------------------
 
-  app.get('/wallet', async (req) => getWallet(ctx, requireUser(req).id));
+  app.get('/wallet', async (req) => {
+    const user = requireUser(req);
+    const [wallet, limits, withdrawals] = await Promise.all([
+      getWallet(ctx, user.id),
+      withdrawalLimits(ctx.db, user.id),
+      listWithdrawals(ctx.db, user.id),
+    ]);
+    return {
+      ...wallet,
+      withdrawableCents: limits.withdrawableCents.toString(),
+      unplayedCents: limits.unplayedCents.toString(),
+      kycStatus: limits.kycStatus,
+      withdrawalsEnabled: deps.withdrawalsEnabled === true,
+      withdrawals: withdrawals.slice(0, 20).map(withdrawalDto),
+    };
+  });
+
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
+    const user = requireUser(req);
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    await requireProfile(ctx.db, user);
+    const { withdrawal } = await requestWithdrawal(ctx, {
+      userId: user.id,
+      amountCents: BigInt(req.body.amountCents),
+      idempotencyKey: idempotencyKey(req),
+      geo: await geoOf(req),
+    });
+    return { withdrawal: withdrawalDto(withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+  });
+
+  // ID check before the first withdrawal.
+  app.post('/me/identity/session', async (req) => {
+    const user = requireUser(req);
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    await requireProfile(ctx.db, user);
+    if (user.kycStatus === 'verified') return { status: 'verified', verificationSessionId: null, ephemeralKeySecret: null };
+    const provider = deps.idVerification ?? fakeIdVerification;
+    const started = await provider.start({ userId: user.id });
+    await setKycStatus(ctx, user.id, started.verified ? 'verified' : 'pending', `identity:${provider.name}`);
+    return {
+      status: started.verified ? 'verified' : 'pending',
+      verificationSessionId: started.verified ? null : started.sessionId,
+      ephemeralKeySecret: started.ephemeralKeySecret,
+    };
+  });
 
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
@@ -453,6 +561,24 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       type?: string;
       data?: { object?: { id?: string; amount_received?: number; currency?: string; last_payment_error?: { message?: string }; cancellation_reason?: string | null } };
     };
+    // Stripe Identity: the ID check before the first withdrawal.
+    if (event.type?.startsWith('identity.verification_session.')) {
+      const session = event.data?.object as { id?: string; metadata?: { userId?: string } } | undefined;
+      const userId = session?.metadata?.userId;
+      if (!userId || !Uuid.safeParse(userId).success) return { received: true };
+      const status =
+        event.type === 'identity.verification_session.verified'
+          ? 'verified'
+          : event.type === 'identity.verification_session.requires_input' || event.type === 'identity.verification_session.canceled'
+            ? 'rejected'
+            : event.type === 'identity.verification_session.processing'
+              ? 'pending'
+              : null;
+      if (status) await setKycStatus(ctx, userId, status, 'identity:stripe').catch((err: unknown) => {
+        if (!isDomainError(err, 'NOT_FOUND')) throw err;
+      });
+      return { received: true };
+    }
     const intent = event.data?.object;
     if (!intent?.id || !event.type?.startsWith('payment_intent.')) return { received: true };
     const [dep] = await ctx.db

@@ -122,3 +122,31 @@ export function postWithdrawalReversed(
     lines: [debit(sys('pending_withdrawals'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],
   });
 }
+
+/** Shipping fee for a bottle under the free-shipping threshold: the user's cash becomes revenue. */
+export function postShippingFee(
+  tx: Tx,
+  p: { shipmentId: string; userId: string; amount: Cents },
+): Promise<PostedTransaction> {
+  return postTransaction(tx, {
+    kind: 'shipping_fee',
+    idempotencyKey: `shipment:${p.shipmentId}:fee`,
+    description: 'Shipping',
+    metadata: { shipmentId: p.shipmentId },
+    lines: [debit(userCashAccountCode(p.userId), p.amount), credit(sys('platform_revenue'), p.amount)],
+  });
+}
+
+/** A shipment canceled before it left: the fee goes back to the user. */
+export function postShippingFeeRefunded(
+  tx: Tx,
+  p: { shipmentId: string; userId: string; amount: Cents },
+): Promise<PostedTransaction> {
+  return postTransaction(tx, {
+    kind: 'shipping_fee_refunded',
+    idempotencyKey: `shipment:${p.shipmentId}:refund`,
+    description: 'Shipping refunded',
+    metadata: { shipmentId: p.shipmentId },
+    lines: [debit(sys('platform_revenue'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],
+  });
+}

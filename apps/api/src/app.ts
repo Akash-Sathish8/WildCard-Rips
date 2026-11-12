@@ -4,7 +4,7 @@ import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompi
 import { DomainError, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, userForToken, type UserRow } from './auth';
 import type { AppleTokenClient, IdentityVerifier } from './identity';
-import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
+import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider, type IdVerificationProvider } from './providers';
 import { registerRoutes } from './routes';
 
 export interface AppDeps {
@@ -20,6 +20,10 @@ export interface AppDeps {
   /** Return login codes in the response (console email, non-production). */
   exposeDevCodes: boolean;
   stripeWebhookSecret?: string;
+  /** Cash withdrawals switched on (WITHDRAWALS_ENABLED). Default off. */
+  withdrawalsEnabled?: boolean;
+  /** ID checks before the first withdrawal. Defaults to the fake provider. */
+  idVerification?: IdVerificationProvider;
   /** Behind Cloudflare: refuse requests that didn't come through it (they lack this secret). */
   originSecret?: string;
   /** The visitor's IP, for rate limits and session records. Defaults to the socket address. */

@@ -1,0 +1,190 @@
+/**
+ * Cash withdrawals. Built but switched off (the API gates them on WITHDRAWALS_ENABLED)
+ * until counsel and the processor sign off.
+ *
+ * Rules:
+ *  - Deposited money has to be played first: withdrawable = balance - unplayed deposits.
+ *  - ID verification (KYC) before the first withdrawal.
+ *  - Paid out by hand by ops, who record a reference; a rejected request returns the money.
+ */
+import { and, desc, eq } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import { writeAudit } from '../audit';
+import { assertRegionAllows, type GeoContext } from '../compliance/regions';
+import { inTransaction, type Actor, type CoreContext, type DbOrTx, type Tx } from '../context';
+import { DomainError } from '../errors';
+import { withIdempotency } from '../idempotency';
+import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
+import { postWithdrawalPaid, postWithdrawalRequested, postWithdrawalReversed } from '../ledger/operations';
+import type { Cents } from '../money';
+
+export const MIN_WITHDRAWAL_CENTS: Cents = 1_000n;
+
+export type WithdrawalRow = typeof schema.withdrawals.$inferSelect;
+export type KycStatus = (typeof schema.kycStatus.enumValues)[number];
+
+export interface WithdrawalLimits {
+  balanceCents: Cents;
+  unplayedCents: Cents;
+  withdrawableCents: Cents;
+  kycStatus: KycStatus;
+}
+
+export function withdrawableFrom(balance: Cents, unplayed: Cents): Cents {
+  const w = balance - unplayed;
+  return w > 0n ? w : 0n;
+}
+
+export async function withdrawalLimits(db: DbOrTx, userId: string): Promise<WithdrawalLimits> {
+  const [u] = await db
+    .select({ unplayed: schema.users.unplayedDepositCents, kyc: schema.users.kycStatus })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId));
+  if (!u) throw new DomainError('NOT_FOUND', 'User not found');
+  const balance = await getUserCashBalance(db, userId);
+  const unplayed = u.unplayed > balance ? balance : u.unplayed;
+  return { balanceCents: balance, unplayedCents: unplayed, withdrawableCents: withdrawableFrom(balance, u.unplayed), kycStatus: u.kyc };
+}
+
+export interface RequestWithdrawalInput {
+  userId: string;
+  amountCents: Cents;
+  idempotencyKey: string;
+  geo: GeoContext;
+}
+
+export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdrawalInput): Promise<{ withdrawal: WithdrawalRow; replayed: boolean }> {
+  if (input.amountCents < MIN_WITHDRAWAL_CENTS) {
+    throw new DomainError('VALIDATION', 'The minimum withdrawal is $10', { minCents: MIN_WITHDRAWAL_CENTS.toString() });
+  }
+  await assertRegionAllows(ctx, input.geo, { feature: 'withdrawals' });
+
+  const { result, replayed } = await inTransaction(ctx.db, (tx) =>
+    withIdempotency(
+      tx,
+      {
+        principal: `user:${input.userId}`,
+        scope: 'wallet.withdraw',
+        key: input.idempotencyKey,
+        request: { amountCents: input.amountCents },
+      },
+      async () => {
+        const cash = await lockUserCash(tx, input.userId);
+        const [u] = await tx
+          .select({ unplayed: schema.users.unplayedDepositCents, kyc: schema.users.kycStatus, deletedAt: schema.users.deletedAt })
+          .from(schema.users)
+          .where(eq(schema.users.id, input.userId));
+        if (!u || u.deletedAt) throw new DomainError('NOT_FOUND', 'User not found');
+        if (u.kyc !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID before your first withdrawal', { kycStatus: u.kyc });
+        const withdrawable = withdrawableFrom(cash.available, u.unplayed);
+        if (input.amountCents > withdrawable) {
+          throw new DomainError('INSUFFICIENT_FUNDS', 'That is more than you can withdraw right now', {
+            availableCents: withdrawable.toString(),
+            priceCents: input.amountCents.toString(),
+            unplayedCents: (u.unplayed > cash.available ? cash.available : u.unplayed).toString(),
+          });
+        }
+        const [row] = await tx
+          .insert(schema.withdrawals)
+          .values({ userId: input.userId, amountCents: input.amountCents, idempotencyKey: input.idempotencyKey, createdAt: ctx.now() })
+          .returning();
+        const posted = await postWithdrawalRequested(tx, { withdrawalId: row!.id, userId: input.userId, amount: input.amountCents });
+        const [updated] = await tx
+          .update(schema.withdrawals)
+          .set({ requestTransactionId: posted.transactionId })
+          .where(eq(schema.withdrawals.id, row!.id))
+          .returning();
+        await writeAudit(tx, {
+          actor: { type: 'user', userId: input.userId },
+          action: 'withdrawal.requested',
+          entityType: 'withdrawal',
+          entityId: row!.id,
+          after: { amountCents: input.amountCents },
+        });
+        // Stored as JSON for replays: keep it to the id and re-read the row below.
+        return { id: updated!.id };
+      },
+    ),
+  );
+  const [withdrawal] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, result.id));
+  if (!withdrawal) throw new Error(`withdrawal ${result.id} vanished`);
+  if (!replayed) {
+    void Promise.resolve(
+      ctx.alerts.send({
+        severity: 'warning',
+        code: 'WITHDRAWAL_REQUESTED',
+        message: `Withdrawal ${withdrawal.id} for $${(Number(withdrawal.amountCents) / 100).toFixed(2)}`,
+        data: { withdrawalId: withdrawal.id, userId: input.userId },
+      }),
+    ).catch(() => {});
+  }
+  return { withdrawal, replayed };
+}
+
+export async function listWithdrawals(db: DbOrTx, userId: string): Promise<WithdrawalRow[]> {
+  return db.select().from(schema.withdrawals).where(eq(schema.withdrawals.userId, userId)).orderBy(desc(schema.withdrawals.createdAt));
+}
+
+async function lockRequested(tx: Tx, id: string): Promise<WithdrawalRow> {
+  const [peek] = await tx.select({ userId: schema.withdrawals.userId }).from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+  if (!peek) throw new DomainError('NOT_FOUND', 'Withdrawal not found');
+  await lockUserCash(tx, peek.userId);
+  const [row] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)).for('update');
+  return row!;
+}
+
+/** Ops: the payout went out. */
+export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string): Promise<WithdrawalRow> {
+  return inTransaction(ctx.db, async (tx) => {
+    const row = await lockRequested(tx, id);
+    if (row.status === 'paid') return row;
+    if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}`);
+    const posted = await postWithdrawalPaid(tx, { withdrawalId: id, amount: row.amountCents });
+    const [updated] = await tx
+      .update(schema.withdrawals)
+      .set({ status: 'paid', reference, settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
+      .where(and(eq(schema.withdrawals.id, id), eq(schema.withdrawals.status, 'requested')))
+      .returning();
+    await writeAudit(tx, { actor, action: 'withdrawal.paid', entityType: 'withdrawal', entityId: id, after: { reference } });
+    return updated!;
+  });
+}
+
+/** Ops: refuse the payout. The money goes back to the user's balance. */
+export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string): Promise<WithdrawalRow> {
+  return inTransaction(ctx.db, async (tx) => {
+    const row = await lockRequested(tx, id);
+    if (row.status === 'rejected') return row;
+    if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}`);
+    const posted = await postWithdrawalReversed(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });
+    const [updated] = await tx
+      .update(schema.withdrawals)
+      .set({ status: 'rejected', settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
+      .where(eq(schema.withdrawals.id, id))
+      .returning();
+    await writeAudit(tx, { actor, action: 'withdrawal.rejected', entityType: 'withdrawal', entityId: id, reason });
+    return updated!;
+  });
+}
+
+/** Record the ID-verification result from the identity provider. */
+export async function setKycStatus(ctx: CoreContext, userId: string, status: KycStatus, source: string): Promise<void> {
+  await inTransaction(ctx.db, async (tx) => {
+    const [u] = await tx.select({ kyc: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId)).for('update');
+    if (!u) throw new DomainError('NOT_FOUND', 'User not found');
+    // A verified user stays verified unless the provider explicitly rejects later.
+    if (u.kyc === status || (u.kyc === 'verified' && status === 'pending')) return;
+    await tx
+      .update(schema.users)
+      .set({ kycStatus: status, kycVerifiedAt: status === 'verified' ? ctx.now() : null })
+      .where(eq(schema.users.id, userId));
+    await writeAudit(tx, {
+      actor: { type: 'system', name: source },
+      action: 'kyc.status',
+      entityType: 'user',
+      entityId: userId,
+      before: { kycStatus: u.kyc },
+      after: { kycStatus: status },
+    });
+  });
+}

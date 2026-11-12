@@ -64,6 +64,8 @@ export async function updateProfile(ctx: CoreContext, user: UserRow, input: Prof
 }
 
 export interface AddressInput {
+  /** Who parcels go to. Optional here; shipping asks for it the first time. */
+  recipientName?: string | null;
   line1: string;
   line2?: string | null;
   city: string;
@@ -85,7 +87,10 @@ export async function updateAddress(ctx: CoreContext, user: UserRow, input: Addr
     throw new DomainError('REGION_BLOCKED', 'Not available in your state yet.', { region: `US-${region}` });
   }
 
+  const recipientName = input.recipientName?.trim() || null;
   const values = {
+    // Keep a saved name when an edit doesn't send one.
+    ...(recipientName ? { recipientName } : {}),
     line1: input.line1.trim(),
     line2: input.line2?.trim() || null,
     city: input.city.trim(),

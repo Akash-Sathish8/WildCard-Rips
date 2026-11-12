@@ -146,7 +146,7 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }` (see Deleting an account) |
 | GET | `/me` | none | `{ user: User, balanceCents, fairness: FairnessState }` |
 | PUT | `/me/profile` | `{ legalFirstName, legalLastName, dateOfBirth }` (`YYYY-MM-DD`) | `{ user: User }`; `403 AGE_RESTRICTED` under 18, `409 INVALID_STATE` once KYC is verified |
-| PUT | `/me/address` | `{ line1, line2?, city, region, postalCode }` (`region` = 2-letter US state or DC, ZIP or ZIP+4) | `{ user: User }`; `451 REGION_BLOCKED` for blocked states |
+| PUT | `/me/address` | `{ line1, line2?, city, region, postalCode, recipientName? }` (`region` = 2-letter US state or DC, ZIP or ZIP+4; a saved `recipientName` is kept when omitted) | `{ user: User }`; `451 REGION_BLOCKED` for blocked states |
 | PUT | `/me/eligibility` | `{ region, acceptTerms: true }` (`region` = 2-letter US state or DC) | `{ user: User }`; `400 VALIDATION` unless `acceptTerms` is true, `451 REGION_BLOCKED` for blocked states. Records the state, the Terms version and the time (see Onboarding). |
 | POST | `/me/onboarding/complete` | none | `{ user: User }`; `403 ONBOARDING_REQUIRED` until `/me/eligibility` is saved (older accounts: profile and address) |
 | PUT | `/me/username` | `{ username }` | `{ user: User }`; `400 VALIDATION` (format), `422 USERNAME_NOT_ALLOWED` (reserved or offensive), `409 USERNAME_TAKEN`. See Usernames. |
@@ -162,7 +162,12 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |
 | POST | `/pulls/:id/vault` | none | `{ pull: PullView }` |
 | GET | `/vault` | none | `{ items: PullView[], totalValueCents }` (status `revealed` or `vaulted`) |
-| GET | `/wallet` | none | `{ balanceCents, transactions: { id, kind, description, amountCents, createdAt }[] }` (`amountCents` signed from the user's view) |
+| GET | `/pulls/:id/ship-quote` | none | `{ quote: { pullId, valueCents, feeCents, address: { recipientName, line1, line2, city, region, postalCode } \| null, blockedReason: 'ADDRESS_REQUIRED' \| 'SHIP_REGION_BLOCKED' \| null } }` |
+| POST | `/pulls/:id/ship` | `{ expectedFeeCents? }` + `Idempotency-Key` | `{ shipment: Shipment, pull: PullView, balanceCents }`. See Shipping. |
+| GET | `/shipments` | none | `{ shipments: Shipment[] }` newest first |
+| GET | `/wallet` | none | `{ balanceCents, transactions: { id, kind, description, amountCents, createdAt }[], withdrawableCents, unplayedCents, kycStatus, withdrawalsEnabled: boolean, withdrawals: Withdrawal[] }` (`amountCents` signed from the user's view). See Withdrawals. |
+| POST | `/wallet/withdrawals` | `{ amountCents }` + `Idempotency-Key` | `{ withdrawal: Withdrawal, balanceCents }`; `451 FEATURE_DISABLED` while switched off, `403 KYC_REQUIRED`, `400 VALIDATION` under $10, `402 INSUFFICIENT_FUNDS` over `withdrawableCents` |
+| POST | `/me/identity/session` | none | `{ status: 'verified' \| 'pending', verificationSessionId, ephemeralKeySecret }`: the app opens Stripe's ID sheet with the two values while pending. `451 FEATURE_DISABLED` while withdrawals are off. |
 | POST | `/wallet/deposit` | `{ amountCents }` + `Idempotency-Key` | `{ deposit: { id, status, amountCents }, clientSecret: string \| null, publishableKey: string \| null, balanceCents }`. $10 to $10,000. The fake provider settles instantly (`clientSecret` null). Stripe returns `pending` plus the PaymentIntent client secret and the matching `pk_…` key; repeating the request with the same key returns the same payment while it is still open. The `payment_intent.succeeded` webhook credits it only if the amount and currency match. |
 | GET | `/wallet/deposits/:id` | none | `{ deposit: { id, status, amountCents }, balanceCents }` (the caller's own deposits only; the app checks this after paying until `status` is `succeeded`) |
 | POST | `/fairness/client-seed` | `{ clientSeed }` | `FairnessState` |
@@ -194,6 +199,8 @@ interface User {
 }
 
 interface Address {
+  /** Who parcels go to; asked the first time the user ships. */
+  recipientName: string | null;
   line1: string;
   line2: string | null;
   city: string;
@@ -250,6 +257,39 @@ interface Address {
 - Default policy: 100% while elapsed < 120 s, 90% while elapsed < 86 400 s, 80% after.
 - If `expectedOfferCents` is sent and the current offer is lower (the window just rolled over), the server returns `409 PRICE_CHANGED` with `details.offerCents` so the app can re-confirm.
 
-### Shipping, withdrawals, KYC, limits
+### Shipping
 
-Arrive with milestones M5/M6 and get added here then. Until then the app shows "Ship" as coming soon.
+```ts
+interface Shipment {
+  id: string;
+  pullId: string;
+  status: 'requested' | 'shipped' | 'delivered' | 'canceled';
+  feeCents: string;
+  address: { recipientName: string; line1: string; line2: string | null; city: string; region: string; postalCode: string };
+  carrier: string | null;
+  trackingNumber: string | null;
+  createdAt: string;
+  shippedAt: string | null;
+  deliveredAt: string | null;
+}
+```
+
+- Free for bottles worth $100 or more (the item's current value), $9.99 otherwise, taken from the balance when the user asks (`shipping_fee` ledger kind). `402 INSUFFICIENT_FUNDS` (`details.priceCents` = the fee) when the balance can't cover it; `409 PRICE_CHANGED` with `details.feeCents` if `expectedFeeCents` no longer matches.
+- Needs a saved address with a recipient name: `409 ADDRESS_REQUIRED` otherwise. Fragrance ships by ground only: `451 SHIP_REGION_BLOCKED` for AK, HI and US territories.
+- The pull and item move to `ship_requested` and leave `/vault`; they can't be sold back. The address is copied onto the shipment, so later edits or account deletion don't change it.
+- Fulfilment is manual: ops packs it and records the carrier and tracking (`pnpm --filter @rip/api ops ship:mark`), which moves the pull to `shipped`. Ops can cancel before it leaves (`ship:cancel`): the fee is refunded and the bottle returns to the collection.
+
+### Withdrawals and ID verification
+
+```ts
+interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'paid' | 'rejected'; createdAt: string; decidedAt: string | null }
+```
+
+- Switched off until counsel and the processor agree (`WITHDRAWALS_ENABLED`, default false). The app shows the Withdraw section as closed while `withdrawalsEnabled` is false.
+- Deposits have to be played first: every settled deposit adds to `unplayedCents`, pack purchases use it up, and `withdrawableCents = max(0, balance - unplayed)`. Sell-back money is withdrawable.
+- ID verification before the first withdrawal: Stripe Identity (`IDENTITY_PROVIDER=stripe`; a document plus a matching selfie). Its webhooks (`identity.verification_session.*`) set `kycStatus`.
+- $10 minimum. A request moves the money to `pending_withdrawals`; ops pays it by hand and records a reference (`ops wd:pay`) or rejects it (`ops wd:reject`), which returns the money to the balance.
+
+### Blocked accounts
+
+Ops can block an account (`ops user:block`): its sessions end, sign-in returns `403 ACCOUNT_BLOCKED`, and its collection stops being public. The balance and bottles are left alone.

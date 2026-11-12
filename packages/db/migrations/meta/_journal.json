@@ -43,6 +43,13 @@
       "when": 1794367174649,
       "tag": "0005_signup_and_usernames",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794510495549,
+      "tag": "0006_shipping_withdrawals",
+      "breakpoints": true
     }
   ]
 }

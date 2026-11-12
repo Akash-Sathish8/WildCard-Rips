@@ -43,6 +43,7 @@ export function hashToken(token: string): string {
 
 export function addressDto(a: AddressRow) {
   return {
+    recipientName: a.recipientName,
     line1: a.line1,
     line2: a.line2,
     city: a.city,
@@ -108,6 +109,8 @@ async function createUser(
 }
 
 async function openSession(tx: DbOrTx, userId: string, now: Date, meta: SessionMeta): Promise<string> {
+  const [u] = await tx.select({ blockedAt: schema.users.blockedAt }).from(schema.users).where(eq(schema.users.id, userId));
+  if (u?.blockedAt) throw new DomainError('ACCOUNT_BLOCKED', 'This account has been blocked. Contact support@ripwildcard.com.');
   await ensureUserCashAccount(tx, userId);
   const token = randomBytes(32).toString('base64url');
   await tx.insert(schema.sessions).values({
@@ -279,6 +282,7 @@ export async function userForToken(db: Db, token: string, now: Date): Promise<Us
         isNull(schema.sessions.revokedAt),
         gt(schema.sessions.expiresAt, now),
         isNull(schema.users.deletedAt),
+        isNull(schema.users.blockedAt),
       ),
     );
   return row?.user ?? null;

@@ -74,6 +74,14 @@ export const users = pgTable('users', {
   /** Whether other signed-in users can see this user's collection by username. */
   collectionPublic: boolean('collection_public').notNull().default(false),
   /**
+   * Deposited money not yet spent on packs. Withdrawable cash = balance - this (floored at 0):
+   * a deposit has to be played through before any of it can be withdrawn. Maintained under the
+   * user's cash lock by deposit settlement and pack purchases.
+   */
+  unplayedDepositCents: money('unplayed_deposit_cents').notNull().default(sql`0`),
+  /** Set by ops when an account is blocked for abuse. Blocked users can't sign in. */
+  blockedAt: ts('blocked_at'),
+  /**
    * Set when the user deletes their account. The row stays (the ledger and audit log point
    * at it and are append-only) but every personal field on it has been blanked.
    */
@@ -112,6 +120,8 @@ export const addresses = pgTable('addresses', {
   userId: uuid('user_id')
     .primaryKey()
     .references(() => users.id),
+  /** Who the parcel is addressed to. Asked the first time the user ships. */
+  recipientName: text('recipient_name'),
   line1: text('line1').notNull(),
   line2: text('line2'),
   city: text('city').notNull(),
@@ -491,6 +501,81 @@ export const pulls = pgTable(
       .on(t.itemId)
       .where(sql`${t.status} <> 'sold'`),
     index('pulls_user_idx').on(t.userId, t.createdAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Shipping and withdrawals
+// ---------------------------------------------------------------------------
+
+export const shipmentStatus = pgEnum('shipment_status', ['requested', 'shipped', 'delivered', 'canceled']);
+
+/** A bottle the user asked us to ship. Fulfilled by hand (ops CLI) for now. */
+export const shipments = pgTable(
+  'shipments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    pullId: uuid('pull_id')
+      .notNull()
+      .references(() => pulls.id),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => items.id),
+    status: shipmentStatus('status').notNull().default('requested'),
+    feeCents: money('fee_cents').notNull(),
+    feeTransactionId: uuid('fee_transaction_id').references(() => ledgerTransactions.id),
+    // Address snapshot: the user can change or delete theirs after asking.
+    recipientName: text('recipient_name').notNull(),
+    line1: text('line1').notNull(),
+    line2: text('line2'),
+    city: text('city').notNull(),
+    region: text('region').notNull(),
+    postalCode: text('postal_code').notNull(),
+    country: text('country').notNull().default('US'),
+    carrier: text('carrier'),
+    trackingNumber: text('tracking_number'),
+    shippedAt: ts('shipped_at'),
+    deliveredAt: ts('delivered_at'),
+    canceledAt: ts('canceled_at'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('shipments_pull_live_uq')
+      .on(t.pullId)
+      .where(sql`${t.status} <> 'canceled'`),
+    index('shipments_user_idx').on(t.userId, t.createdAt),
+    index('shipments_status_idx').on(t.status, t.createdAt),
+    check('shipments_fee_nonneg', sql`${t.feeCents} >= 0`),
+  ],
+);
+
+export const withdrawalStatus = pgEnum('withdrawal_status', ['requested', 'paid', 'rejected']);
+
+/** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */
+export const withdrawals = pgTable(
+  'withdrawals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    amountCents: money('amount_cents').notNull(),
+    status: withdrawalStatus('status').notNull().default('requested'),
+    idempotencyKey: text('idempotency_key').notNull(),
+    /** Payout reference recorded by ops (bank trace, transfer id). */
+    reference: text('reference'),
+    requestTransactionId: uuid('request_transaction_id').references(() => ledgerTransactions.id),
+    settleTransactionId: uuid('settle_transaction_id').references(() => ledgerTransactions.id),
+    decidedAt: ts('decided_at'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('withdrawals_user_idem_uq').on(t.userId, t.idempotencyKey),
+    index('withdrawals_status_idx').on(t.status, t.createdAt),
+    check('withdrawals_positive', sql`${t.amountCents} > 0`),
   ],
 );
 

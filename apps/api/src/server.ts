@@ -3,7 +3,18 @@ import { createDb } from '@rip/db';
 import { buildApp } from './app';
 import { loadEnv } from './env';
 import { appleTokenClient, jwtIdentityVerifier } from './identity';
-import { cloudflareClientIp, cloudflareGeoProvider, consoleEmailSender, fakePayments, headerGeoProvider, resendEmailSender, stripePayments } from './providers';
+import {
+  cloudflareClientIp,
+  cloudflareGeoProvider,
+  consoleEmailSender,
+  emailAlerts,
+  fakeIdVerification,
+  fakePayments,
+  headerGeoProvider,
+  resendEmailSender,
+  stripeIdVerification,
+  stripePayments,
+} from './providers';
 import { buildRegistry } from './registry';
 
 const env = loadEnv();
@@ -14,7 +25,7 @@ const ctx: CoreContext = {
   db,
   registry: buildRegistry(env),
   seedKey: parseSeedKey(env.SEED_ENCRYPTION_KEY),
-  alerts: consoleAlerts,
+  alerts: env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL) : consoleAlerts,
   now: () => new Date(),
 };
 
@@ -34,6 +45,8 @@ const app = await buildApp({
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
   stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,
+  withdrawalsEnabled: env.WITHDRAWALS_ENABLED,
+  idVerification: env.IDENTITY_PROVIDER === 'stripe' ? stripeIdVerification(env.STRIPE_SECRET_KEY!) : fakeIdVerification,
 });
 
 const shutdown = async () => {

@@ -46,6 +46,15 @@ const EnvSchema = z.object({
   APPLE_PRIVATE_KEY: optional(z.string().min(1)),
   /** Google Sign-In audience: the iOS OAuth client id. Unset turns Google sign-in off. */
   GOOGLE_IOS_CLIENT_ID: optional(z.string().min(1)),
+  /**
+   * Cash withdrawals. Off until counsel and the payment processor sign off; the app shows
+   * the Withdraw section as closed while this is false.
+   */
+  WITHDRAWALS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /** ID checks before the first withdrawal. `stripe` uses Stripe Identity with STRIPE_SECRET_KEY. */
+  IDENTITY_PROVIDER: z.enum(['fake', 'stripe']).default('fake'),
+  /** Where warning/critical alerts (reports, shipments, withdrawals) are emailed. Needs Resend. */
+  ALERT_EMAIL: optional(z.string().email()),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
@@ -90,6 +99,15 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (mode(env.STRIPE_SECRET_KEY) !== mode(env.STRIPE_PUBLISHABLE_KEY)) {
       throw new Error('STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY must both be test keys or both be live keys');
     }
+  }
+  if (env.IDENTITY_PROVIDER === 'stripe' && !env.STRIPE_SECRET_KEY) {
+    throw new Error('IDENTITY_PROVIDER=stripe requires STRIPE_SECRET_KEY');
+  }
+  if (env.NODE_ENV === 'production' && env.WITHDRAWALS_ENABLED && env.IDENTITY_PROVIDER === 'fake') {
+    throw new Error('WITHDRAWALS_ENABLED needs a real IDENTITY_PROVIDER in production');
+  }
+  if (env.ALERT_EMAIL && (!env.RESEND_API_KEY || !env.EMAIL_FROM)) {
+    throw new Error('ALERT_EMAIL requires RESEND_API_KEY and EMAIL_FROM');
   }
   return env;
 }

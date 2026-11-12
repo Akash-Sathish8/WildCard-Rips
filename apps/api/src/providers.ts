@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { normalizeRegion, type Cents, type PaymentsProvider } from '@rip/core';
+import { consoleAlerts, normalizeRegion, type AlertSink, type Cents, type PaymentsProvider } from '@rip/core';
 
 // ---------------------------------------------------------------------------
 // Geolocation
@@ -187,4 +187,89 @@ export function verifyStripeSignature(rawBody: string, header: string | undefine
   const a = Buffer.from(expected, 'hex');
   const b = Buffer.from(v1, 'hex');
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+// ---------------------------------------------------------------------------
+// ID verification (before the first withdrawal)
+// ---------------------------------------------------------------------------
+
+export interface IdVerificationProvider {
+  name: string;
+  /**
+   * Start (or restart) an ID check. `verified: true` means it's already done (fake provider);
+   * otherwise the app opens Stripe's sheet with the session id and ephemeral key.
+   */
+  start(input: { userId: string }): Promise<{ sessionId: string; ephemeralKeySecret: string | null; verified: boolean }>;
+}
+
+/** Verifies everyone instantly. Dev and test only. */
+export const fakeIdVerification: IdVerificationProvider = {
+  name: 'fake',
+  async start({ userId }) {
+    return { sessionId: `fake_vs_${userId}`, ephemeralKeySecret: null, verified: true };
+  },
+};
+
+/**
+ * Stripe Identity: a document + selfie check. The result arrives by webhook
+ * (identity.verification_session.*), keyed by metadata.userId.
+ */
+export function stripeIdVerification(secretKey: string, doFetch: typeof fetch = fetch): IdVerificationProvider {
+  const post = async (path: string, body: URLSearchParams, extra: Record<string, string> = {}) => {
+    const res = await doFetch(`https://api.stripe.com/v1/${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${secretKey}`, 'content-type': 'application/x-www-form-urlencoded', ...extra },
+      body,
+    });
+    const json = (await res.json()) as { id?: string; secret?: string; error?: { message?: string } };
+    if (!res.ok || !json.id) throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
+    return json;
+  };
+  return {
+    name: 'stripe',
+    async start({ userId }) {
+      const session = await post(
+        'identity/verification_sessions',
+        new URLSearchParams({
+          type: 'document',
+          'options[document][require_matching_selfie]': 'true',
+          'metadata[userId]': userId,
+        }),
+      );
+      // The iOS Identity SDK needs an ephemeral key made with the API version it was built against.
+      const key = await post('ephemeral_keys', new URLSearchParams({ verification_session: session.id! }), { 'stripe-version': '2020-08-27' });
+      return { sessionId: session.id!, ephemeralKeySecret: key.secret ?? null, verified: false };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Alerts
+// ---------------------------------------------------------------------------
+
+/**
+ * Logs every alert and emails warnings and critical ones (reports, shipments, withdrawals,
+ * payment problems) to the team. Email failures never break the caller.
+ */
+export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch): AlertSink {
+  return {
+    async send(alert) {
+      consoleAlerts.send(alert);
+      if (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') return;
+      try {
+        await doFetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            from,
+            to: [to],
+            subject: `[WildCard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
+            text: `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
+          }),
+        });
+      } catch (err) {
+        console.warn('alert email failed', err);
+      }
+    },
+  };
 }

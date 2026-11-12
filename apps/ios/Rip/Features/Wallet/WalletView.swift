@@ -58,10 +58,28 @@ struct WalletView: View {
 
                 // Out of the way on purpose: cashing out sits at the bottom, not next to Add funds.
                 Section {
-                    Label("Withdraw", systemImage: "arrow.up.forward")
-                        .foregroundStyle(Theme.textTertiary)
+                    if wallet?.withdrawalsEnabled == true {
+                        Button { Task { await startWithdraw() } } label: {
+                            HStack {
+                                Label("Withdraw", systemImage: "arrow.up.forward")
+                                Spacer()
+                                if checkingId {
+                                    ProgressView()
+                                } else {
+                                    Text(withdrawable.formatted)
+                                        .font(.ripSubheadline.weight(.semibold).monospacedDigit())
+                                        .foregroundStyle(Theme.textSecondary)
+                                }
+                            }
+                        }
+                        .foregroundStyle(Theme.textPrimary)
+                        .disabled(checkingId)
+                    } else {
+                        Label("Withdraw", systemImage: "arrow.up.forward")
+                            .foregroundStyle(Theme.textTertiary)
+                    }
                 } footer: {
-                    Text("Opens after ID verification.")
+                    Text(withdrawFooter)
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -72,7 +90,60 @@ struct WalletView: View {
             .task(id: app.holdingsVersion) { await load() }
             .task { if Demo.sheet == "deposit" { depositing = true } }
             .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) { DepositSheet() }
+            .sheet(isPresented: $withdrawing, onDismiss: { Task { await load() } }) { WithdrawSheet(withdrawable: withdrawable) }
+            .alert("Withdraw", isPresented: Binding(get: { idMessage != nil }, set: { if !$0 { idMessage = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(idMessage ?? "")
+            }
         }
+    }
+
+    @State private var withdrawing = false
+    @State private var checkingId = false
+    @State private var idMessage: String?
+
+    private var withdrawable: Cents { wallet?.withdrawableCents ?? .zero }
+    private var unplayed: Cents { wallet?.unplayedCents ?? .zero }
+
+    private var withdrawFooter: String {
+        guard wallet?.withdrawalsEnabled == true else { return "Opens after ID verification." }
+        var parts: [String] = []
+        if unplayed > .zero { parts.append("\(unplayed.formatted) from deposits is still to play.") }
+        if wallet?.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
+        return parts.isEmpty ? "Sent to you within a few business days." : parts.joined(separator: " ")
+    }
+
+    /// ID check first (once), then the amount.
+    private func startWithdraw() async {
+        guard wallet?.kycStatus == .verified else {
+            checkingId = true
+            defer { checkingId = false }
+            do {
+                let session = try await app.api.startIdentityCheck()
+                if session.status == "verified" {
+                    await load()
+                    withdrawing = true
+                } else if let id = session.verificationSessionId, let key = session.ephemeralKeySecret {
+                    switch await IdentityCheck.present(sessionId: id, ephemeralKeySecret: key) {
+                    case .completed: idMessage = "Thanks. We're checking your ID, which usually takes a few minutes."
+                    case .canceled: break
+                    case .failed(let message): idMessage = message
+                    }
+                    await load()
+                }
+            } catch {
+                idMessage = error.localizedDescription
+            }
+            return
+        }
+        guard withdrawable >= Cents(1_000) else {
+            idMessage = unplayed > .zero
+                ? "Deposits have to be played before they can be withdrawn. Sell-backs can be withdrawn right away."
+                : "The minimum withdrawal is $10."
+            return
+        }
+        withdrawing = true
     }
 
     private func icon(_ kind: String) -> String {
@@ -80,7 +151,10 @@ struct WalletView: View {
         case "deposit": "arrow.down"
         case "pack_purchase": "square.stack.3d.up"
         case "buyback": "arrow.uturn.left"
+        case "shipping_fee": "shippingbox"
+        case "shipping_fee_refunded": "arrow.uturn.left"
         case "withdrawal_requested", "withdrawal_paid": "arrow.up"
+        case "withdrawal_reversed": "arrow.uturn.down"
         default: "circle"
         }
     }
@@ -102,7 +176,13 @@ struct WalletView: View {
 struct DepositSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var amount = Cents(10_000)
+    /// Pay-and-open mode: a set amount (the box's shortfall), no amount picker.
+    private let fixedAmount: Cents?
+    private let title: String
+    private let note: String?
+    /// Called once the money is in the balance, just before the sheet closes.
+    private let onPaid: (() -> Void)?
+    @State private var amount: Cents
     @State private var custom = ""
     @State private var working = false
     @State private var error: String?
@@ -115,6 +195,14 @@ struct DepositSheet: View {
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
     private var amountAllowed: Bool { (Cents.minDeposit...Cents.maxDeposit).contains(amount) }
 
+    init(fixedAmount: Cents? = nil, title: String = "Add funds", note: String? = nil, onPaid: (() -> Void)? = nil) {
+        self.fixedAmount = fixedAmount
+        self.title = title
+        self.note = note
+        self.onPaid = onPaid
+        _amount = State(initialValue: fixedAmount ?? Cents(10_000))
+    }
+
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 20) {
@@ -123,6 +211,57 @@ struct DepositSheet: View {
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText(value: Double(amount.value)))
                     .animation(Motion.snappy, value: amount)
+                if let note {
+                    Text(note).font(.ripSubheadline).foregroundStyle(Theme.textSecondary)
+                }
+                if fixedAmount == nil { picker }
+                if let error {
+                    Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
+                } else if !custom.isEmpty && amount < Cents.minDeposit {
+                    Text("Minimum \(Cents.minDeposit.formatted)").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                }
+                Spacer()
+                if paidAwaitingCredit {
+                    Text("Paid. Your balance will update shortly.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                    Button("Done") { dismiss() }.buttonStyle(.primary)
+                } else {
+                    #if DEBUG
+                    Text("Test mode. No real card is charged.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textTertiary)
+                    #elseif DEMO_BUILD
+                    Text("Demo mode. No real card is charged.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textTertiary)
+                    #endif
+                    Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await submit() } }
+                        .buttonStyle(.primary(loading: working))
+                        .disabled(working || !amountAllowed)
+                }
+            }
+            .padding(20)
+            .background(Theme.background)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium])
+        .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
+        .background {
+            if let paymentSheet {
+                // Stripe's presenter only opens on a false -> true change it sees after it's mounted,
+                // so flip the flag on appear. A new sheet (retry) gets a new presenter via .id.
+                Color.clear
+                    .paymentSheet(isPresented: $showingPayment, paymentSheet: paymentSheet, onCompletion: onPayment)
+                    .onAppear { showingPayment = true }
+                    .id(ObjectIdentifier(paymentSheet))
+            }
+        }
+    }
+
+    @ViewBuilder private var picker: some View {
                 HStack(spacing: 8) {
                     ForEach(presets, id: \.self) { p in
                         Button {
@@ -149,50 +288,6 @@ struct DepositSheet: View {
                     .surfaceCard()
                     .disabled(working || paidAwaitingCredit)
                     .onChange(of: custom) { _, new in if let c = Cents.parse(new) { amount = c } }
-                if let error {
-                    Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
-                } else if !custom.isEmpty && amount < Cents.minDeposit {
-                    Text("Minimum \(Cents.minDeposit.formatted)").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
-                }
-                Spacer()
-                if paidAwaitingCredit {
-                    Text("Paid. Your balance will update shortly.")
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.textSecondary)
-                    Button("Done") { dismiss() }.buttonStyle(.primary)
-                } else {
-                    #if DEBUG
-                    Text("Test mode. No real card is charged.")
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.textTertiary)
-                    #elseif DEMO_BUILD
-                    Text("Demo mode. No real card is charged.")
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.textTertiary)
-                    #endif
-                    Button("Add \(amount.formatted)") { Task { await submit() } }
-                        .buttonStyle(.primary(loading: working))
-                        .disabled(working || !amountAllowed)
-                }
-            }
-            .padding(20)
-            .background(Theme.background)
-            .navigationTitle("Add funds")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
-        }
-        .presentationDetents([.medium])
-        .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
-        .background {
-            if let paymentSheet {
-                // Stripe's presenter only opens on a false -> true change it sees after it's mounted,
-                // so flip the flag on appear. A new sheet (retry) gets a new presenter via .id.
-                Color.clear
-                    .paymentSheet(isPresented: $showingPayment, paymentSheet: paymentSheet, onCompletion: onPayment)
-                    .onAppear { showingPayment = true }
-                    .id(ObjectIdentifier(paymentSheet))
-            }
-        }
     }
 
     private func submit() async {
@@ -262,6 +357,7 @@ struct DepositSheet: View {
         working = false
         app.apply(balance: balance)
         Haptics.shared.success()
+        onPaid?()
         dismiss()
     }
 

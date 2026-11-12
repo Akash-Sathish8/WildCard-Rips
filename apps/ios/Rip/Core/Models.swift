@@ -42,6 +42,8 @@ struct LegalName: Codable, Hashable, Sendable {
 }
 
 struct Address: Codable, Hashable, Sendable {
+    /// Who parcels go to. Asked the first time the user ships.
+    var recipientName: String? = nil
     var line1: String
     var line2: String?
     var city: String
@@ -285,6 +287,8 @@ struct AddressUpdate: Encodable, Sendable, Hashable {
     let city: String
     let region: String
     let postalCode: String
+    /// Only sent when shipping asks for it; a saved name is kept when nil.
+    var recipientName: String? = nil
 }
 struct CategoriesResponse: Codable, Sendable { let categories: [Category] }
 struct PacksResponse: Codable, Sendable { let packs: [PackSummary] }
@@ -305,7 +309,75 @@ struct PublicCollection: Codable, Hashable, Sendable {
     let items: [PublicCollectionItem]
     let totalValueCents: Cents
 }
-struct WalletResponse: Codable, Sendable { let balanceCents: Cents; let transactions: [WalletTransaction] }
+struct WalletResponse: Codable, Sendable {
+    let balanceCents: Cents
+    let transactions: [WalletTransaction]
+    /// Money that can be cashed out now: the balance minus deposits not yet played.
+    var withdrawableCents: Cents? = nil
+    /// Deposited money that still has to be spent on boxes before it can be withdrawn.
+    var unplayedCents: Cents? = nil
+    var kycStatus: User.KycStatus? = nil
+    /// Withdrawals are switched off server-side until legal and payments sign off.
+    var withdrawalsEnabled: Bool? = nil
+    var withdrawals: [Withdrawal]? = nil
+}
+
+struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
+    enum Status: String, Codable, Sendable { case requested, paid, rejected }
+    let id: String
+    let amountCents: Cents
+    let status: Status
+    let createdAt: Date
+    var decidedAt: Date? = nil
+}
+struct WithdrawalResponse: Codable, Sendable { let withdrawal: Withdrawal; let balanceCents: Cents }
+/// `verified`: done. `pending`: open Stripe's ID sheet with the session id and key.
+struct IdentitySessionResponse: Codable, Sendable {
+    let status: String
+    let verificationSessionId: String?
+    let ephemeralKeySecret: String?
+}
+
+/// Where a parcel goes, as copied onto the shipment.
+struct ShipAddress: Codable, Hashable, Sendable {
+    let recipientName: String?
+    let line1: String
+    let line2: String?
+    let city: String
+    let region: String
+    let postalCode: String
+
+    var oneLine: String { [line1, line2, "\(city), \(region) \(postalCode)"].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ") }
+}
+
+struct ShipQuote: Codable, Hashable, Sendable {
+    enum Blocked: String, Codable, Sendable {
+        case addressRequired = "ADDRESS_REQUIRED"
+        case regionBlocked = "SHIP_REGION_BLOCKED"
+    }
+    let pullId: String
+    let valueCents: Cents
+    let feeCents: Cents
+    let address: ShipAddress?
+    let blockedReason: Blocked?
+}
+struct ShipQuoteResponse: Codable, Sendable { let quote: ShipQuote }
+
+struct Shipment: Codable, Hashable, Sendable, Identifiable {
+    enum Status: String, Codable, Sendable { case requested, shipped, delivered, canceled }
+    let id: String
+    let pullId: String
+    let status: Status
+    let feeCents: Cents
+    let address: ShipAddress
+    let carrier: String?
+    let trackingNumber: String?
+    let createdAt: Date
+    let shippedAt: Date?
+    let deliveredAt: Date?
+}
+struct ShipResponse: Codable, Sendable { let shipment: Shipment; let pull: PullView; let balanceCents: Cents }
+struct ShipmentsResponse: Codable, Sendable { let shipments: [Shipment] }
 struct DepositInfo: Codable, Sendable { let id: String; let status: String; let amountCents: Cents }
 /// `clientSecret` and `publishableKey` are set when a card payment is still to be made (Stripe); null when the deposit settled at once.
 struct DepositResponse: Codable, Sendable { let deposit: DepositInfo; let clientSecret: String?; let publishableKey: String?; let balanceCents: Cents }

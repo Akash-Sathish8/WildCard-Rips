@@ -6,10 +6,13 @@ struct AddressStep: View {
     @Environment(AppModel.self) private var app
     var title = "Shipping address"
     var saveTitle = "Continue"
+    /// Ask who the parcel goes to (needed to ship).
+    var asksName = true
     var onSaved: (User) -> Void
 
     @State private var search = AddressSearch()
     @State private var resolving: AddressSearch.Suggestion.ID?
+    @State private var name = ""
     @State private var line1 = ""
     @State private var line2 = ""
     @State private var city = ""
@@ -20,7 +23,7 @@ struct AddressStep: View {
     @State private var working = false
     @FocusState private var focus: Field?
 
-    enum Field: Hashable { case search, line1, line2, city, postalCode }
+    enum Field: Hashable { case search, name, line1, line2, city, postalCode }
 
     var body: some View {
         Form {
@@ -53,6 +56,14 @@ struct AddressStep: View {
             .listRowBackground(Theme.surface)
 
             Section {
+                if asksName {
+                    TextField("Full name", text: $name)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                        .submitLabel(.next)
+                        .focused($focus, equals: .name)
+                        .onSubmit { focus = .line1 }
+                }
                 TextField("Street address", text: $line1)
                     .textContentType(.streetAddressLine1)
                     .submitLabel(.next)
@@ -114,7 +125,8 @@ struct AddressStep: View {
     }
 
     private var canSave: Bool {
-        !line1.trimmed.isEmpty && !city.trimmed.isEmpty && !region.isEmpty && PostalCode.isValid(postalCode)
+        (!asksName || name.trimmed.count >= 2)
+            && !line1.trimmed.isEmpty && !city.trimmed.isEmpty && !region.isEmpty && PostalCode.isValid(postalCode)
     }
 
     private func pick(_ s: AddressSearch.Suggestion) async {
@@ -136,6 +148,15 @@ struct AddressStep: View {
     }
 
     private func prefill() {
+        if name.isEmpty {
+            if let saved = app.user?.address?.recipientName {
+                name = saved
+            } else if let legal = app.user?.legalName {
+                name = "\(legal.first) \(legal.last)"
+            } else if let display = app.user?.displayName {
+                name = display
+            }
+        }
         if let a = app.user?.address, line1.isEmpty {
             line1 = a.line1
             line2 = a.line2 ?? ""
@@ -146,6 +167,7 @@ struct AddressStep: View {
         #if DEBUG
         if Demo.address == "manual", line1.isEmpty {
             line1 = "100 E Franklin St"; city = "Chapel Hill"; region = "NC"; postalCode = "27514"
+            if name.isEmpty { name = "Jordan Lee" }
         } else if Demo.address == "search" {
             search.query = "100 E Franklin"
         }
@@ -163,7 +185,8 @@ struct AddressStep: View {
                 line2: line2.trimmed.isEmpty ? nil : line2.trimmed,
                 city: city.trimmed,
                 region: region,
-                postalCode: postalCode
+                postalCode: postalCode,
+                recipientName: asksName ? name.trimmed : nil
             ))
             Haptics.shared.success()
             onSaved(user)

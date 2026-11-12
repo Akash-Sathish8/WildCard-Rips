@@ -105,7 +105,7 @@ struct MainTabs: View {
         switch Demo.screen {
         case "collection", "vault": .collection
         case "wallet": .wallet
-        case "profile", "fairness", "how-it-works", "username": .profile
+        case "profile", "fairness", "how-it-works", "username", "shipments": .profile
         default: .packs
         }
     }

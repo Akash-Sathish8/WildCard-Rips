@@ -35,6 +35,9 @@ struct PackDetailView: View {
     @State private var error: String?
     @State private var ripping = false
     @State private var depositing = false
+    /// Pay for this box now (the shortfall), then open it.
+    @State private var paying = false
+    @State private var openAfterPay = false
     @State private var showAllOdds = false
     @State private var showOdds = false
 
@@ -52,7 +55,7 @@ struct PackDetailView: View {
         .demoScrollAnchor()
         .navigationTitle(detail?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { depositing = true } } }
         .safeAreaInset(edge: .bottom) { if let detail { buyBar(detail) } }
         .task { await load() }
         .task {
@@ -60,6 +63,11 @@ struct PackDetailView: View {
             if Demo.sheet == "odds" || Demo.sheet == "fairness", Demo.once("odds-sheet") {
                 try? await Task.sleep(for: .milliseconds(600))
                 showOdds = true
+            }
+            if Demo.sheet == "pay", Demo.once("pay-sheet") {
+                while detail == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+                try? await Task.sleep(for: .milliseconds(400))
+                paying = true
             }
             if Demo.screen == "rip", Demo.once("open-rip") {
                 try? await Task.sleep(for: .milliseconds(400))
@@ -73,13 +81,23 @@ struct PackDetailView: View {
             if let detail {
                 RipView(pack: detail.summary, onClose: { ripping = false }, onAddFunds: {
                     ripping = false
-                    Task { try? await Task.sleep(for: .milliseconds(450)); depositing = true }
+                    Task { try? await Task.sleep(for: .milliseconds(450)); paying = true }
                 })
                 // No zoom transition here: a zoom-presented cover dismissed the rip on its own
                 // mid-reveal (5 of 5 recorded runs). Plain slide-up cover until that's solved.
             }
         }
         .sheet(isPresented: $depositing) { DepositSheet() }
+        .sheet(isPresented: $paying, onDismiss: {
+            if openAfterPay {
+                openAfterPay = false
+                ripping = true
+            }
+        }) {
+            if let detail {
+                DepositSheet(fixedAmount: payAmount(detail), title: detail.name, note: payNote(detail)) { openAfterPay = true }
+            }
+        }
         .sheet(isPresented: $showOdds) {
             if let detail { PackOddsSheet(detail: detail, fairness: detail.fairness ?? app.fairness) }
         }
@@ -153,13 +171,26 @@ struct PackDetailView: View {
                     }
                     .buttonStyle(.primary)
                 } else {
-                    Button("Add funds") { depositing = true }.buttonStyle(.primary)
+                    Button("Pay \(payAmount(d).formatted) and open") { paying = true }.buttonStyle(.primary)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
         .background(Theme.background)
+    }
+
+    /// What's missing for this box, at least the $10 minimum payment.
+    private func payAmount(_ d: PackDetail) -> Cents {
+        let short = d.priceCents - app.balance
+        return short > Cents.minDeposit ? short : Cents.minDeposit
+    }
+
+    private func payNote(_ d: PackDetail) -> String {
+        let pay = payAmount(d)
+        let left = app.balance + pay - d.priceCents
+        let base = app.balance > .zero ? "\(d.priceCents.formatted) box, \(app.balance.formatted) from your balance." : "\(d.priceCents.formatted) box."
+        return left > .zero ? "\(base) \(left.formatted) stays in your balance." : base
     }
 
     private func load() async {

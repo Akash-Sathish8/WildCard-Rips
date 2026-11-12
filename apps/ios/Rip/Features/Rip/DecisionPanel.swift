@@ -11,7 +11,7 @@ struct DecisionPanel: View {
     var onSell: () -> Void
     var onVault: () -> Void
     var onVerify: () -> Void
-    /// Ship to me. Disabled ("Soon") until `Shipping.isOpen`.
+    /// Ship to me: opens the ship sheet.
     var onShip: () -> Void = {}
     var onAgain: () -> Void
     var onDone: () -> Void
@@ -84,6 +84,8 @@ struct DecisionPanel: View {
             outcome(icon: "checkmark", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
         case .vaulted:
             outcome(icon: "cabinet.fill", tint: rarity.highlight, title: "In your collection", detail: "Sell it back any time.")
+        case .shipped:
+            outcome(icon: "shippingbox.fill", tint: Theme.positive, title: "On its way soon", detail: "We'll add tracking when it ships.")
         default:
             choices.transition(.blurReplace)
         }
@@ -211,8 +213,10 @@ struct DecisionPanel: View {
                 ActionTile(icon: "cabinet", title: "Keep", detail: "Sell back any time",
                            loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
-                ActionTile(icon: "shippingbox", title: "Ship to me", badge: Shipping.isOpen ? nil : "Soon", action: onShip)
-                    .disabled(!Shipping.isOpen || isWorking)
+                ActionTile(icon: "shippingbox", title: "Ship to me",
+                           detail: pull.item.fmvCents >= Shipping.freeFrom ? "Free shipping" : "\(Cents(999).formatted) shipping",
+                           action: onShip)
+                    .disabled(isWorking)
             }
             .fixedSize(horizontal: false, vertical: true)
         }

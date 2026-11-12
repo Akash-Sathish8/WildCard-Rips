@@ -18,6 +18,7 @@ final class RipModel {
         case working(Kind)
         case sold(Cents)
         case vaulted
+        case shipped
         case failed(APIError)
 
         enum Kind: Equatable { case sell, vault }
@@ -101,6 +102,14 @@ final class RipModel {
         } catch {
             decision = .failed(.network(error.localizedDescription))
         }
+    }
+
+    /// Shipped from the ship sheet (which made the request).
+    func markShipped(_ res: ShipResponse) {
+        purchase = .bought(res.pull)
+        decision = .shipped
+        onBalance(res.balanceCents)
+        onHoldingsChanged()
     }
 
     func clearDecisionError() {

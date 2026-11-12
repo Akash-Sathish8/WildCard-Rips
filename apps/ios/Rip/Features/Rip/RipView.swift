@@ -5,7 +5,7 @@ import SwiftUI
 /// The purchase starts the moment this screen appears, while three mines clamp onto the
 /// vault door and arm; they blow once the pull is in, the door comes off its hinges, and the
 /// bottle that was pulled stands in the lit vault. Then the decision panel rises: sell it
-/// back, keep it in the vault, or (soon) ship it. Selling sends the bottle up to the
+/// back, keep it in the vault, or ship it. Selling sends the bottle up to the
 /// balance; keeping drops it into the vault.
 struct RipView: View {
     let pack: PackSummary
@@ -23,7 +23,8 @@ struct RipView: View {
     @State private var exit: VaultExit?
     @State private var pillCatch = 0
     @State private var showVerify = false
-    @State private var askingAddress = false
+    @State private var shipping = false
+    @State private var shippedResponse: ShipResponse?
 
     /// Height of the top bar, kept clear above the vault.
     private static let topBarHeight: CGFloat = 52
@@ -60,7 +61,7 @@ struct RipView: View {
                             onSell: { Task { await sell() } },
                             onVault: { Task { await vault() } },
                             onVerify: { showVerify = true },
-                            onShip: { requestShipping(user: app.user, askForAddress: $askingAddress) { /* start the shipment when shipping opens */ } },
+                            onShip: { shipping = true },
                             onAgain: { again() },
                             onDone: onClose,
                             onDismissError: { model.clearDecisionError() },
@@ -85,7 +86,9 @@ struct RipView: View {
         .sheet(isPresented: $showVerify) {
             if let pull { PullFairnessSheet(pull: pull) }
         }
-        .shippingAddressPrompt(isPresented: $askingAddress) { /* start the shipment when shipping opens */ }
+        .sheet(isPresented: $shipping, onDismiss: { Task { await afterShipping() } }) {
+            if let pull { ShipSheet(pull: pull) { res in shippedResponse = res } }
+        }
     }
 
     private var pull: PullView? { model?.pull }
@@ -163,6 +166,15 @@ struct RipView: View {
         } else if case .failed = model.decision {
             Haptics.shared.error()
         }
+    }
+
+    /// The ship sheet closed: if the bottle is on its way, it leaves the stage like a kept one.
+    private func afterShipping() async {
+        guard let model, let res = shippedResponse else { return }
+        shippedResponse = nil
+        model.markShipped(res)
+        Sounds.shared.play(.landEven, volume: 0.8)
+        withAnimation(reduceMotion ? Motion.fade : Motion.momentum) { exit = .toVault }
     }
 
     private func vault() async {

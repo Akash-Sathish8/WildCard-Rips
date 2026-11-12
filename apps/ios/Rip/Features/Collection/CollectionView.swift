@@ -11,6 +11,7 @@ struct CollectionView: View {
     @State private var width: CGFloat = 0
     @State private var findingCollector = Demo.sheet == "collector"
     @State private var choosingUsername = false
+    @State private var addingFunds = false
 
     var body: some View {
         let palette = ShelfPalette.of(colorScheme)
@@ -38,9 +39,10 @@ struct CollectionView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Find a collector", systemImage: "person.2") { findingCollector = true }
                 }
-                ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) }
+                ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { addingFunds = true } }
             }
             .sheet(isPresented: $findingCollector) { CollectorSearch() }
+            .sheet(isPresented: $addingFunds) { DepositSheet() }
             .sheet(isPresented: $choosingUsername) {
                 NavigationStack {
                     UsernameEditor { choosingUsername = false }
@@ -82,7 +84,7 @@ struct CollectionView: View {
         do {
             let fresh = try await app.api.vault()
             withAnimation(Motion.standard) { holdings = fresh }
-            if Demo.sheet == "item", selected == nil, let first = fresh.items.first { selected = first }
+            if Demo.sheet == "item" || Demo.sheet == "ship", selected == nil, let first = fresh.items.first { selected = first }
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -99,7 +101,7 @@ struct CollectionItemSheet: View {
     @State private var error: String?
     @State private var showProof = false
     @State private var sellKey = IdempotencyKey.make("sell")
-    @State private var askingAddress = false
+    @State private var shipping = false
 
     var body: some View {
         NavigationStack {
@@ -145,11 +147,11 @@ struct CollectionItemSheet: View {
                             .disabled(!pull.buyback.available || selling)
                         Text("\(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it.")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
-                        Button {
-                            requestShipping(user: app.user, askForAddress: $askingAddress) { /* start the shipment when shipping opens */ }
-                        } label: { Text(Shipping.isOpen ? "Ship to me" : "Ship to me · Soon") }
+                        Button("Ship to me") { shipping = true }
                             .buttonStyle(.secondary)
-                            .disabled(!Shipping.isOpen)
+                            .disabled(pull.status != .vaulted && pull.status != .revealed)
+                        Text("Free on bottles worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
+                            .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                         Button("View fairness proof") { showProof = true }
                             .font(.ripSubheadline)
                             .foregroundStyle(Theme.textSecondary)
@@ -162,7 +164,13 @@ struct CollectionItemSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showProof) { PullFairnessSheet(pull: pull) }
-            .shippingAddressPrompt(isPresented: $askingAddress) { /* start the shipment when shipping opens */ }
+            .task { if Demo.sheet == "ship", Demo.once("ship-sheet") { try? await Task.sleep(for: .milliseconds(500)); shipping = true } }
+            .sheet(isPresented: $shipping, onDismiss: { if pull.status == .shipRequested { dismiss() } }) {
+                ShipSheet(pull: pull) { res in
+                    pull = res.pull
+                    app.holdingsChanged()
+                }
+            }
         }
     }
 

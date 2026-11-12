@@ -1,44 +1,234 @@
 import SwiftUI
 
-/// Shipping isn't open yet: the Ship buttons show "Soon". When it opens, flip `isOpen` and
-/// start the shipment in the `then` closure of `shippingAddressPrompt`.
+/// Shipping is open: free for bottles worth $100 or more, $9.99 from the balance otherwise,
+/// ground only. The team packs and posts each one and adds tracking (ops CLI).
 enum Shipping {
-    static let isOpen = false
+    static let isOpen = true
+    static let freeFrom = Cents(10_000)
 }
 
-extension View {
-    /// Asks for a street address the first time someone ships (sign-up doesn't ask for one),
-    /// then carries on with the shipment. With an address on file it goes straight on.
-    func shippingAddressPrompt(isPresented: Binding<Bool>, then ship: @escaping () -> Void) -> some View {
-        sheet(isPresented: isPresented) {
-            ShippingAddressSheet {
-                isPresented.wrappedValue = false
-                ship()
-            } onCancel: {
-                isPresented.wrappedValue = false
+/// Ship one bottle: the address the first time (with who it goes to), then the fee and "Ship it".
+struct ShipSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let pull: PullView
+    var onShipped: (ShipResponse) -> Void
+
+    @State private var quote: ShipQuote?
+    @State private var loadError: String?
+    @State private var error: String?
+    @State private var working = false
+    @State private var editingAddress = false
+    @State private var key = IdempotencyKey.make("ship")
+    @State private var shipped: Shipment?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if editingAddress || quote?.blockedReason == .addressRequired {
+                    AddressStep(title: "Where should we ship?") { user in
+                        app.update(user: user)
+                        editingAddress = false
+                        Task { await load() }
+                    }
+                } else if let quote {
+                    confirm(quote)
+                } else if let loadError {
+                    ContentUnavailableView {
+                        Label("Couldn't load shipping", systemImage: "shippingbox")
+                    } description: {
+                        Text(loadError)
+                    } actions: {
+                        Button("Try again") { Task { await load() } }
+                    }
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
+            .background(Theme.background)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if editingAddress, quote?.blockedReason != .addressRequired {
+                        Button("Back") { editingAddress = false }
+                    } else {
+                        Button(shipped == nil ? "Cancel" : "Done") { dismiss() }
+                    }
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func confirm(_ quote: ShipQuote) -> some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                ItemFrontCard(item: pull.item, rarity: pull.rarity).frame(width: 140).padding(.top, 8)
+                Text(pull.item.title).font(.ripProductHeadline).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.center)
+
+                if let shipped {
+                    VStack(spacing: 8) {
+                        Image(systemName: "shippingbox.fill").font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.positive)
+                        Text("On its way soon").font(.ripHeadline).foregroundStyle(Theme.textPrimary)
+                        Text("We'll add tracking when it ships. Find it under Profile, Shipments.")
+                            .font(.ripFootnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
+                        Text(shipped.address.oneLine).font(.ripFootnote).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity)
+                    .surfaceCard()
+                    Button("Done") { dismiss() }.buttonStyle(.primary)
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Ship to").eyebrow()
+                                if let a = quote.address {
+                                    Text(a.recipientName ?? "").font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                                    Text(a.oneLine).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                                }
+                            }
+                            Spacer()
+                            Button("Change") { editingAddress = true }.font(.ripSubheadline)
+                        }
+                        Hairline()
+                        HStack {
+                            Text("Shipping").font(.ripSubheadline).foregroundStyle(Theme.textSecondary)
+                            Spacer()
+                            Text(quote.feeCents == .zero ? "Free" : quote.feeCents.formatted)
+                                .font(.ripSubheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(quote.feeCents == .zero ? Theme.positive : Theme.textPrimary)
+                        }
+                    }
+                    .padding(16)
+                    .surfaceCard()
+
+                    Text(quote.feeCents == .zero
+                         ? "Free on bottles worth \(Shipping.freeFrom.formattedCompact) or more. Ground shipping."
+                         : "Paid from your balance. Free on bottles worth \(Shipping.freeFrom.formattedCompact) or more. Ground shipping.")
+                        .font(.ripFootnote).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center)
+
+                    if quote.blockedReason == .regionBlocked {
+                        Label("Fragrance ships by ground only, so we can't ship to \(USState.named(quote.address?.region ?? "")). Try another address.",
+                              systemImage: "exclamationmark.circle.fill")
+                            .font(.ripFootnote).foregroundStyle(Theme.negative)
+                    }
+                    if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative).multilineTextAlignment(.center) }
+
+                    Button("Ship it") { Task { await ship(quote) } }
+                        .buttonStyle(.primary(loading: working))
+                        .disabled(working || quote.blockedReason != nil)
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private func load() async {
+        do {
+            quote = try await app.api.shipQuote(pullId: pull.id)
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func ship(_ quote: ShipQuote) async {
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            let res = try await app.api.ship(pullId: pull.id, expectedFee: quote.feeCents, idempotencyKey: key)
+            app.apply(balance: res.balanceCents)
+            Haptics.shared.success()
+            withAnimation(Motion.standard) { shipped = res.shipment }
+            onShipped(res)
+        } catch let e as APIError {
+            Haptics.shared.error()
+            if e.isDefiniteRefusal { key = IdempotencyKey.make("ship") }
+            switch e.code {
+            case "INSUFFICIENT_FUNDS": error = "Shipping is \(quote.feeCents.formatted) and your balance is lower. Add funds first."
+            case "PRICE_CHANGED", "ADDRESS_REQUIRED", "SHIP_REGION_BLOCKED":
+                error = e.localizedDescription
+                await load()
+            default: error = e.localizedDescription
+            }
+        } catch {
+            Haptics.shared.error()
+            self.error = error.localizedDescription
         }
     }
 }
 
-/// Call from a Ship button: asks for the address first when none is saved.
-@MainActor
-func requestShipping(user: User?, askForAddress: Binding<Bool>, ship: () -> Void) {
-    if user?.address == nil { askForAddress.wrappedValue = true } else { ship() }
-}
-
-private struct ShippingAddressSheet: View {
+/// Every bottle the user asked us to ship, with tracking once it's on its way.
+struct ShipmentsView: View {
     @Environment(AppModel.self) private var app
-    var onSaved: () -> Void
-    var onCancel: () -> Void
+    @State private var shipments: [Shipment]?
+    @State private var error: String?
 
     var body: some View {
-        NavigationStack {
-            AddressStep(title: "Where should we ship?") { user in
-                app.update(user: user)
-                onSaved()
+        List {
+            if let shipments {
+                if shipments.isEmpty {
+                    ContentUnavailableView("No shipments yet", systemImage: "shippingbox", description: Text("Ship a bottle from your collection."))
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(shipments) { s in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(status(s)).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+                            Spacer()
+                            Text(s.createdAt, format: .dateTime.month().day()).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                        }
+                        Text(s.address.oneLine).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                        if let tracking = s.trackingNumber {
+                            if let url = trackingURL(carrier: s.carrier, number: tracking) {
+                                Link("\(s.carrier ?? "Tracking") \(tracking)", destination: url).font(.ripFootnote)
+                            } else {
+                                Text("\(s.carrier ?? "Tracking") \(tracking)").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    .listRowBackground(Theme.surface)
+                }
+            } else if let error {
+                Text(error).foregroundStyle(Theme.textSecondary)
+            } else {
+                ProgressView()
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) } }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .navigationTitle("Shipments")
+        .refreshable { await load() }
+        .task { await load() }
+    }
+
+    private func status(_ s: Shipment) -> String {
+        switch s.status {
+        case .requested: "Getting ready"
+        case .shipped: "On its way"
+        case .delivered: "Delivered"
+        case .canceled: "Canceled"
+        }
+    }
+
+    private func trackingURL(carrier: String?, number: String) -> URL? {
+        let n = number.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? number
+        switch carrier?.lowercased() {
+        case "ups": return URL(string: "https://www.ups.com/track?tracknum=\(n)")
+        case "usps": return URL(string: "https://tools.usps.com/go/TrackConfirmAction?tLabels=\(n)")
+        case "fedex": return URL(string: "https://www.fedex.com/fedextrack/?trknbr=\(n)")
+        default: return nil
+        }
+    }
+
+    private func load() async {
+        do {
+            shipments = try await app.api.shipments()
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

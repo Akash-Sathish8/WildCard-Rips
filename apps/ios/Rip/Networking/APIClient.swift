@@ -74,10 +74,18 @@ protocol APIClient: AnyObject {
     func keepInVault(pullId: String) async throws -> PullView
     func vault() async throws -> VaultResponse
 
+    // Shipping
+    func shipQuote(pullId: String) async throws -> ShipQuote
+    func ship(pullId: String, expectedFee: Cents?, idempotencyKey: String) async throws -> ShipResponse
+    func shipments() async throws -> [Shipment]
+
     func wallet() async throws -> WalletResponse
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse
     /// Checked after paying by card, until the server has credited the deposit.
     func depositStatus(id: String) async throws -> DepositStatusResponse
+    func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse
+    /// Starts the ID check needed before the first withdrawal.
+    func startIdentityCheck() async throws -> IdentitySessionResponse
 
     func setClientSeed(_ seed: String) async throws -> FairnessState
     func rotateSeed() async throws -> RotateResponse

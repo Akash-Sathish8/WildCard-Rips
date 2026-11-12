@@ -20,12 +20,14 @@ import Foundation
 ///   DEMO_RARITY       steer the mock draw (proof stays valid for the nonce used)
 ///   DEMO_ITEM         steer the mock draw to one fragrance key, e.g. versace-eros-edt-100;
 ///                     with vault-open, the bottle the vault reveals
-///   DEMO_SHEET        item | deposit | proof | odds (pack page) | fairness (pack page, via odds)
+///   DEMO_SHEET        item | ship (collection) | deposit | pay (pack page) | proof | odds (pack page) | fairness (pack page, via odds)
 ///   DEMO_NO_DEV_PHOTOS 1 = hide the dev placeholder photos, to see what a Release build shows
 ///   DEMO_SEED_PULLS   1 = pre-fill the mock collection (five bottles, one per tier) and reveal
 ///                     the seed; a larger number = that many bottles, for a full wall of shelves
 ///   DEMO_CUE_LOG      1 = log every sound played, with its time, to tmp/cues.log in the app's
 ///                     container (tools/promo lays them back under screen recordings)
+///   DEMO_WITHDRAWALS  1 = the mock server has withdrawals switched on (they're off by default,
+///                     as on the real server until legal and payments sign off)
 ///   DEMO_TIME_SCALE   e.g. 5 = the rip runs five times slower (animations, effects, pauses, the
 ///                     sell timer), so the simulator can draw every frame of a recording;
 ///                     tools/promo speeds the footage back up
@@ -74,6 +76,7 @@ enum Demo {
     static var seedPulls: Int { value("DEMO_SEED_PULLS").flatMap(Int.init) ?? 0 }
 
     static var ripStage: String? { value("DEMO_RIP_STAGE") }
+    static var withdrawalsOn: Bool { value("DEMO_WITHDRAWALS") == "1" }
 
     /// True the first time it's called for `key` in this launch. QA navigation lives in
     /// `.task`, which re-runs whenever a view reappears; without this, a reappearing shelf

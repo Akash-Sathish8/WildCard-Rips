@@ -31,6 +31,15 @@ final class MockAPIClient: APIClient {
     private var order: [String] = []
     private var idempotent: [String: PurchaseResponse] = [:]
     private var sold: [String: SellResponse] = [:]
+    /// Deposited money not yet spent on boxes (it can't be withdrawn until it is).
+    private var unplayed = Cents(100_000)
+    private var kyc: User.KycStatus = .none
+    private var shipmentList: [Shipment] = []
+    private var shipped: [String: ShipResponse] = [:]
+    private var withdrawalList: [Withdrawal] = []
+    private var withdrawn: [String: WithdrawalResponse] = [:]
+    /// Off by default, like the real server until legal and payments sign off.
+    var withdrawalsEnabled = Demo.withdrawalsOn
     private var now: () -> Date = { Demo.now }
 
     /// DEBUG only: steer demo pulls to a rarity by consuming nonces until one lands there.
@@ -94,7 +103,7 @@ final class MockAPIClient: APIClient {
         let user = try current()
         passwords[user.email] = nil
         account = nil
-        balance = .zero
+        balance = .zero; unplayed = .zero
         transactions = []
         pulls = [:]
         order = []
@@ -146,7 +155,11 @@ final class MockAPIClient: APIClient {
         if Self.blockedStates.contains(region) {
             throw APIError.server(status: 451, code: "REGION_BLOCKED", message: "Not available in your state yet.")
         }
-        user.address = Address(line1: address.line1, line2: address.line2, city: address.city, region: region, postalCode: address.postalCode)
+        let name = address.recipientName?.trimmingCharacters(in: .whitespaces)
+        user.address = Address(
+            recipientName: (name?.isEmpty == false ? name : nil) ?? user.address?.recipientName,
+            line1: address.line1, line2: address.line2, city: address.city, region: region, postalCode: address.postalCode
+        )
         account = user
         return user
     }
@@ -262,7 +275,100 @@ final class MockAPIClient: APIClient {
 
     func wallet() async throws -> WalletResponse {
         try await pause(short: true)
-        return WalletResponse(balanceCents: balance, transactions: transactions.reversed())
+        return WalletResponse(
+            balanceCents: balance, transactions: transactions.reversed(),
+            withdrawableCents: withdrawable, unplayedCents: min(unplayed, balance), kycStatus: kyc,
+            withdrawalsEnabled: withdrawalsEnabled, withdrawals: withdrawalList.reversed()
+        )
+    }
+
+    private var withdrawable: Cents { balance > unplayed ? balance - unplayed : .zero }
+
+    // MARK: Shipping
+
+    private static let freeShippingFrom = Cents(10_000)
+    private static let shippingFee = Cents(999)
+    private static let airOnly: Set<String> = ["AK", "HI", "PR", "VI", "GU", "AS", "MP", "UM"]
+
+    func shipQuote(pullId: String) async throws -> ShipQuote {
+        try await pause(short: true)
+        guard let pull = refreshed(pullId) else { throw notFound() }
+        let addr = try current().address
+        let blocked: ShipQuote.Blocked? = (addr?.recipientName == nil) ? .addressRequired : (Self.airOnly.contains(addr!.region) ? .regionBlocked : nil)
+        return ShipQuote(
+            pullId: pullId, valueCents: pull.item.fmvCents,
+            feeCents: pull.item.fmvCents >= Self.freeShippingFrom ? .zero : Self.shippingFee,
+            address: addr.map { ShipAddress(recipientName: $0.recipientName, line1: $0.line1, line2: $0.line2, city: $0.city, region: $0.region, postalCode: $0.postalCode) },
+            blockedReason: blocked
+        )
+    }
+
+    func ship(pullId: String, expectedFee: Cents?, idempotencyKey: String) async throws -> ShipResponse {
+        try await pause()
+        if let replay = shipped[idempotencyKey] { return replay }
+        guard let stored = pulls[pullId], let pull = refreshed(pullId) else { throw notFound() }
+        guard pull.status == .revealed || pull.status == .vaulted else {
+            throw APIError.server(status: 409, code: "INVALID_STATE", message: "This bottle can't be shipped.")
+        }
+        guard let addr = try current().address, let name = addr.recipientName else {
+            throw APIError.server(status: 409, code: "ADDRESS_REQUIRED", message: "Add a shipping address first.")
+        }
+        guard !Self.airOnly.contains(addr.region) else {
+            throw APIError.server(status: 451, code: "SHIP_REGION_BLOCKED", message: "Fragrance ships by ground only, so we can't ship to this state.")
+        }
+        let fee = pull.item.fmvCents >= Self.freeShippingFrom ? Cents.zero : Self.shippingFee
+        if let expectedFee, expectedFee != fee {
+            throw APIError.server(status: 409, code: "PRICE_CHANGED", message: "The shipping fee changed.")
+        }
+        guard balance >= fee else {
+            throw APIError.server(status: 402, code: "INSUFFICIENT_FUNDS", message: "Not enough balance for shipping.")
+        }
+        if fee > .zero {
+            balance = balance - fee
+            transactions.append(WalletTransaction(id: UUID().uuidString, kind: "shipping_fee", description: "Shipping", amountCents: Cents(-fee.value), createdAt: now()))
+        }
+        pulls[pullId]?.view = copy(stored.view, status: .shipRequested)
+        let shipment = Shipment(
+            id: UUID().uuidString.lowercased(), pullId: pullId, status: .requested, feeCents: fee,
+            address: ShipAddress(recipientName: name, line1: addr.line1, line2: addr.line2, city: addr.city, region: addr.region, postalCode: addr.postalCode),
+            carrier: nil, trackingNumber: nil, createdAt: now(), shippedAt: nil, deliveredAt: nil
+        )
+        shipmentList.append(shipment)
+        let res = ShipResponse(shipment: shipment, pull: refreshed(pullId)!, balanceCents: balance)
+        shipped[idempotencyKey] = res
+        return res
+    }
+
+    func shipments() async throws -> [Shipment] {
+        try await pause(short: true)
+        return shipmentList.reversed()
+    }
+
+    // MARK: Withdrawals
+
+    func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse {
+        try await pause()
+        if let replay = withdrawn[idempotencyKey] { return replay }
+        guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals aren't open yet.") }
+        guard kyc == .verified else { throw APIError.server(status: 403, code: "KYC_REQUIRED", message: "Verify your ID before your first withdrawal.") }
+        guard amount >= Cents(1_000) else { throw APIError.server(status: 400, code: "VALIDATION", message: "The minimum withdrawal is $10.") }
+        guard amount <= withdrawable else {
+            throw APIError.server(status: 402, code: "INSUFFICIENT_FUNDS", message: "That is more than you can withdraw right now.")
+        }
+        balance = balance - amount
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "withdrawal_requested", description: "Withdrawal", amountCents: Cents(-amount.value), createdAt: now()))
+        let w = Withdrawal(id: UUID().uuidString.lowercased(), amountCents: amount, status: .requested, createdAt: now())
+        withdrawalList.append(w)
+        let res = WithdrawalResponse(withdrawal: w, balanceCents: balance)
+        withdrawn[idempotencyKey] = res
+        return res
+    }
+
+    func startIdentityCheck() async throws -> IdentitySessionResponse {
+        try await pause()
+        guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals aren't open yet.") }
+        kyc = .verified
+        return IdentitySessionResponse(status: "verified", verificationSessionId: nil, ephemeralKeySecret: nil)
     }
 
     // MARK: Money
@@ -297,6 +403,7 @@ final class MockAPIClient: APIClient {
 
         let fragrance = itemFor(itemId: draw.selectedItemId, pack: pack)
         balance = balance - price
+        unplayed = unplayed > price ? unplayed - price : .zero
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "pack_purchase", description: pack.name, amountCents: Cents(-price.value), createdAt: now()))
 
         let pullId = UUID().uuidString.lowercased()
@@ -353,6 +460,7 @@ final class MockAPIClient: APIClient {
             throw APIError.server(status: 400, code: "VALIDATION", message: "Deposits must be between $10.00 and $10,000.00.")
         }
         balance = balance + amount
+        unplayed = unplayed + amount
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: amount, createdAt: now()))
         let info = DepositInfo(id: UUID().uuidString, status: "succeeded", amountCents: amount)
         deposits[info.id] = info
@@ -419,7 +527,7 @@ final class MockAPIClient: APIClient {
             }
             _ = try? await rotateSeed()
         }
-        if Demo.ripStage == "error" { balance = .zero }
+        if Demo.ripStage == "error" { balance = .zero; unplayed = .zero }
         forcedRarity = savedRarity
         latency = savedLatency
     }
@@ -462,7 +570,7 @@ final class MockAPIClient: APIClient {
             user.termsAcceptedAt = Date().addingTimeInterval(-86_400 * 3)
         }
         if start == .onboarded {
-            user.address = Address(line1: "100 E Franklin St", line2: "Apt 4", city: "Chapel Hill", region: "NC", postalCode: "27514")
+            user.address = Address(recipientName: Demo.address == "named" ? "Jordan Ellis" : nil, line1: "100 E Franklin St", line2: "Apt 4", city: "Chapel Hill", region: "NC", postalCode: "27514")
             user.onboardedAt = Date().addingTimeInterval(-86_400 * 3)
         }
         return user

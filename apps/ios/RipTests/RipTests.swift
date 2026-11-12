@@ -108,6 +108,47 @@ import Testing
         }
     }
 
+    @Test func shippingAsksForANameThenChargesUnderOneHundred() async throws {
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        let pack = try #require(try await api.packs().first { $0.priceCents == Cents(1_500) })
+        let bought = try await api.purchase(packId: pack.id, expectedPrice: nil, idempotencyKey: "buy-ship-1234")
+        #expect(try await api.shipQuote(pullId: bought.pull.id).blockedReason == .addressRequired)
+
+        _ = try await api.updateAddress(AddressUpdate(line1: "1 Main St", line2: nil, city: "Juneau", region: "AK", postalCode: "99801", recipientName: "Pat Doe"))
+        #expect(try await api.shipQuote(pullId: bought.pull.id).blockedReason == .regionBlocked)
+
+        // A later edit without a name keeps the saved one.
+        _ = try await api.updateAddress(AddressUpdate(line1: "100 E Franklin St", line2: nil, city: "Chapel Hill", region: "NC", postalCode: "27514"))
+        let quote = try await api.shipQuote(pullId: bought.pull.id)
+        #expect(quote.blockedReason == nil)
+        #expect(quote.address?.recipientName == "Pat Doe")
+        #expect(quote.feeCents == (bought.pull.item.fmvCents >= Shipping.freeFrom ? .zero : Cents(999)))
+
+        let shipped = try await api.ship(pullId: bought.pull.id, expectedFee: quote.feeCents, idempotencyKey: "ship-12345678")
+        #expect(shipped.pull.status == .shipRequested)
+        #expect(shipped.balanceCents == bought.balanceCents - quote.feeCents)
+        #expect(try await api.vault().items.allSatisfy { $0.id != bought.pull.id })
+        #expect(try await api.shipments().count == 1)
+    }
+
+    @Test func depositsMustBePlayedBeforeTheyCanBeWithdrawn() async throws {
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        api.withdrawalsEnabled = true
+        var wallet = try await api.wallet()
+        #expect(wallet.withdrawableCents == .zero) // the starting $1,000 is a deposit
+        await #expect(throws: APIError.self) { _ = try await api.requestWithdrawal(amount: Cents(1_000), idempotencyKey: "wd-12345678") }
+
+        _ = try await api.startIdentityCheck()
+        let pack = try #require(try await api.packs().first)
+        let bought = try await api.purchase(packId: pack.id, expectedPrice: nil, idempotencyKey: "buy-wd-12345")
+        let sold = try await api.sell(pullId: bought.pull.id, expectedOffer: nil, idempotencyKey: "sell-wd-1234")
+        wallet = try await api.wallet()
+        #expect(wallet.withdrawableCents == sold.soldForCents)
+        #expect(wallet.unplayedCents == Cents(100_000) - pack.priceCents)
+    }
+
     @Test func packsSitNearNinetyPercent() async throws {
         let api = MockAPIClient(signedIn: true)
         api.latency = .zero
@@ -434,6 +475,11 @@ import Testing
         func wallet() async throws -> WalletResponse { try offline() }
         func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse { try offline() }
         func depositStatus(id: String) async throws -> DepositStatusResponse { try offline() }
+        func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse { try offline() }
+        func startIdentityCheck() async throws -> IdentitySessionResponse { try offline() }
+        func shipQuote(pullId: String) async throws -> ShipQuote { try offline() }
+        func ship(pullId: String, expectedFee: Cents?, idempotencyKey: String) async throws -> ShipResponse { try offline() }
+        func shipments() async throws -> [Shipment] { try offline() }
         func setClientSeed(_ seed: String) async throws -> FairnessState { try offline() }
         func rotateSeed() async throws -> RotateResponse { try offline() }
     }

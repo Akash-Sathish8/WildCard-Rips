@@ -15,6 +15,7 @@ struct PacksView: View {
     @State private var focused: String?
     /// Shelf -> pack page zoom: the pack you tapped is the page that opens.
     @Namespace private var zoom
+    @State private var addingFunds = false
 
     private var shelf: [PackSummary] { packs.filter { $0.audience == audience } }
     private var current: PackSummary? { shelf.first { $0.id == focused } ?? shelf.first }
@@ -54,8 +55,9 @@ struct PacksView: View {
             .background { background }
             .navigationTitle("Packs")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) }
+                ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { addingFunds = true } }
             }
+            .sheet(isPresented: $addingFunds) { DepositSheet() }
             .navigationDestination(for: String.self) { id in
                 PackDetailView(packId: id)
                     .navigationTransition(.zoom(sourceID: id, in: zoom))

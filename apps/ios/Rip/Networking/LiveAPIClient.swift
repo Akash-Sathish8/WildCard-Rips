@@ -145,6 +145,26 @@ final class LiveAPIClient: APIClient {
 
     func depositStatus(id: String) async throws -> DepositStatusResponse { try await send("GET", "/wallet/deposits/\(id)") }
 
+    func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse {
+        try await send("POST", "/wallet/withdrawals", body: ["amountCents": String(amount.value)], idempotencyKey: idempotencyKey)
+    }
+
+    func startIdentityCheck() async throws -> IdentitySessionResponse { try await send("POST", "/me/identity/session") }
+
+    // MARK: Shipping
+
+    func shipQuote(pullId: String) async throws -> ShipQuote {
+        (try await send("GET", "/pulls/\(pullId)/ship-quote") as ShipQuoteResponse).quote
+    }
+
+    func ship(pullId: String, expectedFee: Cents?, idempotencyKey: String) async throws -> ShipResponse {
+        var body: [String: String] = [:]
+        if let expectedFee { body["expectedFeeCents"] = String(expectedFee.value) }
+        return try await send("POST", "/pulls/\(pullId)/ship", body: body, idempotencyKey: idempotencyKey)
+    }
+
+    func shipments() async throws -> [Shipment] { (try await send("GET", "/shipments") as ShipmentsResponse).shipments }
+
     func setClientSeed(_ seed: String) async throws -> FairnessState {
         try await send("POST", "/fairness/client-seed", body: ["clientSeed": seed])
     }

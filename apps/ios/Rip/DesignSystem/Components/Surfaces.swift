@@ -65,12 +65,24 @@ struct RarityChip: View {
 }
 
 /// Balance pill shown in nav bars; counts smoothly when the balance changes.
+/// With an action (Add funds), it's a button.
 struct BalancePill: View {
     let balance: Cents
     /// Draw our own capsule. Off inside navigation toolbars, where iOS supplies the glass container.
     var framed = true
+    var action: (() -> Void)? = nil
 
     var body: some View {
+        if let action {
+            Button(action: action) { pill }
+                .buttonStyle(.plain)
+                .accessibilityHint("Add funds")
+        } else {
+            pill
+        }
+    }
+
+    private var pill: some View {
         HStack(spacing: 6) {
             Image(systemName: "wallet.bifold")
                 .font(.footnote.weight(.semibold))

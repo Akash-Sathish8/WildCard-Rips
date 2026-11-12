@@ -91,9 +91,12 @@ struct ProfileView: View {
                                     .padding(.trailing, 2)
                                     .accessibilityHidden(true)
                             }
-                        } icon: { Image(systemName: "shippingbox") }
+                        } icon: { Image(systemName: "mappin.and.ellipse") }
                     }
                     .foregroundStyle(Theme.textPrimary)
+                    NavigationLink(value: ProfileRoute.shipments) {
+                        Label("Shipments", systemImage: "shippingbox")
+                    }
                 }
                 .listRowBackground(Theme.surface)
 
@@ -121,11 +124,13 @@ struct ProfileView: View {
                 switch route {
                 case .fairness: FairnessView()
                 case .username: UsernameEditor()
+                case .shipments: ShipmentsView()
                 }
             }
             .onAppear {
                 if Demo.screen == "fairness", path.isEmpty { path.append(ProfileRoute.fairness) }
                 if Demo.screen == "username", path.isEmpty { path.append(ProfileRoute.username) }
+                if Demo.screen == "shipments", path.isEmpty { path.append(ProfileRoute.shipments) }
             }
             .sheet(isPresented: $showHowItWorks) {
                 NavigationStack {
@@ -144,7 +149,7 @@ struct ProfileView: View {
         }
     }
 
-    private enum ProfileRoute: Hashable { case fairness, username }
+    private enum ProfileRoute: Hashable { case fairness, username, shipments }
 
     private var displayName: String {
         if let u = app.user?.username { return "@\(u)" }

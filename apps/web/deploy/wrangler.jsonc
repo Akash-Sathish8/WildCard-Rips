@@ -1,0 +1,29 @@
+// The web app on Cloudflare: Workers static assets (what Pages became), serving the Vite build
+// with public/_headers. Every unknown path gets index.html (client-side routes like
+// /wallet/return). Build with the API it should call, then deploy from this folder
+// (ripswildcard Cloudflare account):
+//
+//   staging:     VITE_API_BASE_URL=https://api-staging.ripwildcard.com pnpm --filter @rip/web build
+//                npx -y wrangler@4 deploy --env staging      # app-staging.ripwildcard.com
+//   production:  VITE_API_BASE_URL=https://api.ripwildcard.com VITE_GOOGLE_CLIENT_ID=... \
+//                VITE_MAPKIT_TOKEN=... pnpm --filter @rip/web build
+//                npx -y wrangler@4 deploy                    # app.ripwildcard.com
+//
+// Run wrangler from a folder outside the pnpm workspace or with this config path; it trips on
+// `workspace:` dependencies when it looks for a package.json.
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "wildcard-app",
+  "account_id": "ac70971995455ea013592df704d40a3a",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "../dist", "not_found_handling": "single-page-application" },
+  "routes": [{ "pattern": "app.ripwildcard.com", "custom_domain": true }],
+  "observability": { "enabled": true },
+  "env": {
+    "staging": {
+      "name": "wildcard-app-staging",
+      "assets": { "directory": "../dist", "not_found_handling": "single-page-application" },
+      "routes": [{ "pattern": "app-staging.ripwildcard.com", "custom_domain": true }]
+    }
+  }
+}

@@ -1,0 +1,284 @@
+/* Find a collector, a public collection, and the username editor (Collectors/*.swift). */
+
+/* An inset grouped Form with one row (iOS 26: a rounded row on the app background). */
+.cx-form-body {
+  padding: 30px 16px 0;
+}
+.cx-form-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 26px;
+  background: var(--surface);
+  font-size: var(--text-body);
+  cursor: text;
+}
+.cx-form-at {
+  color: var(--text-tertiary);
+}
+.cx-form-input {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: var(--text-body);
+  color: var(--text-primary);
+  caret-color: var(--text-primary);
+}
+.cx-form-input::placeholder {
+  color: rgb(60 60 67 / 0.3);
+}
+.cx-form-footer {
+  margin: 0;
+  padding: 7px 16px 0;
+  font-size: var(--text-footnote);
+  /* Form footers wrap at 16pt. */
+  line-height: 16px;
+  color: rgb(60 60 67 / 0.6);
+}
+@media (prefers-color-scheme: dark) {
+  .cx-form-input::placeholder {
+    color: rgb(235 235 245 / 0.3);
+  }
+  .cx-form-footer {
+    color: rgb(235 235 245 / 0.6);
+  }
+}
+.cx-form-error {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--negative);
+}
+.cx-form-error svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* Username editor: Save pinned at the bottom, on the app background. */
+.username-editor {
+  display: flex;
+  flex-direction: column;
+}
+.username-editor.as-page .cx-form-body {
+  /* Inside the profile's pushed page, which already has the 16pt margins. */
+  padding: 26.07px 0 0;
+}
+.username-editor .cx-form-cta {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 10px 20px 8px;
+  background: var(--background);
+}
+.username-editor.as-page .cx-form-cta {
+  position: fixed;
+  left: 0;
+  right: 0;
+  /* Above the floating tab bar, where iOS's safe area ends. */
+  bottom: calc(max(21px, var(--safe-bottom) - 13px) + 62px);
+}
+@media (min-width: 768px) {
+  .username-editor.as-page .cx-form-cta {
+    position: static;
+    margin-top: 24px;
+  }
+}
+
+/* Find a collector. */
+.collector-search .cx-form-body {
+  padding-top: 29px;
+}
+
+/* A public collection. */
+.public-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 0 16px 16px;
+}
+.public-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.public-header > * {
+  line-height: normal;
+}
+.public-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  line-height: normal;
+}
+.public-note.negative {
+  color: var(--negative);
+}
+.public-empty {
+  margin: 0;
+  padding: 40px 0;
+  text-align: center;
+}
+.public-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.public-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.public-entry > span {
+  line-height: normal;
+}
+.public-entry-title {
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.public-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 73px 32px 0;
+  /* systemGray, as ContentUnavailableView draws its symbol in both appearances. */
+  color: #8e8e93;
+  text-align: center;
+}
+.public-unavailable h3 {
+  max-width: 260px;
+  margin: 0;
+  font-size: var(--text-title2);
+  line-height: 28px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.public-loading {
+  display: grid;
+  place-items: center;
+  padding-top: 60px;
+}
+
+/* The More menu (a pull-down menu). */
+.cx-menu-anchor {
+  position: relative;
+}
+.cx-menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+.cx-menu {
+  position: absolute;
+  top: 52px;
+  right: 0;
+  z-index: 11;
+  min-width: 220px;
+  padding: 6px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow:
+    0 0 0 0.5px var(--hairline),
+    0 12px 40px rgb(0 0 0 / 0.16);
+  animation: menu-in var(--dur-snappy) var(--spring-standard);
+  transform-origin: top right;
+}
+.cx-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 16px;
+  font-size: var(--text-body);
+  text-align: left;
+}
+.cx-menu-item:hover,
+.cx-menu-item:focus-visible {
+  background: var(--surface-pressed);
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
+/* The Report confirmation (an action sheet). */
+.cx-action-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 8px calc(var(--safe-bottom) + 8px);
+  background: rgb(0 0 0 / 0.3);
+  animation: fade-in var(--dur-fade) var(--ease-fade);
+}
+.cx-action-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+  animation: sheet-up var(--dur-sheet) var(--spring-sheet);
+}
+.cx-action-sheet-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--surface);
+}
+.cx-action-sheet-title {
+  margin: 0;
+  padding: 14px 16px;
+  font-size: var(--text-footnote);
+  line-height: normal;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.cx-action-sheet-item {
+  min-height: 56px;
+  font-size: 20px;
+  color: var(--negative);
+  background: var(--surface);
+  box-shadow: inset 0 0.5px 0 var(--hairline-strong);
+}
+.cx-action-sheet-cancel {
+  border-radius: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  box-shadow: none;
+}
+@media (min-width: 768px) {
+  .cx-action-sheet-backdrop {
+    align-items: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-menu,
+  .cx-action-sheet {
+    animation: fade-in var(--dur-fade) var(--ease-fade);
+  }
+}

@@ -1,0 +1,316 @@
+/* The Collection tab (CollectionView.swift, ShelfScene.swift, ShelfArt.swift). */
+
+/* The wall: fixed behind everything, full screen, like .ignoresSafeArea(). */
+.shelf-wall {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  /* Daylight from a window to the left, then the ivory wall. */
+  background: linear-gradient(#f6f1e8, #ede6d9);
+}
+.shelf-wall svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+@media (prefers-color-scheme: dark) {
+  .shelf-wall {
+    /* A lamp above: a warm pool on the wall that fades into the room. */
+    background:
+      radial-gradient(
+        circle calc(max(100vw, 100vh) * 0.62) at 50% 8%,
+        rgb(233 201 143 / 0.2),
+        rgb(233 201 143 / 0.06) 50%,
+        rgb(233 201 143 / 0) 100%
+      ),
+      linear-gradient(#15110d, #0b0908);
+  }
+  .shelf-wall svg {
+    display: none;
+  }
+}
+
+.collection-toolbar {
+  position: fixed;
+  top: var(--safe-top);
+  left: 16px;
+  right: 17px;
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.collection-toolbar > * {
+  pointer-events: auto;
+}
+.cx-glass-balance {
+  padding: 0 8px 0 10px;
+  gap: 9px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cx-glass-balance svg {
+  color: var(--text-secondary);
+  --glass-fill: #fffdf7;
+}
+@media (prefers-color-scheme: dark) {
+  /* The glass picks up the lamp: a warm rim, barely any fill. */
+  .collection-toolbar .cx-glass-btn {
+    background: rgb(233 201 143 / 0.05);
+    box-shadow: inset 0 0 0 1px rgb(233 201 143 / 0.28);
+  }
+  .cx-glass-balance svg {
+    --glass-fill: #32291c;
+  }
+}
+
+.collection {
+  position: relative;
+  z-index: 1;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: calc(var(--safe-top) + 56.67px) 0 calc(var(--safe-bottom) + 96px);
+}
+.collection-title {
+  margin: 0 16px 7.5px;
+}
+/* SwiftUI Text keeps the font's natural line height. */
+.collection-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 16px 0;
+  line-height: normal;
+  transition: opacity var(--dur-standard) var(--spring-standard);
+}
+.collection-header > * {
+  line-height: normal;
+}
+.collection-value {
+  letter-spacing: 0;
+}
+.collection-username-nudge {
+  margin-top: 6px;
+  font-size: var(--text-footnote);
+  line-height: normal;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.collection-shelves {
+  width: 100%;
+  /* SwiftUI snaps the header to whole pixels; this lines the boards up with the app's. */
+  padding-top: 0.67px;
+}
+.shelves {
+  position: relative;
+}
+.shelf-row {
+  position: relative;
+}
+.shelf-glow {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle var(--glow-r) at 50% 100%,
+    rgb(233 201 143 / 0.13),
+    rgb(233 201 143 / 0.04) 50%,
+    rgb(233 201 143 / 0) 100%
+  );
+  mix-blend-mode: plus-lighter;
+}
+.shelf-board {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+}
+/* Reflections stop at the board's front edge. */
+.shelf-bottles {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+}
+.shelf-bottle {
+  position: absolute;
+  display: block;
+  opacity: 0;
+  transform: translateY(10px);
+  transition:
+    opacity var(--dur-enter) var(--ease-press) var(--enter-delay),
+    transform var(--dur-enter) var(--ease-press) var(--enter-delay);
+}
+.shelf-bottle.is-visible {
+  opacity: 1;
+  transform: none;
+}
+.shelf-bottle.is-visible:active {
+  transform: scale(0.97);
+  transition: transform var(--dur-press) var(--ease-press);
+}
+.shelf-bottle:focus-visible {
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.shelf-contact {
+  position: absolute;
+  left: 14%;
+  bottom: 0;
+  width: 72%;
+  aspect-ratio: 1 / 0.16;
+  transform: translateY(50%);
+  background: radial-gradient(closest-side, var(--contact), transparent);
+}
+.shelf-visual {
+  position: absolute;
+  inset: 0;
+}
+.shelves-status {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 32px;
+  text-align: center;
+  color: #7c7263;
+  pointer-events: none;
+}
+.shelves-status p {
+  margin: 0;
+  line-height: normal;
+}
+@media (prefers-color-scheme: dark) {
+  .shelves-status {
+    color: #a1978a;
+  }
+}
+
+.cx-error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--text-tertiary);
+}
+.cx-error-state p {
+  margin: 0;
+}
+
+/* Wide screens: the content column, six to eight bottles a shelf. */
+@media (min-width: 768px) {
+  .collection {
+    padding: 136px 24px 64px;
+  }
+  .collection-title,
+  .collection-header {
+    margin-left: 0;
+    padding-left: 0;
+  }
+  .collection-toolbar {
+    position: absolute;
+    top: 80px;
+    left: max(24px, calc((100vw - 1120px) / 2 + 24px));
+    right: max(24px, calc((100vw - 1120px) / 2 + 24px));
+  }
+}
+
+/* The item sheet. */
+.item-sheet-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 9.5px 16px 16px;
+  line-height: normal;
+}
+.item-sheet-body :is(h2, p, dt, dd, span) {
+  line-height: normal;
+}
+.item-sheet-card {
+  width: 200px;
+  margin-top: 8px;
+}
+.item-sheet-heading {
+  /* New York's natural line height runs a touch taller on the web. */
+  margin-bottom: -0.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.item-sheet-heading :is(h2, p) {
+  margin: 0;
+}
+.item-sheet-stats {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 16px;
+}
+.item-sheet-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 16px;
+}
+.item-sheet-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: var(--text-subheadline);
+}
+.item-sheet-fact dt {
+  color: var(--text-secondary);
+}
+.item-sheet-fact dd {
+  margin: 0;
+  font-weight: 500;
+  text-align: right;
+}
+.item-sheet-credit {
+  width: 100%;
+  margin: 0;
+}
+.item-sheet-error {
+  margin: 0;
+  color: var(--negative);
+}
+.item-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: center;
+}
+.item-sheet-actions p {
+  margin: 0;
+}
+.item-sheet-proof {
+  margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelf-bottle {
+    transform: none;
+    transition: opacity var(--dur-fade) var(--ease-fade) var(--enter-delay);
+  }
+  .shelf-bottle.is-visible:active {
+    transform: none;
+  }
+}

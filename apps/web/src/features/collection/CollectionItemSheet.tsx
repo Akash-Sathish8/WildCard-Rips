@@ -1,0 +1,136 @@
+/**
+ * One bottle from the collection: what it is, what it's worth, and what you can do with it.
+ * Port of CollectionItemSheet in apps/ios/Rip/Features/Collection/CollectionView.swift.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, api, newIdempotencyKey } from '../../api/client';
+import type { PullView } from '../../api/types';
+import { useApp } from '../../app/model';
+import { PrimaryButton, SecondaryButton, Sheet, StatView } from '../../design/components';
+import { cents, formatMoney, formatMoneyCompact, percentFromBps } from '../../lib/money';
+import { FREE_SHIPPING_FROM_CENTS, SHIPPING_FEE_CENTS } from '../../lib/rules';
+import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
+import { ShipSheet } from '../shipping/ShipSheet';
+import { GlassButton, SheetBar, useStableCallback } from './chrome';
+import { ItemFrontCard } from '../../art/Cards';
+
+export function CollectionItemSheet({
+  initial,
+  onClose,
+  openShipAfter,
+}: {
+  initial: PullView;
+  onClose: () => void;
+  /** `?sheet=ship`: open the ship sheet once, half a second after this one. */
+  openShipAfter?: number;
+}) {
+  const app = useApp();
+  const [pull, setPull] = useState(initial);
+  const [selling, setSelling] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showProof, setShowProof] = useState(false);
+  const [shipping, setShipping] = useState(false);
+  // Reused across retries of the same sale until the server refuses it.
+  const sellKey = useRef(newIdempotencyKey('sell'));
+
+  useEffect(() => {
+    if (openShipAfter === undefined) return;
+    const t = setTimeout(() => setShipping(true), openShipAfter);
+    return () => clearTimeout(t);
+  }, [openShipAfter]);
+
+  const sell = async () => {
+    if (selling) return;
+    setSelling(true);
+    try {
+      const res = await api.sell(pull.id, pull.buyback.offerCents, sellKey.current);
+      app.applyBalance(cents(res.balanceCents));
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
+      if (err instanceof ApiError && err.isDefiniteRefusal) sellKey.current = newIdempotencyKey('sell');
+      // PRICE_CHANGED and the like: show the offer as it is now and let them ask again.
+      const fresh = await api.pull(pull.id).catch(() => null);
+      if (fresh) setPull(fresh);
+    } finally {
+      setSelling(false);
+    }
+  };
+
+  // Esc closes only the topmost sheet.
+  const close = useStableCallback(() => {
+    if (!shipping && !showProof) onClose();
+  });
+  const closeShip = useStableCallback(() => {
+    setShipping(false);
+    if (pull.status === 'ship_requested') onClose();
+  });
+  const closeProof = useStableCallback(() => setShowProof(false));
+
+  const offer = cents(pull.buyback.offerCents);
+  const canShip = pull.status === 'vaulted' || pull.status === 'revealed';
+
+  return (
+    <>
+      <Sheet open onClose={close} label={pull.item.title}>
+        <div className="item-sheet cx-full-sheet">
+          <SheetBar trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
+          <div className="item-sheet-body">
+            <ItemFrontCard item={pull.item} rarity={pull.rarity} className="item-sheet-card" style={{ width: 200 }} />
+            <div className="item-sheet-heading">
+              <h2 className="t-product-headline">{pull.item.title}</h2>
+              <p className="t-footnote secondary">{pull.item.subtitle}</p>
+            </div>
+            <div className="card item-sheet-stats">
+              <StatView label="Market value" value={formatMoney(cents(pull.item.fmvCents))} />
+              <StatView label="Value at pull" value={formatMoney(cents(pull.fmvAtRevealCents))} />
+            </div>
+            <dl className="card item-sheet-facts">
+              {pull.item.facts.map((f) => (
+                <div key={f.label} className="item-sheet-fact">
+                  <dt>{f.label}</dt>
+                  <dd>{f.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {pull.item.imageCredit && (
+              // Required by the image's license (attribution).
+              <p className="t-caption tertiary item-sheet-credit">{pull.item.imageCredit}</p>
+            )}
+            {error && (
+              <p className="t-footnote item-sheet-error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="item-sheet-actions">
+              <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()}>
+                Sell for {formatMoney(offer)}
+              </PrimaryButton>
+              <p className="t-footnote tertiary">{percentFromBps(pull.buyback.bps, 0)} of the value when you pulled it.</p>
+              <SecondaryButton disabled={!canShip} onClick={() => setShipping(true)}>
+                Ship to me
+              </SecondaryButton>
+              <p className="t-footnote tertiary">
+                Free on bottles worth {formatMoneyCompact(FREE_SHIPPING_FROM_CENTS)}+, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.
+              </p>
+              <button type="button" className="t-subheadline secondary item-sheet-proof" onClick={() => setShowProof(true)}>
+                View fairness proof
+              </button>
+            </div>
+          </div>
+        </div>
+      </Sheet>
+      <ShipSheet
+        pull={pull}
+        open={shipping}
+        onClose={closeShip}
+        onShipped={(res) => {
+          setPull(res.pull);
+          app.setBalance(res.balance);
+          app.holdingsChanged();
+        }}
+      />
+      <PullFairnessSheet pull={pull} open={showProof} onClose={closeProof} />
+    </>
+  );
+}

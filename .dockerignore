@@ -1,12 +1,16 @@
 **/node_modules
 .git
+.github
 .env
 .env.*
 .turbo
 apps/ios
 apps/site
+apps/web
 tools
 docs/*
 !docs/fragrance-catalog.json
 !docs/catalog-prices.csv
+!docs/bottle-images.json
 **/*.log
+**/.wrangler

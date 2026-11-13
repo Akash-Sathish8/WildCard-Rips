@@ -6,10 +6,22 @@ import postgres from 'postgres';
 
 export const MIGRATIONS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations');
 
+/** Any fixed number: the session-level advisory lock every migrator takes first. */
+const MIGRATION_LOCK = 724_517_330;
+
+/**
+ * Apply pending migrations. Holds a Postgres advisory lock while it runs, so two API instances
+ * booting at once (or a deploy overlapping a restart) migrate one after the other instead of racing.
+ */
 export async function runMigrations(url: string): Promise<void> {
   const client = postgres(url, { max: 1, onnotice: () => {} });
   try {
-    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_DIR });
+    await client`select pg_advisory_lock(${MIGRATION_LOCK})`;
+    try {
+      await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_DIR });
+    } finally {
+      await client`select pg_advisory_unlock(${MIGRATION_LOCK})`;
+    }
   } finally {
     await client.end({ timeout: 5 });
   }

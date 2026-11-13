@@ -1,0 +1,90 @@
+// The API on Cloudflare: a Worker (src/index.ts) in front of one Container built from the repo's
+// Dockerfile. Deploy from this folder (ripswildcard Cloudflare account; Docker running locally):
+//
+//   npx -y wrangler@4.156.0 deploy                  # production: api.ripwildcard.com
+//   npx -y wrangler@4.156.0 deploy --env staging    # staging:    api-staging.ripwildcard.com
+//
+// Secrets (wrangler secret put <NAME> [--env staging]): DATABASE_URL, SESSION_SECRET,
+// SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, COINFLOW_API_KEY,
+// COINFLOW_WEBHOOK_KEY, REVIEW_ACCOUNT_CODE. Non-secret settings are the vars below.
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "wildcard-api",
+  "main": "src/index.ts",
+  "account_id": "ac70971995455ea013592df704d40a3a",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "routes": [{ "pattern": "api.ripwildcard.com", "custom_domain": true }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "containers": [
+    {
+      "class_name": "ApiContainer",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "../../../Dockerfile" } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+  "exports": { "ApiContainer": { "type": "durable-object", "storage": "sqlite" } },
+  "vars": {
+    // Container size (containers/platform/limits): ½ vCPU, 4 GiB. argon2 hashing wants the headroom.
+    "INSTANCE_TYPE": "standard-1",
+    "NODE_ENV": "production",
+    "GEOIP_PROVIDER": "cloudflare",
+    "WEB_ORIGINS": "https://app.ripwildcard.com",
+    "INVITE_ONLY": "true",
+    "EMAIL_PROVIDER": "resend",
+    "EMAIL_FROM": "WildCard <hello@ripwildcard.com>",
+    "ALERT_EMAIL": "ripswildcard@gmail.com",
+    "SUPPORT_EMAIL": "support@ripwildcard.com",
+    "PAYMENTS_PROVIDER": "coinflow",
+    "PAYOUTS_PROVIDER": "coinflow",
+    "WITHDRAWALS_ENABLED": "false",
+    "COINFLOW_ENV": "production",
+    "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",
+    "COINFLOW_RETURN_URL_WEB": "https://app.ripwildcard.com/wallet/return",
+    "APPLE_BUNDLE_ID": "dev.akash.Rip",
+    "APPLE_TEAM_ID": "6LUH3937N2",
+    "APPLE_KEY_ID": "5T8SY7L7BF",
+    "GOOGLE_IOS_CLIENT_ID": "404178662972-uoqi7i3i0emggod61us2ues13oni0ure.apps.googleusercontent.com",
+    "GOOGLE_CLIENT_IDS": "404178662972-9p152no3lo7vvpuv8d8u3545kjlrv3dn.apps.googleusercontent.com"
+  },
+  "env": {
+    "staging": {
+      "name": "wildcard-api-staging",
+      "routes": [{ "pattern": "api-staging.ripwildcard.com", "custom_domain": true }],
+      "triggers": { "crons": ["*/5 * * * *"] },
+      "containers": [
+        {
+          "class_name": "ApiContainer",
+          "scheduling_policy": "durable_object",
+          "images": { "base": { "dockerfile": "../../../Dockerfile" } }
+        }
+      ],
+      "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+      "exports": { "ApiContainer": { "type": "durable-object", "storage": "sqlite" } },
+      "vars": {
+        "INSTANCE_TYPE": "basic",
+        "NODE_ENV": "development",
+        "GEOIP_PROVIDER": "cloudflare",
+        "WEB_ORIGINS": "https://app-staging.ripwildcard.com,http://localhost:5173",
+        "INVITE_ONLY": "true",
+        "EMAIL_PROVIDER": "resend",
+        "EMAIL_FROM": "WildCard <hello@ripwildcard.com>",
+        "ALERT_EMAIL": "ripswildcard@gmail.com",
+        "SUPPORT_EMAIL": "support@ripwildcard.com",
+        // Fake payments until Coinflow sandbox keys exist (production mode refuses them, hence
+        // NODE_ENV=development; email is still real, so sign-in codes are never in responses).
+        "PAYMENTS_PROVIDER": "fake",
+        "PAYOUTS_PROVIDER": "fake",
+        "WITHDRAWALS_ENABLED": "false",
+        "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",
+        "COINFLOW_RETURN_URL_WEB": "https://app-staging.ripwildcard.com/wallet/return",
+        "APPLE_BUNDLE_ID": "dev.akash.Rip",
+        "APPLE_TEAM_ID": "6LUH3937N2",
+        "APPLE_KEY_ID": "5T8SY7L7BF",
+        "GOOGLE_IOS_CLIENT_ID": "404178662972-uoqi7i3i0emggod61us2ues13oni0ure.apps.googleusercontent.com",
+        "GOOGLE_CLIENT_IDS": "404178662972-9p152no3lo7vvpuv8d8u3545kjlrv3dn.apps.googleusercontent.com"
+      }
+    }
+  }
+}

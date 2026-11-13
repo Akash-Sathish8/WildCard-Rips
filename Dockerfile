@@ -1,20 +1,24 @@
-# The API (apps/api) with its workspace packages. Runs TypeScript directly with tsx,
-# the same way `pnpm --filter @rip/api start` does locally.
+# The API (apps/api) with its workspace packages. Runs TypeScript directly with tsx.
+# Built for Cloudflare Containers (apps/api/deploy) and runs anywhere Docker does.
 FROM node:22-slim
 RUN corepack enable
 WORKDIR /app
 
-# Dependencies first, so code changes don't reinstall them.
+# Dependencies first, so code changes don't reinstall them. Only the API and what it uses
+# (plus the root, which has tsx) are installed.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
+COPY packages/fairness/package.json packages/fairness/
 COPY packages/categories/fragrances/package.json packages/categories/fragrances/
 COPY packages/categories/_template/package.json packages/categories/_template/
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --filter rip-platform --filter "@rip/api..."
 
 COPY . .
 
 ENV NODE_ENV=production
-# Apply any new migrations, then serve. The host provides PORT.
-CMD ["sh", "-c", "pnpm db:migrate && pnpm --filter @rip/api start"]
+EXPOSE 4000
+# node as PID 1 (no sh/pnpm wrapper) so SIGTERM reaches the server's graceful shutdown.
+# main.ts applies pending migrations under an advisory lock, then starts the API.
+CMD ["node", "--import", "tsx", "apps/api/src/main.ts"]

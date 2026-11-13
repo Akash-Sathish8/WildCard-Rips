@@ -46,7 +46,15 @@ function rip(id: string, tier: Tier, freeze: number, opts: { settle?: number; bu
 /** Act 1 (set) and act 2 (tension) look the same whatever was pulled. */
 const SET = [0.3, 0.6, 0.7, 0.8, 0.95, 1.3, 1.45, 1.8, 2.0, 2.35, 2.5, 2.8];
 const TENSION = [3.0, 3.3, 3.6, 3.9, 4.2, 4.5, 4.7, 4.9, 5.0, 5.15, 5.3, 5.37];
-/** Act 3: the blast, the smoke and the shape, the climb, the reveal. */
+/**
+ * Act 3: the blast, the smoke and the shape, the climb, the reveal.
+ *
+ * The blast frames with the door in flight (5.45, 5.55) can't be judged here: Playwright's WebKit
+ * (headless or headed) draws a CSS perspective() transform differently from its own DOMMatrix,
+ * from Chromium and from Mobile Safari. The door's transform matches SwiftUI's math exactly;
+ * checked against SwiftUI's own render (ImageRenderer) and in the iOS Simulator's Safari, where
+ * 5.45 matches the iOS reference to 0.05% over the vault (2026-11-13). Here they read 5-17%.
+ */
 const RELEASE_COMMON = [5.4, 5.45, 5.55, 5.7, 5.9, 6.1, 6.4, 6.9, 7.2, 7.45, 7.7, 8.2];
 const RELEASE_LEGENDARY = [5.4, 5.55, 5.9, 6.4, 7.0, 7.5, 8.0, 8.5, 9.1, 9.3, 9.7, 10.5];
 /** Around each reveal, where the light surges (common 7.34, legendary 9.06). */

@@ -562,8 +562,11 @@ export function VaultOpening(props: VaultOpeningProps) {
       door.style.visibility = doorOpacity > 0.001 ? 'visible' : 'hidden';
       door.style.width = `${E}px`;
       door.style.height = `${E}px`;
+      // SwiftUI's rotation3DEffect(-38°, axis (1, 0.3, 0), perspective 0.5) is CSS rotate3d with the
+      // same angle and perspective(2d): 0.5 over the d-wide door. Checked against SwiftUI's own render
+      // and Mobile Safari. (Playwright's WebKit draws CSS perspective wrongly: see parity/states-rip.ts.)
       const flight = p > 0 && !reduced
-        ? ` translate(${-d * 0.25 * p}px,${-d * 0.55 * p}px) scale(${1 + 2.6 * p}) rotate(${220 * p}deg) perspective(${d * 2}px) rotate3d(1,0.3,0,${38 * p}deg)`
+        ? ` translate(${-d * 0.25 * p}px,${-d * 0.55 * p}px) scale(${1 + 2.6 * p}) rotate(${220 * p}deg) perspective(${d * 2}px) rotate3d(1,0.3,0,${-38 * p}deg)`
         : '';
       door.style.transform = `translate(${ox}px,${oy}px) scale(${S})${flight} translate(${-E / 2}px,${-E / 2}px)`;
       door.style.filter = p > 0 && !reduced ? `blur(${d * 0.017 * p * BLUR_TO_CSS}px)` : '';

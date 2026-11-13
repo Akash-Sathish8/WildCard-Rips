@@ -8,13 +8,13 @@ Everything between today's internal TestFlight and a public App Store launch, in
 
 **1. Go / no-go gates (nothing else matters until these are yes)**
 - [ ] Legal opinion on paid random pulls with cash sell-back: App Store guidelines 5.3 / 3.1.1 and state gambling / sweepstakes law. Output: allowed or not, which states to block, required copy and disclosures. (→ Still blocks App Review)
-- [ ] Stripe's written OK for this business model, then the live account in the company's name. Fallback processor if they refuse. (→ TODO-payments.md)
+- [ ] Coinflow merchant account in the company's name (sales call, underwriting, signed MSA with fees), then sandbox keys → end-to-end test → live keys. Payments moved from Stripe to Coinflow on 2026-11-12. (→ TODO-payments.md)
 - [ ] Trademark search for "WildCard" in retail / apps (the App Store name "WildCard" was already taken by someone). File if clear, or pick the final name now.
 - [ ] Lawyer review of the Terms and Privacy Policy, with the company named as the operator. (→ Legal)
 
 **2. Company and money**
 - [ ] 83(b)s, EIN, NC registration, bank account, D-U-N-S, Apple organization account. (→ Company and Apple account)
-- [ ] Sales tax: where we must collect it on bottles sold through packs, and how sell-backs are treated. Set it up in Stripe Tax or with an accountant.
+- [ ] Sales tax: where we must collect it on bottles sold through packs, and how sell-backs are treated. Ask Coinflow what it handles, otherwise an accountant or a tax service.
 - [ ] Accounting for user balances (they are liabilities), plus a cash reserve that covers every outstanding sell-back offer.
 - [ ] Business insurance (general + product liability; inventory in storage).
 
@@ -27,7 +27,7 @@ Everything between today's internal TestFlight and a public App Store launch, in
 - [ ] Licensed photos for every bottle: the app, the site (`apps/site/public/img/dev-*`, `media/dev-the-rip.mp4`), the promo videos and the App Store screenshots. The site currently shows unlicensed ones. (→ Marketing site)
 
 **4. Product features still missing**
-- [ ] Withdrawals are built and switched off (`WITHDRAWALS_ENABLED=false`): play-through rule, Stripe Identity check, ops payout. Turn on only after the lawyer and Stripe agree; set `IDENTITY_PROVIDER=stripe` and subscribe the webhook to `identity.verification_session.*`. (→ Still blocks App Review, TestFlight 1.0 feedback)
+- [ ] Withdrawals are built and switched off (`WITHDRAWALS_ENABLED=false`): play-through rule, Coinflow KYC, bank/debit-card linking on Coinflow's page, `ops wd:send` payout from the Coinflow balance. Turn on only after the lawyer and Coinflow agree; set `PAYOUTS_PROVIDER=coinflow` and subscribe the webhook to the KYC and Withdraw events. (→ Still blocks App Review, TestFlight 1.0 feedback)
 - [ ] Forgot password.
 - [x] Moderation for usernames and public collections: ops CLI (`pnpm --filter @rip/api ops reports | user:rename | user:clear-username | user:block`), plus email alerts to `ALERT_EMAIL`. A web admin screen can come later. (→ TestFlight 1.0 feedback)
 - [ ] Fix the open once-over issues, at least: `DELETE /me` re-auth, purchase-in-flight on close, stale sell offer, 3-D Secure return URL. (→ Once-over of 2026-11-10)
@@ -83,7 +83,7 @@ Built on `feat/onboarding`. Build 1.0 (5) uploaded 2026-11-12 with everything be
 - [ ] **Ask Robby to re-test build 5.** New since build 4: Ship works (free $100+, else $9.99), "Pay $X and open" on a pack you can't afford, tapping the balance opens Add funds, Profile > Shipments.
 - [ ] **Retail prices.** Fill `retail_cents` in `docs/catalog-prices.csv` (MSRP, whole cents), run `python3 tools/catalog/prices.py apply`, reseed. Until then the app still shows FragranceNet's price. `cost_cents` is prefilled from FragranceNet; correct it when you buy for less. Checked 2026-11-12: FragranceNet's product data has a `retailPrice` field, but it is empty for most designer houses (Dior, Creed, Versace, Lancome) and sometimes below FN's own price, so it can't be used. Needs another source (brand sites, Sephora/Ulta list prices) or manual entry for the bottles actually stocked.
 - [ ] **Lawyer:** age is now a self-attested switch ("I'm 18 or older and agree to the Terms") instead of a birthday; ID verification checks it at the first withdrawal. Confirm that's enough until KYC.
-- [ ] **Lawyer, withdrawals:** Robby's rule "deposits must be spent before withdrawing" is now built (`users.unplayed_deposit_cents`), with Stripe Identity before the first withdrawal and a $10 minimum, all switched off. The stolen-card loop (stolen card → top up → rip → sell back → withdraw) is narrowed by ID checks, not closed: ask the lawyer, and consider refund-to-card.
+- [ ] **Lawyer, withdrawals:** Robby's rule "deposits must be spent before withdrawing" is now built (`users.unplayed_deposit_cents`), with Coinflow's KYC before the first withdrawal and a $10 minimum, all switched off. The stolen-card loop (stolen card → top up → rip → sell back → withdraw) is narrowed by ID checks, not closed: ask the lawyer, and consider refund-to-card.
 - [x] **Reports:** `pnpm --filter @rip/api ops reports` lists them; `user:rename`, `user:clear-username`, `user:block` act on them (blocked accounts can't sign in). Set `ALERT_EMAIL` in production so reports arrive by email. Ops needs an admin user (`users.role = 'admin'`, `OPS_ACTOR_EMAIL`).
 - [ ] **Haptics on Robby's phone.** The vault, count-up, keep and sell already had haptics; build 4 adds a Haptics switch in Profile. If he still feels nothing, check Settings → Sounds & Haptics → System Haptics.
 - [x] **Shipping is open** (build 5): `ShipSheet` in `Features/Shipping/ShippingGate.swift`, `POST /pulls/:id/ship`. Fulfil with `ops ship:list`, `ship:mark <id> <carrier> <tracking>`, `ship:delivered`, `ship:cancel` (refunds the fee).
@@ -134,7 +134,7 @@ Lives in the **ripswildcard@gmail.com Cloudflare account** (ac70971995455ea01359
 
 - [ ] Legal opinion on paid random pulls with cash sell-back (guidelines 5.3 and 3.1.1, state law).
 - [ ] Licensed bottle photos; the current ones are dev placeholders excluded from Release. They now also show on the pack boxes (best bottle on the front), the Collection dresser and the How it works vault; Release falls back to the seal-only box and drawn bottles.
-- [ ] Live payments (Stripe + Apple Pay). Built and tested in test mode; what's left is in **[TODO-payments.md](TODO-payments.md)** (Stripe's written OK, live account, webhook, disputes, phone tests).
+- [ ] Live payments (Coinflow: card + Apple Pay through its hosted checkout). Built against Coinflow's docs, not yet run against their sandbox; what's left is in **[TODO-payments.md](TODO-payments.md)** (account, keys, webhook, sandbox E2E, phone tests).
 - [ ] Identity verification (KYC). Sign-up no longer asks for the legal name or birthday: collect them here, before the first withdrawal (`PUT /me/profile` still exists for it).
 - [ ] Shipping and withdrawals.
 - [ ] Authenticity receipt promised in "How it works".
@@ -169,7 +169,7 @@ Lives in the **ripswildcard@gmail.com Cloudflare account** (ac70971995455ea01359
 
 ## Switching Apple Developer accounts (planned)
 
-Checklist (team id, bundle id, Google iOS client, Apple Pay merchant id and certificate, Sign in with Apple key) is in [TODO-payments.md §5](TODO-payments.md#5-switching-apple-developer-accounts-planned).
+Checklist (team id, bundle id, Google iOS client, Sign in with Apple key) is in [TODO-payments.md §5](TODO-payments.md#5-switching-apple-developer-accounts-planned).
 
 ## Once-over of 2026-11-10: still open
 
@@ -183,9 +183,9 @@ manifest, version/build from project.yml, offline launch screen, session expiry,
 - [ ] `/vault` and `/pulls` send each pull's full pool snapshot (~25 KB each; ~7 MB for 300 bottles), decoded on the main thread. Drop `poolSnapshot` from list views, serve it from the pull's fairness endpoint.
 - [ ] Closing the rip while the purchase is in flight cancels the request; the server may have bought it. Own the purchase Task in the model, refresh balance and collection after close.
 - [ ] Sell offer goes stale after its step-down (first Sell fails with PRICE_CHANGED). Re-fetch the pull at `nextChangeAt`.
-- [ ] Production seed: the review account's $1,000 goes through the fake provider (Stripe owes money it never charged) and would be withdrawable once withdrawals ship. Fund it with a promo grant account, and block withdrawals for it.
-- [ ] Stripe 3-D Secure / redirect methods: no `returnURL` or URL callback for PaymentSheet.
-- [ ] Stripe signature header: only the last `v1=` is checked; a webhook secret roll can reject good events.
+- [ ] Production seed: the review account's $1,000 goes through the fake provider (no processor ever charged it) and would be withdrawable once withdrawals ship. Fund it with a promo grant account, and block withdrawals for it.
+- [ ] Coinflow 3-D Secure and bank redirects happen inside the checkout web view; check them in the sandbox (subtotals ending in 98/97/96).
+- [ ] Coinflow webhook key roll: only one `COINFLOW_WEBHOOK_KEY` is accepted, so rotating it can reject good events in between.
 - [ ] `DELETE /me` needs no re-auth (a stolen token can wipe balance and collection).
 - [ ] Dockerfile `sh -c ... pnpm ... start`: SIGTERM may not reach node; Drizzle migrator has no lock if two replicas boot.
 - [ ] Bottle photos aren't downsampled; image cache caps count, not bytes.

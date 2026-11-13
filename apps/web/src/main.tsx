@@ -7,6 +7,9 @@ import './design/components.css';
 import './app/shell.css';
 import { App } from './app/App';
 import { AppProvider } from './app/model';
+import { applyParity } from './app/parity';
+
+applyParity();
 
 const queryClient = new QueryClient({
   defaultOptions: {

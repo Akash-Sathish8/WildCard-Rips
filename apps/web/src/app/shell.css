@@ -7,7 +7,7 @@
 
 /* Large-title page, like a NavigationStack with .navigationTitle + large display mode. */
 .page {
-  padding: calc(var(--safe-top) + 52px) 16px calc(var(--safe-bottom) + 120px);
+  padding: calc(var(--safe-top) + 57px) 16px calc(var(--safe-bottom) + 120px);
   max-width: 1120px;
   margin: 0 auto;
 }
@@ -16,7 +16,7 @@
   font-size: var(--text-large-title);
   line-height: var(--lh-large-title);
   font-weight: 700;
-  letter-spacing: 0.4px;
+  letter-spacing: 0;
 }
 .page-toolbar {
   position: fixed;
@@ -32,7 +32,8 @@
   position: fixed;
   left: 21px;
   right: 21px;
-  bottom: calc(var(--safe-bottom) + 21px);
+  /* iOS floats the bar 21pt above the screen edge, over the home indicator's area. */
+  bottom: max(21px, calc(var(--safe-bottom) - 13px));
   z-index: 30;
   display: grid;
   grid-template-columns: repeat(4, 1fr);

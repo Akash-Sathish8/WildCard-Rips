@@ -1,0 +1,110 @@
+/**
+ * Small client rules ported from the iOS app, shared by several screens.
+ * Sources: Core/Username.swift, Onboarding/OnboardingModel.swift (USState, PostalCode),
+ * Rip/DecisionPanel.swift (sell-offer caption), Shipping (fee), SwiftUI's relative date format.
+ */
+import { percentFromBps } from './money';
+
+// ---------------------------------------------------------------------------
+// Usernames (same rules as apps/api/src/community.ts; the server has the final say)
+// ---------------------------------------------------------------------------
+
+export const USERNAME_MIN = 3;
+export const USERNAME_MAX = 20;
+
+/** Lower-cased, without a leading "@" or surrounding spaces. */
+export function normalizeUsername(raw: string): string {
+  const s = raw.trim().toLowerCase();
+  return s.startsWith('@') ? s.slice(1) : s;
+}
+
+/** A short hint when the format is wrong, null when it's fine. */
+export function usernameProblem(raw: string): string | null {
+  const s = normalizeUsername(raw);
+  if (s.length < USERNAME_MIN || s.length > USERNAME_MAX) return '3 to 20 characters.';
+  if (!/^[a-z0-9_.]+$/.test(s)) return 'Letters, numbers, _ and . only.';
+  if (s.startsWith('.') || s.endsWith('.') || s.includes('..')) return 'No dot at the start or end, or two in a row.';
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// US states and ZIP codes
+// ---------------------------------------------------------------------------
+
+export const US_STATES: readonly { code: string; name: string }[] = [
+  ['AL', 'Alabama'], ['AK', 'Alaska'], ['AZ', 'Arizona'], ['AR', 'Arkansas'], ['CA', 'California'],
+  ['CO', 'Colorado'], ['CT', 'Connecticut'], ['DE', 'Delaware'], ['DC', 'District of Columbia'],
+  ['FL', 'Florida'], ['GA', 'Georgia'], ['HI', 'Hawaii'], ['ID', 'Idaho'], ['IL', 'Illinois'],
+  ['IN', 'Indiana'], ['IA', 'Iowa'], ['KS', 'Kansas'], ['KY', 'Kentucky'], ['LA', 'Louisiana'],
+  ['ME', 'Maine'], ['MD', 'Maryland'], ['MA', 'Massachusetts'], ['MI', 'Michigan'], ['MN', 'Minnesota'],
+  ['MS', 'Mississippi'], ['MO', 'Missouri'], ['MT', 'Montana'], ['NE', 'Nebraska'], ['NV', 'Nevada'],
+  ['NH', 'New Hampshire'], ['NJ', 'New Jersey'], ['NM', 'New Mexico'], ['NY', 'New York'],
+  ['NC', 'North Carolina'], ['ND', 'North Dakota'], ['OH', 'Ohio'], ['OK', 'Oklahoma'], ['OR', 'Oregon'],
+  ['PA', 'Pennsylvania'], ['RI', 'Rhode Island'], ['SC', 'South Carolina'], ['SD', 'South Dakota'],
+  ['TN', 'Tennessee'], ['TX', 'Texas'], ['UT', 'Utah'], ['VT', 'Vermont'], ['VA', 'Virginia'],
+  ['WA', 'Washington'], ['WV', 'West Virginia'], ['WI', 'Wisconsin'], ['WY', 'Wyoming'],
+].map(([code, name]) => ({ code: code!, name: name! }));
+
+export const stateName = (code: string): string => US_STATES.find((s) => s.code === code)?.name ?? code;
+
+/** A state code from a code or full name ("nc", "North Carolina"), or null. */
+export function stateCode(input: string): string | null {
+  const n = input.trim().toLowerCase();
+  return US_STATES.find((s) => s.code.toLowerCase() === n || s.name.toLowerCase() === n)?.code ?? null;
+}
+
+/** ZIP or ZIP+4. */
+export const isValidPostalCode = (s: string): boolean => /^\d{5}(-\d{4})?$/.test(s);
+
+// ---------------------------------------------------------------------------
+// Sell-back offer and shipping
+// ---------------------------------------------------------------------------
+
+/** The full-value window the Sell button's light band drains over (the server's 2 minutes). */
+export const FULL_VALUE_WINDOW_SECONDS = 120;
+
+/** DecisionPanel.caption: "Full value for 1:42 · then 90%", "90% for 23h 5m · then 80%", "80% of market value". */
+export function sellOfferCaption(bps: number, nextBps: number | null, remainingSeconds: number | null): string {
+  const pct = percentFromBps(bps, 0);
+  if (remainingSeconds === null || nextBps === null) return `${pct} of market value`;
+  if (remainingSeconds <= 0) return 'Offer updating…';
+  const s = Math.ceil(remainingSeconds);
+  const time = s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const lead = bps === 10_000 ? 'Full value' : pct;
+  return `${lead} for ${time} · then ${percentFromBps(nextBps, 0)}`;
+}
+
+/** Shipping is free on bottles worth this much or more (the server decides; this is the label). */
+export const FREE_SHIPPING_FROM_CENTS = 10_000n;
+export const SHIPPING_FEE_CENTS = 999n;
+
+// ---------------------------------------------------------------------------
+// Dates
+// ---------------------------------------------------------------------------
+
+const rtf = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' });
+
+/**
+ * SwiftUI `.relative(presentation: .named)`: "now", "3 minutes ago", "yesterday", "2 weeks ago".
+ * Uses the largest unit that fits, like Foundation's RelativeDateTimeFormatter.
+ */
+export function relativeTime(iso: string, now: Date = new Date()): string {
+  const seconds = Math.round((new Date(iso).getTime() - now.getTime()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 60) return seconds <= 0 && abs < 1 ? 'now' : rtf.format(seconds, 'second');
+  const minutes = Math.trunc(seconds / 60);
+  if (Math.abs(minutes) < 60) return rtf.format(minutes, 'minute');
+  const hours = Math.trunc(seconds / 3600);
+  if (Math.abs(hours) < 24) return rtf.format(hours, 'hour');
+  const days = Math.trunc(seconds / 86400);
+  if (Math.abs(days) < 7) return rtf.format(days, 'day');
+  const weeks = Math.trunc(days / 7);
+  if (Math.abs(weeks) < 5) return rtf.format(weeks, 'week');
+  const months = Math.trunc(days / 30);
+  if (Math.abs(months) < 12) return rtf.format(months, 'month');
+  return rtf.format(Math.trunc(days / 365), 'year');
+}
+
+/** "Nov 12, 2026": SwiftUI `.abbreviated` date style. */
+export const shortDate = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });

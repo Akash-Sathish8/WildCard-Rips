@@ -1,0 +1,4 @@
+parity/out/
+parity/out-api.log
+test-results/
+playwright-report/

@@ -30,6 +30,13 @@ final class LiveAPIClient: APIClient {
         self.baseURL = baseURL
         self.session = session
         self.token = keychain.read("token")
+        #if DEBUG
+        // tools/parity: start signed in as the parity account, so the app and the web app
+        // capture the same data. Debug builds only.
+        if let injected = ProcessInfo.processInfo.environment["RIP_SESSION_TOKEN"], !injected.isEmpty {
+            self.token = injected
+        }
+        #endif
     }
 
     var isAuthenticated: Bool { token != nil }

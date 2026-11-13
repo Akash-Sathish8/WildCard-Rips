@@ -60,7 +60,7 @@ function MainTabs() {
         <Routes>
           <Route path="/" element={<Navigate to="/packs" replace />} />
           <Route path="/packs" element={<PacksView />} />
-          <Route path="/packs/:id" element={<PackDetailView />} />
+          <Route path="/packs/:slug" element={<PackDetailView />} />
           <Route path="/collection" element={<CollectionView />} />
           <Route path="/wallet" element={<WalletView />} />
           <Route path="/wallet/return" element={<WalletReturn />} />

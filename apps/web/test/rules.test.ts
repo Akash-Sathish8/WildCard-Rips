@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { isValidPostalCode, normalizeUsername, relativeTime, sellOfferCaption, stateCode, usernameProblem } from '../src/lib/rules';
+
+describe('rules (mirrors the iOS app)', () => {
+  it('usernames', () => {
+    expect(normalizeUsername(' @Scent.Hunter ')).toBe('scent.hunter');
+    expect(usernameProblem('ab')).toBe('3 to 20 characters.');
+    expect(usernameProblem('a'.repeat(21))).toBe('3 to 20 characters.');
+    expect(usernameProblem('héllo')).toBe('Letters, numbers, _ and . only.');
+    expect(usernameProblem('.abc')).toBe('No dot at the start or end, or two in a row.');
+    expect(usernameProblem('a..b')).toBe('No dot at the start or end, or two in a row.');
+    expect(usernameProblem('oud_queen')).toBeNull();
+  });
+
+  it('states and ZIPs', () => {
+    expect(stateCode('nc')).toBe('NC');
+    expect(stateCode('North Carolina')).toBe('NC');
+    expect(stateCode('Narnia')).toBeNull();
+    expect(isValidPostalCode('27514')).toBe(true);
+    expect(isValidPostalCode('27514-1234')).toBe(true);
+    expect(isValidPostalCode('2751')).toBe(false);
+  });
+
+  it('sell offer caption', () => {
+    expect(sellOfferCaption(10000, 9000, 102)).toBe('Full value for 1:42 · then 90%');
+    expect(sellOfferCaption(9000, 8000, 23 * 3600 + 5 * 60 + 30)).toBe('90% for 23h 5m · then 80%');
+    expect(sellOfferCaption(8000, null, null)).toBe('80% of market value');
+    expect(sellOfferCaption(10000, 9000, 0)).toBe('Offer updating…');
+  });
+
+  it('relative time', () => {
+    const now = new Date('2026-11-12T12:00:00Z');
+    expect(relativeTime('2026-11-12T11:57:00Z', now)).toBe('3 minutes ago');
+    expect(relativeTime('2026-11-11T12:00:00Z', now)).toBe('yesterday');
+    expect(relativeTime('2026-11-12T09:00:00Z', now)).toBe('3 hours ago');
+    expect(relativeTime('2026-10-29T12:00:00Z', now)).toBe('2 weeks ago');
+  });
+});

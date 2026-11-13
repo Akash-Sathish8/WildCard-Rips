@@ -3,6 +3,7 @@
  * never sees it. Every request says it's the web app (`X-Rip-Client: web`), which is what makes
  * the API answer sign-in with the cookie and send Coinflow's pages back here.
  */
+import { PARITY } from '../app/parity';
 import type {
   Deposit,
   FairnessState,
@@ -20,7 +21,7 @@ import type {
   Withdrawal,
 } from './types';
 
-export const API_BASE: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
+export const API_BASE: string = PARITY.api ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
 /** Local API only (GEOIP_PROVIDER=header): the region the server should assume. Never set in production builds. */
 const DEV_REGION: string | undefined = import.meta.env.DEV ? (import.meta.env.VITE_DEV_REGION ?? 'US-NC') : undefined;
 

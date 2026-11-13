@@ -35,7 +35,7 @@ import { RIP_STATES } from './states-rip';
 import { WALLET_STATES } from './states-wallet';
 
 const BASE_STATES: ParityState[] = [
-  { id: 'packs', ios: { DEMO_SCREEN: 'packs' }, web: '/packs' },
+  { id: 'packs', ios: { DEMO_SCREEN: 'packs', DEMO_AUDIENCE: 'him' }, web: '/packs' },
   { id: 'packs-her', ios: { DEMO_SCREEN: 'packs', DEMO_AUDIENCE: 'her' }, web: '/packs?audience=her' },
   { id: 'pack', ios: { DEMO_SCREEN: 'pack', DEMO_PACK: 'daily-wear' }, web: '/packs/daily-wear', settle: 3 },
   { id: 'pack-odds', ios: { DEMO_SCREEN: 'pack', DEMO_PACK: 'daily-wear', DEMO_SHEET: 'odds' }, web: '/packs/daily-wear?sheet=odds', settle: 4 },

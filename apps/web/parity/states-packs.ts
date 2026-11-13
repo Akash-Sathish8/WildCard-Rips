@@ -4,6 +4,6 @@ import type { ParityState } from './states';
 export const PACKS_STATES: ParityState[] = [
   // The shelf with Reduce Motion on: no idle sheen sweeping across the boxes (a band of light every
   // ~6 s on both sides, never in the same place at capture time), so the boxes can be compared.
-  { id: 'packs-still', reducedMotion: true, ios: { DEMO_SCREEN: 'packs' }, web: '/packs' },
+  { id: 'packs-still', reducedMotion: true, ios: { DEMO_SCREEN: 'packs', DEMO_AUDIENCE: 'him' }, web: '/packs' },
   { id: 'packs-her-still', reducedMotion: true, ios: { DEMO_SCREEN: 'packs', DEMO_AUDIENCE: 'her' }, web: '/packs?audience=her' },
 ];

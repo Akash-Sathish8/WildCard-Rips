@@ -83,9 +83,10 @@
   /*
    * SwiftUI sets a one-line Text at the font's own height (ascender + descender: 1.1934 × the size
    * for SF Pro), not at the Dynamic Type line above, which only spaces the lines of wrapped text.
+   * (Rounding it up to the device pixel helped the rip's decision panel but cost List rows more.)
    */
   --lh-tight: 1.1934;
-  /* New York's own line height (measured: a 34pt title's box is 42.8pt). */
+  /* New York's own height (measured: a 34pt title's box is 42.8pt). */
   --lh-tight-serif: 1.258;
 
   /* Motion (Motion.swift). Springs as linear() approximations of SwiftUI's response/damping. */

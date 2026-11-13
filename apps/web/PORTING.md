@@ -26,6 +26,11 @@ file is the shared brief for everyone porting a part of it.
 - `src/design/` tokens (ported from Theme.swift / Typography.swift / Motion.swift), base text
   classes (`.t-*`, `.eyebrow`), components (`PrimaryButton`, `SecondaryButton`, `StatView`, `Badge`,
   `RarityChip`, `BalancePill`, `SectionHeader`, `Hairline`, `Sheet`), icons.
+  `Sheet` takes `detent="medium" | "large"` (iOS 26 geometry, measured), `glass`, `grabber` and
+  `dark`, and handles stacks (a sheet over a sheet); put `SheetBar` (inline title, leading and
+  trailing items) and `GlassButton` (bar buttons) in it rather than drawing your own. Line
+  heights: one-line text at `--lh-tight` (SF's own height), wrapped text at `--lh-*` with
+  `.t-wrapped`; see base.css.
 - `src/app/` shell (tab bar, `.page`, `.page-title`, `.page-toolbar`), session model `useApp()`
   (user, balance, fairness, `applyBalance`, `holdingsChanged`, `refresh`, `signOut`, …), parity hook.
 - `src/api/` the client (`api.*`, `ApiError`, `newIdempotencyKey`) and types mirroring the contract

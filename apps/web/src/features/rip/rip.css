@@ -427,7 +427,8 @@
 .tile-icon {
   display: flex;
   align-items: center;
-  height: 21px;
+  /* Measured: the tile is 93.67pt tall on iOS (the symbol's frame is a little over 21pt). */
+  height: 21.67px;
   color: var(--stage-text);
 }
 .tile-text {

@@ -15,6 +15,11 @@ export default tseslint.config(
     },
   },
   {
+    // Browser code: the marketing site's script (Pages Functions stay on the node/worker globals above).
+    files: ['apps/site/public/**/*.js'],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
     // The core must stay category-agnostic and use exact money math.
     files: ['packages/core/src/**/*.ts'],
     rules: {

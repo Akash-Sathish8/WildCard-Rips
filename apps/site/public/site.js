@@ -134,7 +134,7 @@
     };
     buttons.forEach((b) => b.addEventListener('click', () => select(b)));
     const init = () => place(buttons.find((b) => b.getAttribute('aria-pressed') === 'true'));
-    document.fonts ? document.fonts.ready.then(init) : init();
+    if (document.fonts) document.fonts.ready.then(init); else init();
     addEventListener('resize', init);
   }
 

@@ -1,7 +1,7 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   DomainError,
@@ -41,15 +41,18 @@ import {
   bearerToken,
   deleteAccount,
   endAppleAccess,
+  finishPasswordReset,
   loadUserDto,
   normalizeEmail,
   revokeSession,
   saveAppleRefreshToken,
   signInWithIdentity,
   startEmailLogin,
+  startPasswordReset,
   verifyEmailLogin,
   type UserRow,
 } from './auth';
+import { clearSessionCookie, cookieToken, isWebClient, setSessionCookie } from './web-session';
 import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requireProfile, saveEligibility, updateAddress, updateProfile } from './profile';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, verifyCoinflowWebhook, type CoinflowEvent } from './coinflow';
@@ -58,6 +61,8 @@ import { closeOpenDeposits, handleCoinflowEvent } from './coinflow-webhook';
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
 const IdParams = z.object({ id: Uuid });
+/** Deleting an account needs a sign-in this recent (a stolen session alone can't wipe balance and collection). */
+export const REAUTH_WINDOW_MS = 10 * 60_000;
 
 function shipmentDto(s: ShipmentRow) {
   return {
@@ -119,9 +124,39 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   };
   const startPerIp = ipLimit('email-start');
   const verifyPerIp = ipLimit('email-verify');
+  const resetStartPerIp = ipLimit('reset-start');
+  const resetFinishPerIp = ipLimit('reset-finish');
+  const socialPerIp = ipLimit('social');
+  const reportPerIp = ipLimit('report');
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
+  const signup = deps.signup ?? { inviteOnly: false };
+  const web = deps.web ?? { secure: true, origins: [] };
+  const clientKind = (req: FastifyRequest) => (isWebClient(req) ? ('web' as const) : ('app' as const));
+
+  /**
+   * A new session: the iOS app gets the token in the body (it keeps it in the Keychain); the web
+   * app gets it only as an httpOnly cookie, never readable by page script.
+   */
+  const issueSession = async (req: FastifyRequest, reply: FastifyReply, token: string, user: UserRow) => {
+    const userDto = await loadUserDto(ctx.db, user);
+    if (isWebClient(req)) {
+      setSessionCookie(reply, web, token);
+      return { user: userDto };
+    }
+    return { token, user: userDto };
+  };
 
   app.get('/health', async () => ({ ok: true }));
+
+  // For uptime checks: also proves the database answers.
+  app.get('/health/ready', async (_req, reply) => {
+    try {
+      await ctx.db.execute(sql`select 1`);
+      return { ok: true };
+    } catch {
+      return reply.status(503).send({ ok: false });
+    }
+  });
 
   // -------------------------------------------------------------------------
   // Auth
@@ -146,7 +181,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       // App Review's account gets its fixed code and no email; the password check is the same.
       const review = deps.reviewAccount;
       const fixedCode = review && normalizeEmail(req.body.email) === normalizeEmail(review.email) ? review.code : undefined;
-      const { email, code, newAccount } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), fixedCode);
+      const { email, code, newAccount } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
+        fixedCode,
+        policy: signup,
+      });
       if (!fixedCode) await deps.email.sendLoginCode(email, code);
       return deps.exposeDevCodes ? { ok: true, newAccount, devCode: code } : { ok: true, newAccount };
     },
@@ -155,14 +193,37 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.post(
     '/auth/email/verify',
     { schema: { body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/) }) } },
-    async (req) => {
+    async (req, reply) => {
       await verifyPerIp(req);
-      const { token, user } = await verifyEmailLogin(ctx, deps.sessionSecret, {
-        email: req.body.email,
-        code: req.body.code,
-        ...sessionMeta(req),
-      });
-      return { token, user: await loadUserDto(ctx.db, user) };
+      const { token, user } = await verifyEmailLogin(
+        ctx,
+        deps.sessionSecret,
+        { email: req.body.email, code: req.body.code, ...sessionMeta(req) },
+        signup,
+      );
+      return issueSession(req, reply, token, user);
+    },
+  );
+
+  // Forgot password. Step 1 answers the same whether or not the account exists.
+  app.post('/auth/password/reset/start', { schema: { body: z.object({ email: z.string().email().max(254) }) } }, async (req) => {
+    await resetStartPerIp(req);
+    const reset = await startPasswordReset(ctx.db, deps.sessionSecret, req.body.email, ctx.now());
+    if (reset) await deps.email.sendPasswordResetCode?.(reset.email, reset.code);
+    return deps.exposeDevCodes && reset ? { ok: true, devCode: reset.code } : { ok: true };
+  });
+
+  app.post(
+    '/auth/password/reset/finish',
+    {
+      schema: {
+        body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/), newPassword: z.string().min(1).max(PASSWORD_MAX) }),
+      },
+    },
+    async (req, reply) => {
+      await resetFinishPerIp(req);
+      const { token, user } = await finishPasswordReset(ctx, deps.sessionSecret, { ...req.body, ...sessionMeta(req) });
+      return issueSession(req, reply, token, user);
     },
   );
 
@@ -181,10 +242,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         }),
       },
     },
-    async (req) => {
+    async (req, reply) => {
+      await socialPerIp(req);
       const identity = await deps.identity.verifyApple(req.body.identityToken, req.body.rawNonce);
       const displayName = [req.body.firstName, req.body.lastName].filter(Boolean).join(' ') || null;
-      const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName });
+      const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName }, signup);
       // Keep a refresh token so access can be revoked at Apple if the account is deleted.
       // Sign-in itself doesn't depend on it, so a failure here is logged, not returned.
       if (req.body.authorizationCode && deps.appleTokens) {
@@ -194,7 +256,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
           req.log.warn({ err }, 'Apple authorization code exchange failed');
         }
       }
-      return { token, user: await loadUserDto(ctx.db, user) };
+      return issueSession(req, reply, token, user);
     },
   );
 
@@ -207,16 +269,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   const RawNonce = z.string().min(16).max(128);
 
-  app.post('/auth/google', { schema: { body: z.object({ idToken: z.string().min(1).max(8192), rawNonce: RawNonce }) } }, async (req) => {
+  app.post('/auth/google', { schema: { body: z.object({ idToken: z.string().min(1).max(8192), rawNonce: RawNonce }) } }, async (req, reply) => {
+    await socialPerIp(req);
     const identity = await deps.identity.verifyGoogle(req.body.idToken, req.body.rawNonce);
     const displayName = [identity.givenName, identity.familyName].filter(Boolean).join(' ') || null;
-    const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName });
-    return { token, user: await loadUserDto(ctx.db, user) };
+    const { token, user } = await signInWithIdentity(ctx, identity, { ...sessionMeta(req), displayName }, signup);
+    return issueSession(req, reply, token, user);
   });
 
-  app.post('/auth/logout', async (req) => {
-    const token = bearerToken(req);
+  app.post('/auth/logout', async (req, reply) => {
+    const token = bearerToken(req) ?? cookieToken(req, web);
     if (token) await revokeSession(ctx.db, token, ctx.now());
+    if (isWebClient(req)) clearSessionCookie(reply, web);
     return { ok: true };
   });
 
@@ -226,9 +290,15 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { user: await loadUserDto(ctx.db, user), balanceCents: balance.toString(), fairness: fairnessStateDto(seed) };
   });
 
-  app.delete('/me', async (req) => {
+  app.delete('/me', async (req, reply) => {
     const user = requireUser(req);
+    if (!req.signedInAt || ctx.now().getTime() - req.signedInAt.getTime() > REAUTH_WINDOW_MS) {
+      throw new DomainError('REAUTH_REQUIRED', 'For your security, sign in again, then delete your account.', {
+        windowSeconds: REAUTH_WINDOW_MS / 1000,
+      });
+    }
     const deleted = await deleteAccount(ctx, user.id);
+    if (isWebClient(req)) clearSessionCookie(reply, web);
     // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.
     await closeOpenDeposits(ctx, user.id, deps.payments.name);
     // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
@@ -333,6 +403,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     '/users/:username/report',
     { schema: { params: UsernameParams, body: z.object({ reason: z.enum(REPORT_REASONS), note: z.string().trim().max(500).optional() }) } },
     async (req) => {
+      await reportPerIp(req);
       await reportUser(ctx, requireUser(req), req.params.username, req.body.reason, req.body.note);
       return { ok: true };
     },
@@ -376,10 +447,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Pulls and vault
   // -------------------------------------------------------------------------
 
-  app.get('/pulls', { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) }) } }, async (req) => {
-    const user = requireUser(req);
-    return { pulls: await listPulls(ctx, user.id, req.query.limit) };
-  });
+  // `include=pool` adds each pull's pool snapshot (~25 KB each) for verifying many pulls at once.
+  const IncludePool = z.enum(['pool']).optional();
+
+  app.get(
+    '/pulls',
+    { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), include: IncludePool }) } },
+    async (req) => {
+      const user = requireUser(req);
+      return { pulls: await listPulls(ctx, user.id, req.query.limit, { includePool: req.query.include === 'pool' }) };
+    },
+  );
 
   app.get('/pulls/:id', { schema: { params: IdParams } }, async (req) => getPullView(ctx, req.params.id, requireUser(req).id));
 
@@ -406,7 +484,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { pull: await getPullView(ctx, req.params.id, user.id) };
   });
 
-  app.get('/vault', async (req) => getVault(ctx, requireUser(req).id));
+  app.get('/vault', { schema: { querystring: z.object({ include: IncludePool }) } }, async (req) =>
+    getVault(ctx, requireUser(req).id, { includePool: req.query.include === 'pool' }),
+  );
 
   // -------------------------------------------------------------------------
   // Shipping
@@ -493,6 +573,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       dateOfBirth: user.claimedDateOfBirth,
       address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
       ssnLast4: req.body?.ssnLast4 ?? null,
+      client: clientKind(req),
     });
     await setKycStatus(ctx, user.id, result.status, `identity:${payouts.name}`);
     return { status: result.status, verificationUrl: result.url };
@@ -510,7 +591,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
-    return { url: await payouts.payoutAccountLinkUrl(user.id) };
+    return { url: await payouts.payoutAccountLinkUrl(user.id, clientKind(req)) };
   });
 
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
@@ -529,6 +610,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         address: address ? { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country } : null,
         ip: clientIp(req),
       },
+      client: clientKind(req),
     });
     return {
       deposit: { id: res.deposit.id, status: res.deposit.status, amountCents: res.deposit.amountCents.toString() },

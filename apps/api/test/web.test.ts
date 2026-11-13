@@ -1,0 +1,325 @@
+/**
+ * The web app: CORS, httpOnly cookie sessions and their CSRF guard, invite-only sign-up,
+ * forgot password, re-auth before account deletion, Google's web audience, and the
+ * per-client Coinflow return.
+ */
+import { randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
+import { schema } from '@rip/db';
+import { createTestDb, truncateAll } from '@rip/db/testing';
+import { ensureSystemAccounts, type ClientKind, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/app';
+import { headerGeoProvider } from '../src/providers';
+import { buildRegistry } from '../src/registry';
+import { REAUTH_WINDOW_MS } from '../src/routes';
+import { addInvites, listInvites, parseEmails, revokeInvite } from '../src/invites';
+import { GOOGLE_WEB_AUD, testIdentity } from './identity-keys';
+
+const handle = createTestDb();
+const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
+const ctx: CoreContext = {
+  db: handle.db,
+  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  seedKey: randomBytes(32),
+  alerts: { send() {} },
+  now: () => clock.now,
+};
+const ORIGIN = 'https://app.ripwildcard.test';
+const REGION = { 'x-dev-region': 'US-NC' };
+const WEB = { 'x-rip-client': 'web', origin: ORIGIN, ...REGION };
+const PASSWORD = 'correct horse battery';
+
+const signup = { inviteOnly: false };
+const resetCodes: string[] = [];
+const paymentClients: (ClientKind | undefined)[] = [];
+const recordingPayments: PaymentsProvider = {
+  name: 'fake',
+  async createPayment({ depositId, client }) {
+    paymentClients.push(client);
+    return { providerRef: `fake_${depositId}`, checkoutUrl: null, settled: true };
+  },
+};
+
+let app: FastifyInstance;
+let ids: Awaited<ReturnType<typeof testIdentity>>;
+
+beforeAll(async () => {
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  ids = await testIdentity();
+  app = await buildApp({
+    ctx,
+    geo: headerGeoProvider,
+    payments: recordingPayments,
+    email: {
+      name: 'test',
+      async sendLoginCode() {},
+      async sendPasswordResetCode(_to, code) {
+        resetCodes.push(code);
+      },
+    },
+    identity: ids.verifier,
+    sessionSecret: 'x'.repeat(48),
+    exposeDevCodes: true,
+    emailAuthPerIp: 1000,
+    web: { origins: [ORIGIN], secure: false },
+    signup,
+    devRegionHeader: true,
+    logger: false,
+  });
+});
+
+afterAll(async () => {
+  await app.close();
+  await handle.close();
+});
+
+/** The session cookie a response set, as a Cookie header value. */
+function sessionCookie(res: LightMyRequestResponse): string {
+  const raw = res.headers['set-cookie'];
+  const header = Array.isArray(raw) ? raw[0]! : raw!;
+  expect(header).toMatch(/^rip_session=[A-Za-z0-9_-]{20,};/);
+  return header.split(';')[0]!;
+}
+
+async function webSignIn(email = `${randomUUID()}@test.local`) {
+  const start = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: PASSWORD } });
+  expect(start.statusCode).toBe(200);
+  const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', headers: WEB, payload: { email, code: start.json().devCode } });
+  expect(verify.statusCode).toBe(200);
+  return { email, verify, cookie: sessionCookie(verify) };
+}
+
+describe('CORS', () => {
+  it('answers the web app’s preflight', async () => {
+    const res = await app.inject({
+      method: 'OPTIONS',
+      url: '/packs/00000000-0000-0000-0000-000000000000/purchase',
+      headers: { origin: ORIGIN, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type,idempotency-key,x-rip-client' },
+    });
+    expect(res.statusCode).toBe(204);
+    expect(res.headers['access-control-allow-origin']).toBe(ORIGIN);
+    expect(res.headers['access-control-allow-credentials']).toBe('true');
+    expect(String(res.headers['access-control-allow-headers'])).toContain('idempotency-key');
+  });
+
+  it('gives other origins nothing', async () => {
+    const res = await app.inject({ method: 'OPTIONS', url: '/me', headers: { origin: 'https://evil.test', 'access-control-request-method': 'GET' } });
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('puts CORS headers on refusals too, so the app can read them', async () => {
+    const res = await app.inject({ method: 'GET', url: '/me', headers: { origin: ORIGIN } });
+    expect(res.statusCode).toBe(401);
+    expect(res.headers['access-control-allow-origin']).toBe(ORIGIN);
+  });
+});
+
+describe('Cookie sessions', () => {
+  it('signs the web app in with an httpOnly cookie and never shows it the token', async () => {
+    const { verify, cookie } = await webSignIn();
+    expect(verify.json().token).toBeUndefined();
+    expect(verify.json().user.email).toMatch(/@test\.local$/);
+    expect(String(verify.headers['set-cookie'])).toMatch(/HttpOnly; SameSite=Lax; Max-Age=2592000/);
+    const me = await app.inject({ method: 'GET', url: '/me', headers: { ...WEB, cookie } });
+    expect(me.statusCode).toBe(200);
+  });
+
+  it('still gives the iOS app its token', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const start = await app.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+    const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', headers: REGION, payload: { email, code: start.json().devCode } });
+    expect(verify.json().token).toMatch(/^[A-Za-z0-9_-]{20,}$/);
+    expect(verify.headers['set-cookie']).toBeUndefined();
+    // Bearer requests need no Origin.
+    const me = await app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${verify.json().token}` } });
+    expect(me.statusCode).toBe(200);
+  });
+
+  it('refuses cookie-authenticated writes from anywhere but the app’s origin', async () => {
+    const { cookie } = await webSignIn();
+    const write = (headers: Record<string, string>) =>
+      app.inject({ method: 'PUT', url: '/me/eligibility', headers: { ...REGION, cookie, ...headers }, payload: { region: 'NC', acceptTerms: true } });
+    expect((await write({})).statusCode).toBe(403);
+    expect((await write({ origin: 'https://evil.test' })).json().error.code).toBe('FORBIDDEN');
+    expect((await write({ origin: ORIGIN })).statusCode).toBe(200);
+    // Reads are fine without one (they can't change anything, and CORS keeps the answer from other sites).
+    expect((await app.inject({ method: 'GET', url: '/me', headers: { cookie } })).statusCode).toBe(200);
+  });
+
+  it('only takes JSON bodies', async () => {
+    const { cookie } = await webSignIn();
+    const res = await app.inject({ method: 'POST', url: '/fairness/rotate', headers: { ...WEB, cookie, 'content-type': 'text/plain' }, payload: 'x' });
+    expect(res.statusCode).toBe(415);
+  });
+
+  it('logs out: revokes the session and clears the cookie', async () => {
+    const { cookie } = await webSignIn();
+    const out = await app.inject({ method: 'POST', url: '/auth/logout', headers: { ...WEB, cookie } });
+    expect(out.statusCode).toBe(200);
+    expect(String(out.headers['set-cookie'])).toMatch(/^rip_session=; .*Max-Age=0/);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: { ...WEB, cookie } })).statusCode).toBe(401);
+  });
+
+  it('sends nosniff and no-store', async () => {
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect((await app.inject({ method: 'GET', url: '/health/ready' })).json()).toEqual({ ok: true });
+  });
+});
+
+describe('Invite-only sign-up', () => {
+  it('turns away new emails without an invite, before sending a code', async () => {
+    signup.inviteOnly = true;
+    try {
+      const email = `${randomUUID()}@test.local`;
+      const start = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: PASSWORD } });
+      expect(start.statusCode).toBe(403);
+      expect(start.json().error.code).toBe('INVITE_REQUIRED');
+
+      const google = await app.inject({
+        method: 'POST',
+        url: '/auth/google',
+        headers: WEB,
+        payload: await ids.google({ sub: `g-${randomUUID()}`, email: `${randomUUID()}@gmail.com`, email_verified: true }),
+      });
+      expect(google.json().error.code).toBe('INVITE_REQUIRED');
+
+      // Invited (in any case): the account is created and the invite marked accepted.
+      await handle.db.insert(schema.invites).values({ email, invitedBy: 'test' });
+      const again = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email: email.toUpperCase(), password: PASSWORD } });
+      expect(again.statusCode).toBe(200);
+      const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', headers: WEB, payload: { email, code: again.json().devCode } });
+      expect(verify.statusCode).toBe(200);
+      const [invite] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, email));
+      expect(invite!.acceptedAt).not.toBeNull();
+    } finally {
+      signup.inviteOnly = false;
+    }
+  });
+
+  it('lets existing accounts keep signing in, and honours revoked invites', async () => {
+    const { email } = await webSignIn();
+    signup.inviteOnly = true;
+    try {
+      const start = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: PASSWORD } });
+      expect(start.statusCode).toBe(200);
+      const revoked = `${randomUUID()}@test.local`;
+      await handle.db.insert(schema.invites).values({ email: revoked, invitedBy: 'test', revokedAt: clock.now });
+      const res = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email: revoked, password: PASSWORD } });
+      expect(res.json().error.code).toBe('INVITE_REQUIRED');
+    } finally {
+      signup.inviteOnly = false;
+    }
+  });
+});
+
+describe('Google on the web', () => {
+  it('accepts tokens issued to the web client id', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/google',
+      headers: WEB,
+      payload: await ids.google({ sub: `g-${randomUUID()}`, email: `${randomUUID()}@gmail.com`, email_verified: true }, { aud: GOOGLE_WEB_AUD }),
+    });
+    expect(res.statusCode).toBe(200);
+    sessionCookie(res);
+  });
+});
+
+describe('Forgot password', () => {
+  it('resets the password, ends other sessions and signs this device in', async () => {
+    const { email, cookie: oldCookie } = await webSignIn();
+    const start = await app.inject({ method: 'POST', url: '/auth/password/reset/start', headers: WEB, payload: { email } });
+    expect(start.statusCode).toBe(200);
+    const code = start.json().devCode as string;
+    expect(resetCodes.at(-1)).toBe(code);
+
+    // A reset code can't sign in, and a wrong code can't reset.
+    expect((await app.inject({ method: 'POST', url: '/auth/email/verify', headers: WEB, payload: { email, code } })).statusCode).toBe(401);
+    const wrong = code === '000000' ? '111111' : '000000';
+    const bad = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code: wrong, newPassword: 'a brand new password' } });
+    expect(bad.statusCode).toBe(401);
+    const short = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code, newPassword: 'short' } });
+    expect(short.statusCode).toBe(400);
+
+    const done = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code, newPassword: 'a brand new password' } });
+    expect(done.statusCode).toBe(200);
+    const fresh = sessionCookie(done);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: { ...WEB, cookie: oldCookie } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: { ...WEB, cookie: fresh } })).statusCode).toBe(200);
+    // The code is spent.
+    const replay = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code, newPassword: 'another new password' } });
+    expect(replay.statusCode).toBe(401);
+    // Old password out, new one in.
+    expect((await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: PASSWORD } })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: 'a brand new password' } })).statusCode).toBe(200);
+  });
+
+  it('answers the same for an unknown email and sends nothing', async () => {
+    const before = resetCodes.length;
+    const res = await app.inject({ method: 'POST', url: '/auth/password/reset/start', headers: WEB, payload: { email: `${randomUUID()}@test.local` } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+    expect(resetCodes.length).toBe(before);
+  });
+});
+
+describe('Deleting an account needs a recent sign-in', () => {
+  it('asks for a fresh sign-in after the window, then deletes', async () => {
+    const { email, cookie } = await webSignIn();
+    const saved = clock.now;
+    try {
+      clock.now = new Date(saved.getTime() + REAUTH_WINDOW_MS + 1000);
+      const stale = await app.inject({ method: 'DELETE', url: '/me', headers: { ...WEB, cookie } });
+      expect(stale.statusCode).toBe(403);
+      expect(stale.json().error.code).toBe('REAUTH_REQUIRED');
+
+      const { cookie: fresh } = await webSignIn(email);
+      const ok = await app.inject({ method: 'DELETE', url: '/me', headers: { ...WEB, cookie: fresh } });
+      expect(ok.statusCode).toBe(200);
+      expect(String(ok.headers['set-cookie'])).toMatch(/Max-Age=0/);
+    } finally {
+      clock.now = saved;
+    }
+  });
+});
+
+describe('Coinflow return per client', () => {
+  it('tells the payments provider which app is asking', async () => {
+    const { cookie } = await webSignIn();
+    const eligible = await app.inject({ method: 'PUT', url: '/me/eligibility', headers: { ...WEB, cookie }, payload: { region: 'NC', acceptTerms: true } });
+    expect(eligible.statusCode).toBe(200);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/wallet/deposit',
+      headers: { ...WEB, cookie, 'idempotency-key': `dep-${randomUUID()}` },
+      payload: { amountCents: '2500' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(paymentClients.at(-1)).toBe('web');
+  });
+});
+
+describe('Invites (ops)', () => {
+  it('reads emails out of any export: lines, CSV, the KV key listing', () => {
+    const kv = JSON.stringify([{ name: 'email:Ann@Example.com' }, { name: 'email:bob@example.co.uk' }, { name: 'rate:1.2.3.4' }]);
+    expect(parseEmails(kv)).toEqual(['ann@example.com', 'bob@example.co.uk']);
+    expect(parseEmails('email,createdAt\nann@example.com,2026\nANN@example.com,2026\n')).toEqual(['ann@example.com']);
+  });
+
+  it('adds, restores and revokes idempotently, with audit rows', async () => {
+    const actor = { type: 'system', name: 'test' } as const;
+    const a = `${randomUUID()}@test.local`;
+    const b = `${randomUUID()}@test.local`;
+    expect(await addInvites(ctx, actor, 'test', [a, b, a.toUpperCase()])).toEqual({ added: [a, b], existing: [], restored: [] });
+    expect(await revokeInvite(ctx, actor, b)).toBe(true);
+    expect(await revokeInvite(ctx, actor, b)).toBe(false);
+    expect(await addInvites(ctx, actor, 'test', [a, b])).toEqual({ added: [], existing: [a], restored: [b] });
+    const pending = await listInvites(handle.db, 'pending');
+    expect(pending.map((r) => r.email)).toEqual(expect.arrayContaining([a, b]));
+  });
+});

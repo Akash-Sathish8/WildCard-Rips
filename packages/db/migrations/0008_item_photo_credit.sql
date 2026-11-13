@@ -1,0 +1,1 @@
+ALTER TABLE "items" ADD COLUMN "photo_credit" text;

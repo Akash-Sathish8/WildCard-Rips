@@ -25,7 +25,7 @@ const cfg = (doFetch: typeof fetch, extra: Partial<CoinflowConfig> = {}): Coinfl
   env: 'sandbox',
   apiKey: 'cf_test_key',
   merchantId: 'wildcard',
-  returnUrl: 'wildcard://coinflow/return',
+  returnUrls: { app: 'wildcard://coinflow/return', web: 'https://app.example.com/wallet/return' },
   fetch: doFetch,
   ...extra,
 });

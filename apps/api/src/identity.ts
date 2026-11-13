@@ -43,8 +43,8 @@ const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 export interface JwtIdentityOptions {
   /** Apple `aud`: the app's bundle id. */
   appleAudience: string;
-  /** Google `aud`: the iOS OAuth client id. Null turns Google sign-in off. */
-  googleAudience: string | null;
+  /** Google `aud`: the OAuth client ids of the apps (iOS, web). Empty turns Google sign-in off. */
+  googleAudiences: readonly string[];
   /** Overridable for tests; default to the providers' published key sets. */
   appleKeys?: JWTVerifyGetKey;
   googleKeys?: JWTVerifyGetKey;
@@ -67,7 +67,7 @@ function sameHex(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-async function verify(token: string, keys: JWTVerifyGetKey, issuer: string | string[], audience: string): Promise<JWTPayload> {
+async function verify(token: string, keys: JWTVerifyGetKey, issuer: string | string[], audience: string | string[]): Promise<JWTPayload> {
   try {
     const { payload } = await jwtVerify(token, keys, { issuer, audience, clockTolerance: 30 });
     return payload;
@@ -124,8 +124,8 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
     },
 
     async verifyGoogle(idToken, rawNonce) {
-      if (!opts.googleAudience) throw new DomainError('INVALID_STATE', 'Google sign-in isn’t set up.');
-      const p = await verify(idToken, googleKeys, GOOGLE_ISSUERS, opts.googleAudience);
+      if (opts.googleAudiences.length === 0) throw new DomainError('INVALID_STATE', 'Google sign-in isn’t set up.');
+      const p = await verify(idToken, googleKeys, GOOGLE_ISSUERS, [...opts.googleAudiences]);
       checkNonce(p, rawNonce);
       if (!p.sub) throw rejected();
       const email = str(p.email)?.toLowerCase() ?? null;

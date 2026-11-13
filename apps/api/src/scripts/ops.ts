@@ -16,6 +16,11 @@
  *   wd:send <id>                              pay out through PAYOUTS_PROVIDER (Coinflow) to the linked account
  *   wd:pay <id> <reference>                   paid some other way: record the reference
  *   wd:reject <id> <reason...>                refuse: money returns to the balance
+ *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
+ *   invite:import <file>                      invite every email in a file (lines, CSV, or the waitlist's
+ *                                             `wrangler kv key list` JSON)
+ *   invite:list [pending|accepted|revoked|all=all]
+ *   invite:revoke <email>                     take an invite back (an account already made stays)
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
@@ -33,7 +38,10 @@ import {
   type Actor,
   type CoreContext,
 } from '@rip/core';
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { coinflowConfigFromEnv, coinflowPayouts, fakePayouts } from '../coinflow';
+import { addInvites, listInvites, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
@@ -51,8 +59,10 @@ const ctx: CoreContext = {
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 16).replace('T', ' ') : '');
 
+const opsActorEmail = () => (process.env.OPS_ACTOR_EMAIL ?? 'admin@rip.local').toLowerCase();
+
 async function adminActor(): Promise<Actor> {
-  const email = (process.env.OPS_ACTOR_EMAIL ?? 'admin@rip.local').toLowerCase();
+  const email = opsActorEmail();
   const [u] = await db.select({ id: schema.users.id, role: schema.users.role }).from(schema.users).where(eq(schema.users.email, email));
   if (!u || u.role !== 'admin') throw new Error(`OPS_ACTOR_EMAIL ${email} is not an admin user (set users.role = 'admin')`);
   return { type: 'admin', userId: u.id };
@@ -70,7 +80,41 @@ function need(args: string[], n: number, usage: string): void {
   if (args.length < n) throw new Error(`usage: ${usage}`);
 }
 
+function printInvites(r: InviteResult): void {
+  console.log(`Invited ${r.added.length} new, ${r.restored.length} restored, ${r.existing.length} already invited.`);
+}
+
 const commands: Record<string, (args: string[]) => Promise<void>> = {
+  async 'invite:add'(args) {
+    need(args, 1, 'invite:add <email...>');
+    const emails = parseEmails(args.join(' '));
+    if (emails.length !== args.length) throw new Error('Every argument must be one email address');
+    const actor = await adminActor();
+    printInvites(await addInvites(ctx, actor, opsActorEmail(), emails));
+  },
+
+  async 'invite:import'(args) {
+    need(args, 1, 'invite:import <file>');
+    const emails = parseEmails(await readFile(args[0]!, 'utf8'));
+    if (emails.length === 0) throw new Error(`No email addresses in ${args[0]}`);
+    printInvites(await addInvites(ctx, await adminActor(), `import:${basename(args[0]!)}`, emails));
+  },
+
+  async 'invite:list'([filter = 'all']) {
+    if (!['pending', 'accepted', 'revoked', 'all'].includes(filter)) throw new Error('usage: invite:list [pending|accepted|revoked|all]');
+    const rows = await listInvites(db, filter as 'pending' | 'accepted' | 'revoked' | 'all');
+    for (const r of rows) {
+      const state = r.revokedAt ? 'revoked' : r.acceptedAt ? `joined ${day(r.acceptedAt)}` : 'pending';
+      console.log(`${r.email.padEnd(40)} ${state.padEnd(24)} by ${r.invitedBy} ${day(r.createdAt)}`);
+    }
+    console.log(`${rows.length} invite(s).`);
+  },
+
+  async 'invite:revoke'(args) {
+    need(args, 1, 'invite:revoke <email>');
+    console.log((await revokeInvite(ctx, await adminActor(), args[0]!)) ? 'Revoked.' : 'No live invite for that email.');
+  },
+
   async reports([days = '30']) {
     const since = new Date(Date.now() - Number(days) * 86_400_000);
     const rows = await db

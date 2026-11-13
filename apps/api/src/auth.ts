@@ -24,7 +24,7 @@ const CODE_TTL_MS = 10 * 60_000;
 const MAX_CODES_PER_WINDOW = 5;
 const CODE_WINDOW_MS = 15 * 60_000;
 const MAX_ATTEMPTS = 5;
-const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000;
 /** NIST 800-63B: at least 8 characters, no composition rules. */
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
@@ -89,12 +89,40 @@ interface SessionMeta {
   ip: string | null;
 }
 
-/** Create a user, refusing sign-ups from blocked regions (purchases re-check on every request). */
+/** Who may create an account. */
+export interface SignupPolicy {
+  /** Invite-only launch: new accounts need an (unrevoked) row in `invites`. */
+  inviteOnly: boolean;
+}
+
+const OPEN_SIGNUP: SignupPolicy = { inviteOnly: false };
+
+const inviteRequired = () =>
+  new DomainError('INVITE_REQUIRED', "WildCard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.");
+
+/** Whether this (normalized) email holds a live invite. */
+export async function hasInvite(db: DbOrTx, email: string): Promise<boolean> {
+  const [row] = await db
+    .select({ email: schema.invites.email })
+    .from(schema.invites)
+    .where(and(eq(schema.invites.email, email), isNull(schema.invites.revokedAt)));
+  return Boolean(row);
+}
+
+/**
+ * Create a user, refusing sign-ups from blocked regions (purchases re-check on every request)
+ * and, while invite-only, from emails without an invite.
+ */
 async function createUser(
   tx: DbOrTx,
   values: { email: string; displayName?: string | null; passwordHash?: string | null },
   region: string | null,
+  policy: SignupPolicy,
 ): Promise<UserRow> {
+  if (policy.inviteOnly) {
+    if (!(await hasInvite(tx, values.email))) throw inviteRequired();
+    await tx.update(schema.invites).set({ acceptedAt: sql`now()` }).where(and(eq(schema.invites.email, values.email), isNull(schema.invites.acceptedAt)));
+  }
   if (region) {
     const snap = await loadComplianceSnapshot(tx);
     if (isRegionListed(snap.blockedRegions, region)) {
@@ -116,6 +144,8 @@ async function openSession(tx: DbOrTx, userId: string, now: Date, meta: SessionM
   await tx.insert(schema.sessions).values({
     tokenHash: hashToken(token),
     userId,
+    createdAt: now,
+    lastSeenAt: now,
     expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
     userAgent: meta.userAgent,
     ip: meta.ip,
@@ -128,16 +158,7 @@ async function openSession(tx: DbOrTx, userId: string, now: Date, meta: SessionM
  * match it; a new account (or one that only used Apple/Google) chooses one here,
  * which is saved only after the code proves the inbox. Rate limited per email.
  */
-export async function startEmailLogin(
-  db: Db,
-  secret: string,
-  rawEmail: string,
-  password: string,
-  now: Date,
-  /** App Review's account only: use this code instead of a random one. */
-  fixedCode?: string,
-): Promise<{ email: string; code: string; newAccount: boolean }> {
-  const email = normalizeEmail(rawEmail);
+async function assertCodeBudget(db: Db, email: string, now: Date): Promise<void> {
   const recent = await db
     .select({ id: schema.emailLoginCodes.id })
     .from(schema.emailLoginCodes)
@@ -145,8 +166,28 @@ export async function startEmailLogin(
   if (recent.length >= MAX_CODES_PER_WINDOW) {
     throw new DomainError('RATE_LIMITED', 'Too many codes requested. Try again in a few minutes.');
   }
+}
+
+const newCode = () => randomInt(0, 1_000_000).toString().padStart(6, '0');
+
+export async function startEmailLogin(
+  db: Db,
+  secret: string,
+  rawEmail: string,
+  password: string,
+  now: Date,
+  opts: {
+    /** App Review's account only: use this code instead of a random one. */
+    fixedCode?: string;
+    policy?: SignupPolicy;
+  } = {},
+): Promise<{ email: string; code: string; newAccount: boolean }> {
+  const email = normalizeEmail(rawEmail);
+  await assertCodeBudget(db, email, now);
 
   const [user] = await db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email));
+  // Say so before sending a code that couldn't create the account anyway.
+  if (!user && (opts.policy ?? OPEN_SIGNUP).inviteOnly && !(await hasInvite(db, email))) throw inviteRequired();
   let pendingPasswordHash: string | null = null;
   if (user?.passwordHash) {
     if (!(await verifyPassword(user.passwordHash, password))) {
@@ -159,15 +200,61 @@ export async function startEmailLogin(
     pendingPasswordHash = await hashPassword(password);
   }
 
-  const code = fixedCode ?? randomInt(0, 1_000_000).toString().padStart(6, '0');
+  const code = opts.fixedCode ?? newCode();
   await db.insert(schema.emailLoginCodes).values({
     email,
     codeHash: hashCode(secret, email, code),
     pendingPasswordHash,
+    purpose: 'login',
     expiresAt: new Date(now.getTime() + CODE_TTL_MS),
     createdAt: now,
   });
   return { email, code, newAccount: !user };
+}
+
+type CodeRow = typeof schema.emailLoginCodes.$inferSelect;
+
+/**
+ * Check the newest live code of this purpose for the email. Each guess spends an attempt
+ * (atomically, so parallel guesses can't share one). Returns the row; consume it in the
+ * transaction that acts on it with `consumeCode`.
+ */
+async function checkCode(ctx: CoreContext, secret: string, email: string, code: string, purpose: CodeRow['purpose']): Promise<CodeRow> {
+  const now = ctx.now();
+  const [row] = await ctx.db
+    .select()
+    .from(schema.emailLoginCodes)
+    .where(
+      and(
+        eq(schema.emailLoginCodes.email, email),
+        eq(schema.emailLoginCodes.purpose, purpose),
+        isNull(schema.emailLoginCodes.consumedAt),
+        gt(schema.emailLoginCodes.expiresAt, now),
+      ),
+    )
+    .orderBy(desc(schema.emailLoginCodes.createdAt))
+    .limit(1);
+  const invalid = new DomainError('UNAUTHENTICATED', 'That code is invalid or expired');
+  if (!row) throw invalid;
+  const spent = await ctx.db
+    .update(schema.emailLoginCodes)
+    .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
+    .where(and(eq(schema.emailLoginCodes.id, row.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
+    .returning({ id: schema.emailLoginCodes.id });
+  if (spent.length === 0) throw invalid;
+  const a = Buffer.from(row.codeHash, 'hex');
+  const b = Buffer.from(hashCode(secret, email, code), 'hex');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw invalid;
+  return row;
+}
+
+async function consumeCode(tx: DbOrTx, row: CodeRow, now: Date): Promise<void> {
+  const consumed = await tx
+    .update(schema.emailLoginCodes)
+    .set({ consumedAt: now })
+    .where(and(eq(schema.emailLoginCodes.id, row.id), isNull(schema.emailLoginCodes.consumedAt)))
+    .returning({ id: schema.emailLoginCodes.id });
+  if (consumed.length === 0) throw new DomainError('UNAUTHENTICATED', 'That code is invalid or expired');
 }
 
 /**
@@ -178,46 +265,80 @@ export async function verifyEmailLogin(
   ctx: CoreContext,
   secret: string,
   input: { email: string; code: string; region: string | null; userAgent: string | null; ip: string | null },
+  policy: SignupPolicy = OPEN_SIGNUP,
 ): Promise<{ token: string; user: UserRow }> {
   const email = normalizeEmail(input.email);
   const now = ctx.now();
-  const [row] = await ctx.db
-    .select()
-    .from(schema.emailLoginCodes)
-    .where(and(eq(schema.emailLoginCodes.email, email), isNull(schema.emailLoginCodes.consumedAt), gt(schema.emailLoginCodes.expiresAt, now)))
-    .orderBy(desc(schema.emailLoginCodes.createdAt))
-    .limit(1);
-  const invalid = new DomainError('UNAUTHENTICATED', 'That code is invalid or expired');
-  if (!row) throw invalid;
-  // Spend an attempt before comparing, atomically, so parallel guesses can't share one.
-  const spent = await ctx.db
-    .update(schema.emailLoginCodes)
-    .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
-    .where(and(eq(schema.emailLoginCodes.id, row.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
-    .returning({ id: schema.emailLoginCodes.id });
-  if (spent.length === 0) throw invalid;
-  const a = Buffer.from(row.codeHash, 'hex');
-  const b = Buffer.from(hashCode(secret, email, input.code), 'hex');
-  if (a.length !== b.length || !timingSafeEqual(a, b)) throw invalid;
+  const row = await checkCode(ctx, secret, email, input.code, 'login');
 
   const region = normalizeRegion(input.region);
   return inTransaction(ctx.db, async (tx) => {
-    const consumed = await tx
-      .update(schema.emailLoginCodes)
-      .set({ consumedAt: now })
-      .where(and(eq(schema.emailLoginCodes.id, row.id), isNull(schema.emailLoginCodes.consumedAt)))
-      .returning({ id: schema.emailLoginCodes.id });
-    if (consumed.length === 0) throw invalid;
+    await consumeCode(tx, row, now);
 
     let [user] = await tx.select().from(schema.users).where(eq(schema.users.email, email));
     if (!user) {
-      user = await createUser(tx, { email, passwordHash: row.pendingPasswordHash }, region);
+      user = await createUser(tx, { email, passwordHash: row.pendingPasswordHash }, region, policy);
     } else if (!user.passwordHash && row.pendingPasswordHash) {
       // An Apple/Google account adding a password: the code just proved the inbox.
       [user] = await tx.update(schema.users).set({ passwordHash: row.pendingPasswordHash }).where(eq(schema.users.id, user.id)).returning();
     }
     const token = await openSession(tx, user!.id, now, input);
     return { token, user: user! };
+  });
+}
+
+/**
+ * Forgot password, step 1: email a reset code. Only accounts that can sign in get one, but the
+ * caller answers the same either way, so the endpoint doesn't reveal who has an account.
+ * Returns the code (to email) or null when there's no such account.
+ */
+export async function startPasswordReset(db: Db, secret: string, rawEmail: string, now: Date): Promise<{ email: string; code: string } | null> {
+  const email = normalizeEmail(rawEmail);
+  await assertCodeBudget(db, email, now);
+  const [user] = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(and(eq(schema.users.email, email), isNull(schema.users.deletedAt), isNull(schema.users.blockedAt)));
+  if (!user) return null;
+  const code = newCode();
+  await db.insert(schema.emailLoginCodes).values({
+    email,
+    codeHash: hashCode(secret, email, code),
+    purpose: 'password_reset',
+    expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+    createdAt: now,
+  });
+  return { email, code };
+}
+
+/**
+ * Forgot password, step 2: the code proves the inbox, so set the new password, end every
+ * other session (a thief signed in with the old password is out), and sign this device in.
+ */
+export async function finishPasswordReset(
+  ctx: CoreContext,
+  secret: string,
+  input: SessionMeta & { email: string; code: string; newPassword: string },
+): Promise<{ token: string; user: UserRow }> {
+  const email = normalizeEmail(input.email);
+  if (input.newPassword.length < PASSWORD_MIN) {
+    throw new DomainError('VALIDATION', `Password needs at least ${PASSWORD_MIN} characters.`, { field: 'password' });
+  }
+  const now = ctx.now();
+  const row = await checkCode(ctx, secret, email, input.code, 'password_reset');
+  const passwordHash = await hashPassword(input.newPassword);
+  return inTransaction(ctx.db, async (tx) => {
+    await consumeCode(tx, row, now);
+    const [user] = await tx
+      .update(schema.users)
+      .set({ passwordHash })
+      .where(and(eq(schema.users.email, email), isNull(schema.users.deletedAt)))
+      .returning();
+    if (!user) throw new DomainError('UNAUTHENTICATED', 'That code is invalid or expired');
+    await tx.update(schema.sessions).set({ revokedAt: now }).where(and(eq(schema.sessions.userId, user.id), isNull(schema.sessions.revokedAt)));
+    await writeAudit(tx, { actor: { type: 'user', userId: user.id }, action: 'auth.password_reset', entityType: 'user', entityId: user.id, after: {} });
+    const token = await openSession(tx, user.id, now, input);
+    return { token, user };
   });
 }
 
@@ -231,6 +352,7 @@ export async function signInWithIdentity(
   ctx: CoreContext,
   identity: VerifiedIdentity,
   input: SessionMeta & { displayName?: string | null },
+  policy: SignupPolicy = OPEN_SIGNUP,
 ): Promise<{ token: string; user: UserRow }> {
   const now = ctx.now();
   const region = normalizeRegion(input.region);
@@ -250,7 +372,7 @@ export async function signInWithIdentity(
       if (user && !identity.emailAuthoritative) {
         throw new DomainError('UNAUTHENTICATED', 'That email already has an account. Sign in the way you did before.');
       }
-      if (!user) user = await createUser(tx, { email: identity.email, displayName: input.displayName }, region);
+      if (!user) user = await createUser(tx, { email: identity.email, displayName: input.displayName }, region, policy);
       await tx.insert(schema.authIdentities).values({
         userId: user.id,
         provider: identity.provider,
@@ -271,9 +393,15 @@ export function bearerToken(req: FastifyRequest): string | null {
   return m?.[1] ?? null;
 }
 
-export async function userForToken(db: Db, token: string, now: Date): Promise<UserRow | null> {
+export interface SessionUser {
+  user: UserRow;
+  /** When this session was opened (sign-in time), for actions that need a recent sign-in. */
+  signedInAt: Date;
+}
+
+export async function sessionForToken(db: Db, token: string, now: Date): Promise<SessionUser | null> {
   const [row] = await db
-    .select({ user: schema.users })
+    .select({ user: schema.users, signedInAt: schema.sessions.createdAt })
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
     .where(
@@ -285,7 +413,7 @@ export async function userForToken(db: Db, token: string, now: Date): Promise<Us
         isNull(schema.users.blockedAt),
       ),
     );
-  return row?.user ?? null;
+  return row ?? null;
 }
 
 export async function revokeSession(db: Db, token: string, now: Date): Promise<void> {

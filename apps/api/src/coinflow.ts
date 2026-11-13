@@ -7,7 +7,7 @@
  * `x-coinflow-auth-user-id`, so the same id ties together a user's payments, KYC and payouts.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type Cents, type PaymentsProvider } from '@rip/core';
+import { DomainError, type Cents, type ClientKind, type PaymentsProvider } from '@rip/core';
 import type { Env } from './env';
 
 export type CoinflowEnv = 'sandbox' | 'production';
@@ -18,10 +18,10 @@ export interface CoinflowConfig {
   apiKey: string;
   merchantId: string;
   /**
-   * Where Coinflow sends the user after paying, verifying their ID or linking a bank. The app
-   * watches for it (custom scheme), and it must be allow-listed in the merchant dashboard.
+   * Where Coinflow sends the user after paying, verifying their ID or linking a bank: the iOS
+   * app's URL scheme, and the web app's return page. Both must be allow-listed in the merchant dashboard.
    */
-  returnUrl: string;
+  returnUrls: Record<ClientKind, string>;
   /** Support address shown on the checkout. */
   supportEmail?: string;
   /** Development: swap a loopback/private client IP for this machine's public one (see below). */
@@ -36,7 +36,8 @@ export function coinflowConfigFromEnv(env: Env): CoinflowConfig | null {
     env: env.COINFLOW_ENV,
     apiKey: env.COINFLOW_API_KEY,
     merchantId: env.COINFLOW_MERCHANT_ID,
-    returnUrl: env.COINFLOW_RETURN_URL,
+    // No web return URL means no web origins are allowed (loadEnv), so web clients can't get here.
+    returnUrls: { app: env.COINFLOW_RETURN_URL, web: env.COINFLOW_RETURN_URL_WEB ?? env.COINFLOW_RETURN_URL },
     supportEmail: env.SUPPORT_EMAIL,
     resolveLocalIp: env.NODE_ENV !== 'production',
   };
@@ -99,7 +100,7 @@ export function coinflowPayments(cfg: CoinflowConfig): PaymentsProvider {
   const publicIp = devPublicIp(cfg);
   return {
     name: 'coinflow',
-    async createPayment({ depositId, userId, amount, payer }) {
+    async createPayment({ depositId, userId, amount, payer, client = 'app' }) {
       const ip = await publicIp(payer.ip);
       const { json } = await call<{ link?: string }>('POST', '/checkout/link', {
         userId,
@@ -124,7 +125,7 @@ export function coinflowPayments(cfg: CoinflowConfig): PaymentsProvider {
           chargebackProtectionData: [{ productName: 'WildCard balance top-up', productType: 'topUp', quantity: 1, rawProductData: { depositId } }],
           idempotencyKey: `deposit:${depositId}`,
           expiresIn: { minutes: 30 },
-          standaloneLinkConfig: { callbackUrl: cfg.returnUrl, endUserDeviceIpAddress: ip },
+          standaloneLinkConfig: { callbackUrl: cfg.returnUrls[client], endUserDeviceIpAddress: ip },
         },
       });
       if (!json.link) throw new Error('Coinflow returned no checkout link');
@@ -261,6 +262,8 @@ export interface IdentityInfo {
   address: { line1: string; city: string; region: string; postalCode: string; country: string };
   /** Last four of the SSN; needed the first time only. */
   ssnLast4: string | null;
+  /** Where the ID page sends the user back. Default: the iOS app. */
+  client?: ClientKind;
 }
 
 /** ID verification before the first withdrawal, plus where and how payouts are sent. */
@@ -269,7 +272,7 @@ export interface PayoutsProvider {
   /** Start or re-check the ID check. `url` is a page the user still has to finish (ID + selfie). */
   verifyIdentity(info: IdentityInfo): Promise<KycResult>;
   /** A hosted page where the user links a bank account or debit card. */
-  payoutAccountLinkUrl(userId: string): Promise<string>;
+  payoutAccountLinkUrl(userId: string, client?: ClientKind): Promise<string>;
   payoutAccount(userId: string): Promise<PayoutAccount | null>;
   /** Send money from our balance to the user's linked account. Idempotent per withdrawal. */
   sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount }): Promise<{ reference: string }>;
@@ -313,14 +316,15 @@ function kycFrom(res: { status: number; json: WithdrawerResponse }): KycResult {
 
 export function coinflowPayouts(cfg: CoinflowConfig): PayoutsProvider {
   const call = client(cfg);
-  const withdrawer = (userId: string) => call<WithdrawerResponse>('GET', `/withdraw?redirectLink=${encodeURIComponent(cfg.returnUrl)}`, { userId, ok: [451] });
+  const withdrawer = (userId: string, client: ClientKind) =>
+    call<WithdrawerResponse>('GET', `/withdraw?redirectLink=${encodeURIComponent(cfg.returnUrls[client])}`, { userId, ok: [451] });
   return {
     name: 'coinflow',
     async verifyIdentity(info) {
       if (!info.ssnLast4) {
         // Already registered: re-read where the check stands (and the link, if it still needs the user).
         try {
-          return kycFrom(await withdrawer(info.userId));
+          return kycFrom(await withdrawer(info.userId, info.client ?? 'app'));
         } catch (err) {
           if (err instanceof CoinflowError && (err.status === 404 || err.status === 400)) {
             throw new DomainError('VALIDATION', 'Enter the last four digits of your SSN', { field: 'ssnLast4' });
@@ -333,7 +337,7 @@ export function coinflowPayouts(cfg: CoinflowConfig): PayoutsProvider {
         ok: [451, 409],
         body: {
           merchantId: cfg.merchantId,
-          redirectLink: cfg.returnUrl,
+          redirectLink: cfg.returnUrls[info.client ?? 'app'],
           info: {
             email: info.email,
             firstName: info.firstName,
@@ -348,17 +352,17 @@ export function coinflowPayouts(cfg: CoinflowConfig): PayoutsProvider {
           },
         },
       });
-      return res.status === 409 ? kycFrom(await withdrawer(info.userId)) : kycFrom(res);
+      return res.status === 409 ? kycFrom(await withdrawer(info.userId, info.client ?? 'app')) : kycFrom(res);
     },
-    async payoutAccountLinkUrl(userId) {
+    async payoutAccountLinkUrl(userId, client = 'app') {
       const { json } = await call<{ key?: string }>('GET', '/auth/session-key', { userId });
       if (!json.key) throw new Error('Coinflow returned no session key');
-      const q = new URLSearchParams({ sessionKey: json.key, bankAccountLinkRedirect: cfg.returnUrl, allowedWithdrawSpeeds: 'standard,same_day,card' });
+      const q = new URLSearchParams({ sessionKey: json.key, bankAccountLinkRedirect: cfg.returnUrls[client], allowedWithdrawSpeeds: 'standard,same_day,card' });
       // "/solana/" is Coinflow's routing segment, required even for bank payouts.
       return `${coinflowUiBase(cfg.env)}/solana/withdraw/${encodeURIComponent(cfg.merchantId)}?${q}`;
     },
     async payoutAccount(userId) {
-      const res = await withdrawer(userId).catch((err: unknown) => {
+      const res = await withdrawer(userId, 'app').catch((err: unknown) => {
         if (err instanceof CoinflowError && err.status === 404) return null;
         throw err;
       });

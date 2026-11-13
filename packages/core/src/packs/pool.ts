@@ -20,6 +20,7 @@ export interface PoolRow {
   costBasisCents: Cents;
   attributes: Record<string, unknown>;
   photos: string[];
+  photoCredit: string | null;
 }
 
 /** Active pool entries for a pack, joined with live item data. */
@@ -39,6 +40,7 @@ export async function loadActivePool(db: DbOrTx, packId: string): Promise<PoolRo
       costBasisCents: i.costBasisCents,
       attributes: i.attributes,
       photos: i.photos,
+      photoCredit: i.photoCredit,
     })
     .from(pe)
     .innerJoin(i, eq(i.id, pe.itemId))

@@ -83,6 +83,24 @@ const { packs: PACKS, pools: POOLS } = z
 
 const COSTS = loadCosts(readFileSync(new URL('../../../../docs/catalog-prices.csv', import.meta.url), 'utf8'));
 
+/**
+ * Bottle photos (docs/bottle-images.json, built by tools/images/manifest.py), served from
+ * IMAGE_BASE_URL (e.g. https://img.ripwildcard.com/bottles). Unset: no photos, and the apps draw
+ * each bottle. 'dev/' entries are unlicensed placeholders (credit says so).
+ */
+const PHOTOS = loadPhotos(process.env.IMAGE_BASE_URL);
+
+function loadPhotos(base: string | undefined): Map<string, { url: string; credit: string }> {
+  const photos = new Map<string, { url: string; credit: string }>();
+  if (!base) return photos;
+  const root = base.replace(/\/+$/, '');
+  const manifest = JSON.parse(readFileSync(new URL('../../../../docs/bottle-images.json', import.meta.url), 'utf8')) as {
+    images: Record<string, { path: string; credit: string }>;
+  };
+  for (const [key, img] of Object.entries(manifest.images)) photos.set(key, { url: `${root}/${img.path}`, credit: img.credit });
+  return photos;
+}
+
 /** The value the app shows: retail when known, else the guide price. */
 function shownCents(c: Pick<CatalogItem, 'retailCents' | 'guideCents' | 'guide'>): bigint {
   if (c.retailCents !== undefined) return BigInt(c.retailCents);
@@ -226,6 +244,8 @@ async function main() {
             title,
             attributes: attributesFor(c, valueCents),
             costBasisCents: COSTS.get(c.key) ?? (valueCents * 85n) / 100n,
+            photos: PHOTOS.has(c.key) ? [PHOTOS.get(c.key)!.url] : [],
+            photoCredit: PHOTOS.get(c.key)?.credit ?? null,
             storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/${String(units.length + 1).padStart(3, '0')}`,
           });
           if (!authenticated) throw new Error(`seed item failed auth: ${title}: ${reasons.join('; ')}`);

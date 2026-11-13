@@ -171,6 +171,19 @@ describe('API main flow', () => {
 
     const pulls = await app.inject({ method: 'GET', url: '/pulls?limit=10', headers: auth(token) });
     expect(pulls.json().pulls[0].fairness.serverSeed).toBe(rotate.json().revealed.serverSeed);
+
+    // Lists leave the pool snapshot out unless asked; a single pull always has it.
+    expect(pulls.json().pulls[0].fairness.poolSnapshot).toBeUndefined();
+    const poolSize = pulls.json().pulls[0].fairness.poolSize as number;
+    expect(poolSize).toBeGreaterThan(0);
+    expect(vault.json().items[0].fairness.poolSnapshot).toBeUndefined();
+    const withPool = await app.inject({ method: 'GET', url: '/pulls?limit=10&include=pool', headers: auth(token) });
+    expect(withPool.json().pulls[0].fairness.poolSnapshot).toHaveLength(poolSize);
+    const vaultWithPool = await app.inject({ method: 'GET', url: '/vault?include=pool', headers: auth(token) });
+    expect(vaultWithPool.json().items[0].fairness.poolSnapshot).toHaveLength(poolSize);
+    const one = await app.inject({ method: 'GET', url: `/pulls/${pullId}`, headers: auth(token) });
+    expect(one.json().fairness.poolSnapshot).toHaveLength(poolSize);
+    expect(one.json().item).toHaveProperty('imageCredit', null);
   });
 });
 

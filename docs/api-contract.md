@@ -6,6 +6,7 @@ The iOS app (`apps/ios`, SwiftUI) and the API server (`apps/api`, Fastify) both 
 
 - **Base URL**: `API_PUBLIC_URL` (dev `http://localhost:4000`). JSON in, JSON out.
 - **Auth**: `Authorization: Bearer <token>`. Tokens come from `POST /auth/email/verify`, `/auth/apple` or `/auth/google` and are opaque; the server stores only a hash.
+- **Web app**: sends `X-Rip-Client: web` and `credentials: 'include'`. Sign-in responses then set the session as an httpOnly cookie (`__Host-rip_session`; `rip_session` on plain-http development) and leave `token` out of the body. Every other rule is the same. See Web app.
 - **Money**: integer cents as a **string**, field names end in `Cents`. Example: `"priceCents": "2500"` = $25.00. Never a JSON number, never a decimal.
 - **Ratios**: basis points as integers (`9000` = 90%). Probabilities as parts per million (`probabilityPpm: 12500` = 1.25%).
 - **Timestamps**: ISO 8601 UTC with milliseconds, e.g. `"2026-11-06T22:10:12.533Z"`.
@@ -64,8 +65,10 @@ interface FairnessProof {
   serverSeed: string | null;   // present only after the seed was rotated (revealed)
   poolSize: number;
   // Pool at draw time in canonical order (ascending itemId), so the app can
-  // re-run the draw on device with CryptoKit once serverSeed is revealed.
-  poolSnapshot: { itemId: string; weight: number }[];
+  // re-run the draw on device once serverSeed is revealed. Always present on a single
+  // pull (GET /pulls/:id and the purchase/sell/ship/vault responses); on GET /pulls and
+  // GET /vault only with `include=pool` (it is ~25 KB per pull).
+  poolSnapshot?: { itemId: string; weight: number }[];
   selectedItemId: string;
 }
 
@@ -138,12 +141,14 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | Method | Path | Body | Response |
 |---|---|---|---|
 | POST | `/auth/email/start` | `{ email, password }` | `{ ok: true, newAccount: boolean, devCode?: string }` (`devCode` only when `EMAIL_PROVIDER=console` and not production). See Email and password. |
-| POST | `/auth/email/verify` | `{ email, code }` | `{ token, user: User }` |
+| POST | `/auth/email/verify` | `{ email, code }` | `{ token, user: User }` (web: `{ user }` + session cookie). `403 INVITE_REQUIRED` for a new account while invite-only. |
+| POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails a 6-digit reset code. |
+| POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
 | POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
 | POST | `/auth/apple/notifications` | `{ payload }` (Apple's signed server-to-server notification) | `{ ok: true }`; `401` if Apple didn't sign it for this app |
-| POST | `/auth/logout` | none | `{ ok: true }` |
-| DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }` (see Deleting an account) |
+| POST | `/auth/logout` | none | `{ ok: true }` (web: also clears the cookie) |
+| DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account) |
 | GET | `/me` | none | `{ user: User, balanceCents, fairness: FairnessState }` |
 | PUT | `/me/profile` | `{ legalFirstName, legalLastName, dateOfBirth }` (`YYYY-MM-DD`) | `{ user: User }`; `403 AGE_RESTRICTED` under 18, `409 INVALID_STATE` once KYC is verified |
 | PUT | `/me/address` | `{ line1, line2?, city, region, postalCode, recipientName? }` (`region` = 2-letter US state or DC, ZIP or ZIP+4; a saved `recipientName` is kept when omitted) | `{ user: User }`; `451 REGION_BLOCKED` for blocked states |
@@ -157,11 +162,11 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | GET | `/packs?category=` | none | `{ packs: PackSummary[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
 | POST | `/packs/:id/purchase` | `{ expectedPriceCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, replayed: boolean }` |
-| GET | `/pulls?limit=` | none | `{ pulls: PullView[] }` newest first |
+| GET | `/pulls?limit=&include=pool` | none | `{ pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
 | GET | `/pulls/:id` | none | `PullView` |
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |
 | POST | `/pulls/:id/vault` | none | `{ pull: PullView }` |
-| GET | `/vault` | none | `{ items: PullView[], totalValueCents }` (status `revealed` or `vaulted`) |
+| GET | `/vault?include=pool` | none | `{ items: PullView[], totalValueCents }` (status `revealed` or `vaulted`; `poolSnapshot` only with `include=pool`) |
 | GET | `/pulls/:id/ship-quote` | none | `{ quote: { pullId, valueCents, feeCents, address: { recipientName, line1, line2, city, region, postalCode } \| null, blockedReason: 'ADDRESS_REQUIRED' \| 'SHIP_REGION_BLOCKED' \| null } }` |
 | POST | `/pulls/:id/ship` | `{ expectedFeeCents? }` + `Idempotency-Key` | `{ shipment: Shipment, pull: PullView, balanceCents }`. See Shipping. |
 | GET | `/shipments` | none | `{ shipments: Shipment[] }` newest first |
@@ -219,11 +224,13 @@ interface Address {
 - An account with a password must match it: `401 UNAUTHENTICATED` otherwise.
 - A new email (or an Apple/Google account with no password yet) chooses its password here, at least 8 characters (`400 VALIDATION` otherwise). It is saved, hashed with argon2id, only when the code is verified; the account itself is created then too. `newAccount` tells the app which copy to show.
 - Password attempts are limited to 10 per address per IP per 15 minutes (`429 RATE_LIMITED`), on top of 5 codes per address per 15 minutes.
+- **Forgot password**: `/auth/password/reset/start` emails a reset code (same 10-minute life, same per-address and per-IP limits) to an existing, unblocked account, and answers `{ ok: true }` either way. `/auth/password/reset/finish` checks it (5 attempts), sets the new password (at least 8 characters), ends every other session and signs this device in. A reset code can't sign in and a sign-in code can't reset.
+- **Invite-only** (`INVITE_ONLY=true`): a new account needs its email in the invites list (`ops invite:add` / `invite:import`). `/auth/email/start` says so up front with `403 INVITE_REQUIRED` (before any code is sent); Apple and Google sign-ups get the same. Existing accounts sign in as usual.
 
 ### Sign in with Apple / Google
 
 - **Apple**: the app generates a random `rawNonce`, puts `sha256(rawNonce)` (lowercase hex) in the Apple request, and sends the raw value here. The server checks the token against Apple's keys, issuer `https://appleid.apple.com`, audience `APPLE_BUNDLE_ID`, and the nonce. Apple sends the user's name only on the first authorization, so the app forwards it as `firstName` / `lastName`.
-- **Google**: same nonce scheme (`sha256(rawNonce)` goes to the Google SDK, the raw value comes here). The server checks the ID token against Google's keys, audience `GOOGLE_IOS_CLIENT_ID`, the nonce, and requires `email_verified`. Without a configured client id the route returns `409 INVALID_STATE`.
+- **Google**: same nonce scheme (`sha256(rawNonce)` goes to the Google SDK, the raw value comes here). The server checks the ID token against Google's keys, audience `GOOGLE_IOS_CLIENT_ID` or any of `GOOGLE_CLIENT_IDS` (the web app's client), the nonce, and requires `email_verified`. Without a configured client id the route returns `409 INVALID_STATE`.
 - A known identity signs in its user. Otherwise a verified email links to the account with that email, otherwise a new account is created (refused from blocked regions, like email sign-up).
 - Linking to an existing account needs a provider that controls the address: Apple always, Google only for `gmail.com` and Workspace (`hd` claim) addresses. Any other Google address that matches an existing account gets `401` ("sign in the way you did before").
 - **Apple tokens**: when the app sends `authorizationCode` and the Sign in with Apple key is configured (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`), the server trades it for a refresh token and stores it encrypted, only so it can be revoked on account deletion. A failed exchange never fails the sign-in.
@@ -232,6 +239,8 @@ interface Address {
 ### Deleting an account
 
 `DELETE /me` is permanent and immediate (App Store Review Guideline 5.1.1(v)).
+
+- It needs a recent sign-in: if the session was opened more than 10 minutes ago the answer is `403 REAUTH_REQUIRED` (`details.windowSeconds`), and the app asks the user to sign in again first. A stolen session alone can't wipe a balance and collection.
 
 - Erased: sign-in links, address, sessions, login codes, and the email, password, names and birthdays on the user row. The email can sign up again as a new account.
 - Given up: the cash balance (posted to platform revenue as `balance_forfeited`) and bottles still in the vault (back to inventory at zero cost; their pulls close as `sold` for 0). `forfeitedCents` and `forfeitedItems` report what was. The app shows both before the user confirms.
@@ -291,6 +300,14 @@ interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'p
 - Deposits have to be played first: every settled deposit adds to `unplayedCents`, pack purchases use it up, and `withdrawableCents = max(0, balance - unplayed)`. Sell-back money is withdrawable.
 - ID verification before the first withdrawal: Coinflow KYC (`PAYOUTS_PROVIDER=coinflow`): sign-up details plus the SSN's last four, then Coinflow's ID + selfie page if needed. Its `KYC Created` / `KYC Success` / `KYC Failure` webhooks set `kycStatus`. A withdrawal also needs a linked payout account (`409 PAYOUT_ACCOUNT_REQUIRED`); ops pays it with `wd:send`.
 - $10 minimum. A request moves the money to `pending_withdrawals`; ops pays it by hand and records a reference (`ops wd:pay`) or rejects it (`ops wd:reject`), which returns the money to the balance.
+
+### Web app
+
+- The web app (`app.ripwildcard.com`) calls the API cross-origin. Allowed origins come from `WEB_ORIGINS`; CORS allows credentials and the headers `Content-Type`, `Idempotency-Key`, `X-Rip-Client` (plus `X-Dev-Region` in development).
+- With `X-Rip-Client: web`, `/auth/email/verify`, `/auth/password/reset/finish`, `/auth/google` and `/auth/apple` set the session cookie (HttpOnly, Secure, SameSite=Lax, Path=/, 30 days) and return `{ user }` without `token`. `/auth/logout` and `DELETE /me` clear it.
+- **Cross-site forgery guard**: a request authenticated by the cookie (not a Bearer header) that isn't GET/HEAD/OPTIONS must carry an allowed `Origin`, otherwise `403 FORBIDDEN`. Bodies must be JSON (`415` for anything else).
+- **Hosted pages return to the web app**: deposits' `checkoutUrl`, the ID check and the bank-link page send the user back to `COINFLOW_RETURN_URL_WEB` (e.g. `https://app.ripwildcard.com/wallet/return`) instead of the iOS app's `wildcardrips://` scheme. The browser opens the checkout link itself, so it comes from the IP the link was made for.
+- Responses carry `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
 
 ### Blocked accounts
 

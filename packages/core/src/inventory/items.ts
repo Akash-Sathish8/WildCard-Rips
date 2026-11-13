@@ -31,6 +31,8 @@ export interface IntakeInput {
   costBasisCents: Cents;
   storageLocation?: string;
   photos?: string[];
+  /** Credit line shown with photos[0]. */
+  photoCredit?: string | null;
 }
 
 export interface IntakeResult {
@@ -70,6 +72,7 @@ export async function intakeItem(ctx: CoreContext, actor: Actor, input: IntakeIn
         authenticatedAt: auth.ok ? auth.checkedAt : null,
         storageLocation: input.storageLocation ?? null,
         photos: input.photos ?? [],
+        photoCredit: input.photoCredit ?? null,
       })
       .returning();
     await postInventoryIntake(tx, { itemId: row!.id, cost: input.costBasisCents });

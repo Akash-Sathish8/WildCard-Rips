@@ -24,7 +24,7 @@ export interface PaymentsProvider {
    * (same idempotency key, e.g. after the user closed the checkout) gets a fresh link to the same
    * payment; the processor must refuse to charge one deposit twice.
    */
-  createPayment(p: { depositId: string; userId: string; amount: Cents; payer: Payer }): Promise<{
+  createPayment(p: { depositId: string; userId: string; amount: Cents; payer: Payer; client?: ClientKind }): Promise<{
     /** The processor's payment id when it is known now; otherwise the webhook supplies it. */
     providerRef: string | null;
     checkoutUrl: string | null;
@@ -33,6 +33,9 @@ export interface PaymentsProvider {
   /** Give back a captured payment in full. Throws if it can't. */
   refundPayment?(providerRef: string, depositId: string): Promise<void>;
 }
+
+/** Which app is asking: decides where a hosted page sends the user back (the iOS app's URL scheme, or the web app). */
+export type ClientKind = 'app' | 'web';
 
 /** Who is paying, as the processor's fraud checks want it. */
 export interface Payer {
@@ -63,7 +66,7 @@ export interface DepositResult {
 export async function startDeposit(
   ctx: CoreContext,
   provider: PaymentsProvider,
-  input: { userId: string; amountCents: Cents; idempotencyKey: string; geo: GeoContext; payer: Payer },
+  input: { userId: string; amountCents: Cents; idempotencyKey: string; geo: GeoContext; payer: Payer; client?: ClientKind },
 ): Promise<DepositResult> {
   if (input.amountCents < MIN_DEPOSIT_CENTS || input.amountCents > MAX_DEPOSIT_CENTS) {
     throw new DomainError('VALIDATION', 'Deposit must be between $10.00 and $10,000.00', {
@@ -97,7 +100,13 @@ export async function startDeposit(
   // providerRef is set once the processor has taken the money (or authorized it); until then the
   // deposit is unpaid and each retry gets a fresh checkout link for it.
   if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name) {
-    const payment = await provider.createPayment({ depositId: deposit.id, userId: input.userId, amount: deposit.amountCents, payer: input.payer });
+    const payment = await provider.createPayment({
+      depositId: deposit.id,
+      userId: input.userId,
+      amount: deposit.amountCents,
+      payer: input.payer,
+      client: input.client ?? 'app',
+    });
     checkoutUrl = payment.checkoutUrl;
     if (payment.providerRef) {
       await ctx.db

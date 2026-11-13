@@ -65,6 +65,8 @@ export function cloudflareClientIp(req: FastifyRequest): string {
 export interface EmailSender {
   readonly name: string;
   sendLoginCode(to: string, code: string): Promise<void>;
+  /** Forgot password. Optional so test doubles can leave it out; then nothing is sent. */
+  sendPasswordResetCode?(to: string, code: string): Promise<void>;
 }
 
 export function consoleEmailSender(log: (msg: string) => void): EmailSender {
@@ -73,25 +75,37 @@ export function consoleEmailSender(log: (msg: string) => void): EmailSender {
     async sendLoginCode(to, code) {
       log(`[email] login code for ${to}: ${code}`);
     },
+    async sendPasswordResetCode(to, code) {
+      log(`[email] password reset code for ${to}: ${code}`);
+    },
   };
 }
 
 /** Resend's REST API. `from` must be on a domain verified in Resend, e.g. "WildCard <login@wildcard.example.com>". */
 export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch): EmailSender {
+  const send = async (to: string, subject: string, text: string) => {
+    const res = await doFetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from, to: [to], subject, text }),
+    });
+    if (!res.ok) throw new Error(`Resend error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  };
   return {
     name: 'resend',
     async sendLoginCode(to, code) {
-      const res = await doFetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          from,
-          to: [to],
-          subject: `${code} is your WildCard code`,
-          text: `Your WildCard sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
-        }),
-      });
-      if (!res.ok) throw new Error(`Resend error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      await send(
+        to,
+        `${code} is your WildCard code`,
+        `Your WildCard sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
+      );
+    },
+    async sendPasswordResetCode(to, code) {
+      await send(
+        to,
+        `${code} resets your WildCard password`,
+        `Your WildCard password reset code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask to reset your password, ignore this email: your password stays the same.`,
+      );
     },
   };
 }

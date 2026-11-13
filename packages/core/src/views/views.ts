@@ -2,7 +2,7 @@
  * Read models in the exact JSON shape of docs/api-contract.md.
  * Money leaves this module as integer-cent strings.
  */
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
 import { buybackOfferAt } from '../buyback/policy';
 import type { BuybackPolicy } from '../categories/plugin';
@@ -36,6 +36,8 @@ export interface ItemCardDto {
   badges: string[];
   facts: { label: string; value: string }[];
   imageUrl: string | null;
+  /** Credit for imageUrl (license attribution, or a placeholder notice). */
+  imageCredit: string | null;
   fmvCents: string;
 }
 
@@ -63,7 +65,12 @@ export interface FairnessProofDto {
   selectedIndex: number;
   serverSeed: string | null;
   poolSize: number;
-  poolSnapshot: { itemId: string; weight: number }[];
+  /**
+   * The pool the pull was drawn from (canonical order). Present on a single pull (`GET /pulls/:id`,
+   * purchase/sell/ship responses) and on lists asked with `include=pool`; left out of lists by default,
+   * where it would be ~25 KB per pull.
+   */
+  poolSnapshot?: { itemId: string; weight: number }[];
   selectedItemId: string;
 }
 
@@ -127,7 +134,7 @@ export function fairnessStateDto(s: PublicSeedState): FairnessStateDto {
 /** Build an item card through the category's presentItem hook. Never throws on bad attributes. */
 export function itemCard(
   ctx: CoreContext,
-  item: Pick<ItemRow, 'id' | 'categoryId' | 'title' | 'attributes' | 'photos'> & { fmvCents: Cents | null },
+  item: Pick<ItemRow, 'id' | 'categoryId' | 'title' | 'attributes' | 'photos' | 'photoCredit'> & { fmvCents: Cents | null },
   fallbackFmv: Cents = 0n,
 ): ItemCardDto {
   let presentation = { subtitle: '', badges: [] as string[], facts: [] as { label: string; value: string }[] };
@@ -144,6 +151,7 @@ export function itemCard(
     badges: presentation.badges,
     facts: presentation.facts,
     imageUrl: item.photos[0] ?? null,
+    imageCredit: item.photos[0] ? item.photoCredit : null,
     fmvCents: (item.fmvCents ?? fallbackFmv).toString(),
   };
 }
@@ -153,7 +161,7 @@ export function itemCard(
 // ---------------------------------------------------------------------------
 
 function poolRowCard(ctx: CoreContext, p: PoolRow): ItemCardDto {
-  return itemCard(ctx, { id: p.itemId, categoryId: p.categoryId, title: p.title, attributes: p.attributes, photos: p.photos, fmvCents: p.fmvCents });
+  return itemCard(ctx, { id: p.itemId, categoryId: p.categoryId, title: p.title, attributes: p.attributes, photos: p.photos, photoCredit: p.photoCredit, fmvCents: p.fmvCents });
 }
 
 function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[]): PackSummaryDto {
@@ -201,6 +209,7 @@ async function loadPools(db: DbOrTx, packIds: string[]): Promise<Map<string, Poo
       costBasisCents: i.costBasisCents,
       attributes: i.attributes,
       photos: i.photos,
+      photoCredit: i.photoCredit,
     })
     .from(pe)
     .innerJoin(i, eq(i.id, pe.itemId))
@@ -268,11 +277,14 @@ export async function getPackDetail(ctx: CoreContext, packId: string, userId: st
 
 const LIVE_STATUSES: PullStatus[] = ['revealed', 'vaulted'];
 
-async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit: number): Promise<PullViewDto[]> {
+async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit: number, includePool: boolean): Promise<PullViewDto[]> {
   const p = schema.pulls;
+  const { poolSnapshot: _pool, ...pullColumns } = getTableColumns(p);
   const rows = await ctx.db
     .select({
-      pull: p,
+      pull: pullColumns,
+      pool: includePool ? p.poolSnapshot : sql<null>`null`,
+      poolSize: sql<number>`jsonb_array_length(${p.poolSnapshot})`,
       packName: schema.packs.name,
       item: schema.items,
       serverSeed: schema.fairnessSeeds.serverSeedRevealed,
@@ -285,10 +297,10 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
     .orderBy(desc(p.createdAt), desc(p.id))
     .limit(limit);
   const now = ctx.now();
-  return rows.map(({ pull, packName, item, serverSeed }) => {
+  return rows.map(({ pull, pool, poolSize, packName, item, serverSeed }) => {
     const live = LIVE_STATUSES.includes(pull.status);
     const offer = live ? buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now) : null;
-    const snapshot = pull.poolSnapshot as PoolSnapshotEntry[];
+    const snapshot = pool as PoolSnapshotEntry[] | null;
     return {
       id: pull.id,
       packId: pull.packId,
@@ -316,8 +328,8 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
         totalWeight: pull.totalWeight.toString(),
         selectedIndex: pull.selectedIndex,
         serverSeed: serverSeed ?? null,
-        poolSize: snapshot.length,
-        poolSnapshot: snapshot.map((e) => ({ itemId: e.itemId, weight: e.weight })),
+        poolSize: Number(poolSize),
+        ...(snapshot ? { poolSnapshot: snapshot.map((e) => ({ itemId: e.itemId, weight: e.weight })) } : {}),
         selectedItemId: pull.itemId,
       },
       createdAt: pull.createdAt.toISOString(),
@@ -327,17 +339,21 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
 }
 
 export async function getPullView(ctx: CoreContext, pullId: string, userId: string): Promise<PullViewDto> {
-  const [view] = await pullViews(ctx, and(eq(schema.pulls.id, pullId), eq(schema.pulls.userId, userId)), 1);
+  const [view] = await pullViews(ctx, and(eq(schema.pulls.id, pullId), eq(schema.pulls.userId, userId)), 1, true);
   if (!view) throw new DomainError('NOT_FOUND', 'Pull not found');
   return view;
 }
 
-export function listPulls(ctx: CoreContext, userId: string, limit = 50): Promise<PullViewDto[]> {
-  return pullViews(ctx, and(eq(schema.pulls.userId, userId)), Math.min(Math.max(limit, 1), 100));
+export function listPulls(ctx: CoreContext, userId: string, limit = 50, opts: { includePool?: boolean } = {}): Promise<PullViewDto[]> {
+  return pullViews(ctx, and(eq(schema.pulls.userId, userId)), Math.min(Math.max(limit, 1), 100), opts.includePool ?? false);
 }
 
-export async function getVault(ctx: CoreContext, userId: string): Promise<{ items: PullViewDto[]; totalValueCents: string }> {
-  const items = await pullViews(ctx, and(eq(schema.pulls.userId, userId), inArray(schema.pulls.status, LIVE_STATUSES)), 1000);
+export async function getVault(
+  ctx: CoreContext,
+  userId: string,
+  opts: { includePool?: boolean } = {},
+): Promise<{ items: PullViewDto[]; totalValueCents: string }> {
+  const items = await pullViews(ctx, and(eq(schema.pulls.userId, userId), inArray(schema.pulls.status, LIVE_STATUSES)), 1000, opts.includePool ?? false);
   const total = items.reduce((s, v) => s + BigInt(v.item.fmvCents), 0n);
   return { items, totalValueCents: total.toString() };
 }

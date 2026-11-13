@@ -37,6 +37,7 @@ const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' 
 
 export const userRole = pgEnum('user_role', ['user', 'admin']);
 export const kycStatus = pgEnum('kyc_status', ['none', 'pending', 'verified', 'rejected']);
+export const emailCodePurpose = pgEnum('email_code_purpose', ['login', 'password_reset']);
 
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -164,6 +165,8 @@ export const emailLoginCodes = pgTable(
      * without one yet. Applied only once the code proves the user owns the inbox.
      */
     pendingPasswordHash: text('pending_password_hash'),
+    /** `login` signs in (or signs up); `password_reset` sets a new password. A code only works for its purpose. */
+    purpose: emailCodePurpose('purpose').notNull().default('login'),
     attempts: integer('attempts').notNull().default(0),
     expiresAt: ts('expires_at').notNull(),
     consumedAt: ts('consumed_at'),
@@ -171,6 +174,21 @@ export const emailLoginCodes = pgTable(
   },
   (t) => [index('email_login_codes_email_idx').on(t.email, t.createdAt)],
 );
+
+/**
+ * Invite-only launch: with INVITE_ONLY on, only these emails can create an account
+ * (existing accounts are unaffected). Added with `ops invite:add` / `invite:import`.
+ */
+export const invites = pgTable('invites', {
+  /** Lower-cased and trimmed, like users.email. */
+  email: text('email').primaryKey(),
+  /** Who added it (an ops actor email, or `import:<file>`). */
+  invitedBy: text('invited_by').notNull(),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  /** When the invited person first created their account. */
+  acceptedAt: ts('accepted_at'),
+  revokedAt: ts('revoked_at'),
+});
 
 // ---------------------------------------------------------------------------
 // Double-entry ledger
@@ -314,6 +332,8 @@ export const items = pgTable(
     vaultProvider: text('vault_provider').notNull().default('internal'),
     storageLocation: text('storage_location'),
     photos: jsonb('photos').$type<string[]>().notNull().default([]),
+    /** Attribution or status for photos[0] (license credit, or a placeholder notice). */
+    photoCredit: text('photo_credit'),
     createdAt: ts('created_at').notNull().defaultNow(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },

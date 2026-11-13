@@ -1,7 +1,7 @@
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { createDb } from '@rip/db';
 import { buildApp } from './app';
-import { loadEnv } from './env';
+import { googleAudiences, list, loadEnv } from './env';
 import { appleTokenClient, jwtIdentityVerifier } from './identity';
 import {
   cloudflareClientIp,
@@ -34,9 +34,12 @@ const app = await buildApp({
   originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
   clientIp: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareClientIp : undefined,
   reviewAccount: env.REVIEW_ACCOUNT_EMAIL && env.REVIEW_ACCOUNT_CODE ? { email: env.REVIEW_ACCOUNT_EMAIL, code: env.REVIEW_ACCOUNT_CODE } : null,
+  web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' },
+  signup: { inviteOnly: env.INVITE_ONLY },
+  devRegionHeader: env.GEOIP_PROVIDER === 'header',
   payments: env.PAYMENTS_PROVIDER === 'coinflow' ? coinflowPayments(coinflow!) : fakePayments,
   email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!) : consoleEmailSender((m) => app.log.info(m)),
-  identity: jwtIdentityVerifier({ appleAudience: env.APPLE_BUNDLE_ID, googleAudience: env.GOOGLE_IOS_CLIENT_ID ?? null }),
+  identity: jwtIdentityVerifier({ appleAudience: env.APPLE_BUNDLE_ID, googleAudiences: googleAudiences(env) }),
   appleTokens:
     env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY
       ? appleTokenClient({ clientId: env.APPLE_BUNDLE_ID, teamId: env.APPLE_TEAM_ID, keyId: env.APPLE_KEY_ID, privateKey: env.APPLE_PRIVATE_KEY })

@@ -50,6 +50,20 @@
       "when": 1794510495549,
       "tag": "0006_shipping_withdrawals",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794541913556,
+      "tag": "0007_web_launch",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794542327443,
+      "tag": "0008_item_photo_credit",
+      "breakpoints": true
     }
   ]
 }

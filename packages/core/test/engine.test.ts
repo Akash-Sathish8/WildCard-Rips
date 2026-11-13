@@ -154,7 +154,7 @@ describe('fairness', () => {
         serverSeedHash: v.fairness.serverSeedHash,
         clientSeed: v.fairness.clientSeed,
         nonce: v.fairness.nonce,
-        poolSnapshot: v.fairness.poolSnapshot.map((e) => ({ entryId: '', ...e })),
+        poolSnapshot: v.fairness.poolSnapshot!.map((e) => ({ entryId: '', ...e })),
         selectedItemId: v.fairness.selectedItemId,
       });
       expect(res.problems).toEqual([]);

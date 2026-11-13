@@ -4,6 +4,7 @@ import { jwtIdentityVerifier, type AppleTokenClient, type IdentityVerifier } fro
 
 export const APPLE_AUD = 'dev.akash.Rip';
 export const GOOGLE_AUD = 'test-client.apps.googleusercontent.com';
+export const GOOGLE_WEB_AUD = 'test-web-client.apps.googleusercontent.com';
 
 /** A local key set standing in for Apple's and Google's, so the real verifier runs in tests. */
 export async function testIdentity(opts: { google?: boolean } = {}) {
@@ -12,7 +13,7 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
   const keys = createLocalJWKSet({ keys: [jwk] });
   const verifier: IdentityVerifier = jwtIdentityVerifier({
     appleAudience: APPLE_AUD,
-    googleAudience: opts.google === false ? null : GOOGLE_AUD,
+    googleAudiences: opts.google === false ? [] : [GOOGLE_AUD, GOOGLE_WEB_AUD],
     appleKeys: keys,
     googleKeys: keys,
   });

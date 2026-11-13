@@ -26,6 +26,8 @@ export type DomainErrorCode =
   | 'SHIP_REGION_BLOCKED'
   | 'ACCOUNT_BLOCKED'
   | 'PAYOUT_ACCOUNT_REQUIRED'
+  | 'INVITE_REQUIRED'
+  | 'REAUTH_REQUIRED'
   | 'INTERNAL';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
@@ -57,6 +59,8 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   SHIP_REGION_BLOCKED: 451,
   ACCOUNT_BLOCKED: 403,
   PAYOUT_ACCOUNT_REQUIRED: 409,
+  INVITE_REQUIRED: 403,
+  REAUTH_REQUIRED: 403,
 };
 
 export class DomainError extends Error {

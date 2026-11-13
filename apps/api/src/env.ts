@@ -25,6 +25,8 @@ const EnvSchema = z.object({
    * registers the `wildcardrips` scheme. Must be allow-listed in the Coinflow dashboard.
    */
   COINFLOW_RETURN_URL: z.string().url().default('wildcardrips://coinflow/return'),
+  /** The same for the web app (requests with `X-Rip-Client: web`): an https page that picks the flow back up. */
+  COINFLOW_RETURN_URL_WEB: optional(z.string().url()),
   /** Shown on Coinflow's checkout as the address customers can contact. */
   SUPPORT_EMAIL: optional(z.string().email()),
   /** `header` trusts X-Dev-Region (dev and tests only). `cloudflare` reads Cloudflare's visitor location headers. */
@@ -58,6 +60,18 @@ const EnvSchema = z.object({
   /** Google Sign-In audience: the iOS OAuth client id. Unset turns Google sign-in off. */
   GOOGLE_IOS_CLIENT_ID: optional(z.string().min(1)),
   /**
+   * More Google audiences, comma-separated: the web app's OAuth client id. A token is accepted
+   * if it was issued to any of these or to GOOGLE_IOS_CLIENT_ID.
+   */
+  GOOGLE_CLIENT_IDS: optional(z.string().min(1)),
+  /**
+   * Origins the web app is served from, comma-separated (CORS and the cookie-session CSRF check),
+   * e.g. `https://app.ripwildcard.com`. Unset: http://localhost:5173 outside production, none in production.
+   */
+  WEB_ORIGINS: optional(z.string()),
+  /** Invite-only launch: only emails in the `invites` table can create an account. */
+  INVITE_ONLY: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  /**
    * Cash withdrawals. Off until counsel and the payment processor sign off; the app shows
    * the Withdraw section as closed while this is false.
    */
@@ -73,6 +87,12 @@ const EnvSchema = z.object({
 
 export type Env = z.infer<typeof EnvSchema>;
 
+/** A comma-separated setting as a list, blanks dropped. */
+export const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+
+/** Every Google audience the API accepts (iOS + web). */
+export const googleAudiences = (env: Env): string[] => [...new Set([...list(env.GOOGLE_IOS_CLIENT_ID), ...list(env.GOOGLE_CLIENT_IDS)])];
+
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = EnvSchema.safeParse({ ...source, API_PORT: source.API_PORT || source.PORT || undefined });
   if (!parsed.success) {
@@ -80,6 +100,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Invalid environment:\n${lines}`);
   }
   const env = parsed.data;
+  // The web app's dev server (apps/web) unless told otherwise; production must name its origins.
+  if (env.NODE_ENV !== 'production') {
+    env.WEB_ORIGINS ??= 'http://localhost:5173';
+    env.COINFLOW_RETURN_URL_WEB ??= 'http://localhost:5173/wallet/return';
+  }
   if (env.NODE_ENV === 'production' && env.GEOIP_PROVIDER === 'header') {
     throw new Error('GEOIP_PROVIDER=header trusts a client header and is not allowed in production');
   }
@@ -111,6 +136,22 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (env.NODE_ENV === 'production' && env.WITHDRAWALS_ENABLED && env.PAYOUTS_PROVIDER === 'fake') {
     throw new Error('WITHDRAWALS_ENABLED needs a real PAYOUTS_PROVIDER in production');
+  }
+  for (const origin of list(env.WEB_ORIGINS)) {
+    let url: URL;
+    try {
+      url = new URL(origin);
+    } catch {
+      throw new Error(`WEB_ORIGINS: ${origin} is not a URL`);
+    }
+    if (url.origin !== origin) throw new Error(`WEB_ORIGINS: write ${origin} as ${url.origin} (scheme://host[:port], no path)`);
+    if (env.NODE_ENV === 'production' && url.protocol !== 'https:') throw new Error(`WEB_ORIGINS: ${origin} must be https in production`);
+  }
+  if (list(env.WEB_ORIGINS).length > 0 && env.PAYMENTS_PROVIDER === 'coinflow' && !env.COINFLOW_RETURN_URL_WEB) {
+    throw new Error('COINFLOW_RETURN_URL_WEB is required when WEB_ORIGINS lets the web app take payments');
+  }
+  if (env.NODE_ENV === 'production' && env.COINFLOW_RETURN_URL_WEB && !env.COINFLOW_RETURN_URL_WEB.startsWith('https://')) {
+    throw new Error('COINFLOW_RETURN_URL_WEB must be https in production');
   }
   if (env.ALERT_EMAIL && (!env.RESEND_API_KEY || !env.EMAIL_FROM)) {
     throw new Error('ALERT_EMAIL requires RESEND_API_KEY and EMAIL_FROM');

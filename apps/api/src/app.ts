@@ -1,8 +1,10 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
 import { DomainError, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
-import { bearerToken, userForToken, type UserRow } from './auth';
+import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
+import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-session';
 import type { AppleTokenClient, IdentityVerifier } from './identity';
 import type { PayoutsProvider } from './coinflow';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
@@ -34,12 +36,20 @@ export interface AppDeps {
   emailAuthPerIp?: number;
   /** App Review's account: signs in with this fixed code instead of an emailed one. */
   reviewAccount?: { email: string; code: string } | null;
+  /** The web app: its origins (CORS + CSRF) and whether session cookies are Secure. Default: none allowed. */
+  web?: WebSessionConfig;
+  /** Who may create an account (invite-only launch). Default: anyone. */
+  signup?: SignupPolicy;
+  /** Development only: allow the X-Dev-Region header through CORS. */
+  devRegionHeader?: boolean;
   logger?: boolean;
 }
 
 declare module 'fastify' {
   interface FastifyRequest {
     user: UserRow | null;
+    /** When the current session was opened (sign-in time). Null when signed out. */
+    signedInAt: Date | null;
     rawBody?: string;
   }
 }
@@ -50,7 +60,10 @@ export function errorBody(code: string, message: string, details?: Record<string
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: deps.logger === false ? false : { redact: ['req.headers.authorization', `req.headers["${ORIGIN_SECRET_HEADER}"]`] },
+    logger:
+      deps.logger === false
+        ? false
+        : { redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', `req.headers["${ORIGIN_SECRET_HEADER}"]`] },
     bodyLimit: 64 * 1024,
   }).withTypeProvider<ZodTypeProvider>();
 
@@ -71,18 +84,47 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
   });
 
+  // Only JSON bodies. Fastify's default text/plain parser would let a plain cross-site form post through.
+  app.removeContentTypeParser('text/plain');
+
+  const web: WebSessionConfig = deps.web ?? { secure: true, origins: [] };
+  // The web app on its own origin (app.ripwildcard.com) calls the API with the session cookie.
+  // Registered before the auth hooks, so refusals carry CORS headers and the app can read them.
+  await app.register(cors, {
+    origin: (origin, cb) => cb(null, origin !== undefined && web.origins.includes(origin)),
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    allowedHeaders: ['content-type', 'idempotency-key', 'x-rip-client', ...(deps.devRegionHeader ? ['x-dev-region'] : [])],
+    maxAge: 600,
+  });
+
   app.decorateRequest('user', null);
+  app.decorateRequest('signedInAt', null);
   if (deps.originSecret) {
     const secret = deps.originSecret;
     app.addHook('onRequest', async (req) => {
-      // The host's health check calls the container directly.
-      if (req.url === '/health') return;
+      // The host's health checks call the container directly.
+      const path = req.url.split('?')[0];
+      if (path === '/health' || path === '/health/ready') return;
       if (!cameThroughCloudflare(req, secret)) throw new DomainError('FORBIDDEN', 'Not available at this address');
     });
   }
   app.addHook('onRequest', async (req) => {
-    const token = bearerToken(req);
-    req.user = token ? await userForToken(deps.ctx.db, token, deps.ctx.now()) : null;
+    // iOS: Bearer token. Web: the httpOnly session cookie, which the browser attaches by itself,
+    // so cookie-authenticated writes must also prove they come from our own origin.
+    let token = bearerToken(req);
+    if (!token) {
+      token = cookieToken(req, web);
+      if (token) assertSameOrigin(req, web);
+    }
+    const session = token ? await sessionForToken(deps.ctx.db, token, deps.ctx.now()) : null;
+    req.user = session?.user ?? null;
+    req.signedInAt = session?.signedInAt ?? null;
+  });
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('x-content-type-options', 'nosniff');
+    // Every response is per user or changes often; nothing should sit in a shared cache.
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
   });
 
   app.setErrorHandler((err, req, reply) => {

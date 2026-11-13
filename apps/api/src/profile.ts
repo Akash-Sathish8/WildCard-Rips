@@ -7,7 +7,7 @@ import { addressFor, type UserRow } from './auth';
 export const MINIMUM_AGE = 18;
 
 /** The "Last updated" date on the live Terms page (apps/site/terms.html). Bump it with every Terms change. */
-export const TERMS_VERSION = '2026-11-09';
+export const TERMS_VERSION = '2026-11-13';
 
 /** The 50 states plus DC. Territories are out of scope for now. */
 export const US_STATES = [

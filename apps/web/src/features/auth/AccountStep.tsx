@@ -1,0 +1,456 @@
+/**
+ * Port of apps/ios/Rip/Features/Onboarding/AccountStep.swift: create an account or sign in.
+ * On the web it's Google and email (Sign in with Apple is iOS only); email is a password, then a
+ * 6-digit code. New on the web, in the same style: "Forgot?" (email → code + new password) and the
+ * invite gate (INVITE_REQUIRED) with a link to request an invite.
+ */
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { ApiError, api } from '../../api/client';
+import type { User } from '../../api/types';
+import { useApp } from '../../app/model';
+import { PrimaryButton } from '../../design/components';
+import { BottleTurntable } from './BottleTurntable';
+import { takeOutcome } from './google';
+import { GoogleButton } from './GoogleButton';
+import { ExclamationCircleFill } from './icons';
+import { LINKS } from './links';
+import './auth.css';
+
+
+type Mode = 'providers' | 'email' | 'code' | 'forgot' | 'reset' | 'invite';
+type Method = 'google' | 'email';
+
+const PASSWORD_MIN = 8;
+
+/** `?step=email` (or `code`) opens that step directly, like iOS's DEMO_ONBOARDING_STEP. */
+function initialMode(): Mode {
+  const step = new URLSearchParams(location.search).get('step');
+  return step === 'email' ? 'email' : step === 'code' ? 'code' : 'providers';
+}
+
+/**
+ * Development only: "user" / "pwd" signs straight in as the seeded demo account (iOS DevLogin).
+ * Compiled out of production builds, so a shipped app has no fixed login.
+ */
+const DevLogin = {
+  matches: (email: string, password: string) => import.meta.env.DEV && email.trim().toLowerCase() === 'user' && password === 'pwd',
+  async signIn(): Promise<User> {
+    const email = 'demo@rip.local';
+    const start = await api.startEmailAuth(email, 'wildcard-demo');
+    if (!start.devCode) throw new Error('Dev login needs the local API with console email.');
+    return (await api.verifyEmailAuth(email, start.devCode)).user;
+  },
+};
+
+/** Stagger index for the entrance (Motion.entrance's `index`). */
+const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
+
+export function AccountStep() {
+  const { didSignIn } = useApp();
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [email, setEmail] = useState(() => (initialMode() === 'code' ? 'you@example.com' : ''));
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [working, setWorking] = useState<Method | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [invite, setInvite] = useState<string>('');
+  const workingRef = useRef<Method | null>(null);
+
+  const emailField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const codeField = useRef<HTMLInputElement>(null);
+
+  const normalizedEmail = email.trim().toLowerCase();
+
+  const begin = (m: Method) => {
+    workingRef.current = m;
+    setWorking(m);
+    setError(null);
+  };
+  const end = () => {
+    workingRef.current = null;
+    setWorking(null);
+  };
+
+  const switchTo = useCallback((next: Mode) => {
+    setError(null);
+    setMode(next);
+  }, []);
+
+  // A Google sign-in that finished on the callback page (popup blocked) left word of how it went.
+  useEffect(() => {
+    let outcome = null;
+    try {
+      outcome = takeOutcome(sessionStorage);
+    } catch {
+      outcome = null;
+    }
+    if (outcome?.kind === 'invite') {
+      setInvite(outcome.message);
+      setMode('invite');
+    } else if (outcome?.kind === 'error') {
+      setError(outcome.message);
+    }
+  }, []);
+
+  // Focus the step's first field, like iOS's @FocusState on appear and on each switch.
+  useEffect(() => {
+    if (mode === 'email' || mode === 'forgot') emailField.current?.focus({ preventScroll: true });
+    else if (mode === 'code' || mode === 'reset') codeField.current?.focus({ preventScroll: true });
+  }, [mode]);
+
+  /** Errors that change the screen (the invite gate) or show under the buttons. */
+  const fail = (e: unknown) => {
+    if (e instanceof ApiError && e.code === 'INVITE_REQUIRED') {
+      setInvite(e.message);
+      switchTo('invite');
+      return;
+    }
+    setError(messageOf(e));
+  };
+
+  const signedIn = async (user: User) => {
+    await didSignIn(user);
+  };
+
+  // MARK: Google
+
+  const google = async (idToken: string, rawNonce: string) => {
+    if (workingRef.current) return;
+    begin('google');
+    try {
+      const res = await api.signInWithGoogle(idToken, rawNonce);
+      await signedIn(res.user);
+    } catch (e) {
+      fail(e);
+    } finally {
+      end();
+    }
+  };
+
+  // MARK: Email
+
+  const canSendCode = DevLogin.matches(email, password) || (email.includes('@') && password.length > 0);
+
+  const sendCode = async () => {
+    if (workingRef.current || !canSendCode) return;
+    begin('email');
+    try {
+      if (DevLogin.matches(email, password)) {
+        await signedIn(await DevLogin.signIn());
+        return;
+      }
+      const res = await api.startEmailAuth(normalizedEmail, password);
+      // The local API hands back the code (no inbox in development).
+      setCode(res.devCode ?? '');
+      switchTo('code');
+    } catch (e) {
+      fail(e);
+    } finally {
+      end();
+    }
+  };
+
+  const verifyCode = async (value = code) => {
+    if (workingRef.current || value.length !== 6) return;
+    begin('email');
+    try {
+      const res = await api.verifyEmailAuth(normalizedEmail, value);
+      await signedIn(res.user);
+    } catch (e) {
+      fail(e);
+    } finally {
+      end();
+    }
+  };
+
+  const onCodeInput = (raw: string) => {
+    const digits = raw.replace(/\D/g, '').slice(0, 6);
+    setCode(digits);
+    // Submits on the sixth digit.
+    if (digits.length === 6 && mode === 'code') void verifyCode(digits);
+  };
+
+  // MARK: Forgot password
+
+  const startReset = async () => {
+    if (workingRef.current || !email.includes('@')) return;
+    begin('email');
+    try {
+      const res = await api.startPasswordReset(normalizedEmail);
+      setCode(res.devCode ?? '');
+      setNewPassword('');
+      switchTo('reset');
+    } catch (e) {
+      fail(e);
+    } finally {
+      end();
+    }
+  };
+
+  const canFinishReset = code.length === 6 && newPassword.length >= PASSWORD_MIN;
+
+  const finishReset = async () => {
+    if (workingRef.current || !canFinishReset) return;
+    begin('email');
+    try {
+      const res = await api.finishPasswordReset(normalizedEmail, code, newPassword);
+      await signedIn(res.user);
+    } catch (e) {
+      fail(e);
+    } finally {
+      end();
+    }
+  };
+
+  const submit = (fn: () => Promise<void>) => (e: FormEvent) => {
+    e.preventDefault();
+    void fn();
+  };
+
+  // MARK: View
+
+  const title = {
+    providers: (
+      <>
+        Pull your next
+        <br />
+        signature scent.
+      </>
+    ),
+    email: 'Sign in with email',
+    code: 'Check your email',
+    forgot: 'Reset your password',
+    reset: 'Check your email',
+    invite: 'You’re early.',
+  }[mode];
+
+  const subtitle = {
+    providers: 'Keep, sell back, or ship.',
+    email: "We'll email you a code to confirm.",
+    code: `Enter the code sent to ${normalizedEmail}.`,
+    forgot: "We'll email you a code to set a new password.",
+    reset: `Enter the code sent to ${normalizedEmail} and choose a new password.`,
+    invite: invite || "WildCard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.",
+  }[mode];
+
+  return (
+    <div className={`acct ${mode === 'providers' ? 'has-hero' : ''}`}>
+      {mode === 'providers' && <BottleTurntable className="acct-hero enter" />}
+
+      <div className="acct-column">
+        <h1 key={`t-${mode}`} className="acct-title enter" style={stagger(1)}>
+          {title}
+        </h1>
+        <p key={`s-${mode}`} className="acct-subtitle enter" style={stagger(2)}>
+          {subtitle}
+        </p>
+
+        {/* The sign-in options sit at the bottom, in thumb reach; the space above flexes. */}
+        <div className="acct-spacer" />
+
+        <div key={mode} className="acct-actions enter swap" style={stagger(3)}>
+          {mode === 'providers' && (
+            <div className="acct-stack">
+              <GoogleButton
+                loading={working === 'google'}
+                disabled={working !== null}
+                onCredential={(token, nonce) => void google(token, nonce)}
+                onError={(m) => setError(m)}
+              />
+              <button type="button" className="acct-text-btn strong" disabled={working !== null} onClick={() => switchTo('email')}>
+                Continue with email
+              </button>
+            </div>
+          )}
+
+          {mode === 'email' && (
+            <form className="acct-stack" onSubmit={submit(sendCode)} noValidate>
+              {/* username + current-password let the browser offer saved logins. */}
+              <input
+                ref={emailField}
+                className="input"
+                type="email"
+                name="username"
+                placeholder="Email"
+                aria-label="Email"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="next"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    passwordField.current?.focus();
+                  }
+                }}
+              />
+              <div className="acct-password">
+                <input
+                  ref={passwordField}
+                  className="input"
+                  type="password"
+                  name="password"
+                  placeholder="Password"
+                  aria-label="Password"
+                  autoComplete="current-password"
+                  enterKeyHint="go"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button type="button" className="acct-forgot" aria-label="Forgot password?" onClick={() => switchTo('forgot')}>
+                  Forgot?
+                </button>
+              </div>
+              <p className="acct-hint">New here? Choose at least 8 characters.</p>
+              <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canSendCode}>
+                Continue
+              </PrimaryButton>
+              <button type="button" className="acct-text-btn" onClick={() => switchTo('providers')}>
+                Other options
+              </button>
+            </form>
+          )}
+
+          {mode === 'code' && (
+            <form className="acct-stack" onSubmit={submit(() => verifyCode())} noValidate>
+              <input
+                ref={codeField}
+                className="input"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={6}
+                placeholder="6-digit code"
+                aria-label="6-digit code"
+                value={code}
+                onChange={(e) => onCodeInput(e.target.value)}
+              />
+              <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || code.length < 6}>
+                Sign in
+              </PrimaryButton>
+              <button
+                type="button"
+                className="acct-text-btn"
+                onClick={() => {
+                  setCode('');
+                  setPassword('');
+                  switchTo('email');
+                }}
+              >
+                Change email
+              </button>
+            </form>
+          )}
+
+          {mode === 'forgot' && (
+            <form className="acct-stack" onSubmit={submit(startReset)} noValidate>
+              <input
+                ref={emailField}
+                className="input"
+                type="email"
+                name="username"
+                placeholder="Email"
+                aria-label="Email"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="send"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+              <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !email.includes('@')}>
+                Send code
+              </PrimaryButton>
+              <button type="button" className="acct-text-btn" onClick={() => switchTo('email')}>
+                Back to sign in
+              </button>
+            </form>
+          )}
+
+          {mode === 'reset' && (
+            <form className="acct-stack" onSubmit={submit(finishReset)} noValidate>
+              <input
+                ref={codeField}
+                className="input"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]*"
+                maxLength={6}
+                placeholder="6-digit code"
+                aria-label="6-digit code"
+                value={code}
+                onChange={(e) => onCodeInput(e.target.value)}
+              />
+              <input
+                className="input"
+                type="password"
+                name="new-password"
+                placeholder="New password"
+                aria-label="New password"
+                autoComplete="new-password"
+                enterKeyHint="go"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+              <p className="acct-hint">At least 8 characters.</p>
+              <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canFinishReset}>
+                Set password
+              </PrimaryButton>
+              <button
+                type="button"
+                className="acct-text-btn"
+                onClick={() => {
+                  setCode('');
+                  switchTo('forgot');
+                }}
+              >
+                Change email
+              </button>
+            </form>
+          )}
+
+          {mode === 'invite' && (
+            <div className="acct-stack">
+              <a className="btn btn-primary" href={LINKS.site} target="_blank" rel="noopener noreferrer">
+                <span>Request an invite</span>
+              </a>
+              <button type="button" className="acct-text-btn" onClick={() => switchTo('providers')}>
+                Other options
+              </button>
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <p className="acct-error" role="alert">
+            <ExclamationCircleFill size={13} />
+            <span>{error}</span>
+          </p>
+        )}
+
+        {/* You agree on the next screen (one switch for 18+ and the Terms); the links are here to read first. */}
+        <p className="acct-footer">
+          18+. Availability varies by state.
+          <br />
+          <a href={LINKS.terms} target="_blank" rel="noopener noreferrer">
+            Terms
+          </a>
+          {' · '}
+          <a href={LINKS.privacy} target="_blank" rel="noopener noreferrer">
+            Privacy Policy
+          </a>
+        </p>
+      </div>
+    </div>
+  );
+}

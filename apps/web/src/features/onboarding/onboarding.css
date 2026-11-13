@@ -1,0 +1,727 @@
+/* Onboarding (OnboardingFlow.swift, EligibilityStep.swift, HowItWorksView.swift). */
+
+/*
+ * The system pieces these screens use (a Form, the navigation bar, the page dots) draw in
+ * UIKit's own label colours rather than the app's theme, so these do too.
+ */
+.ob-screen,
+.hiw {
+  --sys-label: #000;
+  --sys-secondary-label: rgb(60 60 67 / 0.6);
+  --sys-progress-track: rgb(224 224 224);
+  --sys-switch-off: rgb(197 197 199);
+  --sys-dot-off: rgb(215 215 214);
+  --glass-fill: rgb(254 254 253);
+  --glass-edge: rgb(0 0 0 / 0);
+  --glass-shadow: 0 6px 22px rgb(0 0 0 / 0.07), 0 0 1px rgb(0 0 0 / 0.04);
+  --form-radius: 26px;
+}
+@media (prefers-color-scheme: dark) {
+  .ob-screen,
+  .hiw {
+    --sys-label: #fff;
+    --sys-secondary-label: rgb(235 235 245 / 0.6);
+    --sys-progress-track: rgb(49 49 52);
+    --sys-switch-off: rgb(83 83 88);
+    --sys-dot-off: rgb(47 47 48);
+    --glass-fill: rgb(26 26 28);
+    --glass-edge: rgb(255 255 255 / 0.17);
+    --glass-shadow: none;
+  }
+}
+
+.ob-phase {
+  animation: ob-fade var(--dur-fade) var(--ease-fade);
+}
+
+/* One step of the stack: bar, content, pinned footer. */
+.ob-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  background: var(--background);
+}
+.ob-screen.ob-push {
+  animation: ob-push var(--dur-standard) var(--spring-standard) both;
+}
+.ob-screen.ob-pop {
+  animation: ob-pop var(--dur-standard) var(--spring-standard) both;
+}
+@keyframes ob-push {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes ob-pop {
+  from {
+    transform: translateX(-30%);
+    opacity: 0.6;
+  }
+}
+@keyframes ob-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-screen.ob-push,
+  .ob-screen.ob-pop {
+    animation: ob-fade var(--dur-fade) var(--ease-fade) both;
+  }
+}
+
+/* Navigation bar: 54pt under the status bar, glass buttons 44pt round. */
+.ob-bar {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  height: 54px;
+  padding: 0 16px;
+}
+.ob-bar-side {
+  display: flex;
+}
+.ob-bar-side.end {
+  justify-content: flex-end;
+}
+.ob-progress {
+  position: relative;
+  width: 120px;
+  height: 4px;
+  margin-top: 20px;
+  border-radius: 2px;
+  background: var(--sys-progress-track);
+  overflow: hidden;
+}
+.ob-progress > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--text-primary);
+  transition: width var(--dur-standard) var(--spring-standard);
+}
+.ob-bar-title {
+  margin: 0;
+  align-self: center;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+  color: var(--sys-label);
+}
+
+.glass-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  color: var(--text-primary);
+  background: var(--glass-fill);
+  box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--glass-edge);
+  transition: transform var(--dur-press) var(--ease-press);
+}
+.glass-btn:active {
+  transform: scale(0.94);
+}
+.glass-btn.capsule {
+  padding: 0 16px;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+/* The More menu: a floating panel under the button. */
+.ob-menu {
+  position: relative;
+}
+.ob-menu-panel {
+  position: absolute;
+  top: 52px;
+  right: 0;
+  min-width: 230px;
+  padding: 6px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  -webkit-backdrop-filter: saturate(1.8) blur(24px);
+  backdrop-filter: saturate(1.8) blur(24px);
+  box-shadow:
+    0 0 0 0.5px var(--hairline),
+    0 12px 40px rgb(0 0 0 / 0.16);
+  transform-origin: top right;
+  animation: ob-menu-in var(--dur-snappy) var(--spring-standard);
+}
+.ob-menu-panel button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 16px;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--sys-label);
+  text-align: left;
+}
+.ob-menu-panel button:hover,
+.ob-menu-panel button:focus-visible {
+  background: var(--surface-pressed);
+  outline: none;
+}
+.ob-menu-panel button.destructive {
+  color: var(--negative);
+}
+@keyframes ob-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ob-menu-panel {
+    animation: ob-fade var(--dur-fade) var(--ease-fade);
+  }
+}
+
+/* The step's main button, pinned above the home indicator on the app background. */
+.ob-footer {
+  flex: none;
+  display: flex;
+  gap: 12px;
+  padding: 10px 20px calc(8px + var(--safe-bottom));
+  background: var(--background);
+}
+
+/* MARK: Eligibility: a system inset-grouped Form. */
+.ob-form {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px 24px;
+}
+.ob-large-title {
+  margin: 2.67px 0 0;
+  padding: 0;
+  font-size: var(--text-large-title);
+  line-height: 41px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--sys-label);
+}
+.form-section + .form-section {
+  margin-top: 0;
+}
+.form-header {
+  margin: 18.33px 0 0;
+  padding: 0 16px;
+  font-size: var(--text-headline);
+  line-height: 20.3px;
+  font-weight: 600;
+  color: var(--sys-secondary-label);
+}
+.form-group {
+  margin-top: 10px;
+  border-radius: var(--form-radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.form-section:not(:has(.form-header)) .form-group {
+  margin-top: 23px;
+}
+.form-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 52px;
+  margin: 0;
+  padding: 11px 14px 11px 16px;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--sys-label);
+}
+.form-footer {
+  margin: 6.33px 0 0;
+  padding: 0 16px;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--sys-secondary-label);
+}
+.form-footer svg {
+  flex: none;
+  margin-top: 2.5px;
+}
+.form-footer.negative {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--negative);
+  animation: ob-fade var(--dur-snappy) var(--ease-fade);
+}
+.form-footer a {
+  color: var(--text-secondary);
+}
+.form-footer a:hover {
+  text-decoration: underline;
+}
+.form-error {
+  justify-content: flex-start;
+  gap: 8px;
+  color: var(--negative);
+}
+
+/* Picker("State") with the menu style: the choice and ⌃⌄ on the right; the native list opens. */
+.form-picker {
+  padding-right: 17px;
+  cursor: pointer;
+}
+.form-picker-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-primary);
+}
+.form-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+.form-picker:has(select:focus-visible) {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
+  border-radius: var(--form-radius);
+}
+
+.form-toggle {
+  min-height: 72.33px;
+  cursor: pointer;
+}
+.form-toggle > span {
+  max-width: 270px;
+}
+
+/* Toggle, iOS 26: a 63×28 track, a 37×24 capsule knob. */
+.switch {
+  flex: none;
+  position: relative;
+  width: 63px;
+  height: 28px;
+  margin: 0;
+  border-radius: 14px;
+  background: var(--sys-switch-off);
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  transition: background-color var(--dur-snappy) var(--ease-fade);
+}
+.switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 37px;
+  height: 24px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  transition: transform var(--dur-snappy) var(--spring-standard);
+}
+.switch:checked {
+  background: var(--positive);
+}
+.switch:checked::before {
+  transform: translateX(22px);
+}
+.switch:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+/* MARK: How it works */
+.hiw {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+.hiw-sheet {
+  height: calc(100dvh - var(--safe-top) - 12px);
+}
+.hiw-nav {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 70px;
+  padding: 0 16px;
+}
+.hiw-nav h2 {
+  /* Level with Done: both centred on the bar's 44pt row. */
+  position: absolute;
+  top: 16px;
+  left: 96px;
+  right: 96px;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  margin: 0;
+  text-align: center;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+  color: var(--sys-label);
+}
+.hiw-nav .glass-btn {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+}
+
+.hiw-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.hiw-pager {
+  display: flex;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  outline: none;
+}
+.hiw-pager::-webkit-scrollbar {
+  display: none;
+}
+.hiw-page {
+  flex: 0 0 100%;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  container-type: size;
+}
+.hiw-page-scroll {
+  height: 100%;
+  overflow-y: auto;
+  padding: 8px 24px 56px; /* room for the page dots */
+}
+/* Art takes what the words leave: min(width − 48, 48% of the page height). */
+.hiw-art {
+  --side: min(100cqw - 48px, 48cqh);
+  position: relative;
+  width: var(--side);
+  height: var(--side);
+  margin: 0 auto;
+}
+.hiw-title {
+  margin: 23.33px 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-large-title);
+  line-height: 41.67px;
+  font-weight: 400;
+  color: var(--text-primary);
+}
+.hiw-text {
+  margin: 8.67px 0 0;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--text-secondary);
+}
+.hiw-details {
+  margin-top: 14px;
+}
+.hiw-details-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hiw-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 12.83px;
+  display: flex;
+  transform: translateX(-50%);
+}
+.hiw-dot {
+  width: 17.67px;
+  height: 8px;
+  display: grid;
+  place-items: center;
+}
+.hiw-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sys-dot-off);
+  transition: background-color var(--dur-snappy) var(--ease-fade);
+}
+.hiw-dot[aria-current='true']::before {
+  background: var(--text-primary);
+}
+
+.hiw-footer > .btn {
+  flex: 1;
+}
+
+/* Pick a pack: three boxes, the best one in front and a touch lower. */
+.hiw-packs {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.hiw-packs-stack {
+  --w: calc(var(--side) * 0.37);
+  display: grid;
+  width: var(--w);
+}
+.hiw-pack {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: center;
+  width: 100%;
+}
+.hiw-pack.left {
+  transform: translateX(calc(var(--w) * -0.86));
+}
+.hiw-pack.right {
+  transform: translateX(calc(var(--w) * 0.86));
+}
+.hiw-pack.front {
+  transform: translateY(calc(var(--side) * 0.03));
+}
+
+/* Rip it open: the stage, always dark. */
+.hiw-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--radius-large);
+  background: var(--stage);
+  box-shadow: inset 0 0 0 1px var(--stage-hairline);
+}
+.hiw-stage-play {
+  position: absolute;
+  inset: 0;
+  animation: ob-fade var(--dur-fade) var(--ease-fade);
+}
+
+/* Cards: Keep/sell/ship, the receipt, the proof. */
+.hiw-card-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+}
+.hiw-card {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  padding: 20px;
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.hiw-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.hiw-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.hiw-receipt > * {
+  position: relative;
+}
+.hiw-rosette {
+  position: absolute !important;
+  inset: -40px;
+  width: calc(100% + 80px);
+  height: calc(100% + 80px);
+  pointer-events: none;
+}
+.hiw-labeled {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+}
+.hiw-labeled > :last-child {
+  color: var(--text-tertiary);
+  text-align: right;
+}
+.hiw-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.hiw-choice-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.hiw-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.hiw-choice svg {
+  flex: none;
+}
+.hiw-choice-title {
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.hiw-choice-detail {
+  margin-top: 2px;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-secondary);
+}
+.hiw-fair {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ProofRow */
+.proof-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0;
+}
+.proof-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 16px;
+  font-size: var(--text-caption);
+  line-height: var(--lh-caption);
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+.proof-copy {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  margin: -6px -7px -6px 0;
+  color: var(--text-tertiary);
+}
+.proof-copy.copied {
+  color: var(--positive);
+}
+.proof-row-value {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-family: var(--font-mono);
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+/* MARK: Delete account confirmation (an action sheet on iOS). */
+.ob-dialog {
+  padding: 24px 20px 20px;
+  text-align: center;
+}
+.ob-dialog-title {
+  margin: 0;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+}
+.ob-dialog-message {
+  margin: 8px 0 0;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+}
+.ob-dialog-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+}
+.ob-dialog-btn {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--text-headline);
+  font-weight: 600;
+  color: var(--text-primary);
+  transition: transform var(--dur-press) var(--ease-press);
+}
+.ob-dialog-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.ob-dialog-btn.destructive {
+  color: var(--negative);
+}
+.ob-dialog-btn.cancel {
+  font-weight: 400;
+}
+
+/* MARK: Wide screens: a centered column, like a sheet on the page. */
+@media (min-width: 768px) {
+  .ob-screen {
+    padding-top: 24px;
+  }
+  .ob-bar,
+  .ob-form,
+  .ob-footer,
+  .ob-screen > .hiw {
+    width: 100%;
+    max-width: 560px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .ob-footer {
+    padding-bottom: 32px;
+  }
+  /* The form is short: its button follows it rather than sitting at the bottom of the window. */
+  .ob-form {
+    flex: 0 1 auto;
+    padding-bottom: 16px;
+  }
+  .hiw-sheet {
+    height: min(820px, calc(100dvh - 48px));
+  }
+  .hiw-pager:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: -2px;
+  }
+}

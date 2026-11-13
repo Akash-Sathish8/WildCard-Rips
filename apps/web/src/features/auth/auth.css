@@ -1,0 +1,308 @@
+/* Account step (AccountStep.swift) and its turntable hero (BottleTurntable.swift). */
+
+/*
+ * SwiftUI sizes a one-line Text to the font's own line height (ascender + descender, about
+ * 1.19em for SF) and only adds the Dynamic Type leading between lines. These line heights do
+ * the same, so blocks land where the iOS layout puts them.
+ */
+.acct {
+  --lh-1-body: 20.3px;
+  --lh-1-subheadline: 17.9px;
+  --lh-1-footnote: 15.5px;
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+  background: var(--background);
+  overflow-x: clip;
+}
+
+.acct-hero {
+  flex: none;
+  /* containerRelativeFrame: 42% of the space between the safe areas, at most 380. */
+  height: min(calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 0.42), 380px);
+}
+
+.acct-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0 24px;
+}
+
+.acct-title {
+  margin: 23.33px 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-large-title);
+  line-height: 41.67px;
+  font-weight: 400;
+  color: var(--text-primary);
+  text-wrap: pretty;
+}
+.acct.has-hero .acct-title {
+  margin-top: 6.67px;
+}
+.acct-subtitle {
+  margin: 11.33px 0 0;
+  font-size: var(--text-body);
+  line-height: var(--lh-1-body);
+  color: var(--text-secondary);
+}
+
+.acct-spacer {
+  flex: 1;
+  min-height: 32px;
+}
+
+.acct-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  margin: 0;
+}
+
+/* Plain text buttons under the main one: "Continue with email", "Other options". */
+.acct-text-btn {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 8px 1px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-1-subheadline);
+  color: var(--text-secondary);
+  border-radius: var(--radius-small);
+}
+.acct-text-btn.strong {
+  align-self: stretch;
+  font-weight: 600;
+}
+.acct-text-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.acct-hint {
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-1-footnote);
+  color: var(--text-tertiary);
+}
+
+.acct-password {
+  position: relative;
+}
+.acct-password .input {
+  padding-right: 84px;
+}
+.acct-forgot {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  bottom: 0;
+  padding: 0 12px;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-radius: var(--radius-small);
+}
+
+.acct-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--negative);
+}
+.acct-error svg {
+  flex: none;
+  margin-top: 2.5px;
+}
+
+.acct-footer {
+  margin: 0;
+  /* 16 and 8 around two lines of 15.5 with 2.5 between, as SwiftUI lays them out. */
+  padding: 14.17px 0 7.33px;
+  text-align: center;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-tertiary);
+}
+.acct-footer a {
+  color: var(--text-secondary);
+}
+.acct-footer a:hover {
+  text-decoration: underline;
+}
+
+/* "Continue with Google": our secondary button with Google's G. */
+.google-btn-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.google-btn-label img {
+  flex: none;
+}
+
+/* Motion.entrance: fade and rise, staggered. Mode switches replay it on the new content. */
+.enter {
+  animation: acct-enter 320ms var(--ease-press) both;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+.enter.swap {
+  animation: acct-swap var(--dur-standard) var(--spring-standard) both;
+}
+@keyframes acct-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes acct-swap {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .enter,
+  .enter.swap {
+    animation: acct-fade var(--dur-fade) var(--ease-fade) both;
+  }
+}
+@keyframes acct-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Turntable */
+.turntable {
+  --tt-warm: 233 201 143;
+  --tt-spot-a: 0.16;
+  --tt-spot-b: 0.045;
+  --tt-plinth-a: 0.26;
+  --tt-plinth-b: 0.05;
+  --tt-rim: rgb(0 0 0 / 0.1);
+  position: relative;
+  width: 100%;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+.turntable:active {
+  cursor: grabbing;
+}
+@media (prefers-color-scheme: dark) {
+  .turntable {
+    --tt-spot-a: 0.24;
+    --tt-spot-b: 0.07;
+    --tt-plinth-a: 0.34;
+    --tt-plinth-b: 0.07;
+    --tt-rim: rgb(255 255 255 / 0.18);
+  }
+}
+/* The spotlight: a warm pool falling from above, starting under the status bar so it has no edge. */
+.turntable-spot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -80px;
+  bottom: -80px;
+  pointer-events: none;
+  background: radial-gradient(
+    circle var(--tt-spot, 340px) at 50% 0,
+    rgb(var(--tt-warm) / var(--tt-spot-a)),
+    rgb(var(--tt-warm) / var(--tt-spot-b)) 50%,
+    rgb(var(--tt-warm) / 0) 100%
+  );
+}
+/* Plinth light the bottles stand in, and its rim. */
+.turntable-plinth {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: 67%;
+  height: 30%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle var(--tt-plinth, 180px) at 50% 50%,
+    rgb(var(--tt-warm) / var(--tt-plinth-a)),
+    rgb(var(--tt-warm) / var(--tt-plinth-b)) 50%,
+    rgb(var(--tt-warm) / 0) 100%
+  );
+}
+.turntable-rim {
+  position: absolute;
+  left: 10%;
+  width: 80%;
+  top: calc(73% - 0.33px);
+  height: 18%;
+  overflow: visible;
+  pointer-events: none;
+}
+.turntable-ring {
+  position: absolute;
+  inset: 0;
+  animation: acct-fade 350ms var(--ease-fade) both;
+}
+.turntable-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+.turntable-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
+  -webkit-user-drag: none;
+}
+.turntable-filters {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Wide screens: the same column, centered, with the turntable above it. */
+@media (min-width: 768px) {
+  .acct {
+    align-items: center;
+    justify-content: center;
+    padding: 48px 24px;
+  }
+  .acct-hero {
+    width: min(560px, 100%);
+    height: 340px;
+  }
+  /* The spotlight spreads past the stage, so it never shows an edge on a wide page. */
+  .acct-hero .turntable-spot {
+    left: -50vw;
+    right: -50vw;
+    top: -100vh;
+    background: radial-gradient(
+      circle var(--tt-spot, 340px) at 50% calc(100vh - 80px),
+      rgb(var(--tt-warm) / var(--tt-spot-a)),
+      rgb(var(--tt-warm) / var(--tt-spot-b)) 50%,
+      rgb(var(--tt-warm) / 0) 100%
+    );
+  }
+  .acct-column {
+    flex: none;
+    width: min(440px, 100%);
+    padding: 0;
+  }
+  .acct-spacer {
+    flex: none;
+    height: 40px;
+  }
+}

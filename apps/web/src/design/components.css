@@ -339,7 +339,7 @@
 .sheet-bar-title {
   margin: 0;
   font-size: var(--text-headline);
-  line-height: normal;
+  line-height: var(--lh-tight);
   font-weight: 600;
   color: var(--sys-label);
   text-align: center;
@@ -359,7 +359,7 @@
   padding: 0 16px;
   border-radius: 999px;
   font-size: var(--text-body);
-  line-height: normal;
+  line-height: var(--lh-tight);
   color: var(--text-primary);
   white-space: nowrap;
   background: var(--glass-fill);

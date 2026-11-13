@@ -199,7 +199,7 @@
   margin: 18.33px 0 0;
   padding: 0 16px;
   font-size: var(--text-headline);
-  line-height: 20.3px;
+  line-height: var(--lh-tight);
   font-weight: 600;
   color: var(--sys-secondary-label);
 }

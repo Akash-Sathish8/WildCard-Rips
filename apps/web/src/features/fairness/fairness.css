@@ -182,7 +182,7 @@ button.ls-row:disabled {
 }
 .pull-title {
   font-size: var(--text-subheadline);
-  line-height: 17.9px;
+  line-height: var(--lh-tight);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -190,7 +190,7 @@ button.ls-row:disabled {
 }
 .pull-nonce {
   font-size: var(--text-footnote);
-  line-height: 15.5px;
+  line-height: var(--lh-tight);
   color: var(--text-tertiary);
 }
 .pull-status {

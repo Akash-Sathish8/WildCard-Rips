@@ -67,6 +67,19 @@ img {
   white-space: nowrap;
 }
 
+/*
+ * Line heights. SwiftUI sets a one-line Text at the font's own height (SF Pro: 1.1934 × the size,
+ * --lh-tight) and spaces wrapped lines at the Dynamic Type line height (--lh-*), with no
+ * half-leading above the first line or below the last. So: one-line text uses --lh-tight, wrapped
+ * text uses --lh-* with text-box: trim-both text (.t-wrapped), which comes out within ~1.3% of a
+ * line of SwiftUI (WebKit's text edges sit a hair inside SF's ascender and descender).
+ *
+ * The .t-* styles below keep --lh-* boxes: screens were measured and spaced around them, and
+ * switching every style at once made 9 of 23 screens worse by 0.2–2.8 percentage points. Use the
+ * rule for new or re-measured text (as the odds and Provable Odds sheets do). The utilities come
+ * after the styles so they win when combined (`t-footnote t-wrapped`).
+ */
+
 /* Text styles (Typography.swift). */
 .t-display { font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 600; letter-spacing: -0.6px; }
 .t-title { font-size: var(--text-title2); line-height: var(--lh-title2); font-weight: 600; }
@@ -93,3 +106,11 @@ img {
 .tabular { font-variant-numeric: tabular-nums; }
 .secondary { color: var(--text-secondary); }
 .tertiary { color: var(--text-tertiary); }
+
+/* The line-height rule above, as utilities. */
+.t-one-line {
+  line-height: var(--lh-tight);
+}
+.t-wrapped {
+  text-box: trim-both text;
+}

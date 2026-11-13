@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest';
+import { applyBps, formatMoney, formatMoneyCompact, oneIn, parseMoney, percentFromBps, percentFromPpm } from '../src/lib/money';
+
+describe('money (mirrors Money.swift)', () => {
+  it('formats', () => {
+    expect(formatMoney(0n)).toBe('$0.00');
+    expect(formatMoney(5n)).toBe('$0.05');
+    expect(formatMoney(-5n)).toBe('-$0.05');
+    expect(formatMoney(123456n)).toBe('$1,234.56');
+    expect(formatMoney(100000000n)).toBe('$1,000,000.00');
+    expect(formatMoneyCompact(2500n)).toBe('$25');
+    expect(formatMoneyCompact(305000n)).toBe('$3,050');
+    expect(formatMoneyCompact(2269n)).toBe('$22.69');
+  });
+
+  it('parses', () => {
+    expect(parseMoney('25')).toBe(2500n);
+    expect(parseMoney('25.5')).toBe(2550n);
+    expect(parseMoney('25.50')).toBe(2550n);
+    expect(parseMoney('$1,000')).toBe(100000n);
+    expect(parseMoney(' 7 ')).toBe(700n);
+    expect(parseMoney('1.234')).toBeNull();
+    expect(parseMoney('-5')).toBeNull();
+    expect(parseMoney('abc')).toBeNull();
+    expect(parseMoney('1.')).toBeNull();
+    expect(parseMoney('')).toBeNull();
+  });
+
+  it('applies basis points toward zero', () => {
+    expect(applyBps(999n, 9000)).toBe(899n);
+    expect(applyBps(10000n, 8000)).toBe(8000n);
+  });
+
+  it('formats odds', () => {
+    expect(percentFromBps(9020)).toBe('90.2%');
+    expect(percentFromPpm(0)).toBe('0%');
+    expect(percentFromPpm(99)).toBe('<0.01%');
+    expect(percentFromPpm(12500)).toBe('1.25%');
+    expect(percentFromPpm(620000)).toBe('62.0%');
+    expect(oneIn(12500)).toBe('1 in 80');
+    expect(oneIn(6000)).toBe('1 in 167');
+    expect(oneIn(1)).toBe('1 in 1,000,000');
+    expect(oneIn(0)).toBe('—');
+  });
+});

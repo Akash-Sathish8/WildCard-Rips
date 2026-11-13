@@ -1,0 +1,69 @@
+/**
+ * Integer cents. The API sends money as a decimal string ("2500" = $25.00); it never touches
+ * floating point. Ported from apps/ios/Rip/Core/Money.swift.
+ */
+export type Cents = bigint;
+
+export const MIN_DEPOSIT: Cents = 1_000n;
+export const MAX_DEPOSIT: Cents = 1_000_000n;
+
+/** From the API's string form. Throws on anything but an integer. */
+export function cents(raw: string): Cents {
+  if (!/^-?\d+$/.test(raw)) throw new TypeError(`Cents must be an integer string, got "${raw}"`);
+  return BigInt(raw);
+}
+
+/** value * bps / 10000, rounded toward zero (matches the server). */
+export function applyBps(value: Cents, bps: number): Cents {
+  return (value * BigInt(bps)) / 10_000n;
+}
+
+/** "$1,234.56", "-$0.05". */
+export function formatMoney(value: Cents): string {
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const dollars = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const rem = (abs % 100n).toString().padStart(2, '0');
+  return `${negative ? '-' : ''}$${dollars}.${rem}`;
+}
+
+/** Drops ".00" on whole-dollar amounts ("$25", "$3,050"); keeps real cents ("$22.69"). */
+export function formatMoneyCompact(value: Cents): string {
+  const full = formatMoney(value);
+  return value % 100n === 0n ? full.slice(0, -3) : full;
+}
+
+/** Parses "25", "25.5", "25.50", "$1,000". Rejects more than two decimals and negatives. */
+export function parseMoney(input: string): Cents | null {
+  const s = input.trim().replaceAll('$', '').replaceAll(',', '');
+  const parts = s.split('.');
+  if (parts.length > 2) return null;
+  const [whole, frac] = parts as [string, string | undefined];
+  if (!/^\d+$/.test(whole)) return null;
+  let f = 0n;
+  if (frac !== undefined) {
+    if (!/^\d{1,2}$/.test(frac)) return null;
+    f = BigInt(frac.length === 1 ? `${frac}0` : frac);
+  }
+  return BigInt(whole) * 100n + f;
+}
+
+/** Ratio.swift: "90.2%" from basis points. */
+export function percentFromBps(bps: number, decimals = 1): string {
+  return `${(bps / 100).toFixed(decimals)}%`;
+}
+
+/** "1.25%" from parts per million; "<0.01%" for tiny odds. */
+export function percentFromPpm(ppm: number): string {
+  if (ppm === 0) return '0%';
+  if (ppm < 100) return '<0.01%';
+  const pct = ppm / 10_000;
+  return pct >= 10 ? `${pct.toFixed(1)}%` : `${pct.toFixed(2)}%`;
+}
+
+/** "1 in 48" style odds. */
+export function oneIn(ppm: number): string {
+  if (ppm <= 0) return '—';
+  const n = Math.floor((1_000_000 + Math.floor(ppm / 2)) / ppm);
+  return `1 in ${n.toLocaleString('en-US')}`;
+}

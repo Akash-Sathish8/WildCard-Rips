@@ -1,0 +1,145 @@
+/* App shell: tab bar (iOS 26 floating glass), page scaffold with a large title. */
+
+.app {
+  min-height: 100dvh;
+  background: var(--background);
+}
+
+/* Large-title page, like a NavigationStack with .navigationTitle + large display mode. */
+.page {
+  padding: calc(var(--safe-top) + 52px) 16px calc(var(--safe-bottom) + 120px);
+  max-width: 1120px;
+  margin: 0 auto;
+}
+.page-title {
+  margin: 0 0 8px;
+  font-size: var(--text-large-title);
+  line-height: var(--lh-large-title);
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+.page-toolbar {
+  position: fixed;
+  top: calc(var(--safe-top) + 6px);
+  right: 16px;
+  z-index: 20;
+  display: flex;
+  gap: 8px;
+}
+
+/* Floating tab bar (phones). */
+.tabbar {
+  position: fixed;
+  left: 21px;
+  right: 21px;
+  bottom: calc(var(--safe-bottom) + 21px);
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: 62px;
+  padding: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  -webkit-backdrop-filter: saturate(1.8) blur(20px);
+  backdrop-filter: saturate(1.8) blur(20px);
+  box-shadow:
+    0 0 0 0.5px var(--hairline),
+    0 8px 24px rgb(0 0 0 / 0.08);
+}
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+  transition: background-color var(--dur-snappy) var(--ease-press);
+}
+.tab[aria-current='page'] {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+.tab svg {
+  width: 26px;
+  height: 26px;
+}
+
+/* Wide screens: a top navigation bar replaces the floating tab bar. */
+@media (min-width: 768px) {
+  .tabbar {
+    top: 0;
+    bottom: auto;
+    left: 0;
+    right: 0;
+    height: 64px;
+    padding: 0 max(24px, calc((100vw - 1120px) / 2));
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: color-mix(in srgb, var(--background) 82%, transparent);
+    box-shadow: 0 0.5px 0 var(--hairline);
+  }
+  .tabbar-brand {
+    margin-right: auto;
+    font-family: var(--font-serif);
+    font-size: var(--text-title3);
+  }
+  .tab {
+    flex-direction: row;
+    gap: 8px;
+    height: 40px;
+    padding: 0 14px;
+    font-size: var(--text-subheadline);
+    line-height: var(--lh-subheadline);
+  }
+  .tab svg {
+    width: 20px;
+    height: 20px;
+  }
+  .page {
+    padding: 104px 24px 64px;
+  }
+  .page-toolbar {
+    top: 15px;
+    right: max(24px, calc((100vw - 1120px) / 2));
+  }
+}
+@media (max-width: 767px) {
+  .tabbar-brand {
+    display: none;
+  }
+}
+
+.center-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+.unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+}
+.unavailable svg {
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+.unavailable h1 {
+  margin: 0;
+  font-size: var(--text-title2);
+  line-height: var(--lh-title2);
+  font-weight: 700;
+}
+.unavailable p {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+}

@@ -1,0 +1,119 @@
+/*
+ * Design tokens, ported 1:1 from apps/ios/Rip/DesignSystem (Theme.swift, Typography.swift,
+ * Motion.swift). Light and dark follow the system appearance, like the app. Flat by design:
+ * depth comes from surface steps and hairlines, never drop shadows.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces */
+  --background: #fafaf9;
+  --surface: #ffffff;
+  --surface-raised: #f3f3f2;
+  --surface-pressed: #eaeae8;
+  /* Lines */
+  --hairline: rgb(0 0 0 / 0.08);
+  --hairline-strong: rgb(0 0 0 / 0.14);
+  /* Text */
+  --text-primary: #0c0c0d;
+  --text-secondary: #5c5c63;
+  --text-tertiary: #8e8e95;
+  --ink: var(--text-primary);
+  --on-ink: #ffffff;
+  /* Signals */
+  --positive: #0f7a4a;
+  --negative: #c22a2a;
+  --caution: #9a6400;
+  --gold: #8a6516;
+
+  /* The reveal stage is always dark. */
+  --stage: #050506;
+  --stage-text: #f5f5f4;
+  --stage-secondary: #9c9ca3;
+  --stage-hairline: rgb(255 255 255 / 0.1);
+  --warm-light: #e9c98f;
+
+  /* Rarity: core / highlight */
+  --rarity-common: #a3a3ab;
+  --rarity-common-hi: #e4e4e7;
+  --rarity-uncommon: #3ccb85;
+  --rarity-uncommon-hi: #a7f3cf;
+  --rarity-rare: #4d8dff;
+  --rarity-rare-hi: #b4d0ff;
+  --rarity-epic: #a874ff;
+  --rarity-epic-hi: #dcc6ff;
+  --rarity-legendary: #f0bf4c;
+  --rarity-legendary-hi: #ffe7a8;
+
+  --radius-small: 8px;
+  --radius: 14px;
+  --radius-large: 22px;
+
+  /*
+   * Type: SF Pro (and New York for product names) on Apple devices, exactly what the app uses.
+   * Elsewhere Inter and Source Serif stand in. Sizes and line heights are iOS Dynamic Type at
+   * the default (Large) size.
+   */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', Roboto, sans-serif;
+  --font-serif: ui-serif, 'New York', 'Source Serif 4', Georgia, serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --text-large-title: 34px;
+  --lh-large-title: 41px;
+  --text-title1: 28px;
+  --lh-title1: 34px;
+  --text-title2: 22px;
+  --lh-title2: 28px;
+  --text-title3: 20px;
+  --lh-title3: 25px;
+  --text-headline: 17px;
+  --lh-headline: 22px;
+  --text-body: 17px;
+  --lh-body: 22px;
+  --text-callout: 16px;
+  --lh-callout: 21px;
+  --text-subheadline: 15px;
+  --lh-subheadline: 20px;
+  --text-footnote: 13px;
+  --lh-footnote: 18px;
+  --text-caption: 12px;
+  --lh-caption: 16px;
+  --text-caption2: 11px;
+  --lh-caption2: 13px;
+
+  /* Motion (Motion.swift). Springs as linear() approximations of SwiftUI's response/damping. */
+  --ease-press: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 160ms;
+  --dur-enter: 320ms;
+  --ease-fade: cubic-bezier(0, 0, 0.58, 1);
+  --dur-fade: 200ms;
+  /* spring(response 0.4, damping 1): critically damped */
+  --spring-standard: linear(0, 0.2 6.5%, 0.43 13%, 0.61 20%, 0.75 27%, 0.85 34%, 0.92 42%, 0.96 51%, 0.985 62%, 0.996 75%, 1);
+  --dur-standard: 400ms;
+  --dur-snappy: 280ms;
+  /* spring(response 0.36, damping 0.86): sheets */
+  --spring-sheet: linear(0, 0.24 8%, 0.53 17%, 0.77 26%, 0.92 35%, 1 44%, 1.02 52%, 1.015 62%, 1.005 75%, 1);
+  --dur-sheet: 520ms;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0b;
+    --surface: #131315;
+    --surface-raised: #1b1b1e;
+    --surface-pressed: #232327;
+    --hairline: rgb(255 255 255 / 0.08);
+    --hairline-strong: rgb(255 255 255 / 0.15);
+    --text-primary: #f5f5f4;
+    --text-secondary: #a1a1a8;
+    --text-tertiary: #6c6c73;
+    --on-ink: #0a0a0b;
+    --positive: #3dd68c;
+    --negative: #ff6b6b;
+    --caution: #f5b342;
+    --gold: #d9b565;
+  }
+}

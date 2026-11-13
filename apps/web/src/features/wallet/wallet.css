@@ -1,0 +1,423 @@
+/*
+ * Wallet and shipping. iOS 26 system pieces these screens sit on, measured from the simulator
+ * (iPhone 17 Pro): the inset-grouped List, the sheet's inline navigation bar with its glass
+ * Cancel button, and the medium (floating) and large sheet detents.
+ */
+
+:root {
+  /* UIColor.secondaryLabel: List section headers and footers. */
+  --ios-secondary-label: rgb(60 60 67 / 0.6);
+  /* List row separators. */
+  --ios-separator: rgb(0 0 0 / 0.09);
+  /* The sheet's glass bar buttons over the sheet background. */
+  --ios-glass: rgb(0 0 0 / 0.04);
+  --ios-sheet-dim: rgb(0 0 0 / 0.2);
+  --ios-sheet-dim-large: rgb(0 0 0 / 0.12);
+  --ios-sheet-shadow: rgb(0 0 0 / 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ios-secondary-label: rgb(235 235 245 / 0.6);
+    --ios-separator: rgb(255 255 255 / 0.14);
+    --ios-glass: rgb(255 255 255 / 0.065);
+    --ios-sheet-dim: rgb(0 0 0 / 0.5);
+    --ios-sheet-dim-large: rgb(0 0 0 / 0.3);
+    --ios-sheet-shadow: rgb(0 0 0 / 0.1);
+  }
+}
+
+/* ---------------------------------------------------------------- Inset-grouped list */
+
+.ig-section {
+  background: var(--surface);
+  border-radius: 26px;
+  overflow: hidden;
+}
+.ig-header {
+  margin: 0;
+  padding: 0 16px;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+}
+.ig-footer {
+  margin: 0;
+  padding: 7px 16px 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--ios-secondary-label);
+}
+.ig-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 14.73px 16px;
+  width: 100%;
+  text-align: left;
+  color: var(--text-primary);
+}
+.ig-row + .ig-row {
+  margin-top: 1px;
+}
+.ig-row + .ig-row::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: var(--sep-inset, 16px);
+  right: 16px;
+  height: 1px;
+  background: var(--ios-separator);
+}
+.ig-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ig-row-text > * {
+  /* SwiftUI Text takes the font's natural height (1.19em for SF), not Dynamic Type's leading. */
+  line-height: 1.19;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ig-message {
+  padding: 15px 16px;
+  color: var(--text-secondary);
+}
+.ig-loading {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+  color: var(--text-tertiary);
+}
+button.ig-row:active:not(:disabled) {
+  background: var(--surface-pressed);
+}
+
+/* ---------------------------------------------------------------- Wallet */
+
+.wallet-page .ig-section + .ig-header,
+.wallet-page .ig-footer + .ig-header {
+  margin-top: 36px;
+}
+.wallet-balance {
+  padding: 21.67px 16px 22.67px;
+  display: flex;
+  flex-direction: column;
+  gap: 4.67px;
+}
+.wallet-balance .btn {
+  margin-top: 12px;
+}
+.wallet-activity {
+  margin-top: 27px;
+}
+.wallet-tx-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+}
+.wallet-tx-amount {
+  flex: none;
+  /* SwiftUI centres the 17.9pt natural line box; nudge the 20pt CSS one to the same baseline. */
+  position: relative;
+  top: calc(1px / 3);
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-tx-amount.positive {
+  color: var(--positive);
+}
+.wallet-withdraw {
+  margin-top: 36px;
+}
+.wallet-withdraw .ig-row {
+  gap: 16px;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+}
+.wallet-withdraw .ig-row:disabled {
+  cursor: default;
+}
+.wallet-withdraw .label {
+  flex: 1;
+}
+.wallet-withdraw svg {
+  color: currentColor;
+}
+.wallet-withdraw .value {
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+/* ---------------------------------------------------------------- Sheets */
+
+/* The inline navigation bar of a sheet: a glass Cancel on the left, the title centred. */
+.ios-sheet-nav {
+  position: relative;
+  flex: none;
+  height: 67.4px;
+}
+.ios-sheet-nav h2 {
+  position: absolute;
+  left: 104px;
+  right: 104px;
+  top: 26.3px;
+  margin: 0;
+  text-align: center;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ios-bar-button {
+  position: absolute;
+  top: 15.3px;
+  left: 16px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--ios-glass);
+  color: var(--text-primary);
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  transition: transform var(--dur-press) var(--ease-press);
+}
+.ios-bar-button:active {
+  transform: scale(0.95);
+}
+
+.ios-sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.ios-sheet-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px 20px calc(20px + var(--safe-bottom));
+}
+.ios-sheet-body .spacer {
+  flex: 1;
+}
+.ios-sheet-error {
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--negative);
+}
+.ios-sheet-note {
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-secondary);
+}
+
+/* A plain text field on a surface card (TextField + .surfaceCard()). */
+.field-card {
+  display: block;
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-primary);
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.field-card::placeholder {
+  color: var(--text-tertiary);
+}
+.field-card:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
+}
+.field-card:disabled {
+  opacity: 0.6;
+}
+
+/* Phones: iOS 26 detents. Medium floats 8pt in from the edges; large fills the width under the status bar. */
+@media (max-width: 767px) {
+  .sheet-backdrop:has(> .sheet > .ios-sheet-medium) {
+    background: var(--ios-sheet-dim);
+  }
+  .sheet-backdrop:has(> .sheet > .ios-sheet-large) {
+    background: var(--ios-sheet-dim-large);
+  }
+  .sheet:has(> .ios-sheet-medium) {
+    width: calc(100% - 16px);
+    margin: 0 8px 8px;
+    height: calc((100dvh - var(--safe-top)) / 2 + 44px);
+    max-height: calc(100dvh - var(--safe-top) - 16px);
+    /* Top corners its own; bottom ones follow the screen's corners. */
+    border-radius: 35px 35px 55px 55px;
+    padding-bottom: 0;
+    overflow: hidden;
+    box-shadow: 0 6px 24px var(--ios-sheet-shadow);
+  }
+  /* The floating sheet lays its content out at the full screen width and shrinks it to fit (iOS 26). */
+  .ios-sheet-medium {
+    width: calc(100% / var(--ios-sheet-scale, 1));
+    height: calc(100% / var(--ios-sheet-scale, 1));
+    min-height: 0;
+    transform: scale(var(--ios-sheet-scale, 1));
+    transform-origin: 0 0;
+    overflow: auto;
+  }
+  .sheet:has(> .ios-sheet-large) {
+    height: calc(100dvh - var(--safe-top) - 10px);
+    max-height: none;
+    border-radius: 38px 38px 0 0;
+    padding-bottom: 0;
+  }
+}
+
+/* The sheet takes focus when it opens (for Esc and screen readers); that's not a keyboard focus ring. */
+.sheet:has(> .ios-sheet):focus-visible {
+  outline: none;
+}
+
+/* ---------------------------------------------------------------- Deposit */
+
+.deposit-amount {
+  /* SwiftUI's largeTitle Text box is a little taller than its 41pt leading. */
+  margin: 0 0 1.4px;
+}
+.deposit-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.deposit-presets .btn {
+  width: 100%;
+  padding: 0 4px;
+  font-weight: 600;
+}
+.deposit-presets .btn[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--text-primary);
+}
+
+/* ---------------------------------------------------------------- Alert (SwiftUI .alert) */
+
+.ios-alert-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(0 0 0 / 0.2);
+  animation: fade-in var(--dur-fade) var(--ease-fade);
+}
+.ios-alert {
+  width: 100%;
+  max-width: 300px;
+  padding: 22px 20px 16px;
+  border-radius: 34px;
+  background: var(--surface);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.18);
+  text-align: center;
+}
+.ios-alert h2 {
+  margin: 0 0 6px;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+}
+.ios-alert p {
+  margin: 0 0 18px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+}
+.ios-alert .btn {
+  min-height: 48px;
+  border-radius: 999px;
+}
+
+/* ---------------------------------------------------------------- Return from Coinflow */
+
+.wallet-return {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+.wallet-return > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 340px;
+}
+.wallet-return p {
+  margin: 0;
+}
+.wallet-return .spinner {
+  color: var(--text-tertiary);
+}
+
+/* ---------------------------------------------------------------- Wide screens */
+
+@media (min-width: 768px) {
+  /* Balance on the left (it stays put), activity and Withdraw on the right. */
+  .wallet-page {
+    display: grid;
+    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+    column-gap: 32px;
+    align-items: start;
+  }
+  .wallet-page > .page-title {
+    grid-column: 1 / -1;
+    margin-bottom: 16px;
+  }
+  .wallet-page > .wallet-balance {
+    grid-column: 1;
+    grid-row: 2 / span 2;
+    position: sticky;
+    top: 88px;
+  }
+  .wallet-page > .wallet-activity {
+    grid-column: 2;
+    margin-top: 0;
+  }
+  .wallet-page > .wallet-withdraw {
+    grid-column: 2;
+  }
+  button.ig-row:hover:not(:disabled) {
+    background: var(--surface-raised);
+  }
+}
+
+/* Activity rows are a fixed 64⅔pt (+1pt separator), so they land on the same device pixels as iOS. */
+.wallet-tx-list .ig-row {
+  height: calc(194px / 3);
+  padding-top: calc(2px / 3);
+  padding-bottom: 0;
+}

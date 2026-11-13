@@ -1,8 +1,261 @@
-// Placeholder until this screen is ported from the iOS app.
-export default function Screen() {
+/**
+ * Port of WalletView (apps/ios/Rip/Features/Wallet/WalletView.swift): the balance with Add funds,
+ * the activity list, and Withdraw tucked at the bottom (closed until ID verification opens it).
+ * `?sheet=deposit` opens Add funds, as iOS's DEMO_SHEET does.
+ */
+import { useCallback, useEffect, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
+import { useSearchParams } from 'react-router';
+import { api } from '../../api/client';
+import type { Wallet, WalletTransaction } from '../../api/types';
+import { PrimaryButton } from '../../design/components';
+import { useApp } from '../../app/model';
+import { cents, formatMoney, type Cents } from '../../lib/money';
+import { relativeTime } from '../../lib/rules';
+import { DepositSheet } from './DepositSheet';
+import {
+  ArrowDownIcon,
+  ArrowUpForwardIcon,
+  ArrowUpIcon,
+  ArrowUturnDownIcon,
+  ArrowUturnLeftIcon,
+  CircleIcon,
+  ShippingBoxIcon,
+  StackIcon,
+} from './icons';
+import type { IdentitySession } from '../../api/types';
+import { Alert, openHosted } from './ui';
+import { IdentitySheet, WithdrawSheet } from './Withdraw';
+import './wallet.css';
+
+type Icon = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
+
+const ICONS: Record<string, Icon> = {
+  deposit: ArrowDownIcon,
+  pack_purchase: StackIcon,
+  buyback: ArrowUturnLeftIcon,
+  shipping_fee: ShippingBoxIcon,
+  shipping_fee_refunded: ArrowUturnLeftIcon,
+  withdrawal_requested: ArrowUpIcon,
+  withdrawal_paid: ArrowUpIcon,
+  withdrawal_reversed: ArrowUturnDownIcon,
+};
+
+const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
+
+export default function WalletView() {
+  const app = useApp();
+  const { balance, holdingsVersion, setBalance } = app;
+  const [params, setParams] = useSearchParams();
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [checkingId, setCheckingId] = useState(false);
+  const [askingSSN, setAskingSSN] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [payoutLabel, setPayoutLabel] = useState<string | null>(null);
+  const [idMessage, setIdMessage] = useState<string | null>(null);
+
+  const depositing = params.get('sheet') === 'deposit';
+  const setDepositing = (on: boolean) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (on) next.set('sheet', 'deposit');
+        else next.delete('sheet');
+        return next;
+      },
+      { replace: !on },
+    );
+
+  const load = useCallback(async () => {
+    try {
+      const w = await api.wallet();
+      setWallet(w);
+      setBalance(cents(w.balanceCents));
+      setError(null);
+    } catch (e) {
+      setError(message(e));
+    }
+  }, [setBalance]);
+
+  useEffect(() => {
+    void load();
+  }, [load, holdingsVersion]);
+
+  const withdrawable: Cents = wallet ? cents(wallet.withdrawableCents) : 0n;
+  const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
+
+  const withdrawFooter = (() => {
+    if (wallet?.withdrawalsEnabled !== true) return 'Opens after ID verification.';
+    const parts: string[] = [];
+    if (unplayed > 0n) parts.push(`${formatMoney(unplayed)} from deposits is still to play.`);
+    if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
+    if (wallet.kycStatus === 'pending') parts.push('Tap Withdraw to finish it.');
+    return parts.length === 0 ? 'Sent to you within a few business days.' : parts.join(' ');
+  })();
+
+  const afterIdentity = async (session: IdentitySession) => {
+    switch (session.status) {
+      case 'verified':
+        setIdMessage('You’re verified. Tap Withdraw to link where the money goes.');
+        break;
+      case 'rejected':
+        setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
+        break;
+      default:
+        if (session.verificationUrl) openHosted(session.verificationUrl);
+        else setIdMessage('Thanks. We’re checking your ID, which usually takes a few minutes.');
+    }
+    await load();
+  };
+
+  /** ID check first (once), then a bank account or debit card (once), then the amount. */
+  const startWithdraw = async () => {
+    setCheckingId(true);
+    try {
+      switch (wallet?.kycStatus ?? 'none') {
+        case 'none':
+        case 'rejected':
+          setAskingSSN(true);
+          return;
+        case 'pending':
+          // Still running, or the user hasn't finished Coinflow's ID page yet.
+          await afterIdentity(await api.startIdentityCheck(null));
+          return;
+        case 'verified':
+          break;
+      }
+      const account = await api.payoutAccount();
+      if (!account) {
+        // Linked on Coinflow's page; coming back reloads the wallet.
+        openHosted(await api.payoutAccountLinkURL());
+        return;
+      }
+      setPayoutLabel(account.label);
+    } catch (e) {
+      setIdMessage(message(e));
+      return;
+    } finally {
+      setCheckingId(false);
+    }
+    if (withdrawable < 1_000n) {
+      setIdMessage(
+        unplayed > 0n
+          ? 'Deposits have to be played before they can be withdrawn. Sell-backs can be withdrawn right away.'
+          : 'The minimum withdrawal is $10.',
+      );
+      return;
+    }
+    setWithdrawing(true);
+  };
+
+  const closeAndReload = (close: () => void) => () => {
+    close();
+    void load();
+  };
+
   return (
-    <main className="page">
+    <main className="page wallet-page">
       <h1 className="page-title">Wallet</h1>
+
+      <section className="ig-section wallet-balance" aria-label="Balance">
+        <span className="eyebrow">Balance</span>
+        <span className="t-value">{formatMoney(balance)}</span>
+        <PrimaryButton onClick={() => setDepositing(true)}>Add funds</PrimaryButton>
+      </section>
+
+      <section className="wallet-activity" aria-labelledby="wallet-activity">
+        <h2 className="ig-header" id="wallet-activity">
+          Activity
+        </h2>
+        <div className="ig-section" style={{ marginTop: 9.33 }}>
+          {wallet ? (
+            <ul className="wallet-tx-list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+              {wallet.transactions.length === 0 && <li className="ig-message tertiary">No activity yet</li>}
+              {wallet.transactions.map((tx) => (
+                <TransactionRow key={tx.id} tx={tx} />
+              ))}
+            </ul>
+          ) : error ? (
+            <p className="ig-message" style={{ margin: 0 }}>{error}</p>
+          ) : (
+            <div className="ig-loading">
+              <span className="spinner" aria-label="Loading" />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Out of the way on purpose: cashing out sits at the bottom, not next to Add funds. */}
+      <section className="wallet-withdraw" aria-label="Withdraw">
+        <div className="ig-section">
+          {wallet?.withdrawalsEnabled === true ? (
+            <button type="button" className="ig-row" disabled={checkingId} onClick={() => void startWithdraw()}>
+              <ArrowUpForwardIcon size={20} />
+              <span className="label">Withdraw</span>
+              {checkingId ? <span className="spinner" aria-label="Loading" /> : <span className="value">{formatMoney(withdrawable)}</span>}
+            </button>
+          ) : (
+            <div className="ig-row tertiary" aria-disabled="true">
+              <ArrowUpForwardIcon size={20} />
+              <span className="label">Withdraw</span>
+            </div>
+          )}
+        </div>
+        <p className="ig-footer">{withdrawFooter}</p>
+      </section>
+
+      <DepositSheet
+        open={depositing}
+        onClose={() => {
+          setDepositing(false);
+          void load();
+        }}
+      />
+      {wallet?.withdrawalsEnabled === true && (
+        <>
+          <WithdrawSheet
+            open={withdrawing}
+            onClose={closeAndReload(() => setWithdrawing(false))}
+            withdrawable={withdrawable}
+            destination={payoutLabel ?? ''}
+          />
+          <IdentitySheet
+            open={askingSSN}
+            onClose={closeAndReload(() => setAskingSSN(false))}
+            onSubmit={async (ssn) => {
+              try {
+                const session = await api.startIdentityCheck(ssn);
+                await afterIdentity(session);
+                return null;
+              } catch (e) {
+                return message(e);
+              }
+            }}
+          />
+        </>
+      )}
+      <Alert title="Withdraw" message={idMessage} onDismiss={() => setIdMessage(null)} />
     </main>
+  );
+}
+
+function TransactionRow({ tx }: { tx: WalletTransaction }) {
+  const Icon = ICONS[tx.kind] ?? CircleIcon;
+  const amount = cents(tx.amountCents);
+  return (
+    <li className="ig-row" style={{ '--sep-inset': '56px' } as CSSProperties}>
+      <span className="wallet-tx-icon">
+        <Icon size={18} strokeWidth={2} />
+      </span>
+      <span className="ig-row-text">
+        <span className="t-subheadline">{tx.description ?? tx.kind}</span>
+        <time className="t-footnote tertiary" dateTime={tx.createdAt}>
+          {relativeTime(tx.createdAt)}
+        </time>
+      </span>
+      <span className={`wallet-tx-amount ${amount > 0n ? 'positive' : ''}`}>
+        {(amount > 0n ? '+' : '') + formatMoney(amount)}
+      </span>
+    </li>
   );
 }

@@ -1,0 +1,309 @@
+/* Shipping: the ship sheet, the address form and the shipments list. List and sheet primitives are in ../wallet/wallet.css. */
+
+/* The glass bar button floating over a large sheet's content. */
+.ios-bar-button.raised {
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  .ios-bar-button.raised {
+    background: #1c1c1e;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  }
+}
+
+/* ---------------------------------------------------------------- Ship sheet */
+
+.ship-confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 20px;
+  padding: 18.67px 16px calc(16px + var(--safe-bottom));
+}
+/* SwiftUI Text takes the font's natural height (about 1.19em), not Dynamic Type's leading. */
+.ship-confirm .ship-title,
+.ship-confirm .ship-note,
+.ship-summary span,
+.ship-done p {
+  line-height: 1.19;
+}
+.ship-card {
+  width: 140px;
+  align-self: center;
+  margin-top: 8px;
+}
+.ship-title {
+  margin: 0;
+  text-align: center;
+  color: var(--text-primary);
+}
+.ship-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.ship-to {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.ship-to-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ship-name {
+  font-weight: 600;
+}
+.ship-change {
+  flex: none;
+  color: var(--text-primary);
+}
+.ship-fee {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ship-fee-value {
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ship-fee-value.free {
+  color: var(--positive);
+}
+.ship-note {
+  margin: 0;
+  text-align: center;
+}
+.ship-blocked {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--negative);
+}
+.ship-blocked svg {
+  flex: none;
+  margin-top: 1px;
+}
+.ship-error {
+  margin: 0;
+  text-align: center;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--negative);
+}
+.ship-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  animation: fade-in var(--dur-standard) var(--ease-fade);
+}
+.ship-done p {
+  margin: 0;
+}
+.ship-done svg {
+  color: var(--positive);
+}
+.ship-loading {
+  display: grid;
+  place-items: center;
+  min-height: 60dvh;
+  color: var(--text-tertiary);
+}
+.ship-unavailable {
+  padding-top: 15dvh;
+}
+.ship-retry {
+  margin-top: 12px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.ship-address {
+  padding: 0 16px calc(8px + var(--safe-bottom));
+}
+.ship-address-title {
+  margin: 0 0 8px;
+  font-size: var(--text-large-title);
+  line-height: var(--lh-large-title);
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- ContentUnavailableView */
+
+.unavailable-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 29.67px 24px 0;
+  color: var(--text-primary);
+}
+.unavailable-view {
+  --cuv-icon: rgb(125 125 125);
+  --cuv-description: var(--text-tertiary);
+}
+@media (prefers-color-scheme: dark) {
+  .unavailable-view {
+    --cuv-icon: rgb(132 132 133);
+    --cuv-description: rgb(144 144 151);
+  }
+}
+.unavailable-view svg {
+  color: var(--cuv-icon);
+  margin-bottom: 11.67px;
+}
+.unavailable-view h2 {
+  margin: 0;
+  font-size: var(--text-title2);
+  line-height: var(--lh-title2);
+  font-weight: 700;
+}
+.unavailable-view p {
+  margin: 1.33px 0 0;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--cuv-description);
+}
+
+/* ---------------------------------------------------------------- Shipments */
+
+.shipments-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.shipment-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding-top: 15px;
+  padding-bottom: 15px;
+}
+.shipment-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.shipment-head .t-subheadline {
+  font-weight: 600;
+}
+.shipment-link {
+  align-self: flex-start;
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- Address form (a system Form) */
+
+.addr-form {
+  display: flex;
+  flex-direction: column;
+}
+.addr-intro {
+  margin: 0;
+  padding: 8px 16px 16px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+}
+.addr-group + .addr-group {
+  margin-top: 28px;
+}
+.addr-header {
+  margin-bottom: 8px;
+}
+.ig-field {
+  padding-top: 0;
+  padding-bottom: 0;
+  min-height: 52px;
+}
+.ig-field:focus-within,
+.addr-picker:focus-within {
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--surface));
+}
+.ig-input {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ig-input::placeholder {
+  color: var(--text-tertiary);
+}
+.ig-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+.addr-suggestion {
+  min-height: 60px;
+}
+.addr-suggestion:disabled {
+  cursor: default;
+}
+.addr-picker {
+  position: relative;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+}
+.addr-picker-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.addr-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+.addr-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--negative);
+}
+.addr-error svg {
+  flex: none;
+  margin-top: 2px;
+}
+/* The step's button, pinned above the keyboard on the app background (onboardingFooter). */
+.addr-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 24px;
+  padding: 10px 20px 8px;
+  background: var(--background);
+}
+@media (max-width: 767px) {
+  /* On a tab page the floating tab bar covers the bottom 83pt. */
+  .page .addr-footer {
+    bottom: 83px;
+  }
+}

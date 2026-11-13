@@ -1,0 +1,160 @@
+/**
+ * Port of RipModel.swift: the server side of one rip. Buys on entry, then sells, keeps or ships.
+ * Owns the idempotency keys, so a retry after a dropped connection never double-charges: a key
+ * is replaced only once the server has definitely refused (4xx), and reused otherwise.
+ */
+import { useCallback, useRef, useState } from 'react';
+import { ApiError, NETWORK_MESSAGE, api, newIdempotencyKey } from '../../api/client';
+import type { PackSummary, PullView, Shipment } from '../../api/types';
+import { cents, type Cents } from '../../lib/money';
+
+export type Purchase =
+  | { kind: 'idle' }
+  | { kind: 'buying' }
+  | { kind: 'bought'; pull: PullView }
+  | { kind: 'failed'; error: ApiError };
+
+export type Decision =
+  | { kind: 'none' }
+  | { kind: 'working'; what: 'sell' | 'vault' }
+  | { kind: 'sold'; amount: Cents }
+  | { kind: 'vaulted' }
+  | { kind: 'shipped' }
+  | { kind: 'failed'; error: ApiError };
+
+const asApiError = (e: unknown): ApiError => (e instanceof ApiError ? e : new ApiError(0, 'NETWORK', NETWORK_MESSAGE));
+
+export interface RipModel {
+  purchase: Purchase;
+  decision: Decision;
+  pull: PullView | null;
+  purchaseError: ApiError | null;
+  buy(): Promise<void>;
+  sell(): Promise<Decision>;
+  keep(): Promise<Decision>;
+  markShipped(res: { shipment: Shipment; pull: PullView; balance: Cents }): void;
+  clearDecisionError(): void;
+  reset(): void;
+}
+
+export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, onHoldingsChanged: () => void): RipModel {
+  const [purchase, setPurchaseState] = useState<Purchase>({ kind: 'idle' });
+  const [decision, setDecisionState] = useState<Decision>({ kind: 'none' });
+  // Mirrors of the state for the async flows (and the double-tap guard).
+  const purchaseRef = useRef(purchase);
+  const decisionRef = useRef(decision);
+  // The app's callbacks change with every balance; the flows read the latest through refs.
+  const onBalanceRef = useRef(onBalance);
+  onBalanceRef.current = onBalance;
+  const onHoldingsRef = useRef(onHoldingsChanged);
+  onHoldingsRef.current = onHoldingsChanged;
+  const purchaseKey = useRef(newIdempotencyKey('purchase'));
+  const sellKey = useRef(newIdempotencyKey('sell'));
+
+  const setPurchase = useCallback((p: Purchase) => {
+    purchaseRef.current = p;
+    setPurchaseState(p);
+  }, []);
+  const setDecision = useCallback((d: Decision) => {
+    decisionRef.current = d;
+    setDecisionState(d);
+  }, []);
+
+  const currentPull = () => (purchaseRef.current.kind === 'bought' ? purchaseRef.current.pull : null);
+  const mayDecide = () => decisionRef.current.kind === 'none' || decisionRef.current.kind === 'failed';
+
+  const buy = useCallback(async () => {
+    const p = purchaseRef.current;
+    if (p.kind !== 'idle' && p.kind !== 'failed') return;
+    setPurchase({ kind: 'buying' });
+    try {
+      const res = await api.purchase(pack.id, pack.priceCents, purchaseKey.current);
+      setPurchase({ kind: 'bought', pull: res.pull });
+      onBalanceRef.current(cents(res.balanceCents));
+    } catch (e) {
+      const error = asApiError(e);
+      setPurchase({ kind: 'failed', error });
+      // A new key only when the server answered with a refusal: nothing was bought. A dropped
+      // connection or a 5xx may follow a completed purchase, so a retry reuses the key and gets
+      // that same pull back.
+      if (error.isDefiniteRefusal) purchaseKey.current = newIdempotencyKey('purchase');
+    }
+  }, [pack.id, pack.priceCents, setPurchase]);
+
+  const sell = useCallback(async (): Promise<Decision> => {
+    const pull = currentPull();
+    if (!pull || !mayDecide()) return decisionRef.current;
+    setDecision({ kind: 'working', what: 'sell' });
+    try {
+      const res = await api.sell(pull.id, pull.buyback.offerCents, sellKey.current);
+      setPurchase({ kind: 'bought', pull: res.pull });
+      const d: Decision = { kind: 'sold', amount: cents(res.soldForCents) };
+      setDecision(d);
+      onBalanceRef.current(cents(res.balanceCents));
+      return d;
+    } catch (e) {
+      const error = asApiError(e);
+      if (error.isDefiniteRefusal) sellKey.current = newIdempotencyKey('sell');
+      if (error.code === 'PRICE_CHANGED') {
+        // The offer window rolled over: show the new number and let them confirm again.
+        const fresh = await api.pull(pull.id).catch(() => null);
+        if (fresh) setPurchase({ kind: 'bought', pull: fresh });
+      }
+      const d: Decision = { kind: 'failed', error };
+      setDecision(d);
+      return d;
+    }
+  }, [setDecision, setPurchase]);
+
+  const keep = useCallback(async (): Promise<Decision> => {
+    const pull = currentPull();
+    if (!pull || !mayDecide()) return decisionRef.current;
+    setDecision({ kind: 'working', what: 'vault' });
+    try {
+      const res = await api.keep(pull.id);
+      setPurchase({ kind: 'bought', pull: res.pull });
+      const d: Decision = { kind: 'vaulted' };
+      setDecision(d);
+      onHoldingsRef.current();
+      return d;
+    } catch (e) {
+      const d: Decision = { kind: 'failed', error: asApiError(e) };
+      setDecision(d);
+      return d;
+    }
+  }, [setDecision, setPurchase]);
+
+  const markShipped = useCallback(
+    (res: { pull: PullView; balance: Cents }) => {
+      setPurchase({ kind: 'bought', pull: res.pull });
+      setDecision({ kind: 'shipped' });
+      onBalanceRef.current(res.balance);
+      onHoldingsRef.current();
+    },
+    [setDecision, setPurchase],
+  );
+
+  const clearDecisionError = useCallback(() => {
+    if (decisionRef.current.kind === 'failed') setDecision({ kind: 'none' });
+  }, [setDecision]);
+
+  const reset = useCallback(() => {
+    setPurchase({ kind: 'idle' });
+    setDecision({ kind: 'none' });
+    purchaseKey.current = newIdempotencyKey('purchase');
+    sellKey.current = newIdempotencyKey('sell');
+  }, [setDecision, setPurchase]);
+
+  return {
+    purchase,
+    decision,
+    pull: purchase.kind === 'bought' ? purchase.pull : null,
+    purchaseError: purchase.kind === 'failed' ? purchase.error : null,
+    buy,
+    sell,
+    keep,
+    markShipped,
+    clearDecisionError,
+    reset,
+  };
+}

@@ -1,0 +1,553 @@
+/* The rip: RipView.swift's stage, top bar, error card and DecisionPanel.swift. Always dark. */
+
+.rip {
+  /* The stage is always dark: the dark theme's tokens, whatever the page uses. */
+  --background: #0a0a0b;
+  --surface: #131315;
+  --surface-raised: #1b1b1e;
+  --surface-pressed: #232327;
+  --hairline: rgb(255 255 255 / 0.08);
+  --hairline-strong: rgb(255 255 255 / 0.15);
+  --text-primary: #f5f5f4;
+  --text-secondary: #a1a1a8;
+  --text-tertiary: #6c6c73;
+  --ink: #f5f5f4;
+  --on-ink: #0a0a0b;
+  --positive: #3dd68c;
+  --caution: #f5b342;
+  --positive-stage: #3dd68c;
+  color-scheme: dark;
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--stage);
+  color: var(--stage-text);
+  outline: none;
+  overflow: hidden;
+}
+
+.rip-stage {
+  position: absolute;
+  inset: 0;
+}
+
+/* Top bar: close, the pack, the balance. */
+.rip-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--safe-top);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px 0;
+  pointer-events: none;
+}
+.rip-top > * {
+  pointer-events: auto;
+}
+.rip-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--stage-text);
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 1px var(--stage-hairline);
+}
+.rip-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.rip-pack,
+.rip-sub {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rip-pack {
+  font-size: var(--text-subheadline);
+  line-height: normal;
+  font-weight: 600;
+  color: var(--stage-text);
+}
+.rip-sub {
+  font-size: var(--text-caption);
+  line-height: normal;
+  font-weight: 500;
+  color: var(--stage-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.rip-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--text-subheadline);
+  line-height: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.rip-pill svg {
+  color: var(--text-secondary);
+}
+
+/* The purchase failed. */
+.rip-error-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--safe-bottom);
+  z-index: 3;
+  padding: 0 24px 24px;
+  animation: rip-fade var(--dur-fade) var(--ease-fade);
+}
+.rip-error {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--radius-large);
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.rip-error p {
+  margin: 0;
+  text-align: center;
+  font-size: var(--text-subheadline);
+  line-height: normal;
+  color: var(--stage-text);
+}
+.rip-error-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+/* The decision panel rising from the bottom (phones), docked right (wide). */
+.rip-panel {
+  --panel-safe: var(--safe-bottom);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  max-height: calc(var(--panel-max, 62%) + var(--safe-bottom));
+  display: flex;
+  animation: rip-rise var(--dur-sheet) var(--spring-sheet);
+}
+.rip-panel.still {
+  animation: rip-fade var(--dur-fade) var(--ease-fade);
+}
+@keyframes rip-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes rip-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.decision {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  /* SwiftUI's strokeBorder takes no room: the 1px edge comes out of the padding. */
+  padding: 21px 19px calc(12px + var(--safe-bottom));
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 32px 32px 0 0;
+  background:
+    radial-gradient(circle 320px at 50% 0, var(--glow), transparent) padding-box,
+    linear-gradient(#0e0e10, #0e0e10) padding-box,
+    linear-gradient(90deg, var(--edge-end), var(--edge-mid), var(--edge-end)) border-box;
+}
+.decision-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.decision-header {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.decision-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.decision-verify svg {
+  display: block;
+  flex: none;
+}
+.decision-verify {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--stage-hairline);
+  font-size: var(--text-caption);
+  line-height: normal;
+  font-weight: 500;
+  color: var(--stage-secondary);
+}
+.decision-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.decision-brand {
+  font-size: var(--text-caption);
+  line-height: normal;
+  font-weight: 500;
+  letter-spacing: 1.4px;
+  color: var(--hl);
+}
+.decision-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-large-title);
+  line-height: normal;
+  font-weight: 400;
+  color: var(--stage-text);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.decision-meta {
+  font-size: var(--text-footnote);
+  line-height: normal;
+  color: var(--stage-secondary);
+}
+.decision-value {
+  display: flex;
+  align-items: last baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 0 0 1px var(--stage-hairline);
+}
+.decision-value-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.decision-caption {
+  font-size: var(--text-caption);
+  line-height: normal;
+  font-weight: 500;
+  color: var(--stage-secondary);
+}
+.decision-amount {
+  position: relative;
+  font-size: var(--text-title1);
+  line-height: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--stage-text);
+}
+.decision-amount-hold {
+  visibility: hidden;
+}
+.decision-amount-run {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.decision-verdict {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  opacity: 0;
+  transform: scale(0.85);
+  transform-origin: right center;
+}
+.decision-verdict.landed {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 380ms var(--spring-sheet),
+    transform 520ms linear(0, 0.3 9%, 0.66 19%, 0.93 29%, 1.07 38%, 1.1 45%, 1.07 54%, 1.02 64%, 0.99 74%, 1);
+}
+.decision-verdict.still {
+  transform: none;
+}
+.decision-delta {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  font-size: var(--text-subheadline);
+  line-height: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--stage-secondary);
+}
+.decision-delta.won {
+  background: color-mix(in srgb, var(--positive-stage) 13%, transparent);
+  color: var(--positive-stage);
+}
+
+.decision-actions {
+  flex: none;
+}
+.decision-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: rip-fade var(--dur-standard) var(--spring-standard);
+}
+.decision-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--caution) 10%, transparent);
+  font-size: var(--text-footnote);
+  line-height: normal;
+  color: var(--stage-text);
+}
+.decision-error span {
+  flex: 1;
+}
+.decision-error-icon {
+  flex: none;
+  color: var(--caution);
+}
+.decision-error button {
+  font-weight: 600;
+  color: var(--stage-secondary);
+}
+
+/* Sell: its own deadline, a band of light draining across it. */
+.sell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #d9d9d6;
+  color: #0c0c0d;
+}
+.sell:disabled {
+  cursor: default;
+}
+.sell-band {
+  position: absolute;
+  inset: 0;
+  background: #f7f7f5;
+  transform-origin: left center;
+  transition: transform 1s linear;
+}
+.sell-text {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 12px;
+}
+.sell-title {
+  font-size: var(--text-headline);
+  line-height: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sell-caption {
+  font-size: var(--text-caption);
+  line-height: normal;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.62;
+  white-space: nowrap;
+}
+.sell-spinner {
+  position: absolute;
+  color: #0c0c0d;
+}
+
+.decision-tiles {
+  display: flex;
+  gap: 10px;
+}
+.tile {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  padding: 14px;
+  border-radius: 16px;
+  text-align: left;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px var(--stage-hairline);
+}
+.tile:disabled {
+  background: rgb(255 255 255 / 0.03);
+  opacity: 0.5;
+  cursor: default;
+}
+.tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tile-icon {
+  display: flex;
+  align-items: center;
+  height: 21px;
+  color: var(--stage-text);
+}
+.tile-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.tile-title {
+  font-size: var(--text-subheadline);
+  line-height: normal;
+  font-weight: 600;
+  color: var(--stage-text);
+}
+.tile-detail {
+  font-size: var(--text-caption);
+  line-height: normal;
+  font-weight: 500;
+  color: var(--stage-secondary);
+}
+.tile-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--stage-text);
+}
+
+.outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: rip-fade var(--dur-standard) var(--spring-standard);
+}
+.outcome-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 0 0 1px var(--stage-hairline);
+}
+.outcome-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 30%, transparent);
+}
+.outcome-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.outcome-title {
+  font-size: var(--text-headline);
+  line-height: normal;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--stage-text);
+}
+.outcome-detail {
+  font-size: var(--text-footnote);
+  line-height: normal;
+  color: var(--stage-secondary);
+}
+.outcome-buttons {
+  display: flex;
+  gap: 10px;
+}
+.outcome-buttons .btn {
+  white-space: nowrap;
+}
+.outcome-done {
+  flex: none;
+  width: auto;
+  padding: 0 18px;
+}
+
+/* Wide screens: the stage keeps the vault's aspect on the left, the panel docks on the right. */
+.rip-docked .rip-top {
+  right: 420px;
+}
+.rip-wide .rip-panel {
+  --panel-safe: 0px;
+  left: auto;
+  top: 0;
+  width: 420px;
+  max-height: none;
+  animation-name: rip-dock;
+}
+.rip-wide .decision {
+  justify-content: flex-end;
+  border-radius: 0;
+  border: 0;
+  border-left: 1px solid transparent;
+  padding: calc(24px + var(--safe-top)) 28px calc(24px + var(--safe-bottom));
+  background:
+    radial-gradient(circle 420px at 50% 100%, var(--glow), transparent) padding-box,
+    linear-gradient(#0e0e10, #0e0e10) padding-box,
+    linear-gradient(180deg, var(--edge-end), var(--edge-mid), var(--edge-end)) border-box;
+}
+@keyframes rip-dock {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rip-panel,
+  .rip-wide .rip-panel {
+    animation: rip-fade var(--dur-fade) var(--ease-fade);
+  }
+  .sell-band {
+    transition: none;
+  }
+  .decision-verdict.landed {
+    transition: opacity var(--dur-fade) var(--ease-fade);
+  }
+}

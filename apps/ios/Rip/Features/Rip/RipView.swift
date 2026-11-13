@@ -229,3 +229,34 @@ private struct PurchaseErrorView: View {
         .surfaceCard(radius: Theme.radiusLarge, fill: Color.white.opacity(0.05))
     }
 }
+
+/// QA entry for DEMO_SCREEN=rip-stage: the pack opening on its own, against the mock server
+/// whatever the API mode, so nothing is bought for real (apps/web parity uses it in live mode).
+/// DEMO_PACK picks the pack (default niche-reserve), DEMO_ITEM and DEMO_RARITY steer the draw.
+struct RipStageDemo: View {
+    @State private var model = RipStageDemo.makeModel()
+    @State private var pack: PackSummary?
+
+    var body: some View {
+        ZStack {
+            Theme.stage.ignoresSafeArea()
+            if let pack {
+                RipView(pack: pack, onClose: {}, onAddFunds: {})
+                    .environment(model)
+            }
+        }
+        .task {
+            guard pack == nil else { return }
+            await model.bootstrap()
+            let packs = (try? await model.api.packs()) ?? []
+            pack = packs.first { $0.slug == (Demo.pack ?? "niche-reserve") } ?? packs.first
+        }
+    }
+
+    private static func makeModel() -> AppModel {
+        let mock = MockAPIClient(start: .onboarded)
+        if let r = Demo.value("DEMO_RARITY").flatMap(Rarity.init(rawValue:)) { mock.forcedRarity = r }
+        if let key = Demo.value("DEMO_ITEM") { mock.forcedItemKey = key }
+        return AppModel(api: mock)
+    }
+}

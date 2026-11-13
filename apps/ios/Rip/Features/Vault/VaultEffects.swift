@@ -29,30 +29,91 @@ struct CameraRattle: ViewModifier, Animatable {
 struct Shake: ViewModifier {
     let trigger: Int
     let amplitude: CGFloat
+    /// Seconds from the blast to the frozen moment (DEMO_FREEZE_AT): the jolt is drawn as it
+    /// stands then instead of played.
+    var frozenAt: Double? = nil
 
     func body(content: Content) -> some View {
-        let a = amplitude
-        content.keyframeAnimator(initialValue: CGSize.zero, trigger: trigger) { view, offset in
-            view.offset(offset)
-        } keyframes: { _ in
-            KeyframeTrack(\.width) {
-                LinearKeyframe(a, duration: Demo.seconds(0.04))
-                LinearKeyframe(-0.8 * a, duration: Demo.seconds(0.07))
-                LinearKeyframe(0.62 * a, duration: Demo.seconds(0.07))
-                LinearKeyframe(-0.44 * a, duration: Demo.seconds(0.08))
-                LinearKeyframe(0.25 * a, duration: Demo.seconds(0.09))
-                LinearKeyframe(-0.12 * a, duration: Demo.seconds(0.1))
-                LinearKeyframe(0, duration: Demo.seconds(0.12))
-            }
-            KeyframeTrack(\.height) {
-                LinearKeyframe(-0.7 * a, duration: Demo.seconds(0.05))
-                LinearKeyframe(0.56 * a, duration: Demo.seconds(0.07))
-                LinearKeyframe(-0.38 * a, duration: Demo.seconds(0.08))
-                LinearKeyframe(0.25 * a, duration: Demo.seconds(0.09))
-                LinearKeyframe(-0.12 * a, duration: Demo.seconds(0.1))
-                LinearKeyframe(0, duration: Demo.seconds(0.12))
+        if let frozenAt {
+            content.offset(KeyframeTimeline(initialValue: CGSize.zero) { Self.keyframes(amplitude) }.value(time: frozenAt))
+        } else {
+            content.keyframeAnimator(initialValue: CGSize.zero, trigger: trigger) { view, offset in
+                view.offset(offset)
+            } keyframes: { _ in
+                Self.keyframes(amplitude)
             }
         }
+    }
+
+    @KeyframesBuilder<CGSize>
+    private static func keyframes(_ a: CGFloat) -> some Keyframes<CGSize> {
+        KeyframeTrack(\.width) {
+            LinearKeyframe(a, duration: Demo.seconds(0.04))
+            LinearKeyframe(-0.8 * a, duration: Demo.seconds(0.07))
+            LinearKeyframe(0.62 * a, duration: Demo.seconds(0.07))
+            LinearKeyframe(-0.44 * a, duration: Demo.seconds(0.08))
+            LinearKeyframe(0.25 * a, duration: Demo.seconds(0.09))
+            LinearKeyframe(-0.12 * a, duration: Demo.seconds(0.1))
+            LinearKeyframe(0, duration: Demo.seconds(0.12))
+        }
+        KeyframeTrack(\.height) {
+            LinearKeyframe(-0.7 * a, duration: Demo.seconds(0.05))
+            LinearKeyframe(0.56 * a, duration: Demo.seconds(0.07))
+            LinearKeyframe(-0.38 * a, duration: Demo.seconds(0.08))
+            LinearKeyframe(0.25 * a, duration: Demo.seconds(0.09))
+            LinearKeyframe(-0.12 * a, duration: Demo.seconds(0.1))
+            LinearKeyframe(0, duration: Demo.seconds(0.12))
+        }
+    }
+}
+
+/// Each mine that lands knocks the whole door back a hair.
+struct DoorKick<T: Equatable>: ViewModifier {
+    let trigger: T
+    /// Seconds from the last knock to the frozen moment (DEMO_FREEZE_AT).
+    var frozenAt: Double? = nil
+
+    func body(content: Content) -> some View {
+        if let frozenAt {
+            content.scaleEffect(KeyframeTimeline(initialValue: 1.0) { Self.keyframes() }.value(time: frozenAt))
+        } else {
+            content.keyframeAnimator(initialValue: 1.0, trigger: trigger) { view, scale in
+                view.scaleEffect(scale)
+            } keyframes: { _ in
+                Self.keyframes()
+            }
+        }
+    }
+
+    @KeyframesBuilder<Double>
+    private static func keyframes() -> some Keyframes<Double> {
+        CubicKeyframe(0.98, duration: Demo.seconds(0.05))
+        SpringKeyframe(1.0, duration: Demo.seconds(0.45), spring: Spring(response: 0.24, dampingRatio: 0.45).paced)
+    }
+}
+
+/// A mine biting onto its knob, and giving a little.
+struct MineBite<T: Equatable>: ViewModifier {
+    let trigger: T
+    /// Seconds from the bite to the frozen moment (DEMO_FREEZE_AT).
+    var frozenAt: Double? = nil
+
+    func body(content: Content) -> some View {
+        if let frozenAt {
+            content.scaleEffect(KeyframeTimeline(initialValue: 1.0) { Self.keyframes() }.value(time: frozenAt))
+        } else {
+            content.keyframeAnimator(initialValue: 1.0, trigger: trigger) { view, scale in
+                view.scaleEffect(scale)
+            } keyframes: { _ in
+                Self.keyframes()
+            }
+        }
+    }
+
+    @KeyframesBuilder<Double>
+    private static func keyframes() -> some Keyframes<Double> {
+        CubicKeyframe(0.86, duration: Demo.seconds(0.04))
+        SpringKeyframe(1.0, duration: Demo.seconds(0.4), spring: Spring.bouncy.paced)
     }
 }
 

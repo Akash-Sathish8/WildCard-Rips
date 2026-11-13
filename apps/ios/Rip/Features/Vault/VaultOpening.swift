@@ -119,6 +119,10 @@ struct VaultOpeningView: View {
     @State private var captionHeight: CGFloat = 0
     @State private var finished = false
     @State private var sequence: Task<Void, Never>?
+    /// The sequence's time: real, or the frozen run's virtual clock (DEMO_FREEZE_AT).
+    @State private var clock = VaultClock()
+    /// When the caption came in, on the clock (frozen runs hold its entrance there).
+    @State private var labelAt: Double = 0
 
     /// Time between blinks as the mines count down.
     private static let blinkGaps: [Double] = [0.40, 0.34, 0.29, 0.24, 0.20, 0.165, 0.135, 0.11, 0.09, 0.075]
@@ -153,14 +157,9 @@ struct VaultOpeningView: View {
                 vault(d: d)
                     .scaleEffect(push)
                     .modifier(CameraRattle(rattle: rattle, amplitude: d / 15))
-                    .modifier(Shake(trigger: shakes, amplitude: d / 18))
+                    .modifier(Shake(trigger: shakes, amplitude: d / 18, frozenAt: clock.sinceFrozen(detonatedAt)))
                     // Each mine that lands knocks the whole door back a hair.
-                    .keyframeAnimator(initialValue: 1.0, trigger: kicks) { view, scale in
-                        view.scaleEffect(scale)
-                    } keyframes: { _ in
-                        CubicKeyframe(0.98, duration: Demo.seconds(0.05))
-                        SpringKeyframe(1.0, duration: Demo.seconds(0.45), spring: Spring(response: 0.24, dampingRatio: 0.45).paced)
-                    }
+                    .modifier(DoorKick(trigger: kicks, frozenAt: clock.sinceFrozen(mineHits.compactMap(\.self).max())))
                     .scaleEffect(shown ? 1 : 0.94)
                     .opacity(shown ? 1 : 0)
                     .position(x: box.size.width / 2, y: y)
@@ -270,12 +269,7 @@ struct VaultOpeningView: View {
             ChargeRing(size: size, progress: charge)
         }
         // It bites, and gives a little.
-        .keyframeAnimator(initialValue: 1.0, trigger: minesLanded > i) { view, scale in
-            view.scaleEffect(scale)
-        } keyframes: { _ in
-            CubicKeyframe(0.86, duration: Demo.seconds(0.04))
-            SpringKeyframe(1.0, duration: Demo.seconds(0.4), spring: Spring.bouncy.paced)
-        }
+        .modifier(MineBite(trigger: minesLanded > i, frozenAt: clock.sinceFrozen(mineHits[i])))
         .modifier(MineThrow(progress: minesThrown > i || reduceMotion ? 1 : 0, from: CGPoint(x: cos(angle), y: sin(angle)), d: d))
         .opacity(minesGone || (reduceMotion && minesThrown <= i) ? 0 : 1)
         .offset(x: at.x, y: at.y)
@@ -355,7 +349,7 @@ struct VaultOpeningView: View {
                     .foregroundStyle(rarity.highlight.opacity(0.85))
                     .opacity(up ? 1 : 0)
                     .offset(y: up || reduceMotion ? 0 : 8)
-                    .animation(reduceMotion ? Motion.fade : rise.paced, value: up)
+                    .animation(rising(reduceMotion ? Motion.fade : rise.paced, up), value: up)
             }
             Text(item.fragranceName ?? item.title)
                 .font(.system(.largeTitle, design: .serif))
@@ -366,12 +360,19 @@ struct VaultOpeningView: View {
                 .opacity(up ? 1 : 0)
                 .offset(y: up || reduceMotion ? 0 : 12)
                 .blur(radius: up || reduceMotion ? 0 : 6)
-                .animation(reduceMotion ? Motion.fade : rise.delay(up ? 0.07 : 0).paced, value: up)
+                .animation(rising(reduceMotion ? Motion.fade : rise.delay(up ? 0.07 : 0).paced, up), value: up)
             RarityChip(rarity: rarity, onStage: true)
                 .opacity(up ? 1 : 0)
                 .scaleEffect(up || reduceMotion ? 1 : 0.8)
-                .animation(reduceMotion ? Motion.fade : Animation.spring(response: 0.4, dampingFraction: 0.6).delay(up ? 0.2 : 0).paced, value: up)
+                .animation(up && !reduceMotion && clock.frozen
+                    ? clock.heldSpring(response: 0.4, dampingFraction: 0.6, delay: 0.2, since: labelAt)
+                    : rising(reduceMotion ? Motion.fade : Animation.spring(response: 0.4, dampingFraction: 0.6).delay(up ? 0.2 : 0).paced, up), value: up)
         }
+    }
+
+    /// The caption's entrance, held at the frozen moment in a frozen run.
+    private func rising(_ animation: Animation, _ up: Bool) -> Animation {
+        up ? clock.held(animation, since: labelAt) : animation
     }
 
     private var replayButton: some View {
@@ -405,6 +406,7 @@ struct VaultOpeningView: View {
     }
 
     private func reset() {
+        clock.reset()
         snap {
             shown = false
             minesThrown = 0; minesLanded = 0; mineHits = [nil, nil, nil]; lit = 0
@@ -430,13 +432,21 @@ struct VaultOpeningView: View {
 
     /// Sleeps, then reports whether the sequence should keep going.
     private func pause(_ seconds: Double) async -> Bool {
-        try? await Task.sleep(for: .seconds(t(seconds)))
-        return !Task.isCancelled
+        await clock.pause(t(seconds))
     }
+
+    /// An animation of the sequence: as is, or held at the frozen moment (DEMO_FREEZE_AT).
+    private func held(_ animation: Animation) -> Animation { clock.held(animation) }
 
     /// Holds the countdown at its fastest until the pull is in.
     private func awaitPull() async -> Bool {
         while pulled == nil {
+            if clock.frozen {
+                // Frozen: the purchase counts as in by the end of the countdown.
+                try? await Task.sleep(for: .milliseconds(50))
+                if Task.isCancelled { return false }
+                continue
+            }
             ledOn = true
             feel(.tick(reduceMotion ? 0.5 : 1))
             guard await pause(reduceMotion ? 0.12 : 0.05) else { return false }
@@ -450,7 +460,7 @@ struct VaultOpeningView: View {
         reset()
         guard await pause(0.05) else { return }
         feel(.prepare)
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.7))) { shown = true }
+        withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.7)))) { shown = true }
 
         if reduceMotion {
             await playReduced()
@@ -465,14 +475,14 @@ struct VaultOpeningView: View {
 
         // 1. Three mines, thrown at the door. Each lands sooner after the last.
         for i in 0..<3 {
-            withAnimation(.timingCurve(0.55, 0, 0.95, 0.5, duration: t(0.24))) { minesThrown = i + 1 }
+            withAnimation(held(.timingCurve(0.55, 0, 0.95, 0.5, duration: t(0.24)))) { minesThrown = i + 1 }
             guard await pause(0.24) else { return }
-            mineHits[i] = Demo.now
+            mineHits[i] = clock.now
             kicks += 1
             minesLanded = i + 1
             ledSolo = i
             feel(.mine(i))
-            withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.42))) { lit = i + 1 }
+            withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.42)))) { lit = i + 1 }
             guard await pause(0.12) else { return }
             ledSolo = nil
             guard await pause([0.26, 0.20, 0.24][i] * build) else { return }
@@ -492,8 +502,8 @@ struct VaultOpeningView: View {
         let gaps = Self.blinkGaps.map { $0 * build }
         let countdown = t(gaps.reduce(0, +))
         feel(.countdown(countdown))
-        withAnimation(.timingCurve(0.5, 0, 0.9, 0.6, duration: countdown)) { push = 1.13; heat = 1; dim = 0.4 }
-        withAnimation(.easeIn(duration: countdown * 0.45).delay(countdown * 0.55)) { rattle = 1 }
+        withAnimation(held(.timingCurve(0.5, 0, 0.9, 0.6, duration: countdown))) { push = 1.13; heat = 1; dim = 0.4 }
+        withAnimation(held(.easeIn(duration: countdown * 0.45).delay(countdown * 0.55))) { rattle = 1 }
         for (i, gap) in gaps.enumerated() {
             ledOn = true
             feel(.tick(Double(i) / Double(gaps.count - 1)))
@@ -510,13 +520,13 @@ struct VaultOpeningView: View {
         ledHot = true
         atmosphere = true
         feel(.hold(t(0.44)))
-        withAnimation(.easeOut(duration: t(0.1))) { rattle = 0 }
-        withAnimation(.timingCurve(0.5, 0, 0.9, 0.5, duration: t(0.44))) { charge = 1; push = 1.17; dim = 0.62 }
+        withAnimation(held(.easeOut(duration: t(0.1)))) { rattle = 0 }
+        withAnimation(held(.timingCurve(0.5, 0, 0.9, 0.5, duration: t(0.44)))) { charge = 1; push = 1.17; dim = 0.62 }
         guard await pause(0.44) else { return }
 
         // 4. Detonation. One full-screen flash for all three, so nothing strobes.
         feel(.blast(count: 3, stagger: Self.chainStagger))
-        detonatedAt = Demo.now
+        detonatedAt = clock.now
         exploding = true
         shakes += 1
         screenFlash = 0.7
@@ -526,33 +536,33 @@ struct VaultOpeningView: View {
         ringOn = true
         snap { smoke = 1 }
         guard await pause(0.016) else { return }
-        withAnimation(.easeOut(duration: t(0.3))) { screenFlash = 0 }
-        withAnimation(.easeOut(duration: t(0.8))) { ring = 1 }
+        withAnimation(held(.easeOut(duration: t(0.3)))) { screenFlash = 0 }
+        withAnimation(held(.easeOut(duration: t(0.8)))) { ring = 1 }
         // Blown off its hinges, straight at the camera.
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.75))) { doorFlight = 1 }
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.6))) { hingesOff = true }
-        withAnimation(.spring(response: t(0.5), dampingFraction: 0.7)) { push = 1 }
-        withAnimation(.easeOut(duration: t(0.4))) { heat = 0; dim = 0.2; scorch = 1; ambient = 0.2 }
+        withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.75)))) { doorFlight = 1 }
+        withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.6)))) { hingesOff = true }
+        withAnimation(clock.heldSpring(response: t(0.5), dampingFraction: 0.7)) { push = 1 }
+        withAnimation(held(.easeOut(duration: t(0.4)))) { heat = 0; dim = 0.2; scorch = 1; ambient = 0.2 }
         guard await pause(0.2) else { return }
 
         // 5. The vault stands open, full of smoke, and its own light comes up behind it.
         let climb = Self.climbGaps.prefix(rank).reduce(0, +)
-        withAnimation(.easeOut(duration: t(0.8))) { light = 0.62; wash = 0.45; dim = 0.1 }
+        withAnimation(held(.easeOut(duration: t(0.8)))) { light = 0.62; wash = 0.45; dim = 0.1 }
         guard await pause(0.45) else { return }
 
         // A shape in the smoke, and the camera drawn in toward it.
         snap { lit = 0; doorOpacity = 0 }
-        withAnimation(.easeOut(duration: t(0.8))) { silhouette = true; smoke = 0.62 }
-        withAnimation(.easeInOut(duration: t(1.3 + climb))) { push = 1.07 }
+        withAnimation(held(.easeOut(duration: t(0.8)))) { silhouette = true; smoke = 0.62 }
+        withAnimation(held(.easeInOut(duration: t(1.3 + climb)))) { push = 1.07 }
         guard await pause(0.8) else { return }
 
         // 6. The light climbs the tiers, one color at a time, and stops at this bottle's.
         for step in stride(from: 1, through: rank, by: 1) {
-            pings.append(VaultPing(at: Demo.now, color: VaultLight.color(tier: step)))
+            pings.append(VaultPing(at: clock.now, color: VaultLight.color(tier: step)))
             feel(.tier(step))
-            withAnimation(.easeOut(duration: t(0.14))) { tier = step; surge = 1; smoke = 0.62 - 0.07 * Double(step) }
+            withAnimation(held(.easeOut(duration: t(0.14)))) { tier = step; surge = 1; smoke = 0.62 - 0.07 * Double(step) }
             guard await pause(0.14) else { return }
-            withAnimation(.easeOut(duration: t(0.5))) { surge = 0 }
+            withAnimation(held(.easeOut(duration: t(0.5)))) { surge = 0 }
             guard await pause(Self.climbGaps[step - 1] - 0.14) else { return }
         }
         // Long enough to know it isn't climbing again.
@@ -560,19 +570,20 @@ struct VaultOpeningView: View {
 
         // 7. The reveal. The key light finds the bottle and it comes forward out of the
         // vault, while the vault itself falls back behind it.
-        let reveal = Demo.now
+        let reveal = clock.now
         snap { revealAt = reveal; ringOn = false }
         feel(.reveal(rank))
-        withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.6))) {
+        withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.6)))) {
             revealed = true; light = Self.glow(rank: rank); wash = Self.spill(rank: rank); smoke = 0.16; dim = 0; ambient = 0
         }
-        withAnimation(.spring(response: t(0.85), dampingFraction: 0.66)) { forward = true }
-        withAnimation(.spring(response: t(0.9), dampingFraction: 1)) { push = 0.96 }
-        withAnimation(.timingCurve(0.4, 0, 0.2, 1, duration: t(0.95)).delay(t(0.18))) { glint = 1 }
-        withAnimation(.easeOut(duration: t(0.12))) { surge = 1 }
+        withAnimation(clock.heldSpring(response: t(0.85), dampingFraction: 0.66)) { forward = true }
+        withAnimation(clock.heldSpring(response: t(0.9), dampingFraction: 1)) { push = 0.96 }
+        withAnimation(held(.timingCurve(0.4, 0, 0.2, 1, duration: t(0.95)).delay(t(0.18)))) { glint = 1 }
+        withAnimation(held(.easeOut(duration: t(0.12)))) { surge = 1 }
         guard await pause(0.14) else { return }
-        withAnimation(.easeOut(duration: t(0.9))) { surge = 0 }
+        withAnimation(held(.easeOut(duration: t(0.9)))) { surge = 0 }
         guard await pause(0.4) else { return }
+        labelAt = clock.elapsed
         labelIn = true
         // The last of the blast's smoke has cleared: stop drawing it.
         exploding = false
@@ -591,7 +602,7 @@ struct VaultOpeningView: View {
 
     private func playReduced() async {
         guard await pause(0.4) else { return }
-        withAnimation(Motion.fade) { minesThrown = 3; minesLanded = 3; lit = 3 }
+        withAnimation(held(Motion.fade)) { minesThrown = 3; minesLanded = 3; lit = 3 }
         guard await pause(0.5) else { return }
         for _ in 0..<3 {
             ledOn = true
@@ -603,29 +614,30 @@ struct VaultOpeningView: View {
         guard await awaitPull() else { return }
         atmosphere = true
         feel(.blast(count: 1, stagger: 0))
-        withAnimation(.easeOut(duration: t(0.15))) { screenFlash = 0.35 }
+        withAnimation(held(.easeOut(duration: t(0.15)))) { screenFlash = 0.35 }
         guard await pause(0.15) else { return }
-        withAnimation(.easeOut(duration: t(0.6))) {
+        withAnimation(held(.easeOut(duration: t(0.6)))) {
             screenFlash = 0; minesGone = true; doorOpacity = 0; hingesOff = true; scorch = 1
             light = 0.6; wash = 0.45; smoke = 0.3; silhouette = true; ambient = 0.2
         }
         guard await pause(0.8) else { return }
         // The light settles straight on the tier's color.
         feel(.reveal(rank))
-        withAnimation(.easeOut(duration: t(0.6))) {
+        withAnimation(held(.easeOut(duration: t(0.6)))) {
             tier = rank; revealed = true; light = Self.glow(rank: rank); wash = Self.spill(rank: rank); smoke = 0.16; ambient = 0
         }
         guard await pause(0.5) else { return }
+        labelAt = clock.elapsed
         labelIn = true
         guard await pause(Self.hold(rank: rank)) else { return }
         finish()
     }
 
     private func finish() {
-        withAnimation(Motion.enter) { finished = true }
+        withAnimation(held(Motion.enter)) { finished = true }
         if !reduceMotion {
             // It never quite stands still.
-            withAnimation(.easeInOut(duration: t(3.4)).repeatForever(autoreverses: true)) { bob = true }
+            withAnimation(clock.heldRepeat(duration: t(3.4))) { bob = true }
         }
         onOpened?()
     }
@@ -644,7 +656,7 @@ struct VaultOpeningView: View {
     private func skip() {
         sequence?.cancel()
         feel(.hush)
-        let now = Demo.now
+        let now = clock.now
         snap {
             detonatedAt = nil; exploding = false; ringOn = false; mineHits = [nil, nil, nil]; pings = []
             atmosphere = true; particles = true; revealAt = now

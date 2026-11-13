@@ -54,6 +54,8 @@ struct RootView: View {
             Theme.background.ignoresSafeArea()
             if Demo.screen == "vault-open" {
                 VaultOpeningDemo()
+            } else if Demo.screen == "rip-stage" {
+                RipStageDemo()
             } else {
                 switch model.phase {
                 case .launching:

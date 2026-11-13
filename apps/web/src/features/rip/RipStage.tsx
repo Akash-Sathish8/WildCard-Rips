@@ -2,9 +2,28 @@
  * OWNER: rip. Port of apps/ios/Rip/Features/Rip/RipView.swift + RipModel.swift + the vault
  * (Features/Vault): full-screen, always-dark stage. Buys the pack on open (idempotency key reused
  * across retries until a definite refusal), plays the vault opening, then the decision panel
- * (Sell / Keep / Ship), then Done or "Open another". Stub until the port lands; the props are the contract.
+ * (Sell / Keep / Ship), then Done or "Open another". Selling sends the bottle up to the balance;
+ * keeping (or shipping) drops it away.
+ *
+ * Phones: the vault fills the screen and the panel rises from the bottom. From 768px: the stage
+ * fills the viewport keeping the vault's aspect, the panel docked on the right. Keyboard: Space
+ * or Enter skips the reveal; S, K, P sell, keep, ship; Esc closes.
  */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { PackSummary } from '../../api/types';
+import { useApp } from '../../app/model';
+import { PrimaryButton, SecondaryButton } from '../../design/components';
+import { cents, formatMoney, type Cents } from '../../lib/money';
+import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
+import { ShipSheet } from '../shipping/ShipSheet';
+import { keyframes, SPRING_BOUNCY } from '../vault/curves';
+import { Haptics } from '../vault/haptics';
+import { Sounds } from '../vault/sounds';
+import { VaultOpening, type VaultExit, type VaultHandle } from '../vault/VaultOpening';
+import { DecisionPanel } from './DecisionPanel';
+import { Wallet, XMark } from './icons';
+import { useRipModel } from './useRipModel';
+import './rip.css';
 
 export interface RipStageProps {
   pack: PackSummary;
@@ -14,6 +33,278 @@ export interface RipStageProps {
   onNeedFunds?: () => void;
 }
 
-export function RipStage(_props: RipStageProps) {
-  return null;
+/** Height of the top bar, kept clear above the vault. */
+const TOP_BAR = 52;
+/** Width of the panel docked on the right on wide screens (rip.css). */
+const DOCK = 420;
+
+/** Development only: DEMO_RIP_STAGE's sold / vaulted (pick that action once the panel is up). */
+const DEMO_STAGE = import.meta.env.DEV ? new URLSearchParams(location.search).get('stage') : null;
+
+function useMedia(query: string): boolean {
+  const [on, set] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const q = matchMedia(query);
+    const fn = () => set(q.matches);
+    fn();
+    q.addEventListener('change', fn);
+    return () => q.removeEventListener('change', fn);
+  }, [query]);
+  return on;
+}
+
+export function RipStage({ pack, onClose, onNeedFunds }: RipStageProps) {
+  const app = useApp();
+  const reduced = useMedia('(prefers-reduced-motion: reduce)');
+  const wide = useMedia('(min-width: 768px)');
+  const model = useRipModel(pack, app.applyBalance, app.holdingsChanged);
+  /** Bumped by "Open another" and by retrying a failed purchase: a fresh, locked vault. */
+  const [run, setRun] = useState(0);
+  const [showPanel, setShowPanel] = useState(false);
+  const [panelHeight, setPanelHeight] = useState(0);
+  const [exit, setExit] = useState<VaultExit | null>(null);
+  const [pillCatch, setPillCatch] = useState<number | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [shipping, setShipping] = useState(false);
+  const vault = useRef<VaultHandle>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pull = model.pull;
+  const error = model.purchaseError;
+
+  // Buy as the stage opens (once: a failed purchase waits for Try again).
+  const { buy } = model;
+  useEffect(() => {
+    Sounds.unlockIfNeeded();
+    void Sounds.prepare();
+    void buy();
+  }, [buy]);
+
+  useEffect(() => {
+    if (error) Haptics.error();
+  }, [error]);
+
+  // The page under the stage stays put; focus comes to the stage for the keyboard.
+  useEffect(() => {
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const prev = document.activeElement as HTMLElement | null;
+    rootRef.current?.focus({ preventScroll: true });
+    return () => {
+      document.body.style.overflow = overflow;
+      prev?.focus?.();
+    };
+  }, []);
+
+  // The panel's measured height: the vault steps back to fit above it (phones).
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!el || !showPanel) {
+      setPanelHeight(0);
+      return;
+    }
+    const measure = () => {
+      const safe = parseFloat(getComputedStyle(el).getPropertyValue('--panel-safe')) || 0;
+      setPanelHeight(Math.max(0, el.getBoundingClientRect().height - safe));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  }, [showPanel, pull?.id]);
+
+  const sell = useCallback(async () => {
+    const d = await model.sell();
+    if (d.kind === 'sold') {
+      Haptics.success();
+      Sounds.play('land-win', 0.7);
+      setExit('toBalance');
+      // The pill catches the bottle as it arrives.
+      setTimeout(() => setPillCatch(performance.now()), reduced ? 0 : 300);
+    } else if (d.kind === 'failed') {
+      Haptics.error();
+    }
+  }, [model, reduced]);
+
+  const keep = useCallback(async () => {
+    const d = await model.keep();
+    if (d.kind === 'vaulted') {
+      Haptics.keep();
+      Sounds.play('land-even', 0.8);
+      setExit('toVault');
+    }
+  }, [model]);
+
+  const opened = useCallback(() => setShowPanel(true), []);
+
+  // Development: DEMO_RIP_STAGE=sold / vaulted picks the action once the value has counted up.
+  useEffect(() => {
+    if (!showPanel || !DEMO_STAGE || (DEMO_STAGE !== 'sold' && DEMO_STAGE !== 'vaulted')) return;
+    const id = setTimeout(() => void (DEMO_STAGE === 'sold' ? sell() : keep()), 3000);
+    return () => clearTimeout(id);
+    // Once per panel: `sell` and `keep` change with every decision.
+  }, [showPanel]);
+
+  /** Open another of the same pack: a fresh, locked vault and a new purchase. */
+  const again = useCallback(() => {
+    model.reset();
+    setShowPanel(false);
+    setExit(null);
+    setPanelHeight(0);
+    setRun((r) => r + 1);
+  }, [model]);
+  // After a reset the model is idle again: buy once it is.
+  useEffect(() => {
+    if (run > 0 && model.purchase.kind === 'idle') void buy();
+  }, [run, model.purchase.kind, buy]);
+
+  /** The purchase failed and they try again: re-arm a fresh vault. */
+  const retry = useCallback(() => {
+    setRun((r) => r + 1);
+    void buy();
+  }, [buy]);
+
+  const shipped = useCallback(
+    (res: Parameters<typeof model.markShipped>[0]) => {
+      model.markShipped(res);
+      Sounds.play('land-even', 0.8);
+      setExit('toVault');
+    },
+    [model],
+  );
+
+  const choicesOpen = showPanel && pull !== null && (model.decision.kind === 'none' || model.decision.kind === 'failed');
+
+  // Keyboard: Space / Enter skip; S, K, P act on the panel.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (verifying || shipping || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if ((e.key === ' ' || e.key === 'Enter') && !showPanel) {
+        // A focused button gets its own Enter / Space.
+        if (target && target.tagName === 'BUTTON') return;
+        e.preventDefault();
+        vault.current?.skip();
+        return;
+      }
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (!choicesOpen) return;
+      const k = e.key.toLowerCase();
+      if (k === 's' && pull?.buyback.available) {
+        e.preventDefault();
+        void sell();
+      } else if (k === 'k') {
+        e.preventDefault();
+        void keep();
+      } else if (k === 'p') {
+        e.preventDefault();
+        setShipping(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [choicesOpen, keep, onClose, pull, sell, shipping, showPanel, verifying]);
+
+  return (
+    <div ref={rootRef} className={`rip${wide ? ' rip-wide' : ''}${wide && showPanel ? ' rip-docked' : ''}`} role="dialog" aria-modal="true" aria-label={`Opening ${pack.name}`} tabIndex={-1}>
+      <div className="rip-stage">
+        <VaultOpening
+          key={run}
+          handle={vault}
+          item={pull?.item ?? null}
+          rarity={pull?.rarity ?? null}
+          failed={error !== null}
+          reserved={{ top: TOP_BAR, bottom: showPanel && !wide ? panelHeight : 0, right: showPanel && wide ? DOCK : 0 }}
+          exit={exit}
+          onOpened={opened}
+          panelUp={showPanel}
+          quick={run > 0}
+        />
+      </div>
+
+      <div className="rip-top">
+        <button type="button" className="rip-close pressable" onClick={onClose} aria-label="Close">
+          <XMark size={22} />
+        </button>
+        <div className="rip-title">
+          <div className="rip-pack">{pack.name}</div>
+          <div className="rip-sub">
+            {pack.audience === 'her' ? 'For Her' : 'For Him'} · {formatMoney(cents(pack.priceCents))}
+          </div>
+        </div>
+        <StagePill balance={app.balance} catchAt={pillCatch} />
+      </div>
+
+      {error && (
+        <div className="rip-error-wrap">
+          <div className="rip-error" role="alert">
+            <p>{error.message}</p>
+            <div className="rip-error-buttons">
+              {error.code === 'INSUFFICIENT_FUNDS' && onNeedFunds ? (
+                <PrimaryButton onClick={onNeedFunds}>Add funds</PrimaryButton>
+              ) : error.code === 'PRICE_CHANGED' || error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
+                <PrimaryButton onClick={retry}>Try again</PrimaryButton>
+              ) : null}
+              <SecondaryButton onClick={onClose}>Close</SecondaryButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showPanel && pull && (
+        <div ref={panelRef} className={`rip-panel${reduced ? ' still' : ''}`} style={{ '--panel-max': wide ? 'none' : '62%' } as CSSProperties}>
+          <DecisionPanel
+            pull={pull}
+            decision={model.decision}
+            onSell={() => void sell()}
+            onVault={() => void keep()}
+            onVerify={() => setVerifying(true)}
+            onShip={() => setShipping(true)}
+            onAgain={again}
+            onDone={onClose}
+            onDismissError={model.clearDecisionError}
+            reduced={reduced}
+          />
+        </div>
+      )}
+
+      {pull && (
+        <>
+          <PullFairnessSheet pull={pull} open={verifying} onClose={() => setVerifying(false)} onStage />
+          <ShipSheet pull={pull} open={shipping} onClose={() => setShipping(false)} onShipped={shipped} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The balance on the stage. It catches the bottle when it's sold (a quick swell and settle). */
+function StagePill({ balance, catchAt }: { balance: Cents; catchAt: number | null }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (catchAt === null) return;
+    let raf = 0;
+    const tick = () => {
+      const t = (performance.now() - catchAt) / 1000;
+      const s = keyframes(1, [
+        { kind: 'cubic', to: 1.12, duration: 0.12 },
+        { kind: 'spring', to: 1, duration: 0.45, ...SPRING_BOUNCY },
+      ], t);
+      if (ref.current) ref.current.style.transform = `scale(${s})`;
+      if (t < 0.6) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [catchAt]);
+  return (
+    <span ref={ref} className="rip-pill" aria-label={`Balance ${formatMoney(balance)}`}>
+      <Wallet size={22} />
+      <span>{formatMoney(balance)}</span>
+    </span>
+  );
 }

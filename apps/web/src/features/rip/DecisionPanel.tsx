@@ -1,0 +1,232 @@
+/**
+ * Port of DecisionPanel.swift: what to do with the pull. Reads like the label on the bottle
+ * (house, name, details); the value is the hero (it counts up once the panel lands, longer for a
+ * better pull) and the win sits beside it as a chip; the Sell button carries its own deadline as
+ * a band of light draining over the full-value window. Then the outcome, and Done or Open another.
+ */
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import type { PullView } from '../../api/types';
+import { PrimaryButton, RarityChip, SecondaryButton } from '../../design/components';
+import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
+import { isHit, rarityRank } from '../../lib/rarity';
+import { FREE_SHIPPING_FROM_CENTS, FULL_VALUE_WINDOW_SECONDS, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../lib/rules';
+import { timing } from '../vault/curves';
+import { FREEZE_AT, frozenEpochDate } from '../vault/demo';
+import { Haptics } from '../vault/haptics';
+import { rarityCore, rarityHighlight, rgba } from '../vault/metrics';
+import { Sounds, type Sound } from '../vault/sounds';
+import { brandOf, metaOf, nameOf } from '../vault/VaultOpening';
+import { Cabinet, CabinetFill, CheckShield, Checkmark, ExclamationCircle, ShippingBox, ShippingBoxFill } from './icons';
+import type { Decision } from './useRipModel';
+
+export interface DecisionPanelProps {
+  pull: PullView;
+  decision: Decision;
+  onSell: () => void;
+  onVault: () => void;
+  onVerify: () => void;
+  onShip: () => void;
+  onAgain: () => void;
+  onDone: () => void;
+  onDismissError: () => void;
+  reduced: boolean;
+}
+
+/** The clock the sell timer reads: frozen with the vault in a parity frame. */
+const clockNow = () => (FREEZE_AT === null ? Date.now() : frozenEpochDate().getTime() + FREEZE_AT * 1000);
+
+export function DecisionPanel(p: DecisionPanelProps) {
+  const { pull, decision, reduced } = p;
+  const rarity = pull.rarity;
+  const rank = rarityRank(rarity);
+  const fmv = cents(pull.fmvAtRevealCents);
+  const price = cents(pull.priceCents);
+  const delta = fmv - price;
+  const won = delta >= 0n;
+  const working = decision.kind === 'working';
+
+  // The last beat of the opening: the value runs up from zero and the result lands with it.
+  const [shownCents, setShownCents] = useState(reduced ? fmv : 0n);
+  const [landed, setLanded] = useState(reduced);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || reduced) return;
+    started.current = true;
+    let raf = 0;
+    let cancelled = false;
+    const run = 0.6 + 0.22 * rank;
+    const curve = timing(0.2, 0.7, 0.2, 1, run);
+    const timer = setTimeout(() => {
+      Haptics.countUp(run);
+      Sounds.play((['count0', 'count1', 'count2', 'count3', 'count4'] as Sound[])[rank]!, 0.6);
+      const t0 = performance.now();
+      const tick = () => {
+        if (cancelled) return;
+        const k = curve.at((performance.now() - t0) / 1000);
+        setShownCents(BigInt(Math.round(Number(fmv) * k)));
+        if (k < 1) raf = requestAnimationFrame(tick);
+      };
+      raf = requestAnimationFrame(tick);
+      setTimeout(() => {
+        if (cancelled) return;
+        setLanded(true);
+        if (fmv >= price) {
+          Haptics.success();
+          Sounds.play('land-win', 0.8);
+        } else {
+          Haptics.tap();
+          Sounds.play('land-even', 0.7);
+        }
+      }, run * 900);
+    }, 360);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      cancelAnimationFrame(raf);
+      started.current = false;
+    };
+  }, [fmv, price, rank, reduced]);
+
+  const multiple = (() => {
+    const tenths = (fmv * 10n) / (price > 0n ? price : 1n);
+    if (tenths < 10n) return null;
+    return `${tenths / 10n}.${tenths % 10n}×`;
+  })();
+  const deltaText = (won ? '+' : '') + formatMoney(delta) + (multiple ? ` · ${multiple}` : '');
+
+  const surface = {
+    '--rc': rgba(rarityCore(rarity)),
+    '--glow': rgba(rarityCore(rarity), isHit(rarity) ? 0.2 : 0.08),
+    '--edge-mid': rgba(rarityHighlight(rarity), isHit(rarity) ? 0.55 : 0.2),
+    '--edge-end': rgba(rarityCore(rarity), 0.05),
+    '--hl': rgba(rarityHighlight(rarity), 0.85),
+    '--hl-solid': rgba(rarityHighlight(rarity)),
+  } as CSSProperties;
+
+  const brand = brandOf(pull.item);
+  const ships = cents(pull.item.fmvCents) >= FREE_SHIPPING_FROM_CENTS ? 'Free shipping' : `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
+
+  return (
+    <div className="decision" style={surface}>
+      <div className="decision-scroll">
+        <div className="decision-header">
+          <div className="decision-row">
+            <RarityChip rarity={rarity} onStage />
+            <button type="button" className="decision-verify pressable" onClick={p.onVerify}>
+              <CheckShield size={14} />
+              <span>Provable Odds</span>
+            </button>
+          </div>
+          <div className="decision-name">
+            {brand && <div className="decision-brand">{brand.toUpperCase()}</div>}
+            <h2 className="decision-title">{nameOf(pull.item)}</h2>
+            <div className="decision-meta">{metaOf(pull.item)}</div>
+          </div>
+          <div className="decision-value">
+            <div className="decision-value-main">
+              <div className="decision-caption">Market value</div>
+              <div className="decision-amount" aria-label={formatMoney(fmv)}>
+                <span className="decision-amount-hold" aria-hidden="true">
+                  {formatMoney(fmv)}
+                </span>
+                <span className="decision-amount-run" aria-hidden="true">
+                  {formatMoney(shownCents)}
+                </span>
+              </div>
+            </div>
+            <div className={`decision-verdict${landed ? ' landed' : ''}${reduced ? ' still' : ''}`}>
+              <span className={`decision-delta${won ? ' won' : ''}`}>{deltaText}</span>
+              <span className="decision-caption tabular">vs {formatMoney(price)} pack</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="decision-actions">
+        {decision.kind === 'sold' ? (
+          <Outcome icon={<Checkmark size={22} />} tint="var(--positive-stage)" title={`Sold for ${formatMoney(decision.amount)}`} detail="Added to your balance." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+        ) : decision.kind === 'vaulted' ? (
+          <Outcome icon={<CabinetFill size={20} />} tint="var(--hl-solid)" title="In your collection" detail="Sell it back any time." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+        ) : decision.kind === 'shipped' ? (
+          <Outcome icon={<ShippingBoxFill size={20} />} tint="var(--positive-stage)" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+        ) : (
+          <div className="decision-choices">
+            {decision.kind === 'failed' && (
+              <div className="decision-error" role="alert">
+                <ExclamationCircle size={17} className="decision-error-icon" />
+                <span>{decision.error.message}</span>
+                <button type="button" onClick={p.onDismissError}>
+                  OK
+                </button>
+              </div>
+            )}
+            <SellButton pull={pull} loading={decision.kind === 'working' && decision.what === 'sell'} disabled={!pull.buyback.available || working} onSell={p.onSell} />
+            <div className="decision-tiles">
+              <ActionTile icon={<Cabinet size={23} />} title="Keep" detail="Sell back any time" shortcut="K" loading={decision.kind === 'working' && decision.what === 'vault'} disabled={working} onClick={p.onVault} />
+              <ActionTile icon={<ShippingBox size={21} />} title="Ship to me" detail={ships} shortcut="P" disabled={working} onClick={p.onShip} />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SellButton({ pull, loading, disabled, onSell }: { pull: PullView; loading: boolean; disabled: boolean; onSell: () => void }) {
+  const offer = pull.buyback;
+  const [now, setNow] = useState(clockNow);
+  useEffect(() => {
+    if (FREEZE_AT !== null) return;
+    const id = setInterval(() => setNow(clockNow()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const remaining = offer.nextChangeAt ? Math.max(0, (new Date(offer.nextChangeAt).getTime() - now) / 1000) : null;
+  const fraction = remaining === null ? 1 : offer.bps === 10_000 ? Math.min(1, remaining / FULL_VALUE_WINDOW_SECONDS) : 0;
+  const amount = formatMoney(cents(offer.offerCents));
+  return (
+    <button type="button" className="sell pressable" onClick={onSell} disabled={disabled} aria-label={`Sell for ${amount}`} aria-keyshortcuts="S" aria-busy={loading || undefined}>
+      <span className="sell-band" style={{ transform: `scaleX(${fraction})` }} aria-hidden="true" />
+      <span className="sell-text" style={loading ? { opacity: 0 } : undefined}>
+        <span className="sell-title">Sell for {amount}</span>
+        <span className="sell-caption">{sellOfferCaption(offer.bps, offer.nextBps, remaining)}</span>
+      </span>
+      {loading && <span className="spinner sell-spinner" aria-label="Loading" />}
+    </button>
+  );
+}
+
+function ActionTile(p: { icon: React.ReactNode; title: string; detail: string; shortcut: string; loading?: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="tile pressable" onClick={p.onClick} disabled={p.disabled} aria-keyshortcuts={p.shortcut} aria-busy={p.loading || undefined}>
+      <span className="tile-body" style={p.loading ? { opacity: 0 } : undefined}>
+        <span className="tile-icon">{p.icon}</span>
+        <span className="tile-text">
+          <span className="tile-title">{p.title}</span>
+          <span className="tile-detail">{p.detail}</span>
+        </span>
+      </span>
+      {p.loading && <span className="spinner tile-spinner" aria-label="Loading" />}
+    </button>
+  );
+}
+
+function Outcome(p: { icon: React.ReactNode; tint: string; title: string; detail: string; price: bigint; onDone: () => void; onAgain: () => void }) {
+  return (
+    <div className="outcome">
+      <div className="outcome-card">
+        <span className="outcome-icon" style={{ '--tint': p.tint } as CSSProperties}>
+          {p.icon}
+        </span>
+        <span className="outcome-text">
+          <span className="outcome-title">{p.title}</span>
+          <span className="outcome-detail">{p.detail}</span>
+        </span>
+      </div>
+      <div className="outcome-buttons">
+        <SecondaryButton className="outcome-done" onClick={p.onDone}>
+          Done
+        </SecondaryButton>
+        <PrimaryButton onClick={p.onAgain}>Open another · {formatMoneyCompact(p.price)}</PrimaryButton>
+      </div>
+    </div>
+  );
+}

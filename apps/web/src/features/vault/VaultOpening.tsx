@@ -1,0 +1,822 @@
+/**
+ * The vault opening, on the always-dark stage (port of VaultOpening.swift). Every pack opens
+ * this way: three mines are thrown at the door and arm; they count down (holding at their
+ * fastest until the purchase lands), go off in a chain and blow the door off its hinges; the
+ * vault is left full of smoke with a shape in it; its light climbs the tiers one color at a
+ * time to the pull's own; then the key light finds the bottle and it comes forward.
+ *
+ * One clock drives everything: the sequence is a timeline (script.ts) sampled each frame, so any
+ * moment can be drawn exactly (dev `?freeze=<s>` holds one, like iOS's DEMO_FREEZE_AT). Layers,
+ * bottom to top: the stage, the frame (canvas), the vault's light (WebGL, plus-lighter), the
+ * bottle (ItemVisual), the smoke (WebGL), the door (canvas + CSS-blurred glows, CSS 3D for its
+ * flight), the mines and the blast's smoke (canvas), everything bright (canvas, plus-lighter).
+ */
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
+import type { ItemCard, Rarity } from '../../api/types';
+import { ItemVisual } from '../../art/ItemVisual';
+import { RarityChip } from '../../design/components';
+import { rarityRank } from '../../lib/rarity';
+import { fireBeat } from './beats';
+import { keyframes, Motion, quint, spring, SPRING_BOUNCY, type Curve } from './curves';
+import { APPLE_REF_UNIX, FREEZE_AT, FROZEN_EPOCH_REF_SECONDS } from './demo';
+import {
+  BLUR_TO_CSS,
+  drawChargeRing,
+  drawDoorBase,
+  DOOR_LAYERS,
+  drawExplosionFire,
+  drawExplosionSmoke,
+  drawFlashRing,
+  drawFrameBase,
+  drawFrameBody,
+  drawInterior,
+  drawLip,
+  drawMine,
+  drawMineGlow,
+  drawParticles,
+  drawWash,
+  type DoorState,
+} from './draw';
+import { Brand, rarityHighlight, rgba, VaultMetrics, type RGB } from './metrics';
+import { buildTimeline, CHAIN_STAGGER, lastHit, type TrackName, type VaultExit, type VaultTimeline } from './script';
+import { AirLayer } from './shaders';
+import { Sounds } from './sounds';
+import './vault.css';
+
+export type { VaultExit };
+
+export interface VaultHandle {
+  /** Straight to the open vault (only once the pull is in, and not after it's finished). */
+  skip(): void;
+}
+
+export interface VaultOpeningProps {
+  /** The pull. null while the purchase is in flight: the mines arm and hold their countdown. */
+  item: ItemCard | null;
+  rarity: Rarity | null;
+  /** The purchase failed: the mines stand down and the door stays shut. */
+  failed?: boolean;
+  /** Keeps the bottle's name under the vault for good (otherwise the panel takes over from it). */
+  standalone?: boolean;
+  /** Space kept clear above and below the vault (the opening's top bar and its panel). */
+  reserved?: { top: number; bottom: number; right?: number };
+  /** Set once the pull is sold or kept: the bottle leaves for the balance or the collection. */
+  exit?: VaultExit | null;
+  onOpened?: () => void;
+  /** Off where the opening is only an illustration: no haptics, no sound. */
+  haptics?: boolean;
+  /** Scales every beat; below 1 plays faster. */
+  pace?: number;
+  /** Plays again after a beat, for as long as it's on screen. */
+  loops?: boolean;
+  /** Names the pull under the bottle once it's revealed. */
+  caption?: boolean;
+  /** The panel is on its way up and carries the name now: the caption steps aside. */
+  panelUp?: boolean;
+  /** A repeat opening: the build-up plays quicker. */
+  quick?: boolean;
+  /** Safe-area insets to keep the vault inside; defaults to the page's. */
+  insets?: { top: number; bottom: number };
+  /** Ignore the dev freeze (the How it works loop). */
+  live?: boolean;
+  handle?: Ref<VaultHandle>;
+}
+
+const STAGE_TOP = 0x14402a;
+
+/** Between the vault's frame and the caption under it. */
+const CAPTION_GAP = 22;
+/** SwiftUI shadow radius → CSS drop-shadow blur (twice the Gaussian's deviation). */
+const SHADOW_TO_CSS = 2 * BLUR_TO_CSS;
+
+function useReducedMotion(): boolean {
+  const [reduced, set] = useState(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const q = matchMedia('(prefers-reduced-motion: reduce)');
+    const on = () => set(q.matches);
+    q.addEventListener('change', on);
+    return () => q.removeEventListener('change', on);
+  }, []);
+  return reduced;
+}
+
+/** Reads the page's safe-area insets (env() via the --safe-* tokens). */
+function readInsets(probe: HTMLElement | null): { top: number; bottom: number } {
+  if (!probe) return { top: 0, bottom: 0 };
+  const cs = getComputedStyle(probe);
+  return { top: parseFloat(cs.paddingTop) || 0, bottom: parseFloat(cs.paddingBottom) || 0 };
+}
+
+interface Layout {
+  d: number;
+  /** Door center, relative to the stage. */
+  cx: number;
+  cy: number;
+  /** Top of the caption, relative to the stage. */
+  captionTop: number;
+  width: number;
+}
+
+function layoutFor(W0: number, H: number, insets: { top: number; bottom: number }, top: number, bottom: number, below: number, right = 0): Layout {
+  const W = Math.max(0, W0 - right);
+  const boxTop = insets.top + 8 + top;
+  const boxH = Math.max(0, H - insets.top - insets.bottom - (8 + top) - (16 + bottom));
+  const d = Math.max(0, Math.min(W * 0.72, (boxH - below) / (VaultMetrics.frame + 0.12)));
+  const frame = d * VaultMetrics.frame;
+  const y = Math.min(boxH / 2, boxH - below - frame / 2);
+  return { d, cx: W / 2, cy: boxTop + y, captionTop: boxTop + y + frame / 2 + CAPTION_GAP, width: W };
+}
+
+const mixLayout = (a: Layout, b: Layout, k: number): Layout => ({
+  d: a.d + (b.d - a.d) * k,
+  cx: a.cx + (b.cx - a.cx) * k,
+  cy: a.cy + (b.cy - a.cy) * k,
+  captionTop: a.captionTop + (b.captionTop - a.captionTop) * k,
+  width: b.width,
+});
+
+/** A device-pixel ratio and shader resolution for the device (probed from frame times). */
+interface Quality {
+  dpr: number;
+  air: number;
+}
+
+const now = () => performance.now() / 1000;
+
+export function VaultOpening(props: VaultOpeningProps) {
+  const {
+    item,
+    rarity,
+    failed = false,
+    standalone = false,
+    reserved = { top: 0, bottom: 0 },
+    exit = null,
+    onOpened,
+    haptics = true,
+    pace = 1,
+    loops = false,
+    caption = true,
+    panelUp = false,
+    quick = false,
+    live = false,
+    handle,
+  } = props;
+  const reduced = useReducedMotion();
+  const freeze = live ? null : FREEZE_AT;
+  const frozen = freeze !== null;
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
+  const bgGlowRef = useRef<HTMLDivElement>(null);
+  const bgDimRef = useRef<HTMLDivElement>(null);
+  const underRef = useRef<HTMLCanvasElement>(null);
+  const glowRef = useRef<HTMLCanvasElement>(null);
+  const bottleRef = useRef<HTMLDivElement>(null);
+  const smokeRef = useRef<HTMLCanvasElement>(null);
+  const doorRef = useRef<HTMLDivElement>(null);
+  const doorLayers = useRef<(HTMLCanvasElement | null)[]>([]);
+  const overRef = useRef<HTMLCanvasElement>(null);
+  const fxRef = useRef<HTMLCanvasElement>(null);
+  const sparksRef = useRef<HTMLCanvasElement>(null);
+  const flashRef = useRef<HTMLDivElement>(null);
+  const captionRef = useRef<HTMLDivElement>(null);
+  const captionBrandRef = useRef<HTMLDivElement>(null);
+  const captionNameRef = useRef<HTMLDivElement>(null);
+  const captionChipRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const brightRef = useRef<SVGFEFuncRElement>(null);
+  const brightGRef = useRef<SVGFEFuncGElement>(null);
+  const brightBRef = useRef<SVGFEFuncBElement>(null);
+  const filterId = useMemo(() => `vault-bright-${Math.random().toString(36).slice(2, 8)}`, []);
+
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [captionHeight, setCaptionHeight] = useState(0);
+  const [glint, setGlint] = useState<number | null>(null);
+
+  // The sequence's inputs: they rebuild the timeline when they change.
+  const [run, setRun] = useState(0);
+  const startRef = useRef(now());
+  const [pullAt, setPullAt] = useState<number | null>(null);
+  const [skipAt, setSkipAt] = useState<number | null>(null);
+  const [failAt, setFailAt] = useState<number | null>(null);
+  const [exitAt, setExitAt] = useState<{ kind: VaultExit; at: number } | null>(null);
+  const [horizon, setHorizon] = useState(30);
+
+  const vt = useCallback(() => (freeze !== null ? freeze : (now() - startRef.current)), [freeze]);
+  const rank = rarity ? rarityRank(rarity) : null;
+  const pulled = item !== null && rarity !== null;
+
+  // The pull lands: the countdown can let go.
+  useLayoutEffect(() => {
+    if (pulled && pullAt === null) setPullAt(frozen ? -1 : vt());
+  }, [pulled, pullAt, frozen, vt]);
+
+  useEffect(() => {
+    if (failed && failAt === null) setFailAt(frozen ? 0 : vt());
+  }, [failed, failAt, frozen, vt]);
+
+  useEffect(() => {
+    if (exit && exitAt === null) setExitAt({ kind: exit, at: frozen ? (freeze ?? 0) - 10 : vt() });
+    if (!exit && exitAt !== null) setExitAt(null);
+  }, [exit, exitAt, frozen, freeze, vt]);
+
+  const timeline: VaultTimeline = useMemo(
+    () =>
+      buildTimeline({
+        rank: pulled ? rank : null,
+        pullAt: frozen ? null : pullAt,
+        reduced,
+        quick,
+        pace,
+        skipAt,
+        failAt,
+        exit: exitAt,
+        horizon,
+      }),
+    // `run` restarts the sequence (loops).
+    [pulled, rank, pullAt, frozen, reduced, quick, pace, skipAt, failAt, exitAt, horizon, run],
+  );
+  const timelineRef = useRef(timeline);
+  timelineRef.current = timeline;
+
+  const skip = useCallback(() => {
+    const tl = timelineRef.current;
+    if (frozen || !pulled || failed || skipAt !== null) return;
+    const t = vt();
+    if (tl.finishedAt !== null && t >= tl.finishedAt) return;
+    setSkipAt(t);
+  }, [frozen, pulled, failed, skipAt, vt]);
+
+  useImperativeHandle(handle, () => ({ skip }), [skip]);
+
+  // Size and safe area.
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setSize({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const el = measureRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setCaptionHeight(el.getBoundingClientRect().height));
+    ro.observe(el);
+    setCaptionHeight(el.getBoundingClientRect().height);
+    return () => ro.disconnect();
+  }, []);
+
+  // Layout target, and the spring that carries the vault there when the panel comes up.
+  const insets = useMemo(() => props.insets ?? readInsets(probeRef.current), [props.insets, size]);
+  const captioned = standalone || (caption && reserved.bottom === 0 && !reserved.right);
+  const target = useMemo(
+    () => layoutFor(size.w, size.h, insets, reserved.top, reserved.bottom, captioned ? captionHeight + CAPTION_GAP : 0, reserved.right ?? 0),
+    [size, insets, reserved.top, reserved.bottom, reserved.right, captioned, captionHeight],
+  );
+  const layoutAnim = useRef<{ from: Layout; to: Layout; at: number; curve: Curve; tightFrom: number; tightTo: number; bobFrom: number | null } | null>(null);
+  /** The bottle's drift as last drawn: the panel's spring takes it over (as SwiftUI's merging spring does). */
+  const lastBob = useRef(0);
+  const tight = reserved.bottom > 0 ? 1 : 0;
+  const currentLayout = useRef<{ layout: Layout; tight: number } | null>(null);
+  useLayoutEffect(() => {
+    const cur = currentLayout.current;
+    if (!cur || cur.layout.d === 0 || size.w === 0) {
+      layoutAnim.current = { from: target, to: target, at: 0, curve: Motion.sheet(), tightFrom: tight, tightTo: tight, bobFrom: null };
+      return;
+    }
+    // The layout's spring also catches the bottle's drift and settles it at the top.
+    const bobFrom = timelineRef.current.finishedAt !== null ? lastBob.current : null;
+    layoutAnim.current = { from: cur.layout, to: target, at: now(), curve: reduced ? Motion.fade() : Motion.sheet(), tightFrom: cur.tight, tightTo: tight, bobFrom };
+  }, [target, tight, size.w, reduced]);
+
+  const quality = useRef<Quality>({ dpr: frozen ? window.devicePixelRatio || 1 : Math.min(window.devicePixelRatio || 1, 2), air: 1 });
+  const probe = useRef({ frames: 0, total: 0, last: 0 });
+
+  // GL layers.
+  const air = useRef<{ glow: AirLayer; smoke: AirLayer } | null>(null);
+  useEffect(() => {
+    if (!glowRef.current || !smokeRef.current) return;
+    air.current = { glow: new AirLayer(glowRef.current, 'glow'), smoke: new AirLayer(smokeRef.current, 'smoke') };
+    return () => {
+      air.current = null;
+    };
+  }, []);
+
+  // Cached steel: the frame's and the door's engraving, redrawn only when the size changes.
+  const cache = useRef<{ key: string; frame: HTMLCanvasElement | null; door: HTMLCanvasElement | null }>({ key: '', frame: null, door: null });
+  const doorKey = useRef('');
+
+  const fired = useRef({ beat: -Infinity, opened: false, run: -1 });
+  const onOpenedRef = useRef(onOpened);
+  onOpenedRef.current = onOpened;
+
+  // Haptics and sound stop when the opening goes away.
+  useEffect(() => {
+    if (!haptics) return;
+    void Sounds.prepare();
+    return () => fireBeat({ kind: 'hush' });
+  }, [haptics]);
+
+  // The frame loop.
+  useEffect(() => {
+    let raf = 0;
+    const frame = () => {
+      raf = requestAnimationFrame(frame);
+      const t0 = performance.now();
+      draw();
+      // Quality probe: the first frames decide how much resolution the device can afford.
+      if (!frozen) {
+        const p = probe.current;
+        const dt = t0 - (p.last || t0);
+        p.last = t0;
+        if (p.frames > 3 && p.frames < 40) p.total += dt;
+        p.frames++;
+        if (p.frames === 40) {
+          const avg = p.total / 36;
+          if (avg > 26) quality.current = { dpr: Math.min(quality.current.dpr, 1.25), air: 0.45 };
+          else if (avg > 19) quality.current = { dpr: Math.min(quality.current.dpr, 1.5), air: 0.6 };
+          else if (avg > 17.5) quality.current = { ...quality.current, air: 0.75 };
+        }
+      }
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  });
+
+  function draw() {
+    const stage = stageRef.current;
+    if (!stage || size.w === 0) return;
+    const tl = timelineRef.current;
+    let t = vt();
+
+    // Loops: hold on the open vault, then play it all again.
+    if (loops && !frozen && tl.finishedAt !== null && t > tl.finishedAt + 2.2 * pace) {
+      startRef.current = now();
+      fired.current = { beat: -Infinity, opened: false, run: run + 1 };
+      setRun((r) => r + 1);
+      t = 0;
+    }
+    // While the pull is out, keep the held countdown written ahead.
+    if (!pulled && !frozen && t > horizon - 5) setHorizon(t + 30);
+
+    // Beats.
+    if (haptics && !frozen) {
+      for (const b of tl.beats) {
+        if (b.at > fired.current.beat && b.at <= t) fireBeat(b.beat);
+      }
+    }
+    fired.current.beat = Math.max(fired.current.beat, t);
+    if (tl.finishedAt !== null && t >= tl.finishedAt && !fired.current.opened) {
+      fired.current.opened = true;
+      queueMicrotask(() => onOpenedRef.current?.());
+    }
+
+    const v = (name: TrackName) => tl.tracks[name].value(t);
+
+    // Layout (real time: the panel coming up).
+    const la = layoutAnim.current;
+    let L = target;
+    let tightK = tight;
+    if (la) {
+      const k = la.at === 0 ? 1 : la.curve.at(now() - la.at);
+      L = mixLayout(la.from, la.to, k);
+      tightK = la.tightFrom + (la.tightTo - la.tightFrom) * k;
+    }
+    currentLayout.current = { layout: L, tight: tightK };
+    const d = L.d;
+    if (d <= 0) return;
+    const q = quality.current;
+    const dpr = q.dpr;
+    const W = size.w;
+    const H = size.h;
+
+    // Wall time (Apple reference seconds): the noise, the tremor, the dust.
+    const wall = frozen ? FROZEN_EPOCH_REF_SECONDS + t : Date.now() / 1000 - APPLE_REF_UNIX;
+
+    // Stage.
+    const ambient = v('ambient');
+    const dim = v('dim');
+    if (bgGlowRef.current) bgGlowRef.current.style.opacity = String(ambient);
+    if (bgDimRef.current) bgDimRef.current.style.opacity = String(dim);
+
+    // Camera.
+    const shown = v('shown');
+    const push = v('push');
+    const hit = lastHit(tl.hits.value(t), t);
+    const kick = hit === null ? 1 : keyframes(1, [
+      { kind: 'cubic', to: 0.98, duration: 0.05 },
+      { kind: 'spring', to: 1, duration: 0.45, response: 0.24, damping: 0.45 },
+    ], t - hit);
+    const rattle = v('rattle');
+    let rx = 0;
+    let ry = 0;
+    if (rattle > 0) {
+      const tt = wall % 60;
+      const a = 0.09 * rattle * (d / 15);
+      rx = a * (0.6 * Math.sin(tt * 170) + 0.4 * Math.sin(tt * 258 + 1));
+      ry = a * (0.6 * Math.cos(tt * 196 + 0.4) + 0.4 * Math.sin(tt * 233));
+    }
+    let sx = 0;
+    let sy = 0;
+    if (tl.shakeAt !== null && t >= tl.shakeAt && t - tl.shakeAt < 0.6) {
+      const a = d / 18;
+      const e = t - tl.shakeAt;
+      sx = keyframes(0, [0.04, 0.07, 0.07, 0.08, 0.09, 0.1, 0.12].map((dur, i) => ({ kind: 'linear' as const, to: [a, -0.8 * a, 0.62 * a, -0.44 * a, 0.25 * a, -0.12 * a, 0][i]!, duration: dur })), e);
+      sy = keyframes(0, [0.05, 0.07, 0.08, 0.09, 0.1, 0.12].map((dur, i) => ({ kind: 'linear' as const, to: [-0.7 * a, 0.56 * a, -0.38 * a, 0.25 * a, -0.12 * a, 0][i]!, duration: dur })), e);
+    }
+    const shownScale = 0.94 + 0.06 * shown;
+    const S = shownScale * kick * push;
+    const ox = L.cx + shownScale * kick * (rx + sx);
+    const oy = L.cy + shownScale * kick * (ry + sy);
+    const opacity = Math.max(0, Math.min(1, shown));
+
+    const tint: RGB = [v('tintR'), v('tintG'), v('tintB')];
+    const light = v('light');
+    const surge = v('surge');
+    const atmosphere = tl.atmosphere.value(t);
+
+    // Canvases share one setup: stage-sized, device pixels, camera transform.
+    const prep = (c: HTMLCanvasElement | null) => {
+      if (!c) return null;
+      const pw = Math.round(W * dpr);
+      const ph = Math.round(H * dpr);
+      if (c.width !== pw || c.height !== ph) {
+        c.width = pw;
+        c.height = ph;
+        c.style.width = `${W}px`;
+        c.style.height = `${H}px`;
+      }
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pw, ph);
+      ctx.setTransform(dpr * S, 0, 0, dpr * S, dpr * ox, dpr * oy);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      c.style.opacity = String(opacity);
+      return ctx;
+    };
+
+    // Cached steel (live only; a frozen frame is drawn as vectors).
+    const cacheKey = `${d.toFixed(1)}|${dpr}`;
+    if (!frozen && cache.current.key !== cacheKey) {
+      const k = dpr * 1.15;
+      const make = (span: number, paint: (c: CanvasRenderingContext2D) => void) => {
+        const c = document.createElement('canvas');
+        c.width = Math.ceil(span * k);
+        c.height = Math.ceil(span * k);
+        const x = c.getContext('2d');
+        if (!x) return null;
+        x.setTransform((c.width / span), 0, 0, c.height / span, c.width / 2, c.height / 2);
+        paint(x);
+        return c;
+      };
+      cache.current = {
+        key: cacheKey,
+        frame: make(d * VaultMetrics.frame, (c) => drawFrameBase(c, d)),
+        door: make(d * 1.2, (c) => drawDoorBase(c, d)),
+      };
+    }
+
+    // Under: the wash, the frame, the interior, the lip.
+    const under = prep(underRef.current);
+    if (under) {
+      drawWash(under, d, v('wash'), tint);
+      drawFrameBody(under, d, v('hinges'), v('scorch'), reduced, frozen ? undefined : (cache.current.frame ?? undefined));
+      drawInterior(under, d, light, tint);
+      drawLip(under, d);
+    }
+
+    // The vault's light and smoke.
+    const a = air.current;
+    const airScale = frozen ? dpr : dpr * q.air;
+    const lit = light * (1 + 0.55 * surge);
+    const airTime = reduced ? 12 : wall % 3600;
+    if (a && glowRef.current && smokeRef.current) {
+      for (const [layer, el] of [[a.glow, glowRef.current], [a.smoke, smokeRef.current]] as const) {
+        layer.resize(W, H, airScale);
+        el.style.width = `${W}px`;
+        el.style.height = `${H}px`;
+        el.style.opacity = String(opacity);
+      }
+      if (atmosphere) {
+        const det = tl.detonatedAt.value(t);
+        const frame = { cx: ox, cy: oy, radius: (d / 2) * S, time: airTime, light: lit, tint };
+        if (lit > 0) a.glow.draw(frame, W);
+        else a.glow.clear();
+        a.smoke.draw({ ...frame, blast: det === null ? 30 : Math.min(t - det, 30), smoke: v('smoke') }, W);
+      } else {
+        a.glow.clear();
+        a.smoke.clear();
+      }
+    }
+
+    // The bottle.
+    const bottle = bottleRef.current;
+    if (bottle) {
+      const bw = d * VaultMetrics.bottle.width;
+      const bh = d * VaultMetrics.bottle.height;
+      const f = v('forward');
+      const hero = VaultMetrics.hero + (VaultMetrics.heroTight - VaultMetrics.hero) * tightK;
+      const fScale = 0.82 + (hero - 0.82) * f;
+      let bob = v('bob');
+      if (la && la.bobFrom !== null && !reduced) bob = la.bobFrom + (1 - la.bobFrom) * la.curve.at(now() - la.at);
+      lastBob.current = bob;
+      const offY = d * (0.05 + (-0.012 - 0.05) * f) + d * (0.012 - 0.024 * bob);
+      const e = v('exit');
+      const exitKind = tl.exitKind;
+      const eScale = reduced ? 1 : 1 + (0.3 - 1) * e;
+      const ex = reduced || !exitKind ? 0 : (exitKind === 'toBalance' ? d * 0.5 : 0) * e;
+      const ey = reduced || !exitKind ? 0 : (exitKind === 'toBalance' ? -d * 1.6 : d * 1.7) * e;
+      const A = S * eScale * fScale;
+      const tx = ox + S * (ex + eScale * 0) - A * (bw / 2);
+      const ty = oy + S * (ey + eScale * offY) - A * (bh / 2);
+      bottle.style.width = `${bw}px`;
+      bottle.style.height = `${bh}px`;
+      bottle.style.transform = `matrix(${A},0,0,${A},${tx},${ty})`;
+      const op = v('silhouette') * (1 - e) * opacity;
+      bottle.style.opacity = String(Math.max(0, Math.min(1, op)));
+      const rev = Math.max(0, Math.min(1, v('revealed')));
+      const intercept = String(-1 + rev);
+      brightRef.current?.setAttribute('intercept', intercept);
+      brightGRef.current?.setAttribute('intercept', intercept);
+      brightBRef.current?.setAttribute('intercept', intercept);
+      const shadowA = 0.9 + (0.42 - 0.9) * rev;
+      const shadowR = d * (0.03 + 0.04 * rev);
+      bottle.style.filter = `url(#${filterId}) drop-shadow(0 0 ${shadowR * SHADOW_TO_CSS}px ${rgba(tint, shadowA)})`;
+      bottle.style.visibility = op > 0.001 ? 'visible' : 'hidden';
+      const g = reduced ? null : Math.round(v('glint') * 100) / 100;
+      if (g !== glint && (g === null || g > 0 || glint !== null)) setGlint(g);
+    }
+
+    // The door.
+    const door = doorRef.current;
+    if (door) {
+      // drawingGroup flattens the door into its own d × d layer: whatever reaches past it is cut off.
+      const E = d;
+      const p = v('doorFlight');
+      const fade = 1 - Math.min(Math.max((p - 0.5) / 0.5, 0), 1);
+      const doorOpacity = v('doorOpacity') * fade * opacity;
+      door.style.opacity = String(Math.max(0, doorOpacity));
+      door.style.visibility = doorOpacity > 0.001 ? 'visible' : 'hidden';
+      door.style.width = `${E}px`;
+      door.style.height = `${E}px`;
+      const flight = p > 0 && !reduced
+        ? ` translate(${-d * 0.25 * p}px,${-d * 0.55 * p}px) scale(${1 + 2.6 * p}) rotate(${220 * p}deg) perspective(${d * 2}px) rotate3d(1,0.3,0,${38 * p}deg)`
+        : '';
+      door.style.transform = `translate(${ox}px,${oy}px) scale(${S})${flight} translate(${-E / 2}px,${-E / 2}px)`;
+      door.style.filter = p > 0 && !reduced ? `blur(${d * 0.017 * p * BLUR_TO_CSS}px)` : '';
+      if (doorOpacity > 0.001) {
+        const litAt = tl.litAt.value(t);
+        const s: DoorState = {
+          arcs: [v('arc0'), v('arc1'), v('arc2')],
+          heat: Math.max(0, v('heat')),
+          lit: v('lit'),
+          popAge: litAt === null || t - litAt > 0.5 ? null : t - litAt,
+        };
+        const res = frozen ? dpr * S : dpr * 1.15;
+        const key = `${E.toFixed(1)}|${res.toFixed(3)}|${s.arcs.map((x) => x.toFixed(3)).join(',')}|${s.heat.toFixed(3)}|${s.lit.toFixed(3)}|${s.popAge?.toFixed(3)}`;
+        if (key !== doorKey.current) {
+          doorKey.current = key;
+          const paint = (c: HTMLCanvasElement | null, fn: (ctx: CanvasRenderingContext2D) => void, blur: number) => {
+            if (!c) return;
+            const pw = Math.round(E * res);
+            if (c.width !== pw || c.height !== pw) {
+              c.width = pw;
+              c.height = pw;
+            }
+            c.style.width = `${E}px`;
+            c.style.height = `${E}px`;
+            c.style.filter = blur > 0 ? `blur(${blur * BLUR_TO_CSS}px)` : '';
+            const ctx = c.getContext('2d');
+            if (!ctx) return;
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, pw, pw);
+            ctx.setTransform(res, 0, 0, res, pw / 2, pw / 2);
+            fn(ctx);
+          };
+          const base = frozen ? undefined : (cache.current.door ?? undefined);
+          DOOR_LAYERS.forEach((layer, i) => {
+            const c = doorLayers.current[i] ?? null;
+            if (layer.kind === 'plain') paint(c, (x) => layer.paint(x, d, s, base), 0);
+            else paint(c, (x) => layer.paint(x, d, s), d * layer.blur);
+          });
+        }
+      }
+    }
+
+    // Over: the mines, and the blast's smoke.
+    const over = prep(overRef.current);
+    const fx = prep(fxRef.current);
+    // Everything bright adds: to what's under it and to each other.
+    if (fx) fx.globalCompositeOperation = 'lighter';
+    const minesOn = v('mines');
+    const hot = v('hot') > 0.5;
+    const charge = v('charge');
+    const mineSize = d * VaultMetrics.mine;
+    for (let i = 0; i < 3; i++) {
+      const progress = reduced ? 1 : Math.min(Math.max(v(`throw${i}` as TrackName), 0), 1);
+      const away = 1 - progress;
+      const mineOpacity = Math.min(1, progress * 6) * minesOn * (reduced ? Math.max(0, v(`throw${i}` as TrackName)) : 1);
+      if (mineOpacity <= 0.001) continue;
+      const biteAt = tl.bites[i] ?? null;
+      const bite = biteAt === null || t < biteAt ? 1 : keyframes(1, [
+        { kind: 'cubic', to: 0.86, duration: 0.04 },
+        { kind: 'spring', to: 1, duration: 0.4, ...SPRING_BOUNCY },
+      ], t - biteAt);
+      const angle = (VaultMetrics.knobAngles[i]! * Math.PI) / 180;
+      const [kx, ky] = VaultMetrics.knob(i, d);
+      const place = (ctx: CanvasRenderingContext2D) => {
+        ctx.save();
+        ctx.translate(kx + Math.cos(angle) * d * 0.8 * away, ky + Math.sin(angle) * d * 0.8 * away);
+        ctx.scale(1 + 2.3 * away, 1 + 2.3 * away);
+        ctx.rotate((-80 * away * Math.PI) / 180);
+        ctx.scale(bite, bite);
+        ctx.globalAlpha = mineOpacity;
+      };
+      const led = v(`led${i}` as TrackName);
+      if (over) {
+        place(over);
+        drawMine(over, mineSize, led, hot);
+        over.restore();
+      }
+      if (fx) {
+        place(fx);
+        drawMineGlow(fx, mineSize, led, hot);
+        drawChargeRing(fx, mineSize, charge);
+        fx.restore();
+      }
+    }
+
+    // The blast: a canvas of its own in SwiftUI, so its fire adds to its smoke, not to the scene.
+    const det = tl.detonatedAt.value(t);
+    if (det !== null && tl.exploding.value(t) && !reduced && over) {
+      const e = t - det;
+      drawExplosionSmoke(over, d, e, CHAIN_STAGGER);
+      over.globalCompositeOperation = 'lighter';
+      drawExplosionFire(over, d, e, CHAIN_STAGGER);
+      over.globalCompositeOperation = 'source-over';
+    }
+    if (fx && tl.ringOn.value(t)) drawFlashRing(fx, d * 1.4, Brand.lime, v('ring'));
+    // Sparks, rings, glints and dust: the same, light that adds up within its own canvas.
+    const sparks = prep(sparksRef.current);
+    if (sparks && tl.particles.value(t)) {
+      sparks.globalCompositeOperation = 'lighter';
+      const hits = tl.hits.value(t);
+      const revealAt = tl.revealAt.value(t);
+      drawParticles(sparks, d, {
+        hitAges: hits.map((h) => (h === null ? null : t - h)),
+        pings: tl.pings.value(t).map((p) => ({ age: t - p.at, color: p.color })),
+        revealAge: revealAt === null ? null : t - revealAt,
+        revealColor: rarity ? rarityHighlight(rarity) : [1, 1, 1],
+        rank: rank ?? 0,
+        wall,
+      });
+    }
+
+    if (flashRef.current) flashRef.current.style.opacity = String(Math.max(0, v('screenFlash')));
+
+    // Caption.
+    const cap = captionRef.current;
+    if (cap) {
+      cap.style.top = `${L.captionTop}px`;
+      cap.style.width = `${L.width - 48}px`;
+      cap.style.left = `${L.cx - L.width / 2 + 24}px`;
+      const labelAt = tl.labelAt;
+      const up = labelAt !== null && t >= labelAt && (standalone || !panelUp);
+      const age = up && labelAt !== null ? t - labelAt : -1;
+      const fade = Motion.fade();
+      const rise = quint(0.55);
+      const chipSpring = spring(0.4, 0.6);
+      const k1 = age < 0 ? 0 : reduced ? fade.at(age) : rise.at(age);
+      const k2 = age < 0 ? 0 : reduced ? fade.at(age) : rise.at(age - 0.07);
+      const k3 = age < 0 ? 0 : reduced ? fade.at(age) : chipSpring.at(age - 0.2);
+      const style = (el: HTMLElement | null, o: number, transform: string, filter = '') => {
+        if (!el) return;
+        el.style.opacity = String(Math.max(0, Math.min(1, o)));
+        el.style.transform = transform;
+        el.style.filter = filter;
+      };
+      style(captionBrandRef.current, k1, reduced ? '' : `translateY(${8 * (1 - k1)}px)`);
+      style(captionNameRef.current, k2, reduced ? '' : `translateY(${12 * (1 - k2)}px)`, reduced || k2 >= 1 ? '' : `blur(${6 * (1 - k2) * BLUR_TO_CSS}px)`);
+      style(captionChipRef.current, Math.min(1, k3), reduced ? '' : `scale(${0.8 + 0.2 * k3})`);
+    }
+  }
+
+  const label = useMemo(() => {
+    if (!item || !rarity) return 'Opening the vault';
+    return `Vault open. ${brandOf(item) ?? ''} ${nameOf(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}`;
+  }, [item, rarity]);
+
+  const R = Math.max(size.w, size.h) * 0.85;
+  const brand = item ? brandOf(item) : null;
+  const highlight = rarity ? rarityHighlight(rarity) : ([1, 1, 1] as RGB);
+
+  return (
+    <div
+      ref={stageRef}
+      className="vault-stage"
+      onClick={skip}
+      role="img"
+      aria-label={label}
+    >
+      <div ref={probeRef} className="vault-probe" aria-hidden="true" />
+      <div className="vault-bg" aria-hidden="true">
+        <div
+          ref={bgGlowRef}
+          className="vault-bg-glow"
+          style={{
+            background: `radial-gradient(circle ${R}px at 50% 30%, #${STAGE_TOP.toString(16)} 0px, #07140d ${R / 2}px, #030705 ${R}px)`,
+          }}
+        />
+        <div ref={bgDimRef} className="vault-bg-dim" />
+      </div>
+      <canvas ref={underRef} className="vault-layer" aria-hidden="true" />
+      <canvas ref={glowRef} className="vault-layer vault-add" aria-hidden="true" />
+      <div ref={bottleRef} className="vault-bottle" aria-hidden="true">
+        {item && <ItemVisual item={item} glint={glint} style={{ width: '100%', height: '100%' }} />}
+      </div>
+      <canvas ref={smokeRef} className="vault-layer" aria-hidden="true" />
+      <div ref={doorRef} className="vault-door" aria-hidden="true">
+        {DOOR_LAYERS.map((layer, i) => (
+          <canvas
+            key={i}
+            ref={(el) => {
+              doorLayers.current[i] = el;
+            }}
+            className={layer.kind === 'glow' ? 'vault-add' : undefined}
+          />
+        ))}
+      </div>
+      <canvas ref={overRef} className="vault-layer" aria-hidden="true" />
+      <canvas ref={fxRef} className="vault-layer vault-add" aria-hidden="true" />
+      <canvas ref={sparksRef} className="vault-layer" aria-hidden="true" />
+      <svg width="0" height="0" className="vault-svg" aria-hidden="true">
+        <filter id={filterId} colorInterpolationFilters="sRGB" x="-50%" y="-50%" width="200%" height="200%">
+          <feComponentTransfer>
+            <feFuncR ref={brightRef} type="linear" slope="1" intercept="-1" />
+            <feFuncG ref={brightGRef} type="linear" slope="1" intercept="-1" />
+            <feFuncB ref={brightBRef} type="linear" slope="1" intercept="-1" />
+          </feComponentTransfer>
+        </filter>
+      </svg>
+      {/* A two-line name's worth of space, measured once, so nothing moves when the name arrives. */}
+      <div ref={measureRef} className="vault-caption vault-caption-measure" aria-hidden="true">
+        <div className="vault-caption-brand">W</div>
+        <div className="vault-caption-name">
+          W
+          <br />W
+        </div>
+        <RarityChip rarity="common" onStage />
+      </div>
+      {captioned && item && rarity && (
+        <div ref={captionRef} className="vault-caption" style={{ '--hl': rgba(highlight, 0.85) } as CSSProperties} aria-hidden="true">
+          {brand && (
+            <div ref={captionBrandRef} className="vault-caption-brand">
+              {brand.toUpperCase()}
+            </div>
+          )}
+          <FitName ref={captionNameRef} text={nameOf(item)} />
+          <div ref={captionChipRef} className="vault-caption-chip">
+            <RarityChip rarity={rarity} onStage />
+          </div>
+        </div>
+      )}
+      <div ref={flashRef} className="vault-flash" aria-hidden="true" />
+    </div>
+  );
+}
+
+/** The name in the serif, two lines at most, shrinking to 70% before it gives up (minimumScaleFactor). */
+function FitName({ text, ref }: { text: string; ref: Ref<HTMLDivElement> }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    let s = 1;
+    el.style.fontSize = '';
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || 41;
+    while (s > 0.7 && el.scrollHeight > lh * 2 + 1) {
+      s -= 0.02;
+      el.style.fontSize = `calc(var(--text-large-title) * ${s})`;
+    }
+    setScale(s);
+  }, [text]);
+  return (
+    <div ref={ref} className="vault-caption-name-wrap">
+      <div ref={inner} className="vault-caption-name" style={scale < 1 ? { fontSize: `calc(var(--text-large-title) * ${scale})` } : undefined}>
+        {text}
+      </div>
+    </div>
+  );
+}
+
+function fact(item: ItemCard, label: string): string | null {
+  return item.facts.find((f) => f.label.toLowerCase() === label.toLowerCase())?.value ?? null;
+}
+export const brandOf = (item: ItemCard) => fact(item, 'Brand');
+export const nameOf = (item: ItemCard) => fact(item, 'Fragrance') ?? item.title;
+export const metaOf = (item: ItemCard) => [fact(item, 'Concentration'), fact(item, 'Size'), fact(item, 'Condition')].filter(Boolean).join(' · ');

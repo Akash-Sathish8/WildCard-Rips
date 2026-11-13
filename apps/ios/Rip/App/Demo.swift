@@ -31,6 +31,14 @@ import Foundation
 ///   DEMO_TIME_SCALE   e.g. 5 = the rip runs five times slower (animations, effects, pauses, the
 ///                     sell timer), so the simulator can draw every frame of a recording;
 ///                     tools/promo speeds the footage back up
+///   DEMO_FREEZE_AT    e.g. 4.2 = the vault opening stops dead 4.2 s after it starts, every
+///                     animation and effect drawn exactly as it stands at that moment (apps/web
+///                     parity compares single frames). The purchase counts as landing at 0, the
+///                     sell timer as having run for that long; what comes after the opening (the
+///                     panel, the count-up) plays normally.
+///                   | rip-stage (DEMO_SCREEN): the pack opening on its own against the mock
+///                     server, whatever RIP_API_MODE says, so nothing is bought for real. DEMO_PACK
+///                     picks the pack, DEMO_ITEM and DEMO_RARITY steer the draw, DEMO_RIP_STAGE works.
 enum Demo {
     /// How many times slower than real time the rip runs. 1 unless DEMO_TIME_SCALE says
     /// otherwise, and always 1 in Release.
@@ -40,10 +48,20 @@ enum Demo {
     /// A wall-clock moment on the demo clock, where time since launch runs `timeScale` times
     /// slower. Every timeline and timestamp in the rip goes through this.
     nonisolated static func clock(_ date: Date) -> Date {
-        timeScale == 1 ? date : launch.addingTimeInterval(date.timeIntervalSince(launch) / timeScale)
+        if let freezeAt { return frozenEpoch.addingTimeInterval(freezeAt) }
+        return timeScale == 1 ? date : launch.addingTimeInterval(date.timeIntervalSince(launch) / timeScale)
     }
-    nonisolated static var now: Date { clock(.now) }
+    /// Frozen: the moment the opening started (purchases, the sell timer). The vault keeps its own
+    /// time while it runs to the frozen moment (`VaultClock`).
+    nonisolated static var now: Date { freezeAt == nil ? clock(.now) : frozenEpoch }
     nonisolated private static let launch = Date.now
+
+    /// DEMO_FREEZE_AT: seconds into the vault opening to hold on. nil = time runs. Debug only.
+    nonisolated static let freezeAt: Double? = value("DEMO_FREEZE_AT").flatMap(Double.init).map { max(0, $0) }
+    /// Where a frozen run's clock starts: a fixed date, so everything driven by the time of day
+    /// (the smoke's noise, the tremor, the dust) draws the same on every launch. The web port
+    /// (apps/web/src/features/vault/demo.ts) uses the same one.
+    nonisolated static let frozenEpoch = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
     nonisolated static func value(_ key: String) -> String? {
         #if DEBUG

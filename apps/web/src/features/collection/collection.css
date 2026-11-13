@@ -210,7 +210,7 @@
 /* Wide screens: the content column, six to eight bottles a shelf. */
 @media (min-width: 768px) {
   .collection {
-    padding: 136px 24px 64px;
+    padding: calc(var(--desk-toolbar-top) + 56px) 24px 64px;
   }
   .collection-title,
   .collection-header {
@@ -219,7 +219,7 @@
   }
   .collection-toolbar {
     position: absolute;
-    top: 80px;
+    top: var(--desk-toolbar-top);
     left: max(24px, calc((100vw - 1120px) / 2 + 24px));
     right: max(24px, calc((100vw - 1120px) / 2 + 24px));
   }

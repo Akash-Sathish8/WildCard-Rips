@@ -1,5 +1,10 @@
 /* App shell: tab bar (iOS 26 floating glass), page scaffold with a large title. */
 
+:root {
+  /* Desktop: where a page's toolbar row (back, balance, actions) sits, under the top nav. */
+  --desk-toolbar-top: 88px;
+}
+
 .app {
   min-height: 100dvh;
   background: var(--background);
@@ -155,11 +160,17 @@
     height: 20px;
   }
   .page {
+    position: relative;
     padding: 104px 24px 64px;
   }
+  /*
+   * Desktop toolbar row, the same on every page: under the top nav (88px down, level with the
+   * pack page's back button), its right edge on the content column's. It scrolls with the page.
+   */
   .page-toolbar {
-    top: 15px;
-    right: max(24px, calc((100vw - 1120px) / 2));
+    position: absolute;
+    top: var(--desk-toolbar-top);
+    right: 24px;
   }
 }
 @media (max-width: 767px) {

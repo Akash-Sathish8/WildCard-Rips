@@ -19,6 +19,8 @@ private struct DeleteAccountConfirmation: ViewModifier {
     @State private var bottles = 0
     @State private var deleting = false
     @State private var error: String?
+    /// The server wants a fresh sign-in before deleting (the session is older than 10 minutes).
+    @State private var needsSignIn = false
 
     func body(content: Content) -> some View {
         content
@@ -29,7 +31,16 @@ private struct DeleteAccountConfirmation: ViewModifier {
                 Text(DeleteAccountCopy.message(balance: app.balance, bottles: bottles))
             }
             .alert("Couldn't delete your account", isPresented: .constant(error != nil)) {
-                Button("OK") { error = nil }
+                if needsSignIn {
+                    Button("Sign in again") {
+                        error = nil
+                        needsSignIn = false
+                        Task { await app.signOut() }
+                    }
+                    Button("Cancel", role: .cancel) { error = nil; needsSignIn = false }
+                } else {
+                    Button("OK") { error = nil }
+                }
             } message: {
                 Text(error ?? "")
             }
@@ -48,6 +59,7 @@ private struct DeleteAccountConfirmation: ViewModifier {
             Haptics.shared.success()
         } catch {
             Haptics.shared.error()
+            needsSignIn = (error as? APIError)?.code == "REAUTH_REQUIRED"
             self.error = error.localizedDescription
         }
     }

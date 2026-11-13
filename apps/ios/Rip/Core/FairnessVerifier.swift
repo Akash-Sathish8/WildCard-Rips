@@ -74,7 +74,8 @@ nonisolated enum FairnessVerifier {
     /// Verify a pull's proof. Requires the revealed server seed.
     static func verify(_ proof: FairnessProof, serverSeed: String) -> Report {
         let commitment = sha256Hex(serverSeed) == proof.serverSeedHash
-        guard let d = draw(serverSeed: serverSeed, clientSeed: proof.clientSeed, nonce: proof.nonce, pool: proof.poolSnapshot) else {
+        guard let pool = proof.poolSnapshot,
+              let d = draw(serverSeed: serverSeed, clientSeed: proof.clientSeed, nonce: proof.nonce, pool: pool) else {
             return Report(commitmentMatches: commitment, hmacMatches: false, rollMatches: false, winnerMatches: false, recomputed: nil)
         }
         return Report(

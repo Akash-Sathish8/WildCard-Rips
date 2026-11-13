@@ -103,7 +103,8 @@ struct FairnessProof: Codable, Hashable, Sendable {
     let selectedIndex: Int
     let serverSeed: String?
     let poolSize: Int
-    let poolSnapshot: [PoolEntry]
+    /// The pool the pull was drawn from. Always on a single pull; on lists only with `include=pool`.
+    let poolSnapshot: [PoolEntry]?
     let selectedItemId: String
 }
 

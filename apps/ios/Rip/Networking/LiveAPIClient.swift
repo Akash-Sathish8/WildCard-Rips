@@ -116,7 +116,8 @@ final class LiveAPIClient: APIClient {
     func categories() async throws -> [Category] { (try await send("GET", "/categories") as CategoriesResponse).categories }
     func packs() async throws -> [PackSummary] { (try await send("GET", "/packs") as PacksResponse).packs }
     func pack(id: String) async throws -> PackDetail { try await send("GET", "/packs/\(id)") }
-    func pulls(limit: Int) async throws -> [PullView] { (try await send("GET", "/pulls?limit=\(limit)") as PullsResponse).pulls }
+    // The fairness screen verifies each pull, so it needs every pull's pool snapshot.
+    func pulls(limit: Int) async throws -> [PullView] { (try await send("GET", "/pulls?limit=\(limit)&include=pool") as PullsResponse).pulls }
     func pull(id: String) async throws -> PullView { try await send("GET", "/pulls/\(id)") }
     func vault() async throws -> VaultResponse { try await send("GET", "/vault") }
     func wallet() async throws -> WalletResponse { try await send("GET", "/wallet") }

@@ -1,0 +1,895 @@
+/* Packs tab and pack page (PacksView.swift, PackDetailView.swift). */
+
+/* ---------- Shared ---------- */
+
+/* Toolbar glass (iOS 26 nav bar items): the balance pill and the back button. */
+.pk-toolbar .balance-pill,
+.pk-glass {
+  height: 44px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.92);
+  -webkit-backdrop-filter: saturate(1.8) blur(12px);
+  backdrop-filter: saturate(1.8) blur(12px);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.03),
+    0 2px 10px rgb(0 0 0 / 0.07);
+}
+.pk-toolbar .balance-pill {
+  gap: 9px;
+  padding: 0 9px 0 10px;
+}
+.pk-toolbar .balance-pill svg {
+  width: 26px;
+  height: 26px;
+  margin: 0 -3px;
+  color: var(--text-secondary);
+}
+@media (prefers-color-scheme: dark) {
+  .pk-toolbar .balance-pill,
+  .pk-glass {
+    background: rgb(28 28 30 / 0.94);
+    box-shadow:
+      inset 0 0.5px 0 rgb(255 255 255 / 0.14),
+      inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  }
+}
+
+.pk-thumb {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: radial-gradient(circle 40px at 50% 60%, var(--juice, transparent), rgb(0 0 0 / 0)) #16161a;
+}
+.pk-thumb::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  pointer-events: none;
+}
+.pk-thumb-visual {
+  position: absolute;
+  inset: 5px 0;
+}
+
+.pk-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 0;
+  text-align: center;
+  color: var(--text-tertiary);
+}
+.pk-error p {
+  margin: 0;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+}
+
+.pk-loading {
+  display: flex;
+  justify-content: center;
+  padding-top: 160px;
+  color: var(--text-tertiary);
+}
+
+/* ---------- Shelf ---------- */
+
+.pk-shelf-page {
+  position: relative;
+}
+.pk-shelf-page > :not(.pk-glow) {
+  position: relative;
+  z-index: 1;
+}
+.pk-shelf-page .page-toolbar {
+  position: fixed;
+  z-index: 20;
+}
+@media (max-width: 767px) {
+  /* iOS 26 toolbar items sit right at the top of the navigation bar. */
+  .pk-shelf-page .page-toolbar {
+    top: var(--safe-top);
+  }
+}
+
+/* The page lit in the middle pack's colour: RadialGradient centred at (0.5, 0.34), radius 0.9 × width. */
+.pk-glow {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.pk-glow-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity var(--dur-standard) var(--spring-standard);
+  --g-a1: 0.22;
+  --g-a2: 0.08;
+  background: radial-gradient(
+    circle min(90vw, 1000px) at 50% 34%,
+    rgb(var(--g-light) / var(--g-a1)),
+    rgb(var(--g-base) / var(--g-a2)),
+    rgb(var(--g-base) / 0)
+  );
+}
+.pk-glow-layer[data-on] {
+  opacity: 1;
+}
+@media (prefers-color-scheme: dark) {
+  .pk-glow-layer {
+    --g-a1: 0.3;
+    --g-a2: 0.12;
+  }
+}
+
+/* Picker(.segmented), iOS 26: a capsule track with a sliding capsule. */
+.pk-segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: 32px;
+  /* Collapses with the title's 8px: 12pt from the large title, as the Picker sits under it. */
+  margin-top: 12px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgb(118 118 128 / 0.12);
+}
+.pk-segmented-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 4px);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow:
+    0 3px 8px rgb(0 0 0 / 0.08),
+    0 1px 1px rgb(0 0 0 / 0.04);
+  transform: translateX(calc(var(--seg-at) * (100% + 4px)));
+  transition: transform var(--dur-snappy) var(--spring-standard);
+}
+.pk-segmented button {
+  position: relative;
+  border-radius: 999px;
+  font-size: 13.5px;
+  line-height: 18px;
+  font-weight: 500;
+  letter-spacing: -0.1px;
+  color: var(--text-primary);
+}
+.pk-segmented button:focus-visible {
+  outline-offset: -2px;
+}
+@media (prefers-color-scheme: dark) {
+  .pk-segmented {
+    background: rgb(118 118 128 / 0.24);
+  }
+  .pk-segmented-thumb {
+    background: rgb(255 255 255 / 0.26);
+    box-shadow: none;
+  }
+}
+
+.pk-shelf {
+  animation: pk-fade var(--dur-standard) var(--spring-standard);
+}
+@keyframes pk-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* PackCarousel: full-bleed, snapping a pack at a time. */
+.pk-carousel {
+  position: relative;
+  margin: 8px -16px 0;
+}
+.pk-carousel-scroll {
+  display: flex;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.pk-carousel-scroll::-webkit-scrollbar {
+  display: none;
+}
+.pk-slot {
+  flex: none;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  position: relative;
+}
+.pk-slot-fx {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+.pk-box-btn {
+  position: relative;
+  display: block;
+  flex: none;
+}
+.pk-box {
+  position: relative;
+  display: block;
+}
+.pk-box[data-paused] {
+  opacity: 0.6;
+}
+/* Where the box meets the ground. */
+.pk-ground {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--box) * -0.04);
+  width: calc(var(--box) * 0.9);
+  height: calc(var(--box) * 0.09);
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle calc(var(--box) * 0.45) at 50% 50%, rgb(0 0 0 / 0.16), rgb(0 0 0 / 0));
+}
+@media (prefers-color-scheme: dark) {
+  .pk-ground {
+    background: radial-gradient(circle calc(var(--box) * 0.45) at 50% 50%, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0));
+  }
+}
+.pk-carousel-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-top: -20px;
+  border-radius: 50%;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-primary);
+  transition: opacity var(--dur-fade) var(--ease-fade);
+}
+.pk-carousel-arrow.prev {
+  left: 0;
+}
+.pk-carousel-arrow.next {
+  right: 0;
+}
+.pk-carousel-arrow:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* PackShelfInfo */
+.pk-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.pk-info-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  animation: pk-fade var(--dur-standard) var(--spring-standard);
+}
+.pk-restocking {
+  padding: 3px 8px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  font-size: var(--text-caption);
+  line-height: var(--lh-caption);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.pk-info-name {
+  max-width: 100%;
+  font-family: var(--font-serif);
+  font-size: 44px;
+  line-height: 50.33px;
+  font-weight: 400;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+.pk-info-price {
+  font-size: var(--text-title2);
+  line-height: var(--lh-title2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pk-dots {
+  display: flex;
+  gap: 7px;
+  margin-top: 16px;
+}
+.pk-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--hairline-strong);
+  transition:
+    width var(--dur-snappy) var(--spring-standard),
+    background-color var(--dur-snappy) var(--spring-standard);
+}
+.pk-dots span[data-on] {
+  width: 18px;
+  background: var(--text-primary);
+}
+
+.pk-top {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 22px;
+  animation: pk-fade var(--dur-standard) var(--spring-standard);
+}
+.pk-top h2 {
+  margin: 0;
+}
+.pk-top ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pk-top li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.pk-top-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.pk-top-value {
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pk-top-name {
+  font-size: var(--text-caption);
+  line-height: var(--lh-caption);
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 768px) {
+  .pk-segmented {
+    max-width: 360px;
+    margin-inline: auto;
+  }
+  .pk-carousel {
+    margin: 24px 0 0;
+  }
+  .pk-info {
+    max-width: 720px;
+    margin: 8px auto 0;
+  }
+  .pk-top {
+    margin-top: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-segmented-thumb,
+  .pk-dots span {
+    transition: none;
+  }
+}
+
+/* ---------- Pack page ---------- */
+
+.pk-detail-page {
+  min-height: 100dvh;
+  padding: calc(var(--safe-top) + 54px) 16px calc(var(--safe-bottom) + 49px + 79px + 24px);
+}
+
+/* Inline navigation bar: back, the pack's name, the balance. */
+.pk-navbar {
+  position: fixed;
+  top: var(--safe-top);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  padding: 0 16px;
+  pointer-events: none;
+}
+.pk-navbar > * {
+  pointer-events: auto;
+}
+.pk-back {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding-right: 3px;
+  color: var(--text-primary);
+}
+.pk-navbar-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 260px);
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.pk-detail-loading {
+  padding-top: 120px;
+}
+
+.pk-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.pk-col {
+  display: contents;
+}
+
+/* PackHero: 336pt tall, the box 216pt wide, on the pack's panel. */
+.pk-hero {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 336px;
+  overflow: hidden;
+  border-radius: var(--radius-large);
+  background:
+    radial-gradient(circle 260px at 50% 50%, var(--spot-1), var(--spot-2), var(--spot-0)),
+    linear-gradient(var(--panel-top), var(--panel-bottom));
+  isolation: isolate;
+}
+.pk-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  pointer-events: none;
+}
+.pk-waves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pk-hero-box {
+  position: relative;
+  width: 216px;
+  will-change: transform;
+}
+
+.pk-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pk-detail-head h2 {
+  margin: 0;
+  line-height: 39.67px;
+}
+.pk-detail-head p {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--text-secondary);
+}
+
+.pk-pool {
+  display: flex;
+  flex-direction: column;
+  gap: 11.33px;
+  margin-top: -1.67px;
+}
+.pk-pool-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pk-pool-rule {
+  padding-left: 60px;
+}
+.pk-show-all {
+  align-self: flex-start;
+}
+
+.pk-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  /* SwiftUI sets the first line of text a little tighter than CSS line boxes do. */
+  padding: 12px 14px 11.33px;
+}
+.pk-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+.pk-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pk-row-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: -1.33px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 500;
+}
+.pk-row-sub {
+  margin-top: -0.33px;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-tertiary);
+}
+.pk-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+.pk-row-value {
+  flex: none;
+  margin-top: -1.33px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pk-odds-link,
+.pk-provable {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.pk-odds-link {
+  width: 100%;
+}
+.pk-provable {
+  align-self: flex-start;
+}
+.pk-odds-inline {
+  display: none;
+}
+
+/* The buy bar sits on top of the tab bar (safeAreaInset(edge: .bottom)). */
+.pk-buybar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-bottom) + 49px);
+  z-index: 10;
+  background: var(--background);
+}
+/* The page stops at the bar: nothing scrolls by under the tab bar beneath it. */
+.pk-buybar::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: calc(var(--safe-bottom) + 49px);
+  background: var(--background);
+}
+.pk-buybar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.pk-buybar-price {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.pk-buybar-amount {
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pk-buybar-balance {
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+}
+.pk-buybar-balance {
+  margin-top: -0.33px;
+}
+.pk-buybar-balance.short {
+  color: var(--caution);
+}
+.pk-buybar .btn {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Odds by tier (PackOddsSheet) */
+.pk-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pk-rarity-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.pk-rarity-bar span {
+  flex: none;
+}
+.pk-tier-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pk-tier-rows li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.pk-tier-nums {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pk-tier-one-in {
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-tertiary);
+}
+.pk-tier-pct {
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  font-weight: 600;
+}
+.pk-tier-note {
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-tertiary);
+}
+
+.pk-odds {
+  /* Measured on iOS: text in this sheet sets about 2% tighter than on the page. */
+  letter-spacing: -0.02em;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.pk-sheet-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  margin: 15px 16px 7.67px;
+}
+.pk-sheet-bar h2 {
+  margin: 0;
+
+  font-size: var(--text-headline);
+  line-height: var(--lh-headline);
+  font-weight: 600;
+}
+.pk-grabber {
+  position: absolute;
+  top: -10.33px;
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.2);
+}
+.pk-done {
+  position: absolute;
+  right: -0.67px;
+  top: 0;
+  height: 44px;
+  padding: 0 14.5px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.04);
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--text-primary);
+}
+.pk-odds-body {
+  padding: 16px 15.33px;
+}
+.pk-odds .pk-provable {
+  gap: 5px;
+  letter-spacing: -0.3px;
+}
+.pk-odds .pk-provable svg {
+  width: 13.33px;
+  height: 13.33px;
+}
+@media (prefers-color-scheme: dark) {
+  .pk-grabber {
+    background: rgb(255 255 255 / 0.3);
+  }
+  .pk-done {
+    background: rgb(255 255 255 / 0.06);
+  }
+}
+
+/* iOS 26 medium-detent sheet: floats 8pt in from the edges, concentric with the screen corners. */
+@media (max-width: 767px) {
+  .sheet-backdrop:has(> .sheet > .pk-odds) {
+    background: rgb(0 0 0 / 0.22);
+  }
+  .sheet:has(> .pk-odds) {
+    width: calc(100% - 16px);
+    height: calc(50dvh + 14px);
+    margin-bottom: 8px;
+    padding-bottom: 0;
+    border-radius: 38px 38px 55px 55px;
+  }
+}
+@media (max-width: 767px) and (prefers-color-scheme: dark) {
+  .sheet-backdrop:has(> .sheet > .pk-odds) {
+    background: rgb(0 0 0 / 0.48);
+  }
+}
+
+/* Wide screens: box and buy bar on the left (they stay put), pool and odds on the right. */
+@media (min-width: 768px) {
+  .pk-detail-page {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 88px 24px 64px;
+  }
+  .pk-navbar {
+    position: static;
+    height: 44px;
+    margin-bottom: 16px;
+    padding: 0;
+  }
+  .pk-navbar-title {
+    display: none;
+  }
+  .pk-back {
+    background: var(--surface-raised);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .pk-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 48px;
+    align-items: start;
+  }
+  .pk-col {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .pk-col-lead {
+    position: sticky;
+    top: 88px;
+  }
+  .pk-hero {
+    height: 420px;
+  }
+  .pk-hero-box {
+    width: 250px;
+  }
+  .pk-buybar {
+    position: static;
+    background: none;
+  }
+  .pk-buybar::after {
+    display: none;
+  }
+  .pk-buybar-rule {
+    display: none;
+  }
+  .pk-buybar-row {
+    padding: 0;
+  }
+  .pk-odds-link {
+    display: none;
+  }
+  .pk-odds-inline {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 16px;
+  }
+  .pk-odds-inline h2 {
+    margin: 0;
+  }
+  .pk-grabber {
+    display: none;
+  }
+  .pk-sheet-bar {
+    margin-top: 12px;
+  }
+}
+.pk-buybar-rule .hairline {
+  transform-origin: bottom;
+}
+/* SwiftUI sizes a one-line Text to the font's own height (caption: ≈14pt), not the Dynamic Type line. */
+.pk-tier-rows .rarity-chip {
+  line-height: 13.17px;
+}
+.pk-tier-rows {
+  margin-top: -1px;
+}
+/* SwiftUI packs multi-line text tighter at its first line than CSS line boxes do. */
+.pk-tier-note {
+  margin-top: -2.33px;
+  letter-spacing: -0.24px;
+  line-height: 17.67px;
+}
+.pk-tier-note + .pk-provable {
+  margin-top: -2.67px;
+}
+.sheet:has(> .pk-odds):focus {
+  outline: none;
+}

@@ -1,8 +1,453 @@
-// Placeholder until this screen is ported from the iOS app.
-export default function Screen() {
+/**
+ * The pack page (PackDetailView.swift): the box on its tinted panel (it leans with the phone, or
+ * the pointer), what's in it, the odds a tap away, and the buy bar: Open pack, or Pay $X and open
+ * when the balance is short.
+ *
+ * Deep links: `?sheet=odds` opens the odds, `?sheet=fairness` the odds and then how pulls are
+ * verified, `?sheet=pay` the payment. `?resume=open` (where Coinflow's checkout comes back to)
+ * opens the pack once the balance covers it.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '../../api/client';
+import type { FairnessState, OddsRow, PackDetail, Rarity } from '../../api/types';
+import { useApp } from '../../app/model';
+import { PackBox } from '../../art/PackBox';
+import { BalancePill, Hairline, PrimaryButton, RarityChip, SecondaryButton, SectionHeader, Sheet } from '../../design/components';
+import { cents, formatMoney, MIN_DEPOSIT, oneIn, percentFromPpm, type Cents } from '../../lib/money';
+import { rarityColor } from '../../lib/rarity';
+import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
+import { RipStage } from '../rip/RipStage';
+import { DepositSheet } from '../wallet/DepositSheet';
+import { BackChevron, BottleThumb, ErrorState, InfoIcon, loadMessage } from './shared';
+import { alpha, packColors } from './theme';
+import { useTilt } from './useTilt';
+import './packs.css';
+
+type SheetName = 'odds' | 'fairness' | 'pay';
+
+export default function PackDetailView() {
+  const { slug = '' } = useParams();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const app = useApp();
+  const qc = useQueryClient();
+
+  // The route names the pack by slug; the API by id. The shelf's list (usually cached) maps one to the other.
+  const packs = useQuery({
+    queryKey: ['packs'],
+    queryFn: async () => (await api.packs()).packs,
+  });
+  const summary = packs.data?.find((p) => p.slug === slug) ?? null;
+  const detailQuery = useQuery({
+    queryKey: ['pack', summary?.id],
+    queryFn: () => api.pack(summary!.id),
+    enabled: summary != null,
+  });
+  const detail = detailQuery.data ?? null;
+  const missing = packs.isSuccess && !summary;
+  const error = packs.error ?? detailQuery.error;
+
+  const linked = params.get('sheet') as SheetName | null;
+  const [showOdds, setShowOdds] = useState(linked === 'odds' || linked === 'fairness');
+  const [showFairness, setShowFairness] = useState(linked === 'fairness');
+  const [paying, setPaying] = useState(linked === 'pay');
+  const [depositing, setDepositing] = useState(false);
+  const [ripping, setRipping] = useState(false);
+  const [resume, setResume] = useState(params.get('resume') === 'open');
+
+  /** Drop a one-shot query parameter once it has done its job. */
+  const clearParam = useCallback(
+    (...keys: string[]) => {
+      if (!keys.some((k) => params.has(k))) return;
+      setParams(
+        (p) => {
+          keys.forEach((k) => p.delete(k));
+          return p;
+        },
+        { replace: true },
+      );
+    },
+    [params, setParams],
+  );
+
+  const price = detail ? cents(detail.priceCents) : 0n;
+  const affordable = app.balance >= price;
+
+  // Back from Coinflow: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
+  useEffect(() => {
+    if (!resume || !detail || detail.status === 'paused') return;
+    if (app.balance >= price) {
+      setResume(false);
+      clearParam('resume');
+      setRipping(true);
+    }
+  }, [resume, detail, app.balance, price, clearParam]);
+
+  const openRip = () => {
+    setResume(false);
+    setRipping(true);
+  };
+
+  const closeOdds = () => {
+    setShowOdds(false);
+    clearParam('sheet');
+  };
+
+  /** What's missing for this box, at least the $10 minimum payment. */
+  const payAmount: Cents = (() => {
+    const short = price - app.balance;
+    return short > MIN_DEPOSIT ? short : MIN_DEPOSIT;
+  })();
+  const payNote = (() => {
+    const left = app.balance + payAmount - price;
+    const base =
+      app.balance > 0n ? `${formatMoney(price)} box, ${formatMoney(app.balance)} from your balance.` : `${formatMoney(price)} box.`;
+    return left > 0n ? `${base} ${formatMoney(left)} stays in your balance.` : base;
+  })();
+
+  const paidRef = useRef(false);
+  const onPaid = (balance: Cents) => {
+    // DepositSheet(onPaid:) then dismiss: when it's gone, open the box.
+    app.setBalance(balance);
+    paidRef.current = true;
+    setPaying(false);
+    clearParam('sheet');
+    window.setTimeout(() => {
+      if (paidRef.current) {
+        paidRef.current = false;
+        openRip();
+      }
+    }, 350);
+  };
+  const closePay = () => {
+    setPaying(false);
+    clearParam('sheet');
+  };
+
+  const back = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) navigate(-1);
+    else navigate('/packs');
+  };
+
+  const fairness: FairnessState | null = detail?.fairness ?? app.fairness;
+
   return (
-    <main className="page">
-      <h1 className="page-title">Pack</h1>
+    <main className="pk-detail-page">
+      <header className="pk-navbar">
+        <button type="button" className="pk-glass pk-back pressable" onClick={back} aria-label="Back to packs">
+          <BackChevron />
+        </button>
+        <h1 className="pk-navbar-title">{detail?.name ?? summary?.name ?? ''}</h1>
+        <div className="pk-toolbar">
+          <BalancePill balance={app.balance} onClick={() => setDepositing(true)} />
+        </div>
+      </header>
+
+      {detail ? (
+        <PackContent
+          detail={detail}
+          onOdds={() => setShowOdds(true)}
+          onFairness={() => setShowFairness(true)}
+          buyBar={
+            <BuyBar
+              detail={detail}
+              balance={app.balance}
+              affordable={affordable}
+              payAmount={payAmount}
+              onOpen={openRip}
+              onPay={() => setPaying(true)}
+            />
+          }
+        />
+      ) : missing ? (
+        <ErrorState message="This pack isn’t on the shelf any more." retry={() => navigate('/packs')} />
+      ) : error ? (
+        <ErrorState message={loadMessage(error)} retry={() => void (summary ? detailQuery.refetch() : packs.refetch())} />
+      ) : (
+        <div className="pk-loading pk-detail-loading" aria-busy="true">
+          <span className="spinner tertiary" aria-label="Loading" />
+        </div>
+      )}
+
+      {detail && (
+        <Sheet open={showOdds} onClose={() => !showFairness && closeOdds()} label="Odds by tier">
+          <div className="pk-odds">
+            <div className="pk-sheet-bar">
+              <span className="pk-grabber" aria-hidden="true" />
+              <h2>Odds by tier</h2>
+              <button type="button" className="pk-done pressable" onClick={closeOdds}>
+                Done
+              </button>
+            </div>
+            <div className="pk-odds-body">
+              <OddsByTier rows={detail.rarityOdds} onFairness={() => setShowFairness(true)} />
+            </div>
+          </div>
+        </Sheet>
+      )}
+      <FairnessInfoSheet
+        open={showFairness}
+        onClose={() => {
+          setShowFairness(false);
+          if (params.get('sheet') === 'fairness') clearParam('sheet');
+        }}
+        fairness={fairness}
+      />
+
+      <DepositSheet open={depositing} onClose={() => setDepositing(false)} />
+      {detail && (
+        <DepositSheet
+          open={paying}
+          onClose={closePay}
+          fixedAmount={payAmount}
+          note={payNote}
+          onPaid={onPaid}
+          resumeTo={`/packs/${detail.slug}?resume=open`}
+          title={detail.name}
+        />
+      )}
+
+      {ripping && detail && (
+        <RipStage
+          pack={detail}
+          onClose={() => {
+            setRipping(false);
+            void detailQuery.refetch();
+            void qc.invalidateQueries({ queryKey: ['packs'] });
+          }}
+          onNeedFunds={() => {
+            setRipping(false);
+            window.setTimeout(() => setPaying(true), 450);
+          }}
+        />
+      )}
     </main>
+  );
+}
+
+function PackContent({
+  detail,
+  onOdds,
+  onFairness,
+  buyBar,
+}: {
+  detail: PackDetail;
+  onOdds: () => void;
+  onFairness: () => void;
+  buyBar: ReactNode;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const rows = showAll ? detail.odds : detail.odds.slice(0, 6);
+  return (
+    <div className="pk-detail">
+      <div className="pk-col pk-col-lead">
+        <PackHero detail={detail} />
+        <div className="pk-detail-head">
+          <h2 className="t-product-display">{detail.name}</h2>
+          {detail.description && <p>{detail.description}</p>}
+        </div>
+        {buyBar}
+      </div>
+
+      <div className="pk-col pk-col-pool">
+        {/* Every bottle in the pack */}
+        <section className="pk-pool" aria-label="Every item">
+          <SectionHeader title="Every item" trailing={`${detail.poolSize} in pool`} />
+          <ul className="card pk-pool-list">
+            {rows.map((row, i) => (
+              <li key={row.item.id}>
+                <OddsRowView row={row} />
+                {i < rows.length - 1 && (
+                  <div className="pk-pool-rule">
+                    <Hairline />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {detail.odds.length > 6 && (
+            <SecondaryButton compact className="pk-show-all" onClick={() => setShowAll((s) => !s)}>
+              {showAll ? 'Show less' : `Show all ${detail.odds.length} items`}
+            </SecondaryButton>
+          )}
+        </section>
+
+        {/* The odds, one tap away (shown in place on wide screens). */}
+        <button
+          type="button"
+          className="pk-odds-link pressable"
+          onClick={onOdds}
+          aria-description="Chance of each tier, and how pulls are verified"
+        >
+          <span>Odds by tier</span>
+          <InfoIcon />
+        </button>
+        <section className="pk-odds-inline card" aria-label="Odds by tier">
+          <h2 className="t-headline">Odds by tier</h2>
+          <OddsByTier rows={detail.rarityOdds} onFairness={onFairness} />
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** The pack, large, on its panel. It owns the tilt, so motion redraws only this. */
+function PackHero({ detail }: { detail: PackDetail }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const tilt = useTilt(ref);
+  const c = packColors(detail.tier, detail.audience);
+  return (
+    <div
+      ref={ref}
+      className="pk-hero"
+      style={
+        {
+          '--panel-top': c.panelTop,
+          '--panel-bottom': c.panelBottom,
+          '--spot-1': alpha(c.light, 0.3),
+          '--spot-2': alpha(c.base, 0.1),
+          '--spot-0': alpha(c.base, 0),
+          '--waves': alpha(c.foil, 0.05),
+        } as CSSProperties
+      }
+    >
+      <GuillocheWaves />
+      <div className="pk-hero-box" style={{ transform: `perspective(360px) rotateY(${tilt.x * 8}deg)` }}>
+        <PackBox pack={detail} front={detail.topItems[0] ?? null} tilt={tilt} style={{ width: '100%' }} />
+      </div>
+    </div>
+  );
+}
+
+/** GuillocheWaves(lines: 22, waves: 2): fine engraved wave bands across the panel. */
+function GuillocheWaves({ lines = 22, waves = 2 }: { lines?: number; waves?: number }) {
+  const d = useMemo(() => {
+    // Drawn in a 1000×1000 box and stretched to the panel, as the Shape is drawn in its rect.
+    const W = 1000;
+    const H = 1000;
+    const steps = 160;
+    let out = '';
+    for (let l = 0; l < lines; l++) {
+      const y0 = (H * (l + 0.5)) / lines;
+      const amp = (H / lines) * 1.6;
+      const phase = l * 0.55;
+      for (let i = 0; i <= steps; i++) {
+        const x = (W * i) / steps;
+        const t = (i / steps) * Math.PI * 2 * waves;
+        const y = y0 + amp * Math.sin(t + phase) * Math.sin(t * 0.5 + phase * 0.3);
+        out += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`;
+      }
+    }
+    return out;
+  }, [lines, waves]);
+  return (
+    <svg className="pk-waves" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <path d={d} fill="none" stroke="var(--waves)" strokeWidth="0.5" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+/** OddsRowView: the bottle, its name, tier and size, and its value. */
+function OddsRowView({ row }: { row: OddsRow }) {
+  return (
+    <div className="pk-row">
+      <BottleThumb item={row.item} />
+      <div className="pk-row-main">
+        <div className="pk-row-text">
+          <span className="pk-row-title">{row.item.title}</span>
+          <span className="pk-row-sub">
+            <span className="pk-dot" style={{ background: rarityColor(row.rarity) }} aria-hidden="true" />
+            {row.item.subtitle}
+          </span>
+        </div>
+        <span className="pk-row-value">{formatMoney(cents(row.item.fmvCents))}</span>
+      </div>
+    </div>
+  );
+}
+
+/** RarityBar: each tier's share, in its colour. */
+function RarityBar({ rows }: { rows: { rarity: Rarity; probabilityPpm: number }[] }) {
+  const shown = rows.filter((r) => r.probabilityPpm > 0);
+  return (
+    <div className="pk-rarity-bar" aria-hidden="true" style={{ '--gaps': `${(shown.length - 1) * 2}px` } as CSSProperties}>
+      {shown.map((r) => (
+        <span
+          key={r.rarity}
+          style={{
+            background: rarityColor(r.rarity),
+            width: `max(3px, calc((100% - 8px) * ${r.probabilityPpm / 1_000_000}))`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** PackOddsSheet's body: the bar, a row per tier (best first), the rule, and Provable Odds. */
+function OddsByTier({ rows, onFairness }: { rows: { rarity: Rarity; probabilityPpm: number }[]; onFairness: () => void }) {
+  return (
+    <div className="pk-tiers">
+      <RarityBar rows={rows} />
+      <ul className="pk-tier-rows">
+        {[...rows].reverse().map((r) => (
+          <li key={r.rarity}>
+            <RarityChip rarity={r.rarity} />
+            <span className="pk-tier-nums">
+              <span className="pk-tier-one-in">{oneIn(r.probabilityPpm)}</span>
+              <span className="pk-tier-pct">{percentFromPpm(r.probabilityPpm)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="pk-tier-note">Tier = value vs pack price. Legendary 5x+, Epic 2x to 5x, Rare 1x to 2x.</p>
+      <button type="button" className="pk-provable pressable" onClick={onFairness} aria-description="How pulls are verified">
+        <span>Provable Odds</span>
+        <InfoIcon />
+      </button>
+    </div>
+  );
+}
+
+/** The bar under the page: price and balance, and the one action. */
+function BuyBar({
+  detail,
+  balance,
+  affordable,
+  payAmount,
+  onOpen,
+  onPay,
+}: {
+  detail: PackDetail;
+  balance: Cents;
+  affordable: boolean;
+  payAmount: Cents;
+  onOpen: () => void;
+  onPay: () => void;
+}) {
+  return (
+    <div className="pk-buybar">
+      <div className="pk-buybar-rule">
+        <Hairline />
+      </div>
+      <div className="pk-buybar-row">
+        <div className="pk-buybar-price">
+          <span className="pk-buybar-amount">{formatMoney(cents(detail.priceCents))}</span>
+          <span className={`pk-buybar-balance ${affordable ? '' : 'short'}`}>
+            {affordable ? `Balance ${formatMoney(balance)}` : 'Balance too low'}
+          </span>
+        </div>
+        {detail.status === 'paused' ? (
+          <PrimaryButton disabled>Restocking</PrimaryButton>
+        ) : affordable ? (
+          <PrimaryButton onClick={onOpen}>Open pack</PrimaryButton>
+        ) : (
+          <PrimaryButton onClick={onPay}>Pay {formatMoney(payAmount)} and open</PrimaryButton>
+        )}
+      </div>
+    </div>
   );
 }

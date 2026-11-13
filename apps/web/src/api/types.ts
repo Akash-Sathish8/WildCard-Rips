@@ -198,6 +198,12 @@ export interface PublicCollection {
 
 export type ReportReason = 'offensive_username' | 'impersonation' | 'spam' | 'other';
 
+/** POST /me/identity/session. */
+export interface IdentitySession {
+  status: Exclude<KycStatus, 'none'>;
+  verificationUrl: string | null;
+}
+
 export interface Me {
   user: User;
   balanceCents: CentsString;

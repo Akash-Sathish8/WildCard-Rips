@@ -74,6 +74,8 @@ for (const state of STATES.filter((s) => only.length === 0 || only.includes(s.id
     } catch {
       /* not running */
     }
+    // Reduce Motion, as the state asks (Settings > Accessibility > Motion).
+    sh('xcrun', ['simctl', 'spawn', device.udid, 'defaults', 'write', 'com.apple.Accessibility', 'ReduceMotionEnabled', '-bool', state.reducedMotion ? 'YES' : 'NO']);
     const who = state.session ?? 'parity';
     if (who === 'none') {
       // Signed out: drop whatever session the app kept in the Keychain.

@@ -55,6 +55,19 @@ for (const state of STATES.filter((s) => only.length === 0 || only.includes(s.id
       rows.push({ id: state.id, theme, ratio: null, budget, pass: false, note: `size ${ios.width}x${ios.height} vs ${web.width}x${web.height}` });
       continue;
     }
+    // Regions that differ by decision: copy iOS into the web image there, so they count as equal.
+    for (const r of state.ignore ?? []) {
+      const x0 = Math.max(0, Math.round(r.x * DEVICE.scale));
+      const y0 = Math.max(0, Math.round(r.y * DEVICE.scale) - CROP_TOP);
+      const x1 = Math.min(ios.width, Math.round((r.x + r.w) * DEVICE.scale));
+      const y1 = Math.min(ios.height, Math.round((r.y + r.h) * DEVICE.scale) - CROP_TOP);
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * ios.width + x) * 4;
+          for (let c = 0; c < 4; c++) web.data[i + c] = ios.data[i + c]!;
+        }
+      }
+    }
     const diff = new PNG({ width: ios.width, height: ios.height });
     const changed = pixelmatch(ios.data, web.data, diff.data, ios.width, ios.height, { threshold: 0.1, includeAA: false, alpha: 0.25 });
     writeFileSync(`${OUT}diff-${name}.png`, PNG.sync.write(diff));

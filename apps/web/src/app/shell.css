@@ -20,15 +20,39 @@
 }
 .page-toolbar {
   position: fixed;
-  top: calc(var(--safe-top) + 6px);
+  top: var(--safe-top);
   right: 16px;
   z-index: 20;
   display: flex;
   gap: 8px;
 }
 
-/* Floating tab bar (phones). */
+/*
+ * iOS 26's scroll-edge effect: content fades into the background as it runs under the floating
+ * tab bar, so the bar never sits on top of busy content. Phones only (desktop has a top bar).
+ */
+@media (max-width: 767px) {
+  .app::after {
+    content: '';
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 28px);
+    z-index: 29;
+    pointer-events: none;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--background) 0%, transparent), var(--background) 55%);
+  }
+  /* Pages with their own fixed backdrop (the collection's wall) aren't faded to the plain background. */
+  .app:has(.shelf-wall)::after {
+    display: none;
+  }
+}
+
+/* Floating tab bar (phones): iOS 26's Liquid Glass bar, measured from the simulator. */
 .tabbar {
+  --tabbar-glass: rgb(253 253 252 / 0.9);
+  --tabbar-selected: #ecebeb;
   position: fixed;
   left: 21px;
   right: 21px;
@@ -37,36 +61,61 @@
   z-index: 30;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  height: 62px;
-  padding: 4px;
+  height: 61px;
+  padding: 4px 8.5px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  background: var(--tabbar-glass);
   -webkit-backdrop-filter: saturate(1.8) blur(20px);
   backdrop-filter: saturate(1.8) blur(20px);
   box-shadow:
-    0 0 0 0.5px var(--hairline),
-    0 8px 24px rgb(0 0 0 / 0.08);
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 8px 30px rgb(0 0 0 / 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  .tabbar {
+    --tabbar-glass: rgb(30 30 31 / 0.92);
+    --tabbar-selected: #404041;
+    box-shadow:
+      0 0 0 0.5px rgb(255 255 255 / 0.1),
+      0 8px 30px rgb(0 0 0 / 0.35);
+  }
 }
 .tab {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  border-radius: 999px;
+  gap: 1px;
+  padding-bottom: 2px;
   color: var(--text-primary);
   font-size: 10px;
   line-height: 12px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.1px;
-  transition: background-color var(--dur-snappy) var(--ease-press);
 }
 .tab[aria-current='page'] {
-  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  font-weight: 600;
+}
+/* The selection capsule is wider than its slot (94pt over ~86pt), as iOS draws it. */
+.tab::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4.2px;
+  border-radius: 999px;
+  background: var(--tabbar-selected);
+  opacity: 0;
+  transition: opacity var(--dur-snappy) var(--ease-press);
+}
+.tab[aria-current='page']::before {
+  opacity: 1;
+}
+.tab > * {
+  position: relative;
 }
 .tab svg {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
 }
 
 /* Wide screens: a top navigation bar replaces the floating tab bar. */
@@ -97,6 +146,9 @@
     padding: 0 14px;
     font-size: var(--text-subheadline);
     line-height: var(--lh-subheadline);
+  }
+  .tab::before {
+    inset: 0;
   }
   .tab svg {
     width: 20px;

@@ -15,8 +15,17 @@ export interface ParityState {
   budget?: number;
   /** Who is signed in: the onboarded parity account (default), a fresh or eligible account, or nobody. */
   session?: 'parity' | 'fresh' | 'eligible' | 'none';
+  /** Capture with Reduce Motion on (both apps hold idle animations still), e.g. the sign-in turntable. */
+  reducedMotion?: boolean;
+  /**
+   * Regions (points, full-screen coordinates) left out of the comparison because they differ by
+   * decision, each with the reason. They're shown hatched in the report.
+   */
+  ignore?: { x: number; y: number; w: number; h: number; why: string }[];
 }
 
+
+import { APPLE_BUTTON } from './regions';
 import { ART_STATES } from './states-art';
 import { COLLECTION_STATES } from './states-collection';
 import { ONBOARDING_STATES } from './states-onboarding';
@@ -43,7 +52,7 @@ const BASE_STATES: ParityState[] = [
   { id: 'collection-ship', ios: { DEMO_SCREEN: 'collection', DEMO_SHEET: 'ship' }, web: '/collection?sheet=ship', settle: 5 },
   { id: 'collector-search', ios: { DEMO_SCREEN: 'collection', DEMO_SHEET: 'collector' }, web: '/collection?sheet=collector', settle: 3 },
   // Onboarding
-  { id: 'onboarding-account', session: 'none', ios: {}, web: '/', settle: 3 },
+  { id: 'onboarding-account', session: 'none', ios: {}, web: '/', settle: 3, ignore: [APPLE_BUTTON] },
   { id: 'onboarding-email', session: 'none', ios: { DEMO_SCREEN: 'onboarding', DEMO_ONBOARDING_STEP: 'email' }, web: '/?step=email', settle: 3 },
   { id: 'onboarding-eligibility', session: 'fresh', ios: {}, web: '/', settle: 3 },
   { id: 'onboarding-explainer', session: 'eligible', ios: {}, web: '/', settle: 3 },

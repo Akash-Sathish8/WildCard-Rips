@@ -7,6 +7,7 @@ import { PARITY } from '../app/parity';
 import type {
   Deposit,
   FairnessState,
+  IdentitySession,
   ItemCard,
   Me,
   PackDetail,
@@ -160,6 +161,11 @@ export const api = {
   depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
   withdraw: (amountCents: string, idempotencyKey: string) =>
     send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents }, idempotencyKey }),
+  /** ID check before the first withdrawal: the SSN's last four the first time, nothing after. */
+  startIdentityCheck: (ssnLast4: string | null) => send<IdentitySession>('POST', '/me/identity/session', { body: ssnLast4 ? { ssnLast4 } : {} }),
+  payoutAccount: async () => (await send<{ account: { label: string } | null }>('GET', '/me/payout-account')).account,
+  /** Coinflow's hosted page for linking a bank account or debit card. */
+  payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 
   // Fairness
   setClientSeed: (clientSeed: string) => send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed } }),

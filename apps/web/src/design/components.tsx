@@ -94,12 +94,16 @@ export function Hairline() {
 /** A bottom sheet on phones, a centered modal on wide screens. Esc and the backdrop close it. */
 export function Sheet({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The latest onClose, without re-running the effect: callers pass inline functions, and
+  // re-focusing the sheet on every render would steal focus from a field being typed in.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.focus();
+    ref.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') closeRef.current();
     };
     document.addEventListener('keydown', onKey);
     const overflow = document.body.style.overflow;
@@ -109,7 +113,7 @@ export function Sheet({ open, onClose, label, children }: { open: boolean; onClo
       document.body.style.overflow = overflow;
       prev?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="sheet-backdrop" onClick={onClose}>

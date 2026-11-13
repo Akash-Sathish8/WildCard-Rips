@@ -27,7 +27,7 @@ for (const theme of THEMES) {
       isMobile: true,
       hasTouch: true,
       colorScheme: theme,
-      reducedMotion: 'no-preference',
+      reducedMotion: state.reducedMotion ? 'reduce' : 'no-preference',
     });
     // Same session as the iOS app: the API accepts the token as the web cookie too.
     const who = state.session ?? 'parity';

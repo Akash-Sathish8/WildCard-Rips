@@ -1,7 +1,8 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router';
 import { PrimaryButton } from '../design/components';
-import { CollectionIcon, OfflineIcon, PacksIcon, ProfileIcon, WalletIcon } from '../design/icons';
+import { OfflineIcon } from '../design/icons';
+import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
 import { useApp } from './model';
 
 const OnboardingFlow = lazy(() => import('../features/onboarding/OnboardingFlow'));
@@ -11,10 +12,19 @@ const CollectionView = lazy(() => import('../features/collection/CollectionView'
 const WalletView = lazy(() => import('../features/wallet/WalletView'));
 const WalletReturn = lazy(() => import('../features/wallet/WalletReturn'));
 const ProfileView = lazy(() => import('../features/profile/ProfileView'));
+const GoogleCallback = lazy(() => import('../features/auth/GoogleCallback'));
 
 /** RipApp.swift RootView: one screen per session phase. */
 export function App() {
   const { phase, retryLaunch } = useApp();
+  // Google's sign-in popup returns here; it only talks to the window that opened it.
+  if (location.pathname === '/auth/google/callback') {
+    return (
+      <Lazy>
+        <GoogleCallback />
+      </Lazy>
+    );
+  }
   switch (phase) {
     case 'launching':
       return <div className="center-screen" aria-busy="true"><span className="spinner tertiary" /></div>;
@@ -46,10 +56,10 @@ function Lazy({ children }: { children: ReactNode }) {
 }
 
 const TABS = [
-  { to: '/packs', label: 'Packs', Icon: PacksIcon },
-  { to: '/collection', label: 'Collection', Icon: CollectionIcon },
-  { to: '/wallet', label: 'Wallet', Icon: WalletIcon },
-  { to: '/profile', label: 'Profile', Icon: ProfileIcon },
+  { to: '/packs', label: 'Packs', Icon: PacksTabIcon },
+  { to: '/collection', label: 'Collection', Icon: CollectionTabIcon },
+  { to: '/wallet', label: 'Wallet', Icon: WalletTabIcon },
+  { to: '/profile', label: 'Profile', Icon: ProfileTabIcon },
 ] as const;
 
 /** MainTabs: Packs, Collection, Wallet, Profile. A floating tab bar on phones, a top bar on wide screens. */

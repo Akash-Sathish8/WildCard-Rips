@@ -149,7 +149,8 @@
   padding: 4px 9px;
   border-radius: 999px;
   font-size: var(--text-caption);
-  line-height: var(--lh-caption);
+  /* SwiftUI sizes a one-line label to the font (≈1.1×), not the Dynamic Type line. */
+  line-height: 13.2px;
   font-weight: 500;
   white-space: nowrap;
   color: var(--rc);
@@ -233,6 +234,10 @@
   border-radius: var(--radius-large) var(--radius-large) 0 0;
   padding-bottom: var(--safe-bottom);
   animation: sheet-up var(--dur-sheet) var(--spring-sheet);
+}
+.sheet:focus {
+  /* Focus moves into the sheet for keyboard users; the sheet itself needs no ring. */
+  outline: none;
 }
 @media (min-width: 768px) {
   .sheet-backdrop {

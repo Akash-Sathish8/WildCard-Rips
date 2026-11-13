@@ -1,0 +1,290 @@
+/*
+ * iOS 26 inset-grouped List, measured from the simulator (iPhone 17 Pro). Row text that iOS
+ * draws in the system label colours (navigation links, toggles, section headers and footers,
+ * LabeledContent values, the disclosure arrow) uses those colours, not the app's tokens.
+ */
+:root {
+  --ls-label: #000;
+  --ls-secondary: rgb(60 60 67 / 0.6);
+  --ls-tertiary: rgb(60 60 67 / 0.3);
+  --ls-separator: rgb(0 0 0 / 0.09);
+  --ls-switch-off: rgb(60 60 67 / 0.3);
+  --ls-card: var(--surface);
+  --nav-glass: #fefefd;
+  --nav-glyph: #191918;
+  --nav-glass-shadow: 0 2px 18px rgb(0 0 0 / 0.07), 0 0 0 0.5px rgb(0 0 0 / 0.02);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ls-label: #fff;
+    --ls-secondary: rgb(235 235 245 / 0.6);
+    --ls-tertiary: rgb(235 235 245 / 0.3);
+    --ls-separator: rgb(235 235 245 / 0.15);
+    --ls-switch-off: rgb(235 235 245 / 0.3);
+    --nav-glass: #1c1c1e;
+    --nav-glyph: #f4f4f6;
+    --nav-glass-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  }
+}
+
+/* A pushed screen (inline title): content starts under the 44pt bar. */
+.page.pushed {
+  padding-top: calc(var(--safe-top) + 62.93px);
+}
+.page.pushed-large {
+  /* Same as .page; the back button floats above the large title. */
+  padding-top: calc(var(--safe-top) + 57px);
+}
+
+.ls + .ls {
+  margin-top: 35px;
+}
+.ls.has-footer + .ls {
+  margin-top: 23.63px;
+}
+.ls + .ls.has-header {
+  margin-top: 25px;
+}
+.ls.has-footer + .ls.has-header {
+  margin-top: 15.07px;
+}
+
+.ls-header {
+  margin: 0 0 9.37px;
+  padding: 0 16px;
+  font-size: var(--text-headline);
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ls-secondary);
+}
+
+.ls-card {
+  background: var(--ls-card);
+  border-radius: 26px;
+  overflow: hidden;
+}
+
+.ls-footer {
+  padding: 7.67px 16px 0;
+  font-size: var(--text-footnote);
+  line-height: 16px;
+  color: var(--ls-secondary);
+}
+
+.ls-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 16px;
+  font-size: var(--text-body);
+  line-height: 22px;
+  color: var(--ls-label);
+  text-align: left;
+  --sep: 56px;
+}
+.ls-row.no-icon {
+  --sep: 16px;
+}
+.ls-row.tinted {
+  color: var(--text-primary);
+}
+.ls-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: var(--sep);
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: var(--ls-separator);
+  pointer-events: none;
+}
+a.ls-row,
+button.ls-row {
+  cursor: pointer;
+  transition: background-color var(--dur-press) var(--ease-press);
+}
+a.ls-row:active,
+button.ls-row:active:not(:disabled) {
+  background: var(--surface-pressed);
+}
+a.ls-row:focus-visible,
+button.ls-row:focus-visible {
+  outline-offset: -3px;
+  border-radius: 26px;
+}
+.ls-row.destructive {
+  color: #ff383c;
+}
+@media (prefers-color-scheme: dark) {
+  .ls-row.destructive {
+    color: #ff4245;
+  }
+}
+
+.ls-icon {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 24px;
+  margin-right: 16px;
+  color: var(--text-primary);
+}
+.ls-icon > svg {
+  flex: none;
+}
+.ls-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ls-value {
+  flex: none;
+  max-width: 55%;
+  margin-left: 8px;
+  color: var(--ls-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ls-value.tertiary {
+  margin-right: -1.67px;
+  color: var(--text-tertiary);
+}
+.ls-chevron {
+  flex: none;
+  display: flex;
+  margin: 0 2px 0 12px;
+  color: var(--ls-tertiary);
+}
+
+/* UISwitch: 63×28 track, 37×24 knob. */
+.ls-switch {
+  position: relative;
+  flex: none;
+  width: 63px;
+  height: 28px;
+  margin-right: -2px;
+  margin-left: 12px;
+  border-radius: 14px;
+  background: var(--ls-switch-off);
+  transition: background-color 0.25s ease;
+}
+.ls-switch[aria-checked='true'] {
+  background: var(--positive);
+}
+.ls-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 37px;
+  height: 24px;
+  border-radius: 12px;
+  background: #fff;
+  transition: transform 0.35s var(--spring-standard);
+}
+.ls-switch[aria-checked='true'] .ls-switch-knob {
+  transform: translateX(22px);
+}
+.ls-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ls-switch:focus-visible {
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ls-switch,
+  .ls-switch-knob {
+    transition: none;
+  }
+}
+
+/* Pushed screen navigation bar: a floating glass back button, title inline in the bar. */
+.navbar {
+  position: fixed;
+  top: var(--safe-top);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  height: 44px;
+  pointer-events: none;
+}
+.navbar-back {
+  position: absolute;
+  top: 0;
+  left: 16px;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--nav-glass);
+  box-shadow: var(--nav-glass-shadow);
+  color: var(--nav-glyph);
+  pointer-events: auto;
+  transition: transform var(--dur-press) var(--ease-press);
+}
+.navbar-back svg {
+  transform: translateX(-1.6px);
+}
+.navbar-back:active {
+  transform: scale(0.94);
+}
+.navbar-title {
+  margin: 0;
+  position: absolute;
+  left: 76px;
+  right: 76px;
+  top: 0;
+  text-align: center;
+  font-size: var(--text-headline);
+  line-height: 44px;
+  font-weight: 600;
+  color: var(--ls-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (min-width: 768px) {
+  .navbar {
+    position: static;
+    height: auto;
+    max-width: 640px;
+    margin: 0 auto;
+    pointer-events: auto;
+  }
+  .page.pushed,
+  .page.pushed-large {
+    padding-top: 0;
+  }
+  .navbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 88px 24px 16px;
+  }
+  .navbar-back {
+    position: static;
+  }
+  .navbar-title {
+    position: static;
+    text-align: left;
+    font-size: var(--text-title2);
+    line-height: var(--lh-title2);
+  }
+  /* Profile's lists read best as a single column on wide screens. */
+  .profile-column {
+    max-width: 640px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .navbar-back {
+    transition: none;
+  }
+}

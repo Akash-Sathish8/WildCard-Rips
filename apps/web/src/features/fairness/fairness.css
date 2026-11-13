@@ -1,0 +1,461 @@
+/* Provable Odds: proof rows, checks, pull rows and the fairness sheets. */
+
+/* ProofRow: caption label (+ copy), then the value in 32-character mono lines. */
+.prf-row {
+  position: relative;
+  padding: 16px 16px 17.33px;
+  min-width: 0;
+}
+.prf-row.copyable {
+  padding-top: 16.7px;
+  padding-bottom: 17.3px;
+}
+.prf-row.bare {
+  padding: 0;
+}
+.ls-card > .prf-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: var(--ls-separator);
+}
+.prf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 16px;
+}
+.prf-row.copyable .prf-head {
+  min-height: 28px;
+}
+.prf-label {
+  font-size: var(--text-caption);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+.prf-copy {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -0.2px;
+  color: var(--text-tertiary);
+  transition: transform var(--dur-press) var(--ease-press), color var(--dur-fade) var(--ease-fade);
+}
+.prf-copy:active {
+  transform: scale(0.9);
+}
+.prf-copy.copied {
+  color: var(--positive);
+}
+.prf-value {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 3px;
+}
+.prf-row.copyable .prf-value {
+  margin-top: 4px;
+}
+.prf-line {
+  font-family: var(--font-mono);
+  font-size: var(--text-footnote);
+  line-height: 15.67px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+/* VerifyRow: a Label with a coloured symbol, footnote text that may wrap. */
+.ls-row.verify-row {
+  align-items: center;
+  padding-top: 13px;
+  padding-bottom: 13px;
+  font-size: var(--text-footnote);
+  line-height: 18px;
+  color: var(--ls-label);
+}
+.verify-text {
+  flex: 1;
+  min-width: 0;
+}
+.verify-icon.ok {
+  color: var(--positive);
+  --icon-knockout: var(--ls-card);
+}
+.verify-icon.bad {
+  color: var(--negative);
+  --icon-knockout: var(--ls-card);
+}
+.ls-icon.pf-lock {
+  color: var(--text-tertiary);
+}
+.pf-spinner {
+  width: 16px;
+  height: 16px;
+  color: var(--text-tertiary);
+}
+
+/* Fairness screen rows. */
+.seed-row {
+  gap: 8px;
+}
+.seed-input {
+  flex: 1;
+  min-width: 0;
+  height: 52px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  outline: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-footnote);
+  color: var(--text-primary);
+}
+.seed-input::placeholder {
+  color: var(--ls-tertiary);
+}
+.seed-row:focus-within {
+  box-shadow: inset 0 0 0 2px var(--hairline-strong);
+  border-radius: 26px;
+}
+.seed-save {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  font-size: var(--text-body);
+  color: var(--text-primary);
+}
+.seed-save:disabled {
+  color: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  cursor: default;
+}
+.seed-save::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--ls-separator);
+}
+.ls-row.seed-row::after {
+  display: none;
+}
+button.ls-row:disabled {
+  color: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  cursor: default;
+}
+.fair-error {
+  font-size: var(--text-footnote);
+  line-height: 18px;
+  color: var(--negative);
+}
+
+.ls-row.pull-row {
+  --sep: 32px;
+  gap: 8px;
+  padding-top: 14.9px;
+  padding-bottom: 15.37px;
+}
+.pull-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.pull-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pull-title {
+  font-size: var(--text-subheadline);
+  line-height: 17.9px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pull-nonce {
+  font-size: var(--text-footnote);
+  line-height: 15.5px;
+  color: var(--text-tertiary);
+}
+.pull-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-caption);
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+.pull-status.ok {
+  color: var(--positive);
+  --icon-knockout: var(--ls-card);
+}
+.pull-status.bad {
+  color: var(--negative);
+  --icon-knockout: var(--ls-card);
+}
+
+/* Sheets: iOS 26 floating glass sheet at the medium detent on phones. */
+.sheet-backdrop:has(.pf-sheet) {
+  background: rgb(0 0 0 / 0.2);
+}
+@media (prefers-color-scheme: dark) {
+  .sheet-backdrop:has(.pf-sheet) {
+    background: rgb(0 0 0 / 0.5);
+  }
+}
+/* iOS blurs the page through the glass; a flat tint of the same average colour stands in. */
+.sheet:has(> .pf-sheet) {
+  --sheet-bg: rgb(235 235 234);
+  background: var(--sheet-bg);
+}
+
+/*
+ * At the medium detent iOS 26 draws the full-width sheet scaled down to float 8pt in from the
+ * edges ((402 - 16) / 402), so its content is laid out at full width and scaled the same way.
+ */
+@media (max-width: 767px) {
+  .sheet:has(> .pf-sheet.detent-medium) {
+    height: 53.83dvh;
+    margin-bottom: -1.75px;
+    padding-bottom: 0;
+    border-radius: 40px;
+    scale: 0.9585;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.5);
+  }
+  /* FairnessInfoSheet's medium detent sits 7pt lower. */
+  .sheet:has(> .pf-sheet.fi-sheet.detent-medium) {
+    height: 53.21dvh;
+    margin-bottom: -1.6px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .sheet:has(> .pf-sheet) {
+    --sheet-bg: rgb(31 31 32);
+  }
+  .sheet:has(> .pf-sheet.detent-medium) {
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  }
+}
+.pf-sheet {
+  --ls-card: rgb(0 0 0 / 0.052);
+  min-height: 100%;
+}
+@media (prefers-color-scheme: dark) {
+  .pf-sheet {
+    --ls-card: rgb(255 255 255 / 0.055);
+  }
+}
+.pf-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 74.8px;
+  padding: 4.05px 16px 4.75px;
+  background: var(--sheet-bg, var(--background));
+}
+.pf-grabber {
+  position: absolute;
+  top: 4.8px;
+  left: 50%;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 3px;
+  background: rgb(60 60 67 / 0.3);
+}
+.pf-title {
+  position: relative;
+  top: 1.05px;
+  grid-column: 2;
+  margin: 0;
+  font-size: var(--text-headline);
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ls-label);
+}
+.pf-done {
+  position: relative;
+  top: 0.95px;
+  margin-right: -0.35px;
+  grid-column: 3;
+  justify-self: end;
+  min-width: 52px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: rgb(0 0 0 / 0.04);
+  font-size: var(--text-body);
+  color: var(--ls-label);
+}
+.pf-list {
+  padding: 4px 16px 24px;
+}
+.pf-list .ls-header {
+  margin-bottom: 9.9px;
+}
+.pf-list .ls + .ls.has-header {
+  margin-top: 25.95px;
+}
+.pf-list .verify-row {
+  padding-top: 12.66px;
+  padding-bottom: 14.34px;
+  line-height: 18.4px;
+}
+.ls-row.pf-explainer {
+  display: block;
+  margin: 0;
+  padding-top: 11px;
+  padding-bottom: 11px;
+  font-size: var(--text-footnote);
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+
+/* On the rip stage the sheet is always dark. */
+.pf-sheet.on-stage {
+  --background: #0a0a0b;
+  --surface: #131315;
+  --surface-raised: #1b1b1e;
+  --surface-pressed: #232327;
+  --hairline: rgb(255 255 255 / 0.08);
+  --hairline-strong: rgb(255 255 255 / 0.15);
+  --text-primary: #f5f5f4;
+  --text-secondary: #a1a1a8;
+  --text-tertiary: #6c6c73;
+  --positive: #3dd68c;
+  --negative: #ff6b6b;
+  --ls-label: #fff;
+  --ls-secondary: rgb(235 235 245 / 0.6);
+  --ls-tertiary: rgb(235 235 245 / 0.3);
+  --ls-separator: rgb(235 235 245 / 0.15);
+  --ls-card: rgb(255 255 255 / 0.055);
+  color: var(--text-primary);
+}
+.sheet:has(> .pf-sheet.on-stage) {
+  --sheet-bg: rgb(31 31 32);
+  color-scheme: dark;
+}
+.sheet-backdrop:has(.pf-sheet.on-stage) {
+  background: rgb(0 0 0 / 0.5);
+}
+
+/* FairnessInfoSheet */
+.fi-body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 17.7px 20px 20px;
+}
+.fi-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fi-shield {
+  margin-left: 2.4px;
+  color: var(--text-primary);
+}
+.fi-title {
+  margin: 1.77px 0 0;
+  color: var(--text-primary);
+}
+.fi-lede {
+  margin: -1px 0 0;
+  text-wrap: pretty;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--text-secondary);
+}
+.fi-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 15.67px;
+}
+.fi-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.fi-step-n {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.fi-step-title,
+.fi-step-body {
+  margin: 0;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+}
+.fi-step-title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.fi-step-body {
+  margin-top: -0.67px;
+  color: var(--text-secondary);
+}
+.fi-commit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.fi-commit-pair {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+.sheet:has(> .fi-sheet) {
+  --sheet-bg: var(--background);
+}
+.fi-sheet {
+  --ls-card: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prf-copy {
+    transition: none;
+  }
+}
+
+form.ls-row,
+p.ls-row {
+  margin: 0;
+}
+.fair-empty {
+  color: var(--text-tertiary);
+}

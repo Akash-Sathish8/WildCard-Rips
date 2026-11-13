@@ -7,6 +7,11 @@
 // Secrets (wrangler secret put <NAME> [--env staging]): DATABASE_URL, SESSION_SECRET,
 // SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, COINFLOW_API_KEY,
 // COINFLOW_WEBHOOK_KEY, REVIEW_ACCOUNT_CODE. Non-secret settings are the vars below.
+// After changing a secret, deploy again: the running container keeps its old environment until
+// the Durable Object restarts. APPLE_TEAM_ID/APPLE_KEY_ID are set below, so APPLE_PRIVATE_KEY is
+// required too (the API refuses to start with only some of the three).
+// Docker Desktop's credential helper must be on PATH for the image build:
+//   PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH" npx -y wrangler@4 deploy ...
 {
   "$schema": "../../../node_modules/wrangler/config-schema.json",
   "name": "wildcard-api",
@@ -77,6 +82,7 @@
         "PAYMENTS_PROVIDER": "fake",
         "PAYOUTS_PROVIDER": "fake",
         "WITHDRAWALS_ENABLED": "false",
+        "COINFLOW_ENV": "sandbox",
         "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",
         "COINFLOW_RETURN_URL_WEB": "https://app-staging.ripwildcard.com/wallet/return",
         "APPLE_BUNDLE_ID": "dev.akash.Rip",

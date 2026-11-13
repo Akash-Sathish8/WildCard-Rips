@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, api } from '../../api/client';
 import { useApp } from '../../app/model';
-import { Sheet } from '../../design/components';
+import { GlassButton, Sheet } from '../../design/components';
 import { formatMoney, type Cents } from '../../lib/money';
 import { BackChevron, Ellipsis, SignOutIcon, TrashIcon } from './icons';
 
@@ -30,9 +30,9 @@ export function OnboardingBar({
     <header className="ob-bar">
       <div className="ob-bar-side">
         {onBack && (
-          <button type="button" className="glass-btn" aria-label="Back" onClick={onBack}>
+          <GlassButton icon aria-label="Back" onClick={onBack}>
             <BackChevron width={12} height={22} />
-          </button>
+          </GlassButton>
         )}
       </div>
       {step !== null ? (
@@ -84,9 +84,9 @@ function MoreMenu({ onSignOut, onDelete }: { onSignOut: () => void; onDelete: ()
 
   return (
     <div className="ob-menu" ref={root}>
-      <button type="button" className="glass-btn" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <GlassButton icon aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Ellipsis width={20} height={6} />
-      </button>
+      </GlassButton>
       {open && (
         <div className="ob-menu-panel" role="menu">
           <button ref={first} type="button" role="menuitem" onClick={pick(onSignOut)}>

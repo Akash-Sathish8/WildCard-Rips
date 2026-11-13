@@ -4,11 +4,12 @@
  */
 import { useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
-import { PrimaryButton, Sheet } from '../../design/components';
+import { GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
 import { BankIcon } from './icons';
-import { SheetFrame, SheetNav, openHosted } from './ui';
+import { openHosted } from './ui';
+import './wallet.css';
 
 const MIN_WITHDRAWAL: Cents = 1_000n;
 
@@ -30,9 +31,9 @@ export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onCl
   };
 
   return (
-    <Sheet open={open} onClose={onClose} label="Verify your ID">
-      <SheetFrame detent="medium">
-        <SheetNav title="Verify your ID" leading="Cancel" onLeading={onClose} />
+    <Sheet open={open} onClose={onClose} label="Verify your ID" detent="medium">
+      <div className="ios-sheet">
+        <SheetBar className="wallet-bar" title="Verify your ID" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
         <form
           className="ios-sheet-body"
           onSubmit={(e) => {
@@ -70,7 +71,7 @@ export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onCl
             Continue
           </PrimaryButton>
         </form>
-      </SheetFrame>
+      </div>
     </Sheet>
   );
 }
@@ -113,9 +114,9 @@ export function WithdrawSheet({ open, onClose, withdrawable, destination }: { op
   };
 
   return (
-    <Sheet open={open} onClose={onClose} label="Withdraw">
-      <SheetFrame detent="medium">
-        <SheetNav title="Withdraw" leading="Cancel" onLeading={onClose} />
+    <Sheet open={open} onClose={onClose} label="Withdraw" detent="medium">
+      <div className="ios-sheet">
+        <SheetBar className="wallet-bar" title="Withdraw" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
         <form
           className="ios-sheet-body"
           onSubmit={(e) => {
@@ -174,7 +175,7 @@ export function WithdrawSheet({ open, onClose, withdrawable, destination }: { op
             </PrimaryButton>
           )}
         </form>
-      </SheetFrame>
+      </div>
     </Sheet>
   );
 }

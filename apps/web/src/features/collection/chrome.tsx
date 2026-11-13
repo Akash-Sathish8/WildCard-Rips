@@ -1,8 +1,5 @@
-/**
- * Small pieces of iOS chrome the collection screens share: the Liquid Glass toolbar buttons and a
- * sheet's inline navigation bar.
- */
-import { useCallback, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type ReactNode } from 'react';
+/** Small hooks the collection screens share. */
+import { useCallback, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import './chrome.css';
 
 const DARK = '(prefers-color-scheme: dark)';
@@ -29,25 +26,5 @@ export function useDarkMode(): boolean {
     },
     () => window.matchMedia(DARK).matches,
     () => false,
-  );
-}
-
-/** A toolbar item on iOS 26: content in a glass capsule (a circle for an icon alone). */
-export function GlassButton({ className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { children: ReactNode }) {
-  return (
-    <button type="button" {...rest} className={`cx-glass-btn ${className ?? ''}`}>
-      {children}
-    </button>
-  );
-}
-
-/** A sheet's inline navigation bar: leading and trailing glass buttons, a centered title. */
-export function SheetBar({ title, leading, trailing }: { title?: string; leading?: ReactNode; trailing?: ReactNode }) {
-  return (
-    <div className="cx-sheet-bar">
-      <div className="cx-sheet-bar-side">{leading}</div>
-      {title ? <h2 className="cx-sheet-bar-title">{title}</h2> : <span />}
-      <div className="cx-sheet-bar-side end">{trailing}</div>
-    </div>
   );
 }

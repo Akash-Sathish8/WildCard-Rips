@@ -14,7 +14,7 @@ import { api } from '../../api/client';
 import type { FairnessState, OddsRow, PackDetail, Rarity } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
-import { BalancePill, Hairline, PrimaryButton, RarityChip, SecondaryButton, SectionHeader, Sheet } from '../../design/components';
+import { BalancePill, GlassButton, Hairline, PrimaryButton, RarityChip, SecondaryButton, SectionHeader, Sheet, SheetBar } from '../../design/components';
 import { cents, formatMoney, MIN_DEPOSIT, oneIn, percentFromPpm, type Cents } from '../../lib/money';
 import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
@@ -173,15 +173,9 @@ export default function PackDetailView() {
       )}
 
       {detail && (
-        <Sheet open={showOdds} onClose={() => !showFairness && closeOdds()} label="Odds by tier">
+        <Sheet open={showOdds} onClose={() => !showFairness && closeOdds()} label="Odds by tier" detent="medium" grabber>
           <div className="pk-odds">
-            <div className="pk-sheet-bar">
-              <span className="pk-grabber" aria-hidden="true" />
-              <h2>Odds by tier</h2>
-              <button type="button" className="pk-done pressable" onClick={closeOdds}>
-                Done
-              </button>
-            </div>
+            <SheetBar title="Odds by tier" trailing={<GlassButton onClick={closeOdds}>Done</GlassButton>} />
             <div className="pk-odds-body">
               <OddsByTier rows={detail.rarityOdds} onFairness={() => setShowFairness(true)} />
             </div>

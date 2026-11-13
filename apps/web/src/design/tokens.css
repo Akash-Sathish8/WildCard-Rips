@@ -80,6 +80,13 @@
   --lh-caption: 16px;
   --text-caption2: 11px;
   --lh-caption2: 13px;
+  /*
+   * SwiftUI sets a one-line Text at the font's own height (ascender + descender: 1.1934 × the size
+   * for SF Pro), not at the Dynamic Type line above, which only spaces the lines of wrapped text.
+   */
+  --lh-tight: 1.1934;
+  /* New York's own line height (measured: a 34pt title's box is 42.8pt). */
+  --lh-tight-serif: 1.258;
 
   /* Motion (Motion.swift). Springs as linear() approximations of SwiftUI's response/damping. */
   --ease-press: cubic-bezier(0.23, 1, 0.32, 1);
@@ -94,6 +101,19 @@
   /* spring(response 0.36, damping 0.86): sheets */
   --spring-sheet: linear(0, 0.24 8%, 0.53 17%, 0.77 26%, 0.92 35%, 1 44%, 1.02 52%, 1.015 62%, 1.005 75%, 1);
   --dur-sheet: 520ms;
+
+  /* iOS 26 system chrome (measured): sheets, Liquid Glass bar buttons. */
+  --sheet-dim: rgb(0 0 0 / 0.2);
+  --sheet-covered-brightness: 0.88;
+  --sheet-glass: rgb(235 235 234);
+  --sheet-card: rgb(0 0 0 / 0.052);
+  --sheet-rim: rgb(255 255 255 / 0.5);
+  --sheet-grabber: rgb(60 60 67 / 0.3);
+  --glass-fill: rgb(254 254 253);
+  --glass-shadow: 0 2px 18px rgb(0 0 0 / 0.07), 0 0 0 0.5px rgb(0 0 0 / 0.02);
+  --glass-flat: rgb(0 0 0 / 0.04);
+  /* UIColor.label: system text (navigation titles). */
+  --sys-label: #000;
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -115,5 +135,45 @@
     --negative: #ff6b6b;
     --caution: #f5b342;
     --gold: #d9b565;
+    --sheet-dim: rgb(0 0 0 / 0.5);
+    --sheet-covered-brightness: 0.7;
+    --sheet-glass: rgb(31 31 32);
+    --sheet-card: rgb(255 255 255 / 0.055);
+    --sheet-rim: rgb(255 255 255 / 0.08);
+    --sheet-grabber: rgb(255 255 255 / 0.3);
+    --glass-fill: rgb(28 28 30);
+    --glass-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+    --glass-flat: rgb(255 255 255 / 0.065);
+    --sys-label: #fff;
   }
+}
+
+/* Always dark (the rip stage and what opens over it), whatever the system appearance. */
+.theme-dark {
+  color-scheme: dark;
+  --background: #0a0a0b;
+  --surface: #131315;
+  --surface-raised: #1b1b1e;
+  --surface-pressed: #232327;
+  --hairline: rgb(255 255 255 / 0.08);
+  --hairline-strong: rgb(255 255 255 / 0.15);
+  --text-primary: #f5f5f4;
+  --text-secondary: #a1a1a8;
+  --text-tertiary: #6c6c73;
+  --on-ink: #0a0a0b;
+  --positive: #3dd68c;
+  --negative: #ff6b6b;
+  --caution: #f5b342;
+  --gold: #d9b565;
+  --sheet-dim: rgb(0 0 0 / 0.5);
+  --sheet-covered-brightness: 0.7;
+  --sheet-glass: rgb(31 31 32);
+  --sheet-card: rgb(255 255 255 / 0.055);
+  --sheet-rim: rgb(255 255 255 / 0.08);
+  --sheet-grabber: rgb(255 255 255 / 0.3);
+  --glass-fill: rgb(28 28 30);
+  --glass-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  --glass-flat: rgb(255 255 255 / 0.065);
+  --sys-label: #fff;
+  color: var(--text-primary);
 }

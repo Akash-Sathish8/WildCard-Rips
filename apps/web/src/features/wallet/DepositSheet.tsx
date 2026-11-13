@@ -5,11 +5,11 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
-import { PrimaryButton, SecondaryButton, Sheet } from '../../design/components';
+import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
 import { savePendingDeposit } from './pendingDeposit';
-import { SheetFrame, SheetNav } from './ui';
+import './wallet.css';
 
 export interface DepositSheetProps {
   open: boolean;
@@ -31,10 +31,10 @@ const FAILED = 'That payment didn’t go through. Try again.';
 export function DepositSheet(props: DepositSheetProps) {
   // A fresh sheet (amount, key, errors) every time it opens, like a SwiftUI sheet's @State.
   return (
-    <Sheet open={props.open} onClose={props.onClose} label={props.title ?? 'Add funds'}>
-      <SheetFrame detent="medium">
+    <Sheet open={props.open} onClose={props.onClose} label={props.title ?? 'Add funds'} detent="medium">
+      <div className="ios-sheet">
         <DepositBody {...props} />
-      </SheetFrame>
+      </div>
     </Sheet>
   );
 }
@@ -123,7 +123,7 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
 
   return (
     <>
-      <SheetNav title={title} leading="Cancel" onLeading={onClose} />
+      <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
       <form
         className="ios-sheet-body"
         onSubmit={(e) => {

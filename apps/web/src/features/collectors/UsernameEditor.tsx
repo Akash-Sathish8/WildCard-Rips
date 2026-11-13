@@ -10,9 +10,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
 import { useApp } from '../../app/model';
-import { PrimaryButton } from '../../design/components';
+import { GlassButton, PrimaryButton, SheetBar } from '../../design/components';
 import { normalizeUsername, usernameProblem } from '../../lib/rules';
-import { GlassButton, SheetBar } from '../collection/chrome';
 import { AlertCircleIcon } from '../collection/icons';
 import './collectors.css';
 
@@ -71,7 +70,7 @@ export function UsernameEditor({ onDone }: UsernameEditorProps) {
 
   return (
     <form className={`username-editor ${inSheet ? 'in-sheet cx-full-sheet' : 'as-page'}`} onSubmit={(e) => void save(e)} noValidate>
-      {inSheet && <SheetBar title="Username" leading={<GlassButton onClick={onDone}>Cancel</GlassButton>} />}
+      {inSheet && <SheetBar className="cx-bar" title="Username" leading={<GlassButton onClick={onDone}>Cancel</GlassButton>} />}
       <div className="cx-form-body">
         <label className="cx-form-row">
           <span className="cx-form-at" aria-hidden="true">

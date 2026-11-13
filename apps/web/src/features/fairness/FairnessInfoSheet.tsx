@@ -5,10 +5,9 @@
  */
 import { useNavigate } from 'react-router';
 import type { FairnessState } from '../../api/types';
-import { Hairline, SecondaryButton, Sheet } from '../../design/components';
+import { GlassButton, Hairline, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { ShieldCheckIcon } from '../profile/icons';
 import { ProofRow } from './ProofRow';
-import { SheetBar } from './PullFairnessSheet';
 import './fairness.css';
 
 export interface FairnessInfoSheetProps {
@@ -27,51 +26,49 @@ const STEPS = [
 export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheetProps) {
   const navigate = useNavigate();
   return (
-    <Sheet open={open} onClose={onClose} label="Provable Odds">
-      <div className="pf-sheet detent-medium fi-sheet">
-        <SheetBar onDone={onClose} />
-        <div className="fi-body">
-          <div className="fi-intro">
-            <ShieldCheckIcon size={28} className="fi-shield" />
-            <h2 className="t-product-display fi-title">Provable Odds</h2>
-            <p className="fi-lede">Every pull is locked before you pay. Check it yourself.</p>
-          </div>
-
-          <ol className="fi-steps">
-            {STEPS.map(([title, body], i) => (
-              <li key={title} className="fi-step">
-                <span className="fi-step-n" aria-hidden="true">
-                  {i + 1}
-                </span>
-                <div>
-                  <p className="fi-step-title">{title}</p>
-                  <p className="fi-step-body">{body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-
-          {fairness && (
-            <div className="card fi-commit">
-              <ProofRow className="bare" label="Your next pull is committed to" value={fairness.serverSeedHash} />
-              <Hairline />
-              <div className="fi-commit-pair">
-                <ProofRow className="bare" label="Client seed" value={fairness.clientSeed} />
-                <ProofRow className="bare" label="Next nonce" value={String(fairness.nextNonce)} />
-              </div>
-            </div>
-          )}
-
-          <SecondaryButton
-            type="button"
-            onClick={() => {
-              onClose();
-              void navigate('/profile/fairness');
-            }}
-          >
-            Verify past pulls
-          </SecondaryButton>
+    <Sheet open={open} onClose={onClose} label="Provable Odds" detent="medium" grabber className="fi-sheet">
+      <SheetBar trailing={<GlassButton onClick={onClose}>Done</GlassButton>} />
+      <div className="fi-body">
+        <div className="fi-intro">
+          <ShieldCheckIcon size={28} className="fi-shield" />
+          <h2 className="t-product-display fi-title">Provable Odds</h2>
+          <p className="fi-lede">Every pull is locked before you pay. Check it yourself.</p>
         </div>
+
+        <ol className="fi-steps">
+          {STEPS.map(([title, body], i) => (
+            <li key={title} className="fi-step">
+              <span className="fi-step-n" aria-hidden="true">
+                {i + 1}
+              </span>
+              <div>
+                <p className="fi-step-title">{title}</p>
+                <p className="fi-step-body">{body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        {fairness && (
+          <div className="card fi-commit">
+            <ProofRow className="bare" label="Your next pull is committed to" value={fairness.serverSeedHash} />
+            <Hairline />
+            <div className="fi-commit-pair">
+              <ProofRow className="bare" label="Client seed" value={fairness.clientSeed} />
+              <ProofRow className="bare" label="Next nonce" value={String(fairness.nextNonce)} />
+            </div>
+          </div>
+        )}
+
+        <SecondaryButton
+          type="button"
+          onClick={() => {
+            onClose();
+            void navigate('/profile/fairness');
+          }}
+        >
+          Verify past pulls
+        </SecondaryButton>
       </div>
     </Sheet>
   );

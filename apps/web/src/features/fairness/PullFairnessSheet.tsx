@@ -4,7 +4,7 @@
  * plus the raw proof values (wrapped every 32 characters, with copy buttons).
  */
 import type { PullView } from '../../api/types';
-import { Sheet } from '../../design/components';
+import { GlassButton, Sheet, SheetBar } from '../../design/components';
 import { LockIcon } from '../profile/icons';
 import { ListSection } from '../profile/ui';
 import { ProofRow, VerifyRow, useVerification } from './ProofRow';
@@ -20,25 +20,10 @@ export interface PullFairnessSheetProps {
 
 export function PullFairnessSheet({ pull, open, onClose, onStage }: PullFairnessSheetProps) {
   return (
-    <Sheet open={open} onClose={onClose} label="Provable Odds">
-      <div className={`pf-sheet detent-medium ${onStage ? 'on-stage' : ''}`}>
-        <SheetBar title="Provable Odds" onDone={onClose} />
-        <PullProof pull={pull} />
-      </div>
+    <Sheet open={open} onClose={onClose} label="Provable Odds" detent="medium" glass grabber dark={onStage} className="pf-sheet">
+      <SheetBar title="Provable Odds" trailing={<GlassButton onClick={onClose}>Done</GlassButton>} />
+      <PullProof pull={pull} />
     </Sheet>
-  );
-}
-
-/** A sheet's navigation bar: grabber, inline title, glass Done button. */
-export function SheetBar({ title, onDone }: { title?: string; onDone: () => void }) {
-  return (
-    <div className="pf-bar">
-      <span className="pf-grabber" aria-hidden="true" />
-      {title ? <h2 className="pf-title">{title}</h2> : <span />}
-      <button type="button" className="pf-done" onClick={onDone}>
-        Done
-      </button>
-    </div>
   );
 }
 

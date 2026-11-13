@@ -7,10 +7,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
 import type { PublicCollection, ReportReason } from '../../api/types';
 import { useApp } from '../../app/model';
-import { Sheet } from '../../design/components';
+import { GlassButton, Sheet, SheetBar } from '../../design/components';
 import { cents, formatMoney } from '../../lib/money';
 import { normalizeUsername, usernameProblem } from '../../lib/rules';
-import { GlassButton, SheetBar, useStableCallback } from '../collection/chrome';
+import { useStableCallback } from '../collection/chrome';
 import { AlertCircleIcon, BackIcon, CheckCircleIcon, FlagIcon, MoreIcon, UnknownPersonIcon } from '../collection/icons';
 import { ItemFrontCard } from '../../art/Cards';
 import './collectors.css';
@@ -50,16 +50,17 @@ export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () 
   };
 
   return (
-    <Sheet open={open} onClose={close} label={opened ? `@${opened}` : 'Find a collector'}>
+    <Sheet open={open} onClose={close} label={opened ? `@${opened}` : 'Find a collector'} detent="large">
       {opened ? (
         <PublicCollectionView username={opened} onBack={() => setOpened(null)} reporting={reporting} setReporting={setReporting} />
       ) : (
         <form className="collector-search cx-full-sheet" onSubmit={submit} noValidate>
           <SheetBar
+            className="cx-bar"
             title="Find a collector"
             leading={<GlassButton onClick={onClose}>Close</GlassButton>}
             trailing={
-              <GlassButton type="submit" className="cx-glass-confirm" disabled={!canOpen}>
+              <GlassButton type="submit" prominent disabled={!canOpen}>
                 Open
               </GlassButton>
             }
@@ -143,16 +144,24 @@ function PublicCollectionView({
   return (
     <div className="public-collection cx-full-sheet">
       <SheetBar
+        className="cx-bar"
         title={`@${username}`}
         leading={
-          <GlassButton className="cx-glass-icon cx-glass-back" aria-label="Back" onClick={onBack}>
+          <GlassButton icon aria-label="Back" onClick={onBack}>
             <BackIcon />
           </GlassButton>
         }
         trailing={
           canReport && (
             <div className="cx-menu-anchor">
-              <GlassButton className="cx-glass-icon" aria-label="More" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
+              <GlassButton
+                icon
+                className="cx-glass-wide"
+                aria-label="More"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((o) => !o)}
+              >
                 <MoreIcon />
               </GlassButton>
               {menuOpen && (

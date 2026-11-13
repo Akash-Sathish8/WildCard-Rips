@@ -59,7 +59,7 @@
 }
 @media (prefers-color-scheme: dark) {
   /* The glass picks up the lamp: a warm rim, barely any fill. */
-  .collection-toolbar .cx-glass-btn {
+  .collection-toolbar .glass-btn {
     background: rgb(233 201 143 / 0.05);
     box-shadow: inset 0 0 0 1px rgb(233 201 143 / 0.28);
   }

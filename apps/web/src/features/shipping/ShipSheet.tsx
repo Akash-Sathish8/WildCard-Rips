@@ -6,17 +6,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import type { PullView, ShipQuote, Shipment } from '../../api/types';
-import { PrimaryButton, Hairline, Sheet } from '../../design/components';
+import { GlassButton, Hairline, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents, formatMoney, formatMoneyCompact, type Cents } from '../../lib/money';
 import { FREE_SHIPPING_FROM_CENTS, stateName } from '../../lib/rules';
 import { ItemFrontCard } from '../collection/ItemFrontCard';
 import { ExclamationCircleIcon, ShippingBoxFillIcon, ShippingBoxIcon } from '../wallet/icons';
-import { SheetFrame, SheetNav } from '../wallet/ui';
 import { addressOneLine } from './address';
 import { AddressForm } from './AddressForm';
 // The front card's styles live with the collection; the rip screen shows this sheet too.
 import '../collection/collection.css';
+import '../wallet/wallet.css';
 import './shipping.css';
 
 export interface ShipSheetProps {
@@ -29,10 +29,10 @@ export interface ShipSheetProps {
 export function ShipSheet(props: ShipSheetProps) {
   // A fresh sheet (quote, key, state) every time it opens, like a SwiftUI sheet's @State.
   return (
-    <Sheet open={props.open} onClose={props.onClose} label="Ship to me">
-      <SheetFrame detent="large">
+    <Sheet open={props.open} onClose={props.onClose} label="Ship to me" detent="large">
+      <div className="ios-sheet">
         <ShipBody {...props} />
-      </SheetFrame>
+      </div>
     </Sheet>
   );
 }
@@ -104,7 +104,7 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
 
   return (
     <>
-      <SheetNav leading={leading.label} onLeading={leading.action} raised />
+      <SheetBar className="wallet-bar" leading={<GlassButton onClick={leading.action}>{leading.label}</GlassButton>} />
       {showingForm ? (
         <div className="ship-address">
           <h1 className="ship-address-title">Where should we ship?</h1>

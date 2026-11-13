@@ -225,7 +225,7 @@ function ProfileHome() {
 
       <DeleteAccountConfirmation open={confirmingDelete} onClose={() => setConfirmingDelete(false)} />
 
-      <Sheet open={showHowItWorks} onClose={closeHowItWorks} label="How it works">
+      <Sheet open={showHowItWorks} onClose={closeHowItWorks} label="How it works" detent="large" className="profile-how-sheet-panel">
         <div className="profile-how-sheet">
           <HowItWorks mode="sheet" onDone={closeHowItWorks} />
         </div>

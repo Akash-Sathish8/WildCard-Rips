@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import type { PullView } from '../../api/types';
 import { useApp } from '../../app/model';
-import { PrimaryButton, SecondaryButton, Sheet, StatView } from '../../design/components';
+import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar, StatView } from '../../design/components';
 import { cents, formatMoney, formatMoneyCompact, percentFromBps } from '../../lib/money';
 import { FREE_SHIPPING_FROM_CENTS, SHIPPING_FEE_CENTS } from '../../lib/rules';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
-import { GlassButton, SheetBar, useStableCallback } from './chrome';
+import { useStableCallback } from './chrome';
 import { ItemFrontCard } from '../../art/Cards';
 
 export function CollectionItemSheet({
@@ -72,9 +72,9 @@ export function CollectionItemSheet({
 
   return (
     <>
-      <Sheet open onClose={close} label={pull.item.title}>
+      <Sheet open onClose={close} label={pull.item.title} detent="large">
         <div className="item-sheet cx-full-sheet">
-          <SheetBar trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
+          <SheetBar className="cx-bar" trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
           <div className="item-sheet-body">
             <ItemFrontCard item={pull.item} rarity={pull.rarity} className="item-sheet-card" style={{ width: 200 }} />
             <div className="item-sheet-heading">

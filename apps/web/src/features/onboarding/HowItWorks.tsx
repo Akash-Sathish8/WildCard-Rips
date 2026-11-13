@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type Keyboard
 import { sha256Hex } from '@rip/fairness';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
-import { Hairline, PrimaryButton, SecondaryButton } from '../../design/components';
+import { GlassButton, Hairline, PrimaryButton, SecondaryButton, SheetBar } from '../../design/components';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { VaultLoop } from '../rip/VaultLoop';
 import { CabinetFill, CheckSealFill, CheckShield, CheckShieldFill, Checkmark, CopyIcon, ShippingBoxFill, UturnCircleFill } from './icons';
@@ -107,12 +107,15 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
   return (
     <div className={`hiw hiw-${mode}`}>
       {mode === 'sheet' && (
-        <header className="hiw-nav">
-          <h2>How it works</h2>
-          <button type="button" className="glass-btn capsule" onClick={() => void onDone()}>
-            Done
-          </button>
-        </header>
+        <SheetBar
+          className="hiw-bar"
+          title="How it works"
+          trailing={
+            <GlassButton prominent onClick={() => void onDone()}>
+              Done
+            </GlassButton>
+          }
+        />
       )}
 
       <div className="hiw-body">

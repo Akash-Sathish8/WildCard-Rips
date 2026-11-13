@@ -713,87 +713,8 @@
   color: var(--text-tertiary);
 }
 
-.pk-odds {
-  /* Measured on iOS: text in this sheet sets about 2% tighter than on the page. */
-  letter-spacing: -0.02em;
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-}
-.pk-sheet-bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 44px;
-  margin: 15px 16px 7.67px;
-}
-.pk-sheet-bar h2 {
-  margin: 0;
-
-  font-size: var(--text-headline);
-  line-height: var(--lh-headline);
-  font-weight: 600;
-}
-.pk-grabber {
-  position: absolute;
-  top: -10.33px;
-  left: 50%;
-  width: 36px;
-  height: 5px;
-  margin-left: -18px;
-  border-radius: 999px;
-  background: rgb(0 0 0 / 0.2);
-}
-.pk-done {
-  position: absolute;
-  right: -0.67px;
-  top: 0;
-  height: 44px;
-  padding: 0 14.5px;
-  border-radius: 999px;
-  background: rgb(0 0 0 / 0.04);
-  font-size: var(--text-body);
-  line-height: var(--lh-body);
-  color: var(--text-primary);
-}
 .pk-odds-body {
-  padding: 16px 15.33px;
-}
-.pk-odds .pk-provable {
-  gap: 5px;
-  letter-spacing: -0.3px;
-}
-.pk-odds .pk-provable svg {
-  width: 13.33px;
-  height: 13.33px;
-}
-@media (prefers-color-scheme: dark) {
-  .pk-grabber {
-    background: rgb(255 255 255 / 0.3);
-  }
-  .pk-done {
-    background: rgb(255 255 255 / 0.06);
-  }
-}
-
-/* iOS 26 medium-detent sheet: floats 8pt in from the edges, concentric with the screen corners. */
-@media (max-width: 767px) {
-  .sheet-backdrop:has(> .sheet > .pk-odds) {
-    background: rgb(0 0 0 / 0.22);
-  }
-  .sheet:has(> .pk-odds) {
-    width: calc(100% - 16px);
-    height: calc(50dvh + 14px);
-    margin-bottom: 8px;
-    padding-bottom: 0;
-    border-radius: 38px 38px 55px 55px;
-  }
-}
-@media (max-width: 767px) and (prefers-color-scheme: dark) {
-  .sheet-backdrop:has(> .sheet > .pk-odds) {
-    background: rgb(0 0 0 / 0.48);
-  }
+  padding: 26px 16px 16px;
 }
 
 /* Wide screens: box and buy bar on the left (they stay put), pool and odds on the right. */
@@ -864,32 +785,16 @@
   .pk-odds-inline h2 {
     margin: 0;
   }
-  .pk-grabber {
-    display: none;
-  }
-  .pk-sheet-bar {
-    margin-top: 12px;
-  }
 }
 .pk-buybar-rule .hairline {
   transform-origin: bottom;
 }
-/* SwiftUI sizes a one-line Text to the font's own height (caption: ≈14pt), not the Dynamic Type line. */
-.pk-tier-rows .rarity-chip {
-  line-height: 13.17px;
+/* One-line Text sets at the font's own height; the note wraps at the Dynamic Type line. */
+.pk-tier-rows .rarity-chip,
+.pk-tier-one-in,
+.pk-tier-pct {
+  line-height: 1.1934;
 }
-.pk-tier-rows {
-  margin-top: -1px;
-}
-/* SwiftUI packs multi-line text tighter at its first line than CSS line boxes do. */
 .pk-tier-note {
-  margin-top: -2.33px;
-  letter-spacing: -0.24px;
-  line-height: 17.67px;
-}
-.pk-tier-note + .pk-provable {
-  margin-top: -2.67px;
-}
-.sheet:has(> .pk-odds):focus {
-  outline: none;
+  text-box: trim-both text;
 }

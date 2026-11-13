@@ -9,20 +9,11 @@
   --ios-secondary-label: rgb(60 60 67 / 0.6);
   /* List row separators. */
   --ios-separator: rgb(0 0 0 / 0.09);
-  /* The sheet's glass bar buttons over the sheet background. */
-  --ios-glass: rgb(0 0 0 / 0.04);
-  --ios-sheet-dim: rgb(0 0 0 / 0.2);
-  --ios-sheet-dim-large: rgb(0 0 0 / 0.12);
-  --ios-sheet-shadow: rgb(0 0 0 / 0.12);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --ios-secondary-label: rgb(235 235 245 / 0.6);
     --ios-separator: rgb(255 255 255 / 0.14);
-    --ios-glass: rgb(255 255 255 / 0.065);
-    --ios-sheet-dim: rgb(0 0 0 / 0.5);
-    --ios-sheet-dim-large: rgb(0 0 0 / 0.3);
-    --ios-sheet-shadow: rgb(0 0 0 / 0.1);
   }
 }
 
@@ -167,42 +158,12 @@ button.ig-row:active:not(:disabled) {
 
 /* ---------------------------------------------------------------- Sheets */
 
-/* The inline navigation bar of a sheet: a glass Cancel on the left, the title centred. */
-.ios-sheet-nav {
-  position: relative;
-  flex: none;
-  height: 67.4px;
+/* The sheets' inline navigation bar: content starts 68.4pt down (67.4pt at the large detent). */
+.wallet-bar {
+  margin-bottom: 8.4px;
 }
-.ios-sheet-nav h2 {
-  position: absolute;
-  left: 104px;
-  right: 104px;
-  top: 26.3px;
-  margin: 0;
-  text-align: center;
-  font-size: var(--text-headline);
-  line-height: var(--lh-headline);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ios-bar-button {
-  position: absolute;
-  top: 15.3px;
-  left: 16px;
-  height: 44px;
-  min-width: 44px;
-  padding: 0 16px;
-  border-radius: 999px;
-  background: var(--ios-glass);
-  color: var(--text-primary);
-  font-size: var(--text-body);
-  line-height: var(--lh-body);
-  transition: transform var(--dur-press) var(--ease-press);
-}
-.ios-bar-button:active {
-  transform: scale(0.95);
+.detent-large .wallet-bar {
+  margin-bottom: 7.4px;
 }
 
 .ios-sheet {
@@ -258,47 +219,6 @@ button.ig-row:active:not(:disabled) {
 }
 .field-card:disabled {
   opacity: 0.6;
-}
-
-/* Phones: iOS 26 detents. Medium floats 8pt in from the edges; large fills the width under the status bar. */
-@media (max-width: 767px) {
-  .sheet-backdrop:has(> .sheet > .ios-sheet-medium) {
-    background: var(--ios-sheet-dim);
-  }
-  .sheet-backdrop:has(> .sheet > .ios-sheet-large) {
-    background: var(--ios-sheet-dim-large);
-  }
-  .sheet:has(> .ios-sheet-medium) {
-    width: calc(100% - 16px);
-    margin: 0 8px 8px;
-    height: calc((100dvh - var(--safe-top)) / 2 + 44px);
-    max-height: calc(100dvh - var(--safe-top) - 16px);
-    /* Top corners its own; bottom ones follow the screen's corners. */
-    border-radius: 35px 35px 55px 55px;
-    padding-bottom: 0;
-    overflow: hidden;
-    box-shadow: 0 6px 24px var(--ios-sheet-shadow);
-  }
-  /* The floating sheet lays its content out at the full screen width and shrinks it to fit (iOS 26). */
-  .ios-sheet-medium {
-    width: calc(100% / var(--ios-sheet-scale, 1));
-    height: calc(100% / var(--ios-sheet-scale, 1));
-    min-height: 0;
-    transform: scale(var(--ios-sheet-scale, 1));
-    transform-origin: 0 0;
-    overflow: auto;
-  }
-  .sheet:has(> .ios-sheet-large) {
-    height: calc(100dvh - var(--safe-top) - 10px);
-    max-height: none;
-    border-radius: 38px 38px 0 0;
-    padding-bottom: 0;
-  }
-}
-
-/* The sheet takes focus when it opens (for Esc and screen readers); that's not a keyboard focus ring. */
-.sheet:has(> .ios-sheet):focus-visible {
-  outline: none;
 }
 
 /* ---------------------------------------------------------------- Deposit */

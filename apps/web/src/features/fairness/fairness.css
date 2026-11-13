@@ -212,104 +212,12 @@ button.ls-row:disabled {
   --icon-knockout: var(--ls-card);
 }
 
-/* Sheets: iOS 26 floating glass sheet at the medium detent on phones. */
-.sheet-backdrop:has(.pf-sheet) {
-  background: rgb(0 0 0 / 0.2);
-}
-@media (prefers-color-scheme: dark) {
-  .sheet-backdrop:has(.pf-sheet) {
-    background: rgb(0 0 0 / 0.5);
-  }
-}
-/* iOS blurs the page through the glass; a flat tint of the same average colour stands in. */
-.sheet:has(> .pf-sheet) {
-  --sheet-bg: rgb(235 235 234);
-  background: var(--sheet-bg);
-}
-
-/*
- * At the medium detent iOS 26 draws the full-width sheet scaled down to float 8pt in from the
- * edges ((402 - 16) / 402), so its content is laid out at full width and scaled the same way.
- */
-@media (max-width: 767px) {
-  .sheet:has(> .pf-sheet.detent-medium) {
-    height: 53.83dvh;
-    margin-bottom: -1.75px;
-    padding-bottom: 0;
-    border-radius: 40px;
-    scale: 0.9585;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.5);
-  }
-  /* FairnessInfoSheet's medium detent sits 7pt lower. */
-  .sheet:has(> .pf-sheet.fi-sheet.detent-medium) {
-    height: 53.21dvh;
-    margin-bottom: -1.6px;
-  }
-}
-@media (prefers-color-scheme: dark) {
-  .sheet:has(> .pf-sheet) {
-    --sheet-bg: rgb(31 31 32);
-  }
-  .sheet:has(> .pf-sheet.detent-medium) {
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
-  }
-}
+/* PullFairnessSheet: a List on the sheet's glass. */
 .pf-sheet {
-  --ls-card: rgb(0 0 0 / 0.052);
-  min-height: 100%;
-}
-@media (prefers-color-scheme: dark) {
-  .pf-sheet {
-    --ls-card: rgb(255 255 255 / 0.055);
-  }
-}
-.pf-bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  height: 74.8px;
-  padding: 4.05px 16px 4.75px;
-  background: var(--sheet-bg, var(--background));
-}
-.pf-grabber {
-  position: absolute;
-  top: 4.8px;
-  left: 50%;
-  width: 36px;
-  height: 5px;
-  margin-left: -18px;
-  border-radius: 3px;
-  background: rgb(60 60 67 / 0.3);
-}
-.pf-title {
-  position: relative;
-  top: 1.05px;
-  grid-column: 2;
-  margin: 0;
-  font-size: var(--text-headline);
-  line-height: 22px;
-  font-weight: 600;
-  color: var(--ls-label);
-}
-.pf-done {
-  position: relative;
-  top: 0.95px;
-  margin-right: -0.35px;
-  grid-column: 3;
-  justify-self: end;
-  min-width: 52px;
-  height: 44px;
-  padding: 0 16px;
-  border-radius: 22px;
-  background: rgb(0 0 0 / 0.04);
-  font-size: var(--text-body);
-  color: var(--ls-label);
+  --ls-card: var(--sheet-card);
 }
 .pf-list {
-  padding: 4px 16px 24px;
+  padding: 18.8px 16px 24px;
 }
 .pf-list .ls-header {
   margin-bottom: 9.9px;
@@ -332,40 +240,12 @@ button.ls-row:disabled {
   color: var(--text-secondary);
 }
 
-/* On the rip stage the sheet is always dark. */
-.pf-sheet.on-stage {
-  --background: #0a0a0b;
-  --surface: #131315;
-  --surface-raised: #1b1b1e;
-  --surface-pressed: #232327;
-  --hairline: rgb(255 255 255 / 0.08);
-  --hairline-strong: rgb(255 255 255 / 0.15);
-  --text-primary: #f5f5f4;
-  --text-secondary: #a1a1a8;
-  --text-tertiary: #6c6c73;
-  --positive: #3dd68c;
-  --negative: #ff6b6b;
-  --ls-label: #fff;
-  --ls-secondary: rgb(235 235 245 / 0.6);
-  --ls-tertiary: rgb(235 235 245 / 0.3);
-  --ls-separator: rgb(235 235 245 / 0.15);
-  --ls-card: rgb(255 255 255 / 0.055);
-  color: var(--text-primary);
-}
-.sheet:has(> .pf-sheet.on-stage) {
-  --sheet-bg: rgb(31 31 32);
-  color-scheme: dark;
-}
-.sheet-backdrop:has(.pf-sheet.on-stage) {
-  background: rgb(0 0 0 / 0.5);
-}
-
 /* FairnessInfoSheet */
 .fi-body {
   display: flex;
   flex-direction: column;
   gap: 22px;
-  padding: 17.7px 20px 20px;
+  padding: 32.5px 20px 20px;
 }
 .fi-intro {
   display: flex;
@@ -377,14 +257,16 @@ button.ls-row:disabled {
   color: var(--text-primary);
 }
 .fi-title {
-  margin: 1.77px 0 0;
+  margin: 0;
+  line-height: var(--lh-tight-serif);
   color: var(--text-primary);
 }
 .fi-lede {
-  margin: -1px 0 0;
+  margin: 0;
   text-wrap: pretty;
   font-size: var(--text-body);
   line-height: var(--lh-body);
+  text-box: trim-both text;
   color: var(--text-secondary);
 }
 .fi-steps {
@@ -393,11 +275,12 @@ button.ls-row:disabled {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 15.67px;
+  gap: 16px;
 }
 .fi-step {
   display: flex;
-  align-items: flex-start;
+  /* HStack(alignment: .firstTextBaseline): the number's baseline on the title's. */
+  align-items: baseline;
   gap: 12px;
 }
 .fi-step-n {
@@ -414,18 +297,24 @@ button.ls-row:disabled {
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
+.fi-step > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .fi-step-title,
 .fi-step-body {
   margin: 0;
   font-size: var(--text-subheadline);
-  line-height: var(--lh-subheadline);
 }
 .fi-step-title {
+  line-height: var(--lh-tight);
   font-weight: 600;
   color: var(--text-primary);
 }
 .fi-step-body {
-  margin-top: -0.67px;
+  line-height: var(--lh-subheadline);
+  text-box: trim-both text;
   color: var(--text-secondary);
 }
 .fi-commit {
@@ -438,9 +327,6 @@ button.ls-row:disabled {
   display: flex;
   gap: 12px;
   justify-content: space-between;
-}
-.sheet:has(> .fi-sheet) {
-  --sheet-bg: var(--background);
 }
 .fi-sheet {
   --ls-card: var(--surface);

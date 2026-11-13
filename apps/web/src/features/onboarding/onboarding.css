@@ -11,8 +11,7 @@
   --sys-progress-track: rgb(224 224 224);
   --sys-switch-off: rgb(197 197 199);
   --sys-dot-off: rgb(215 215 214);
-  --glass-fill: rgb(254 254 253);
-  --glass-edge: rgb(0 0 0 / 0);
+  /* Bar buttons (GlassButton) as measured on these screens. */
   --glass-shadow: 0 6px 22px rgb(0 0 0 / 0.07), 0 0 1px rgb(0 0 0 / 0.04);
   --form-radius: 26px;
 }
@@ -25,8 +24,7 @@
     --sys-switch-off: rgb(83 83 88);
     --sys-dot-off: rgb(47 47 48);
     --glass-fill: rgb(26 26 28);
-    --glass-edge: rgb(255 255 255 / 0.17);
-    --glass-shadow: none;
+    --glass-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.17);
   }
 }
 
@@ -112,27 +110,6 @@
   line-height: var(--lh-headline);
   font-weight: 600;
   color: var(--sys-label);
-}
-
-.glass-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  color: var(--text-primary);
-  background: var(--glass-fill);
-  box-shadow: var(--glass-shadow), inset 0 0 0 1px var(--glass-edge);
-  transition: transform var(--dur-press) var(--ease-press);
-}
-.glass-btn:active {
-  transform: scale(0.94);
-}
-.glass-btn.capsule {
-  padding: 0 16px;
-  font-size: var(--text-body);
-  font-weight: 600;
 }
 
 /* The More menu: a floating panel under the button. */
@@ -356,38 +333,10 @@
   flex-direction: column;
   background: var(--background);
 }
-.hiw-sheet {
-  height: calc(100dvh - var(--safe-top) - 12px);
-}
-.hiw-nav {
-  position: relative;
+/* In a sheet: the shared SheetBar, the pages start 70pt down. */
+.hiw-bar {
   flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 70px;
-  padding: 0 16px;
-}
-.hiw-nav h2 {
-  /* Level with Done: both centred on the bar's 44pt row. */
-  position: absolute;
-  top: 16px;
-  left: 96px;
-  right: 96px;
-  display: grid;
-  place-items: center;
-  height: 44px;
-  margin: 0;
-  text-align: center;
-  font-size: var(--text-headline);
-  line-height: var(--lh-headline);
-  font-weight: 600;
-  color: var(--sys-label);
-}
-.hiw-nav .glass-btn {
-  position: absolute;
-  right: 16px;
-  top: 16px;
+  margin-bottom: 10px;
 }
 
 .hiw-body {
@@ -716,9 +665,6 @@
   .ob-form {
     flex: 0 1 auto;
     padding-bottom: 16px;
-  }
-  .hiw-sheet {
-    height: min(820px, calc(100dvh - 48px));
   }
   .hiw-pager:focus-visible {
     outline: 2px solid var(--text-primary);

@@ -7,13 +7,13 @@ import { useSearchParams } from 'react-router';
 import { api } from '../../api/client';
 import type { PullView } from '../../api/types';
 import { useApp } from '../../app/model';
-import { SecondaryButton, Sheet } from '../../design/components';
+import { GlassButton, SecondaryButton, Sheet } from '../../design/components';
 import { OfflineIcon } from '../../design/icons';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { CollectorSearch } from '../collectors/CollectorSearch';
 import { UsernameEditorInSheet } from '../collectors/UsernameEditor';
 import { DepositSheet } from '../wallet/DepositSheet';
-import { GlassButton, useDarkMode, useStableCallback } from './chrome';
+import { useDarkMode, useStableCallback } from './chrome';
 import { CollectionItemSheet } from './CollectionItemSheet';
 import { SHELF_DARK, SHELF_LIGHT, ShelfWall } from './ShelfArt';
 import { CollectionShelves } from './ShelfScene';
@@ -107,7 +107,7 @@ export default function CollectionView() {
     <>
       <ShelfWall />
       <div className="collection-toolbar">
-        <GlassButton className="cx-glass-icon" aria-label="Find a collector" onClick={() => setFindingCollector(true)}>
+        <GlassButton icon className="cx-glass-wide" aria-label="Find a collector" onClick={() => setFindingCollector(true)}>
           <PeopleIcon />
         </GlassButton>
         <GlassButton className="cx-glass-balance" aria-label={`Balance ${formatMoney(app.balance)}. Add funds`} onClick={() => setAddingFunds(true)}>
@@ -160,7 +160,7 @@ export default function CollectionView() {
       )}
       <CollectorSearch open={findingCollector} onClose={closeCollector} />
       <DepositSheet open={addingFunds} onClose={closeDeposit} />
-      <Sheet open={choosingUsername} onClose={closeUsername} label="Username">
+      <Sheet open={choosingUsername} onClose={closeUsername} label="Username" detent="large">
         <UsernameEditorInSheet onDone={closeUsername} />
       </Sheet>
     </>

@@ -331,20 +331,30 @@ describe('Database timeouts', () => {
     const token = await signIn();
     await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '5000' } });
     const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
-    // Hold the pack's row lock in another session, longer than the request's lock_timeout.
+    // Hold the pack's row lock in another session until the request is done. Signals, not fixed
+    // delays, so the test holds on a remote database too (where connecting alone can take a second).
     const blocker = createDb(TEST_DATABASE_URL, { max: 1 });
+    let locked!: () => void;
+    let release!: () => void;
+    const lockHeld = new Promise<void>((r) => (locked = r));
+    const released = new Promise<void>((r) => (release = r));
     const holding = blocker.db.transaction(async (tx) => {
       await tx.execute(sql`select id from packs where id = ${pack!.id} for update`);
-      await tx.execute(sql`select pg_sleep(1.5)`);
+      locked();
+      await released;
     });
-    await new Promise((r) => setTimeout(r, 200));
+    await lockHeld;
     const timed = createDb(TEST_DATABASE_URL, { max: 2, lockTimeoutMs: 300 });
+    // The setting must really reach the session (Neon's proxy drops plain startup parameters).
+    const [setting] = await timed.db.execute<{ lt: string }>(sql`select current_setting('lock_timeout') as lt`);
+    expect(setting!.lt).toBe('300ms');
     const busyApp = await buildApp({ ...appDeps, ctx: { ...ctx, db: timed.db } });
     try {
       const res = await busyApp.inject({ method: 'POST', url: `/packs/${pack!.id}/purchase`, headers: { ...auth(token), 'idempotency-key': `buy-${randomUUID()}` }, payload: {} });
       expect(res.statusCode).toBe(503);
       expect(res.json().error.code).toBe('BUSY');
     } finally {
+      release();
       await holding;
       await busyApp.close();
       await timed.close();

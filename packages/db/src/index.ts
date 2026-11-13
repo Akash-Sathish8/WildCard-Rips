@@ -23,16 +23,26 @@ export interface DbOptions {
   statementTimeoutMs?: number;
 }
 
-export function createDb(url: string, opts: DbOptions = {}): DbHandle {
-  const connection: Record<string, string> = {};
-  if (opts.lockTimeoutMs) connection.lock_timeout = String(opts.lockTimeoutMs);
+/**
+ * Session settings as the startup `options` parameter (`-c name=value ...`). Neon's proxy drops
+ * other startup parameters (lock_timeout sent on its own reads back as 0 there), but passes
+ * `options` through, and plain Postgres accepts it too.
+ */
+export function sessionOptions(opts: DbOptions): string | undefined {
+  const settings: string[] = [];
+  if (opts.lockTimeoutMs) settings.push(`lock_timeout=${opts.lockTimeoutMs}`);
   if (opts.statementTimeoutMs) {
-    connection.statement_timeout = String(opts.statementTimeoutMs);
-    connection.idle_in_transaction_session_timeout = String(opts.statementTimeoutMs * 2);
+    settings.push(`statement_timeout=${opts.statementTimeoutMs}`);
+    settings.push(`idle_in_transaction_session_timeout=${opts.statementTimeoutMs * 2}`);
   }
+  return settings.length ? settings.map((s) => `-c ${s}`).join(' ') : undefined;
+}
+
+export function createDb(url: string, opts: DbOptions = {}): DbHandle {
+  const options = sessionOptions(opts);
   const client = postgres(url, {
     max: opts.max ?? 10,
-    connection,
+    connection: options ? { options } : {},
     // int8 comes back as string by default; Drizzle bigint columns convert to BigInt.
     onnotice: () => {},
   });

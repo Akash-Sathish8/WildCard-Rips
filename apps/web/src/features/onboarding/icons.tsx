@@ -139,17 +139,3 @@ export function ShippingBoxFill(p: IconProps) {
   );
 }
 
-/** doc.on.doc */
-export const CopyIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <rect x="8" y="7.5" width="11.5" height="14" rx="2.2" stroke="currentColor" strokeWidth="1.7" />
-    <path d="M15.5 5V4.7a2.2 2.2 0 0 0-2.2-2.2H6.7a2.2 2.2 0 0 0-2.2 2.2v10.1a2.2 2.2 0 0 0 2.2 2.2H8" stroke="currentColor" strokeWidth="1.7" />
-  </Svg>
-);
-
-/** checkmark */
-export const Checkmark = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="m5 12.5 4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-);

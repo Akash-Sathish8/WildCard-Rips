@@ -45,14 +45,14 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
       <main className="ob-form">
         <h1 className="ob-large-title">Before you play</h1>
 
-        <section className="form-section">
-          <h2 className="form-header" id={`${stateId}-h`}>
+        <section className="ob-form-section">
+          <h2 className="ob-form-header" id={`${stateId}-h`}>
             Where do you live?
           </h2>
-          <div className="form-group">
-            <label className="form-row form-picker" htmlFor={stateId}>
+          <div className="ob-form-group">
+            <label className="ob-form-row ob-form-picker" htmlFor={stateId}>
               <span>State</span>
-              <span className="form-picker-value" aria-hidden="true">
+              <span className="ob-form-picker-value" aria-hidden="true">
                 {region ? stateName(region) : 'Choose'}
                 <UpDownChevron width={11} height={18.33} />
               </span>
@@ -76,25 +76,25 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
             </label>
           </div>
           {regionError ? (
-            <p className="form-footer negative" id={`${stateId}-f`} role="alert">
+            <p className="ob-form-footer negative" id={`${stateId}-f`} role="alert">
               <ExclamationCircleFill size={13} />
               <span>{regionError}</span>
             </p>
           ) : (
-            <p className="form-footer" id={`${stateId}-f`}>
+            <p className="ob-form-footer" id={`${stateId}-f`}>
               Availability varies by state.
             </p>
           )}
         </section>
 
-        <section className="form-section">
-          <div className="form-group">
-            <label className="form-row form-toggle" htmlFor={termsId}>
+        <section className="ob-form-section">
+          <div className="ob-form-group">
+            <label className="ob-form-row ob-form-toggle" htmlFor={termsId}>
               <span>I'm 18 or older and agree to the Terms and Privacy Policy</span>
-              <input id={termsId} type="checkbox" role="switch" className="switch" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+              <input id={termsId} type="checkbox" role="switch" className="ob-switch" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             </label>
           </div>
-          <p className="form-footer">
+          <p className="ob-form-footer">
             Read the{' '}
             <a href={LINKS.terms} target="_blank" rel="noopener noreferrer">
               Terms
@@ -108,9 +108,9 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
         </section>
 
         {error && (
-          <section className="form-section">
-            <div className="form-group">
-              <p className="form-row form-error" role="alert">
+          <section className="ob-form-section">
+            <div className="ob-form-group">
+              <p className="ob-form-row ob-form-error" role="alert">
                 <ExclamationCircleFill size={15} />
                 <span>{error}</span>
               </p>

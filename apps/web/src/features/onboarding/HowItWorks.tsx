@@ -4,6 +4,7 @@
  * Verified real, Provable Odds). The last onboarding step ends with "Start ripping"; from Profile
  * it's a sheet with Done. The art is the app's own pieces: pack faces, the rip stage, the proof row.
  */
+import { ProofRow } from '../fairness/ProofRow';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { sha256Hex } from '@rip/fairness';
 import { useApp } from '../../app/model';
@@ -11,7 +12,7 @@ import { PackBox } from '../../art/PackBox';
 import { GlassButton, Hairline, PrimaryButton, SecondaryButton, SheetBar } from '../../design/components';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { VaultLoop } from '../rip/VaultLoop';
-import { CabinetFill, CheckSealFill, CheckShield, CheckShieldFill, Checkmark, CopyIcon, ShippingBoxFill, UturnCircleFill } from './icons';
+import { CabinetFill, CheckSealFill, CheckShield, CheckShieldFill, ShippingBoxFill, UturnCircleFill } from './icons';
 import { pickShowcase, useShowcase } from './showcase';
 import './onboarding.css';
 
@@ -328,39 +329,7 @@ function FairArt() {
           <CheckShieldFill size={20} style={{ color: 'var(--positive)' }} />
           <span>Locked before you pay</span>
         </div>
-        <ProofRow label="Next pull hash" value={hash} />
-      </div>
-    </div>
-  );
-}
-
-/** PullFairnessSheet.swift ProofRow: a caption, a copy button, and the value in 32-character lines. */
-function ProofRow({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  const lines = value.length > 32 ? (value.match(/.{1,32}/g) ?? [value]) : [value];
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1400);
-    } catch {
-      // Clipboard refused (permissions): nothing to confirm.
-    }
-  };
-  return (
-    <div className="proof-row">
-      <div className="proof-row-head">
-        <span>{label}</span>
-        {value.length > 12 && (
-          <button type="button" tabIndex={-1} className={`proof-copy pressable ${copied ? 'copied' : ''}`} aria-label={copied ? 'Copied' : `Copy ${label}`} onClick={() => void copy()}>
-            {copied ? <Checkmark size={13} /> : <CopyIcon size={13} />}
-          </button>
-        )}
-      </div>
-      <div className="proof-row-value" aria-label={value}>
-        {lines.map((l, i) => (
-          <span key={i}>{l}</span>
-        ))}
+        <ProofRow className="bare" label="Next pull hash" value={hash} />
       </div>
     </div>
   );

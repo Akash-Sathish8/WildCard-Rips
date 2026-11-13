@@ -192,10 +192,10 @@
   letter-spacing: 0;
   color: var(--sys-label);
 }
-.form-section + .form-section {
+.ob-form-section + .ob-form-section {
   margin-top: 0;
 }
-.form-header {
+.ob-form-header {
   margin: 18.33px 0 0;
   padding: 0 16px;
   font-size: var(--text-headline);
@@ -203,16 +203,16 @@
   font-weight: 600;
   color: var(--sys-secondary-label);
 }
-.form-group {
+.ob-form-group {
   margin-top: 10px;
   border-radius: var(--form-radius);
   background: var(--surface);
   overflow: hidden;
 }
-.form-section:not(:has(.form-header)) .form-group {
+.ob-form-section:not(:has(.ob-form-header)) .ob-form-group {
   margin-top: 23px;
 }
-.form-row {
+.ob-form-row {
   position: relative;
   display: flex;
   align-items: center;
@@ -225,48 +225,48 @@
   line-height: var(--lh-body);
   color: var(--sys-label);
 }
-.form-footer {
+.ob-form-footer {
   margin: 6.33px 0 0;
   padding: 0 16px;
   font-size: var(--text-footnote);
   line-height: var(--lh-footnote);
   color: var(--sys-secondary-label);
 }
-.form-footer svg {
+.ob-form-footer svg {
   flex: none;
   margin-top: 2.5px;
 }
-.form-footer.negative {
+.ob-form-footer.negative {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   color: var(--negative);
   animation: ob-fade var(--dur-snappy) var(--ease-fade);
 }
-.form-footer a {
+.ob-form-footer a {
   color: var(--text-secondary);
 }
-.form-footer a:hover {
+.ob-form-footer a:hover {
   text-decoration: underline;
 }
-.form-error {
+.ob-form-error {
   justify-content: flex-start;
   gap: 8px;
   color: var(--negative);
 }
 
 /* Picker("State") with the menu style: the choice and ⌃⌄ on the right; the native list opens. */
-.form-picker {
+.ob-form-picker {
   padding-right: 17px;
   cursor: pointer;
 }
-.form-picker-value {
+.ob-form-picker-value {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   color: var(--text-primary);
 }
-.form-picker select {
+.ob-form-picker select {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -274,22 +274,22 @@
   cursor: pointer;
   font-size: 16px;
 }
-.form-picker:has(select:focus-visible) {
+.ob-form-picker:has(select:focus-visible) {
   outline: 2px solid var(--text-primary);
   outline-offset: -2px;
   border-radius: var(--form-radius);
 }
 
-.form-toggle {
+.ob-form-toggle {
   min-height: 72.33px;
   cursor: pointer;
 }
-.form-toggle > span {
+.ob-form-toggle > span {
   max-width: 270px;
 }
 
 /* Toggle, iOS 26: a 63×28 track, a 37×24 capsule knob. */
-.switch {
+.ob-switch {
   flex: none;
   position: relative;
   width: 63px;
@@ -302,7 +302,7 @@
   cursor: pointer;
   transition: background-color var(--dur-snappy) var(--ease-fade);
 }
-.switch::before {
+.ob-switch::before {
   content: '';
   position: absolute;
   top: 2px;
@@ -314,13 +314,13 @@
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
   transition: transform var(--dur-snappy) var(--spring-standard);
 }
-.switch:checked {
+.ob-switch:checked {
   background: var(--positive);
 }
-.switch:checked::before {
+.ob-switch:checked::before {
   transform: translateX(22px);
 }
-.switch:focus-visible {
+.ob-switch:focus-visible {
   outline: 2px solid var(--text-primary);
   outline-offset: 2px;
 }
@@ -558,45 +558,6 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-/* ProofRow */
-.proof-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 2px 0;
-}
-.proof-row-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 16px;
-  font-size: var(--text-caption);
-  line-height: var(--lh-caption);
-  font-weight: 500;
-  color: var(--text-tertiary);
-}
-.proof-copy {
-  display: grid;
-  place-items: center;
-  min-width: 28px;
-  min-height: 28px;
-  margin: -6px -7px -6px 0;
-  color: var(--text-tertiary);
-}
-.proof-copy.copied {
-  color: var(--positive);
-}
-.proof-row-value {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font-family: var(--font-mono);
-  font-size: var(--text-footnote);
-  line-height: var(--lh-footnote);
-  color: var(--text-primary);
-  white-space: nowrap;
 }
 
 /* MARK: Delete account confirmation (an action sheet on iOS). */

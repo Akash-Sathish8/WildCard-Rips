@@ -211,7 +211,8 @@
 }
 .pk-slot-fx {
   position: absolute;
-  inset: 0;
+  /* Measured: iOS centres the box 0.83pt higher in its slot. */
+  inset: -0.83px 0 0.83px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -364,14 +365,14 @@
 }
 .pk-top-value {
   font-size: var(--text-subheadline);
-  line-height: var(--lh-subheadline);
+  line-height: var(--lh-tight);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .pk-top-name {
   font-size: var(--text-caption);
-  line-height: var(--lh-caption);
+  line-height: var(--lh-tight);
   font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -611,7 +612,8 @@
   left: 0;
   right: 0;
   bottom: calc(var(--safe-bottom) + 49px);
-  z-index: 10;
+  /* Over the scroll-edge fade (it's a safe-area inset on iOS, not scrolling content), under the tab bar. */
+  z-index: 30;
   background: var(--background);
 }
 /* The page stops at the bar: nothing scrolls by under the tab bar beneath it. */

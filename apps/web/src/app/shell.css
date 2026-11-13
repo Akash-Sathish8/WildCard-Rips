@@ -63,7 +63,7 @@
   right: 21px;
   /* iOS floats the bar 21pt above the screen edge, over the home indicator's area. */
   bottom: max(21px, calc(var(--safe-bottom) - 13px));
-  z-index: 30;
+  z-index: 31;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   height: 61px;

@@ -86,23 +86,21 @@ const rtf = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' });
 
 /**
  * SwiftUI `.relative(presentation: .named)`: "now", "3 minutes ago", "yesterday", "2 weeks ago".
- * Uses the largest unit that fits, like Foundation's RelativeDateTimeFormatter.
+ * Uses the largest unit that fits, like Foundation's RelativeDateTimeFormatter, and rounds within
+ * it (measured: 2 h 32 min reads "3 hours ago" on iOS).
  */
 export function relativeTime(iso: string, now: Date = new Date()): string {
   const seconds = Math.round((new Date(iso).getTime() - now.getTime()) / 1000);
   const abs = Math.abs(seconds);
+  // In `unit`, rounded half away from zero (Foundation's rounding), as a signed count.
+  const inUnit = (size: number) => Math.sign(seconds) * Math.round(abs / size);
   if (abs < 60) return seconds <= 0 && abs < 1 ? 'now' : rtf.format(seconds, 'second');
-  const minutes = Math.trunc(seconds / 60);
-  if (Math.abs(minutes) < 60) return rtf.format(minutes, 'minute');
-  const hours = Math.trunc(seconds / 3600);
-  if (Math.abs(hours) < 24) return rtf.format(hours, 'hour');
-  const days = Math.trunc(seconds / 86400);
-  if (Math.abs(days) < 7) return rtf.format(days, 'day');
-  const weeks = Math.trunc(days / 7);
-  if (Math.abs(weeks) < 5) return rtf.format(weeks, 'week');
-  const months = Math.trunc(days / 30);
-  if (Math.abs(months) < 12) return rtf.format(months, 'month');
-  return rtf.format(Math.trunc(days / 365), 'year');
+  if (abs < 3600) return rtf.format(inUnit(60), 'minute');
+  if (abs < 86400) return rtf.format(inUnit(3600), 'hour');
+  if (abs < 7 * 86400) return rtf.format(inUnit(86400), 'day');
+  if (abs < 35 * 86400) return rtf.format(inUnit(7 * 86400), 'week');
+  if (abs < 365 * 86400) return rtf.format(inUnit(30 * 86400), 'month');
+  return rtf.format(inUnit(365 * 86400), 'year');
 }
 
 /** "Nov 12, 2026": SwiftUI `.abbreviated` date style. */

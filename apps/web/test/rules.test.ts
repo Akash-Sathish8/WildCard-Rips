@@ -34,5 +34,8 @@ describe('rules (mirrors the iOS app)', () => {
     expect(relativeTime('2026-11-11T12:00:00Z', now)).toBe('yesterday');
     expect(relativeTime('2026-11-12T09:00:00Z', now)).toBe('3 hours ago');
     expect(relativeTime('2026-10-29T12:00:00Z', now)).toBe('2 weeks ago');
+    // Rounded within the unit, as iOS shows it.
+    expect(relativeTime('2026-11-12T09:28:00Z', now)).toBe('3 hours ago');
+    expect(relativeTime('2026-11-12T09:40:00Z', now)).toBe('2 hours ago');
   });
 });

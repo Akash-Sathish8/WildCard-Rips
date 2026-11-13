@@ -1,0 +1,87 @@
+/*
+ * Art components' own layout, at zero specificity (:where) so a caller's class always wins
+ * (e.g. a thumbnail placing ItemVisual with position: absolute; inset: 5px 0).
+ */
+:where(.art-visual) {
+  position: relative;
+}
+:where(.art-bottle) {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+/* Width over height 0.80, depth included: give it a width. */
+:where(.art-box) {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 0.8;
+}
+/* CardMetrics.aspect */
+:where(.art-card) {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 0.68;
+}
+:where(.art-thumb) {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  flex: none;
+}
+:where(.art-panel) {
+  position: absolute;
+  inset: 0;
+}
+
+/* Art layers (ItemVisual, PackBox). */
+.art-layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* SwiftUI .blurReplace on the press curve, 0.28 s: the photo comes into focus over the drawing. */
+@keyframes art-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: scale(0.96);
+  }
+}
+@keyframes art-blur-out {
+  to {
+    opacity: 0;
+    filter: blur(6px);
+    transform: scale(0.96);
+  }
+}
+.art-blur-in {
+  animation: art-blur-in 0.28s cubic-bezier(0.23, 1, 0.32, 1) both;
+  transform-origin: 50% 100%;
+}
+.art-blur-out {
+  animation: art-blur-out 0.28s cubic-bezier(0.23, 1, 0.32, 1) both;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes art-blur-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes art-blur-out {
+    to {
+      opacity: 0;
+    }
+  }
+}
+
+/* A fade (Motion.fade) for the pack's photo arriving. */
+@keyframes art-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.art-fade-in {
+  animation: art-fade-in var(--dur-fade, 200ms) var(--ease-fade, ease-out) both;
+}

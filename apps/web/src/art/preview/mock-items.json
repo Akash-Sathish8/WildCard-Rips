@@ -1,0 +1,248 @@
+{
+ "art-drawn-7-light": {
+  "rarity": "uncommon",
+  "item": {
+   "id": "art-drawn-7-light",
+   "categoryId": "fragrances",
+   "title": "Exceptional Parfums Exceptional-Because You Are EDT 8 ml",
+   "subtitle": "Eau de Toilette \u00b7 8 ml",
+   "badges": [
+    "Sealed"
+   ],
+   "facts": [
+    {
+     "label": "Brand",
+     "value": "Exceptional Parfums"
+    },
+    {
+     "label": "Fragrance",
+     "value": "Exceptional-Because You Are"
+    },
+    {
+     "label": "Concentration",
+     "value": "Eau de Toilette"
+    },
+    {
+     "label": "Size",
+     "value": "8 ml"
+    },
+    {
+     "label": "Condition",
+     "value": "Sealed"
+    },
+    {
+     "label": "Family",
+     "value": "Fresh"
+    }
+   ],
+   "imageUrl": null,
+   "imageCredit": null,
+   "fmvCents": "0"
+  }
+ },
+ "art-drawn-7-dark": {
+  "rarity": "rare",
+  "item": {
+   "id": "art-drawn-7-dark",
+   "categoryId": "fragrances",
+   "title": "Al Rehab Choco Musk EDP 98 ml",
+   "subtitle": "Eau de Parfum \u00b7 98 ml",
+   "badges": [
+    "Sealed"
+   ],
+   "facts": [
+    {
+     "label": "Brand",
+     "value": "Al Rehab"
+    },
+    {
+     "label": "Fragrance",
+     "value": "Choco Musk"
+    },
+    {
+     "label": "Concentration",
+     "value": "Eau de Parfum"
+    },
+    {
+     "label": "Size",
+     "value": "98 ml"
+    },
+    {
+     "label": "Condition",
+     "value": "Sealed"
+    },
+    {
+     "label": "Family",
+     "value": "Amber"
+    }
+   ],
+   "imageUrl": null,
+   "imageCredit": null,
+   "fmvCents": "0"
+  }
+ },
+ "art-drawn-8-light": {
+  "rarity": "common",
+  "item": {
+   "id": "art-drawn-8-light",
+   "categoryId": "fragrances",
+   "title": "Armaf Odyssey Mandarin Sky EDP 100 ml",
+   "subtitle": "Eau de Parfum \u00b7 100 ml",
+   "badges": [
+    "Sealed"
+   ],
+   "facts": [
+    {
+     "label": "Brand",
+     "value": "Armaf"
+    },
+    {
+     "label": "Fragrance",
+     "value": "Odyssey Mandarin Sky"
+    },
+    {
+     "label": "Concentration",
+     "value": "Eau de Parfum"
+    },
+    {
+     "label": "Size",
+     "value": "100 ml"
+    },
+    {
+     "label": "Condition",
+     "value": "Sealed"
+    },
+    {
+     "label": "Family",
+     "value": "Citrus"
+    }
+   ],
+   "imageUrl": null,
+   "imageCredit": null,
+   "fmvCents": "0"
+  }
+ },
+ "art-drawn-8-dark": {
+  "rarity": "rare",
+  "item": {
+   "id": "art-drawn-8-dark",
+   "categoryId": "fragrances",
+   "title": "Guerlain Vetiver EDT 100 ml",
+   "subtitle": "Eau de Toilette \u00b7 100 ml",
+   "badges": [
+    "Sealed"
+   ],
+   "facts": [
+    {
+     "label": "Brand",
+     "value": "Guerlain"
+    },
+    {
+     "label": "Fragrance",
+     "value": "Vetiver"
+    },
+    {
+     "label": "Concentration",
+     "value": "Eau de Toilette"
+    },
+    {
+     "label": "Size",
+     "value": "100 ml"
+    },
+    {
+     "label": "Condition",
+     "value": "Sealed"
+    },
+    {
+     "label": "Family",
+     "value": "Citrus"
+    }
+   ],
+   "imageUrl": null,
+   "imageCredit": null,
+   "fmvCents": "0"
+  }
+ },
+ "art-drawn-9-light": {
+  "rarity": "common",
+  "item": {
+   "id": "art-drawn-9-light",
+   "categoryId": "fragrances",
+   "title": "Prada Luna Rossa Ocean Parfum 100 ml",
+   "subtitle": "Parfum \u00b7 100 ml",
+   "badges": [
+    "Sealed"
+   ],
+   "facts": [
+    {
+     "label": "Brand",
+     "value": "Prada"
+    },
+    {
+     "label": "Fragrance",
+     "value": "Luna Rossa Ocean"
+    },
+    {
+     "label": "Concentration",
+     "value": "Parfum"
+    },
+    {
+     "label": "Size",
+     "value": "100 ml"
+    },
+    {
+     "label": "Condition",
+     "value": "Sealed"
+    },
+    {
+     "label": "Family",
+     "value": "Aromatic"
+    }
+   ],
+   "imageUrl": null,
+   "imageCredit": null,
+   "fmvCents": "0"
+  }
+ },
+ "art-drawn-9-dark": {
+  "rarity": "uncommon",
+  "item": {
+   "id": "art-drawn-9-dark",
+   "categoryId": "fragrances",
+   "title": "Creed Millesime Imperial EDP 100 ml",
+   "subtitle": "Eau de Parfum \u00b7 100 ml",
+   "badges": [
+    "Sealed"
+   ],
+   "facts": [
+    {
+     "label": "Brand",
+     "value": "Creed"
+    },
+    {
+     "label": "Fragrance",
+     "value": "Millesime Imperial"
+    },
+    {
+     "label": "Concentration",
+     "value": "Eau de Parfum"
+    },
+    {
+     "label": "Size",
+     "value": "100 ml"
+    },
+    {
+     "label": "Condition",
+     "value": "Sealed"
+    },
+    {
+     "label": "Family",
+     "value": "Citrus"
+    }
+   ],
+   "imageUrl": null,
+   "imageCredit": null,
+   "fmvCents": "0"
+  }
+ }
+}

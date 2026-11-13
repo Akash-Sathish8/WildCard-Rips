@@ -1,15 +1,25 @@
 /**
  * OWNER: art. Port of apps/ios/Rip/Features/Rip/Art/ItemVisual.swift: the bottle for an item, its
- * real photo when it has one, the drawn bottle (BottleArt) while it loads or when it doesn't.
- * Bottom-aligned in its box. Stub until the art port lands; the props are the contract.
+ * real photo (a cutout) when it has one, the drawn bottle (BottleArt) while it loads or when it
+ * doesn't. The photo arrives with a short blur crossfade, so the swap reads as one object coming
+ * into focus, not two swapping. Bottom-aligned in its box.
  */
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { ItemCard } from '../api/types';
+import { BottleArt } from './BottleArt';
+import { bottleSpec } from './bottle';
+import { alpha, WHITE } from './color';
+import type { Tilt } from './drawBottle';
+import { cx, useImage, useReducedMotion, useSize } from './images';
+import { layer, linear, prepare } from './paths';
+import './art.css';
 
 export interface ItemVisualProps {
   item: ItemCard;
   /** -1…1 lean from device or pointer tilt. */
   tilt?: { x: number; y: number };
+  /** -1…1 extra liquid lean on the drawn bottle (the swing after a flip). Optional, added by the art port. */
+  slosh?: number;
   /** 0…1: how strongly the surface under the bottle mirrors it. */
   reflection?: number;
   /** Show the drawn bottle while the photo loads (off on the collection's shelves). */
@@ -20,10 +30,144 @@ export interface ItemVisualProps {
   style?: CSSProperties;
 }
 
-export function ItemVisual({ item, className, style }: ItemVisualProps) {
+const ZERO: Tilt = { x: 0, y: 0 };
+/** The blur crossfade: 0.28 s on the app's press curve. */
+const SWAP_MS = 280;
+
+export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, glint = null, className, style }: ItemVisualProps) {
+  const spec = useMemo(() => bottleSpec(item), [item]);
+  const { image, missing, instant } = useImage(item.imageUrl);
+  const drawn = !image && (drawnWhileLoading || !item.imageUrl || missing);
+
+  // Keep the drawing on screen while the photo blurs in over it, then let it go.
+  const [leaving, setLeaving] = useState(false);
+  const wasDrawn = useRef(drawn);
+  useLayoutEffect(() => {
+    if (wasDrawn.current && !drawn && image && !instant) {
+      setLeaving(true);
+      const t = setTimeout(() => setLeaving(false), SWAP_MS);
+      wasDrawn.current = drawn;
+      return () => clearTimeout(t);
+    }
+    wasDrawn.current = drawn;
+  }, [drawn, image, instant]);
+
   return (
-    <div className={className} style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'center', ...style }}>
-      {item.imageUrl ? <img src={item.imageUrl} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : null}
+    <div className={cx('art-visual', className)} style={style} aria-hidden="true">
+      {drawn || leaving ? (
+        <div className={`art-layer${leaving ? ' art-blur-out' : ''}`}>
+          <BottleArt spec={spec} tilt={tilt} slosh={slosh} />
+        </div>
+      ) : null}
+      {image ? (
+        <div className={`art-layer${instant ? '' : ' art-blur-in'}`}>
+          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} />
+        </div>
+      ) : null}
     </div>
   );
 }
+
+/**
+ * A product cutout standing on the stage: fitted, bottom-aligned, leaning slightly with the
+ * device, with a band of light that slides across the glass as it tilts.
+ */
+function PhotoBottle({ image, tilt, reflection, glint }: { image: HTMLImageElement; tilt: Tilt; reflection: number; glint: number | null }) {
+  const [box, size] = useSize<HTMLDivElement>();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const mirror = useRef<HTMLCanvasElement>(null);
+  const reduced = useReducedMotion();
+  // scaledToFit: the largest copy of the photo that fits, standing on the bottom edge.
+  const k = size.w > 0 && size.h > 0 ? Math.min(size.w / image.naturalWidth, size.h / image.naturalHeight) : 0;
+  const w = image.naturalWidth * k;
+  const h = image.naturalHeight * k;
+
+  useLayoutEffect(() => {
+    const el = canvas.current;
+    if (!el || w <= 0 || h <= 0) return;
+    const ctx = prepare(el, w, h);
+    if (!ctx) return;
+    ctx.drawImage(image, 0, 0, w, h);
+    // Light on the glass only: drawn on its own layer, cut to the photo's alpha.
+    const light = layer(ctx, w, h);
+    if (!light) return;
+    const o = tilt.x * 0.3;
+    // topLeading → bottomTrailing across the photo's frame.
+    light.save();
+    light.fillStyle = linear(light, 0, 0, w, h, [
+      [alpha(WHITE, 0), Math.max(0, 0.25 + o)],
+      [alpha(WHITE, 0.22), Math.min(1, 0.42 + o)],
+      [alpha(WHITE, 0), Math.min(1, 0.58 + o)],
+    ]);
+    light.fillRect(0, 0, w, h);
+    light.restore();
+    if (glint !== null) {
+      // A hard, narrow highlight travelling across the glass: off the left edge at 0, off the right at 1.
+      const gw = w * 0.34;
+      const gh = h * 1.6;
+      light.save();
+      light.translate(w * (-0.4 + 1.8 * glint), h / 2);
+      light.rotate((18 * Math.PI) / 180);
+      light.fillStyle = linear(light, -gw / 2, 0, gw / 2, 0, [
+        [alpha(WHITE, 0), 0],
+        [alpha(WHITE, 0.85), 0.5],
+        [alpha(WHITE, 0), 1],
+      ]);
+      light.fillRect(-gw / 2, -gh / 2, gw, gh);
+      light.restore();
+    }
+    light.save();
+    light.globalCompositeOperation = 'destination-in';
+    light.drawImage(image, 0, 0, w, h);
+    light.restore();
+    // On the photo these land as plain white over it, not added (.plusLighter inside the
+    // overlay's own layer): measured against the iOS card, additive is twice as far off.
+    ctx.drawImage(light.canvas, 0, 0, w, h);
+  }, [image, w, h, tilt.x, glint]);
+
+  useLayoutEffect(() => {
+    const el = mirror.current;
+    if (!el || reflection <= 0 || w <= 0 || h <= 0) return;
+    // The mirror image: the foot of the bottle, flipped under itself and fading out fast, the
+    // way polished wood gives back what stands on it. Only the lower half of the photo shows.
+    const ctx = prepare(el, w, h / 2);
+    if (!ctx) return;
+    ctx.save();
+    ctx.translate(0, h);
+    ctx.scale(1, -1);
+    ctx.drawImage(image, 0, 0, w, h);
+    ctx.restore();
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = linear(ctx, 0, 0, 0, h / 2, [
+      [alpha(WHITE, 1), 0],
+      [alpha(WHITE, 0), 1],
+    ]);
+    ctx.fillRect(0, 0, w, h / 2);
+  }, [image, w, h, reflection]);
+
+  // rotation3DEffect(tilt.x * 7°, y axis, anchor .bottom, perspective 0.5)
+  const lean = reduced ? 0 : tilt.x * 7;
+  const transform = lean ? `perspective(${Math.max(w, h) / 0.5}px) rotateY(${lean}deg)` : undefined;
+
+  return (
+    <div ref={box} style={{ position: 'absolute', inset: 0 }}>
+      <div
+        style={{
+          position: 'absolute',
+          left: (size.w - w) / 2,
+          top: size.h - h,
+          width: w,
+          height: h,
+          transform,
+          transformOrigin: '50% 100%',
+        }}
+      >
+        <canvas ref={canvas} style={{ display: 'block', width: w, height: h }} />
+        {reflection > 0 ? (
+          <canvas ref={mirror} style={{ position: 'absolute', left: 0, top: h, width: w, height: h / 2, opacity: reflection, pointerEvents: 'none' }} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+

@@ -11,11 +11,22 @@ const EnvSchema = z.object({
   API_HOST: z.string().default('0.0.0.0'),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
   SEED_ENCRYPTION_KEY: z.string().min(1),
-  PAYMENTS_PROVIDER: z.enum(['fake', 'stripe']).default('fake'),
-  STRIPE_SECRET_KEY: optional(z.string().regex(/^(sk|rk)_(test|live)_/, 'STRIPE_SECRET_KEY must start with sk_test_, sk_live_, rk_test_ or rk_live_')),
-  /** Sent to the app with each payment, so the app always uses the key that matches the secret key's mode. */
-  STRIPE_PUBLISHABLE_KEY: optional(z.string().regex(/^pk_(test|live)_/, 'STRIPE_PUBLISHABLE_KEY must start with pk_test_ or pk_live_')),
-  STRIPE_WEBHOOK_SECRET: optional(z.string().startsWith('whsec_', 'STRIPE_WEBHOOK_SECRET must start with whsec_')),
+  /** `fake` settles deposits instantly (dev/test). `coinflow` takes cards and Apple Pay through Coinflow's hosted checkout. */
+  PAYMENTS_PROVIDER: z.enum(['fake', 'coinflow']).default('fake'),
+  /** `sandbox` (api-sandbox.coinflow.cash) or `production`. The API key and merchant must belong to the same one. */
+  COINFLOW_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+  /** Merchant dashboard > API keys. Sent as-is in the Authorization header. */
+  COINFLOW_API_KEY: optional(z.string().min(8)),
+  COINFLOW_MERCHANT_ID: optional(z.string().min(1)),
+  /** Merchant dashboard > Developers > Webhooks > Webhook Validation Key. */
+  COINFLOW_WEBHOOK_KEY: optional(z.string().min(8)),
+  /**
+   * Where Coinflow sends the user back after checkout, ID verification or bank linking. The app
+   * registers the `wildcardrips` scheme. Must be allow-listed in the Coinflow dashboard.
+   */
+  COINFLOW_RETURN_URL: z.string().url().default('wildcardrips://coinflow/return'),
+  /** Shown on Coinflow's checkout as the address customers can contact. */
+  SUPPORT_EMAIL: optional(z.string().email()),
   /** `header` trusts X-Dev-Region (dev and tests only). `cloudflare` reads Cloudflare's visitor location headers. */
   GEOIP_PROVIDER: z.enum(['header', 'cloudflare']).default('header'),
   /**
@@ -51,8 +62,11 @@ const EnvSchema = z.object({
    * the Withdraw section as closed while this is false.
    */
   WITHDRAWALS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
-  /** ID checks before the first withdrawal. `stripe` uses Stripe Identity with STRIPE_SECRET_KEY. */
-  IDENTITY_PROVIDER: z.enum(['fake', 'stripe']).default('fake'),
+  /**
+   * ID checks, payout accounts and payouts for withdrawals. `coinflow` uses Coinflow's KYC, its hosted
+   * bank/debit-card linking and payouts from the Coinflow balance (same COINFLOW_* settings).
+   */
+  PAYOUTS_PROVIDER: z.enum(['fake', 'coinflow']).default('fake'),
   /** Where warning/critical alerts (reports, shipments, withdrawals) are emailed. Needs Resend. */
   ALERT_EMAIL: optional(z.string().email()),
 });
@@ -91,20 +105,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.NODE_ENV === 'production' && appleKey === 0) {
     throw new Error('APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are required in production (account deletion revokes Apple tokens)');
   }
-  if (env.PAYMENTS_PROVIDER === 'stripe') {
-    if (!env.STRIPE_SECRET_KEY || !env.STRIPE_PUBLISHABLE_KEY || !env.STRIPE_WEBHOOK_SECRET) {
-      throw new Error('PAYMENTS_PROVIDER=stripe requires STRIPE_SECRET_KEY, STRIPE_PUBLISHABLE_KEY and STRIPE_WEBHOOK_SECRET');
-    }
-    const mode = (key: string) => (key.includes('_live_') ? 'live' : 'test');
-    if (mode(env.STRIPE_SECRET_KEY) !== mode(env.STRIPE_PUBLISHABLE_KEY)) {
-      throw new Error('STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY must both be test keys or both be live keys');
-    }
+  const usesCoinflow = env.PAYMENTS_PROVIDER === 'coinflow' || env.PAYOUTS_PROVIDER === 'coinflow';
+  if (usesCoinflow && (!env.COINFLOW_API_KEY || !env.COINFLOW_MERCHANT_ID || !env.COINFLOW_WEBHOOK_KEY)) {
+    throw new Error('Coinflow requires COINFLOW_API_KEY, COINFLOW_MERCHANT_ID and COINFLOW_WEBHOOK_KEY');
   }
-  if (env.IDENTITY_PROVIDER === 'stripe' && !env.STRIPE_SECRET_KEY) {
-    throw new Error('IDENTITY_PROVIDER=stripe requires STRIPE_SECRET_KEY');
-  }
-  if (env.NODE_ENV === 'production' && env.WITHDRAWALS_ENABLED && env.IDENTITY_PROVIDER === 'fake') {
-    throw new Error('WITHDRAWALS_ENABLED needs a real IDENTITY_PROVIDER in production');
+  if (env.NODE_ENV === 'production' && env.WITHDRAWALS_ENABLED && env.PAYOUTS_PROVIDER === 'fake') {
+    throw new Error('WITHDRAWALS_ENABLED needs a real PAYOUTS_PROVIDER in production');
   }
   if (env.ALERT_EMAIL && (!env.RESEND_API_KEY || !env.EMAIL_FROM)) {
     throw new Error('ALERT_EMAIL requires RESEND_API_KEY and EMAIL_FROM');

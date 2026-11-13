@@ -1,6 +1,6 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { consoleAlerts, normalizeRegion, type AlertSink, type Cents, type PaymentsProvider } from '@rip/core';
+import { consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
 
 // ---------------------------------------------------------------------------
 // Geolocation
@@ -104,144 +104,9 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
 export const fakePayments: PaymentsProvider = {
   name: 'fake',
   async createPayment({ depositId }) {
-    return { providerRef: `fake_${depositId}`, clientSecret: null, settled: true };
+    return { providerRef: `fake_${depositId}`, checkoutUrl: null, settled: true };
   },
 };
-
-/**
- * Stripe PaymentIntents over the REST API. The app confirms the payment with
- * the returned client secret; the `payment_intent.succeeded` webhook settles it.
- * Not yet exercised against live Stripe; see README "Payments".
- */
-export function stripePayments(secretKey: string, publishableKey: string): PaymentsProvider {
-  return {
-    name: 'stripe',
-    publishableKey,
-    async createPayment({ depositId, userId, amount }: { depositId: string; userId: string; amount: Cents }) {
-      const body = new URLSearchParams({
-        amount: amount.toString(),
-        currency: 'usd',
-        'automatic_payment_methods[enabled]': 'true',
-        'metadata[depositId]': depositId,
-        'metadata[userId]': userId,
-      });
-      const res = await fetch('https://api.stripe.com/v1/payment_intents', {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${secretKey}`,
-          'content-type': 'application/x-www-form-urlencoded',
-          'idempotency-key': `deposit:${depositId}`,
-        },
-        body,
-      });
-      const json = (await res.json()) as { id?: string; client_secret?: string; error?: { message?: string } };
-      if (!res.ok || !json.id || !json.client_secret) throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
-      return { providerRef: json.id, clientSecret: json.client_secret, settled: false };
-    },
-    async resumePayment(providerRef: string) {
-      const res = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(providerRef)}`, {
-        headers: { authorization: `Bearer ${secretKey}` },
-      });
-      const json = (await res.json()) as { client_secret?: string; status?: string; error?: { message?: string } };
-      if (!res.ok) throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
-      // A canceled or finished intent has nothing left to pay; the webhook settles or fails the deposit.
-      const payable = json.status === 'requires_payment_method' || json.status === 'requires_confirmation' || json.status === 'requires_action';
-      return { clientSecret: payable ? (json.client_secret ?? null) : null };
-    },
-    async cancelPayment(providerRef: string) {
-      const res = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(providerRef)}/cancel`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${secretKey}` },
-      });
-      if (!res.ok) {
-        const json = (await res.json()) as { error?: { message?: string } };
-        throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
-      }
-    },
-    async refundPayment(providerRef: string, depositId: string) {
-      const res = await fetch('https://api.stripe.com/v1/refunds', {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${secretKey}`,
-          'content-type': 'application/x-www-form-urlencoded',
-          'idempotency-key': `refund:${depositId}`,
-        },
-        body: new URLSearchParams({ payment_intent: providerRef, 'metadata[depositId]': depositId }),
-      });
-      if (!res.ok) {
-        const json = (await res.json()) as { error?: { message?: string } };
-        throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
-      }
-    },
-  };
-}
-
-/** Verify a `Stripe-Signature` header (v1 scheme) against the raw body. */
-export function verifyStripeSignature(rawBody: string, header: string | undefined, secret: string, toleranceSec = 300): boolean {
-  if (!header) return false;
-  const parts = Object.fromEntries(header.split(',').map((kv) => kv.split('=') as [string, string]));
-  const t = Number(parts.t);
-  const v1 = parts.v1;
-  if (!t || !v1 || Math.abs(Date.now() / 1000 - t) > toleranceSec) return false;
-  const expected = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
-  const a = Buffer.from(expected, 'hex');
-  const b = Buffer.from(v1, 'hex');
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-// ---------------------------------------------------------------------------
-// ID verification (before the first withdrawal)
-// ---------------------------------------------------------------------------
-
-export interface IdVerificationProvider {
-  name: string;
-  /**
-   * Start (or restart) an ID check. `verified: true` means it's already done (fake provider);
-   * otherwise the app opens Stripe's sheet with the session id and ephemeral key.
-   */
-  start(input: { userId: string }): Promise<{ sessionId: string; ephemeralKeySecret: string | null; verified: boolean }>;
-}
-
-/** Verifies everyone instantly. Dev and test only. */
-export const fakeIdVerification: IdVerificationProvider = {
-  name: 'fake',
-  async start({ userId }) {
-    return { sessionId: `fake_vs_${userId}`, ephemeralKeySecret: null, verified: true };
-  },
-};
-
-/**
- * Stripe Identity: a document + selfie check. The result arrives by webhook
- * (identity.verification_session.*), keyed by metadata.userId.
- */
-export function stripeIdVerification(secretKey: string, doFetch: typeof fetch = fetch): IdVerificationProvider {
-  const post = async (path: string, body: URLSearchParams, extra: Record<string, string> = {}) => {
-    const res = await doFetch(`https://api.stripe.com/v1/${path}`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${secretKey}`, 'content-type': 'application/x-www-form-urlencoded', ...extra },
-      body,
-    });
-    const json = (await res.json()) as { id?: string; secret?: string; error?: { message?: string } };
-    if (!res.ok || !json.id) throw new Error(`Stripe error: ${json.error?.message ?? res.status}`);
-    return json;
-  };
-  return {
-    name: 'stripe',
-    async start({ userId }) {
-      const session = await post(
-        'identity/verification_sessions',
-        new URLSearchParams({
-          type: 'document',
-          'options[document][require_matching_selfie]': 'true',
-          'metadata[userId]': userId,
-        }),
-      );
-      // The iOS Identity SDK needs an ephemeral key made with the API version it was built against.
-      const key = await post('ephemeral_keys', new URLSearchParams({ verification_session: session.id! }), { 'stripe-version': '2020-08-27' });
-      return { sessionId: session.id!, ephemeralKeySecret: key.secret ?? null, verified: false };
-    },
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Alerts

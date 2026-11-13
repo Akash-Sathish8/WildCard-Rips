@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type CoreContext } from '../context';
@@ -10,33 +10,38 @@ import type { Cents } from '../money';
 
 export type DepositRow = typeof schema.deposits.$inferSelect;
 
-/** $10: card fees are 2.9% + 30¢, so the fixed part stays near 3% of the smallest top-up. */
+/** $10: card fees are roughly 3% plus a fixed part, which stays small on the smallest top-up. */
 export const MIN_DEPOSIT_CENTS = 1_000n;
 export const MAX_DEPOSIT_CENTS = 1_000_000n; // $10,000 per deposit
 
-/** A card processor (Stripe in production, a fake in dev/test). */
+/** A card processor (Coinflow in production, a fake in dev/test). */
 export interface PaymentsProvider {
   readonly name: string;
-  /** The app-side key that pairs with this provider's secret key (Stripe `pk_…`), or null. */
-  readonly publishableKey?: string | null;
   /**
-   * Start collecting `amount` for a deposit. `settled: true` means the money is
-   * already captured (fake provider); otherwise a webhook settles it later.
+   * Start collecting `amount` for a deposit. `settled: true` means the money is already captured
+   * (fake provider). Otherwise the app opens `checkoutUrl` (the processor's hosted checkout) and a
+   * webhook settles the deposit later. Called again for a deposit that is still unpaid, so a retry
+   * (same idempotency key, e.g. after the user closed the checkout) gets a fresh link to the same
+   * payment; the processor must refuse to charge one deposit twice.
    */
-  createPayment(p: { depositId: string; userId: string; amount: Cents }): Promise<{
-    providerRef: string;
-    clientSecret: string | null;
+  createPayment(p: { depositId: string; userId: string; amount: Cents; payer: Payer }): Promise<{
+    /** The processor's payment id when it is known now; otherwise the webhook supplies it. */
+    providerRef: string | null;
+    checkoutUrl: string | null;
     settled: boolean;
   }>;
-  /**
-   * The client secret of a payment started earlier, so a retried request (same idempotency
-   * key, e.g. after the user closed the card sheet) can finish the same payment.
-   */
-  resumePayment?(providerRef: string): Promise<{ clientSecret: string | null }>;
-  /** Stop a payment that hasn't been paid yet (account deleted mid-deposit). Throws if it can't. */
-  cancelPayment?(providerRef: string): Promise<void>;
   /** Give back a captured payment in full. Throws if it can't. */
   refundPayment?(providerRef: string, depositId: string): Promise<void>;
+}
+
+/** Who is paying, as the processor's fraud checks want it. */
+export interface Payer {
+  email: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  address: { line1: string; city: string; region: string; postalCode: string; country: string } | null;
+  /** The device's public IP (hosted checkout links only open from the address they were made for). */
+  ip: string;
 }
 
 /** failureReason of a deposit captured after its account was deleted: never credited, refunded instead. */
@@ -44,7 +49,8 @@ export const ACCOUNT_DELETED_REASON = 'account deleted before the payment settle
 
 export interface DepositResult {
   deposit: DepositRow;
-  clientSecret: string | null;
+  /** Where the app sends the user to pay; null once there is nothing (left) to pay. */
+  checkoutUrl: string | null;
   balanceCents: Cents;
   replayed: boolean;
 }
@@ -57,7 +63,7 @@ export interface DepositResult {
 export async function startDeposit(
   ctx: CoreContext,
   provider: PaymentsProvider,
-  input: { userId: string; amountCents: Cents; idempotencyKey: string; geo: GeoContext },
+  input: { userId: string; amountCents: Cents; idempotencyKey: string; geo: GeoContext; payer: Payer },
 ): Promise<DepositResult> {
   if (input.amountCents < MIN_DEPOSIT_CENTS || input.amountCents > MAX_DEPOSIT_CENTS) {
     throw new DomainError('VALIDATION', 'Deposit must be between $10.00 and $10,000.00', {
@@ -87,22 +93,22 @@ export async function startDeposit(
   );
 
   let deposit = await getDeposit(ctx, result.depositId);
-  let clientSecret: string | null = null;
-  if (deposit.status === 'pending' && (!deposit.providerRef || provider.name === 'fake')) {
-    const payment = await provider.createPayment({ depositId: deposit.id, userId: input.userId, amount: deposit.amountCents });
-    clientSecret = payment.clientSecret;
-    if (!deposit.providerRef) {
+  let checkoutUrl: string | null = null;
+  // providerRef is set once the processor has taken the money (or authorized it); until then the
+  // deposit is unpaid and each retry gets a fresh checkout link for it.
+  if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name) {
+    const payment = await provider.createPayment({ depositId: deposit.id, userId: input.userId, amount: deposit.amountCents, payer: input.payer });
+    checkoutUrl = payment.checkoutUrl;
+    if (payment.providerRef) {
       await ctx.db
         .update(schema.deposits)
         .set({ providerRef: payment.providerRef, updatedAt: ctx.now() })
-        .where(eq(schema.deposits.id, deposit.id));
+        .where(and(eq(schema.deposits.id, deposit.id), isNull(schema.deposits.providerRef)));
     }
     if (payment.settled) await settleDeposit(ctx, deposit.id);
     deposit = await getDeposit(ctx, deposit.id);
-  } else if (deposit.status === 'pending' && deposit.providerRef && deposit.provider === provider.name && provider.resumePayment) {
-    clientSecret = (await provider.resumePayment(deposit.providerRef)).clientSecret;
   }
-  return { deposit, clientSecret, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
+  return { deposit, checkoutUrl, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
 }
 
 async function getDeposit(ctx: CoreContext, id: string): Promise<DepositRow> {

@@ -13,7 +13,8 @@
  *   ship:delivered <id>
  *   ship:cancel <id> <reason...>              before it leaves: refund the fee, bottle back to the collection
  *   wd:list [status=requested]                withdrawal requests
- *   wd:pay <id> <reference>                   payout sent: record the reference
+ *   wd:send <id>                              pay out through PAYOUTS_PROVIDER (Coinflow) to the linked account
+ *   wd:pay <id> <reference>                   paid some other way: record the reference
  *   wd:reject <id> <reason...>                refuse: money returns to the balance
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
@@ -32,6 +33,7 @@ import {
   type Actor,
   type CoreContext,
 } from '@rip/core';
+import { coinflowConfigFromEnv, coinflowPayouts, fakePayouts } from '../coinflow';
 import { setUsername } from '../community';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
@@ -184,6 +186,20 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     for (const { w, email, kyc } of rows) {
       console.log(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}  ${email}  kyc=${kyc}${w.reference ? `  ref ${w.reference}` : ''}`);
     }
+  },
+
+  async 'wd:send'(args) {
+    need(args, 1, 'wd:send <id>');
+    const payouts = env.PAYOUTS_PROVIDER === 'coinflow' ? coinflowPayouts(coinflowConfigFromEnv(env)!) : fakePayouts;
+    const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
+    if (!w) throw new Error('No such withdrawal');
+    if (w.status !== 'requested') throw new Error(`Withdrawal is ${w.status}`);
+    const account = await payouts.payoutAccount(w.userId);
+    if (!account) throw new Error('The user has no linked bank account or debit card');
+    // Idempotent on Coinflow's side (key = withdrawal id), so re-running after a crash can't pay twice.
+    const { reference } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account });
+    const paid = await markWithdrawalPaid(ctx, await adminActor(), w.id, reference);
+    console.log(`Withdrawal ${paid.id}: ${usd(paid.amountCents)} sent to ${account.label} via ${payouts.name} (ref ${reference}).`);
   },
 
   async 'wd:pay'(args) {

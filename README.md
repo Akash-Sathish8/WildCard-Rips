@@ -86,21 +86,25 @@ pnpm lint && pnpm typecheck && pnpm test   # tests reset the rip_test database
 
 ## Payments
 
-`PAYMENTS_PROVIDER=fake` settles deposits instantly. `stripe` creates PaymentIntents through the REST
-API; the app pays them in Stripe's PaymentSheet (cards + Apple Pay, `apps/ios/Rip/Features/Wallet/CardPayment.swift`)
-and then checks `GET /wallet/deposits/:id` until the `payment_intent.succeeded` webhook
-(`POST /webhooks/stripe`, signature checked) has credited it. The webhook credits only an exact
-amount/currency match (a mismatch raises a critical `DEPOSIT_AMOUNT_MISMATCH` alert), leaves a
-deposit open after a declined card so the user can retry, and fails it on `payment_intent.canceled`.
-Deposits are $10 to $10,000.
+`PAYMENTS_PROVIDER=fake` settles deposits instantly. `coinflow` asks Coinflow for a hosted checkout
+link per deposit (`apps/api/src/coinflow.ts`, bound to the deposit, the user and the device's IP);
+the app shows it in a web view (cards + Apple Pay, `apps/ios/Rip/Features/Wallet/CoinflowCheckout.swift`)
+and then checks `GET /wallet/deposits/:id` until Coinflow's `Settled` webhook (`POST /webhooks/coinflow`,
+`apps/api/src/coinflow-webhook.ts`) has credited it. The webhook credits only the exact subtotal in USD
+(a mismatch raises a critical `DEPOSIT_AMOUNT_MISMATCH` alert), keeps a deposit open after a declined
+card so another card can pay it, refunds a second payment for the same deposit, and raises critical
+alerts for chargebacks and dashboard refunds. Deposits are $10 to $10,000.
 
-Needs `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY` (same mode; the API hands it to the app) and
-`STRIPE_WEBHOOK_SECRET`. Locally: `stripe listen --forward-to localhost:4000/webhooks/stripe` prints the
-webhook secret. Test cards: `4242 4242 4242 4242` (succeeds), `4000 0000 0000 0002` (declined),
-`4000 0027 6000 3184` (3D Secure). Apple Pay needs the merchant id `merchant.dev.akash.Rip` (in
-`Rip.entitlements`) registered in Apple Developer with Stripe's processing certificate.
-Test mode only until Stripe confirms in writing that it will process paid random pulls (its restricted
-list prohibits "entry fee … prize of value").
+Needs `COINFLOW_API_KEY`, `COINFLOW_MERCHANT_ID` and `COINFLOW_WEBHOOK_KEY` (`COINFLOW_ENV=sandbox` until
+live). Webhooks are accepted with either the `Coinflow-Signature` HMAC or the validation key as the
+`Authorization` header. Checkout links only open from the IP they were made for: in development the
+API swaps a localhost IP for the machine's public one. Sandbox test card `4242 4242 4242 4242`, CVV
+`123`, any ZIP succeeds; ZIP `99999` is declined.
+
+Withdrawals (off until `WITHDRAWALS_ENABLED=true`) use `PAYOUTS_PROVIDER=coinflow`: Coinflow's KYC on
+the sign-up details plus the SSN's last four (`POST /me/identity/session`), a bank account or debit
+card linked on Coinflow's hosted page (`POST /me/payout-account/link`), and `ops wd:send <id>` to pay
+out from the Coinflow balance. Everything still open is in [TODO-payments.md](TODO-payments.md).
 
 ## iOS app (`apps/ios`)
 

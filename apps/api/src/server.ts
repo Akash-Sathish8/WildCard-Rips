@@ -8,16 +8,15 @@ import {
   cloudflareGeoProvider,
   consoleEmailSender,
   emailAlerts,
-  fakeIdVerification,
   fakePayments,
   headerGeoProvider,
   resendEmailSender,
-  stripeIdVerification,
-  stripePayments,
 } from './providers';
+import { coinflowConfigFromEnv, coinflowPayments, coinflowPayouts, fakePayouts } from './coinflow';
 import { buildRegistry } from './registry';
 
 const env = loadEnv();
+const coinflow = coinflowConfigFromEnv(env);
 // A rush on one pack queues buyers on row locks; time out rather than starve /me and sign-in of connections.
 const { db, close } = createDb(env.DATABASE_URL, { max: 20, lockTimeoutMs: 5_000, statementTimeoutMs: 15_000 });
 
@@ -35,7 +34,7 @@ const app = await buildApp({
   originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
   clientIp: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareClientIp : undefined,
   reviewAccount: env.REVIEW_ACCOUNT_EMAIL && env.REVIEW_ACCOUNT_CODE ? { email: env.REVIEW_ACCOUNT_EMAIL, code: env.REVIEW_ACCOUNT_CODE } : null,
-  payments: env.PAYMENTS_PROVIDER === 'stripe' ? stripePayments(env.STRIPE_SECRET_KEY!, env.STRIPE_PUBLISHABLE_KEY!) : fakePayments,
+  payments: env.PAYMENTS_PROVIDER === 'coinflow' ? coinflowPayments(coinflow!) : fakePayments,
   email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!) : consoleEmailSender((m) => app.log.info(m)),
   identity: jwtIdentityVerifier({ appleAudience: env.APPLE_BUNDLE_ID, googleAudience: env.GOOGLE_IOS_CLIENT_ID ?? null }),
   appleTokens:
@@ -44,9 +43,9 @@ const app = await buildApp({
       : null,
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
-  stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET,
+  coinflowWebhookKey: env.COINFLOW_WEBHOOK_KEY,
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,
-  idVerification: env.IDENTITY_PROVIDER === 'stripe' ? stripeIdVerification(env.STRIPE_SECRET_KEY!) : fakeIdVerification,
+  payouts: env.PAYOUTS_PROVIDER === 'coinflow' ? coinflowPayouts(coinflow!) : fakePayouts,
 });
 
 const shutdown = async () => {
@@ -56,5 +55,7 @@ const shutdown = async () => {
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+
+if (env.NODE_ENV === 'production' && coinflow?.env === 'sandbox') app.log.warn('Coinflow is in SANDBOX: no real cards are charged');
 
 await app.listen({ port: env.API_PORT, host: env.API_HOST });

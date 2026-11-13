@@ -5,12 +5,9 @@ import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   DomainError,
-  isDomainError,
   assertIdempotencyKey,
   decryptSecret,
   enabledCategoriesFor,
-  ACCOUNT_DELETED_REASON,
-  failDeposit,
   fairnessStateDto,
   getActiveSeed,
   getPackDetail,
@@ -24,7 +21,6 @@ import {
   rotateSeed,
   sellBack,
   setClientSeed,
-  settleDeposit,
   startDeposit,
   vaultPull,
   shipQuote,
@@ -41,6 +37,7 @@ import {
 import type { AppDeps } from './app';
 import {
   PASSWORD_MAX,
+  addressFor,
   bearerToken,
   deleteAccount,
   endAppleAccess,
@@ -55,7 +52,8 @@ import {
 } from './auth';
 import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requireProfile, saveEligibility, updateAddress, updateProfile } from './profile';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
-import { fakeIdVerification, verifyStripeSignature } from './providers';
+import { fakePayouts, verifyCoinflowWebhook, type CoinflowEvent } from './coinflow';
+import { closeOpenDeposits, handleCoinflowEvent } from './coinflow-webhook';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
@@ -108,6 +106,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     addressRegion: req.user ? await addressRegionFor(ctx.db, req.user.id) : null,
   });
   const clientIp = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
+  const payouts = deps.payouts ?? fakePayouts;
   // One IP cycling through many addresses: bounds emails sent, argon2 work and code guesses.
   // In-memory, so per instance; move to Redis if the API ever runs more than one.
   const emailAuthPerIp = deps.emailAuthPerIp ?? 30;
@@ -230,20 +229,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.delete('/me', async (req) => {
     const user = requireUser(req);
     const deleted = await deleteAccount(ctx, user.id);
-    // Stop card payments still open. One already paid is refunded when its webhook arrives.
-    const open = await ctx.db
-      .select({ id: schema.deposits.id, providerRef: schema.deposits.providerRef })
-      .from(schema.deposits)
-      .where(and(eq(schema.deposits.userId, user.id), eq(schema.deposits.status, 'pending'), eq(schema.deposits.provider, deps.payments.name)));
-    for (const d of open) {
-      if (!d.providerRef || !deps.payments.cancelPayment) continue;
-      try {
-        await deps.payments.cancelPayment(d.providerRef);
-        await failDeposit(ctx, d.id, ACCOUNT_DELETED_REASON);
-      } catch (err) {
-        req.log.warn({ err, depositId: d.id }, 'could not cancel an open payment for a deleted account');
-      }
-    }
+    // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.
+    await closeOpenDeposits(ctx, user.id, deps.payments.name);
     // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
     for (const enc of deleted.appleRefreshTokens) {
       try {
@@ -475,6 +462,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
+    if (user.kycStatus === 'verified' && !(await payouts.payoutAccount(user.id))) {
+      throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Link a bank account or debit card first');
+    }
     const { withdrawal } = await requestWithdrawal(ctx, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),
@@ -484,35 +474,65 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { withdrawal: withdrawalDto(withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
 
-  // ID check before the first withdrawal.
-  app.post('/me/identity/session', async (req) => {
+  // ID check before the first withdrawal. The first call needs the SSN's last four; later calls
+  // re-check and hand back the verification page if the user still has to finish it.
+  app.post('/me/identity/session', { schema: { body: z.object({ ssnLast4: z.string().regex(/^\d{4}$/).optional() }).nullish() } }, async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
-    if (user.kycStatus === 'verified') return { status: 'verified', verificationSessionId: null, ephemeralKeySecret: null };
-    const provider = deps.idVerification ?? fakeIdVerification;
-    const started = await provider.start({ userId: user.id });
-    await setKycStatus(ctx, user.id, started.verified ? 'verified' : 'pending', `identity:${provider.name}`);
-    return {
-      status: started.verified ? 'verified' : 'pending',
-      verificationSessionId: started.verified ? null : started.sessionId,
-      ephemeralKeySecret: started.ephemeralKeySecret,
-    };
+    if (user.kycStatus === 'verified') return { status: 'verified', verificationUrl: null };
+    const address = await addressFor(ctx.db, user.id);
+    if (!address || !user.legalFirstName || !user.legalLastName || !user.claimedDateOfBirth) {
+      throw new DomainError('ONBOARDING_REQUIRED', 'Finish sign-up first.');
+    }
+    const result = await payouts.verifyIdentity({
+      userId: user.id,
+      email: user.email,
+      firstName: user.legalFirstName,
+      lastName: user.legalLastName,
+      dateOfBirth: user.claimedDateOfBirth,
+      address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
+      ssnLast4: req.body?.ssnLast4 ?? null,
+    });
+    await setKycStatus(ctx, user.id, result.status, `identity:${payouts.name}`);
+    return { status: result.status, verificationUrl: result.url };
+  });
+
+  // Where withdrawals go: a bank account or debit card linked on Coinflow's hosted page.
+  app.get('/me/payout-account', async (req) => {
+    const user = requireUser(req);
+    if (!deps.withdrawalsEnabled || user.kycStatus !== 'verified') return { account: null };
+    const account = await payouts.payoutAccount(user.id);
+    return { account: account ? { label: account.label } : null };
+  });
+
+  app.post('/me/payout-account/link', async (req) => {
+    const user = requireUser(req);
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
+    return { url: await payouts.payoutAccountLinkUrl(user.id) };
   });
 
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
     await requireProfile(ctx.db, user);
+    const address = await addressFor(ctx.db, user.id);
     const res = await startDeposit(ctx, deps.payments, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),
       idempotencyKey: idempotencyKey(req),
       geo: await geoOf(req),
+      payer: {
+        email: user.email,
+        firstName: user.legalFirstName,
+        lastName: user.legalLastName,
+        address: address ? { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country } : null,
+        ip: clientIp(req),
+      },
     });
     return {
       deposit: { id: res.deposit.id, status: res.deposit.status, amountCents: res.deposit.amountCents.toString() },
-      clientSecret: res.clientSecret,
-      publishableKey: res.clientSecret ? (deps.payments.publishableKey ?? null) : null,
+      checkoutUrl: res.checkoutUrl,
       balanceCents: res.balanceCents.toString(),
     };
   });
@@ -551,87 +571,16 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Webhooks
   // -------------------------------------------------------------------------
 
-  app.post('/webhooks/stripe', async (req, reply) => {
-    if (!deps.stripeWebhookSecret) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Stripe is not configured', details: {} } });
-    const sig = req.headers['stripe-signature'];
-    if (!verifyStripeSignature(req.rawBody ?? '', Array.isArray(sig) ? sig[0] : sig, deps.stripeWebhookSecret)) {
-      return reply.status(400).send({ error: { code: 'VALIDATION', message: 'Bad signature', details: {} } });
-    }
-    const event = req.body as {
-      type?: string;
-      data?: { object?: { id?: string; amount_received?: number; currency?: string; last_payment_error?: { message?: string }; cancellation_reason?: string | null } };
+  app.post('/webhooks/coinflow', async (req, reply) => {
+    if (!deps.coinflowWebhookKey) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Coinflow is not configured', details: {} } });
+    const h = (name: string) => {
+      const v = req.headers[name];
+      return Array.isArray(v) ? v[0] : v;
     };
-    // Stripe Identity: the ID check before the first withdrawal.
-    if (event.type?.startsWith('identity.verification_session.')) {
-      const session = event.data?.object as { id?: string; metadata?: { userId?: string } } | undefined;
-      const userId = session?.metadata?.userId;
-      if (!userId || !Uuid.safeParse(userId).success) return { received: true };
-      const status =
-        event.type === 'identity.verification_session.verified'
-          ? 'verified'
-          : event.type === 'identity.verification_session.requires_input' || event.type === 'identity.verification_session.canceled'
-            ? 'rejected'
-            : event.type === 'identity.verification_session.processing'
-              ? 'pending'
-              : null;
-      if (status) await setKycStatus(ctx, userId, status, 'identity:stripe').catch((err: unknown) => {
-        if (!isDomainError(err, 'NOT_FOUND')) throw err;
-      });
-      return { received: true };
+    if (!verifyCoinflowWebhook(req.rawBody ?? '', { signature: h('coinflow-signature'), authorization: h('authorization') }, deps.coinflowWebhookKey)) {
+      return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Bad webhook signature', details: {} } });
     }
-    const intent = event.data?.object;
-    if (!intent?.id || !event.type?.startsWith('payment_intent.')) return { received: true };
-    const [dep] = await ctx.db
-      .select({ id: schema.deposits.id, amountCents: schema.deposits.amountCents })
-      .from(schema.deposits)
-      .where(eq(schema.deposits.providerRef, intent.id));
-    if (!dep) return { received: true };
-
-    if (event.type === 'payment_intent.succeeded') {
-      // Credit exactly what was asked for, in dollars, or nothing.
-      const received = typeof intent.amount_received === 'number' ? BigInt(intent.amount_received) : null;
-      if (intent.currency !== 'usd' || received !== dep.amountCents) {
-        await ctx.alerts.send({
-          severity: 'critical',
-          code: 'DEPOSIT_AMOUNT_MISMATCH',
-          message: 'Stripe reported a different amount or currency than the deposit; not credited',
-          data: { depositId: dep.id, paymentIntent: intent.id, expectedCents: dep.amountCents.toString(), receivedCents: received?.toString() ?? null, currency: intent.currency ?? null },
-        });
-        return { received: true };
-      }
-      const settled = await settleDeposit(ctx, dep.id).catch(async (err: unknown) => {
-        if (!isDomainError(err) || err.code !== 'INVALID_STATE') throw err;
-        const [row] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, dep.id));
-        return row!;
-      });
-      if (settled.status === 'failed') {
-        // Paid after the account was deleted (or after we closed the deposit): give the money back.
-        const forDeleted = settled.failureReason === ACCOUNT_DELETED_REASON;
-        try {
-          if (!deps.payments.refundPayment) throw new Error(`${deps.payments.name} cannot refund`);
-          await deps.payments.refundPayment(intent.id, dep.id);
-          if (forDeleted) return { received: true };
-        } catch (err) {
-          req.log.error({ err }, 'refund of an uncredited deposit failed');
-        }
-        await ctx.alerts.send({
-          severity: 'critical',
-          code: forDeleted ? 'DEPOSIT_REFUND_FAILED' : 'DEPOSIT_SUCCEEDED_AFTER_FAILED',
-          message: 'A payment succeeded for a deposit that will not be credited; check the refund in Stripe',
-          data: { depositId: dep.id, paymentIntent: intent.id, reason: settled.failureReason },
-        });
-      }
-    } else if (event.type === 'payment_intent.payment_failed') {
-      // A declined attempt is not the end: the user can retry on the same intent and it can still succeed.
-      // Keep the deposit pending and note why the attempt failed.
-      await ctx.db
-        .update(schema.deposits)
-        .set({ failureReason: intent.last_payment_error?.message ?? 'payment attempt failed', updatedAt: ctx.now() })
-        .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending')));
-    } else if (event.type === 'payment_intent.canceled') {
-      // Canceled is final for a PaymentIntent.
-      await failDeposit(ctx, dep.id, `canceled: ${intent.cancellation_reason ?? 'unknown'}`);
-    }
+    await handleCoinflowEvent(ctx, deps.payments, req.body as CoinflowEvent, req.log);
     return { received: true };
   });
 }

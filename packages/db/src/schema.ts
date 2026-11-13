@@ -257,7 +257,7 @@ export const deposits = pgTable(
       .notNull()
       .references(() => users.id),
     provider: text('provider').notNull(),
-    /** e.g. Stripe PaymentIntent id. */
+    /** The processor's payment id (Coinflow paymentId), set once the payment is authorized or settled. */
     providerRef: text('provider_ref').unique(),
     amountCents: money('amount_cents').notNull(),
     status: depositStatus('status').notNull().default('pending'),

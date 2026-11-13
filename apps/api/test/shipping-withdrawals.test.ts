@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
@@ -18,7 +18,8 @@ import {
   type CoreContext,
 } from '@rip/core';
 import { buildApp } from '../src/app';
-import { fakeIdVerification, fakePayments, headerGeoProvider } from '../src/providers';
+import type { IdentityInfo, PayoutsProvider } from '../src/coinflow';
+import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
 
@@ -30,7 +31,7 @@ const ctx: CoreContext = {
   alerts: { send() {} },
   now: () => new Date(),
 };
-const WEBHOOK_SECRET = 'whsec_test_shipping';
+const WEBHOOK_KEY = 'cf-validation-key-shipping';
 const REGION = { 'x-dev-region': 'US-NC' };
 const PASSWORD = 'correct horse battery';
 const admin = { type: 'system', name: 'test' } as const;
@@ -64,6 +65,26 @@ async function makePack(slug: string, values: number[]): Promise<string> {
   return pack.id;
 }
 
+// Like Coinflow: SSN last four 0000 needs the hosted ID + selfie step; anything else passes at once.
+const kycCalls: IdentityInfo[] = [];
+const linked = new Set<string>();
+const testPayouts: PayoutsProvider = {
+  name: 'test',
+  async verifyIdentity(info) {
+    kycCalls.push(info);
+    return info.ssnLast4 === '0000' ? { status: 'pending', url: 'https://verify.example/selfie' } : { status: 'verified', url: null };
+  },
+  async payoutAccountLinkUrl(userId) {
+    return `https://bank-link.example/${userId}`;
+  },
+  async payoutAccount(userId) {
+    return linked.has(userId) ? { token: 'bank_tok', label: 'Bank ••••1234', speed: 'standard' } : null;
+  },
+  async sendPayout({ withdrawalId }) {
+    return { reference: `test:${withdrawalId}` };
+  },
+};
+
 beforeAll(async () => {
   await truncateAll();
   await ensureSystemAccounts(handle.db);
@@ -75,11 +96,11 @@ beforeAll(async () => {
     identity: (await testIdentity()).verifier,
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
-    stripeWebhookSecret: WEBHOOK_SECRET,
+    coinflowWebhookKey: WEBHOOK_KEY,
     logger: false,
   };
   closed = await buildApp(base);
-  open = await buildApp({ ...base, withdrawalsEnabled: true, idVerification: fakeIdVerification });
+  open = await buildApp({ ...base, withdrawalsEnabled: true, payouts: testPayouts });
   cheapPack = await makePack('cheap', [4500, 5000, 6000, 7000, 8000, 9000]);
   dearPack = await makePack('dear', [12000, 15000, 18000, 20000]);
 });
@@ -98,6 +119,12 @@ async function signIn(app: FastifyInstance, email = `${randomUUID()}@test.local`
   const res = await app.inject({ method: 'PUT', url: '/me/eligibility', headers: auth(token), payload: { region: 'NC', acceptTerms: true } });
   expect(res.statusCode).toBe(200);
   return token;
+}
+
+/** Legal name, birthday and address: what the ID check is run against. */
+async function completeProfile(app: FastifyInstance, token: string) {
+  expect((await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } })).statusCode).toBe(200);
+  expect((await app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } })).statusCode).toBe(200);
 }
 
 const auth = (token: string, extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...extra });
@@ -228,13 +255,27 @@ describe('Withdrawals', () => {
 
   it('need an ID check and only pay out money that has been played', async () => {
     const token = await signIn(open);
+    await completeProfile(open, token);
     await deposit(open, token, 5000);
     const withdraw = (cents: string, idem = key()) =>
       open.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': idem }), payload: { amountCents: cents } });
 
     expect((await withdraw('1000')).json().error.code).toBe('KYC_REQUIRED');
-    const id = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token) });
-    expect(id.json()).toMatchObject({ status: 'verified' });
+    // No bank linking before the ID check.
+    expect((await open.inject({ method: 'POST', url: '/me/payout-account/link', headers: auth(token) })).json().error.code).toBe('KYC_REQUIRED');
+    const id = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '1234' } });
+    expect(id.json()).toMatchObject({ status: 'verified', verificationUrl: null });
+    // The check gets what sign-up collected, plus the SSN's last four.
+    expect(kycCalls.at(-1)).toMatchObject({ firstName: 'Test', lastName: 'User', dateOfBirth: '1990-04-12', ssnLast4: '1234', address: { region: 'NC', country: 'US' } });
+
+    // Then a bank account or debit card, linked on the provider's page.
+    const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
+    expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
+    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: null });
+    const link = await open.inject({ method: 'POST', url: '/me/payout-account/link', headers: auth(token) });
+    expect(link.json()).toEqual({ url: `https://bank-link.example/${userId}` });
+    linked.add(userId);
+    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Bank ••••1234' } });
 
     // Deposited money hasn't been played yet.
     let w = (await open.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
@@ -272,20 +313,27 @@ describe('Withdrawals', () => {
     expect(report).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 
-  it('records Stripe Identity results from the webhook', async () => {
+  it('sends the user to finish the ID check when it needs more, and records the result from the webhook', async () => {
     const token = await signIn(open);
-    const me = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json();
-    const userId: string = me.user.id;
-    const send = (type: string) => {
-      const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, data: { object: { id: 'vs_1', metadata: { userId } } } });
-      const t = Math.floor(Date.now() / 1000);
-      const v1 = createHmac('sha256', WEBHOOK_SECRET).update(`${t}.${body}`).digest('hex');
-      return open.inject({ method: 'POST', url: '/webhooks/stripe', headers: { 'content-type': 'application/json', 'stripe-signature': `t=${t},v1=${v1}` }, payload: body });
-    };
+    await completeProfile(open, token);
+    const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
     const kyc = async () => (await handle.db.select({ k: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId)))[0]!.k;
-    expect((await send('identity.verification_session.requires_input')).statusCode).toBe(200);
+    const bad = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '12a4' } });
+    expect(bad.statusCode).toBe(400);
+    const started = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '0000' } });
+    expect(started.json()).toEqual({ status: 'pending', verificationUrl: 'https://verify.example/selfie' });
+    expect(await kyc()).toBe('pending');
+
+    const send = (eventType: string) =>
+      open.inject({
+        method: 'POST',
+        url: '/webhooks/coinflow',
+        headers: { 'content-type': 'application/json', authorization: WEBHOOK_KEY },
+        payload: JSON.stringify({ eventType, category: 'KYC', created: new Date().toISOString(), data: { wallet: userId } }),
+      });
+    expect((await send('KYC Failure')).statusCode).toBe(200);
     expect(await kyc()).toBe('rejected');
-    await send('identity.verification_session.verified');
+    await send('KYC Success');
     expect(await kyc()).toBe('verified');
   });
 });

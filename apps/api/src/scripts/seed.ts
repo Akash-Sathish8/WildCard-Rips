@@ -255,7 +255,7 @@ async function main() {
       .values({ email: DEMO_EMAIL, displayName: 'Demo', passwordHash: await hashPassword(DEMO_PASSWORD), legalFirstName: 'Demo', legalLastName: 'User', claimedDateOfBirth: '1995-06-15', homeRegion: 'NC', termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION, onboardedAt: new Date() })
       .returning();
     await db.insert(schema.addresses).values({ userId: demo!.id, line1: '100 E Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' });
-    await startDeposit(ctx, fakePayments, { userId: demo!.id, amountCents: 100_000n, idempotencyKey: 'seed-demo-deposit', geo: { ipRegion: 'US-NC', addressRegion: null } });
+    await startDeposit(ctx, fakePayments, { userId: demo!.id, amountCents: 100_000n, idempotencyKey: 'seed-demo-deposit', geo: { ipRegion: 'US-NC', addressRegion: null }, payer: { email: DEMO_EMAIL, firstName: 'Demo', lastName: 'User', address: null, ip: '127.0.0.1' } });
     const shown = process.env.NODE_ENV === 'production' ? '(REVIEW_ACCOUNT_PASSWORD)' : DEMO_PASSWORD;
     console.log(`Users: admin@rip.local (admin), ${DEMO_EMAIL} / ${shown} ($1,000.00). Sign in with POST /auth/email/start; dev responses include devCode.`);
   } finally {

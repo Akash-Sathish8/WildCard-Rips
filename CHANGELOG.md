@@ -1,5 +1,32 @@
 # Changelog
 
+## Payments: Coinflow instead of Stripe
+
+- **Deposits go through Coinflow's hosted checkout** (card and Apple Pay) instead of Stripe's
+  PaymentSheet. The API asks Coinflow for a checkout link per deposit, bound to the deposit, the
+  user and the device's IP, with `idempotencyKey = deposit:<id>` so one deposit can't be charged
+  twice. The app shows it in a web view and listens for Coinflow's success message and its
+  redirect to `wildcardrips://coinflow/return`. Coinflow's `Settled` webhook
+  (`POST /webhooks/coinflow`, HMAC or validation-key auth) credits the exact subtotal.
+  - A declined card keeps the deposit open; Authorized/Voided track whether it is paid.
+  - A second payment for one deposit is refunded.
+  - Chargebacks and dashboard refunds raise critical alerts.
+  - A payment landing after account deletion is refunded once, even if the webhook is retried.
+- **Withdrawals (still off) use Coinflow too:**
+  - Coinflow KYC on the sign-up details plus the SSN's last four, with Coinflow's ID + selfie page
+    when it needs more; this replaces Stripe Identity.
+  - A bank account or debit card linked on Coinflow's hosted page.
+  - `ops wd:send <id>` pays out from the Coinflow balance.
+  - A withdrawal now needs a linked account (`PAYOUT_ACCOUNT_REQUIRED`).
+- **Removed:** the Stripe SDK, the Apple Pay entitlement and merchant ID setting,
+  `STRIPE_*` / `IDENTITY_PROVIDER`, `/webhooks/stripe`, `CardDepositUITests` and
+  `tools/payments/stripe_e2e.py`.
+- **New settings:** `PAYMENTS_PROVIDER=coinflow`, `PAYOUTS_PROVIDER`, `COINFLOW_ENV`,
+  `COINFLOW_API_KEY`, `COINFLOW_MERCHANT_ID`, `COINFLOW_WEBHOOK_KEY`, `COINFLOW_RETURN_URL`,
+  `SUPPORT_EMAIL`.
+- Built from Coinflow's docs. It has not run against Coinflow yet; the open questions and the
+  sandbox test plan are in `TODO-payments.md`.
+
 ## The vault's W, smooth promo footage
 
 - **The W on the vault door is the icon's W**: the same single stroke with round ends and a

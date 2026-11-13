@@ -4,7 +4,8 @@ import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompi
 import { DomainError, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, userForToken, type UserRow } from './auth';
 import type { AppleTokenClient, IdentityVerifier } from './identity';
-import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider, type IdVerificationProvider } from './providers';
+import type { PayoutsProvider } from './coinflow';
+import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
 import { registerRoutes } from './routes';
 
 export interface AppDeps {
@@ -19,11 +20,12 @@ export interface AppDeps {
   sessionSecret: string;
   /** Return login codes in the response (console email, non-production). */
   exposeDevCodes: boolean;
-  stripeWebhookSecret?: string;
+  /** Coinflow's Webhook Validation Key. Unset: /webhooks/coinflow answers 404. */
+  coinflowWebhookKey?: string;
   /** Cash withdrawals switched on (WITHDRAWALS_ENABLED). Default off. */
   withdrawalsEnabled?: boolean;
-  /** ID checks before the first withdrawal. Defaults to the fake provider. */
-  idVerification?: IdVerificationProvider;
+  /** ID checks, payout accounts and payouts for withdrawals. Defaults to the fake provider. */
+  payouts?: PayoutsProvider;
   /** Behind Cloudflare: refuse requests that didn't come through it (they lack this secret). */
   originSecret?: string;
   /** The visitor's IP, for rate limits and session records. Defaults to the socket address. */

@@ -98,7 +98,7 @@ describe('API main flow', () => {
 
     const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-000001' }), payload: { amountCents: '10000' } });
     expect(dep.statusCode).toBe(200);
-    expect(dep.json()).toMatchObject({ deposit: { status: 'succeeded', amountCents: '10000' }, clientSecret: null, balanceCents: '10000' });
+    expect(dep.json()).toMatchObject({ deposit: { status: 'succeeded', amountCents: '10000' }, checkoutUrl: null, balanceCents: '10000' });
     const depAgain = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-000001' }), payload: { amountCents: '10000' } });
     expect(depAgain.json().balanceCents).toBe('10000');
 

@@ -1,5 +1,30 @@
 # WildCard to-do
 
+## Web launch (decided 2026-11-12: web first, invite-only, real money)
+
+Plan and every decision: the Google Doc "WildCard: Decisions log" and [docs/decisions.md](docs/decisions.md).
+
+Done:
+- [x] API serves the web app: cookie sessions + CSRF guard, CORS, invite-only sign-up (`ops invite:*`), forgot password, re-auth before deletion, Google web client, Coinflow return to the web, bottle photos with credits, lighter pull lists.
+- [x] Session timeouts actually apply on Neon (`options` startup parameter); suite passes on Postgres 18.
+- [x] `@rip/fairness` (browser verifier); `apps/web` foundation (tokens, client, shell); parity harness (`apps/web/parity`).
+- [x] Neon project `wildcard` (ripswildcard@gmail.com): `production` (migrated) + `staging` (own password). Credentials in `~/.config/wildcard/`.
+- [x] Google OAuth web client "WildCard Web"; MapKit JS token (app.ripwildcard.com).
+- [x] Deploy config: `apps/api/deploy` (Worker + Container), Dockerfile (PID 1, migrate under lock), dry-run passes.
+- [x] Private GitHub repo + CI (Actions enabled 2026-11-13).
+
+Needs a person (cards, logins):
+- [ ] Cloudflare (ripswildcard account): Workers Paid plan ($5/mo) and enable R2. Optionally add akakash.sathish@gmail.com as Super Administrator so the dashboard works from the usual login.
+- [ ] Resend: account as ripswildcard@gmail.com (Google sign-in), then verify ripwildcard.com (DNS records go in Cloudflare).
+- [ ] Neon: paid plan for the Wildcard org (point-in-time restore; the free plan keeps 6 hours).
+
+Engineering, in order:
+- [ ] Finish the web port to pixel parity (in progress: art, packs, collection, wallet + shipping, profile + fairness, onboarding, rip).
+- [ ] R2 bucket `wildcard-img` on img.ripwildcard.com; `tools/images/upload.sh`; seed with `IMAGE_BASE_URL`.
+- [ ] Deploy staging (API + web on app-staging.ripwildcard.com behind Cloudflare Access), end-to-end smoke test, then production API (needs Coinflow live keys) and app.ripwildcard.com.
+- [ ] Health checks / alerts in Cloudflare on `/health/ready`.
+- [ ] Launch day site copy (apps/site): "Join the waitlist" → "Request an invite" + "Sign in" to app.ripwildcard.com; drop "on iPhone" (meta description, OG, hero eyebrow and note, closing line, FAQ "Adults 18+ on iPhone", "Apple Pay or card"). Terms/Privacy: the website, cookies, Coinflow and Neon as processors, the Delaware C corp as operator (lawyer reviews), bump `TERMS_VERSION`.
+
 Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on `feat/onboarding`).
 
 ## Public launch checklist (written 2026-11-12)

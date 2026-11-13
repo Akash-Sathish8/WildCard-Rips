@@ -4,8 +4,11 @@ Digital pack rips backed by real, vaulted fragrances. Buy a pack, rip it, get
 a real bottle: vault it, sell it back at a decaying share of fair market value,
 or ship it. Colognes first; categories are plug-ins.
 
-- `apps/ios`: SwiftUI iOS app (the only client)
+- `apps/web`: the web app (Vite + React), app.ripwildcard.com. A screen-for-screen port of the iOS app ([porting brief](apps/web/PORTING.md)); launches first
+- `apps/ios`: SwiftUI iOS app
 - `apps/api`: Fastify API server. The contract is [`docs/api-contract.md`](docs/api-contract.md)
+- `apps/site`: the marketing site, ripwildcard.com (static, Cloudflare Pages)
+- `packages/fairness`: the provably-fair draw steps and a WebCrypto verifier (browsers and Node)
 - `packages/core`: ledger, pack engine, fairness, buyback, compliance (no category code)
 - `packages/categories/fragrances`: the fragrance (cologne) plug-in; `_template` to start a new one ([guide](packages/categories/README.md))
 - `packages/db`: Drizzle schema, migrations (including the SQL ledger guards)
@@ -52,21 +55,49 @@ re-solves the mock's weights (packs stay at 90% EV on the shown value), and the 
 with no retail keep showing the old guide price. `prices.py export` adds rows for new catalog bottles and
 keeps what's filled in.
 
-## Production (Railway behind Cloudflare)
+## Production (Cloudflare Containers + Neon)
 
-`Dockerfile` and `railway.json` build and run `apps/api`; every deploy applies new migrations
-first. The API refuses to start with `NODE_ENV=production` unless these are real:
+The API runs as one Cloudflare Container behind a Worker on `api.ripwildcard.com`
+(`apps/api/deploy`, ripswildcard Cloudflare account). The Worker sets the visitor's IP and
+location headers from Cloudflare and adds the origin secret; a 5-minute cron keeps the container
+warm. The container (the repo's `Dockerfile`) applies new migrations under an advisory lock at boot,
+then serves. The database is Neon (project `wildcard`: branches `production` and `staging`).
+
+```sh
+cd apps/api/deploy
+npx -y wrangler@4.156.0 secret put DATABASE_URL            # and the other secrets listed in wrangler.jsonc
+npx -y wrangler@4.156.0 deploy                             # production
+npx -y wrangler@4.156.0 deploy --env staging               # api-staging.ripwildcard.com (fake payments)
+```
+
+Deploying needs Docker running (Docker Desktop: put `/Applications/Docker.app/Contents/Resources/bin`
+first on `PATH`) and the Workers Paid plan on the account. The API refuses to start with
+`NODE_ENV=production` unless these are real:
 
 | Setting | Why |
 |---|---|
-| `GEOIP_PROVIDER=cloudflare`, `ORIGIN_SECRET` | Location comes from Cloudflare's visitor location headers. Cloudflare adds `X-Origin-Secret` to every request (Transform Rule); anything without it gets `403`, so the Railway URL can't be used to skip Cloudflare. `/health` is exempt for Railway's health check. |
-| `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` | Login codes are emailed, never logged. Register the sender with Apple (Sign in with Apple for Email Communication) or codes won't reach Hide My Email addresses. |
+| `GEOIP_PROVIDER=cloudflare`, `ORIGIN_SECRET` | Location comes from Cloudflare (the Worker sets the headers). Requests without the secret get `403`. `/health` and `/health/ready` are exempt. |
+| `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` | Login and reset codes are emailed, never logged. Register the sender with Apple (Sign in with Apple for Email Communication) or codes won't reach Hide My Email addresses. |
+| `PAYMENTS_PROVIDER=coinflow` + `COINFLOW_*` | Fake payments are refused in production. |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Deleting an account revokes its Apple token. |
-| `GOOGLE_IOS_CLIENT_ID` | Optional; unset turns Google sign-in off. |
+| `WEB_ORIGINS`, `COINFLOW_RETURN_URL_WEB` | The web app's origin (CORS, cookie CSRF check) and where Coinflow sends web users back. |
+| `GOOGLE_IOS_CLIENT_ID`, `GOOGLE_CLIENT_IDS` | Optional; the iOS and web OAuth clients. Unset turns Google sign-in off. |
+| `INVITE_ONLY` | `true` for the invite-only launch: only emails added with `ops invite:add` / `invite:import` can sign up. |
 | `REVIEW_ACCOUNT_EMAIL`, `REVIEW_ACCOUNT_CODE` | Optional; App Review's account signs in with a fixed code. `REVIEW_ACCOUNT_PASSWORD` is read by `pnpm db:seed`, which creates the account. |
 
-Also set `DATABASE_URL`, `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`. Seed once after the first
-deploy (`pnpm db:seed`). `apps/site` is the static site (privacy, terms, help) the app links to.
+Also set `DATABASE_URL` (Neon's direct, unpooled host), `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`.
+Seed once after the first deploy (`IMAGE_BASE_URL=https://img.ripwildcard.com/bottles pnpm db:seed`);
+bottle photos are uploaded with `tools/images/upload.sh`.
+
+## Web app (`apps/web`)
+
+```sh
+pnpm --filter @rip/api dev        # API on :4000
+pnpm --filter @rip/web dev        # app on http://localhost:5173 (signs in against the local API)
+```
+
+`apps/web/parity/` compares the web app with the iOS app screen by screen (simulator vs WebKit,
+same data): see [`apps/web/PORTING.md`](apps/web/PORTING.md).
 
 ## Checks
 

@@ -2,13 +2,13 @@
 # (Homebrew postgresql@16 + redis work just as well; see README.)
 services:
   postgres:
-    image: postgres:16
+    image: postgres:18
     environment:
       POSTGRES_USER: rip
       POSTGRES_PASSWORD: rip
       POSTGRES_DB: rip_dev
     ports: ["5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes: [pgdata:/var/lib/postgresql] # the postgres:18 image keeps data under /var/lib/postgresql/18
   redis:
     image: redis:7
     ports: ["6379:6379"]

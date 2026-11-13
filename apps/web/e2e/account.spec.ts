@@ -1,0 +1,145 @@
+/**
+ * Journeys 5-7, the account's edges: forgetting the password, deleting the account (fresh
+ * session, and an old one that has to sign in again first), and a session revoked mid-use.
+ */
+import { expect, test } from '@playwright/test';
+import { OLD_PASSWORD, ageSession, createSession, createUser, deposit, revokeSession, signIn, sql } from './support/backend';
+import { enterCode, expectPacks, expectSignedIn, expectSignedOut, openTab, submitEmailAndPassword } from './support/ui';
+
+const NEW_PASSWORD = 'e2e-brand-new-password';
+
+test('forgot password: reset with the emailed code, signed in; the old password is refused', async ({ page, context }) => {
+  const user = createUser({ tag: 'forgot', password: true });
+  // Signed in on another device too: the reset ends that session.
+  const otherDevice = createSession(user.id);
+  await signIn(context, user);
+  await page.goto('/');
+  await expectPacks(page);
+
+  // Sign out (Profile), then the email step.
+  await openTab(page, 'Profile');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expectSignedOut(page);
+  await page.getByRole('button', { name: 'Continue with email' }).click();
+  await page.getByRole('textbox', { name: 'Email' }).fill(user.email);
+
+  // Forgot → the address carries over → Send code.
+  await page.getByRole('button', { name: 'Forgot password?' }).click();
+  await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+  await expect(page.getByText("We'll email you a code to set a new password.")).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue(user.email);
+  const started = page.waitForResponse((r) => r.url().endsWith('/auth/password/reset/start'));
+  await page.getByRole('button', { name: 'Send code' }).click();
+  const { devCode } = (await (await started).json()) as { devCode?: string };
+  expect(devCode).toMatch(/^\d{6}$/);
+
+  // The code (filled in from the dev response, or typed) and a new password.
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await expect(page.getByText(`Enter the code sent to ${user.email} and choose a new password.`)).toBeVisible();
+  const code = page.getByRole('textbox', { name: '6-digit code' });
+  if ((await code.inputValue()) === '') await code.fill(devCode!);
+  await expect(code).toHaveValue(devCode!);
+  const setPassword = page.getByRole('button', { name: 'Set password' });
+  await page.getByLabel('New password').fill('short');
+  await expect(setPassword).toBeDisabled();
+  await expect(page.getByText('At least 8 characters.')).toBeVisible();
+  await page.getByLabel('New password').fill(NEW_PASSWORD);
+  await setPassword.click();
+  // Signed in where they left off (Profile, the URL they signed out from).
+  await expectSignedIn(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  expect(sql(`select (revoked_at is not null)::text from sessions where token_hash = encode(sha256('${otherDevice}'::bytea), 'hex')`)).toBe('true');
+
+  // The old password no longer works…
+  await openTab(page, 'Profile');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expectSignedOut(page);
+  await page.getByRole('button', { name: 'Continue with email' }).click();
+  const refused = await submitEmailAndPassword(page, user.email, OLD_PASSWORD);
+  expect(refused.status()).toBe(401);
+  await expect(page.getByRole('alert')).toHaveText('Wrong email or password.');
+  // …but the stale 401 isn't treated as an expired session: still on the email step.
+  await expect(page.getByRole('heading', { name: 'Sign in with email' })).toBeVisible();
+
+  // …and the new one does.
+  const started2 = await submitEmailAndPassword(page, user.email, NEW_PASSWORD);
+  expect(started2.status()).toBe(200);
+  expect(((await started2.json()) as { newAccount: boolean }).newAccount).toBe(false);
+  await enterCode(page, user.email, started2);
+  await expectSignedIn(page);
+});
+
+test('delete account with a fresh session: confirmed, then signed out', async ({ page, context }) => {
+  const user = createUser({ tag: 'delete' });
+  await deposit(user, 25);
+  await signIn(context, user);
+  await page.goto('/');
+  await expectPacks(page);
+
+  await openTab(page, 'Profile');
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
+  await expect(confirm).toBeVisible();
+  // It says what is given up.
+  await expect(confirm).toContainText("You'll give up your $25.00 balance. Your account will be gone for good. This can't be undone.");
+  // Cancel first: nothing happens.
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  const deleted = page.waitForResponse((r) => r.url().endsWith('/me') && r.request().method() === 'DELETE');
+  await confirm.getByRole('button', { name: 'Delete account' }).click();
+  expect((await deleted).status()).toBe(200);
+  await expectSignedOut(page);
+
+  // Gone for good: the row is blanked and no session is left; a reload stays signed out.
+  expect(sql(`select (deleted_at is not null)::text || ',' || (email = '${user.email}')::text from users where id = '${user.id}'`)).toBe('true,false');
+  expect(sql(`select count(*) from sessions where user_id = '${user.id}' and revoked_at is null`)).toBe('0');
+  await page.reload();
+  await expectSignedOut(page);
+});
+
+test('delete account with an old session: REAUTH_REQUIRED asks to sign in again', async ({ page, context }) => {
+  const user = createUser({ tag: 'reauth' });
+  await signIn(context, user);
+  await page.goto('/');
+  await expectPacks(page);
+  // The session was opened 11 minutes ago (deleting needs a sign-in within the last 10).
+  ageSession(user.token, 11);
+
+  await openTab(page, 'Profile');
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
+  await expect(confirm).toContainText("Your account and everything in it will be gone for good. This can't be undone.");
+  const refused = page.waitForResponse((r) => r.url().endsWith('/me') && r.request().method() === 'DELETE');
+  await confirm.getByRole('button', { name: 'Delete account' }).click();
+  expect((await refused).status()).toBe(403);
+
+  const alert = page.getByRole('alertdialog', { name: "Couldn't delete your account" });
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText('For your security, sign in again, then delete your account.');
+  await alert.getByRole('button', { name: 'Sign in again' }).click();
+  await expectSignedOut(page);
+  // The account is still there; only this session ended.
+  expect(sql(`select (deleted_at is null)::text from users where id = '${user.id}'`)).toBe('true');
+  expect(sql(`select count(*) from sessions where user_id = '${user.id}' and revoked_at is null`)).toBe('0');
+});
+
+test('a session revoked mid-use: the next request returns to sign-in', async ({ page, context }) => {
+  const user = createUser({ tag: 'revoked' });
+  await signIn(context, user);
+  await page.goto('/');
+  await expectPacks(page);
+  await openTab(page, 'Profile');
+
+  revokeSession(user.token);
+
+  // The next screen that asks the API (the wallet) gets a 401 and the app signs out.
+  const answered = page.waitForResponse((r) => r.url().endsWith('/wallet'));
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Wallet' }).click();
+  expect((await answered).status()).toBe(401);
+  await expectSignedOut(page);
+  await page.reload();
+  await expectSignedOut(page);
+});

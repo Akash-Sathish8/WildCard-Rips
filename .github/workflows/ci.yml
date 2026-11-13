@@ -35,3 +35,39 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+
+  # The web app against a real local API on a throwaway database (apps/web/playwright.config.ts):
+  # every journey in WebKit and Chromium, at phone and desktop sizes, with fake payments.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: rip
+          POSTGRES_PASSWORD: rip
+          POSTGRES_DB: rip_e2e_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rip" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgres://rip:rip@localhost:5432/rip_e2e_test
+      E2E_WORKERS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @rip/web exec playwright install --with-deps chromium webkit
+      - run: pnpm --filter @rip/web e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            apps/web/test-results/e2e-report
+            apps/web/test-results/e2e-api.log
+          retention-days: 7

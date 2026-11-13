@@ -434,7 +434,6 @@ export function VaultOpening(props: VaultOpeningProps) {
 
     const tint: RGB = [v('tintR'), v('tintG'), v('tintB')];
     const light = v('light');
-    const surge = v('surge');
     const atmosphere = tl.atmosphere.value(t);
 
     // Canvases share one setup: stage-sized, device pixels, camera transform.
@@ -492,7 +491,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     // The vault's light and smoke.
     const a = air.current;
     const airScale = frozen ? dpr : dpr * q.air;
-    const lit = light * (1 + 0.55 * surge);
+    const lit = v('air');
     const airTime = reduced ? 12 : wall % 3600;
     if (a && glowRef.current && smokeRef.current) {
       for (const [layer, el] of [[a.glow, glowRef.current], [a.smoke, smokeRef.current]] as const) {

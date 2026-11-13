@@ -49,6 +49,9 @@ const TENSION = [3.0, 3.3, 3.6, 3.9, 4.2, 4.5, 4.7, 4.9, 5.0, 5.15, 5.3, 5.37];
 /** Act 3: the blast, the smoke and the shape, the climb, the reveal. */
 const RELEASE_COMMON = [5.4, 5.45, 5.55, 5.7, 5.9, 6.1, 6.4, 6.9, 7.2, 7.45, 7.7, 8.2];
 const RELEASE_LEGENDARY = [5.4, 5.55, 5.9, 6.4, 7.0, 7.5, 8.0, 8.5, 9.1, 9.3, 9.7, 10.5];
+/** Around each reveal, where the light surges (common 7.34, legendary 9.06). */
+const REVEAL_COMMON = [7.38, 7.55];
+const REVEAL_LEGENDARY = [9.0, 9.2, 9.4, 9.6];
 
 const name = (s: number) => s.toFixed(2).replace('.', '_');
 
@@ -57,6 +60,8 @@ export const RIP_STATES: ParityState[] = [
   ...TENSION.map((s) => rip(`rip-tension-${name(s)}`, 'legendary', s, { settle: 4 })),
   ...RELEASE_COMMON.map((s) => rip(`rip-common-${name(s)}`, 'common', s)),
   ...RELEASE_LEGENDARY.map((s) => rip(`rip-legendary-${name(s)}`, 'legendary', s)),
+  ...REVEAL_COMMON.map((s) => rip(`rip-common-${name(s)}`, 'common', s)),
+  ...REVEAL_LEGENDARY.map((s) => rip(`rip-legendary-${name(s)}`, 'legendary', s)),
   // The decision panel, once the value has counted up, per tier.
   ...(Object.keys(BOTTLES) as Tier[]).map((tier) => rip(`rip-decision-${tier}`, tier, 12, { settle: 9 })),
   // The purchase refused (no balance): the mines stand down, Add funds.

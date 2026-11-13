@@ -33,6 +33,26 @@ export class Track {
     this.target = value;
   }
 
+  /** True when the last change is an animated one made at `at`. */
+  animatedAt(at: number): boolean {
+    const last = this.changes[this.changes.length - 1];
+    return last !== undefined && last.at === at && last.curve !== null;
+  }
+
+  /**
+   * A view's input changed by several withAnimation blocks in the same update (one view taking
+   * values from several states): SwiftUI sees the view's animatable data change once, animated
+   * by the last of those transactions. So an animated change at the same moment as the last one
+   * replaces it, from the same starting target.
+   */
+  setMerged(at: number, value: number, curve: Curve): void {
+    if (this.animatedAt(at)) {
+      const last = this.changes.pop()!;
+      this.target = last.value - last.delta;
+    }
+    this.set(at, value, curve);
+  }
+
   value(t: number): number {
     let base = this.initial;
     let sum = 0;

@@ -105,6 +105,15 @@ const NUMBERS = {
   smoke: 0,
   light: 0,
   surge: 0,
+  /**
+   * What VaultGlow and VaultSmoke are given: light × (1 + 0.55 surge), animated as SwiftUI does
+   * it. The views get the product of the *targets* and animate that one number (multiplying the
+   * two animated values instead dims the reveal's flare, the surge landing on a light still
+   * rising); and when light and surge change in separate withAnimation blocks of one update (the
+   * reveal), the view's change runs on the last block's curve. VaultSmoke's `smoke` goes with it
+   * (see syncViews).
+   */
+  air: 0,
   wash: 0,
   tintR: 0,
   tintG: 0,
@@ -190,9 +199,28 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     }
     now += T(s);
   };
-  const set = (name: TrackName, v: number) => tracks[name].set(now, v);
+  /**
+   * After light, surge or smoke changes: what the glow and the smoke views are given. Each view
+   * animates all of its inputs together, on the curve of the last withAnimation that touched
+   * them in this update.
+   */
+  const syncViews = (curve: Curve | null) => {
+    const air = tracks.light.goal * (1 + 0.55 * tracks.surge.goal);
+    if (curve === null) {
+      if (air !== tracks.air.goal) tracks.air.set(now, air);
+      return;
+    }
+    if (air !== tracks.air.goal || tracks.air.animatedAt(now)) tracks.air.setMerged(now, air, curve);
+    if (tracks.smoke.animatedAt(now)) tracks.smoke.setMerged(now, tracks.smoke.goal, curve);
+  };
+  const viewInput = (name: string) => name === 'light' || name === 'surge' || name === 'smoke';
+  const set = (name: TrackName, v: number) => {
+    tracks[name].set(now, v);
+    if (viewInput(name)) syncViews(null);
+  };
   const anim = (curve: Curve, changes: Partial<Record<TrackName, number>>) => {
     for (const [k, v] of Object.entries(changes)) tracks[k as TrackName].set(now, v, curve);
+    if (Object.keys(changes).some(viewInput)) syncViews(curve);
   };
   const tint = (curve: Curve | null, c: RGB) => {
     tracks.tintR.set(now, c[0], curve);
@@ -436,6 +464,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     tl.exitKind = input.exit.kind;
     const c = easeOut(0.7);
     tracks.light.set(now, 0.5, c);
+    syncViews(c);
     tracks.wash.set(now, tracks.wash.goal * 0.6, c);
     tracks.exit.set(now, 1, input.reduced ? Motion.fade() : Motion.momentum());
   }

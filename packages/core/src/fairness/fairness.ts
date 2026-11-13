@@ -11,10 +11,14 @@
  * (plain code-unit string comparison). Modulo bias is at most
  * totalWeight / 2^256, which is negligible for any realistic pool.
  *
- * This file is dependency-free (node:crypto only) so it can be published
- * verbatim as the reference verifier.
+ * The order, roll and selection steps live in @rip/fairness (shared with the web
+ * app's verifier); this file adds the synchronous node:crypto hashing the server
+ * draws with inside the purchase transaction.
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { assertDrawInputs, canonicalizePool as canonicalOrder, isValidClientSeed, rollFromHmac, selectIndex, totalWeightOf } from '@rip/fairness';
+
+export { isValidClientSeed, rollFromHmac, selectIndex, totalWeightOf };
 
 export interface PoolSnapshotEntry {
   entryId: string;
@@ -32,19 +36,12 @@ export interface DrawResult {
   snapshot: PoolSnapshotEntry[];
 }
 
-const CLIENT_SEED_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const SERVER_SEED_RE = /^[0-9a-f]{64}$/;
-
 export function generateServerSeed(): string {
   return randomBytes(32).toString('hex');
 }
 
 export function generateClientSeed(): string {
   return randomBytes(12).toString('base64url');
-}
-
-export function isValidClientSeed(seed: string): boolean {
-  return CLIENT_SEED_RE.test(seed);
 }
 
 export function hashServerSeed(serverSeed: string): string {
@@ -55,34 +52,9 @@ export function computeHmac(serverSeed: string, clientSeed: string, nonce: numbe
   return createHmac('sha256', Buffer.from(serverSeed, 'utf8')).update(`${clientSeed}:${nonce}`, 'utf8').digest('hex');
 }
 
+/** Canonical order (ascending itemId), keeping only the snapshot's fields. */
 export function canonicalizePool(entries: readonly PoolSnapshotEntry[]): PoolSnapshotEntry[] {
-  return [...entries]
-    .map((e) => ({ entryId: e.entryId, itemId: e.itemId, weight: e.weight }))
-    .sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : 0));
-}
-
-export function totalWeightOf(pool: readonly PoolSnapshotEntry[]): bigint {
-  let total = 0n;
-  for (const e of pool) {
-    if (!Number.isSafeInteger(e.weight) || e.weight <= 0) throw new RangeError(`invalid weight ${e.weight}`);
-    total += BigInt(e.weight);
-  }
-  return total;
-}
-
-export function rollFromHmac(hmacHex: string, totalWeight: bigint): bigint {
-  if (totalWeight <= 0n) throw new RangeError('pool is empty');
-  return BigInt(`0x${hmacHex}`) % totalWeight;
-}
-
-/** Index of the entry selected by `roll` when walking cumulative weights. */
-export function selectIndex(pool: readonly PoolSnapshotEntry[], roll: bigint): number {
-  let cumulative = 0n;
-  for (let i = 0; i < pool.length; i++) {
-    cumulative += BigInt(pool[i]!.weight);
-    if (roll < cumulative) return i;
-  }
-  throw new RangeError('roll exceeds total weight');
+  return canonicalOrder(entries.map((e) => ({ entryId: e.entryId, itemId: e.itemId, weight: e.weight })));
 }
 
 export function draw(params: {
@@ -91,9 +63,7 @@ export function draw(params: {
   nonce: number;
   pool: readonly PoolSnapshotEntry[];
 }): DrawResult {
-  if (!SERVER_SEED_RE.test(params.serverSeed)) throw new RangeError('malformed server seed');
-  if (!isValidClientSeed(params.clientSeed)) throw new RangeError('malformed client seed');
-  if (!Number.isSafeInteger(params.nonce) || params.nonce < 0) throw new RangeError('malformed nonce');
+  assertDrawInputs(params.serverSeed, params.clientSeed, params.nonce);
   const snapshot = canonicalizePool(params.pool);
   const totalWeight = totalWeightOf(snapshot);
   const hmacHex = computeHmac(params.serverSeed, params.clientSeed, params.nonce);

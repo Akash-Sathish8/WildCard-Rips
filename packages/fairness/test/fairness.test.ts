@@ -1,0 +1,52 @@
+import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { drawAsync, hmacHex, sha256Hex, verifyPull, type PoolEntry } from '../src/index';
+
+const SEED = 'ab'.repeat(32);
+
+describe('WebCrypto verifier', () => {
+  it('matches the vectors the iOS verifier is pinned to (RipTests.FairnessTests)', async () => {
+    expect(await sha256Hex(SEED)).toBe('271a413bd339c5709fdceaec41f14f11e9fbfb5042d72d331c65f32b284cd09a');
+    expect(await hmacHex(SEED, 'client', 0)).toBe('40095a59419ed3c90ade123e7c09244b5336babc594608cc31e0d3541c88ed35');
+    const pool = Array.from({ length: 10 }, (_, i) => ({ itemId: `item-${i}`, weight: i + 1 }));
+    const d = await drawAsync({ serverSeed: SEED, clientSeed: 'client', nonce: 0, pool });
+    expect(d).toMatchObject({ totalWeight: 55n, roll: 22n, selectedIndex: 6, selectedItemId: 'item-6' });
+  });
+
+  it('agrees with node:crypto on random seeds, nonces and pools', async () => {
+    for (let i = 0; i < 200; i++) {
+      const serverSeed = randomBytes(32).toString('hex');
+      const clientSeed = randomBytes(9).toString('base64url');
+      const nonce = i * 7919;
+      const mac = createHmac('sha256', Buffer.from(serverSeed, 'utf8')).update(`${clientSeed}:${nonce}`, 'utf8').digest('hex');
+      expect(await hmacHex(serverSeed, clientSeed, nonce)).toBe(mac);
+      expect(await sha256Hex(serverSeed)).toBe(createHash('sha256').update(serverSeed, 'utf8').digest('hex'));
+    }
+  });
+
+  it('verifies a genuine pull and catches each kind of tampering', async () => {
+    const pool: PoolEntry[] = [
+      { itemId: 'c', weight: 5 },
+      { itemId: 'a', weight: 1_000_000 },
+      { itemId: 'b', weight: 250 },
+    ];
+    const d = await drawAsync({ serverSeed: SEED, clientSeed: 'lucky', nonce: 3, pool });
+    const proof = {
+      serverSeedHash: await sha256Hex(SEED),
+      clientSeed: 'lucky',
+      nonce: 3,
+      hmacHex: d.hmacHex,
+      roll: d.roll.toString(),
+      totalWeight: d.totalWeight.toString(),
+      poolSnapshot: pool,
+      selectedItemId: d.selectedItemId,
+    };
+    expect((await verifyPull(proof, SEED)).valid).toBe(true);
+    expect((await verifyPull(proof, 'cd'.repeat(32))).commitmentMatches).toBe(false);
+    expect((await verifyPull({ ...proof, nonce: 4 }, SEED)).hmacMatches).toBe(false);
+    expect((await verifyPull({ ...proof, roll: '1' }, SEED)).rollMatches).toBe(false);
+    const other = d.selectedItemId === 'a' ? 'b' : 'a';
+    expect((await verifyPull({ ...proof, selectedItemId: other }, SEED)).winnerMatches).toBe(false);
+    expect((await verifyPull({ ...proof, poolSnapshot: [] }, SEED)).valid).toBe(false);
+  });
+});

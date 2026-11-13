@@ -110,6 +110,9 @@ importers:
       '@rip/db':
         specifier: workspace:*
         version: link:../db
+      '@rip/fairness':
+        specifier: workspace:*
+        version: link:../fairness
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(postgres@4.1.0)
@@ -136,6 +139,8 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
+
+  packages/fairness: {}
 
 packages:
 

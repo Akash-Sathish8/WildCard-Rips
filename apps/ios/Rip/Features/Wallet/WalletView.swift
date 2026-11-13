@@ -1,4 +1,3 @@
-import StripePaymentSheet
 import SwiftUI
 
 struct WalletView: View {
@@ -90,7 +89,18 @@ struct WalletView: View {
             .task(id: app.holdingsVersion) { await load() }
             .task { if Demo.sheet == "deposit" { depositing = true } }
             .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) { DepositSheet() }
-            .sheet(isPresented: $withdrawing, onDismiss: { Task { await load() } }) { WithdrawSheet(withdrawable: withdrawable) }
+            .sheet(isPresented: $withdrawing, onDismiss: { Task { await load() } }) { WithdrawSheet(withdrawable: withdrawable, destination: payoutLabel ?? "") }
+            .sheet(isPresented: $askingSSN, onDismiss: { Task { await load() } }) {
+                IdentitySheet { ssn in
+                    do {
+                        let session = try await app.api.startIdentityCheck(ssnLast4: ssn)
+                        await afterIdentity(session)
+                        return nil
+                    } catch {
+                        return error.localizedDescription
+                    }
+                }
+            }
             .alert("Withdraw", isPresented: Binding(get: { idMessage != nil }, set: { if !$0 { idMessage = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -99,8 +109,11 @@ struct WalletView: View {
         }
     }
 
+    @Environment(\.openURL) private var openURL
     @State private var withdrawing = false
     @State private var checkingId = false
+    @State private var askingSSN = false
+    @State private var payoutLabel: String?
     @State private var idMessage: String?
 
     private var withdrawable: Cents { wallet?.withdrawableCents ?? .zero }
@@ -111,30 +124,34 @@ struct WalletView: View {
         var parts: [String] = []
         if unplayed > .zero { parts.append("\(unplayed.formatted) from deposits is still to play.") }
         if wallet?.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
+        if wallet?.kycStatus == .pending { parts.append("Tap Withdraw to finish it.") }
         return parts.isEmpty ? "Sent to you within a few business days." : parts.joined(separator: " ")
     }
 
-    /// ID check first (once), then the amount.
+    /// ID check first (once), then a bank account or debit card (once), then the amount.
     private func startWithdraw() async {
-        guard wallet?.kycStatus == .verified else {
-            checkingId = true
-            defer { checkingId = false }
-            do {
-                let session = try await app.api.startIdentityCheck()
-                if session.status == "verified" {
-                    await load()
-                    withdrawing = true
-                } else if let id = session.verificationSessionId, let key = session.ephemeralKeySecret {
-                    switch await IdentityCheck.present(sessionId: id, ephemeralKeySecret: key) {
-                    case .completed: idMessage = "Thanks. We're checking your ID, which usually takes a few minutes."
-                    case .canceled: break
-                    case .failed(let message): idMessage = message
-                    }
-                    await load()
-                }
-            } catch {
-                idMessage = error.localizedDescription
+        checkingId = true
+        defer { checkingId = false }
+        do {
+            switch wallet?.kycStatus ?? .none {
+            case .none, .rejected:
+                askingSSN = true
+                return
+            case .pending:
+                // Still running, or the user hasn't finished Coinflow's ID page yet.
+                await afterIdentity(try await app.api.startIdentityCheck(ssnLast4: nil))
+                return
+            case .verified:
+                break
             }
+            guard let account = try await app.api.payoutAccount() else {
+                // Linked on Coinflow's page in Safari; coming back reloads the wallet.
+                openURL(try await app.api.payoutAccountLinkURL())
+                return
+            }
+            payoutLabel = account.label
+        } catch {
+            idMessage = error.localizedDescription
             return
         }
         guard withdrawable >= Cents(1_000) else {
@@ -144,6 +161,22 @@ struct WalletView: View {
             return
         }
         withdrawing = true
+    }
+
+    private func afterIdentity(_ session: IdentitySessionResponse) async {
+        switch session.status {
+        case "verified":
+            idMessage = "You're verified. Tap Withdraw to link where the money goes."
+        case "rejected":
+            idMessage = "We couldn't verify your ID. Contact support and we'll sort it out."
+        default:
+            if let link = session.verificationUrl, let url = URL(string: link) {
+                openURL(url)
+            } else {
+                idMessage = "Thanks. We're checking your ID, which usually takes a few minutes."
+            }
+        }
+        await load()
     }
 
     private func icon(_ kind: String) -> String {
@@ -171,8 +204,8 @@ struct WalletView: View {
     }
 }
 
-/// Picks an amount, then pays: instantly with the mock/fake provider, or through Stripe's card and
-/// Apple Pay sheet, after which it waits for the server to credit the deposit (Stripe's webhook).
+/// Picks an amount, then pays: instantly with the mock/fake provider, or through Coinflow's hosted
+/// checkout (card and Apple Pay), after which it waits for the server to credit the deposit (Coinflow's webhook).
 struct DepositSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -187,9 +220,7 @@ struct DepositSheet: View {
     @State private var working = false
     @State private var error: String?
     @State private var key = IdempotencyKey.make("deposit")
-    @State private var paymentSheet: PaymentSheet?
-    @State private var showingPayment = false
-    @State private var depositId: String?
+    @State private var checkout: Checkout?
     @State private var paidAwaitingCredit = false
 
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
@@ -249,15 +280,8 @@ struct DepositSheet: View {
         }
         .presentationDetents([.medium])
         .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
-        .background {
-            if let paymentSheet {
-                // Stripe's presenter only opens on a false -> true change it sees after it's mounted,
-                // so flip the flag on appear. A new sheet (retry) gets a new presenter via .id.
-                Color.clear
-                    .paymentSheet(isPresented: $showingPayment, paymentSheet: paymentSheet, onCompletion: onPayment)
-                    .onAppear { showingPayment = true }
-                    .id(ObjectIdentifier(paymentSheet))
-            }
+        .sheet(item: $checkout) { c in
+            CoinflowCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { onCheckout($0, depositId: c.depositId) }
         }
     }
 
@@ -299,14 +323,12 @@ struct DepositSheet: View {
             case "succeeded":
                 finish(balance: res.balanceCents)
             case "pending":
-                guard let secret = res.clientSecret, let publishableKey = res.publishableKey else {
+                guard let link = res.checkoutUrl, let url = URL(string: link) else {
                     // Nothing left to pay on this deposit (paid on an earlier try); wait for the credit.
                     await waitForCredit(res.deposit.id)
                     return
                 }
-                depositId = res.deposit.id
-                showingPayment = false
-                paymentSheet = CardPayment.sheet(clientSecret: secret, publishableKey: publishableKey)
+                checkout = Checkout(url: url, depositId: res.deposit.id)
                 working = false
             default:
                 key = IdempotencyKey.make("deposit")
@@ -317,19 +339,20 @@ struct DepositSheet: View {
         }
     }
 
-    private func onPayment(_ result: PaymentSheetResult) {
-        switch result {
-        case .completed:
-            if let depositId { Task { await waitForCredit(depositId) } }
-        case .canceled:
-            // Same idempotency key: tapping Add again reopens this payment rather than starting another.
-            break
-        case .failed(let failure):
-            fail(failure.localizedDescription)
+    private func onCheckout(_ outcome: CoinflowCheckoutSheet.Outcome, depositId: String) {
+        switch outcome {
+        case .paid:
+            Task { await waitForCredit(depositId) }
+        case .declined:
+            fail("That card was declined. Try another card.")
+        case .closed:
+            // Same idempotency key: tapping Add again opens a fresh checkout for this deposit. If they
+            // did pay before closing, the balance updates on its own once the webhook lands.
+            app.watchDeposit(depositId)
         }
     }
 
-    /// Stripe tells the server a moment after the card sheet closes. Check for up to ~20 s.
+    /// Coinflow tells the server a moment after the checkout finishes. Check for up to ~20 s.
     private func waitForCredit(_ id: String) async {
         working = true
         for attempt in 0..<20 {
@@ -366,4 +389,11 @@ struct DepositSheet: View {
         Haptics.shared.error()
         error = message
     }
+}
+
+/// One checkout link for one deposit, shown as a sheet.
+private struct Checkout: Identifiable {
+    let id = UUID()
+    let url: URL
+    let depositId: String
 }

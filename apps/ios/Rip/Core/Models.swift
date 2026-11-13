@@ -331,12 +331,16 @@ struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
     var decidedAt: Date? = nil
 }
 struct WithdrawalResponse: Codable, Sendable { let withdrawal: Withdrawal; let balanceCents: Cents }
-/// `verified`: done. `pending`: open Stripe's ID sheet with the session id and key.
+/// `verified`: done. `pending`: the check is running, or the user still has to finish it at
+/// `verificationUrl` (Coinflow's ID + selfie page). `rejected`: it failed.
 struct IdentitySessionResponse: Codable, Sendable {
     let status: String
-    let verificationSessionId: String?
-    let ephemeralKeySecret: String?
+    let verificationUrl: String?
 }
+/// Where withdrawals are sent, e.g. "Chase ••••1234". Linked on Coinflow's page.
+struct PayoutAccountInfo: Codable, Hashable, Sendable { let label: String }
+struct PayoutAccountResponse: Codable, Sendable { let account: PayoutAccountInfo? }
+struct LinkResponse: Codable, Sendable { let url: String }
 
 /// Where a parcel goes, as copied onto the shipment.
 struct ShipAddress: Codable, Hashable, Sendable {
@@ -379,8 +383,9 @@ struct Shipment: Codable, Hashable, Sendable, Identifiable {
 struct ShipResponse: Codable, Sendable { let shipment: Shipment; let pull: PullView; let balanceCents: Cents }
 struct ShipmentsResponse: Codable, Sendable { let shipments: [Shipment] }
 struct DepositInfo: Codable, Sendable { let id: String; let status: String; let amountCents: Cents }
-/// `clientSecret` and `publishableKey` are set when a card payment is still to be made (Stripe); null when the deposit settled at once.
-struct DepositResponse: Codable, Sendable { let deposit: DepositInfo; let clientSecret: String?; let publishableKey: String?; let balanceCents: Cents }
+/// `checkoutUrl` is Coinflow's hosted checkout while the deposit still has to be paid; null when it
+/// settled at once (mock/fake) or is already paid and waiting to be credited.
+struct DepositResponse: Codable, Sendable { let deposit: DepositInfo; let checkoutUrl: String?; let balanceCents: Cents }
 struct DepositStatusResponse: Codable, Sendable { let deposit: DepositInfo; let balanceCents: Cents }
 struct RevealedSeed: Codable, Sendable, Hashable { let serverSeed: String; let serverSeedHash: String; let clientSeed: String; let noncesUsed: Int }
 struct RotateResponse: Codable, Sendable { let revealed: RevealedSeed; let next: FairnessState }

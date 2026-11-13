@@ -140,7 +140,7 @@ import Testing
         #expect(wallet.withdrawableCents == .zero) // the starting $1,000 is a deposit
         await #expect(throws: APIError.self) { _ = try await api.requestWithdrawal(amount: Cents(1_000), idempotencyKey: "wd-12345678") }
 
-        _ = try await api.startIdentityCheck()
+        _ = try await api.startIdentityCheck(ssnLast4: "1234")
         let pack = try #require(try await api.packs().first)
         let bought = try await api.purchase(packId: pack.id, expectedPrice: nil, idempotencyKey: "buy-wd-12345")
         let sold = try await api.sell(pullId: bought.pull.id, expectedOffer: nil, idempotencyKey: "sell-wd-1234")
@@ -476,7 +476,9 @@ import Testing
         func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse { try offline() }
         func depositStatus(id: String) async throws -> DepositStatusResponse { try offline() }
         func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse { try offline() }
-        func startIdentityCheck() async throws -> IdentitySessionResponse { try offline() }
+        func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse { try offline() }
+        func payoutAccount() async throws -> PayoutAccountInfo? { try offline() }
+        func payoutAccountLinkURL() async throws -> URL { try offline() }
         func shipQuote(pullId: String) async throws -> ShipQuote { try offline() }
         func ship(pullId: String, expectedFee: Cents?, idempotencyKey: String) async throws -> ShipResponse { try offline() }
         func shipments() async throws -> [Shipment] { try offline() }

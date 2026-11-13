@@ -364,11 +364,20 @@ final class MockAPIClient: APIClient {
         return res
     }
 
-    func startIdentityCheck() async throws -> IdentitySessionResponse {
+    func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse {
         try await pause()
         guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals aren't open yet.") }
         kyc = .verified
-        return IdentitySessionResponse(status: "verified", verificationSessionId: nil, ephemeralKeySecret: nil)
+        return IdentitySessionResponse(status: "verified", verificationUrl: nil)
+    }
+
+    func payoutAccount() async throws -> PayoutAccountInfo? {
+        try await pause(short: true)
+        return kyc == .verified ? PayoutAccountInfo(label: "Test bank ••••0000") : nil
+    }
+
+    func payoutAccountLinkURL() async throws -> URL {
+        throw APIError.server(status: 409, code: "INVALID_STATE", message: "The demo already has a bank linked.")
     }
 
     // MARK: Money
@@ -464,7 +473,7 @@ final class MockAPIClient: APIClient {
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: amount, createdAt: now()))
         let info = DepositInfo(id: UUID().uuidString, status: "succeeded", amountCents: amount)
         deposits[info.id] = info
-        return DepositResponse(deposit: info, clientSecret: nil, publishableKey: nil, balanceCents: balance)
+        return DepositResponse(deposit: info, checkoutUrl: nil, balanceCents: balance)
     }
 
     func depositStatus(id: String) async throws -> DepositStatusResponse {

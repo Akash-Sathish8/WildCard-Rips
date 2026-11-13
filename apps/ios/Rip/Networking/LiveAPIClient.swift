@@ -149,7 +149,19 @@ final class LiveAPIClient: APIClient {
         try await send("POST", "/wallet/withdrawals", body: ["amountCents": String(amount.value)], idempotencyKey: idempotencyKey)
     }
 
-    func startIdentityCheck() async throws -> IdentitySessionResponse { try await send("POST", "/me/identity/session") }
+    func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse {
+        try await send("POST", "/me/identity/session", body: ssnLast4.map { ["ssnLast4": $0] } ?? [:])
+    }
+
+    func payoutAccount() async throws -> PayoutAccountInfo? {
+        (try await send("GET", "/me/payout-account") as PayoutAccountResponse).account
+    }
+
+    func payoutAccountLinkURL() async throws -> URL {
+        let res: LinkResponse = try await send("POST", "/me/payout-account/link")
+        guard let url = URL(string: res.url) else { throw APIError.network("bad link") }
+        return url
+    }
 
     // MARK: Shipping
 

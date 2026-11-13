@@ -16,7 +16,11 @@ struct RipApp: App {
             RootView()
                 .environment(model)
                 .task { await model.bootstrap() }
-                .onOpenURL { url in _ = GoogleSignInFlow.handle(url) }
+                .onOpenURL { url in
+                    // Back from Coinflow's ID check or bank linking in Safari: show the new state.
+                    if CoinflowReturn.matches(url) { model.holdingsChanged(); return }
+                    _ = GoogleSignInFlow.handle(url)
+                }
                 .task {
                     for await _ in NotificationCenter.default.notifications(named: ASAuthorizationAppleIDProvider.credentialRevokedNotification).map({ _ in () }) {
                         await model.endSessionIfAppleRevoked()

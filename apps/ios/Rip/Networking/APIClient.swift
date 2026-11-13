@@ -81,11 +81,15 @@ protocol APIClient: AnyObject {
 
     func wallet() async throws -> WalletResponse
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse
-    /// Checked after paying by card, until the server has credited the deposit.
+    /// Checked after paying at the checkout, until the server has credited the deposit.
     func depositStatus(id: String) async throws -> DepositStatusResponse
     func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse
-    /// Starts the ID check needed before the first withdrawal.
-    func startIdentityCheck() async throws -> IdentitySessionResponse
+    /// Starts (with the SSN's last four, the first time) or re-checks the ID check needed before the first withdrawal.
+    func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse
+    /// The bank account or debit card withdrawals go to, if one is linked.
+    func payoutAccount() async throws -> PayoutAccountInfo?
+    /// Coinflow's page for linking a bank account or debit card.
+    func payoutAccountLinkURL() async throws -> URL
 
     func setClientSeed(_ seed: String) async throws -> FairnessState
     func rotateSeed() async throws -> RotateResponse

@@ -189,6 +189,14 @@ export const XOctagonFillIcon = ({ size = 18, ...rest }: IconProps) => (
   </svg>
 );
 
+/** minus.circle.fill: a check that couldn't run (not a failure). */
+export const MinusCircleFillIcon = ({ size = 18, ...rest }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" focusable="false" {...rest}>
+    <circle cx="10" cy="10" r="9.6" fill="currentColor" />
+    <path d="M5.8 10h8.4" stroke="var(--icon-knockout, #fff)" strokeWidth="1.8" strokeLinecap="round" />
+  </svg>
+);
+
 /** lock */
 export const LockIcon = make(
   16,

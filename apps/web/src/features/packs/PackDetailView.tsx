@@ -132,7 +132,8 @@ export default function PackDetailView() {
     else navigate('/packs');
   };
 
-  const fairness: FairnessState | null = detail?.fairness ?? app.fairness;
+  // The app's copy first: opening the fairness sheet reloads it, while `detail` is cached for 15s.
+  const fairness: FairnessState | null = app.fairness ?? detail?.fairness ?? null;
 
   return (
     <main className="pk-detail-page">

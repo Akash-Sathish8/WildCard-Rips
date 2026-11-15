@@ -13,7 +13,7 @@ import { rarityColor } from '../../lib/rarity';
 import { ProofRow, VerifyRow, useVerification } from '../fairness/ProofRow';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import '../fairness/fairness.css';
-import { CheckCircleFillIcon, XOctagonFillIcon } from './icons';
+import { CheckCircleFillIcon, MinusCircleFillIcon, XOctagonFillIcon } from './icons';
 import { ListSection, NavBar } from './ui';
 
 interface Revealed {
@@ -31,7 +31,9 @@ export default function FairnessView() {
   const [clientSeed, setClientSeed] = useState(fairness?.clientSeed ?? '');
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [revealedOk, setRevealedOk] = useState<boolean | null>(null);
-  const [pulls, setPulls] = useState<PullView[]>([]);
+  // null while loading; `pullsFailed` when the last load failed (never shown as "No pulls yet").
+  const [pulls, setPulls] = useState<PullView[] | null>(null);
+  const [pullsFailed, setPullsFailed] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [proof, setProof] = useState<PullView | null>(null);
@@ -40,15 +42,23 @@ export default function FairnessView() {
   if (proof && proof !== proofShown) setProofShown(proof);
 
   const loadPulls = useCallback(async () => {
+    setPullsFailed(false);
     try {
       const res = await api.pulls(30);
       setPulls(res.pulls);
       return res.pulls;
     } catch {
-      setPulls([]);
+      setPullsFailed(true);
       return [];
     }
   }, []);
+
+  // The seed and next nonce as they are now: purchases since launch, or a rotate on another
+  // device, have moved them on (the app only reloads /me on launch and on return to the tab).
+  const { refresh } = app;
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
   // The seed field starts from the current seed once the session has it.
   useEffect(() => {
@@ -105,11 +115,18 @@ export default function FairnessView() {
       setRevealed(res.revealed);
       setRevealedOk((await sha256Hex(res.revealed.serverSeed)) === res.revealed.serverSeedHash);
       app.applyFairness(res.next);
+      // The Collection's pulls now have a revealed seed: let it reload them.
+      app.holdingsChanged();
       setClientSeed(res.next.clientSeed);
       await loadPulls();
       setError(null);
     } catch (err) {
       setError(message(err));
+      // Rotated or changed elsewhere at the same moment (409): show the seed as it is now.
+      if (err instanceof ApiError && err.status === 409) {
+        await app.refresh();
+        await loadPulls();
+      }
     } finally {
       setWorking(false);
     }
@@ -168,8 +185,24 @@ export default function FairnessView() {
         )}
 
         <ListSection header="Recent pulls">
-          {pulls.length === 0 && <p className="ls-row no-icon fair-empty">No pulls yet</p>}
-          {pulls.map((pull) => (
+          {pullsFailed ? (
+            <div className="ls-row no-icon fair-empty fair-load-error" role="alert">
+              <span className="verify-text">Couldn&apos;t load your pulls.</span>
+              <button type="button" className="pf-retry" onClick={() => void loadPulls()}>
+                Try again
+              </button>
+            </div>
+          ) : pulls === null ? (
+            <div className="ls-row verify-row" aria-busy="true">
+              <span className="ls-icon">
+                <span className="spinner pf-spinner" />
+              </span>
+              <span className="verify-text">Loading…</span>
+            </div>
+          ) : (
+            pulls.length === 0 && <p className="ls-row no-icon fair-empty">No pulls yet</p>
+          )}
+          {pulls?.map((pull) => (
             <PullRow key={pull.id} pull={pull} onOpen={() => setProof(pull)} />
           ))}
         </ListSection>
@@ -192,8 +225,16 @@ function PullRow({ pull, onOpen }: { pull: PullView; onOpen: () => void }) {
   let status;
   if (!pull.fairness.serverSeed) status = <span className="pull-status">Seed active</span>;
   else if (report === undefined) status = <span className="pull-status">Checking…</span>;
-  else {
-    const ok = report?.valid ?? false;
+  else if (report === null || report.status === 'incomplete') {
+    // Couldn't be checked here (no pool on this pull): the proof sheet fetches it. Not a failure.
+    status = (
+      <span className="pull-status unknown">
+        <MinusCircleFillIcon size={13} />
+        Not checked
+      </span>
+    );
+  } else {
+    const ok = report.status === 'verified';
     status = (
       <span className={`pull-status ${ok ? 'ok' : 'bad'}`}>
         {ok ? <CheckCircleFillIcon size={13} /> : <XOctagonFillIcon size={13} />}

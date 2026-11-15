@@ -47,6 +47,40 @@ describe('WebCrypto verifier', () => {
     expect((await verifyPull({ ...proof, roll: '1' }, SEED)).rollMatches).toBe(false);
     const other = d.selectedItemId === 'a' ? 'b' : 'a';
     expect((await verifyPull({ ...proof, selectedItemId: other }, SEED)).winnerMatches).toBe(false);
-    expect((await verifyPull({ ...proof, poolSnapshot: [] }, SEED)).valid).toBe(false);
+    expect((await verifyPull({ ...proof, poolSnapshot: [] }, SEED)).status).toBe('failed');
+    expect((await verifyPull(proof, SEED)).status).toBe('verified');
+  });
+
+  // FAIR-1: pull lists leave the pool out, and a missing pool used to come back as three failed checks.
+  it('reports a missing pool as incomplete, never as a failed check', async () => {
+    const pool: PoolEntry[] = [
+      { itemId: 'a', weight: 3 },
+      { itemId: 'b', weight: 7 },
+    ];
+    const d = await drawAsync({ serverSeed: SEED, clientSeed: 'lucky', nonce: 0, pool });
+    const proof = {
+      serverSeedHash: await sha256Hex(SEED),
+      clientSeed: 'lucky',
+      nonce: 0,
+      hmacHex: d.hmacHex,
+      roll: d.roll.toString(),
+      totalWeight: d.totalWeight.toString(),
+      selectedItemId: d.selectedItemId,
+    };
+    for (const poolSnapshot of [undefined, null]) {
+      const r = await verifyPull({ ...proof, poolSnapshot }, SEED);
+      expect(r).toEqual({
+        status: 'incomplete',
+        commitmentMatches: true,
+        hmacMatches: null,
+        rollMatches: null,
+        winnerMatches: null,
+        valid: false,
+        recomputed: null,
+      });
+    }
+    // The commitment can still be checked without the pool, and a wrong one is a real failure.
+    const wrongSeed = await verifyPull({ ...proof, serverSeedHash: '0'.repeat(64) }, SEED);
+    expect(wrongSeed).toMatchObject({ status: 'failed', commitmentMatches: false, hmacMatches: null });
   });
 });

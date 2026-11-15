@@ -336,16 +336,21 @@ function ChoicesArt() {
   );
 }
 
-/** The commitment you see before every pull, as the pack page shows it. */
+/**
+ * The commitment you see before every pull, as the pack page shows it. Signed in, it is your real
+ * one; otherwise a made-up value, labelled as an example (never passed off as someone's next pull).
+ */
 function FairArt() {
-  const [hash, setHash] = useState('');
+  const { fairness } = useApp();
+  const [example, setExample] = useState('');
   useEffect(() => {
+    if (fairness) return;
     let live = true;
-    void sha256Hex('wildcard-how-it-works').then((h) => live && setHash(h));
+    void sha256Hex('wildcard-how-it-works').then((h) => live && setExample(h));
     return () => {
       live = false;
     };
-  }, []);
+  }, [fairness]);
   return (
     <div className="hiw-card-wrap">
       <div className="hiw-card hiw-fair">
@@ -353,7 +358,11 @@ function FairArt() {
           <CheckShieldFill size={20} style={{ color: 'var(--positive)' }} />
           <span>Locked before you pay</span>
         </div>
-        <ProofRow className="bare" label="Next pull hash" value={hash} />
+        {fairness ? (
+          <ProofRow className="bare" label="Your next pull hash" value={fairness.serverSeedHash} />
+        ) : (
+          <ProofRow className="bare" label="Example hash" value={example} />
+        )}
       </div>
     </div>
   );

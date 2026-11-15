@@ -43,7 +43,7 @@ describe('verifyProof', () => {
 
   it('passes every check for an honest pull', async () => {
     const r = await verifyProof(await revealedProof());
-    expect(r).toMatchObject({ commitmentMatches: true, hmacMatches: true, rollMatches: true, winnerMatches: true, valid: true });
+    expect(r).toMatchObject({ status: 'verified', commitmentMatches: true, hmacMatches: true, rollMatches: true, winnerMatches: true, valid: true });
   });
 
   it('flags a commitment that does not match the revealed seed', async () => {
@@ -55,11 +55,12 @@ describe('verifyProof', () => {
   it('flags a pull whose recorded winner is not what the roll picks', async () => {
     const p = await revealedProof();
     const r = await verifyProof({ ...p, selectedItemId: p.selectedItemId === 'item-a' ? 'item-b' : 'item-a' });
-    expect(r).toMatchObject({ commitmentMatches: true, hmacMatches: true, rollMatches: true, winnerMatches: false, valid: false });
+    expect(r).toMatchObject({ status: 'failed', commitmentMatches: true, hmacMatches: true, rollMatches: true, winnerMatches: false, valid: false });
   });
 
-  it('cannot recompute the roll without the pool snapshot', async () => {
+  // FAIR-1 / WEB-COLL-1: Collection pulls come without the pool; that used to show as three failed checks.
+  it('says "not loaded", never failed, without the pool snapshot', async () => {
     const r = await verifyProof({ ...(await revealedProof()), poolSnapshot: undefined });
-    expect(r).toMatchObject({ commitmentMatches: true, hmacMatches: false, rollMatches: false, winnerMatches: false, valid: false });
+    expect(r).toMatchObject({ status: 'incomplete', commitmentMatches: true, hmacMatches: null, rollMatches: null, winnerMatches: null, valid: false });
   });
 });

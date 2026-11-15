@@ -78,6 +78,25 @@ export async function claimNonce(
   return { seed, serverSeed: decryptSecret(seed.serverSeedEnc, key), nonce: seed.nextNonce - 1 };
 }
 
+/**
+ * Lock the user's active seed row. Under READ COMMITTED, a statement that waited on the lock while
+ * another rotate committed skips the now-revealed row and can't see the new active one (it was
+ * inserted after the statement's snapshot), so look once more in a fresh statement.
+ * `undefined` means the active seed changed under us: `rotated` is true then.
+ */
+async function lockActiveSeed(tx: Tx, userId: string): Promise<{ row: SeedRow; rotated: boolean } | undefined> {
+  const select = () =>
+    tx
+      .select()
+      .from(schema.fairnessSeeds)
+      .where(and(eq(schema.fairnessSeeds.userId, userId), eq(schema.fairnessSeeds.status, 'active')))
+      .for('update');
+  const [row] = await select();
+  if (row) return { row, rotated: false };
+  const [again] = await select();
+  return again ? { row: again, rotated: true } : undefined;
+}
+
 /** Change the client seed on the active pair. Future pulls use it; nonces keep counting. */
 export async function setClientSeed(ctx: CoreContext, userId: string, clientSeed: string): Promise<PublicSeedState> {
   if (!isValidClientSeed(clientSeed)) {
@@ -85,12 +104,9 @@ export async function setClientSeed(ctx: CoreContext, userId: string, clientSeed
   }
   await getActiveSeed(ctx, userId);
   return inTransaction(ctx.db, async (tx) => {
-    const [before] = await tx
-      .select()
-      .from(schema.fairnessSeeds)
-      .where(and(eq(schema.fairnessSeeds.userId, userId), eq(schema.fairnessSeeds.status, 'active')))
-      .for('update');
-    if (!before) throw new Error('active seed missing');
+    // A rotate that committed while we waited: set the seed on the pair that replaced it.
+    const before = (await lockActiveSeed(tx, userId))?.row;
+    if (!before) throw new DomainError('INVALID_STATE', 'Your seed just changed. Refresh and try again.');
     const [after] = await tx
       .update(schema.fairnessSeeds)
       .set({ clientSeed })
@@ -123,12 +139,11 @@ export interface RotationResult {
 export async function rotateSeed(ctx: CoreContext, userId: string): Promise<RotationResult> {
   await getActiveSeed(ctx, userId);
   return inTransaction(ctx.db, async (tx) => {
-    const [old] = await tx
-      .select()
-      .from(schema.fairnessSeeds)
-      .where(and(eq(schema.fairnessSeeds.userId, userId), eq(schema.fairnessSeeds.status, 'active')))
-      .for('update');
-    if (!old) throw new Error('active seed missing');
+    // Two rotates at once (two tabs or devices): the first reveals the seed, the second is told so
+    // instead of revealing the brand-new one or failing with a 500.
+    const locked = await lockActiveSeed(tx, userId);
+    if (!locked || locked.rotated) throw new DomainError('INVALID_STATE', 'Your seed was just rotated somewhere else. Refresh to see it.');
+    const old = locked.row;
     const serverSeed = decryptSecret(old.serverSeedEnc, ctx.seedKey);
     await tx
       .update(schema.fairnessSeeds)

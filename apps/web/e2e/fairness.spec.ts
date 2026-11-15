@@ -2,6 +2,9 @@
  * Journey 4: Profile > Provable Odds. Pulls made under the active seed show "Seed active";
  * rotating reveals the server seed (its sha256 matches the hash shown before), and the browser
  * then re-runs each draw: the recent pulls read "Verified".
+ *
+ * Proof values are read as screen readers get them: the whole value once (FAIR-12), not the
+ * 32-character lines drawn for the eye.
  */
 import { expect, test } from '@playwright/test';
 import { createUser, deposit, ripPack, signIn } from './support/backend';
@@ -22,11 +25,12 @@ test('rotate and reveal the server seed: recent pulls verify', async ({ page, co
   // The page's list sections, by their headers.
   const section = (name: string) => page.locator('section').filter({ has: page.getByRole('heading', { name, exact: true }) });
   const seeds = section('Your seeds');
-  const hash = seeds.getByLabel(/^[0-9a-f]{64}$/);
+  const hash = seeds.getByText(/^[0-9a-f]{64}$/);
   await expect(seeds.getByText('Active server seed hash')).toBeVisible();
-  const hashBefore = (await hash.getAttribute('aria-label'))!;
+  const hashBefore = (await hash.textContent())!;
+  expect(hashBefore).toMatch(/^[0-9a-f]{64}$/);
   await expect(seeds.getByText('Next nonce')).toBeVisible();
-  await expect(seeds.getByLabel('2', { exact: true })).toBeVisible();
+  await expect(seeds.getByText('2', { exact: true })).toBeVisible();
 
   // Before the reveal, the pulls can't be checked yet.
   const recent = section('Recent pulls').getByRole('button');
@@ -41,12 +45,68 @@ test('rotate and reveal the server seed: recent pulls verify', async ({ page, co
 
   const justRevealed = section('Just revealed');
   await expect(justRevealed.getByText('Server seed', { exact: true })).toBeVisible();
-  await expect(justRevealed.getByLabel(revealed.serverSeed, { exact: true })).toBeVisible();
+  await expect(justRevealed.getByText(revealed.serverSeed, { exact: true })).toBeVisible();
   await expect(justRevealed.getByText('sha256 matches the hash you were shown (2 pulls)')).toBeVisible();
   // Each draw re-run in the browser against the revealed seed.
   await expect(recent.filter({ hasText: 'Verified' })).toHaveCount(2);
   await expect(recent.filter({ hasText: /Mismatch|Seed active/ })).toHaveCount(0);
   // A new commitment is active, nothing drawn from it yet.
-  await expect(hash).not.toHaveAttribute('aria-label', hashBefore);
-  await expect(seeds.getByLabel('0', { exact: true })).toBeVisible();
+  await expect(hash).not.toHaveText(hashBefore);
+  await expect(seeds.getByText('0', { exact: true })).toBeVisible();
 });
+
+/**
+ * FAIR-1 / WEB-COLL-1: the Collection loads pulls without their pool, and its proof sheet used to
+ * re-run the draw without it: an honest pull showed red "Failed" rows once the seed was revealed.
+ * The sheet now fetches the single pull (GET /pulls/:id), says "Checking…", then shows all green.
+ */
+test('after a rotate, the proof opened from the Collection is all green', async ({ page, context }) => {
+  const user = createUser({ tag: 'fair-coll' });
+  await deposit(user, 200);
+  const pulled = await ripPack(user, 'designer-edit');
+  await signIn(context, user);
+  await page.goto('/');
+  await expectPacks(page);
+
+  // The Collection has the bottle (loaded while the seed was still active).
+  await openTab(page, 'Collection');
+  const bottle = page.getByRole('button', { name: new RegExp(`^${escape(pulled.title)}, `) });
+  await expect(bottle).toBeVisible();
+
+  // Rotate in Profile > Provable Odds.
+  await openTab(page, 'Profile');
+  await page.getByRole('link', { name: 'Provable Odds' }).click();
+  await expect(page.getByRole('heading', { name: 'Provable Odds' })).toBeVisible();
+  const rotated = page.waitForResponse((r) => r.url().endsWith('/fairness/rotate'));
+  await page.getByRole('button', { name: 'Rotate and reveal server seed' }).click();
+  const revealed = ((await (await rotated).json()) as { revealed: { serverSeed: string } }).revealed;
+
+  // Back to the Collection: the list it shows has no pool on its pulls.
+  const vault = page.waitForResponse((r) => new URL(r.url()).pathname === '/vault');
+  await openTab(page, 'Collection');
+  const listed = (await (await vault).json()) as { items: { fairness: { serverSeed: string | null; poolSnapshot?: unknown } }[] };
+  expect(listed.items[0]?.fairness.poolSnapshot).toBeUndefined();
+
+  await bottle.click();
+  const item = page.getByRole('dialog', { name: pulled.title });
+  await expect(item).toBeVisible();
+  const single = page.waitForResponse((r) => /^\/pulls\/[0-9a-f-]{36}$/.test(new URL(r.url()).pathname) && r.request().method() === 'GET');
+  await item.getByRole('button', { name: 'View fairness proof' }).click();
+  expect((await single).status()).toBe(200);
+
+  const proof = page.getByRole('dialog', { name: 'Provable Odds' });
+  await expect(proof).toBeVisible();
+  // Every check passed, none failed or left unchecked.
+  await expect(proof.getByText(/^Passed: \S/)).toHaveCount(3);
+  await expect(proof.getByText(/^Passed: Seed matches the hash shown before purchase$/)).toBeVisible();
+  await expect(proof.getByText(/^Passed: Roll recomputed: \d+ of \d+$/)).toBeVisible();
+  await expect(proof.getByText(/^Passed: Roll picks this item from \d+ in the pool$/)).toBeVisible();
+  await expect(proof.getByText(/^(Failed|Not checked):/)).toHaveCount(0);
+  await expect(proof.getByText('Checking…')).toHaveCount(0);
+  // The seed it was checked against is the one just revealed.
+  await expect(proof.getByText(revealed.serverSeed, { exact: true })).toBeVisible();
+});
+
+function escape(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

@@ -68,6 +68,9 @@ interface FairnessProof {
   // re-run the draw on device once serverSeed is revealed. Always present on a single
   // pull (GET /pulls/:id and the purchase/sell/ship/vault responses); on GET /pulls and
   // GET /vault only with `include=pool` (it is ~25 KB per pull).
+  // Missing means "not loaded", never a failed check: a proof screen opened from a list
+  // fetches GET /pulls/:id (and gets the current serverSeed with it) before verifying, and a
+  // verifier without the pool reports "not checked" (@rip/fairness: status 'incomplete').
   poolSnapshot?: { itemId: string; weight: number }[];
   selectedItemId: string;
 }
@@ -177,8 +180,8 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | POST | `/me/payout-account/link` | | `{ url }`: Coinflow's hosted page for linking a bank account or debit card, opened in Safari. `403 KYC_REQUIRED` before the ID check. |
 | POST | `/wallet/deposit` | `{ amountCents }` + `Idempotency-Key` | `{ deposit: { id, status, amountCents }, checkoutUrl: string \| null, balanceCents }`. $10 to $10,000. The fake provider settles instantly (`checkoutUrl` null). Coinflow returns `pending` plus a hosted checkout link (valid 30 minutes, only from the requesting IP); repeating the request with the same key returns the same deposit with a fresh link until it has been paid (then `checkoutUrl` is null). Coinflow takes the money for one deposit at most once. The `Settled` webhook credits it only if the subtotal and currency match. |
 | GET | `/wallet/deposits/:id` | none | `{ deposit: { id, status, amountCents }, balanceCents }` (the caller's own deposits only; the app checks this after paying until `status` is `succeeded`) |
-| POST | `/fairness/client-seed` | `{ clientSeed }` | `FairnessState` |
-| POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }` |
+| POST | `/fairness/client-seed` | `{ clientSeed }` | `FairnessState`. Racing a rotate from another device, it applies to the new active seed. |
+| POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }`; `409 INVALID_STATE` when another rotate for the same user committed while this one waited (refetch `/me` and the pulls) |
 
 ```ts
 interface User {

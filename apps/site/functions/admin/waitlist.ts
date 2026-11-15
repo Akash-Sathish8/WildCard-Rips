@@ -1,8 +1,11 @@
 // GET /admin/waitlist             every waitlist sign-up, newest first (HTML)
 // GET /admin/waitlist?format=csv  the same list as a CSV download
 //
-// HTTP Basic Auth: any username, the password is the ADMIN_PASSWORD secret (a Pages secret in
-// production, apps/site/.dev.vars locally). With no ADMIN_PASSWORD set every request is refused.
+// HTTP Basic Auth, two ways in (Pages secrets in production, apps/site/.dev.vars locally):
+//   ADMIN_PASSWORD  any username with this password
+//   ADMIN_USERS     named logins, `username:password` pairs separated by commas or newlines; the
+//                   username must match exactly (case-sensitive)
+// With neither set every request is refused.
 // Failed attempts are counted per IP in WAITLIST under `adminfail:<ip>`; 10 within 10 minutes lock
 // that IP out (429) until the window passes.
 //
@@ -14,6 +17,7 @@
 interface Env {
   WAITLIST: KVNamespace;
   ADMIN_PASSWORD?: string;
+  ADMIN_USERS?: string;
 }
 
 interface Signup {
@@ -47,18 +51,18 @@ const unauthorized = () => text('Authentication required.\n', 401, { 'www-authen
 const tooMany = () => text('Too many failed attempts. Try again in 10 minutes.\n', 429, { 'retry-after': String(FAIL_WINDOW) });
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
-  const expected = env.ADMIN_PASSWORD;
-  if (!expected) return text('Admin is not configured.\n', 503);
+  const users = parseUsers(env.ADMIN_USERS);
+  if (!env.ADMIN_PASSWORD && users.length === 0) return text('Admin is not configured.\n', 503);
 
   // No credentials yet (a browser's first request): ask for them without spending KV operations.
-  const given = basicPassword(request.headers.get('authorization'));
+  const given = basicCredentials(request.headers.get('authorization'));
   if (given === null) return unauthorized();
 
   const failKey = `adminfail:${request.headers.get('cf-connecting-ip') ?? 'local'}`;
   const fails = Number(await env.WAITLIST.get(failKey)) || 0;
   if (fails >= FAIL_LIMIT) return tooMany();
 
-  if (!(await sameSecret(given, expected))) {
+  if (!(await allowed(given, env.ADMIN_PASSWORD, users))) {
     // KV allows one write per second per key; a dropped count is better than a 500.
     await env.WAITLIST.put(failKey, String(fails + 1), { expirationTtl: FAIL_WINDOW }).catch(() => {});
     return fails + 1 >= FAIL_LIMIT ? tooMany() : unauthorized();
@@ -100,19 +104,48 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
 // ---------- Auth ----------
 
-// The password from a Basic Authorization header: null when there is no Basic header at all,
-// '' when one is present but malformed (which counts as a failed attempt).
-function basicPassword(header: string | null): string | null {
+interface Credentials {
+  user: string;
+  password: string;
+}
+
+// The username and password from a Basic Authorization header: null when there is no Basic header
+// at all, empty strings when one is present but malformed (which counts as a failed attempt).
+function basicCredentials(header: string | null): Credentials | null {
   const match = header && /^Basic\s+(\S+)\s*$/i.exec(header);
   if (!match) return null;
   try {
     const bytes = Uint8Array.from(atob(match[1]!), (c) => c.charCodeAt(0));
     const pair = new TextDecoder().decode(bytes);
     const colon = pair.indexOf(':');
-    return colon < 0 ? '' : pair.slice(colon + 1);
+    return colon < 0 ? { user: '', password: '' } : { user: pair.slice(0, colon), password: pair.slice(colon + 1) };
   } catch {
-    return '';
+    return { user: '', password: '' };
   }
+}
+
+// ADMIN_USERS: `username:password` pairs separated by commas or newlines. A password may contain
+// colons (the first colon splits); entries without a username or password are ignored.
+function parseUsers(raw: string | undefined): Credentials[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,\n]/)
+    .map((entry) => entry.trim())
+    .map((entry) => {
+      const colon = entry.indexOf(':');
+      return colon < 0 ? null : { user: entry.slice(0, colon), password: entry.slice(colon + 1) };
+    })
+    .filter((c): c is Credentials => c !== null && c.user !== '' && c.password !== '');
+}
+
+// Checks every configured login (no early exit), so timing does not show which one matched.
+async function allowed(given: Credentials, sharedPassword: string | undefined, users: Credentials[]): Promise<boolean> {
+  const checks: Promise<boolean>[] = [];
+  if (sharedPassword) checks.push(sameSecret(given.password, sharedPassword));
+  for (const u of users) {
+    checks.push(Promise.all([sameSecret(given.user, u.user), sameSecret(given.password, u.password)]).then(([a, b]) => a && b));
+  }
+  return (await Promise.all(checks)).some(Boolean);
 }
 
 // Constant-time: both sides are hashed to 32 bytes first, so neither the length nor the content of
@@ -217,6 +250,8 @@ const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 // "2026-11-13T14:05:09.123Z" -> "2026-11-13 14:05"
 const shortUtc = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
 
+// The rows sit inside <!--email_off--> so Cloudflare's Email Obfuscation leaves the addresses alone:
+// it would rewrite them to "[email protected]" and rely on a decoder script the CSP blocks.
 function renderPage({ signups, undated, incomplete }: SignupList, now: Date, nonce: string): string {
   const total = signups.length;
   const rows = signups
@@ -307,7 +342,9 @@ ${notices.map((n) => `  <p class="notice">${n}</p>`).join('\n')}
     <table>
       <thead><tr><th scope="col">Email</th><th scope="col">Signed up (UTC)</th><th scope="col">Country</th></tr></thead>
       <tbody>
+<!--email_off-->
 ${rows}
+<!--/email_off-->
       </tbody>
     </table>
     <p class="empty" id="none"${total === 0 ? '' : ' hidden'}>${total === 0 ? 'No sign-ups yet.' : 'No matches.'}</p>

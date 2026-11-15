@@ -79,7 +79,10 @@ export interface FairnessProof {
   selectedIndex: number;
   serverSeed: string | null;
   poolSize: number;
-  /** On single pulls always; on lists only with include=pool. */
+  /**
+   * On single pulls always; on lists only with include=pool. Missing means "not loaded", never a
+   * failed check: fetch `api.pull(id)` before verifying (PullFairnessSheet does).
+   */
   poolSnapshot?: PoolEntry[];
   selectedItemId: string;
 }

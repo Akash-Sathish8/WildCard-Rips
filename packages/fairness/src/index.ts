@@ -109,20 +109,36 @@ export interface PullProof {
   hmacHex: string;
   roll: string;
   totalWeight: string;
-  poolSnapshot: readonly PoolEntry[];
+  /**
+   * The pool at draw time. Pull lists leave it out unless asked (it is ~25 KB a pull); missing
+   * means "not loaded", which the report says as `status: 'incomplete'`, never as a failed check.
+   * Fetch the single pull (GET /pulls/:id) to get it.
+   */
+  poolSnapshot?: readonly PoolEntry[] | null;
   selectedItemId: string;
 }
 
-/** The four checks the apps show, in order. */
+/**
+ * `verified`: every check passed. `failed`: at least one check ran and failed. `incomplete`: the
+ * commitment checked out, but the pool wasn't loaded, so the draw couldn't be re-run (not a failure).
+ */
+export type PullReportStatus = 'verified' | 'failed' | 'incomplete';
+
+/**
+ * The four checks the apps show, in order. A draw check is `null` when it couldn't run because the
+ * pool wasn't loaded: show it as pending or not checked, never as failed.
+ */
 export interface PullReport {
+  status: PullReportStatus;
   /** sha256(serverSeed) equals the commitment published before the pull. */
   commitmentMatches: boolean;
   /** Our HMAC of clientSeed:nonce equals the recorded one. */
-  hmacMatches: boolean;
+  hmacMatches: boolean | null;
   /** The roll recomputed from that HMAC equals the recorded roll. */
-  rollMatches: boolean;
+  rollMatches: boolean | null;
   /** Walking the pool with that roll lands on the bottle that was pulled. */
-  winnerMatches: boolean;
+  winnerMatches: boolean | null;
+  /** Same as `status === 'verified'`. */
   valid: boolean;
   recomputed: Draw | null;
 }
@@ -130,14 +146,27 @@ export interface PullReport {
 /** Re-derive a past pull from its revealed server seed. */
 export async function verifyPull(proof: PullProof, serverSeed: string): Promise<PullReport> {
   const commitmentMatches = (await sha256Hex(serverSeed)) === proof.serverSeedHash;
+  if (proof.poolSnapshot == null) {
+    return {
+      status: commitmentMatches ? 'incomplete' : 'failed',
+      commitmentMatches,
+      hmacMatches: null,
+      rollMatches: null,
+      winnerMatches: null,
+      valid: false,
+      recomputed: null,
+    };
+  }
   let d: Draw;
   try {
     d = await drawAsync({ serverSeed, clientSeed: proof.clientSeed, nonce: proof.nonce, pool: proof.poolSnapshot });
   } catch {
-    return { commitmentMatches, hmacMatches: false, rollMatches: false, winnerMatches: false, valid: false, recomputed: null };
+    // A pool that is present but malformed (empty, bad weights) or a bad seed is a real failure.
+    return { status: 'failed', commitmentMatches, hmacMatches: false, rollMatches: false, winnerMatches: false, valid: false, recomputed: null };
   }
   const hmacMatches = d.hmacHex === proof.hmacHex;
   const rollMatches = d.roll.toString() === proof.roll && d.totalWeight.toString() === proof.totalWeight;
   const winnerMatches = d.selectedItemId === proof.selectedItemId;
-  return { commitmentMatches, hmacMatches, rollMatches, winnerMatches, valid: commitmentMatches && hmacMatches && rollMatches && winnerMatches, recomputed: d };
+  const valid = commitmentMatches && hmacMatches && rollMatches && winnerMatches;
+  return { status: valid ? 'verified' : 'failed', commitmentMatches, hmacMatches, rollMatches, winnerMatches, valid, recomputed: d };
 }

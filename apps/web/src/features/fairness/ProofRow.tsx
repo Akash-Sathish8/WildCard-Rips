@@ -5,7 +5,7 @@
 import type { PullReport } from '@rip/fairness';
 import { useEffect, useRef, useState } from 'react';
 import type { FairnessProof } from '../../api/types';
-import { CheckCircleFillIcon, CheckmarkIcon, CopyIcon, XOctagonFillIcon } from '../profile/icons';
+import { CheckCircleFillIcon, CheckmarkIcon, CopyIcon, MinusCircleFillIcon, XOctagonFillIcon } from '../profile/icons';
 import './fairness.css';
 import { proofLines, verifyProof } from './verify';
 
@@ -27,6 +27,7 @@ export function ProofRow({ label, value, className }: { label: string; value: st
   }
 
   const copyable = value.length > 12;
+  const lines = proofLines(value);
   return (
     <div className={`prf-row ${copyable ? 'copyable' : ''} ${className ?? ''}`}>
       <div className="prf-head">
@@ -37,43 +38,60 @@ export function ProofRow({ label, value, className }: { label: string; value: st
           </button>
         )}
       </div>
-      <div className="prf-value" aria-label={value}>
-        {proofLines(value).map((line, i) => (
-          <span key={i} className="prf-line" aria-hidden="true">
-            {line}
-          </span>
-        ))}
+      <div className="prf-value">
+        {lines.length === 1 ? (
+          <span className="prf-line">{value}</span>
+        ) : (
+          <>
+            {/* Screen readers get the whole value once; the 32-character lines are for the eye. */}
+            <span className="visually-hidden">{value}</span>
+            {lines.map((line, i) => (
+              <span key={i} className="prf-line" aria-hidden="true">
+                {line}
+              </span>
+            ))}
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-/** A check that passed (green tick) or failed (red octagon). */
-export function VerifyRow({ ok, text }: { ok: boolean; text: string }) {
+/**
+ * A check that passed (green tick) or failed (red octagon). `null`: it couldn't run because the data
+ * isn't loaded (grey dash), which is never shown as a failure.
+ */
+export function VerifyRow({ ok, text }: { ok: boolean | null; text: string }) {
+  const tone = ok === null ? 'unknown' : ok ? 'ok' : 'bad';
   return (
     <div className="ls-row verify-row">
-      <span className={`ls-icon verify-icon ${ok ? 'ok' : 'bad'}`}>{ok ? <CheckCircleFillIcon size={19} /> : <XOctagonFillIcon size={19} />}</span>
+      <span className={`ls-icon verify-icon ${tone}`}>
+        {ok === null ? <MinusCircleFillIcon size={19} /> : ok ? <CheckCircleFillIcon size={19} /> : <XOctagonFillIcon size={19} />}
+      </span>
       <span className="verify-text">
-        <span className="visually-hidden">{ok ? 'Passed: ' : 'Failed: '}</span>
+        <span className="visually-hidden">{ok === null ? 'Not checked: ' : ok ? 'Passed: ' : 'Failed: '}</span>
         {text}
       </span>
     </div>
   );
 }
 
-/** `undefined` while checking, `null` when the seed isn't revealed yet. */
+/**
+ * `undefined` while checking, `null` when the seed isn't revealed yet. The report is for this exact
+ * proof: a new one (the full pull arriving) reads `undefined` until it has been checked, so the
+ * previous proof's result never shows for it.
+ */
 export function useVerification(proof: FairnessProof): PullReport | null | undefined {
-  const [report, setReport] = useState<PullReport | null | undefined>(undefined);
+  const [result, setResult] = useState<{ proof: FairnessProof; report: PullReport | null } | null>(null);
   useEffect(() => {
     let live = true;
-    setReport(undefined);
     verifyProof(proof).then(
-      (r) => live && setReport(r),
-      () => live && setReport(null),
+      (report) => live && setResult({ proof, report }),
+      () => live && setResult({ proof, report: null }),
     );
     return () => {
       live = false;
     };
   }, [proof]);
-  return report;
+  return result?.proof === proof ? result.report : undefined;
 }

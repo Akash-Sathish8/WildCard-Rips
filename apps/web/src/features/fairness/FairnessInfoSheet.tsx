@@ -3,8 +3,10 @@
  * Provable Odds works in three steps, plus the current commitment. Opened from the pack page's
  * odds sheet and from How it works; "Verify past pulls" goes to Profile > Provable Odds.
  */
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import type { FairnessState } from '../../api/types';
+import { useApp } from '../../app/model';
 import { GlassButton, Hairline, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { ShieldCheckIcon } from '../profile/icons';
 import { ProofRow } from './ProofRow';
@@ -13,7 +15,7 @@ import './fairness.css';
 export interface FairnessInfoSheetProps {
   open: boolean;
   onClose: () => void;
-  /** The signed-in user's current seed commitment, if known. */
+  /** The signed-in user's current seed commitment, if known. Pass `app.fairness`: opening reloads it. */
   fairness?: FairnessState | null;
 }
 
@@ -25,6 +27,13 @@ const STEPS = [
 
 export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheetProps) {
   const navigate = useNavigate();
+  // The next nonce moves with every pull, and a rotate on another device changes the commitment:
+  // reload them when the sheet opens rather than show the ones from launch.
+  const { refresh } = useApp();
+  const signedIn = !!fairness;
+  useEffect(() => {
+    if (open && signedIn) void refresh();
+  }, [open, signedIn, refresh]);
   return (
     <Sheet open={open} onClose={onClose} label="Provable Odds" detent="medium" grabber className="fi-sheet">
       <SheetBar trailing={<GlassButton onClick={onClose}>Done</GlassButton>} />

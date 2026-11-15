@@ -165,6 +165,34 @@ describe('fairness', () => {
     expect(audits).toHaveLength(1);
   });
 
+  // FAIR-11: the second of two simultaneous rotates used to throw 'active seed missing' (a 500).
+  it('two rotates at once: one reveals, the other is a 409, never a 500', async () => {
+    const user = await createUser(env);
+    const before = await getActiveSeed(env.ctx, user);
+    for (let round = 0; round < 5; round++) {
+      const results = await Promise.allSettled([rotateSeed(env.ctx, user), rotateSeed(env.ctx, user), rotateSeed(env.ctx, user)]);
+      const ok = results.filter((r) => r.status === 'fulfilled');
+      expect(ok.length).toBeGreaterThanOrEqual(1);
+      for (const r of results) if (r.status === 'rejected') expect((r.reason as { code?: string }).code).toBe('INVALID_STATE');
+    }
+    const active = await env.ctx.db
+      .select()
+      .from(schema.fairnessSeeds)
+      .where(and(eq(schema.fairnessSeeds.userId, user), eq(schema.fairnessSeeds.status, 'active')));
+    expect(active).toHaveLength(1);
+    expect(active[0]!.serverSeedHash).not.toBe(before.serverSeedHash);
+  });
+
+  it('a client seed change racing a rotate lands on the new active seed', async () => {
+    const user = await createUser(env);
+    for (let round = 0; round < 5; round++) {
+      const seed = `racing-${round}`;
+      const [, set] = await Promise.all([rotateSeed(env.ctx, user), setClientSeed(env.ctx, user, seed)]);
+      expect(set.clientSeed).toBe(seed);
+      expect((await getActiveSeed(env.ctx, user)).clientSeed).toBe(seed);
+    }
+  });
+
   it('rejects malformed client seeds', async () => {
     const user = await createUser(env);
     await expectCode(setClientSeed(env.ctx, user, 'has spaces'), 'VALIDATION');

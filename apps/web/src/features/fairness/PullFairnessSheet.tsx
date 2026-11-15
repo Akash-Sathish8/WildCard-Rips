@@ -2,7 +2,13 @@
  * OWNER: profile (fairness). Port of apps/ios/Rip/Features/Fairness/PullFairnessSheet.swift: the
  * three checks for one pull, verified in the browser with @rip/fairness once the seed is revealed,
  * plus the raw proof values (wrapped every 32 characters, with copy buttons).
+ *
+ * Pull lists (the Collection) come without the pool, and a seed revealed after the list was loaded
+ * isn't on it either, so the sheet fetches the single pull (GET /pulls/:id) when either is missing
+ * and shows "Checking…" until it has it. A pool that still isn't there is "not checked", never failed.
  */
+import { useEffect, useState } from 'react';
+import { api } from '../../api/client';
 import type { PullView } from '../../api/types';
 import { GlassButton, Sheet, SheetBar } from '../../design/components';
 import { LockIcon } from '../profile/icons';
@@ -29,36 +35,96 @@ export function PullFairnessSheet({ pull, open, onClose, onExited, onStage }: Pu
   );
 }
 
-function PullProof({ pull }: { pull: PullView }) {
+/**
+ * The pull with its pool and the seed as it is now. Fetched once each time the sheet opens (the
+ * sheet mounts this on open), only when the pull in hand lacks either.
+ */
+function useProofPull(pull: PullView): { pull: PullView; loading: boolean; failed: boolean; retry: () => void } {
+  const needsFetch = !pull.fairness.poolSnapshot || !pull.fairness.serverSeed;
+  const [fresh, setFresh] = useState<PullView | null>(null);
+  const [state, setState] = useState<'loading' | 'done' | 'failed'>(needsFetch ? 'loading' : 'done');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!needsFetch) return;
+    let live = true;
+    setState('loading');
+    api.pull(pull.id).then(
+      (p) => {
+        if (!live) return;
+        setFresh(p);
+        setState('done');
+      },
+      () => live && setState('failed'),
+    );
+    return () => {
+      live = false;
+    };
+  }, [pull.id, needsFetch, attempt]);
+  return {
+    pull: fresh?.id === pull.id ? fresh : pull,
+    loading: needsFetch && state === 'loading',
+    failed: state === 'failed',
+    retry: () => setAttempt((a) => a + 1),
+  };
+}
+
+function CheckingRow() {
+  return (
+    <div className="ls-row verify-row" aria-busy="true">
+      <span className="ls-icon">
+        <span className="spinner pf-spinner" />
+      </span>
+      <span className="verify-text">Checking…</span>
+    </div>
+  );
+}
+
+function PullProof({ pull: given }: { pull: PullView }) {
+  const { pull, loading, failed, retry } = useProofPull(given);
   const f = pull.fairness;
   const report = useVerification(f);
-  return (
-    <div className="pf-list">
-      <ListSection header="Verification">
-        {f.serverSeed ? (
-          report ? (
-            <>
-              <VerifyRow ok={report.commitmentMatches} text="Seed matches the hash shown before purchase" />
-              <VerifyRow ok={report.hmacMatches && report.rollMatches} text={`Roll recomputed: ${f.roll} of ${f.totalWeight}`} />
-              <VerifyRow ok={report.winnerMatches} text={`Roll picks this item from ${f.poolSize} in the pool`} />
-            </>
-          ) : (
-            <div className="ls-row verify-row" aria-busy="true">
-              <span className="ls-icon">
-                <span className="spinner pf-spinner" />
-              </span>
-              <span className="verify-text">Checking…</span>
-            </div>
-          )
-        ) : (
-          <div className="ls-row verify-row">
-            <span className="ls-icon pf-lock">
-              <LockIcon size={20} strokeWidth={1.3} />
-            </span>
-            <span className="verify-text">Rotate your seed in Profile &gt; Provable Odds to check this pull.</span>
+  let verification;
+  if (loading) verification = <CheckingRow />;
+  else if (!f.serverSeed && failed)
+    // The pull in hand may predate a rotate (on another device too): don't claim the seed is
+    // still active when we couldn't load the pull to find out.
+    verification = (
+      <div className="ls-row no-icon verify-row pf-incomplete" role="status">
+        <span className="verify-text">Couldn&apos;t load this pull to check it.</span>
+        <button type="button" className="pf-retry" onClick={retry}>
+          Try again
+        </button>
+      </div>
+    );
+  else if (!f.serverSeed)
+    verification = (
+      <div className="ls-row verify-row">
+        <span className="ls-icon pf-lock">
+          <LockIcon size={20} strokeWidth={1.3} />
+        </span>
+        <span className="verify-text">Rotate your seed in Profile &gt; Provable Odds to check this pull.</span>
+      </div>
+    );
+  else if (!report) verification = <CheckingRow />;
+  else
+    verification = (
+      <>
+        <VerifyRow ok={report.commitmentMatches} text="Seed matches the hash shown before purchase" />
+        <VerifyRow ok={report.hmacMatches === null ? null : report.hmacMatches && report.rollMatches} text={`Roll recomputed: ${f.roll} of ${f.totalWeight}`} />
+        <VerifyRow ok={report.winnerMatches} text={`Roll picks this item from ${f.poolSize} in the pool`} />
+        {report.status === 'incomplete' && (
+          <div className="ls-row no-icon verify-row pf-incomplete" role="status">
+            <span className="verify-text">{failed ? "Couldn't load this pull to re-run the roll." : "This pull's pool isn't loaded, so the roll wasn't re-run."}</span>
+            <button type="button" className="pf-retry" onClick={retry}>
+              Try again
+            </button>
           </div>
         )}
-      </ListSection>
+      </>
+    );
+  return (
+    <div className="pf-list">
+      <ListSection header="Verification">{verification}</ListSection>
 
       <ListSection header="Proof">
         <ProofRow label="Server seed hash" value={f.serverSeedHash} />

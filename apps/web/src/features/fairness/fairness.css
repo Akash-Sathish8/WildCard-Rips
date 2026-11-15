@@ -95,8 +95,24 @@
   color: var(--negative);
   --icon-knockout: var(--ls-card);
 }
+.verify-icon.unknown {
+  color: var(--text-tertiary);
+  --icon-knockout: var(--ls-card);
+}
 .ls-icon.pf-lock {
   color: var(--text-tertiary);
+}
+/* The pool couldn't be loaded: say so, offer to fetch it again. Never shown as a failure. */
+.verify-row.pf-incomplete {
+  gap: 12px;
+  color: var(--text-secondary);
+}
+.pf-retry {
+  flex: none;
+  min-height: 44px;
+  font-size: var(--text-body);
+  color: var(--text-primary);
+  cursor: pointer;
 }
 .pf-spinner {
   width: 16px;
@@ -210,6 +226,9 @@ button.ls-row:disabled {
 .pull-status.bad {
   color: var(--negative);
   --icon-knockout: var(--ls-card);
+}
+.pull-status.unknown {
+  color: var(--text-tertiary);
 }
 
 /* PullFairnessSheet: a List on the sheet's glass. */
@@ -344,4 +363,8 @@ p.ls-row {
 }
 .fair-empty {
   color: var(--text-tertiary);
+}
+.fair-load-error {
+  gap: 12px;
+  color: var(--text-secondary);
 }

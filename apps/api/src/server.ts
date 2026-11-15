@@ -9,14 +9,16 @@ import {
   consoleEmailSender,
   emailAlerts,
   fakePayments,
+  fakePayouts,
   headerGeoProvider,
   resendEmailSender,
 } from './providers';
-import { coinflowConfigFromEnv, coinflowPayments, coinflowPayouts, fakePayouts } from './coinflow';
+import { whopConfigFromEnv, whopPayments, whopPayouts } from './whop';
+import { dbPayoutAccountStore } from './payout-accounts';
 import { buildRegistry } from './registry';
 
 const env = loadEnv();
-const coinflow = coinflowConfigFromEnv(env);
+const whop = whopConfigFromEnv(env);
 // A rush on one pack queues buyers on row locks; time out rather than starve /me and sign-in of connections.
 const { db, close } = createDb(env.DATABASE_URL, { max: 20, lockTimeoutMs: 5_000, statementTimeoutMs: 15_000 });
 
@@ -37,7 +39,7 @@ const app = await buildApp({
   web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' },
   signup: { inviteOnly: env.INVITE_ONLY },
   devRegionHeader: env.GEOIP_PROVIDER === 'header',
-  payments: env.PAYMENTS_PROVIDER === 'coinflow' ? coinflowPayments(coinflow!) : fakePayments,
+  payments: env.PAYMENTS_PROVIDER === 'whop' ? whopPayments(whop!) : fakePayments,
   email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!) : consoleEmailSender((m) => app.log.info(m)),
   identity: jwtIdentityVerifier({ appleAudience: env.APPLE_BUNDLE_ID, googleAudiences: googleAudiences(env) }),
   appleTokens:
@@ -46,9 +48,9 @@ const app = await buildApp({
       : null,
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
-  coinflowWebhookKey: env.COINFLOW_WEBHOOK_KEY,
+  whopWebhookSecrets: list(env.WHOP_WEBHOOK_SECRETS),
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,
-  payouts: env.PAYOUTS_PROVIDER === 'coinflow' ? coinflowPayouts(coinflow!) : fakePayouts,
+  payouts: env.PAYOUTS_PROVIDER === 'whop' ? whopPayouts(whop!, dbPayoutAccountStore(db)) : fakePayouts,
 });
 
 const shutdown = async () => {
@@ -59,6 +61,6 @@ const shutdown = async () => {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
-if (env.NODE_ENV === 'production' && coinflow?.env === 'sandbox') app.log.warn('Coinflow is in SANDBOX: no real cards are charged');
+if (env.NODE_ENV === 'production' && whop?.env === 'sandbox') app.log.warn('Whop is in SANDBOX: no real cards are charged');
 
 await app.listen({ port: env.API_PORT, host: env.API_HOST });

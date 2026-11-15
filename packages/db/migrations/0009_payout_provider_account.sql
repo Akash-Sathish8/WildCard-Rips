@@ -1,0 +1,2 @@
+ALTER TABLE "users" ADD COLUMN "payout_provider_account_id" text;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_payout_provider_account_id_unique" UNIQUE("payout_provider_account_id");

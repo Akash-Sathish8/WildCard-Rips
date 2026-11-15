@@ -5,9 +5,12 @@
 //
 //   staging:     VITE_API_BASE_URL=https://api-staging.ripwildcard.com pnpm --filter @rip/web build
 //                npx -y wrangler@4 deploy --env staging      # app-staging.ripwildcard.com
-//   production:  VITE_API_BASE_URL=https://api.ripwildcard.com VITE_GOOGLE_CLIENT_ID=... \
-//                VITE_MAPKIT_TOKEN=... pnpm --filter @rip/web build
+//   production:  VITE_API_BASE_URL=https://api.ripwildcard.com VITE_WHOP_ENV=production \
+//                VITE_GOOGLE_CLIENT_ID=... VITE_MAPKIT_TOKEN=... pnpm --filter @rip/web build
 //                npx -y wrangler@4 deploy                    # app.ripwildcard.com
+//
+// VITE_WHOP_ENV=production points the embedded checkout at Whop's live API; anything else (staging,
+// development) uses Whop's sandbox. public/.well-known holds Apple Pay's domain file for Whop.
 //
 // Run wrangler from a folder outside the pnpm workspace or with this config path; it trips on
 // `workspace:` dependencies when it looks for a package.json.

@@ -80,6 +80,11 @@ export const users = pgTable('users', {
    * user's cash lock by deposit settlement and pack purchases.
    */
   unplayedDepositCents: money('unplayed_deposit_cents').notNull().default(sql`0`),
+  /**
+   * The user's account at the payouts provider (Whop: a subaccount `biz_…` under ours), made at
+   * the first ID check. Withdrawals are transferred into it and paid out from it.
+   */
+  payoutProviderAccountId: text('payout_provider_account_id').unique(),
   /** Set by ops when an account is blocked for abuse. Blocked users can't sign in. */
   blockedAt: ts('blocked_at'),
   /**
@@ -275,7 +280,7 @@ export const deposits = pgTable(
       .notNull()
       .references(() => users.id),
     provider: text('provider').notNull(),
-    /** The processor's payment id (Coinflow paymentId), set once the payment is authorized or settled. */
+    /** The processor's payment id (Whop payment id, `pay_…`), set once the payment is authorized or settled. */
     providerRef: text('provider_ref').unique(),
     amountCents: money('amount_cents').notNull(),
     status: depositStatus('status').notNull().default('pending'),

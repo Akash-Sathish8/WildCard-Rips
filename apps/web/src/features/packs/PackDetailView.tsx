@@ -4,7 +4,7 @@
  * when the balance is short.
  *
  * Deep links: `?sheet=odds` opens the odds, `?sheet=fairness` the odds and then how pulls are
- * verified, `?sheet=pay` the payment. `?resume=open` (where Coinflow's checkout comes back to)
+ * verified, `?sheet=pay` the payment. `?resume=open` (where /wallet/return sends the user after paying)
  * opens the pack once the balance covers it.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -75,7 +75,7 @@ export default function PackDetailView() {
   const price = detail ? cents(detail.priceCents) : 0n;
   const affordable = app.balance >= price;
 
-  // Back from Coinflow: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
+  // Back from paying: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
     if (!resume || !detail || detail.status === 'paused') return;
     if (app.balance >= price) {

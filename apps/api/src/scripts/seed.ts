@@ -43,8 +43,14 @@ import { buildRegistry } from '../registry';
  */
 const DEMO_EMAIL = (process.env.REVIEW_ACCOUNT_EMAIL || 'demo@rip.local').trim().toLowerCase();
 const DEMO_PASSWORD = process.env.REVIEW_ACCOUNT_PASSWORD || 'wildcard-demo';
-if (process.env.NODE_ENV === 'production' && (!process.env.REVIEW_ACCOUNT_EMAIL || !process.env.REVIEW_ACCOUNT_PASSWORD)) {
-  throw new Error('Seeding production needs REVIEW_ACCOUNT_EMAIL and REVIEW_ACCOUNT_PASSWORD (the demo account must not use the dev defaults)');
+/**
+ * SEED_DEMO=0 seeds the catalog and packs only (the production web launch). The demo account's
+ * $1,000 goes through the fake payments provider: real-money databases must never get it, since
+ * sell-backs of it would be withdrawable.
+ */
+const SEED_DEMO = process.env.SEED_DEMO !== '0';
+if (SEED_DEMO && process.env.NODE_ENV === 'production' && (!process.env.REVIEW_ACCOUNT_EMAIL || !process.env.REVIEW_ACCOUNT_PASSWORD)) {
+  throw new Error('Seeding production needs REVIEW_ACCOUNT_EMAIL and REVIEW_ACCOUNT_PASSWORD (the demo account must not use the dev defaults), or SEED_DEMO=0');
 }
 
 const CatalogItem = z.object({
@@ -270,6 +276,10 @@ async function main() {
       console.log(`${spec.name.padEnd(15)} ${formatUsd(priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  EV ${check.ok ? (check.ratioBps / 100).toFixed(2) : '?'}%`);
     }
 
+    if (!SEED_DEMO) {
+      console.log('Users: admin@rip.local (admin). No demo account (SEED_DEMO=0).');
+      return;
+    }
     const [demo] = await db
       .insert(schema.users)
       .values({ email: DEMO_EMAIL, displayName: 'Demo', passwordHash: await hashPassword(DEMO_PASSWORD), legalFirstName: 'Demo', legalLastName: 'User', claimedDateOfBirth: '1995-06-15', homeRegion: 'NC', termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION, onboardedAt: new Date() })

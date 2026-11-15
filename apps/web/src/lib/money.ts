@@ -5,7 +5,7 @@
 export type Cents = bigint;
 
 export const MIN_DEPOSIT: Cents = 1_000n;
-export const MAX_DEPOSIT: Cents = 1_000_000n;
+export const MAX_DEPOSIT: Cents = 250_000n; // $2,500, the server's MAX_DEPOSIT_CENTS
 
 /** From the API's string form. Throws on anything but an integer. */
 export function cents(raw: string): Cents {

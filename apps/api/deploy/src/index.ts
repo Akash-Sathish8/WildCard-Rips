@@ -28,12 +28,11 @@ const PASSTHROUGH = [
   'PAYMENTS_PROVIDER',
   'PAYOUTS_PROVIDER',
   'WITHDRAWALS_ENABLED',
-  'COINFLOW_ENV',
-  'COINFLOW_API_KEY',
-  'COINFLOW_MERCHANT_ID',
-  'COINFLOW_WEBHOOK_KEY',
-  'COINFLOW_RETURN_URL',
-  'COINFLOW_RETURN_URL_WEB',
+  'WHOP_ENV',
+  'WHOP_API_KEY',
+  'WHOP_ACCOUNT_ID',
+  'WHOP_WEBHOOK_SECRETS',
+  'WHOP_RETURN_URL_WEB',
   'APPLE_BUNDLE_ID',
   'APPLE_TEAM_ID',
   'APPLE_KEY_ID',
@@ -89,7 +88,7 @@ export class ApiContainer extends DurableObject<Env> {
       container.start({
         image: container.images.base,
         instance: this.env.INSTANCE_TYPE ?? 'standard-1',
-        // The API calls Neon, Resend, Coinflow, Apple and Google.
+        // The API calls Neon, Resend, Whop, Apple and Google.
         enableInternet: true,
         env,
       });

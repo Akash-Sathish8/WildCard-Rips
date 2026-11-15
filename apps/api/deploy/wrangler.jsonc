@@ -5,8 +5,9 @@
 //   npx -y wrangler@4.156.0 deploy --env staging    # staging:    api-staging.ripwildcard.com
 //
 // Secrets (wrangler secret put <NAME> [--env staging]): DATABASE_URL, SESSION_SECRET,
-// SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, COINFLOW_API_KEY,
-// COINFLOW_WEBHOOK_KEY, REVIEW_ACCOUNT_CODE. Non-secret settings are the vars below.
+// SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, WHOP_API_KEY,
+// WHOP_WEBHOOK_SECRETS (comma-separated `ws_…`, one per Whop webhook), REVIEW_ACCOUNT_CODE.
+// Non-secret settings are the vars below.
 // After changing a secret, deploy again: the running container keeps its old environment until
 // the Durable Object restarts. APPLE_TEAM_ID/APPLE_KEY_ID are set below, so APPLE_PRIVATE_KEY is
 // required too (the API refuses to start with only some of the three).
@@ -41,12 +42,12 @@
     "EMAIL_FROM": "WildCard <hello@ripwildcard.com>",
     "ALERT_EMAIL": "ripswildcard@gmail.com",
     "SUPPORT_EMAIL": "support@ripwildcard.com",
-    "PAYMENTS_PROVIDER": "coinflow",
-    "PAYOUTS_PROVIDER": "coinflow",
-    "WITHDRAWALS_ENABLED": "false",
-    "COINFLOW_ENV": "production",
-    "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",
-    "COINFLOW_RETURN_URL_WEB": "https://app.ripwildcard.com/wallet/return",
+    "PAYMENTS_PROVIDER": "whop",
+    "PAYOUTS_PROVIDER": "whop",
+    "WITHDRAWALS_ENABLED": "true",
+    "WHOP_ENV": "production",
+    "WHOP_ACCOUNT_ID": "biz_nBo93Zj6DK3APi",
+    "WHOP_RETURN_URL_WEB": "https://app.ripwildcard.com/wallet/return",
     "APPLE_BUNDLE_ID": "dev.akash.Rip",
     "APPLE_TEAM_ID": "6LUH3937N2",
     "APPLE_KEY_ID": "5T8SY7L7BF",
@@ -77,14 +78,16 @@
         "EMAIL_FROM": "WildCard <hello@ripwildcard.com>",
         "ALERT_EMAIL": "ripswildcard@gmail.com",
         "SUPPORT_EMAIL": "support@ripwildcard.com",
-        // Fake payments until Coinflow sandbox keys exist (production mode refuses them, hence
+        // Fake payments until the Whop sandbox account exists (production mode refuses them, hence
         // NODE_ENV=development; email is still real, so sign-in codes are never in responses).
+        // Then: PAYMENTS_PROVIDER and PAYOUTS_PROVIDER "whop", WHOP_ACCOUNT_ID the sandbox biz_…,
+        // and the sandbox WHOP_API_KEY / WHOP_WEBHOOK_SECRETS as secrets. Whop's sandbox has no
+        // payouts, so `ops wd:send` fails there; everything up to it works.
         "PAYMENTS_PROVIDER": "fake",
         "PAYOUTS_PROVIDER": "fake",
-        "WITHDRAWALS_ENABLED": "false",
-        "COINFLOW_ENV": "sandbox",
-        "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",
-        "COINFLOW_RETURN_URL_WEB": "https://app-staging.ripwildcard.com/wallet/return",
+        "WITHDRAWALS_ENABLED": "true",
+        "WHOP_ENV": "sandbox",
+        "WHOP_RETURN_URL_WEB": "https://app-staging.ripwildcard.com/wallet/return",
         "APPLE_BUNDLE_ID": "dev.akash.Rip",
         "APPLE_TEAM_ID": "6LUH3937N2",
         "APPLE_KEY_ID": "5T8SY7L7BF",

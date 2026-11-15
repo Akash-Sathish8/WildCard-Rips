@@ -13,7 +13,7 @@
  *   ship:delivered <id>
  *   ship:cancel <id> <reason...>              before it leaves: refund the fee, bottle back to the collection
  *   wd:list [status=requested]                withdrawal requests
- *   wd:send <id>                              pay out through PAYOUTS_PROVIDER (Coinflow) to the linked account
+ *   wd:send <id>                              pay out through PAYOUTS_PROVIDER (Whop) to the user's payout method
  *   wd:pay <id> <reference>                   paid some other way: record the reference
  *   wd:reject <id> <reason...>                refuse: money returns to the balance
  *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
@@ -40,7 +40,9 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { coinflowConfigFromEnv, coinflowPayouts, fakePayouts } from '../coinflow';
+import { fakePayouts } from '../providers';
+import { whopConfigFromEnv, whopPayouts } from '../whop';
+import { dbPayoutAccountStore } from '../payout-accounts';
 import { addInvites, listInvites, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import { loadEnv } from '../env';
@@ -234,13 +236,13 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
 
   async 'wd:send'(args) {
     need(args, 1, 'wd:send <id>');
-    const payouts = env.PAYOUTS_PROVIDER === 'coinflow' ? coinflowPayouts(coinflowConfigFromEnv(env)!) : fakePayouts;
+    const payouts = env.PAYOUTS_PROVIDER === 'whop' ? whopPayouts(whopConfigFromEnv(env)!, dbPayoutAccountStore(db)) : fakePayouts;
     const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
     if (!w) throw new Error('No such withdrawal');
     if (w.status !== 'requested') throw new Error(`Withdrawal is ${w.status}`);
     const account = await payouts.payoutAccount(w.userId);
-    if (!account) throw new Error('The user has no linked bank account or debit card');
-    // Idempotent on Coinflow's side (key = withdrawal id), so re-running after a crash can't pay twice.
+    if (!account) throw new Error('The user has no payout method on Whop yet');
+    // The transfer and the payout are keyed by withdrawal id, so re-running after a crash can't pay twice.
     const { reference } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account });
     const paid = await markWithdrawalPaid(ctx, await adminActor(), w.id, reference);
     console.log(`Withdrawal ${paid.id}: ${usd(paid.amountCents)} sent to ${account.label} via ${payouts.name} (ref ${reference}).`);

@@ -64,6 +64,13 @@
       "when": 1794542327443,
       "tag": "0008_item_photo_credit",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794780058414,
+      "tag": "0009_payout_provider_account",
+      "breakpoints": true
     }
   ]
 }

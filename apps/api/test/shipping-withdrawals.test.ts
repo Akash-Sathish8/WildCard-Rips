@@ -18,8 +18,8 @@ import {
   type CoreContext,
 } from '@rip/core';
 import { buildApp } from '../src/app';
-import type { IdentityInfo, PayoutsProvider } from '../src/coinflow';
-import { fakePayments, headerGeoProvider } from '../src/providers';
+import { fakePayments, headerGeoProvider, type IdentityInfo, type KycResult, type PayoutsProvider } from '../src/providers';
+import { whopSignedHeaders } from './whop-sign';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
 
@@ -31,7 +31,7 @@ const ctx: CoreContext = {
   alerts: { send() {} },
   now: () => new Date(),
 };
-const WEBHOOK_KEY = 'cf-validation-key-shipping';
+const WEBHOOK_SECRET = 'ws_test_secret_shipping';
 const REGION = { 'x-dev-region': 'US-NC' };
 const PASSWORD = 'correct horse battery';
 const admin = { type: 'system', name: 'test' } as const;
@@ -65,14 +65,24 @@ async function makePack(slug: string, values: number[]): Promise<string> {
   return pack.id;
 }
 
-// Like Coinflow: SSN last four 0000 needs the hosted ID + selfie step; anything else passes at once.
+// Like Whop: the first check makes the user's account at the provider; with `selfieNext` it then
+// needs the hosted ID + selfie step, otherwise it passes at once. Webhooks re-read `kycState`.
 const kycCalls: IdentityInfo[] = [];
+const kycState = new Map<string, KycResult['status']>();
 const linked = new Set<string>();
+let selfieNext = false;
+const providerAccount = (userId: string) => `biz_t${userId.replaceAll('-', '').slice(0, 16)}`;
 const testPayouts: PayoutsProvider = {
   name: 'test',
   async verifyIdentity(info) {
     kycCalls.push(info);
-    return info.ssnLast4 === '0000' ? { status: 'pending', url: 'https://verify.example/selfie' } : { status: 'verified', url: null };
+    await handle.db.update(schema.users).set({ payoutProviderAccountId: providerAccount(info.userId) }).where(eq(schema.users.id, info.userId));
+    const status = selfieNext ? 'pending' : 'verified';
+    kycState.set(info.userId, status);
+    return status === 'pending' ? { status, url: 'https://verify.example/selfie' } : { status, url: null };
+  },
+  async identityStatus(userId) {
+    return kycState.get(userId) ?? null;
   },
   async payoutAccountLinkUrl(userId) {
     return `https://bank-link.example/${userId}`;
@@ -96,7 +106,7 @@ beforeAll(async () => {
     identity: (await testIdentity()).verifier,
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
-    coinflowWebhookKey: WEBHOOK_KEY,
+    whopWebhookSecrets: [WEBHOOK_SECRET],
     logger: false,
   };
   closed = await buildApp(base);
@@ -263,10 +273,10 @@ describe('Withdrawals', () => {
     expect((await withdraw('1000')).json().error.code).toBe('KYC_REQUIRED');
     // No bank linking before the ID check.
     expect((await open.inject({ method: 'POST', url: '/me/payout-account/link', headers: auth(token) })).json().error.code).toBe('KYC_REQUIRED');
-    const id = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '1234' } });
+    const id = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token) });
     expect(id.json()).toMatchObject({ status: 'verified', verificationUrl: null });
-    // The check gets what sign-up collected, plus the SSN's last four.
-    expect(kycCalls.at(-1)).toMatchObject({ firstName: 'Test', lastName: 'User', dateOfBirth: '1990-04-12', ssnLast4: '1234', address: { region: 'NC', country: 'US' } });
+    // The check is prefilled with what sign-up collected.
+    expect(kycCalls.at(-1)).toMatchObject({ firstName: 'Test', lastName: 'User', dateOfBirth: '1990-04-12', address: { region: 'NC', country: 'US' } });
 
     // Then a bank account or debit card, linked on the provider's page.
     const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
@@ -318,22 +328,22 @@ describe('Withdrawals', () => {
     await completeProfile(open, token);
     const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
     const kyc = async () => (await handle.db.select({ k: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId)))[0]!.k;
-    const bad = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '12a4' } });
-    expect(bad.statusCode).toBe(400);
-    const started = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '0000' } });
+    selfieNext = true;
+    const started = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token) });
+    selfieNext = false;
     expect(started.json()).toEqual({ status: 'pending', verificationUrl: 'https://verify.example/selfie' });
     expect(await kyc()).toBe('pending');
 
-    const send = (eventType: string) =>
-      open.inject({
-        method: 'POST',
-        url: '/webhooks/coinflow',
-        headers: { 'content-type': 'application/json', authorization: WEBHOOK_KEY },
-        payload: JSON.stringify({ eventType, category: 'KYC', created: new Date().toISOString(), data: { wallet: userId } }),
-      });
-    expect((await send('KYC Failure')).statusCode).toBe(200);
+    // Whop's events name the user's subaccount; the status is read back from the provider.
+    const send = (type: string, secret = WEBHOOK_SECRET) => {
+      const body = JSON.stringify({ id: `msg_${key()}`, type, api_version: 'v1', account_id: providerAccount(userId), data: { id: 'idpf_test' } });
+      return open.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, secret), payload: body });
+    };
+    expect((await send('identity_profile.updated', 'ws_wrong_secret')).statusCode).toBe(401);
+    kycState.set(userId, 'rejected');
+    expect((await send('identity_profile.updated')).statusCode).toBe(200);
     expect(await kyc()).toBe('rejected');
-    await send('KYC Success');
+    await send('verification.succeeded');
     expect(await kyc()).toBe('verified');
   });
 });

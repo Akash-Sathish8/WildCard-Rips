@@ -49,7 +49,7 @@ export default function WalletView() {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checkingId, setCheckingId] = useState(false);
-  const [askingSSN, setAskingSSN] = useState(false);
+  const [askingId, setAskingId] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [payoutLabel, setPayoutLabel] = useState<string | null>(null);
   const [idMessage, setIdMessage] = useState<string | null>(null);
@@ -108,25 +108,25 @@ export default function WalletView() {
     await load();
   };
 
-  /** ID check first (once), then a bank account or debit card (once), then the amount. */
+  /** ID check first (once), then where the money goes (once), then the amount. */
   const startWithdraw = async () => {
     setCheckingId(true);
     try {
       switch (wallet?.kycStatus ?? 'none') {
         case 'none':
         case 'rejected':
-          setAskingSSN(true);
+          setAskingId(true);
           return;
         case 'pending':
-          // Still running, or the user hasn't finished Coinflow's ID page yet.
-          await afterIdentity(await api.startIdentityCheck(null));
+          // Still running, or the user hasn't finished Whop's ID page yet.
+          await afterIdentity(await api.startIdentityCheck());
           return;
         case 'verified':
           break;
       }
       const account = await api.payoutAccount();
       if (!account) {
-        // Linked on Coinflow's page; coming back reloads the wallet.
+        // Added on Whop's payout portal; coming back reloads the wallet.
         openHosted(await api.payoutAccountLinkURL());
         return;
       }
@@ -220,11 +220,11 @@ export default function WalletView() {
             destination={payoutLabel ?? ''}
           />
           <IdentitySheet
-            open={askingSSN}
-            onClose={closeAndReload(() => setAskingSSN(false))}
-            onSubmit={async (ssn) => {
+            open={askingId}
+            onClose={closeAndReload(() => setAskingId(false))}
+            onSubmit={async () => {
               try {
-                const session = await api.startIdentityCheck(ssn);
+                const session = await api.startIdentityCheck();
                 await afterIdentity(session);
                 return null;
               } catch (e) {

@@ -15,16 +15,17 @@ const MIN_WITHDRAWAL: Cents = 1_000n;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
-/** Coinflow runs it on the sign-up details plus the SSN's last four; some people then get its photo-ID page. */
-export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (ssn: string) => Promise<string | null> }) {
-  const [ssn, setSsn] = useState('');
+/**
+ * Before the first withdrawal: says what's coming, then Whop's hosted ID check (photo ID and a
+ * selfie) opens in a new tab, prefilled with the sign-up details.
+ */
+export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: () => Promise<string | null> }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const valid = /^\d{4}$/.test(ssn);
 
   const submit = async () => {
     setWorking(true);
-    const err = await onSubmit(ssn);
+    const err = await onSubmit();
     setWorking(false);
     setError(err);
     if (err === null) onClose();
@@ -38,26 +39,12 @@ export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onCl
           className="ios-sheet-body"
           onSubmit={(e) => {
             e.preventDefault();
-            if (valid && !working) void submit();
+            if (!working) void submit();
           }}
         >
           <p className="t-subheadline secondary" style={{ margin: 0 }}>
-            We check your ID once, before your first withdrawal.
+            We check your ID once, before your first withdrawal. Have your driver’s license or passport ready; it takes a couple of minutes.
           </p>
-          <input
-            className="field-card"
-            type="password"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="Last 4 of your SSN"
-            aria-label="Last 4 of your SSN"
-            value={ssn}
-            disabled={working}
-            onChange={(e) => {
-              setSsn(e.target.value.replace(/\D/g, '').slice(0, 4));
-              setError(null);
-            }}
-          />
           {error && (
             <p className="ios-sheet-error" role="alert">
               {error}
@@ -65,9 +52,9 @@ export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onCl
           )}
           <div className="spacer" />
           <p className="t-footnote tertiary" style={{ margin: 0 }}>
-            Checked by Coinflow, our payments partner. You may be asked for a photo ID.
+            Checked by Whop, our payments partner, in a new tab.
           </p>
-          <PrimaryButton type="submit" loading={working} disabled={!valid}>
+          <PrimaryButton type="submit" loading={working}>
             Continue
           </PrimaryButton>
         </form>

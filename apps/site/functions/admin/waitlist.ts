@@ -16,8 +16,7 @@
 //
 // Entries with a `tag` (e.g. "target", written by scripts/seed-targets.mjs) were added by us, not
 // signed up through the site: they get a tag badge and their own count, apart from real sign-ups.
-// Entries dated in the future stay hidden (page and CSV) until that time, which is how a seed is
-// spread out. Times on the page are US Eastern; the CSV keeps UTC and adds an Eastern column.
+// Times on the page are US Eastern; the CSV keeps UTC and adds an Eastern column.
 
 interface Env {
   WAITLIST: KVNamespace;
@@ -76,7 +75,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   if (fails > 0) await env.WAITLIST.delete(failKey).catch(() => {});
 
   const now = new Date();
-  const list = await loadSignups(env.WAITLIST, now);
+  const list = await loadSignups(env.WAITLIST);
 
   if (new URL(request.url).searchParams.get('format') === 'csv') {
     return new Response(toCsv(list.signups), {
@@ -178,7 +177,7 @@ interface SignupList {
   incomplete: boolean; // the key listing itself stopped at the budget
 }
 
-async function loadSignups(kv: KVNamespace, now: Date): Promise<SignupList> {
+async function loadSignups(kv: KVNamespace): Promise<SignupList> {
   const signups: Signup[] = [];
   const legacy: string[] = [];
   let ops = 0;
@@ -211,12 +210,6 @@ async function loadSignups(kv: KVNamespace, now: Date): Promise<SignupList> {
   }
   const unread = legacy.slice(readable.length);
   for (const name of unread) signups.push(toSignup(name, null));
-
-  // Seeded entries scheduled for later are not shown until their time comes.
-  const cutoff = now.toISOString();
-  const visible = signups.filter((s) => s.createdAt === null || s.createdAt <= cutoff);
-  signups.length = 0;
-  signups.push(...visible);
 
   // Newest first; undated entries last.
   signups.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.email.localeCompare(b.email));

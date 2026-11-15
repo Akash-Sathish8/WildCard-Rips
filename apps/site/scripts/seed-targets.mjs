@@ -1,13 +1,12 @@
 #!/usr/bin/env node
-// Seed a list of emails into the waitlist KV as tagged entries, spread out over the next hours.
+// Add a list of emails to the waitlist KV as tagged entries, all dated now.
 //
-//   node scripts/seed-targets.mjs <export.csv> [--tag target] [--min-hours 15] [--max-hours 24] [--apply] [--local]
+//   node scripts/seed-targets.mjs <export.csv> [--tag target] [--apply] [--local]
 //
 // - Reads the `Email` column of a CSV (e.g. a Substack subscriber export); `Country` is kept if present.
-// - Skips invalid addresses, duplicates, and anyone already in the waitlist (real sign-ups are never touched).
-// - Picks a window of a random length between --min-hours and --max-hours starting now, and gives each
-//   email a random time inside it. /admin/waitlist hides entries until their time, so they appear
-//   gradually; each shows a badge with the tag and is counted apart from real sign-ups.
+// - Skips invalid addresses, duplicates, and real sign-ups already on the waitlist (never touched).
+//   Entries that already carry a tag are rewritten (re-running the script re-dates them to now).
+// - /admin/waitlist shows each with a badge for its tag and counts them apart from real sign-ups.
 // - If a seeded person later signs up through the site, their sign-up replaces the seeded entry.
 // - Dry run by default: prints the plan. --apply writes to production KV (--local: the local dev KV).
 //
@@ -31,13 +30,11 @@ const option = (name, fallback) => {
 };
 const csvPath = args.find((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--') && !['--apply', '--local'].includes(args[i - 1])));
 const tag = option('--tag', 'target');
-const minHours = Number(option('--min-hours', '15'));
-const maxHours = Number(option('--max-hours', '24'));
 const apply = flag('--apply');
 const local = flag('--local');
 
-if (!csvPath || !(minHours > 0) || !(maxHours >= minHours) || !tag) {
-  console.error('usage: node scripts/seed-targets.mjs <export.csv> [--tag target] [--min-hours 15] [--max-hours 24] [--apply] [--local]');
+if (!csvPath || !tag) {
+  console.error('usage: node scripts/seed-targets.mjs <export.csv> [--tag target] [--apply] [--local]');
   process.exit(1);
 }
 
@@ -96,15 +93,16 @@ function wrangler(cmd) {
   });
 }
 
-function existingEmails() {
+// Real sign-ups on the waitlist (entries without a tag); tagged entries may be rewritten.
+function realSignups() {
   const out = wrangler(['kv', 'key', 'list', '--prefix', 'email:']);
-  const json = out.slice(out.indexOf('['));
-  return new Set(JSON.parse(json).map((k) => k.name.slice('email:'.length)));
+  const keys = JSON.parse(out.slice(out.indexOf('[')));
+  return new Set(keys.filter((k) => !k.metadata?.tag).map((k) => k.name.slice('email:'.length)));
 }
 
 // ---------- Plan ----------
 
-const already = existingEmails();
+const already = realSignups();
 const seen = new Set();
 const skipped = { invalid: [], duplicate: 0, existing: [] };
 const chosen = [];
@@ -127,30 +125,17 @@ for (const r of records) {
   chosen.push({ email, country: /^[A-Z]{2}$/.test(country) ? country : null });
 }
 
-const start = Date.now();
-const windowMs = (minHours + Math.random() * (maxHours - minHours)) * 3_600_000;
-const times = chosen.map(() => start + Math.random() * windowMs).sort((a, b) => a - b);
-// Shuffle who gets which time, so the CSV's order does not show in the waitlist.
-for (let i = chosen.length - 1; i > 0; i--) {
-  const j = Math.floor(Math.random() * (i + 1));
-  [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
-}
-const entries = chosen.map((c, i) => {
-  const record = { createdAt: new Date(times[i]).toISOString(), country: c.country, tag };
+const createdAt = new Date().toISOString();
+const entries = chosen.map((c) => {
+  const record = { createdAt, country: c.country, tag };
   return { key: `email:${c.email}`, value: JSON.stringify(record), metadata: record };
 });
-
-const et = (ms) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(ms);
 
 console.log(`CSV rows:             ${records.length}`);
 console.log(`To seed (tag "${tag}"):  ${entries.length}`);
 console.log(`Skipped, invalid:     ${skipped.invalid.length}${skipped.invalid.length ? `  (${skipped.invalid.slice(0, 5).join(', ')}${skipped.invalid.length > 5 ? ', …' : ''})` : ''}`);
 console.log(`Skipped, duplicate:   ${skipped.duplicate}`);
 console.log(`Skipped, on waitlist: ${skipped.existing.length}${skipped.existing.length ? `  (${skipped.existing.join(', ')})` : ''}`);
-if (entries.length) {
-  console.log(`Window:               ${(windowMs / 3_600_000).toFixed(1)} h, ${et(times[0])} → ${et(times[times.length - 1])}`);
-}
 
 if (!apply) {
   console.log('\nDry run: nothing written. Add --apply to write.');

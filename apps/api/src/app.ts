@@ -6,7 +6,8 @@ import { DomainError, isDomainError, type CoreContext, type PaymentsProvider } f
 import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
 import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-session';
 import type { AppleTokenClient, IdentityVerifier } from './identity';
-import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider, type PayoutsProvider } from './providers';
+import type { PayoutsProvider } from './coinflow';
+import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
 import { registerRoutes } from './routes';
 
 export interface AppDeps {
@@ -21,8 +22,8 @@ export interface AppDeps {
   sessionSecret: string;
   /** Return login codes in the response (console email, non-production). */
   exposeDevCodes: boolean;
-  /** Whop webhook signing secrets (one per endpoint). Unset or empty: /webhooks/whop answers 404. */
-  whopWebhookSecrets?: string[];
+  /** Coinflow's Webhook Validation Key. Unset: /webhooks/coinflow answers 404. */
+  coinflowWebhookKey?: string;
   /** Cash withdrawals switched on (WITHDRAWALS_ENABLED). Default off. */
   withdrawalsEnabled?: boolean;
   /** ID checks, payout accounts and payouts for withdrawals. Defaults to the fake provider. */

@@ -240,17 +240,6 @@ button.ig-row:active:not(:disabled) {
 .deposit-presets .btn[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1.5px var(--text-primary);
 }
-/* Whop's checkout, embedded: it scrolls inside the large sheet. */
-.deposit-checkout {
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-}
-.deposit-checkout-loading {
-  display: grid;
-  place-items: center;
-  min-height: 240px;
-  color: var(--text-tertiary);
-}
 
 /* ---------------------------------------------------------------- Alert (SwiftUI .alert) */
 
@@ -290,7 +279,7 @@ button.ig-row:active:not(:disabled) {
   border-radius: 999px;
 }
 
-/* ---------------------------------------------------------------- Return from Whop */
+/* ---------------------------------------------------------------- Return from Coinflow */
 
 .wallet-return {
   min-height: 100dvh;

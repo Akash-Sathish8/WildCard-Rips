@@ -1,25 +1,13 @@
 # Changelog
 
-## Payments and withdrawals: Whop instead of Coinflow
+## Payments: back to Coinflow
 
-- **Deposits go through Whop's checkout, embedded in the web app's Add funds sheet** (card, Apple Pay,
-  Google Pay). The API makes one Whop checkout configuration per deposit (`Idempotency-Key:
-  deposit:<id>`, the deposit id in its metadata) and returns `checkoutId`. Whop's `payment.succeeded`
-  webhook (`POST /webhooks/whop`, Standard Webhooks signatures) credits the exact pre-tax subtotal;
-  sales tax is added on top at checkout. A failed payment leaves the checkout payable; a second
-  payment for one deposit is refunded. Deposits are now $10 to $2,500 (Whop's checkout cap).
-- **Withdrawals are on, through Whop**: the first ID check makes the user a Whop subaccount
-  (`users.payout_provider_account_id`, migration 0009) and opens Whop's hosted ID check, prefilled
-  from sign-up (no SSN step any more); the user adds a bank account or Venmo on Whop's payout portal;
-  `ops wd:send` transfers from our Whop balance to the subaccount and pays out (the user bears the fee).
-- **Settings:** `PAYMENTS_PROVIDER` / `PAYOUTS_PROVIDER` are `fake | whop`; new `WHOP_ENV`,
-  `WHOP_API_KEY`, `WHOP_ACCOUNT_ID`, `WHOP_WEBHOOK_SECRETS` (one per webhook), `WHOP_RETURN_URL_WEB`;
-  the web build takes `VITE_WHOP_ENV`. All `COINFLOW_*` settings are gone.
-- The web CSP allows Whop Elements and the wallet hosts Whop lists; `Permissions-Policy` allows
-  Payment Request for the page and Whop's frames. Apple Pay's domain file is served from
-  `/.well-known/`.
-- Coinflow code and tests removed from the API and web app (iOS still has its checkout sheet).
-  Built from Whop's docs; it has not run against Whop yet: see TODO-payments.md.
+- Whop suspended the business account on 2026-11-15 ("prohibited business category"; it reclassified
+  WildCard as a mystery-box gambling site), so the Whop integration is reverted and Coinflow's is back:
+  hosted checkout for deposits, Coinflow KYC (SSN last four), bank linking and payouts for withdrawals.
+- Kept from the Whop work: deposits capped at $2,500, migration 0009 (`users.payout_provider_account_id`,
+  unused by Coinflow), and `SEED_DEMO=0` so real-money databases never get the demo account's $1,000.
+- Withdrawals are switched on in the deploy config (`WITHDRAWALS_ENABLED=true`).
 
 ## Payments: Coinflow instead of Stripe
 

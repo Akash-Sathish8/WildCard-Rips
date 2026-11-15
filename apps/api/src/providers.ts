@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { consoleAlerts, normalizeRegion, type AlertSink, type Cents, type ClientKind, type PaymentsProvider } from '@rip/core';
+import { consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
 
 // ---------------------------------------------------------------------------
 // Geolocation
@@ -118,66 +118,7 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
 export const fakePayments: PaymentsProvider = {
   name: 'fake',
   async createPayment({ depositId }) {
-    return { providerRef: `fake_${depositId}`, checkoutId: null, checkoutUrl: null, settled: true };
-  },
-};
-
-// ---------------------------------------------------------------------------
-// Payouts (withdrawals)
-// ---------------------------------------------------------------------------
-
-export type KycResult = { status: 'verified' | 'pending' | 'rejected'; url: string | null };
-
-export interface PayoutAccount {
-  /** The provider's id for the destination (Whop: a saved payout method, `potk_…`). */
-  token: string;
-  /** e.g. "Chase ••••1234" */
-  label: string;
-  speed: 'standard' | 'instant';
-}
-
-export interface IdentityInfo {
-  userId: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  /** YYYY-MM-DD */
-  dateOfBirth: string;
-  address: { line1: string; city: string; region: string; postalCode: string; country: string };
-  client?: ClientKind;
-}
-
-/** ID verification before the first withdrawal, plus where and how payouts are sent. */
-export interface PayoutsProvider {
-  readonly name: string;
-  /** Start or re-check the ID check. `url` is a hosted page the user still has to finish (ID + selfie). */
-  verifyIdentity(info: IdentityInfo): Promise<KycResult>;
-  /** Where the ID check stands now, for webhooks that only say "something changed". Null: never started. */
-  identityStatus?(userId: string): Promise<KycResult['status'] | null>;
-  /** A hosted page where the user adds or changes where withdrawals go. */
-  payoutAccountLinkUrl(userId: string, client?: ClientKind): Promise<string>;
-  payoutAccount(userId: string): Promise<PayoutAccount | null>;
-  /** Send money from our balance to the user's account. Idempotent per withdrawal. */
-  sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount }): Promise<{ reference: string }>;
-}
-
-/** Verifies everyone and "pays" instantly. Dev and test only. */
-export const fakePayouts: PayoutsProvider = {
-  name: 'fake',
-  async verifyIdentity() {
-    return { status: 'verified', url: null };
-  },
-  async identityStatus() {
-    return 'verified';
-  },
-  async payoutAccountLinkUrl() {
-    return 'https://example.com/fake-bank-link';
-  },
-  async payoutAccount() {
-    return { token: 'fake_bank', label: 'Test bank ••••0000', speed: 'standard' };
-  },
-  async sendPayout({ withdrawalId }) {
-    return { reference: `fake:${withdrawalId}` };
+    return { providerRef: `fake_${depositId}`, checkoutUrl: null, settled: true };
   },
 };
 

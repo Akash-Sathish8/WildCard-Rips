@@ -28,7 +28,7 @@ export const API_ENV: Record<string, string> = {
   SEED_ENCRYPTION_KEY: 'ZTJlLXNlZWQta2V5LTMyLWJ5dGVzLWxvbmctMDEyMzQ=',
   INVITE_ONLY: 'true',
   WEB_ORIGINS: WEB_URL,
-  WHOP_RETURN_URL_WEB: `${WEB_URL}/wallet/return`,
+  COINFLOW_RETURN_URL_WEB: `${WEB_URL}/wallet/return`,
   GEOIP_PROVIDER: 'header',
   EMAIL_PROVIDER: 'console',
   PAYMENTS_PROVIDER: 'fake',

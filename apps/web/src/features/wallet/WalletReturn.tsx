@@ -1,13 +1,11 @@
 /**
- * /wallet/return: where Whop sends the browser back (WHOP_RETURN_URL_WEB). After the embedded
- * checkout (paid, or back from a 3-D Secure step) Whop adds `?payment=…&status=succeeded|failed|canceled`;
- * a failed or canceled one shows the declined screen at once. Otherwise it does what
- * DepositSheet.waitForCredit does on iOS: check the deposit every second for up to 20 tries, then
- * hand it to the session model to keep watching. Whop's ID check and payout portal land here too,
- * with no deposit pending: back to the wallet.
+ * /wallet/return: where Coinflow's hosted pages send the browser back (COINFLOW_RETURN_URL_WEB).
+ * After a deposit checkout it does what DepositSheet.waitForCredit does on iOS: check the deposit
+ * every second for up to 20 tries, then hand it to the session model to keep watching. The ID
+ * check and bank-link pages land here too, with no deposit pending: back to the wallet.
  */
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
@@ -15,18 +13,13 @@ import { cents } from '../../lib/money';
 import { clearPendingDeposit, readPendingDeposit } from './pendingDeposit';
 import './wallet.css';
 
-type Phase = { kind: 'checking' } | { kind: 'declined'; canceled: boolean } | { kind: 'waiting' };
+type Phase = { kind: 'checking' } | { kind: 'declined' } | { kind: 'waiting' };
 
 export default function WalletReturn() {
   const app = useApp();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
-  // What the checkout reported. A redirect can't credit anything; only the webhook does.
-  const outcome = params.get('status');
   const [pending] = useState(readPendingDeposit);
-  const [phase, setPhase] = useState<Phase>(() =>
-    pending && (outcome === 'failed' || outcome === 'canceled') ? { kind: 'declined', canceled: outcome === 'canceled' } : { kind: 'checking' },
-  );
+  const [phase, setPhase] = useState<Phase>({ kind: 'checking' });
   const started = useRef(false);
   const appRef = useRef(app);
   appRef.current = app;
@@ -36,11 +29,6 @@ export default function WalletReturn() {
       // An ID check or bank link finished (or this tab has no deposit): the wallet reloads itself.
       void appRef.current.refresh();
       navigate('/wallet', { replace: true });
-      return;
-    }
-    if (phase.kind === 'declined') {
-      // The deposit stays open (unpaid); "Try again" starts a fresh one.
-      clearPendingDeposit();
       return;
     }
     if (started.current) return;
@@ -60,7 +48,7 @@ export default function WalletReturn() {
         }
         if (res.deposit.status === 'failed') {
           clearPendingDeposit();
-          setPhase({ kind: 'declined', canceled: false });
+          setPhase({ kind: 'declined' });
           return;
         }
       }
@@ -74,7 +62,6 @@ export default function WalletReturn() {
       cancelled = true;
       started.current = false;
     };
-    // `phase` is read for the first run only (declined straight from the redirect).
   }, [pending, navigate]);
 
   const resumeTo = pending?.resumeTo ?? '/wallet';
@@ -88,8 +75,8 @@ export default function WalletReturn() {
         </div>
       ) : phase.kind === 'declined' ? (
         <div role="alert">
-          <p className="t-headline">{phase.canceled ? 'Payment canceled.' : 'That payment didn’t go through.'}</p>
-          <p className="t-subheadline secondary">{phase.canceled ? 'Nothing was charged.' : 'Try another card.'}</p>
+          <p className="t-headline">That card was declined.</p>
+          <p className="t-subheadline secondary">Try another card.</p>
           <div style={{ height: 8 }} />
           <PrimaryButton onClick={() => navigate('/wallet?sheet=deposit', { replace: true })}>Try again</PrimaryButton>
           <SecondaryButton onClick={() => navigate(resumeTo, { replace: true })}>Not now</SecondaryButton>

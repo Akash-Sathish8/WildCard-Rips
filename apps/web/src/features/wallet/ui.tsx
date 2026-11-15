@@ -1,4 +1,4 @@
-/** Small pieces the wallet and shipping screens share: SwiftUI's `.alert` and opening Whop's hosted pages. */
+/** Small pieces the wallet and shipping screens share: SwiftUI's `.alert` and opening Coinflow's hosted pages. */
 import { useEffect } from 'react';
 import { PrimaryButton } from '../../design/components';
 import './wallet.css';
@@ -28,7 +28,7 @@ export function Alert({ title, message, onDismiss }: { title: string; message: s
 }
 
 /**
- * Whop's hosted pages (ID check, payout portal) open in a new tab and come back to /wallet/return.
+ * Coinflow's hosted pages (ID check, bank link) open in a new tab and come back to /wallet/return.
  * When the browser blocks the tab (it was opened after an await), go there in this one instead.
  */
 export function openHosted(url: string): void {

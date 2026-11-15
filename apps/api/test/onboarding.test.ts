@@ -636,24 +636,16 @@ describe('Production wiring', () => {
     const apple = { APPLE_TEAM_ID: 'T', APPLE_KEY_ID: 'K', APPLE_PRIVATE_KEY: 'pem' };
     const geo = { GEOIP_PROVIDER: 'cloudflare', ORIGIN_SECRET: SECRET };
     const email = { EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're', EMAIL_FROM: 'a@b.co' };
-    const whop = {
-      PAYMENTS_PROVIDER: 'whop',
-      WHOP_API_KEY: 'whop-api-key',
-      WHOP_ACCOUNT_ID: 'biz_test123',
-      WHOP_WEBHOOK_SECRETS: 'ws_one,ws_two_secret',
-      WHOP_RETURN_URL_WEB: 'https://app.example.com/wallet/return',
-    };
+    const coinflow = { PAYMENTS_PROVIDER: 'coinflow', COINFLOW_API_KEY: 'cf-api-key', COINFLOW_MERCHANT_ID: 'wildcard', COINFLOW_WEBHOOK_KEY: 'cf-webhook-key' };
     expect(() => loadEnv({ ...base, ...apple, ...geo, ...email })).toThrow(/PAYMENTS_PROVIDER=fake/);
-    expect(() => loadEnv({ ...base, ...apple, ...email, ...whop })).toThrow(/GEOIP_PROVIDER=header/);
-    expect(() => loadEnv({ ...base, ...apple, ...email, ...whop, GEOIP_PROVIDER: 'cloudflare' })).toThrow(/ORIGIN_SECRET/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...whop })).toThrow(/EMAIL_PROVIDER=console/);
-    expect(() => loadEnv({ ...base, ...geo, ...email, ...whop })).toThrow(/APPLE_TEAM_ID/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, REVIEW_ACCOUNT_EMAIL: 'r@b.co' })).toThrow(/REVIEW_ACCOUNT/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, PAYMENTS_PROVIDER: 'whop' })).toThrow(/WHOP_API_KEY/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, WHOP_RETURN_URL_WEB: 'http://app.example.com/r' })).toThrow(/https/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, WHOP_ACCOUNT_ID: 'acct_1' })).toThrow(/biz_/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, WITHDRAWALS_ENABLED: 'true' })).toThrow(/PAYOUTS_PROVIDER/);
+    expect(() => loadEnv({ ...base, ...apple, ...email, ...coinflow })).toThrow(/GEOIP_PROVIDER=header/);
+    expect(() => loadEnv({ ...base, ...apple, ...email, ...coinflow, GEOIP_PROVIDER: 'cloudflare' })).toThrow(/ORIGIN_SECRET/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...coinflow })).toThrow(/EMAIL_PROVIDER=console/);
+    expect(() => loadEnv({ ...base, ...geo, ...email, ...coinflow })).toThrow(/APPLE_TEAM_ID/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...coinflow, REVIEW_ACCOUNT_EMAIL: 'r@b.co' })).toThrow(/REVIEW_ACCOUNT/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, PAYMENTS_PROVIDER: 'coinflow' })).toThrow(/COINFLOW_API_KEY/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...coinflow, WITHDRAWALS_ENABLED: 'true' })).toThrow(/PAYOUTS_PROVIDER/);
     // Railway provides PORT.
-    expect(loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, PORT: '8080' })).toMatchObject({ API_PORT: 8080, NODE_ENV: 'production' });
+    expect(loadEnv({ ...base, ...apple, ...geo, ...email, ...coinflow, PORT: '8080' })).toMatchObject({ API_PORT: 8080, NODE_ENV: 'production' });
   });
 });

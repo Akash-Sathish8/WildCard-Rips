@@ -1,6 +1,6 @@
 /**
- * The deposit waiting on Whop's checkout, kept for this tab across the full-page
- * load that ends on /wallet/return (after paying, or a 3-D Secure step). Ids only: nothing secret.
+ * The deposit waiting on Coinflow's hosted checkout, kept for this tab across the full-page
+ * redirect to Coinflow and back to /wallet/return. Ids only: nothing secret.
  */
 export interface PendingDeposit {
   depositId: string;

@@ -1,20 +1,15 @@
 # Cloudflare Pages headers for the web app (app.ripwildcard.com and app-staging.ripwildcard.com).
 #
-# CSP: scripts from this origin, MapKit JS (address suggestions) and Whop Elements; the API
-# (production or staging) and Apple's search endpoints for fetch; bottle photos from
-# img.ripwildcard.com. The only frames are Whop's checkout (cdn.whop.com) and the wallets it runs
-# on the page: the hosts in Whop's CSP table (docs.whop.com/elements/latest/getting-started),
-# production and sandbox, because this file serves both app and app-staging. Google sign-in is a
-# popup; Whop's ID check and payout portal open in a new tab. The Whop pixel is skipped
-# (skipPixel), so t.whop.tw is not allowed. Payment Request (Apple Pay / Google Pay) is allowed
-# for this page and Whop's frames only. Cloudflare Web Analytics (injected by the zone;
-# cookie-free) may load its beacon and report. Inline style attributes are allowed (React sets
-# them); inline scripts are not.
+# CSP: scripts only from this origin and MapKit JS (address suggestions); the API (production or
+# staging) and Apple's search endpoints for fetch; bottle photos from img.ripwildcard.com. No
+# frames anywhere: Google sign-in is a popup and Coinflow a full-page redirect. Cloudflare Web
+# Analytics (injected by the zone; cookie-free) may load its beacon and report. Inline style
+# attributes are allowed (React sets them); inline scripts are not.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.apple-mapkit.com https://static.cloudflareinsights.com https://cdn.whop.com https://pay.google.com https://applepay.cdn-apple.com https://js.braintreegateway.com https://assets.braintreegateway.com https://www.paypal.com https://c.paypal.com https://www.sandbox.paypal.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.ripwildcard.com https://www.paypalobjects.com; font-src 'self' data:; connect-src 'self' https://api.ripwildcard.com https://api-staging.ripwildcard.com https://*.apple-mapkit.com https://*.ls.apple.com https://cloudflareinsights.com https://api.whop.com https://sandbox-api.whop.com https://pay.google.com https://google.com https://account.google.com https://www.google.com https://api.basistheory.com https://payments.braintree-api.com https://payments.sandbox.braintree-api.com https://api.braintreegateway.com https://api.sandbox.braintreegateway.com https://api-m.paypal.com https://api-m.sandbox.paypal.com https://www.paypal.com https://www.sandbox.paypal.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src https://cdn.whop.com https://checkout.paypal.com https://assets.braintreegateway.com https://www.paypal.com https://www.sandbox.paypal.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.apple-mapkit.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.ripwildcard.com; font-src 'self' data:; connect-src 'self' https://api.ripwildcard.com https://api-staging.ripwildcard.com https://*.apple-mapkit.com https://*.ls.apple.com https://cloudflareinsights.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://cdn.whop.com")
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Strict-Transport-Security: max-age=31536000
 
 # Everything else is revalidated on each load (the Workers assets default), so a new deploy shows

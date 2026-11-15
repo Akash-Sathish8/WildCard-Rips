@@ -9,8 +9,6 @@ interface ImportMetaEnv {
   readonly VITE_GOOGLE_CLIENT_ID?: string;
   /** MapKit JS token (domain-restricted). Unset: the address form has no suggestions. */
   readonly VITE_MAPKIT_TOKEN?: string;
-  /** Whop's environment for the embedded checkout: `production` on app.ripwildcard.com; anything else is the sandbox. */
-  readonly VITE_WHOP_ENV?: string;
 }
 
 interface ImportMeta {

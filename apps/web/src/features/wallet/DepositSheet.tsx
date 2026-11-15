@@ -1,19 +1,15 @@
 /**
  * OWNER: wallet. Port of DepositSheet (apps/ios/Rip/Features/Wallet/WalletView.swift): presets and a
- * custom amount, POST /wallet/deposit, then Whop's checkout embedded in the sheet (WhopCheckout).
- * Paying, or a 3-D Secure step, lands on /wallet/return, which waits for the credit. The fake
- * provider settles on the spot.
+ * custom amount, POST /wallet/deposit, then Coinflow's hosted checkout as a full-page redirect
+ * (back at /wallet/return). The fake provider settles on the spot.
  */
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
 import { savePendingDeposit } from './pendingDeposit';
 import './wallet.css';
-
-// Only loads Whop's code (and its hosted script) once a checkout is shown.
-const WhopCheckout = lazy(() => import('./WhopCheckout'));
 
 export interface DepositSheetProps {
   open: boolean;
@@ -25,7 +21,7 @@ export interface DepositSheetProps {
   note?: string;
   /** The deposit settled here (fake provider) with this new balance. */
   onPaid?: (balance: Cents) => void;
-  /** Where /wallet/return should send the user after paying, e.g. the pack page to resume "Pay and open". */
+  /** Where /wallet/return should send the user after Coinflow, e.g. the pack page to resume "Pay and open". */
   resumeTo?: string;
   /** The sheet's title. Default "Add funds" (PackDetailView passes the pack's name with fixedAmount). */
   title?: string;
@@ -35,33 +31,18 @@ const PRESETS: Cents[] = [2_500n, 5_000n, 10_000n, 25_000n];
 const FAILED = 'That payment didn’t go through. Try again.';
 
 export function DepositSheet(props: DepositSheetProps) {
-  // The checkout needs the room: the sheet grows to the large detent while it shows.
-  const [checkingOut, setCheckingOut] = useState(false);
-  const { onExited } = props;
   // A fresh sheet (amount, key, errors) every time it opens, like a SwiftUI sheet's @State.
   return (
-    <Sheet
-      open={props.open}
-      onClose={props.onClose}
-      onExited={() => {
-        setCheckingOut(false);
-        onExited?.();
-      }}
-      label={props.title ?? 'Add funds'}
-      detent={checkingOut ? 'large' : 'medium'}
-    >
+    <Sheet open={props.open} onClose={props.onClose} onExited={props.onExited} label={props.title ?? 'Add funds'} detent="medium">
       <div className="ios-sheet">
-        <DepositBody {...props} onCheckout={() => setCheckingOut(true)} />
+        <DepositBody {...props} />
       </div>
     </Sheet>
   );
 }
 
-function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Add funds', onCheckout }: DepositSheetProps & { onCheckout: () => void }) {
+function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Add funds' }: DepositSheetProps) {
   const app = useApp();
-  // Whop's checkout for this deposit, once the server has made it.
-  const [checkout, setCheckout] = useState<{ id: string; depositId: string } | null>(null);
-  const [paying, setPaying] = useState(false);
   const [amount, setAmount] = useState<Cents>(fixedAmount ?? 10_000n);
   const [custom, setCustom] = useState('');
   const [working, setWorking] = useState(false);
@@ -125,13 +106,10 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
         case 'succeeded':
           return finish(cents(res.balanceCents));
         case 'pending':
-          // Nothing to pay any more (an earlier try paid it): wait for the credit.
-          if (!res.checkoutId) return await waitForCredit(res.deposit.id);
-          // Paying ends on /wallet/return (a full page load), which resumes from here.
+          if (!res.checkoutUrl) return await waitForCredit(res.deposit.id);
+          // Coinflow binds the link to this browser's IP: open it here, full page. /wallet/return picks it up.
           savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
-          setWorking(false);
-          setCheckout({ id: res.checkoutId, depositId: res.deposit.id });
-          onCheckout();
+          window.location.assign(res.checkoutUrl);
           return;
         default:
           key.current = newIdempotencyKey('deposit');
@@ -144,36 +122,6 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
   };
 
   const locked = working || paidAwaitingCredit;
-
-  if (checkout) {
-    return (
-      <>
-        <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>{paying ? 'Close' : 'Cancel'}</GlassButton>} />
-        <div className="ios-sheet-body deposit-checkout">
-          <p className="t-subheadline secondary" style={{ margin: 0 }}>
-            {formatMoney(amount)} to your balance, plus sales tax where it applies.
-          </p>
-          <Suspense
-            fallback={
-              <div className="deposit-checkout-loading" aria-live="polite">
-                <span className="spinner" aria-hidden="true" />
-              </div>
-            }
-          >
-            <WhopCheckout
-              checkoutId={checkout.id}
-              email={app.user?.email}
-              onPaid={() => {
-                setPaying(true);
-                // The redirect to /wallet/return normally follows; keep watching in case it doesn't.
-                app.watchDeposit(checkout.depositId);
-              }}
-            />
-          </Suspense>
-        </div>
-      </>
-    );
-  }
 
   return (
     <>

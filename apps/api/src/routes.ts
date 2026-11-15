@@ -55,9 +55,8 @@ import {
 import { clearSessionCookie, cookieToken, isWebClient, setSessionCookie } from './web-session';
 import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requireProfile, saveEligibility, updateAddress, updateProfile } from './profile';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
-import { fakePayouts } from './providers';
-import { verifyWhopWebhook, type WhopEvent } from './whop';
-import { closeOpenDeposits, handleWhopEvent } from './whop-webhook';
+import { fakePayouts, verifyCoinflowWebhook, type CoinflowEvent } from './coinflow';
+import { closeOpenDeposits, handleCoinflowEvent } from './coinflow-webhook';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
@@ -300,7 +299,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     }
     const deleted = await deleteAccount(ctx, user.id);
     if (isWebClient(req)) clearSessionCookie(reply, web);
-    // Close unpaid deposits: a checkout paid after this is refunded when its webhook arrives.
+    // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.
     await closeOpenDeposits(ctx, user.id, deps.payments.name);
     // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
     for (const enc of deleted.appleRefreshTokens) {
@@ -555,9 +554,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { withdrawal: withdrawalDto(withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
 
-  // ID check before the first withdrawal: starts it (or re-checks it) and hands back the provider's
-  // hosted page while the user still has to finish it.
-  app.post('/me/identity/session', async (req) => {
+  // ID check before the first withdrawal. The first call needs the SSN's last four; later calls
+  // re-check and hand back the verification page if the user still has to finish it.
+  app.post('/me/identity/session', { schema: { body: z.object({ ssnLast4: z.string().regex(/^\d{4}$/).optional() }).nullish() } }, async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
@@ -573,13 +572,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       lastName: user.legalLastName,
       dateOfBirth: user.claimedDateOfBirth,
       address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
+      ssnLast4: req.body?.ssnLast4 ?? null,
       client: clientKind(req),
     });
     await setKycStatus(ctx, user.id, result.status, `identity:${payouts.name}`);
     return { status: result.status, verificationUrl: result.url };
   });
 
-  // Where withdrawals go: a bank account (or Venmo) added on the provider's hosted payout portal.
+  // Where withdrawals go: a bank account or debit card linked on Coinflow's hosted page.
   app.get('/me/payout-account', async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled || user.kycStatus !== 'verified') return { account: null };
@@ -614,7 +614,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     });
     return {
       deposit: { id: res.deposit.id, status: res.deposit.status, amountCents: res.deposit.amountCents.toString() },
-      checkoutId: res.checkoutId,
       checkoutUrl: res.checkoutUrl,
       balanceCents: res.balanceCents.toString(),
     };
@@ -654,18 +653,16 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Webhooks
   // -------------------------------------------------------------------------
 
-  app.post('/webhooks/whop', async (req, reply) => {
-    const secrets = deps.whopWebhookSecrets ?? [];
-    if (!secrets.length) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Whop is not configured', details: {} } });
+  app.post('/webhooks/coinflow', async (req, reply) => {
+    if (!deps.coinflowWebhookKey) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Coinflow is not configured', details: {} } });
     const h = (name: string) => {
       const v = req.headers[name];
       return Array.isArray(v) ? v[0] : v;
     };
-    const headers = { id: h('webhook-id'), timestamp: h('webhook-timestamp'), signature: h('webhook-signature') };
-    if (!verifyWhopWebhook(req.rawBody ?? '', headers, secrets)) {
+    if (!verifyCoinflowWebhook(req.rawBody ?? '', { signature: h('coinflow-signature'), authorization: h('authorization') }, deps.coinflowWebhookKey)) {
       return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Bad webhook signature', details: {} } });
     }
-    await handleWhopEvent(ctx, { payments: deps.payments, payouts }, req.body as WhopEvent, req.log);
+    await handleCoinflowEvent(ctx, deps.payments, req.body as CoinflowEvent, req.log);
     return { received: true };
   });
 }

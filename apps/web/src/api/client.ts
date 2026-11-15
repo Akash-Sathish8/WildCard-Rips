@@ -1,7 +1,7 @@
 /**
  * HTTP client for apps/api. The session is an httpOnly cookie the API sets at sign-in: this code
  * never sees it. Every request says it's the web app (`X-Rip-Client: web`), which is what makes
- * the API answer sign-in with the cookie and send Whop's pages back here.
+ * the API answer sign-in with the cookie and send Coinflow's pages back here.
  */
 import { PARITY } from '../app/parity';
 import type {
@@ -154,17 +154,17 @@ export const api = {
   // Wallet
   wallet: () => send<Wallet>('GET', '/wallet'),
   deposit: (amountCents: string, idempotencyKey: string) =>
-    send<{ deposit: Deposit; checkoutId: string | null; checkoutUrl: string | null; balanceCents: string }>('POST', '/wallet/deposit', {
+    send<{ deposit: Deposit; checkoutUrl: string | null; balanceCents: string }>('POST', '/wallet/deposit', {
       body: { amountCents },
       idempotencyKey,
     }),
   depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
   withdraw: (amountCents: string, idempotencyKey: string) =>
     send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents }, idempotencyKey }),
-  /** ID check before the first withdrawal: starts it, or re-checks it (Whop's hosted page while unfinished). */
-  startIdentityCheck: () => send<IdentitySession>('POST', '/me/identity/session', { body: {} }),
+  /** ID check before the first withdrawal: the SSN's last four the first time, nothing after. */
+  startIdentityCheck: (ssnLast4: string | null) => send<IdentitySession>('POST', '/me/identity/session', { body: ssnLast4 ? { ssnLast4 } : {} }),
   payoutAccount: async () => (await send<{ account: { label: string } | null }>('GET', '/me/payout-account')).account,
-  /** Whop's hosted payout portal, where the user adds a bank account (or Venmo). */
+  /** Coinflow's hosted page for linking a bank account or debit card. */
   payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 
   // Fairness

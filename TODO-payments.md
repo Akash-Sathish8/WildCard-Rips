@@ -1,96 +1,111 @@
-# WildCard payments to-do (Whop)
+# WildCard payments to-do (Coinflow)
 
-Everything about money in and out: what was decided, what's built, accounts, how to test, and what's left. **Switched from Coinflow to Whop on 2026-11-15** (Coinflow never got past sales; the Whop business account `biz_nBo93Zj6DK3APi`, "Ripwildcard", already takes cards). The Coinflow code is gone from the API and web app; the iOS app still has its Coinflow checkout sheet (see §5).
+> 2026-11-15: back on Coinflow after Whop suspended the account for a prohibited business category. The Whop integration is in git (commit d1aa457 on feat/whop-payments). The underwriting packet for Coinflow's sales call is the Claude doc "WildCard: Coinflow underwriting packet".
 
-The code follows Whop's docs (docs.whop.com, read 2026-11-15) and is covered by tests with Whop's HTTP API and webhooks mocked. **It has not run against Whop yet.**
+Everything about money in and out: what was decided, what's built, accounts, how to test, and what's left. **Switched from Stripe to Coinflow on 2026-11-12.** Stripe's restricted list prohibits "entry or player fee that promise ... prize of value"; Coinflow works with pack-rip businesses (it names Courtyard as a customer).
 
-Decisions (2026-11-15): checkout embedded in the web app; users can withdraw at launch; sales tax added on top of a deposit (the credit is the amount asked for); the user bears Whop's payout fee; deposits are $10 to $2,500.
+The code follows Coinflow's docs (docs.coinflow.cash, read 2026-11-12) but **has not run against Coinflow yet**: there is no merchant account. Server tests mock Coinflow's HTTP API and webhooks.
 
 ---
 
-## 1. Whop dashboard setup (before taking real money)
+## 1. Before taking real money (blockers)
 
-- [ ] **Verify the business**: Dashboard → Balances → Set up Whop Payments: KYB for the Delaware C corp, KYC for the owner, link the company bank. Payouts (ours and users') stay off until this is done.
-- [ ] **Require 2FA** for the team (Dashboard → Team). Whop requires it for payouts and outgoing transfers.
-- [ ] Store page basics: legal business name and address, logo, Terms / Privacy / Refund / Shipping policy links.
-- [ ] **API key** (Dashboard → Developer → API keys, company key) → `WHOP_API_KEY` secret on the production API. It needs: checkout configurations (create, read), plans/products (create), payments (read, refund), accounts (create subaccounts), verifications (identity read/write), account links, transfers (`payout:transfer_funds`), payouts and payout methods. A missing scope shows up as a 403 naming it.
-- [ ] **Two webhooks** to `https://api.ripwildcard.com/webhooks/whop`, both `api_version` v1, `api_version_date` pinned to `2026-11-03` (matches `WHOP_API_VERSION` in `apps/api/src/whop.ts`):
-  1. Our account: `payment.succeeded`, `payment.failed`, `refund.created`, `dispute.created`, `dispute.updated`, `dispute_alert.created`, `transfer.failed`.
-  2. Subaccounts (`child_resource_events: true`, which sends only subaccount events): `identity_profile.updated`, `verification.succeeded`, `payout.updated`, `payout.reversed`.
+- [ ] **Coinflow merchant account** in the Delaware C corp's name. Book the sales call (sales@coinflowlabs.app), go through underwriting, and sign the MSA. Fees aren't published: the site says "2.75% starting rate", and payout fees per speed are "defined in your MSA". Ask about rolling reserves.
+- [ ] **Ask Coinflow these, in writing:**
+  1. Does Apple Pay show inside our in-app web view (WKWebView) on the checkout link? Their docs only promise Safari 17+. If not, use the native route: our merchant ID plus a processing certificate made from Coinflow's CSR, and `POST /checkout/v2/apple-pay/{merchantId}` (see §4).
+  2. Does the checkout `idempotencyKey` (we send `deposit:<id>`) still allow a retry after a **declined** card? We rely on it to stop double charges.
+  3. The `endUserDeviceIpAddress` rule (the link only opens from that IP): what happens with IPv4/IPv6 differences, Wi-Fi ↔ cellular switches and iCloud Private Relay?
+  4. Webhook auth: the docs give two schemes (the validation key in `Authorization`, or the `Coinflow-Signature` HMAC). We accept both. Confirm which one they send.
+  5. The default `settlementType` for a USD-only merchant (we leave it unset).
+  6. **Fees:** by default the customer pays the fees on top of the subtotal (`total = subtotal + fees`). Decide whether we absorb them (fee payer `merchant`, changed by Coinflow's team) or show them.
+  7. Chargeback protection: price, and whether we need their native Fraud SDK (CocoaPods only, `x-device-id`). The hosted checkout collects its own signals.
+  8. Payouts: whether production allows a bank account added by routing number, or only Plaid-linked ones (we use their hosted linking page, which uses Plaid).
+- [ ] **Counsel's opinion** (already on `TODO.md`): Apple 5.3, state sweepstakes/gaming law, and whether paying cash out of a deposit-funded balance is money transmission. Coinflow's payouts may change that answer.
+- [ ] **Dashboard setup:**
+  - API key → `COINFLOW_API_KEY`; merchant ID → `COINFLOW_MERCHANT_ID`.
+  - Developers → Webhooks → `https://wildcard-api.akashsathish.com/webhooks/coinflow` → generate the Webhook Validation Key → `COINFLOW_WEBHOOK_KEY`. Subscribe to: Settled, Card Payment Authorized, Card Payment Declined, Card Payment Suspected Fraud, Payment Pending Review, Card Payment Voided, Card Payment Chargeback Opened/Won/Lost, Refund, KYC Created/Success/Failure, Withdraw Pending/Success/Failure/On Hold/Unclaimed.
+  - Allow-list the return URL `wildcardrips://coinflow/return` (dashboard → redirect URLs / frame ancestors).
+  - Payment methods: card + Apple Pay. ACH is off on purpose (it clears days later and can be reversed).
+- [ ] **Disputes:** `Card Payment Chargeback Opened` raises a critical alert. Nothing is clawed back automatically, so block the user (`ops user:block`) and debit by hand. Proper clawback needs a receivable account (the ledger forbids negative balances).
+- [ ] **Refunds from the dashboard** of a credited deposit raise `CREDITED_DEPOSIT_REFUNDED`. The balance is NOT debited; do it by hand. Same plumbing as disputes.
+- [ ] Remove the "Test mode. No real card is charged." line in `DepositSheet` once live (it only shows in Debug builds).
 
-  Put both signing secrets (`ws_…`) in `WHOP_WEBHOOK_SECRETS`, comma-separated. Then send a test event from each and check it gets a 200 (this also confirms the signature check: `verifyWhopWebhook` uses the `ws_…` string itself as the HMAC key).
-- [ ] **Apple Pay on app.ripwildcard.com**: the domain file is in `apps/web/public/.well-known/` (Whop's, unmodified). After deploying the web app, check `https://app.ripwildcard.com/.well-known/apple-developer-merchantid-domain-association` returns that file (not `index.html`), then register the domain (`POST /domains` with `apple_pay: {}`, or the dashboard).
-- [ ] Payment controls (Dashboard → Settings → Payments): dispute alerts under $500 are auto-refunded by default ($29 per alert). An auto-refund raises `CREDITED_DEPOSIT_REFUNDED` and the balance is NOT debited (§3). Decide whether to keep that threshold.
+## 2. Production wiring
 
-## 2. Deploy
+- [ ] Railway env: `PAYMENTS_PROVIDER=coinflow`, `COINFLOW_ENV=production`, `COINFLOW_API_KEY`, `COINFLOW_MERCHANT_ID`, `COINFLOW_WEBHOOK_KEY`, `SUPPORT_EMAIL`. Do a staging run first with `COINFLOW_ENV=sandbox` and sandbox keys (the API logs a warning when production runs on sandbox).
+- [ ] Cloudflare: Coinflow's webhooks pass through Cloudflare like any request (the origin-secret rule covers them). Make sure Bot Fight Mode/WAF don't challenge them, then resend a test event from the dashboard and check it gets a 200.
+- [ ] Cloudflare passes the visitor IP (`cf-connecting-ip`) that the checkout link is bound to. If phones reach the API over IPv6 but Coinflow over IPv4, links won't open. Test on cellular; if it breaks, turn off IPv6 for the API hostname or ask Coinflow (§1, question 3).
+- [ ] Release build on a real iPhone against production: Add funds with a card and with Apple Pay.
 
-- [ ] API (`apps/api/deploy/wrangler.jsonc`): production already says `PAYMENTS_PROVIDER/PAYOUTS_PROVIDER=whop`, `WITHDRAWALS_ENABLED=true`, `WHOP_ENV=production`, `WHOP_ACCOUNT_ID=biz_nBo93Zj6DK3APi`, `WHOP_RETURN_URL_WEB`. Set the secrets `WHOP_API_KEY` and `WHOP_WEBHOOK_SECRETS`, then deploy again (the container keeps its old env until it restarts).
-- [ ] Database migration `0009_payout_provider_account` (adds `users.payout_provider_account_id`).
-- [ ] Web: build with `VITE_WHOP_ENV=production` for app.ripwildcard.com (staging builds without it use Whop's sandbox).
-- [ ] Cloudflare: webhooks pass through the origin-secret rule like any request; make sure Bot Fight Mode / WAF don't challenge Whop's POSTs.
+## 3. Sandbox end-to-end (as soon as there are sandbox keys)
 
-## 3. Known manual work
+- [ ] Put the sandbox keys in `~/rip-platform/.env`, set `PAYMENTS_PROVIDER=coinflow`, and expose the local API for webhooks (`cloudflared tunnel --url http://localhost:4000`, or ngrok) with that URL as the sandbox webhook endpoint.
+- [ ] Run the app with `RIP_API_MODE=live`, then Wallet → Add funds:
+  - card `4242 4242 4242 4242`, CVV 123, any ZIP: credited;
+  - ZIP `99999`: declined, the deposit stays open, another card pays it;
+  - subtotal ending in `.98` / `.97` / `.96`: 3-D Secure success / failure / rejection (code `1234` passes);
+  - close the checkout before paying, then Add again: a fresh link for the same deposit;
+  - pay and close the sheet before the success message: the balance updates by itself (`watchDeposit`).
+- [ ] Check that the checkout's `success` message (handler `ReactNativeWebView`) and the redirect to `wildcardrips://coinflow/return` both end the sheet. Neither has been seen live.
+- [ ] Apple Pay in the web view on a real iPhone (sandbox needs a real card; Coinflow says it won't charge it).
+- [ ] Chargebacks: force one from the dashboard's Purchases page and check the alert.
+- [ ] Withdrawals (with `WITHDRAWALS_ENABLED=true`, `PAYOUTS_PROVIDER=coinflow`): SSN last four → KYC (sandbox), link a bank on Coinflow's page (Plaid sandbox) or the test debit card `4169 0500 0000 0004` 12/29 CVV 123, fund the sandbox balance from the dashboard's `/faucet`, request a withdrawal, then `pnpm --filter @rip/api ops wd:send <id>`.
 
-- **Disputes**: `CHARGEBACK_OPENED` / `CHARGEBACK_LOST` alerts. Nothing is clawed back automatically: block the user (`ops user:block`) and debit by hand. Proper clawback needs a receivable account (the ledger forbids negative balances).
-- **Refunds of credited deposits** (dashboard, or an auto-refunded dispute alert) raise `CREDITED_DEPOSIT_REFUNDED`; the balance is not debited. Same plumbing as disputes.
-- **Payout problems** (`PAYOUT_PROBLEM`): the user's WildCard balance was already debited and the money is in their Whop subaccount (or still ours, if the transfer failed). Fix it in the Whop dashboard; `ops wd:reject` returns the money to the balance if it never left.
-- **Cash on hand**: transfers to users come from our *available* Whop balance. A new account's reserve and settlement delay hold money back, so the first withdrawals may need a top-up of our Whop balance.
+## 4. Related work
 
-## 4. Testing
+- [ ] **Native Apple Pay** (only if the web view can't do it, §1, question 1): register a processing certificate from Coinflow's CSR on `merchant.dev.akash.Rip`, put the `in-app-payments` entitlement back, collect the PKPayment in the app and send it to a new server route that calls `POST /checkout/v2/apple-pay/{merchantId}` (session-key auth). The merchant ID still exists in Apple Developer; the Stripe certificate on it should be revoked.
+- [ ] **Fraud SDK** (`CoinflowFraud`, CocoaPods only, Xcode 26+) if Coinflow requires it for chargeback protection. The project uses SPM today, so this adds CocoaPods.
+- [ ] **Stolen-card loop** (stolen card → top up → rip → sell back → withdraw): narrowed by the play-through rule plus KYC before cash-out. Ask counsel and Coinflow about refund-to-card.
+- [ ] **Saved cards:** Coinflow's checkout remembers cards per `x-coinflow-auth-user-id` (our user id). Nothing to build; check that it shows them.
+- [ ] **Close the Stripe sandbox accounts** ("Wildcard Rips" `acct_1Ua5ZR1CK1Js6UsH`, old `acct_1TGs94BJbhiRrGiv`) and revoke the Stripe Apple Pay certificate on `merchant.dev.akash.Rip` (Apple Developer → Identifiers → Merchant IDs). The test keys were commented out of `.env`.
 
-### Staging (Whop sandbox)
-- [ ] Make a sandbox account at sandbox.whop.com: its `biz_…`, a sandbox API key and the two webhooks pointing at `https://api-staging.ripwildcard.com/webhooks/whop`. Then in the staging vars: `PAYMENTS_PROVIDER` and `PAYOUTS_PROVIDER` `whop`, `WHOP_ACCOUNT_ID`, and the secrets.
-- [ ] Add funds on app-staging:
-  - `4242 4242 4242 4242`, any future expiry, any CVC: credited by the webhook.
-  - `4000 0000 0000 0002`: declined in the checkout; the deposit stays open and another card pays it.
-  - `5385 3083 6013 5181`: 3-D Secure (`Checkout1!`), back on `/wallet/return`, credited.
-  - Close the sheet before paying, then Add again with the same amount: the same checkout.
-  - The browser console shows no CSP violations (`apps/web/public/_headers`).
-- [ ] Withdraw: the first tap makes the Whop subaccount and opens the hosted ID check; the payout portal opens after it. **Payouts don't exist in Whop's sandbox**, so `ops wd:send` stops at the payout there.
+## 5. Switching Apple Developer accounts (planned)
 
-### Production smoke test (real card, small amounts)
-- [ ] $10 deposit by card, and by Apple Pay on an iPhone.
-- [ ] Play it through (rip, sell back), request a $10 withdrawal, `ops wd:send <id>`.
-- [ ] Check the transfer response's `fee`: the account lists a 3% "transfers" fee, and it isn't clear whether it applies to platform → subaccount transfers. If it does, it's a cost on every withdrawal.
-- [ ] The payout arrives, the withdrawal is `paid`, the ledger is balanced (`checkLedgerInvariants`).
-
-## 5. Related work
-
-- [ ] **iOS**: still has `CoinflowCheckout.swift` and the SSN-last-four identity sheet. The API now returns `checkoutId` plus `checkoutUrl` (Whop's hosted checkout) for a deposit and no longer takes an SSN. Move the app to Whop's Swift elements (or the hosted checkout in a web view) before the iOS release, and remove the Coinflow files and the `wildcardrips://coinflow/return` path.
-- [ ] **Stolen-card loop** (stolen card → top up → rip → sell back → withdraw): narrowed by the play-through rule plus Whop's ID check before cash-out, not closed. Refund-to-card for unplayed deposits would close more of it.
-- [ ] **Saved cards**: Whop's checkout recognizes returning Whop buyers by email; nothing to build.
-- [ ] Close the old Stripe sandbox accounts ("Wildcard Rips" `acct_1Ua5ZR1CK1Js6UsH`, old `acct_1TGs94BJbhiRrGiv`) and revoke the Stripe Apple Pay certificate on `merchant.dev.akash.Rip`.
+With Coinflow's hosted checkout the app no longer has an Apple Pay entitlement or merchant ID, so there's less to move. Still tied to team 6LUH3937N2: `DEVELOPMENT_TEAM`, bundle ID `dev.akash.Rip` (new ID or app transfer; a new ID also means a new Google iOS OAuth client and `APPLE_BUNDLE_ID` on the API), and the Sign in with Apple key. If the native Apple Pay route (§4) is ever built, the merchant ID and certificate move too. If the membership is converted to an organization and the team ID stays the same, none of this applies.
 
 ## 6. How it works now
 
 ### Deposits
-1. `POST /wallet/deposit` creates the deposit (idempotent per `Idempotency-Key`), then `POST /checkout_configurations` on Whop: an inline one-time USD variant at the deposit amount, `metadata {depositId, userId}`, card / Apple Pay / Google Pay only, `redirect_url` = `WHOP_RETURN_URL_WEB`, `Idempotency-Key: deposit:<id>` (a retry gets the same configuration). The API returns `checkoutId` (and `checkoutUrl`, the same checkout hosted by Whop).
-2. The web app's Add funds sheet grows to full height and mounts Whop's `CheckoutElement` for that configuration (`WhopCheckout.tsx`, lazy-loaded, Whop pixel skipped). Paying, or a 3-D Secure step, sends the tab to `/wallet/return` with `status`.
-3. `POST /webhooks/whop` (Standard Webhooks signature, any of `WHOP_WEBHOOK_SECRETS`):
-   - `payment.succeeded`: credits the deposit if the pre-tax `subtotal` is exactly the amount in USD (otherwise a critical alert), claims it for that `pay_…` id, and refunds a second payment for the same deposit.
-   - `payment.failed`: records the reason; the deposit and its checkout stay open.
-   - `refund.created`, `dispute.*`, `dispute_alert.created`: alerts (§3).
-   - Redeliveries are no-ops.
-4. Account deletion fails every open deposit; a payment that lands afterwards is refunded (`POST /payments/:id/refund`, keyed `refund:<pay id>`, skipped if already refunded).
+1. `POST /wallet/deposit` creates the deposit (idempotent per `Idempotency-Key`), then asks Coinflow for a checkout link (`POST /api/checkout/link`). The request carries:
+   - the subtotal in cents;
+   - the payer's name, email and address;
+   - `webhookInfo {depositId, userId}`;
+   - `idempotencyKey: deposit:<id>`;
+   - a 30-minute expiry;
+   - `standaloneLinkConfig {callbackUrl: COINFLOW_RETURN_URL, endUserDeviceIpAddress}`.
+2. The app opens the link in `CoinflowCheckoutSheet` (WKWebView, no injected scripts, a `ReactNativeWebView` message handler, and interception of `wildcardrips://`).
+3. Coinflow's webhooks arrive at `POST /webhooks/coinflow`:
+   - `Card Payment Authorized` records the payment ID, so retries stop making new links.
+   - `Settled` credits the deposit if the subtotal and currency match, otherwise raises a critical alert. A second payment for one deposit is refunded.
+   - `Declined` / `Suspected Fraud` keep the deposit open and record the reason.
+   - `Voided` makes the deposit payable again.
+   - Chargebacks and dashboard refunds raise alerts.
+   - Replays are no-ops.
+4. Account deletion fails every open deposit. A payment that lands afterwards is refunded; refunds check the payment first, so a webhook retry can't refund twice.
 
-### Withdrawals
-- `POST /me/identity/session`: the first call makes the user a Whop subaccount (`POST /accounts`, `external_id` = our user id, stored in `users.payout_provider_account_id`), then starts or re-reads Whop's ID check (`POST /verifications`, prefilled with legal name, birthday and address). While unfinished it returns Whop's hosted page, which the web app opens in a new tab. `identity_profile.updated` / `verification.succeeded` update `kycStatus`.
-- `POST /me/payout-account/link`: Whop's hosted payout portal (`POST /account_links`, `use_case: payouts_portal`). `GET /me/payout-account` shows the default usable payout method.
-- `POST /wallet/withdrawals`: unchanged (verified ID, a payout method, play-through rule, $10 minimum).
-- `ops wd:send <id>`: `POST /transfers` from our account to the subaccount (`withdrawal:<id>`), then `POST /payouts/quotes` and `POST /payouts` (`withdrawal:<id>:payout`, standard speed, user bears the fee), then marks the withdrawal paid with reference `whop:<payout id>`.
+### Withdrawals (switched off)
+- `POST /me/identity/session {ssnLast4}` runs `POST /api/withdraw/kyc` with the legal name, DOB, address and email from sign-up. A 451 response returns Coinflow's ID + selfie page, which the app opens in Safari. Later calls without the SSN re-check with `GET /api/withdraw`. The KYC webhooks set `kycStatus`.
+- `POST /me/payout-account/link` returns Coinflow's hosted bank/debit-card page (session key + `/solana/withdraw/{merchantId}`), opened in Safari. `GET /me/payout-account` shows the linked one.
+- `POST /wallet/withdrawals` needs KYC and a linked account (`PAYOUT_ACCOUNT_REQUIRED`).
+- `ops wd:send <id>` pays out with `POST /api/merchant/withdraws/payout/delegated` from the Coinflow balance. The idempotency key is `withdrawal:<id>`; a bank account goes at `standard` speed, a debit card at `card` speed. Coinflow's 503 is retried. Withdraw Failure, On Hold and Unclaimed webhooks raise alerts.
 
 ### Code
-- `apps/api/src/whop.ts`: the client, payments provider, payouts provider and webhook verification.
-- `apps/api/src/whop-webhook.ts`: the event handling.
-- `apps/api/src/payout-accounts.ts`: where a user's Whop subaccount id is kept.
-- `apps/api/src/env.ts`: `WHOP_*`, `PAYMENTS_PROVIDER`, `PAYOUTS_PROVIDER`.
-- `apps/web/src/features/wallet/`: `DepositSheet.tsx`, `WhopCheckout.tsx`, `WalletReturn.tsx`, `Withdraw.tsx`, `WalletView.tsx`.
+- `apps/api/src/coinflow.ts`: the client, payments provider, payouts provider (KYC, link, account, payout) and webhook verification.
+- `apps/api/src/coinflow-webhook.ts`: the event handling.
+- `apps/api/src/env.ts`: the `COINFLOW_*` settings, `PAYMENTS_PROVIDER`, `PAYOUTS_PROVIDER`.
+- `apps/ios/Rip/Features/Wallet/CoinflowCheckout.swift`: the checkout sheet.
+- `WalletView.swift`: `DepositSheet`, and the withdraw flow.
+- `Withdraw.swift`: `IdentitySheet` (the SSN's last four) and `WithdrawSheet` (with a "Change" link to the bank page).
+- The URL scheme `wildcardrips` is registered in `project.yml`.
 
 ### Tests
-- `apps/api/test/whop-client.test.ts`: the exact requests sent to Whop.
-- `apps/api/test/whop-webhook.test.ts`: deposits, tax on top, signatures, failures, duplicates, disputes and refunds, payout alerts, account deletion.
-- `apps/api/test/shipping-withdrawals.test.ts`: ID check, payout method, withdrawals, the KYC webhooks.
-- Run everything with `pnpm -w test`; web end-to-end with `pnpm --filter @rip/web e2e` (fake provider).
+- `apps/api/test/coinflow-webhook.test.ts`: deposits, webhook auth, decline/void/duplicate/chargeback, account deletion.
+- `apps/api/test/coinflow-client.test.ts`: the exact requests sent to Coinflow.
+- `apps/api/test/shipping-withdrawals.test.ts`: KYC, payout account, withdrawals.
+- Run everything with `pnpm -w test`; the iOS unit tests are `RipTests`.
+- The Stripe UI test (`CardDepositUITests`) and `tools/payments/stripe_e2e.py` were removed. There is no Coinflow UI test yet, because the checkout is Coinflow's web page.
 
 ### Sources
-- [Whop docs](https://docs.whop.com): embed a checkout, checkout configurations, payments and refunds, webhooks, sandbox, accounts (subaccounts), verifications, account links, transfers, payouts and quotes, Elements CSP table, Apple Pay domains.
+- [Coinflow docs](https://docs.coinflow.cash). Pages read: checkout link, mobile app payments (browser redirect, Swift WKWebView messages), checkout webhooks, withdraw webhooks, verifying webhook signatures, refund payment, get payment, KYC (register user), get withdrawer, bank authentication UI, delegated payout, testing cards.
+- [Coinflow: payment providers for pack ripping](https://coinflow.cash/blog/best-payment-providers-for-online-pack-ripping/) (vendor-written)
+- [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) 3.1.3(e) (physical goods use non-IAP payments), 5.3.

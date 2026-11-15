@@ -78,9 +78,9 @@ first on `PATH`) and the Workers Paid plan on the account. The API refuses to st
 |---|---|
 | `GEOIP_PROVIDER=cloudflare`, `ORIGIN_SECRET` | Location comes from Cloudflare (the Worker sets the headers). Requests without the secret get `403`. `/health` and `/health/ready` are exempt. |
 | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` | Login and reset codes are emailed, never logged. Register the sender with Apple (Sign in with Apple for Email Communication) or codes won't reach Hide My Email addresses. |
-| `PAYMENTS_PROVIDER=whop`, `PAYOUTS_PROVIDER=whop` + `WHOP_*` | Fake payments are refused in production, and so are withdrawals on fake payouts. |
+| `PAYMENTS_PROVIDER=coinflow` + `COINFLOW_*` | Fake payments are refused in production. |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Deleting an account revokes its Apple token. |
-| `WEB_ORIGINS`, `WHOP_RETURN_URL_WEB` | The web app's origin (CORS, cookie CSRF check) and where Whop sends web users back. |
+| `WEB_ORIGINS`, `COINFLOW_RETURN_URL_WEB` | The web app's origin (CORS, cookie CSRF check) and where Coinflow sends web users back. |
 | `GOOGLE_IOS_CLIENT_ID`, `GOOGLE_CLIENT_IDS` | Optional; the iOS and web OAuth clients. Unset turns Google sign-in off. |
 | `INVITE_ONLY` | `true` for the invite-only launch: only emails added with `ops invite:add` / `invite:import` can sign up. |
 | `REVIEW_ACCOUNT_EMAIL`, `REVIEW_ACCOUNT_CODE` | Optional; App Review's account signs in with a fixed code. `REVIEW_ACCOUNT_PASSWORD` is read by `pnpm db:seed`, which creates the account. |
@@ -117,30 +117,25 @@ pnpm lint && pnpm typecheck && pnpm test   # tests reset the rip_test database
 
 ## Payments
 
-`PAYMENTS_PROVIDER=fake` settles deposits instantly. `whop` makes a Whop checkout configuration per
-deposit (`apps/api/src/whop.ts`, `Idempotency-Key: deposit:<id>`, the deposit id in its metadata,
-card + Apple Pay + Google Pay only). The web app embeds it in the Add funds sheet with Whop Elements
-(`apps/web/src/features/wallet/WhopCheckout.tsx`); paying, or a 3-D Secure step, lands on
-`/wallet/return`, which checks `GET /wallet/deposits/:id` until the `payment.succeeded` webhook
-(`POST /webhooks/whop`, `apps/api/src/whop-webhook.ts`) has credited it. The webhook credits only the
-exact pre-tax subtotal in USD (sales tax is added on top at checkout; a mismatch raises a critical
-`DEPOSIT_AMOUNT_MISMATCH` alert), keeps a deposit open after a failed payment so the same checkout can
-still pay it, refunds a second payment for the same deposit, and raises alerts for disputes, dispute
-alerts and dashboard refunds. Deposits are $10 to $2,500 (Whop's checkout cap for a new account).
+`PAYMENTS_PROVIDER=fake` settles deposits instantly. `coinflow` asks Coinflow for a hosted checkout
+link per deposit (`apps/api/src/coinflow.ts`, bound to the deposit, the user and the device's IP);
+the app shows it in a web view (cards + Apple Pay, `apps/ios/Rip/Features/Wallet/CoinflowCheckout.swift`)
+and then checks `GET /wallet/deposits/:id` until Coinflow's `Settled` webhook (`POST /webhooks/coinflow`,
+`apps/api/src/coinflow-webhook.ts`) has credited it. The webhook credits only the exact subtotal in USD
+(a mismatch raises a critical `DEPOSIT_AMOUNT_MISMATCH` alert), keeps a deposit open after a declined
+card so another card can pay it, refunds a second payment for the same deposit, and raises critical
+alerts for chargebacks and dashboard refunds. Deposits are $10 to $10,000.
 
-Needs `WHOP_API_KEY`, `WHOP_ACCOUNT_ID`, `WHOP_WEBHOOK_SECRETS` and `WHOP_RETURN_URL_WEB`
-(`WHOP_ENV=sandbox` until live; the web build's `VITE_WHOP_ENV=production` for app.ripwildcard.com).
-Webhooks are Standard Webhooks signed with the `ws_…` secret; two endpoints (our account, our
-subaccounts) have different secrets, so the setting takes both. Sandbox test cards: `4242 4242 4242
-4242` succeeds, `4000 0000 0000 0002` is declined, `5385 3083 6013 5181` asks for 3-D Secure
-(`Checkout1!`).
+Needs `COINFLOW_API_KEY`, `COINFLOW_MERCHANT_ID` and `COINFLOW_WEBHOOK_KEY` (`COINFLOW_ENV=sandbox` until
+live). Webhooks are accepted with either the `Coinflow-Signature` HMAC or the validation key as the
+`Authorization` header. Checkout links only open from the IP they were made for: in development the
+API swaps a localhost IP for the machine's public one. Sandbox test card `4242 4242 4242 4242`, CVV
+`123`, any ZIP succeeds; ZIP `99999` is declined.
 
-Withdrawals (`WITHDRAWALS_ENABLED=true`) use `PAYOUTS_PROVIDER=whop`: the first ID check
-(`POST /me/identity/session`) makes the user a Whop subaccount (`users.payout_provider_account_id`) and
-opens Whop's hosted ID check, prefilled with the sign-up details; the user adds a bank account or
-Venmo on Whop's payout portal (`POST /me/payout-account/link`); `ops wd:send <id>` transfers the amount
-from our Whop balance to the subaccount and pays it out (the user bears Whop's payout fee). Whop's
-sandbox has no payouts. Everything still open is in [TODO-payments.md](TODO-payments.md).
+Withdrawals (off until `WITHDRAWALS_ENABLED=true`) use `PAYOUTS_PROVIDER=coinflow`: Coinflow's KYC on
+the sign-up details plus the SSN's last four (`POST /me/identity/session`), a bank account or debit
+card linked on Coinflow's hosted page (`POST /me/payout-account/link`), and `ops wd:send <id>` to pay
+out from the Coinflow balance. Everything still open is in [TODO-payments.md](TODO-payments.md).
 
 ## iOS app (`apps/ios`)
 

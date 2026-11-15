@@ -12,26 +12,22 @@ export type DepositRow = typeof schema.deposits.$inferSelect;
 
 /** $10: card fees are roughly 3% plus a fixed part, which stays small on the smallest top-up. */
 export const MIN_DEPOSIT_CENTS = 1_000n;
-/** $2,500: Whop's cap on one checkout for a new account. */
+/** $2,500 per deposit: a ceiling the underwriting packet commits to. */
 export const MAX_DEPOSIT_CENTS = 250_000n;
 
-/** A card processor (Whop in production, a fake in dev/test). */
+/** A card processor (Coinflow in production, a fake in dev/test). */
 export interface PaymentsProvider {
   readonly name: string;
   /**
    * Start collecting `amount` for a deposit. `settled: true` means the money is already captured
-   * (fake provider). Otherwise the client shows the processor's checkout (`checkoutId` embedded in
-   * the page, or `checkoutUrl` as a hosted page) and a webhook settles the deposit later. Called
-   * again for a deposit that is still unpaid, so a retry (same idempotency key, e.g. after the user
-   * closed the checkout) gets the checkout for the same deposit; the processor must refuse to
-   * charge one deposit twice.
+   * (fake provider). Otherwise the app opens `checkoutUrl` (the processor's hosted checkout) and a
+   * webhook settles the deposit later. Called again for a deposit that is still unpaid, so a retry
+   * (same idempotency key, e.g. after the user closed the checkout) gets a fresh link to the same
+   * payment; the processor must refuse to charge one deposit twice.
    */
   createPayment(p: { depositId: string; userId: string; amount: Cents; payer: Payer; client?: ClientKind }): Promise<{
     /** The processor's payment id when it is known now; otherwise the webhook supplies it. */
     providerRef: string | null;
-    /** The processor's checkout to embed in the page (Whop: a checkout configuration id). */
-    checkoutId: string | null;
-    /** A hosted checkout page, for clients that can't embed one. */
     checkoutUrl: string | null;
     settled: boolean;
   }>;
@@ -48,7 +44,7 @@ export interface Payer {
   firstName: string | null;
   lastName: string | null;
   address: { line1: string; city: string; region: string; postalCode: string; country: string } | null;
-  /** The device's public IP, for the processor's fraud checks. */
+  /** The device's public IP (hosted checkout links only open from the address they were made for). */
   ip: string;
 }
 
@@ -57,8 +53,7 @@ export const ACCOUNT_DELETED_REASON = 'account deleted before the payment settle
 
 export interface DepositResult {
   deposit: DepositRow;
-  /** The checkout to show the user; both null once there is nothing (left) to pay. */
-  checkoutId: string | null;
+  /** Where the app sends the user to pay; null once there is nothing (left) to pay. */
   checkoutUrl: string | null;
   balanceCents: Cents;
   replayed: boolean;
@@ -102,10 +97,9 @@ export async function startDeposit(
   );
 
   let deposit = await getDeposit(ctx, result.depositId);
-  let checkoutId: string | null = null;
   let checkoutUrl: string | null = null;
   // providerRef is set once the processor has taken the money (or authorized it); until then the
-  // deposit is unpaid and each retry gets the checkout for it again.
+  // deposit is unpaid and each retry gets a fresh checkout link for it.
   if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name) {
     const payment = await provider.createPayment({
       depositId: deposit.id,
@@ -114,7 +108,6 @@ export async function startDeposit(
       payer: input.payer,
       client: input.client ?? 'app',
     });
-    checkoutId = payment.checkoutId;
     checkoutUrl = payment.checkoutUrl;
     if (payment.providerRef) {
       await ctx.db
@@ -125,7 +118,7 @@ export async function startDeposit(
     if (payment.settled) await settleDeposit(ctx, deposit.id);
     deposit = await getDeposit(ctx, deposit.id);
   }
-  return { deposit, checkoutId, checkoutUrl, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
+  return { deposit, checkoutUrl, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
 }
 
 async function getDeposit(ctx: CoreContext, id: string): Promise<DepositRow> {

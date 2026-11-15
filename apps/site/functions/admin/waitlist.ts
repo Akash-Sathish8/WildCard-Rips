@@ -13,6 +13,11 @@
 // { createdAt, country } as KV metadata, so a list call returns them without reading each key.
 // Older ones (written before the metadata) are read one by one, within Workers' limit of 1,000 KV
 // operations per request; any beyond that are shown without a date or country, with a notice.
+//
+// Entries with a `tag` (e.g. "target", written by scripts/seed-targets.mjs) were added by us, not
+// signed up through the site: they get a tag badge and their own count, apart from real sign-ups.
+// Entries dated in the future stay hidden (page and CSV) until that time, which is how a seed is
+// spread out. Times on the page are US Eastern; the CSV keeps UTC and adds an Eastern column.
 
 interface Env {
   WAITLIST: KVNamespace;
@@ -24,6 +29,7 @@ interface Signup {
   email: string;
   createdAt: string | null; // ISO 8601, UTC
   country: string | null;
+  tag: string | null; // set on entries we added (e.g. "target"); null for real sign-ups
 }
 
 const PREFIX = 'email:';
@@ -69,8 +75,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   }
   if (fails > 0) await env.WAITLIST.delete(failKey).catch(() => {});
 
-  const list = await loadSignups(env.WAITLIST);
   const now = new Date();
+  const list = await loadSignups(env.WAITLIST, now);
 
   if (new URL(request.url).searchParams.get('format') === 'csv') {
     return new Response(toCsv(list.signups), {
@@ -172,7 +178,7 @@ interface SignupList {
   incomplete: boolean; // the key listing itself stopped at the budget
 }
 
-async function loadSignups(kv: KVNamespace): Promise<SignupList> {
+async function loadSignups(kv: KVNamespace, now: Date): Promise<SignupList> {
   const signups: Signup[] = [];
   const legacy: string[] = [];
   let ops = 0;
@@ -206,18 +212,25 @@ async function loadSignups(kv: KVNamespace): Promise<SignupList> {
   const unread = legacy.slice(readable.length);
   for (const name of unread) signups.push(toSignup(name, null));
 
+  // Seeded entries scheduled for later are not shown until their time comes.
+  const cutoff = now.toISOString();
+  const visible = signups.filter((s) => s.createdAt === null || s.createdAt <= cutoff);
+  signups.length = 0;
+  signups.push(...visible);
+
   // Newest first; undated entries last.
   signups.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.email.localeCompare(b.email));
   return { signups, undated: unread.length, incomplete };
 }
 
 function toSignup(key: string, record: unknown): Signup {
-  const r = (record && typeof record === 'object' ? record : {}) as { createdAt?: unknown; country?: unknown };
+  const r = (record && typeof record === 'object' ? record : {}) as { createdAt?: unknown; country?: unknown; tag?: unknown };
   const time = typeof r.createdAt === 'string' ? Date.parse(r.createdAt) : NaN;
   return {
     email: key.slice(PREFIX.length),
     createdAt: Number.isFinite(time) ? new Date(time).toISOString() : null,
     country: typeof r.country === 'string' && r.country ? r.country : null,
+    tag: typeof r.tag === 'string' && r.tag ? r.tag : null,
   };
 }
 
@@ -238,8 +251,10 @@ function csvCell(value: string): string {
 }
 
 function toCsv(signups: Signup[]): string {
-  const rows = signups.map((s) => [s.email, s.createdAt ?? '', s.country ?? ''].map(csvCell).join(','));
-  return ['email,signed_up_at,country', ...rows].join('\r\n') + '\r\n';
+  const rows = signups.map((s) =>
+    [s.email, s.createdAt ?? '', s.createdAt ? eastern(s.createdAt) : '', s.country ?? '', s.tag ?? ''].map(csvCell).join(','),
+  );
+  return ['email,signed_up_at_utc,signed_up_eastern,country,tag', ...rows].join('\r\n') + '\r\n';
 }
 
 // ---------- HTML ----------
@@ -247,19 +262,30 @@ function toCsv(signups: Signup[]): string {
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 
-// "2026-11-13T14:05:09.123Z" -> "2026-11-13 14:05"
-const shortUtc = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+// "2026-11-15T01:55:41Z" -> "Nov 14, 2026, 8:55 PM EST" (EDT in summer)
+const EASTERN = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+const eastern = (iso: string) => EASTERN.format(new Date(iso));
 
 // The rows sit inside <!--email_off--> so Cloudflare's Email Obfuscation leaves the addresses alone:
 // it would rewrite them to "[email protected]" and rely on a decoder script the CSP blocks.
 function renderPage({ signups, undated, incomplete }: SignupList, now: Date, nonce: string): string {
   const total = signups.length;
+  const tagged = signups.filter((s) => s.tag).length;
+  const real = total - tagged;
   const rows = signups
     .map(
       (s) =>
-        `<tr><td>${esc(s.email)}</td>` +
+        `<tr><td>${esc(s.email)}${s.tag ? ` <span class="tag">${esc(s.tag)}</span>` : ''}</td>` +
         (s.createdAt
-          ? `<td class="when"><time datetime="${esc(s.createdAt)}" title="${esc(s.createdAt)}">${esc(shortUtc(s.createdAt))}</time></td>`
+          ? `<td class="when"><time datetime="${esc(s.createdAt)}" title="${esc(s.createdAt)}">${esc(eastern(s.createdAt))}</time></td>`
           : '<td class="muted">unknown</td>') +
         (s.country ? `<td>${esc(s.country)}</td>` : '<td class="muted">—</td>') +
         '</tr>',
@@ -319,6 +345,7 @@ th { font-size: 12px; font-weight: 500; letter-spacing: 0.08em; text-transform: 
 tbody tr:last-child td { border-bottom: 0; }
 .when { color: var(--ivory-2); font-variant-numeric: tabular-nums; }
 .muted { color: var(--ivory-3); }
+.tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; letter-spacing: 0.04em; color: var(--emerald); border: 1px solid rgba(31, 210, 134, 0.4); background: rgba(31, 210, 134, 0.08); vertical-align: 1px; }
 .empty { margin: 0; padding: 20px 14px; color: var(--ivory-2); }
 .foot { margin: 16px 0 0; font-size: 13px; color: var(--ivory-3); }
 </style>
@@ -329,18 +356,18 @@ tbody tr:last-child td { border-bottom: 0; }
     <div>
       <p class="eyebrow">WildCard admin</p>
       <h1>Waitlist</h1>
-      <p class="count"><strong>${total.toLocaleString('en-US')}</strong> sign-up${total === 1 ? '' : 's'}</p>
+      <p class="count"><strong>${real.toLocaleString('en-US')}</strong> sign-up${real === 1 ? '' : 's'}${tagged ? ` · <strong>${tagged.toLocaleString('en-US')}</strong> tagged` : ''}</p>
     </div>
     <a class="btn" href="/admin/waitlist?format=csv">Download CSV</a>
   </header>
 ${notices.map((n) => `  <p class="notice">${n}</p>`).join('\n')}
   <div class="tools" id="tools" hidden>
-    <input id="q" type="search" placeholder="Filter by email, date or country" aria-label="Filter sign-ups" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <input id="q" type="search" placeholder="Filter by email, date, country or tag" aria-label="Filter sign-ups" autocomplete="off" autocapitalize="off" spellcheck="false">
     <span class="shown" id="shown" aria-live="polite"></span>
   </div>
   <div class="scroll">
     <table>
-      <thead><tr><th scope="col">Email</th><th scope="col">Signed up (UTC)</th><th scope="col">Country</th></tr></thead>
+      <thead><tr><th scope="col">Email</th><th scope="col">Signed up (Eastern)</th><th scope="col">Country</th></tr></thead>
       <tbody>
 <!--email_off-->
 ${rows}
@@ -349,7 +376,7 @@ ${rows}
     </table>
     <p class="empty" id="none"${total === 0 ? '' : ' hidden'}>${total === 0 ? 'No sign-ups yet.' : 'No matches.'}</p>
   </div>
-  <p class="foot">As of ${esc(shortUtc(now.toISOString()))} UTC. New sign-ups can take up to a minute to appear.</p>
+  <p class="foot">As of ${esc(eastern(now.toISOString()))}. New sign-ups can take up to a minute to appear.</p>
 </main>
 <script nonce="${nonce}">
 (() => {

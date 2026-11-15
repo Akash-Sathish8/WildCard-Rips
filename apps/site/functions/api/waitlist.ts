@@ -38,7 +38,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   await env.WAITLIST.put(rateKey, String(hits + 1), { expirationTtl: WINDOW });
 
   const key = `email:${email}`;
-  if (!(await env.WAITLIST.get(key))) {
+  // A seeded entry (one with a tag, e.g. "target") is replaced by the person's own sign-up.
+  const existing = await env.WAITLIST.get(key);
+  if (!existing || isTagged(existing)) {
     const record = { createdAt: new Date().toISOString(), country: request.cf?.country ?? null };
     // The value stays as it always was; the same fields as metadata let /admin/waitlist list every
     // sign-up from list() alone, without a read per key.
@@ -46,3 +48,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   }
   return json({ ok: true });
 };
+
+function isTagged(value: string): boolean {
+  try {
+    const record = JSON.parse(value) as { tag?: unknown };
+    return typeof record?.tag === 'string' && record.tag !== '';
+  } catch {
+    return false;
+  }
+}

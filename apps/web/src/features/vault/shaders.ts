@@ -197,6 +197,25 @@ export class AirLayer {
     }
   }
 
+  /**
+   * Compiles the shader now: drivers put it off to the first draw, which would land mid-blast.
+   * Draws one pixel and clears it. Call while nothing much is moving.
+   */
+  warm() {
+    const gl = this.gl;
+    if (!gl || !this.program) return;
+    gl.viewport(0, 0, 1, 1);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, 1, 1);
+    gl.useProgram(this.program);
+    gl.uniform1f(this.u.uRadius!, 1);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.cleared = true;
+  }
+
   clear() {
     const gl = this.gl;
     if (!gl || this.cleared) return;

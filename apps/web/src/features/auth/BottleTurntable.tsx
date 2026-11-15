@@ -6,8 +6,9 @@
  */
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import type { ItemCard } from '../../api/types';
+import { loadImage } from '../../art/images';
 import { ItemVisual } from '../../art/ItemVisual';
-import { pickShowcase, preloadImages, useShowcase } from '../onboarding/showcase';
+import { pickShowcase, useShowcase } from '../onboarding/showcase';
 
 /** Recognizable bottles, men's and women's: the same six, in the same order, as the iOS app. */
 const PHOTO_KEYS = [
@@ -32,14 +33,27 @@ const DRAWN: ItemCard[] = ['woody', 'amber', 'citrus', 'leather', 'aquatic', 'fl
   fmvCents: '0',
 }));
 
-/** Seconds since 2001-01-01, the clock SwiftUI's TimelineView hands the ring: same phase as iOS at the same moment. */
-const referenceSeconds = () => (performance.timeOrigin + performance.now()) / 1000 - 978_307_200;
-
 /** Apple's momentum projection (Motion.project): where a flick would come to rest, in px. */
 const project = (velocity: number, rate = 0.994) => ((velocity / 1000) * rate) / (1 - rate);
 
-/** spring(response: 1.1, dampingFraction: 1): critically damped, from rest. */
+/** spring(response: 1.1, dampingFraction: 1): critically damped. */
 const SPRING_OMEGA = (2 * Math.PI) / 1.1;
+
+/**
+ * The photos once they're in (decoded), with each one's width over height: kept for the session,
+ * so coming back to this screen starts on them instead of swapping again.
+ */
+let ready: { items: ItemCard[]; aspects: number[] } | null = null;
+
+/** Writes a style only when it changed (most hold still most frames). */
+const written = new WeakMap<HTMLElement, Map<string, string>>();
+function put(el: HTMLElement, prop: string, value: string) {
+  let last = written.get(el);
+  if (!last) written.set(el, (last = new Map()));
+  if (last.get(prop) === value) return;
+  last.set(prop, value);
+  el.style.setProperty(prop, value);
+}
 
 function usePrefersDark(): boolean {
   const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
@@ -65,7 +79,8 @@ function usePrefersReducedMotion(): boolean {
 
 export function BottleTurntable({ className }: { className?: string }) {
   const stage = useRef<HTMLDivElement>(null);
-  const slots = useRef<(HTMLDivElement | null)[]>([]);
+  /** The bottles' boxes: the drawn ring's and, once they're in, the photos'. Index i of each turns together. */
+  const slots = useRef(new Map<string, { el: HTMLDivElement; i: number; aspect: number; ring: 'drawn' | 'photos' }>());
   /** Per-bottle brightness filters (SwiftUI's .brightness adds to each channel; CSS brightness() multiplies). */
   const shades = useRef<(SVGFEComponentTransferElement | null)[]>([]);
   const filterId = useId().replace(/:/g, '');
@@ -73,23 +88,28 @@ export function BottleTurntable({ className }: { className?: string }) {
   const dark = usePrefersDark();
   const reduceMotion = usePrefersReducedMotion();
 
-  // Real cutouts once they've all loaded; the drawn bottles until then.
+  // Real cutouts once they've all loaded and decoded; the drawn bottles until then. The photos
+  // fade in over the drawn ring, which goes once they're in.
   const showcase = useShowcase();
-  const [photos, setPhotos] = useState<ItemCard[] | null>(null);
+  const [photos, setPhotos] = useState(ready);
+  const [drawnGone, setDrawnGone] = useState(ready !== null);
   useEffect(() => {
+    if (photos) return;
     const items = pickShowcase(showcase.data, PHOTO_KEYS);
     if (!items) return;
     let live = true;
-    void preloadImages(items.map((i) => i.imageUrl!)).then(() => live && setPhotos(items));
+    void Promise.all(items.map((i) => loadImage(i.imageUrl!))).then((images) => {
+      ready = { items, aspects: images.map((img) => (img ? img.naturalWidth / img.naturalHeight : 1)) };
+      if (live) setPhotos(ready);
+    });
     return () => {
       live = false;
     };
-  }, [showcase.data]);
-  const items = photos ?? DRAWN;
+  }, [showcase.data, photos]);
 
   // Rotation from the user's flicks, in radians, and the spring carrying a release to rest.
   const flick = useRef(0);
-  const spring = useRef<{ from: number; to: number; start: number } | null>(null);
+  const spring = useRef<{ to: number; c1: number; c2: number; start: number } | null>(null);
   const drag = useRef<{ id: number; x0: number; start: number; samples: { x: number; t: number }[] } | null>(null);
 
   useEffect(() => {
@@ -112,52 +132,73 @@ export function BottleTurntable({ className }: { className?: string }) {
   useEffect(() => {
     if (!geometry) return;
     let raf = 0;
-    const frame = () => {
-      const now = performance.now();
+    const n = PHOTO_KEYS.length;
+    const order: number[] = Array.from({ length: n }, (_, i) => i);
+    const depths = new Array<number>(n).fill(0);
+    const frame = (ts: number) => {
       const s = spring.current;
       if (s) {
-        const t = (now - s.start) / 1000;
-        const k = (1 + SPRING_OMEGA * t) * Math.exp(-SPRING_OMEGA * t);
-        flick.current = s.to + (s.from - s.to) * k;
-        if (k < 1e-4) {
+        // Critically damped, from where the release left the ring and at the speed it was going.
+        const t = Math.max(0, (ts - s.start) / 1000);
+        const decay = Math.exp(-SPRING_OMEGA * t);
+        flick.current = s.to + (s.c1 + s.c2 * t) * decay;
+        if (decay < 1e-4) {
           flick.current = s.to;
           spring.current = null;
         }
       }
-      // About one revolution every 28 seconds when idle.
-      const base = (reduceMotion ? 0 : referenceSeconds() * 0.22) + flick.current;
+      // About one revolution every 28 seconds when idle. The clock is seconds since 2001-01-01
+      // (SwiftUI's TimelineView date), so the ring is at the same phase as iOS at the same moment.
+      const seconds = (performance.timeOrigin + ts) / 1000 - 978_307_200;
+      const base = (reduceMotion ? 0 : seconds * 0.22) + flick.current;
       const { w: width, rx, ry, cy, unitH } = geometry;
+      const still = reduceMotion && !spring.current && !drag.current;
       const dpr = window.devicePixelRatio || 1;
-      const n = slots.current.length;
-      for (let i = 0; i < n; i++) {
-        const el = slots.current[i];
-        if (!el) continue;
+      const snap = (v: number) => Math.round(v * dpr) / dpr;
+      for (let i = 0; i < n; i++) depths[i] = (Math.sin(base + (i / n) * Math.PI * 2) + 1) / 2; // 0 far … 1 near
+      // Paint order by depth: rewritten only when two bottles change places.
+      order.sort((a, b) => depths[a]! - depths[b]!);
+      for (const { el, i, aspect } of slots.current.values()) {
         const theta = base + (i / n) * Math.PI * 2;
-        const depth = (Math.sin(theta) + 1) / 2; // 0 far … 1 near
+        const depth = depths[i]!;
         const scale = 0.6 + 0.4 * depth;
-        const snap = (v: number) => Math.round(v * dpr) / dpr;
+        // Stand on the track: the bottle's base sits on the ellipse. The box is laid out once at
+        // full size (a photo's frame is the photo, scaledToFit at that height); the turn only
+        // moves and scales it, which the compositor does without a layout or a repaint.
         const x = width / 2 + Math.cos(theta) * rx;
         const y = cy + Math.sin(theta) * ry;
-        // Stand on the track: the bottle's base sits on the ellipse. A photo's frame is the photo
-        // itself (scaledToFit at this height), snapped to device pixels the way SwiftUI places it.
-        const h = unitH * scale;
-        const img = el.firstElementChild instanceof HTMLImageElement ? el.firstElementChild : null;
-        const w = img && img.naturalHeight > 0 ? (h * img.naturalWidth) / img.naturalHeight : h;
-        const left = snap(x - w / 2);
-        const top = snap(y - h);
-        el.style.width = `${snap(x + w / 2) - left}px`;
-        el.style.height = `${snap(y) - top}px`;
-        el.style.transform = `translate(${left}px, ${top}px)`;
-        el.style.zIndex = String(Math.round(depth * 1000));
+        if (still) {
+          // Not turning (Reduce Motion): laid out at its size, snapped to device pixels the way
+          // SwiftUI places it, as there's nothing to keep smooth.
+          const h = unitH * scale;
+          const w = h * aspect;
+          const left = snap(x - w / 2);
+          const top = snap(y - h);
+          put(el, 'width', `${snap(x + w / 2) - left}px`);
+          put(el, 'height', `${snap(y) - top}px`);
+          el.style.transform = `translate(${left}px, ${top}px)`;
+        } else {
+          const h = unitH;
+          const w = h * aspect;
+          put(el, 'width', `${w}px`);
+          put(el, 'height', `${h}px`);
+          el.style.transform = `translate3d(${x - (w * scale) / 2}px, ${y - h * scale}px, 0) scale(${scale})`;
+        }
+        put(el, 'z-index', String(order.indexOf(i)));
         // Far bottles sink into shadow on dark, and fade toward the page on light.
         el.style.opacity = String(dark ? 0.6 + 0.4 * depth : 0.45 + 0.55 * depth);
         const shade = shades.current[i];
         if (dark && shade) {
-          const intercept = String(-0.32 * (1 - depth));
-          for (const fn of Array.from(shade.children)) fn.setAttribute('intercept', intercept);
-          el.style.filter = `url(#${filterId}-${i})`;
+          // An SVG filter runs in software: its brightness moves in steps too small to see, so it
+          // is recomputed every few frames, not every frame.
+          const intercept = String(Math.round(-0.32 * (1 - depth) * 200) / 200);
+          if (shade.getAttribute('data-intercept') !== intercept) {
+            shade.setAttribute('data-intercept', intercept);
+            for (const fn of Array.from(shade.children)) fn.setAttribute('intercept', intercept);
+          }
+          put(el, 'filter', `url(#${filterId}-${i})`);
         } else {
-          el.style.filter = '';
+          put(el, 'filter', '');
         }
       }
       if (!reduceMotion || spring.current || drag.current) raf = requestAnimationFrame(frame);
@@ -173,7 +214,7 @@ export function BottleTurntable({ className }: { className?: string }) {
       cancelAnimationFrame(raf);
       el?.removeEventListener('turntable:kick', restart);
     };
-  }, [geometry, dark, reduceMotion, items]);
+  }, [geometry, dark, reduceMotion, photos, drawnGone, filterId]);
 
   const perTurn = () => (geometry ? geometry.w * 0.38 : 150);
 
@@ -205,7 +246,10 @@ export function BottleTurntable({ className }: { className?: string }) {
     const dt = (last.t - first.t) / 1000;
     const velocity = dt > 0 && e.timeStamp - last.t < 80 ? (last.x - first.x) / dt : 0;
     const momentum = project(velocity) / perTurn();
-    spring.current = { from: flick.current, to: flick.current + momentum, start: performance.now() };
+    // The spring takes the ring on at the speed the finger left it, so it never stops to restart.
+    const to = flick.current + momentum;
+    const c1 = flick.current - to;
+    spring.current = { to, c1, c2: velocity / perTurn() + SPRING_OMEGA * c1, start: performance.now() };
     stage.current?.dispatchEvent(new Event('turntable:kick'));
   };
 
@@ -234,8 +278,8 @@ export function BottleTurntable({ className }: { className?: string }) {
         <ellipse cx="50" cy="50" rx="49.6" ry="49.4" fill="none" stroke="url(#turntable-rim)" strokeWidth="0.75" vectorEffect="non-scaling-stroke" />
       </svg>
       <svg className="turntable-filters" aria-hidden="true" width="0" height="0">
-        {items.map((item, i) => (
-          <filter key={item.id} id={`${filterId}-${i}`} colorInterpolationFilters="sRGB">
+        {PHOTO_KEYS.map((key, i) => (
+          <filter key={key} id={`${filterId}-${i}`} colorInterpolationFilters="sRGB">
             <feComponentTransfer
               ref={(el) => {
                 shades.current[i] = el;
@@ -248,37 +292,50 @@ export function BottleTurntable({ className }: { className?: string }) {
           </filter>
         ))}
       </svg>
-      {geometry && (
-        <div className="turntable-ring" key={photos ? 'photos' : 'drawn'} aria-hidden="true">
-          {items.map((item, i) => (
-            <div
-              key={item.id}
-              ref={(el) => {
-                slots.current[i] = el;
-              }}
-              className="turntable-slot"
-            >
+      {geometry && !drawnGone && (
+        <div className="turntable-ring" aria-hidden="true">
+          {DRAWN.map((item, i) => (
+            <div key={item.id} ref={slot(slots, `drawn-${i}`, i, 1, 'drawn')} className="turntable-slot">
+              <ItemVisual item={item} style={{ width: '100%', height: '100%' }} />
+            </div>
+          ))}
+        </div>
+      )}
+      {geometry && photos && (
+        <div
+          className="turntable-ring"
+          aria-hidden="true"
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) setDrawnGone(true);
+          }}
+        >
+          {photos.items.map((item, i) => (
+            <div key={item.id} ref={slot(slots, `photos-${i}`, i, photos.aspects[i] ?? 1, 'photos')} className="turntable-slot">
               {/*
                 Photos are the plain cutouts, as iOS draws them here (Image, not ItemVisual: no glass
                 sheen). No reflection either: BottleTurntable.swift draws one, but it offsets the
                 flipped copy twice (scaleEffect anchored at the bottom, then .offset(y: h)), so it
                 falls outside its own mask and never shows on iOS.
               */}
-              {photos ? (
-                <img
-                  className="turntable-photo"
-                  src={item.imageUrl!}
-                  alt=""
-                  draggable={false}
-                  onLoad={() => stage.current?.dispatchEvent(new Event('turntable:kick'))}
-                />
-              ) : (
-                <ItemVisual item={item} style={{ width: '100%', height: '100%' }} />
-              )}
+              <img className="turntable-photo" src={item.imageUrl!} alt="" draggable={false} decoding="async" />
             </div>
           ))}
         </div>
       )}
     </div>
   );
+}
+
+/** A ref callback that files a bottle's box under `key` while it's mounted. */
+function slot(
+  slots: { current: Map<string, { el: HTMLDivElement; i: number; aspect: number; ring: 'drawn' | 'photos' }> },
+  key: string,
+  i: number,
+  aspect: number,
+  ring: 'drawn' | 'photos',
+) {
+  return (el: HTMLDivElement | null) => {
+    if (el) slots.current.set(key, { el, i, aspect, ring });
+    else slots.current.delete(key);
+  };
 }

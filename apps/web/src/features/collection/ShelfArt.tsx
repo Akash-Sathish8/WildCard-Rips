@@ -2,7 +2,7 @@
  * The shelves' materials. Port of apps/ios/Rip/Features/Collection/ShelfArt.swift. Two rooms, one
  * per appearance: dark walnut under a warm lamp, and pale oak against an ivory wall in daylight.
  */
-import { useEffect, useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import type { ShelfMetrics } from './shelfLayout';
 
 export interface ShelfPalette {
@@ -117,13 +117,16 @@ export function ShelfBoard({ metrics: m, palette: p, seed, top }: { metrics: She
   const shade = m.edge * 3.2;
   const height = m.topDepth + m.edge + shade;
 
-  useEffect(() => {
+  // Before the first paint, so a shelf never shows a frame without its board.
+  useLayoutEffect(() => {
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(m.width * dpr);
-    canvas.height = Math.round(height * dpr);
+    const pw = Math.round(m.width * dpr);
+    const ph = Math.round(height * dpr);
+    if (canvas.width !== pw) canvas.width = pw;
+    if (canvas.height !== ph) canvas.height = ph;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, m.width, height);
     const x0 = m.inset;

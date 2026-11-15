@@ -35,6 +35,9 @@ export default function FairnessView() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [proof, setProof] = useState<PullView | null>(null);
+  // The pull the proof sheet shows: kept while it animates away after closing.
+  const [proofShown, setProofShown] = useState<PullView | null>(null);
+  if (proof && proof !== proofShown) setProofShown(proof);
 
   const loadPulls = useCallback(async () => {
     try {
@@ -171,7 +174,15 @@ export default function FairnessView() {
           ))}
         </ListSection>
       </main>
-      {proof && <PullFairnessSheet pull={proof} open onClose={closeProof} />}
+      {proofShown && (
+        <PullFairnessSheet
+          key={proofShown.id}
+          pull={proofShown}
+          open={proof === proofShown}
+          onClose={closeProof}
+          onExited={() => setProofShown((p) => (p === proofShown ? null : p))}
+        />
+      )}
     </>
   );
 }

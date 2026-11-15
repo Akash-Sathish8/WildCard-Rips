@@ -1,7 +1,8 @@
 // POST /api/waitlist  { email, company? }
-// Stores one KV entry per email. Always answers { ok: true } for a well-formed email, so the
-// endpoint never reveals who is already on the list. `company` is a honeypot: bots fill it,
-// people never see it.
+// Stores one KV entry per email: `email:<addr>`, with { createdAt, country } as both the value and
+// the key's metadata (read by functions/admin/waitlist.ts). Always answers { ok: true } for a
+// well-formed email, so the endpoint never reveals who is already on the list. `company` is a
+// honeypot: bots fill it, people never see it.
 
 interface Env {
   WAITLIST: KVNamespace;
@@ -38,7 +39,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
 
   const key = `email:${email}`;
   if (!(await env.WAITLIST.get(key))) {
-    await env.WAITLIST.put(key, JSON.stringify({ createdAt: new Date().toISOString(), country: request.cf?.country ?? null }));
+    const record = { createdAt: new Date().toISOString(), country: request.cf?.country ?? null };
+    // The value stays as it always was; the same fields as metadata let /admin/waitlist list every
+    // sign-up from list() alone, without a read per key.
+    await env.WAITLIST.put(key, JSON.stringify(record), { metadata: record });
   }
   return json({ ok: true });
 };

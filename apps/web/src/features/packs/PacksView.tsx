@@ -4,6 +4,8 @@
  * tap a neighbour, to bring it to the middle; tap the middle pack to open it.
  */
 import {
+  memo,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -12,6 +14,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -93,7 +96,8 @@ export default function PacksView() {
   const [focused, setFocusedState] = useState<string | null>(rememberedFocus);
   const setFocused = useCallback((id: string | null) => {
     rememberedFocus = id;
-    setFocusedState(id);
+    // Mid-swipe: rendered as a transition, so it yields to the frames of the swipe.
+    startTransition(() => setFocusedState(id));
   }, []);
   const [addingFunds, setAddingFunds] = useState(false);
   const packs = useQuery({
@@ -116,7 +120,7 @@ export default function PacksView() {
 
   return (
     <main className="page pk-shelf-page">
-      <ShelfGlow shelf={shelf} current={current} />
+      <ShelfGlow shelf={all} current={current} />
       <h1 className="page-title">Packs</h1>
       <div className="page-toolbar pk-toolbar">
         <BalancePill balance={app.balance} onClick={() => setAddingFunds(true)} />
@@ -142,7 +146,10 @@ export default function PacksView() {
   );
 }
 
-/** The page, lit in the colour of the pack in the middle. Cross-fades as the middle changes. */
+/**
+ * The page, lit in the colour of the pack in the middle. Cross-fades as the middle changes, and
+ * between shelves too: every pack has its layer, lit or not.
+ */
 function ShelfGlow({ shelf, current }: { shelf: PackSummary[]; current: PackSummary | null }) {
   return (
     <div className="pk-glow" aria-hidden="true">
@@ -250,8 +257,20 @@ function PackCarousel({
   );
   const focusedRef = useRef(focusedIndex);
   focusedRef.current = focusedIndex;
+  /**
+   * The pack the shelf has come to rest on. The middle box's rotating bottles (a redraw of two
+   * boxes when they swap roles) wait for it, rather than landing halfway through a swipe.
+   */
+  const [restingIndex, setRestingIndex] = useState(focusedIndex);
+  const restTimer = useRef(0);
+  useEffect(() => () => clearTimeout(restTimer.current), []);
 
-  /** scrollTransition: scale 1 − 0.38·away, opacity 1 − 0.58·away, lean 4° per slot. */
+  /**
+   * scrollTransition: scale 1 − 0.38·away, opacity 1 − 0.58·away, lean 4° per slot. Where the
+   * browser has scroll-driven animations, packs.css does the same on the compositor, in step with
+   * the finger, and overrides these values; they stay as the fallback underneath (and for a
+   * screenshot taken with animations off).
+   */
   const paint = useCallback(() => {
     const el = scroller.current;
     if (!el || slot <= 0) return;
@@ -268,7 +287,12 @@ function PackCarousel({
       focusedRef.current = nearest;
       onFocus(packs[nearest]!.id);
     }
+    clearTimeout(restTimer.current);
+    if (Math.abs(pos - nearest) < 0.01) setRestingIndex(nearest);
+    else restTimer.current = window.setTimeout(paintRef.current, 140);
   }, [slot, reach, reduceMotion, packs, onFocus]);
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
 
   // Start (and stay, across resizes) on the focused pack.
   useLayoutEffect(() => {
@@ -318,7 +342,7 @@ function PackCarousel({
         className="pk-carousel-scroll"
         ref={scroller}
         onKeyDown={onKey}
-        style={{ paddingInline: pad, scrollPaddingInline: pad } as CSSProperties}
+        style={{ paddingInline: pad, scrollPaddingInline: pad, '--fx-reach': `${reach * slot}px` } as CSSProperties}
       >
         {width > 0 &&
           packs.map((p, i) => {
@@ -342,7 +366,7 @@ function PackCarousel({
                     onClick={() => (middle ? onOpen(p) : scrollTo(i))}
                   >
                     <span className="pk-ground" aria-hidden="true" />
-                    <ShelfBox pack={p} rotates={middle} />
+                    <ShelfBox pack={p} rotates={middle && i === restingIndex} />
                   </button>
                 </div>
               </div>
@@ -375,28 +399,19 @@ function PackCarousel({
   );
 }
 
-/** The box on the shelf. The pack in the middle shows its best bottles in turn (every 2.4 s). */
-function ShelfBox({ pack, rotates }: { pack: PackSummary; rotates: boolean }) {
+/**
+ * The box on the shelf. The pack in the middle shows its best bottles in turn (every 2.4 s),
+ * crossfading in the window over a box drawn once (PackBox's rotating hero), not redrawn per bottle.
+ */
+const ShelfBox = memo(function ShelfBox({ pack, rotates }: { pack: PackSummary; rotates: boolean }) {
   const heroes = useMemo(() => pack.topItems.filter((i) => i.imageUrl), [pack.topItems]);
-  const at = useCycle(heroes.length, rotates);
-  const front: ItemCard | null = (rotates ? heroes[at] : heroes[0]) ?? pack.topItems[0] ?? null;
+  const front: ItemCard | null = heroes[0] ?? pack.topItems[0] ?? null;
   return (
     <span className="pk-box" data-paused={pack.status === 'paused' || undefined}>
-      <PackBox pack={pack} front={front} style={{ width: '100%' }} />
+      <PackBox pack={pack} front={front} heroes={heroes} rotatesHero={rotates} style={{ width: '100%' }} />
     </span>
   );
-}
-
-function useCycle(count: number, active: boolean): number {
-  const [at, setAt] = useState(0);
-  useEffect(() => {
-    setAt(0);
-    if (!active || count < 2) return;
-    const t = setInterval(() => setAt((i) => (i + 1) % count), 2400);
-    return () => clearInterval(t);
-  }, [count, active]);
-  return at;
-}
+});
 
 function useReducedMotion(): boolean {
   const query = '(prefers-reduced-motion: reduce)';
@@ -415,20 +430,62 @@ function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; inde
   const price = cents(pack.priceCents);
   return (
     <div className="pk-info">
-      <button
-        type="button"
-        className="pk-info-head pressable"
-        key={pack.id}
-        onClick={onOpen}
-        aria-label={`${pack.name}, ${formatMoney(price)}`}
-        aria-description="Opens the pack"
-      >
-        {pack.status === 'paused' && <span className="pk-restocking">Restocking</span>}
-        <FitText className="pk-info-name">{pack.name}</FitText>
-        <span className="pk-info-price">{formatMoneyCompact(price)}</span>
-      </button>
+      <Crossfade id={pack.id} className="pk-xfade-head">
+        <button
+          type="button"
+          className="pk-info-head pressable"
+          onClick={onOpen}
+          aria-label={`${pack.name}, ${formatMoney(price)}`}
+          aria-description="Opens the pack"
+        >
+          {pack.status === 'paused' && <span className="pk-restocking">Restocking</span>}
+          <FitText className="pk-info-name">{pack.name}</FitText>
+          <span className="pk-info-price">{formatMoneyCompact(price)}</span>
+        </button>
+      </Crossfade>
       <PageDots count={count} index={index} />
-      <TopPulls pack={pack} key={`top-${pack.id}`} />
+      <Crossfade id={pack.id} className="pk-xfade-top">
+        <TopPulls pack={pack} />
+      </Crossfade>
+    </div>
+  );
+}
+
+/**
+ * Changes its content with a cross-fade (`.id(pack.id).transition(.opacity)`): the outgoing copy
+ * fades out over the incoming one, in the same place, instead of vanishing as it's replaced.
+ */
+function Crossfade({ id, className, children }: { id: string; className: string; children: ReactNode }) {
+  const [shown, setShown] = useState<{ id: string; node: ReactNode }>({ id, node: children });
+  const [leaving, setLeaving] = useState<{ id: string; node: ReactNode }[]>([]);
+  if (id !== shown.id) {
+    setLeaving((l) => [...l.filter((x) => x.id !== id && x.id !== shown.id), shown]);
+    setShown({ id, node: children });
+  }
+  const drop = (gone: string) => setLeaving((l) => l.filter((x) => x.id !== gone));
+  // One keyed list: the current copy keeps its state as it becomes the outgoing one.
+  return (
+    <div className={`pk-xfade ${className}`}>
+      {[
+        ...leaving
+          .filter((l) => l.id !== id)
+          .map((l) => (
+            <div
+              key={l.id}
+              className="pk-xfade-out"
+              inert
+              aria-hidden="true"
+              onAnimationEnd={(e) => {
+                if (e.target === e.currentTarget) drop(l.id);
+              }}
+            >
+              {l.node}
+            </div>
+          )),
+        <div key={id} className="pk-xfade-in">
+          {children}
+        </div>,
+      ]}
     </div>
   );
 }

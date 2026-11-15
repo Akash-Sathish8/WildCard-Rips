@@ -14,6 +14,8 @@ import './wallet.css';
 export interface DepositSheetProps {
   open: boolean;
   onClose: () => void;
+  /** Once it has finished animating away. */
+  onExited?: () => void;
   /** "Pay $X and open": a fixed amount (no presets), with a note on how it's split. */
   fixedAmount?: Cents;
   note?: string;
@@ -31,7 +33,7 @@ const FAILED = 'That payment didn’t go through. Try again.';
 export function DepositSheet(props: DepositSheetProps) {
   // A fresh sheet (amount, key, errors) every time it opens, like a SwiftUI sheet's @State.
   return (
-    <Sheet open={props.open} onClose={props.onClose} label={props.title ?? 'Add funds'} detent="medium">
+    <Sheet open={props.open} onClose={props.onClose} onExited={props.onExited} label={props.title ?? 'Add funds'} detent="medium">
       <div className="ios-sheet">
         <DepositBody {...props} />
       </div>

@@ -4,7 +4,7 @@
  * doesn't. The photo arrives with a short blur crossfade, so the swap reads as one object coming
  * into focus, not two swapping. Bottom-aligned in its box.
  */
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ItemCard } from '../api/types';
 import { BottleArt } from './BottleArt';
 import { bottleSpec } from './bottle';
@@ -26,15 +26,25 @@ export interface ItemVisualProps {
   drawnWhileLoading?: boolean;
   /** 0…1: a band of light crossing the glass; null = none. */
   glint?: number | null;
+  /**
+   * Moves the glint without a render (the vault sweeps it every frame): `set(g)` repaints only
+   * the band's own canvas. Takes over from `glint` once used.
+   */
+  glintRef?: Ref<GlintHandle>;
   className?: string;
   style?: CSSProperties;
+}
+
+/** The glint, driven from outside React (see `glintRef`). */
+export interface GlintHandle {
+  set(glint: number | null): void;
 }
 
 const ZERO: Tilt = { x: 0, y: 0 };
 /** The blur crossfade: 0.28 s on the app's press curve. */
 const SWAP_MS = 280;
 
-export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, glint = null, className, style }: ItemVisualProps) {
+export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, glint = null, glintRef, className, style }: ItemVisualProps) {
   const spec = useMemo(() => bottleSpec(item), [item]);
   const { image, missing, instant } = useImage(item.imageUrl);
   const drawn = !image && (drawnWhileLoading || !item.imageUrl || missing);
@@ -61,7 +71,7 @@ export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawn
       ) : null}
       {image ? (
         <div className={`art-layer${instant ? '' : ' art-blur-in'}`}>
-          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} />
+          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} glintRef={glintRef} />
         </div>
       ) : null}
     </div>
@@ -72,10 +82,23 @@ export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawn
  * A product cutout standing on the stage: fitted, bottom-aligned, leaning slightly with the
  * device, with a band of light that slides across the glass as it tilts.
  */
-function PhotoBottle({ image, tilt, reflection, glint }: { image: HTMLImageElement; tilt: Tilt; reflection: number; glint: number | null }) {
+function PhotoBottle({
+  image,
+  tilt,
+  reflection,
+  glint,
+  glintRef,
+}: {
+  image: HTMLImageElement;
+  tilt: Tilt;
+  reflection: number;
+  glint: number | null;
+  glintRef?: Ref<GlintHandle>;
+}) {
   const [box, size] = useSize<HTMLDivElement>();
   const canvas = useRef<HTMLCanvasElement>(null);
   const mirror = useRef<HTMLCanvasElement>(null);
+  const band = useRef<HTMLCanvasElement>(null);
   const reduced = useReducedMotion();
   // scaledToFit: the largest copy of the photo that fits, standing on the bottom edge.
   const k = size.w > 0 && size.h > 0 ? Math.min(size.w / image.naturalWidth, size.h / image.naturalHeight) : 0;
@@ -101,21 +124,6 @@ function PhotoBottle({ image, tilt, reflection, glint }: { image: HTMLImageEleme
     ]);
     light.fillRect(0, 0, w, h);
     light.restore();
-    if (glint !== null) {
-      // A hard, narrow highlight travelling across the glass: off the left edge at 0, off the right at 1.
-      const gw = w * 0.34;
-      const gh = h * 1.6;
-      light.save();
-      light.translate(w * (-0.4 + 1.8 * glint), h / 2);
-      light.rotate((18 * Math.PI) / 180);
-      light.fillStyle = linear(light, -gw / 2, 0, gw / 2, 0, [
-        [alpha(WHITE, 0), 0],
-        [alpha(WHITE, 0.85), 0.5],
-        [alpha(WHITE, 0), 1],
-      ]);
-      light.fillRect(-gw / 2, -gh / 2, gw, gh);
-      light.restore();
-    }
     light.save();
     light.globalCompositeOperation = 'destination-in';
     light.drawImage(image, 0, 0, w, h);
@@ -123,7 +131,87 @@ function PhotoBottle({ image, tilt, reflection, glint }: { image: HTMLImageEleme
     // On the photo these land as plain white over it, not added (.plusLighter inside the
     // overlay's own layer): measured against the iOS card, additive is twice as far off.
     ctx.drawImage(light.canvas, 0, 0, w, h);
-  }, [image, w, h, tilt.x, glint]);
+  }, [image, w, h, tilt.x]);
+
+  // The glint: a hard, narrow highlight travelling across the glass (off the left edge at 0, off
+  // the right at 1), on a canvas of its own over the photo, so moving it repaints only the band:
+  // the photo's alpha is resampled once per size into `mask`, not every frame.
+  const shown = useRef<number | null>(glint);
+  const mask = useRef<{ image: HTMLImageElement; w: number; h: number; canvas: HTMLCanvasElement } | null>(null);
+  /** The photo resampled to the band canvas's pixels (its alpha cuts the band to the glass). */
+  const maskFor = (pw: number, ph: number) => {
+    const m = mask.current;
+    if (m && m.image === image && m.w === pw && m.h === ph) return m.canvas;
+    const c = document.createElement('canvas');
+    c.width = pw;
+    c.height = ph;
+    const mc = c.getContext('2d');
+    if (!mc) return null;
+    mc.imageSmoothingEnabled = true;
+    mc.imageSmoothingQuality = 'high';
+    mc.drawImage(image, 0, 0, pw, ph);
+    mask.current = { image, w: pw, h: ph, canvas: c };
+    return c;
+  };
+  const paintBand = useRef<() => void>(() => {});
+  paintBand.current = () => {
+    const el = band.current;
+    if (!el || w <= 0 || h <= 0) return;
+    const ctx = prepare(el, w, h);
+    const g = shown.current;
+    if (!ctx || g === null) return;
+    const gw = w * 0.34;
+    const gh = h * 1.6;
+    ctx.save();
+    ctx.translate(w * (-0.4 + 1.8 * g), h / 2);
+    ctx.rotate((18 * Math.PI) / 180);
+    ctx.fillStyle = linear(ctx, -gw / 2, 0, gw / 2, 0, [
+      [alpha(WHITE, 0), 0],
+      [alpha(WHITE, 0.85), 0.5],
+      [alpha(WHITE, 0), 1],
+    ]);
+    ctx.fillRect(-gw / 2, -gh / 2, gw, gh);
+    ctx.restore();
+    const m = maskFor(el.width, el.height);
+    if (!m) return;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(m, 0, 0);
+    ctx.restore();
+  };
+  const banded = glintRef !== undefined || glint !== null;
+  // Make the mask ahead of the first glint (the reveal, the busiest frame there is), once idle.
+  useEffect(() => {
+    if (!banded || w <= 0 || h <= 0) return;
+    const make = () => {
+      const el = band.current;
+      if (el) maskFor(el.width, el.height);
+    };
+    const idle = typeof requestIdleCallback === 'function' ? requestIdleCallback(make, { timeout: 1000 }) : null;
+    const timer = idle === null ? setTimeout(make, 100) : null;
+    return () => {
+      if (idle !== null) cancelIdleCallback(idle);
+      if (timer !== null) clearTimeout(timer);
+    };
+    // `maskFor` reads the same image and size.
+  }, [banded, image, w, h]);
+  useLayoutEffect(() => {
+    shown.current = glint;
+    paintBand.current();
+  }, [glint]);
+  useLayoutEffect(() => paintBand.current(), [image, w, h]);
+  useImperativeHandle(
+    glintRef,
+    () => ({
+      set(g: number | null) {
+        if (g === shown.current) return;
+        shown.current = g;
+        paintBand.current();
+      },
+    }),
+    [],
+  );
 
   useLayoutEffect(() => {
     const el = mirror.current;
@@ -163,6 +251,7 @@ function PhotoBottle({ image, tilt, reflection, glint }: { image: HTMLImageEleme
         }}
       >
         <canvas ref={canvas} style={{ display: 'block', width: w, height: h }} />
+        {banded ? <canvas ref={band} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none' }} /> : null}
         {reflection > 0 ? (
           <canvas ref={mirror} style={{ position: 'absolute', left: 0, top: h, width: w, height: h / 2, opacity: reflection, pointerEvents: 'none' }} />
         ) : null}

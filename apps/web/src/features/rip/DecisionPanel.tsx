@@ -45,10 +45,13 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const won = delta >= 0n;
   const working = decision.kind === 'working';
 
-  // The last beat of the opening: the value runs up from zero and the result lands with it.
+  // The last beat of the opening: the value runs up from zero and the result lands with it. The
+  // running figure is written straight into its span each frame (no render per frame while the
+  // panel is still rising); the state takes the final value once it lands.
   const [shownCents, setShownCents] = useState(reduced ? fmv : 0n);
   const [landed, setLanded] = useState(reduced);
   const started = useRef(false);
+  const runRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (started.current || reduced) return;
     started.current = true;
@@ -59,12 +62,18 @@ export function DecisionPanel(p: DecisionPanelProps) {
     const timer = setTimeout(() => {
       Haptics.countUp(run);
       Sounds.play((['count0', 'count1', 'count2', 'count3', 'count4'] as Sound[])[rank]!, 0.6);
-      const t0 = performance.now();
-      const tick = () => {
+      let t0: number | null = null;
+      const tick = (ts: number) => {
         if (cancelled) return;
-        const k = curve.at((performance.now() - t0) / 1000);
-        setShownCents(BigInt(Math.round(Number(fmv) * k)));
-        if (k < 1) raf = requestAnimationFrame(tick);
+        t0 ??= ts;
+        const k = curve.at((ts - t0) / 1000);
+        if (k < 1) {
+          if (runRef.current) runRef.current.textContent = formatMoney(BigInt(Math.round(Number(fmv) * k)));
+          raf = requestAnimationFrame(tick);
+        } else {
+          setShownCents(fmv);
+          if (runRef.current) runRef.current.textContent = formatMoney(fmv);
+        }
       };
       raf = requestAnimationFrame(tick);
       setTimeout(() => {
@@ -129,7 +138,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
                 <span className="decision-amount-hold" aria-hidden="true">
                   {formatMoney(fmv)}
                 </span>
-                <span className="decision-amount-run" aria-hidden="true">
+                <span ref={runRef} className="decision-amount-run" aria-hidden="true">
                   {formatMoney(shownCents)}
                 </span>
               </div>

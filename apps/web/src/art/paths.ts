@@ -214,14 +214,28 @@ export function prepare(canvas: HTMLCanvasElement, w: number, h: number): Canvas
   return ctx;
 }
 
-/** An offscreen canvas at the same scale as `ctx`, for drawing masked layers. */
+/** The one offscreen canvas `layer()` hands out (allocating one per draw churns the GC). */
+let scratch: HTMLCanvasElement | null = null;
+
+/**
+ * An offscreen canvas at the same scale as `ctx`, for drawing masked layers. It's shared: draw it
+ * back onto `ctx` before asking for another.
+ */
 export function layer(ctx: CanvasRenderingContext2D, w: number, h: number): CanvasRenderingContext2D | null {
   const t = ctx.getTransform();
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(w * t.a));
-  c.height = Math.max(1, Math.round(h * t.d));
+  const c = (scratch ??= document.createElement('canvas'));
+  const pw = Math.max(1, Math.round(w * t.a));
+  const ph = Math.max(1, Math.round(h * t.d));
+  if (c.width !== pw || c.height !== ph) {
+    c.width = pw;
+    c.height = ph;
+  }
   const l = c.getContext('2d');
   if (!l) return null;
+  l.setTransform(1, 0, 0, 1, 0, 0);
+  l.globalAlpha = 1;
+  l.globalCompositeOperation = 'source-over';
+  l.clearRect(0, 0, pw, ph);
   l.setTransform(t.a, 0, 0, t.d, 0, 0);
   l.imageSmoothingEnabled = true;
   l.imageSmoothingQuality = 'high';

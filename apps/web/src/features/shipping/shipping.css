@@ -96,7 +96,7 @@
   gap: 8px;
   padding: 16px;
   text-align: center;
-  animation: fade-in var(--dur-standard) var(--ease-fade);
+  animation: fade-in 400ms var(--ease-fade);
 }
 .ship-done p {
   margin: 0;

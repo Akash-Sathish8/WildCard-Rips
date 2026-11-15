@@ -117,7 +117,8 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await expect(ship.getByRole('status')).toContainText('On its way soon');
   await expect(ship.getByRole('status')).toContainText('Find it under Profile, Shipments.');
   await ship.getByRole('button', { name: 'Done' }).last().click();
-  await expect(ship).toBeHidden();
+  // The sheet animates away, then leaves the page (hidden from assistive tech while it goes).
+  await expect(page.getByRole('dialog', { name: 'Ship to me', includeHidden: true })).toHaveCount(0);
   await expect(stage.getByText('On its way soon')).toBeVisible();
   await expect(pill).toHaveAccessibleName(`Balance ${formatUsd(BigInt(third.balance - fee))}`);
   await stage.getByRole('button', { name: 'Done', exact: true }).click();

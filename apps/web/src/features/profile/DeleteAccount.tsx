@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, api } from '../../api/client';
 import { useApp } from '../../app/model';
+import { usePresence } from '../../design/components';
 import { deleteAccountMessage } from './copy';
 import './dialogs.css';
 
@@ -44,9 +45,15 @@ export function ActionSheet({
   children: ReactNode;
 }) {
   const ref = useModal(open, onCancel);
-  if (!open) return null;
+  const shown = usePresence(open);
+  if (!shown.present) return null;
   return (
-    <div className="dlg-backdrop dlg-bottom" onClick={onCancel}>
+    <div
+      className={`dlg-backdrop dlg-bottom${shown.leaving ? ' leaving' : ''}`}
+      inert={shown.leaving || undefined}
+      onClick={open ? onCancel : undefined}
+      onAnimationEnd={shown.onAnimationEnd}
+    >
       <div ref={ref} className="action-sheet" role="alertdialog" aria-modal="true" aria-labelledby="as-title" aria-describedby="as-msg" onClick={(e) => e.stopPropagation()}>
         <div className="action-sheet-group">
           <div className="action-sheet-head">
@@ -69,9 +76,10 @@ export function ActionSheet({
 
 export function Alert({ open, title, message, children, onEscape }: { open: boolean; title: string; message: string; children: ReactNode; onEscape: () => void }) {
   const ref = useModal(open, onEscape);
-  if (!open) return null;
+  const shown = usePresence(open);
+  if (!shown.present) return null;
   return (
-    <div className="dlg-backdrop dlg-center">
+    <div className={`dlg-backdrop dlg-center${shown.leaving ? ' leaving' : ''}`} inert={shown.leaving || undefined} onAnimationEnd={shown.onAnimationEnd}>
       <div ref={ref} className="alert" role="alertdialog" aria-modal="true" aria-labelledby="alert-title" aria-describedby="alert-msg">
         <p id="alert-title" className="alert-title">
           {title}

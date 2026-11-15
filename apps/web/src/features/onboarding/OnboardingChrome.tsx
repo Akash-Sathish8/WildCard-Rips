@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, api } from '../../api/client';
 import { useApp } from '../../app/model';
-import { GlassButton, Sheet } from '../../design/components';
+import { GlassButton, Sheet, usePresence } from '../../design/components';
 import { formatMoney, type Cents } from '../../lib/money';
 import { BackChevron, Ellipsis, SignOutIcon, TrashIcon } from './icons';
 
@@ -77,6 +77,8 @@ function MoreMenu({ onSignOut, onDelete }: { onSignOut: () => void; onDelete: ()
     };
   }, [open]);
 
+  const menu = usePresence(open);
+
   const pick = (fn: () => void) => () => {
     setOpen(false);
     fn();
@@ -87,8 +89,8 @@ function MoreMenu({ onSignOut, onDelete }: { onSignOut: () => void; onDelete: ()
       <GlassButton icon aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Ellipsis width={20} height={6} />
       </GlassButton>
-      {open && (
-        <div className="ob-menu-panel" role="menu">
+      {menu.present && (
+        <div className={`ob-menu-panel${menu.leaving ? ' leaving' : ''}`} role="menu" inert={menu.leaving || undefined} onAnimationEnd={menu.onAnimationEnd}>
           <button ref={first} type="button" role="menuitem" onClick={pick(onSignOut)}>
             <span>Sign out</span>
             <SignOutIcon size={19} />

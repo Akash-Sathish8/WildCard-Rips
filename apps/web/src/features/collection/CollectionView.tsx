@@ -2,7 +2,7 @@
  * The Collection tab: your bottles, standing on shelves. Port of
  * apps/ios/Rip/Features/Collection/CollectionView.swift.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../api/client';
 import type { PullView } from '../../api/types';
@@ -99,9 +99,14 @@ export default function CollectionView() {
   const closeDeposit = useStableCallback(() => setAddingFunds(false));
   const closeUsername = useStableCallback(() => setChoosingUsername(false));
 
+  // The bottle the item sheet shows: kept while the sheet animates away after closing.
+  const [itemShown, setItemShown] = useState<PullView | null>(null);
+  if (selected && selected !== itemShown) setItemShown(selected);
+
   const count = holdings?.items.length ?? 0;
   const total = holdings?.total ?? 0n;
-  const metrics = size.width > 0 ? new ShelfMetrics(size.width, perShelfFor(size.viewport)) : null;
+  // One metrics object per size: every shelf canvas redraws when it changes, so not per render.
+  const metrics = useMemo(() => (size.width > 0 ? new ShelfMetrics(size.width, perShelfFor(size.viewport)) : null), [size.width, size.viewport]);
 
   return (
     <>
@@ -150,10 +155,12 @@ export default function CollectionView() {
         </div>
       </main>
 
-      {selected && (
+      {itemShown && (
         <CollectionItemSheet
-          key={selected.id}
-          initial={selected}
+          key={itemShown.id}
+          initial={itemShown}
+          open={selected === itemShown}
+          onExited={() => setItemShown((s) => (s === itemShown ? null : s))}
           onClose={closeItem}
           openShipAfter={deepSheet.current === 'ship' ? 500 : undefined}
         />

@@ -31,6 +31,11 @@
 .ob-phase {
   animation: ob-fade var(--dur-fade) var(--ease-fade);
 }
+/* The tree being replaced, held under the new one while it fades in. */
+.ob-phase-under {
+  animation: none;
+  pointer-events: none;
+}
 
 /* One step of the stack: bar, content, pinned footer. */
 .ob-screen {
@@ -46,6 +51,27 @@
 }
 .ob-screen.ob-pop {
   animation: ob-pop var(--dur-standard) var(--spring-standard) both;
+}
+/* The step on its way out: behind a push it drifts left and dims; a pop slides it away on top. */
+.ob-screen.ob-leave-push {
+  pointer-events: none;
+  animation: ob-leave-push var(--dur-standard) var(--spring-standard) both;
+}
+.ob-screen.ob-leave-pop {
+  z-index: 1;
+  pointer-events: none;
+  animation: ob-leave-pop var(--dur-standard) var(--spring-standard) both;
+}
+@keyframes ob-leave-push {
+  to {
+    transform: translateX(-30%);
+    opacity: 0.6;
+  }
+}
+@keyframes ob-leave-pop {
+  to {
+    transform: translateX(100%);
+  }
 }
 @keyframes ob-push {
   from {
@@ -67,6 +93,15 @@
   .ob-screen.ob-push,
   .ob-screen.ob-pop {
     animation: ob-fade var(--dur-fade) var(--ease-fade) both;
+  }
+  .ob-screen.ob-leave-push,
+  .ob-screen.ob-leave-pop {
+    animation: ob-fade-out var(--dur-fade) var(--ease-fade) both;
+  }
+}
+@keyframes ob-fade-out {
+  to {
+    opacity: 0;
   }
 }
 
@@ -130,7 +165,7 @@
     0 0 0 0.5px var(--hairline),
     0 12px 40px rgb(0 0 0 / 0.16);
   transform-origin: top right;
-  animation: ob-menu-in var(--dur-snappy) var(--spring-standard);
+  animation: ob-menu-in var(--dur-spring-snappy) var(--spring-snappy);
 }
 .ob-menu-panel button {
   display: flex;
@@ -153,6 +188,16 @@
 }
 .ob-menu-panel button.destructive {
   color: var(--negative);
+}
+.ob-menu-panel.leaving {
+  pointer-events: none;
+  animation: ob-menu-out var(--dur-fade) var(--ease-fade) forwards;
+}
+@keyframes ob-menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.9);
+  }
 }
 @keyframes ob-menu-in {
   from {
@@ -312,7 +357,7 @@
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
-  transition: transform var(--dur-snappy) var(--spring-standard);
+  transition: transform var(--dur-spring-snappy) var(--spring-snappy);
 }
 .ob-switch:checked {
   background: var(--positive);

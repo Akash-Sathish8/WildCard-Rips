@@ -63,17 +63,3 @@ export function pickShowcase(showcase: Showcase | undefined, keys: readonly stri
   const out = picked.map((item) => item ?? spare.shift());
   return out.every(Boolean) ? (out as ItemCard[]) : null;
 }
-
-/** Resolves once every photo has loaded (or failed), so a set swaps in at once, like iOS. */
-export function preloadImages(urls: string[]): Promise<void> {
-  return Promise.all(
-    urls.map(
-      (src) =>
-        new Promise<void>((resolve) => {
-          const img = new Image();
-          img.onload = img.onerror = () => resolve();
-          img.src = src;
-        }),
-    ),
-  ).then(() => undefined);
-}

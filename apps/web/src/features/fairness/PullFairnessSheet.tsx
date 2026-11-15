@@ -14,13 +14,15 @@ export interface PullFairnessSheetProps {
   pull: PullView;
   open: boolean;
   onClose: () => void;
+  /** Once it has finished animating away. */
+  onExited?: () => void;
   /** The rip stage is always dark. */
   onStage?: boolean;
 }
 
-export function PullFairnessSheet({ pull, open, onClose, onStage }: PullFairnessSheetProps) {
+export function PullFairnessSheet({ pull, open, onClose, onExited, onStage }: PullFairnessSheetProps) {
   return (
-    <Sheet open={open} onClose={onClose} label="Provable Odds" detent="medium" glass grabber dark={onStage} className="pf-sheet">
+    <Sheet open={open} onClose={onClose} onExited={onExited} label="Provable Odds" detent="medium" glass grabber dark={onStage} className="pf-sheet">
       <SheetBar title="Provable Odds" trailing={<GlassButton onClick={onClose}>Done</GlassButton>} />
       <PullProof pull={pull} />
     </Sheet>

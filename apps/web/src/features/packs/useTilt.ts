@@ -8,14 +8,13 @@
  * - Mouse and trackpad: where the pointer is over the element.
  * - Reduce Motion: no tilt at all (TiltMotion isn't started).
  */
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, type RefObject } from 'react';
 
 export interface Tilt {
   x: number;
   y: number;
 }
 
-const ZERO: Tilt = { x: 0, y: 0 };
 /** TiltMotion: ±0.5 rad (≈28.6°) of roll or pitch is a full lean. */
 const FULL_LEAN_DEG = (0.5 * 180) / Math.PI;
 const clamp = (v: number) => Math.max(-1, Math.min(1, v));
@@ -24,70 +23,90 @@ type PermissionedOrientation = typeof DeviceOrientationEvent & {
   requestPermission?: () => Promise<'granted' | 'denied'>;
 };
 
-export function useTilt(target: RefObject<HTMLElement | null>): Tilt {
-  const [tilt, setTilt] = useState<Tilt>(ZERO);
-  const current = useRef<Tilt>(ZERO);
-
+/**
+ * Leans `target`: writes the smoothed tilt to its `--tilt-x` and `--tilt-y` (-1…1) once a frame,
+ * for its CSS to read; nothing re-renders. `paused` (say, while the rip covers the page) stops it
+ * where it is.
+ */
+export function useTilt(target: RefObject<HTMLElement | null>, paused = false): void {
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = target.current;
+    if (!el || paused || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     const cleanups: (() => void)[] = [];
     let disposed = false;
-    // Low-pass toward a value, as TiltMotion does per sample (0.85 / 0.15).
-    const step = (to: Tilt) => {
-      const c = current.current;
-      const next = { x: c.x * 0.85 + to.x * 0.15, y: c.y * 0.85 + to.y * 0.15 };
-      if (
-        Math.abs(next.x - c.x) < 0.0005 &&
-        Math.abs(next.y - c.y) < 0.0005 &&
-        Math.abs(next.x - to.x) < 0.001 &&
-        Math.abs(next.y - to.y) < 0.001
-      ) {
-        return false;
-      }
-      current.current = next;
-      setTilt(next);
-      return true;
+    const current: Tilt = {
+      x: parseFloat(el.style.getPropertyValue('--tilt-x')) || 0,
+      y: parseFloat(el.style.getPropertyValue('--tilt-y')) || 0,
     };
+    let goal: Tilt = { ...current };
+
+    // One loop eases toward the latest goal: TiltMotion's per-sample low-pass (0.85 / 0.15 at
+    // 60 Hz), scaled by the time since the last frame so it settles alike at any refresh rate.
+    let frame = 0;
+    let last = 0;
+    const run = (ts: number) => {
+      const dt = last ? Math.min(0.1, (ts - last) / 1000) : 1 / 60;
+      last = ts;
+      const keep = Math.pow(0.85, dt * 60);
+      current.x = current.x * keep + goal.x * (1 - keep);
+      current.y = current.y * keep + goal.y * (1 - keep);
+      const settled = Math.abs(current.x - goal.x) < 0.001 && Math.abs(current.y - goal.y) < 0.001;
+      if (settled) {
+        current.x = goal.x;
+        current.y = goal.y;
+      }
+      el.style.setProperty('--tilt-x', current.x.toFixed(4));
+      el.style.setProperty('--tilt-y', current.y.toFixed(4));
+      frame = settled ? 0 : requestAnimationFrame(run);
+      if (settled) last = 0;
+    };
+    const aim = (to: Tilt) => {
+      goal = to;
+      if (!frame) frame = requestAnimationFrame(run);
+    };
+    cleanups.push(() => cancelAnimationFrame(frame));
 
     if (fine) {
-      // The pointer leans the box toward itself; an animation frame loop eases toward it.
-      let goal: Tilt = ZERO;
-      let frame = 0;
-      const run = () => {
-        frame = step(goal) ? requestAnimationFrame(run) : 0;
+      // The pointer leans the box toward itself. The element's box is read once per hover, not
+      // on every move (the loop's writes would make each read a fresh layout).
+      let rect: DOMRect | null = null;
+      const onEnter = () => {
+        rect = el.getBoundingClientRect();
       };
-      const kick = () => {
-        if (!frame) frame = requestAnimationFrame(run);
+      const forget = () => {
+        rect = null;
       };
       const onMove = (e: PointerEvent) => {
-        const el = target.current;
-        if (!el || e.pointerType !== 'mouse') return;
-        const r = el.getBoundingClientRect();
-        goal = {
-          x: clamp(((e.clientX - r.left) / r.width) * 2 - 1),
-          y: clamp(((e.clientY - r.top) / r.height) * 2 - 1),
-        };
-        kick();
+        if (e.pointerType !== 'mouse') return;
+        rect ??= el.getBoundingClientRect();
+        aim({
+          x: clamp(((e.clientX - rect.left) / rect.width) * 2 - 1),
+          y: clamp(((e.clientY - rect.top) / rect.height) * 2 - 1),
+        });
       };
       const onLeave = () => {
-        goal = ZERO;
-        kick();
+        rect = null;
+        aim({ x: 0, y: 0 });
       };
-      const el = target.current;
-      el?.addEventListener('pointermove', onMove);
-      el?.addEventListener('pointerleave', onLeave);
+      el.addEventListener('pointerenter', onEnter);
+      el.addEventListener('pointermove', onMove);
+      el.addEventListener('pointerleave', onLeave);
+      window.addEventListener('scroll', forget, { passive: true, capture: true });
+      window.addEventListener('resize', forget);
       cleanups.push(() => {
-        el?.removeEventListener('pointermove', onMove);
-        el?.removeEventListener('pointerleave', onLeave);
-        cancelAnimationFrame(frame);
+        el.removeEventListener('pointerenter', onEnter);
+        el.removeEventListener('pointermove', onMove);
+        el.removeEventListener('pointerleave', onLeave);
+        window.removeEventListener('scroll', forget, { capture: true });
+        window.removeEventListener('resize', forget);
       });
     } else if (typeof DeviceOrientationEvent !== 'undefined') {
       let reference: { beta: number; gamma: number } | null = null;
       const onOrientation = (e: DeviceOrientationEvent) => {
         if (e.beta == null || e.gamma == null) return;
         reference ??= { beta: e.beta, gamma: e.gamma };
-        step({
+        aim({
           x: clamp((e.gamma - reference.gamma) / FULL_LEAN_DEG),
           y: clamp((e.beta - reference.beta) / FULL_LEAN_DEG),
         });
@@ -117,9 +136,6 @@ export function useTilt(target: RefObject<HTMLElement | null>): Tilt {
     return () => {
       disposed = true;
       cleanups.forEach((c) => c());
-      current.current = ZERO;
     };
-  }, [target]);
-
-  return tilt;
+  }, [target, paused]);
 }

@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ButtonHTMLAttributes, type RefObject, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type RefObject, type CSSProperties, type ReactNode } from 'react';
 import type { Rarity } from '../api/types';
 import { formatMoney, type Cents } from '../lib/money';
 import { RARITY_LABEL } from '../lib/rarity';
+import { Motion } from '../features/vault/curves';
+import { cssLinear } from './motion';
 import { WalletIcon } from './icons';
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean };
@@ -138,6 +140,8 @@ function useSheetStack(open: boolean, ref: RefObject<HTMLElement | null>): { dep
 export interface SheetProps {
   open: boolean;
   onClose: () => void;
+  /** Once it has finished animating away after closing (SwiftUI's sheet onDismiss). */
+  onExited?: () => void;
   label: string;
   children: ReactNode;
   detent?: SheetDetent;
@@ -150,15 +154,75 @@ export interface SheetProps {
   className?: string;
 }
 
-/** A bottom sheet on phones, a centered modal on wide screens. Esc and the backdrop close it. */
-export function Sheet({ open, onClose, label, children, detent, glass, grabber, dark, className }: SheetProps) {
+/**
+ * Keeps a menu, action sheet or alert on screen after `open` turns false, for its exit: render it
+ * while `present`, give it the `leaving` class (an exit animation in its CSS) and `onAnimationEnd`.
+ * Unmounts when that ends (or, if no animation runs, shortly after).
+ */
+export function usePresence(open: boolean): { present: boolean; leaving: boolean; onAnimationEnd: (e: { target: EventTarget; currentTarget: EventTarget }) => void } {
+  const [present, setPresent] = useState(open);
+  if (open && !present) setPresent(true);
+  const leaving = present && !open;
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => setPresent(false), 700);
+    return () => clearTimeout(t);
+  }, [leaving]);
+  return {
+    present,
+    leaving,
+    onAnimationEnd: (e) => {
+      if (leaving && e.target === e.currentTarget) setPresent(false);
+    },
+  };
+}
+
+/** Scroll locks on the page, counted: it scrolls again once the last sheet lets go. */
+let scrollLocks = 0;
+let unlocked = { overflow: '', paddingRight: '' };
+function lockScroll(): () => void {
+  if (scrollLocks++ === 0) {
+    const body = document.body;
+    unlocked = { overflow: body.style.overflow, paddingRight: body.style.paddingRight };
+    // A classic scrollbar going away would widen the page under the sheet: keep its room.
+    const bar = window.innerWidth - document.documentElement.clientWidth;
+    if (bar > 0) body.style.paddingRight = `${bar}px`;
+    body.style.overflow = 'hidden';
+  }
+  return () => {
+    if (--scrollLocks === 0) {
+      document.body.style.overflow = unlocked.overflow;
+      document.body.style.paddingRight = unlocked.paddingRight;
+    }
+  };
+}
+
+type SheetMotion = { panel: Animation | null; dim: Animation | null; rest: string | null };
+
+/**
+ * A bottom sheet on phones, a centered modal on wide screens. Esc and the backdrop close it.
+ *
+ * It animates in and out (Motion.sheet; a fade and a small scale as a modal; a fade under Reduce
+ * Motion), and stays mounted, showing what it showed, until it's gone. Closing it halfway in (or
+ * opening it halfway out) turns it around from where it is.
+ */
+export function Sheet({ open, onClose, onExited, label, children, detent, glass, grabber, dark, className }: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
+  const dimRef = useRef<HTMLDivElement>(null);
   const { depth, covered } = useSheetStack(open, backdropRef);
+  // On screen: open, or on its way out.
+  const [present, setPresent] = useState(open);
+  if (open && !present) setPresent(true);
+  // What it showed while open stays while it leaves (callers often clear their data on close).
+  const shown = useRef(children);
+  if (open) shown.current = children;
   // The latest onClose, without re-running the effect: callers pass inline functions, and
   // re-focusing the sheet on every render would steal focus from a field being typed in.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const exitedRef = useRef(onExited);
+  exitedRef.current = onExited;
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
   useEffect(() => {
@@ -170,22 +234,86 @@ export function Sheet({ open, onClose, label, children, detent, glass, grabber, 
       if (e.key === 'Escape' && !coveredRef.current) closeRef.current();
     };
     document.addEventListener('keydown', onKey);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = overflow;
-      prev?.focus();
+      prev?.focus?.({ preventScroll: true });
     };
   }, [open]);
-  if (!open) return null;
-  const backdrop = ['sheet-backdrop', depth > 0 && 'nested', dark && 'theme-dark'].filter(Boolean).join(' ');
+  // Before the first frame, so the page can't shift under a sheet already on its way in.
+  useLayoutEffect(() => (open ? lockScroll() : undefined), [open]);
+
+  // In and out, on the compositor; each start reads where the sheet is now, so a turnaround
+  // carries on from there instead of jumping to an end.
+  const motion = useRef<SheetMotion>({ panel: null, dim: null, rest: null });
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    if (!present || !panel) return;
+    const m = motion.current;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const wide = matchMedia('(min-width: 768px)').matches;
+    // Its own resting transform (a medium sheet floats, scaled), read while nothing animates it.
+    if (m.rest === null) m.rest = getComputedStyle(panel).transform;
+    const rest = m.rest === 'none' ? '' : m.rest;
+    const home: Keyframe = { opacity: 1, transform: rest || 'none' };
+    const away: Keyframe = reduced
+      ? { opacity: 0, transform: rest || 'none' }
+      : wide
+        ? { opacity: 0, transform: `scale(0.96) ${rest}`.trim() }
+        : { opacity: 1, transform: `translateY(100%) ${rest}`.trim() };
+    const style = m.panel ? getComputedStyle(panel) : null;
+    const from: Keyframe = style ? { opacity: Number(style.opacity), transform: style.transform } : open ? away : home;
+    const spring = wide ? Motion.standard() : Motion.sheet();
+    const timing: KeyframeAnimationOptions = reduced
+      ? { duration: 200, easing: 'cubic-bezier(0, 0, 0.58, 1)' }
+      : wide && !open
+        ? { duration: 200, easing: 'cubic-bezier(0, 0, 0.58, 1)' }
+        : { duration: spring.duration * 1000, easing: cssLinear(spring) };
+    m.panel?.cancel();
+    const a = panel.animate([from, open ? home : away], { ...timing, fill: 'forwards' });
+    m.panel = a;
+
+    const dim = dimRef.current;
+    if (dim) {
+      const dimFrom = m.dim ? Number(getComputedStyle(dim).opacity) : open ? 0 : 1;
+      m.dim?.cancel();
+      m.dim = dim.animate([{ opacity: dimFrom }, { opacity: open ? 1 : 0 }], { duration: 200, easing: 'cubic-bezier(0, 0, 0.58, 1)', fill: 'forwards' });
+    }
+
+    a.onfinish = () => {
+      if (m.panel !== a) return;
+      if (open) {
+        // At rest: hand back to the stylesheet (the same values), so nothing stays pinned.
+        a.cancel();
+        m.dim?.cancel();
+        m.panel = null;
+        m.dim = null;
+      } else {
+        motion.current = { panel: null, dim: null, rest: null };
+        setPresent(false);
+        exitedRef.current?.();
+      }
+    };
+  }, [open, present]);
+
+  if (!present) return null;
+  const backdrop = ['sheet-backdrop', depth > 0 && 'nested', dark && 'theme-dark', !open && 'closing'].filter(Boolean).join(' ');
   const panel = ['sheet', detent && `detent-${detent}`, glass && 'glass', covered && 'covered', className].filter(Boolean).join(' ');
   return (
-    <div ref={backdropRef} className={backdrop} onClick={onClose}>
-      <div ref={ref} className={panel} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onClick={(e) => e.stopPropagation()}>
+    <div ref={backdropRef} className={backdrop} onClick={open ? onClose : undefined}>
+      <div ref={dimRef} className="sheet-dim" aria-hidden="true" />
+      <div
+        ref={ref}
+        className={panel}
+        role="dialog"
+        aria-modal={open || undefined}
+        aria-hidden={open ? undefined : true}
+        aria-label={label}
+        tabIndex={-1}
+        inert={!open || undefined}
+        onClick={(e) => e.stopPropagation()}
+      >
         {grabber && <span className="sheet-grabber" aria-hidden="true" />}
-        {children}
+        {open ? children : shown.current}
       </div>
     </div>
   );

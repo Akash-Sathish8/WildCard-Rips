@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
 import type { PublicCollection, ReportReason } from '../../api/types';
 import { useApp } from '../../app/model';
-import { GlassButton, Sheet, SheetBar } from '../../design/components';
+import { GlassButton, Sheet, SheetBar, usePresence } from '../../design/components';
 import { cents, formatMoney } from '../../lib/money';
 import { normalizeUsername, usernameProblem } from '../../lib/rules';
 import { useStableCallback } from '../collection/chrome';
@@ -107,6 +107,8 @@ function PublicCollectionView({
   const [collection, setCollection] = useState<PublicCollection | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menu = usePresence(menuOpen);
+  const reportSheet = usePresence(reporting);
   const [reported, setReported] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
@@ -164,10 +166,10 @@ function PublicCollectionView({
               >
                 <MoreIcon />
               </GlassButton>
-              {menuOpen && (
+              {menu.present && (
                 <>
-                  <div className="cx-menu-scrim" onClick={() => setMenuOpen(false)} />
-                  <div className="cx-menu" role="menu">
+                  {menuOpen && <div className="cx-menu-scrim" onClick={() => setMenuOpen(false)} />}
+                  <div className={`cx-menu${menu.leaving ? ' leaving' : ''}`} role="menu" inert={menu.leaving || undefined} onAnimationEnd={menu.onAnimationEnd}>
                     <button
                       type="button"
                       role="menuitem"
@@ -229,8 +231,13 @@ function PublicCollectionView({
         </div>
       )}
 
-      {reporting && (
-        <div className="cx-action-sheet-backdrop" onClick={() => setReporting(false)}>
+      {reportSheet.present && (
+        <div
+          className={`cx-action-sheet-backdrop${reportSheet.leaving ? ' leaving' : ''}`}
+          inert={reportSheet.leaving || undefined}
+          onClick={() => setReporting(false)}
+          onAnimationEnd={reportSheet.onAnimationEnd}
+        >
           <div className="cx-action-sheet" role="dialog" aria-modal="true" aria-label={`Report @${username}?`} onClick={(e) => e.stopPropagation()}>
             <div className="cx-action-sheet-group">
               <p className="cx-action-sheet-title">Report @{username}?</p>

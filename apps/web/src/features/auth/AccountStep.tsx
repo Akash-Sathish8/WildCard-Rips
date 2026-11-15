@@ -4,11 +4,13 @@
  * 6-digit code. New on the web, in the same style: "Forgot?" (email → code + new password) and the
  * invite gate (INVITE_REQUIRED) with a link to request an invite.
  */
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PrimaryButton } from '../../design/components';
+import { cssLinear } from '../../design/motion';
+import { Motion } from '../vault/curves';
 import { BottleTurntable } from './BottleTurntable';
 import { takeOutcome } from './google';
 import { GoogleButton } from './GoogleButton';
@@ -58,6 +60,46 @@ export function AccountStep() {
   const [error, setError] = useState<string | null>(null);
   const [invite, setInvite] = useState<string>('');
   const workingRef = useRef<Method | null>(null);
+
+  // Leaving the first step, the turntable fades and shrinks where it stood (iOS: .opacity +
+  // .scale(0.96, anchor: .top)) while the column below moves up into its place on
+  // Motion.standard; coming back, the reverse. Worked out during render, so the hero is never
+  // unmounted for a frame between the two.
+  const [seenMode, setSeenMode] = useState(mode);
+  const [heroLeaving, setHeroLeaving] = useState(false);
+  const [heroReturning, setHeroReturning] = useState(false);
+  if (mode !== seenMode) {
+    setSeenMode(mode);
+    setHeroLeaving(seenMode === 'providers' && mode !== 'providers');
+    setHeroReturning(mode === 'providers');
+  }
+  const heroRef = useRef<HTMLDivElement>(null);
+  const heroBox = useRef<{ top: number; left: number; width: number; height: number } | null>(null);
+  const columnRef = useRef<HTMLDivElement>(null);
+  const columnAt = useRef<{ mode: Mode; top: number } | null>(null);
+  useLayoutEffect(() => {
+    // Where the hero stands while it's in the flow: where it fades out from when it leaves.
+    const hero = heroRef.current;
+    if (hero && !heroLeaving) {
+      const parent = hero.offsetParent as HTMLElement | null;
+      const r = hero.getBoundingClientRect();
+      const p = parent?.getBoundingClientRect();
+      heroBox.current = { top: r.top - (p?.top ?? 0), left: r.left - (p?.left ?? 0), width: r.width, height: r.height };
+    }
+    // The column: from where it was to where the new step puts it (FLIP, on the compositor).
+    const column = columnRef.current;
+    if (!column) return;
+    const top = column.getBoundingClientRect().top;
+    const before = columnAt.current;
+    columnAt.current = { mode, top };
+    if (!before || before.mode === mode || Math.abs(before.top - top) < 0.5) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const spring = Motion.standard();
+    column.animate([{ transform: `translateY(${before.top - top}px)` }, { transform: 'none' }], {
+      duration: spring.duration * 1000,
+      easing: cssLinear(spring),
+    });
+  });
 
   const emailField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
@@ -239,9 +281,20 @@ export function AccountStep() {
 
   return (
     <div className={`acct ${mode === 'providers' ? 'has-hero' : ''}`}>
-      {mode === 'providers' && <BottleTurntable className="acct-hero enter" />}
+      {(mode === 'providers' || heroLeaving) && (
+        <div
+          ref={heroRef}
+          className={`acct-hero-frame${heroLeaving ? ' leaving' : heroReturning ? ' returning' : ''}`}
+          style={heroLeaving && heroBox.current ? { position: 'absolute', ...heroBox.current } : undefined}
+          onAnimationEnd={(e) => {
+            if (e.animationName === 'acct-hero-out') setHeroLeaving(false);
+          }}
+        >
+          <BottleTurntable className={`acct-hero${heroReturning || heroLeaving ? '' : ' enter'}`} />
+        </div>
+      )}
 
-      <div className="acct-column">
+      <div ref={columnRef} className="acct-column">
         <h1 key={`t-${mode}`} className="acct-title enter" style={stagger(1)}>
           {title}
         </h1>

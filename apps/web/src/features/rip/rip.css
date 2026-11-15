@@ -154,6 +154,17 @@
 .rip-panel.still {
   animation: rip-fade var(--dur-fade) var(--ease-fade);
 }
+/* Past the panel's outer edge, its own color: the spring's overshoot never opens a gap. */
+.rip-panel::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 24px;
+  background: #0e0e10;
+  pointer-events: none;
+}
 @keyframes rip-rise {
   from {
     transform: translateY(100%);
@@ -533,6 +544,14 @@
     radial-gradient(circle 420px at 50% 100%, var(--glow), transparent) padding-box,
     linear-gradient(#0e0e10, #0e0e10) padding-box,
     linear-gradient(180deg, var(--edge-end), var(--edge-mid), var(--edge-end)) border-box;
+}
+.rip-wide .rip-panel::after {
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  right: auto;
+  width: 24px;
+  height: auto;
 }
 @keyframes rip-dock {
   from {

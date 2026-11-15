@@ -114,12 +114,12 @@ export default function PackDetailView() {
     paidRef.current = true;
     setPaying(false);
     clearParam('sheet');
-    window.setTimeout(() => {
-      if (paidRef.current) {
-        paidRef.current = false;
-        openRip();
-      }
-    }, 350);
+  };
+  /** The pay sheet has animated away: open the box if it was paid for. */
+  const payExited = () => {
+    if (!paidRef.current) return;
+    paidRef.current = false;
+    openRip();
   };
   const closePay = () => {
     setPaying(false);
@@ -149,6 +149,7 @@ export default function PackDetailView() {
       {detail ? (
         <PackContent
           detail={detail}
+          paused={ripping}
           onOdds={() => setShowOdds(true)}
           onFairness={() => setShowFairness(true)}
           buyBar={
@@ -199,6 +200,7 @@ export default function PackDetailView() {
           fixedAmount={payAmount}
           note={payNote}
           onPaid={onPaid}
+          onExited={payExited}
           resumeTo={`/packs/${detail.slug}?resume=open`}
           title={detail.name}
         />
@@ -227,18 +229,21 @@ function PackContent({
   onOdds,
   onFairness,
   buyBar,
+  paused,
 }: {
   detail: PackDetail;
   onOdds: () => void;
   onFairness: () => void;
   buyBar: ReactNode;
+  /** The rip covers the page: the box stops following the tilt. */
+  paused: boolean;
 }) {
   const [showAll, setShowAll] = useState(false);
   const rows = showAll ? detail.odds : detail.odds.slice(0, 6);
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
-        <PackHero detail={detail} />
+        <PackHero detail={detail} paused={paused} />
         <div className="pk-detail-head">
           <h2 className="t-product-display">{detail.name}</h2>
           {detail.description && <p>{detail.description}</p>}
@@ -288,10 +293,10 @@ function PackContent({
   );
 }
 
-/** The pack, large, on its panel. It owns the tilt, so motion redraws only this. */
-function PackHero({ detail }: { detail: PackDetail }) {
+/** The pack, large, on its panel, leaning with the tilt (CSS variables: nothing re-renders). */
+function PackHero({ detail, paused }: { detail: PackDetail; paused: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const tilt = useTilt(ref);
+  useTilt(ref, paused);
   const c = packColors(detail.tier, detail.audience);
   return (
     <div
@@ -309,8 +314,8 @@ function PackHero({ detail }: { detail: PackDetail }) {
       }
     >
       <GuillocheWaves />
-      <div className="pk-hero-box" style={{ transform: `perspective(360px) rotateY(${tilt.x * 8}deg)` }}>
-        <PackBox pack={detail} front={detail.topItems[0] ?? null} tilt={tilt} style={{ width: '100%' }} />
+      <div className="pk-hero-box">
+        <PackBox pack={detail} front={detail.topItems[0] ?? null} tilt="css" style={{ width: '100%' }} />
       </div>
     </div>
   );

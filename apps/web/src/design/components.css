@@ -90,7 +90,7 @@
   font-size: var(--text-body);
   line-height: var(--lh-body);
   box-shadow: inset 0 0 0 1px var(--hairline);
-  transition: box-shadow var(--dur-snappy) var(--spring-standard);
+  transition: box-shadow var(--dur-spring-snappy) var(--spring-snappy);
   outline: none;
   -webkit-appearance: none;
   appearance: none;
@@ -219,15 +219,23 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: var(--sheet-dim);
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  animation: fade-in var(--dur-fade) var(--ease-fade);
+}
+/* On its way out: the page under it takes taps again at once. */
+.sheet-backdrop.closing {
+  pointer-events: none;
+}
+/* The dim over the page: a layer of its own, so its fade doesn't fade the sheet with it. */
+.sheet-dim {
+  position: absolute;
+  inset: 0;
+  background: var(--sheet-dim);
 }
 /* A sheet over a sheet: the page is dimmed once; the sheet below dims instead (.covered). */
-.sheet-backdrop.nested {
-  background: none;
+.sheet-backdrop.nested > .sheet-dim {
+  display: none;
 }
 .sheet {
   position: relative;
@@ -239,7 +247,10 @@
   color: var(--text-primary);
   border-radius: var(--radius-large) var(--radius-large) 0 0;
   padding-bottom: var(--safe-bottom);
-  animation: sheet-up var(--dur-sheet) var(--spring-sheet);
+  /* Dimmed and hidden by a sheet over it (.covered) over the time that sheet takes to arrive. */
+  transition:
+    filter var(--dur-sheet) var(--ease-fade),
+    visibility 0s;
 }
 /*
  * The material. iOS blurs the page through it; a flat tint of the same average colour stands in
@@ -302,14 +313,23 @@
     box-shadow: inset 0 0 0 1px var(--sheet-rim);
     transform: translateY(-8px) scale(var(--sheet-scale));
     transform-origin: 50% 100%;
-    animation-name: sheet-up-floating;
   }
   .nested > .sheet.detent-medium {
     height: calc((50dvh + 14px - 5.4px) / var(--sheet-scale));
   }
-  /* A medium sheet with another over it drops out of sight behind it. */
+  /* A medium sheet with another over it drops out of sight behind it, once that one is up. */
   .sheet.detent-medium.covered {
     visibility: hidden;
+    transition:
+      filter var(--dur-sheet) var(--ease-fade),
+      visibility 0s linear var(--dur-sheet);
+  }
+  /* Past a bottom sheet's lower edge, its own color: a spring's overshoot never opens a gap. */
+  .sheet:not(.detent-medium) {
+    box-shadow: 0 24px 0 var(--background);
+  }
+  .sheet.glass:not(.detent-medium) {
+    box-shadow: 0 24px 0 var(--sheet-glass);
   }
   .sheet.detent-medium:not(.glass) {
     box-shadow: none;
@@ -394,7 +414,6 @@
     max-width: 480px;
     max-height: min(820px, calc(100dvh - 48px));
     border-radius: var(--radius-large);
-    animation: modal-in var(--dur-standard) var(--spring-standard);
   }
   .sheet.detent-large {
     height: min(820px, calc(100dvh - 48px));
@@ -428,10 +447,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sheet,
-  .sheet-backdrop {
-    animation: fade-in var(--dur-fade) var(--ease-fade);
-  }
   .btn,
   .pressable,
   .glass-btn {

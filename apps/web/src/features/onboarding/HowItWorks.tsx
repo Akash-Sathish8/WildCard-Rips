@@ -5,7 +5,8 @@
  * it's a sheet with Done. The art is the app's own pieces: pack faces, the rip stage, the proof row.
  */
 import { ProofRow } from '../fairness/ProofRow';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { sha256Hex } from '@rip/fairness';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
@@ -47,16 +48,23 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
   const { fairness } = useApp();
   const pager = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(initialPage);
+  /**
+   * The page the pager has come to rest on. The art that plays (the vault, a whole animation of
+   * its own) starts and stops on this, not halfway through a swipe.
+   */
+  const [settled, setSettled] = useState(page);
+  const settleTimer = useRef(0);
   const target = useRef(page);
   const [finishing, setFinishing] = useState(false);
   const [showFairness, setShowFairness] = useState(false);
   const isLast = page === PAGES.length - 1;
 
-  // Open on the requested page without animating there.
-  useEffect(() => {
+  // Open on the requested page without animating there (before the first paint).
+  useLayoutEffect(() => {
     const el = pager.current;
     if (el && target.current) el.scrollLeft = target.current * el.clientWidth;
   }, []);
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
 
   /** A Next/dot scroll in flight; a swipe or wheel takes over from it. */
   const programmatic = useRef(false);
@@ -72,6 +80,16 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
     setPage(p);
     if (!programmatic.current) target.current = p;
     else if (Math.abs(exact - target.current) < 0.01) programmatic.current = false;
+    // At rest: scrolling has stopped on a page (scrollend where there is one; a quiet moment where not).
+    clearTimeout(settleTimer.current);
+    const rest = () => {
+      const e = pager.current;
+      if (!e || e.clientWidth === 0) return;
+      const at = e.scrollLeft / e.clientWidth;
+      if (Math.abs(at - Math.round(at)) < 0.02) setSettled(Math.round(at));
+    };
+    if (Math.abs(exact - p) < 0.002) rest();
+    else settleTimer.current = window.setTimeout(rest, 140);
   };
 
   const goTo = (p: number) => {
@@ -126,7 +144,7 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
               <div className="hiw-page-scroll">
                 {/* An illustration, hidden from screen readers; the page text carries the words. */}
                 <div className="hiw-art" aria-hidden="true">
-                  <PageArt art={p.art} current={i === page} />
+                  <PageArt art={p.art} current={i === settled} />
                 </div>
                 <h3 className="hiw-title">{p.title}</h3>
                 <p className="hiw-text">{p.body}</p>
@@ -167,7 +185,13 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
         </PrimaryButton>
       </footer>
 
-      <FairnessInfoSheet open={showFairness} onClose={() => setShowFairness(false)} fairness={fairness} />
+      {/*
+        Opened from inside a sheet (Profile → How it works), the details go on the page itself:
+        inside the outer sheet they'd be cut to its box and dimmed along with it when it's covered.
+      */}
+      {mode === 'sheet'
+        ? createPortal(<FairnessInfoSheet open={showFairness} onClose={() => setShowFairness(false)} fairness={fairness} />, document.body)
+        : <FairnessInfoSheet open={showFairness} onClose={() => setShowFairness(false)} fairness={fairness} />}
     </div>
   );
 }

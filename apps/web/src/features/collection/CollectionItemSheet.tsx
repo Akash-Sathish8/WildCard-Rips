@@ -16,11 +16,16 @@ import { ItemFrontCard } from '../../art/Cards';
 
 export function CollectionItemSheet({
   initial,
+  open = true,
   onClose,
+  onExited,
   openShipAfter,
 }: {
   initial: PullView;
+  /** False once it's closing: it animates away, then `onExited`. */
+  open?: boolean;
   onClose: () => void;
+  onExited?: () => void;
   /** `?sheet=ship`: open the ship sheet once, half a second after this one. */
   openShipAfter?: number;
 }) {
@@ -72,7 +77,7 @@ export function CollectionItemSheet({
 
   return (
     <>
-      <Sheet open onClose={close} label={pull.item.title} detent="large">
+      <Sheet open={open} onClose={close} onExited={onExited} label={pull.item.title} detent="large">
         <div className="item-sheet cx-full-sheet">
           <SheetBar className="cx-bar" trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
           <div className="item-sheet-body">

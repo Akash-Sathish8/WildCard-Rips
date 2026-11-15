@@ -31,4 +31,6 @@ apps/site/img/raw/
 apps/site/public/img/dev-*
 apps/site/public/media/dev-*
 apps/site/.wrangler/
+# Local secrets for `wrangler pages dev` (ADMIN_PASSWORD)
+apps/site/.dev.vars*
 .wrangler/

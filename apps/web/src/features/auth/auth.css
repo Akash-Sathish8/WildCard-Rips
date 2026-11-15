@@ -19,8 +19,51 @@
   overflow-x: clip;
 }
 
+/* The hero's frame: in the flow while it's shown; pinned where it stood while it leaves. */
+.acct-hero-frame {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform-origin: 50% 0;
+}
+.acct-hero-frame.leaving {
+  z-index: 0;
+  pointer-events: none;
+  animation: acct-hero-out var(--dur-standard) var(--spring-standard) both;
+}
+.acct-hero-frame.returning {
+  animation: acct-hero-in var(--dur-standard) var(--spring-standard) both;
+}
+@keyframes acct-hero-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes acct-hero-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .acct-hero-frame.leaving {
+    animation: acct-hero-out var(--dur-fade) var(--ease-fade) both;
+  }
+  .acct-hero-frame.returning {
+    animation: acct-fade var(--dur-fade) var(--ease-fade) both;
+  }
+  @keyframes acct-hero-out {
+    to {
+      opacity: 0;
+    }
+  }
+}
+
 .acct-hero {
   flex: none;
+  width: 100%;
   /* containerRelativeFrame: 42% of the space between the safe areas, at most 380. */
   height: min(calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 0.42), 380px);
 }
@@ -256,6 +299,7 @@
   position: absolute;
   left: 0;
   top: 0;
+  transform-origin: 0 0;
   will-change: transform, opacity;
   pointer-events: none;
 }
@@ -279,6 +323,9 @@
     align-items: center;
     justify-content: center;
     padding: 48px 24px;
+  }
+  .acct-hero-frame {
+    align-self: stretch;
   }
   .acct-hero {
     width: min(560px, 100%);

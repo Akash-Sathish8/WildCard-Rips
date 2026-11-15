@@ -81,7 +81,8 @@
 .pk-shelf-page {
   position: relative;
 }
-.pk-shelf-page > :not(.pk-glow, .page-toolbar) {
+/* Above the glow. Not the sheets presented from here: they're fixed over the whole screen. */
+.pk-shelf-page > :not(.pk-glow, .page-toolbar, .sheet-backdrop) {
   position: relative;
   z-index: 1;
 }
@@ -121,6 +122,12 @@
 .pk-glow-layer[data-on] {
   opacity: 1;
 }
+/* The page's first light fades up too. */
+@starting-style {
+  .pk-glow-layer[data-on] {
+    opacity: 0;
+  }
+}
 @media (prefers-color-scheme: dark) {
   .pk-glow-layer {
     --g-a1: 0.3;
@@ -152,7 +159,7 @@
     0 3px 8px rgb(0 0 0 / 0.08),
     0 1px 1px rgb(0 0 0 / 0.04);
   transform: translateX(calc(var(--seg-at) * (100% + 4px)));
-  transition: transform var(--dur-snappy) var(--spring-standard);
+  transition: transform var(--dur-spring-snappy) var(--spring-snappy);
 }
 .pk-segmented button {
   position: relative;
@@ -218,6 +225,51 @@
   justify-content: center;
   transform-origin: center;
   will-change: transform, opacity;
+}
+/*
+ * scrollTransition on the compositor: a pack leans and shrinks as it moves off the middle, in
+ * step with the scroll (no frame behind it). Fully "away" --fx-reach px of scroll either side of
+ * the middle (the reach in slots × the slot width), as PacksView's paint() does without this.
+ */
+@supports (animation-timeline: view()) {
+  .pk-carousel-scroll .pk-slot-fx {
+    animation: pk-slot-fx linear both;
+    animation-timeline: view(inline);
+    animation-range: cover calc(50% - var(--fx-reach, 100px)) cover calc(50% + var(--fx-reach, 100px));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pk-carousel-scroll .pk-slot-fx {
+      animation-name: pk-slot-fx-still;
+    }
+  }
+}
+@keyframes pk-slot-fx {
+  0% {
+    opacity: 0.42;
+    transform: scale(0.62) rotate(4deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0.42;
+    transform: scale(0.62) rotate(-4deg);
+  }
+}
+@keyframes pk-slot-fx-still {
+  0% {
+    opacity: 0.42;
+    transform: scale(0.62);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0.42;
+    transform: scale(0.62);
+  }
 }
 .pk-box-btn {
   position: relative;
@@ -286,7 +338,33 @@
   gap: 4px;
   width: 100%;
   min-width: 0;
+}
+/* The middle pack's name and its top pulls change with a cross-fade, both copies in one cell. */
+.pk-xfade {
+  display: grid;
+  min-width: 0;
+}
+.pk-xfade > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.pk-xfade-head {
+  width: 100%;
+}
+.pk-xfade-top {
+  align-self: stretch;
+}
+.pk-xfade-in {
   animation: pk-fade var(--dur-standard) var(--spring-standard);
+}
+.pk-xfade-out {
+  pointer-events: none;
+  animation: pk-fade-out var(--dur-standard) var(--spring-standard) forwards;
+}
+@keyframes pk-fade-out {
+  to {
+    opacity: 0;
+  }
 }
 .pk-restocking {
   padding: 3px 8px;
@@ -324,8 +402,8 @@
   border-radius: 999px;
   background: var(--hairline-strong);
   transition:
-    width var(--dur-snappy) var(--spring-standard),
-    background-color var(--dur-snappy) var(--spring-standard);
+    width var(--dur-spring-snappy) var(--spring-snappy),
+    background-color var(--dur-spring-snappy) var(--spring-snappy);
 }
 .pk-dots span[data-on] {
   width: 18px;
@@ -338,7 +416,6 @@
   flex-direction: column;
   gap: 10px;
   margin-top: 22px;
-  animation: pk-fade var(--dur-standard) var(--spring-standard);
 }
 .pk-top h2 {
   margin: 0;
@@ -493,6 +570,8 @@
 .pk-hero-box {
   position: relative;
   width: 216px;
+  /* rotation3DEffect(tilt.x * 8°, y axis, perspective 360pt), from useTilt's variables. */
+  transform: perspective(360px) rotateY(calc(var(--tilt-x, 0) * 8deg));
   will-change: transform;
 }
 

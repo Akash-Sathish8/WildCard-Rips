@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import type { ItemCard, PackSummary } from '../api/types';
 import { alpha, css, WHITE } from './color';
 import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, PACK_ASPECT } from './drawPack';
-import { cx, loadImage, useImage, useReducedMotion, useSize } from './images';
+import { cachedImage, cx, loadImage, useImage, useReducedMotion, useSize } from './images';
 import { prepare, SvgPath } from './paths';
 import { packTheme, type PackTheme } from './packTheme';
 import './art.css';
@@ -20,8 +20,11 @@ export interface PackBoxProps {
   pack: Pick<PackSummary, 'tier' | 'audience' | 'name' | 'slug'>;
   /** The bottle shown on the box front (the pack's best pull), if any. */
   front?: ItemCard | null;
-  /** -1…1 tilt for the light on the box. */
-  tilt?: { x: number; y: number };
+  /**
+   * -1…1 tilt for the light on the box; 'css' reads it from the `--tilt-x` / `--tilt-y` custom
+   * properties an ancestor sets each frame (no render per frame).
+   */
+  tilt?: { x: number; y: number } | 'css';
   /**
    * Optional (added by the art port). `{ idleDelay }`: every few seconds a band of light sweeps
    * across; the delay staggers packs that share a screen. Default 'still'.
@@ -92,7 +95,7 @@ function PackFace({ theme, name, hero, drawsHero, w, h, fade }: { theme: PackThe
  * Light on the box: a soft highlight that follows the tilt, and (when asked) a band that sweeps
  * across every few seconds. Added onto the box (plus-lighter), cut to its outline.
  */
-function Sheen({ theme, tilt, sheen, w, h }: { theme: PackTheme; tilt: { x: number; y: number }; sheen: PackSheen; w: number; h: number }) {
+function Sheen({ theme, tilt, sheen, w, h }: { theme: PackTheme; tilt: { x: number; y: number } | 'css'; sheen: PackSheen; w: number; h: number }) {
   const reduced = useReducedMotion();
   const sweep = useRef<HTMLDivElement>(null);
   const fl = theme.foilLight;
@@ -124,7 +127,17 @@ function Sheen({ theme, tilt, sheen, w, h }: { theme: PackTheme; tilt: { x: numb
   return (
     <div style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, clipPath: BOX_CLIP, mixBlendMode: 'plus-lighter', pointerEvents: 'none', overflow: 'hidden' }} aria-hidden="true">
       {/* The standing highlight. */}
-      <div style={{ ...band, opacity: 0.45, transform: `translate(${w * (-0.18 + tilt.x * 0.42)}px, ${h * tilt.y * 0.08}px) rotate(20deg)` }} />
+      <div
+        style={{
+          ...band,
+          opacity: 0.45,
+          transform:
+            tilt === 'css'
+              ? `translate(calc(${w * -0.18}px + var(--tilt-x, 0) * ${w * 0.42}px), calc(var(--tilt-y, 0) * ${h * 0.08}px)) rotate(20deg)`
+              : `translate(${w * (-0.18 + tilt.x * 0.42)}px, ${h * tilt.y * 0.08}px) rotate(20deg)`,
+          willChange: tilt === 'css' ? 'transform' : undefined,
+        }}
+      />
       {delay !== null && !reduced ? <div ref={sweep} style={{ ...band, transform: `translateX(${-w * 1.15}px) rotate(20deg)` }} /> : null}
     </div>
   );
@@ -136,7 +149,12 @@ function Sheen({ theme, tilt, sheen, w, h }: { theme: PackTheme; tilt: { x: numb
  */
 function RotatingHero({ urls, w, h }: { urls: string[]; w: number; h: number }) {
   const reduced = useReducedMotion();
-  const [images, setImages] = useState<HTMLImageElement[]>([]);
+  // The bottles already in memory, from the first render: the box is redrawn without its bottle
+  // the moment this takes over, so the window is never empty for a frame.
+  const [images, setImages] = useState<HTMLImageElement[]>(() => {
+    const cached = urls.map((u) => cachedImage(u));
+    return cached.every(Boolean) ? (cached as HTMLImageElement[]) : cached[0] ? [cached[0]] : [];
+  });
   const [index, setIndex] = useState(0);
   const [previous, setPrevious] = useState<number | null>(null);
   const key = urls.join('\n');

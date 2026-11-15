@@ -89,19 +89,27 @@
   /* New York's own height (measured: a 34pt title's box is 42.8pt). */
   --lh-tight-serif: 1.258;
 
-  /* Motion (Motion.swift). Springs as linear() approximations of SwiftUI's response/damping. */
+  /*
+   * Motion (Motion.swift). The springs are SwiftUI's response/damping sampled into linear() over
+   * the time each takes to settle, by springTokens() in design/motion.ts from the curves the vault
+   * animates with (test/motion.test.ts keeps them equal). Each --spring-* runs for its own --dur-*.
+   */
   --ease-press: cubic-bezier(0.23, 1, 0.32, 1);
   --dur-press: 160ms;
   --dur-enter: 320ms;
   --ease-fade: cubic-bezier(0, 0, 0.58, 1);
   --dur-fade: 200ms;
-  /* spring(response 0.4, damping 1): critically damped */
-  --spring-standard: linear(0, 0.2 6.5%, 0.43 13%, 0.61 20%, 0.75 27%, 0.85 34%, 0.92 42%, 0.96 51%, 0.985 62%, 0.996 75%, 1);
-  --dur-standard: 400ms;
+  /* Motion.standard: spring(response 0.4, damping 1), critically damped */
+  --spring-standard: linear(0, 0.0089, 0.0325, 0.0668, 0.1086, 0.1554, 0.2052, 0.2563, 0.3076, 0.3582, 0.4074, 0.4546, 0.4997, 0.5422, 0.5822, 0.6195, 0.6542, 0.6863, 0.7159, 0.7432, 0.7681, 0.791, 0.8118, 0.8307, 0.8479, 0.8635, 0.8776, 0.8904, 0.9019, 0.9123, 0.9216, 0.93, 0.9375, 0.9443, 0.9503, 0.9558, 0.9606, 0.965, 0.9689, 0.9723, 0.9754, 0.9782, 0.9806, 0.9828, 0.9847, 0.9865, 0.988, 0.9894, 0.9906, 0.9917, 0.9926, 0.9935, 0.9942, 0.9949, 0.9955, 0.996, 0.9965, 0.9969, 0.9973, 0.9976, 1);
+  --dur-standard: 534ms;
+  /* Motion.snappy: spring(response 0.28, damping 1) */
+  --spring-snappy: linear(0, 0.0096, 0.0349, 0.0715, 0.1159, 0.1652, 0.2174, 0.2707, 0.324, 0.3762, 0.4266, 0.4748, 0.5205, 0.5634, 0.6035, 0.6407, 0.6751, 0.7068, 0.7359, 0.7624, 0.7866, 0.8086, 0.8286, 0.8467, 0.863, 0.8777, 0.8909, 0.9028, 0.9135, 0.923, 0.9316, 0.9392, 0.9461, 0.9522, 0.9576, 0.9624, 0.9668, 0.9706, 0.974, 0.977, 0.9797, 0.9821, 0.9842, 0.986, 0.9877, 0.9891, 0.9904, 0.9916, 0.9926, 0.9935, 0.9942, 0.9949, 0.9955, 0.9961, 0.9966, 0.997, 0.9973, 0.9977, 0.9979, 0.9982, 1);
+  --dur-spring-snappy: 389ms;
+  /* A short timing for eased (not sprung) changes. */
   --dur-snappy: 280ms;
-  /* spring(response 0.36, damping 0.86): sheets */
-  --spring-sheet: linear(0, 0.24 8%, 0.53 17%, 0.77 26%, 0.92 35%, 1 44%, 1.02 52%, 1.015 62%, 1.005 75%, 1);
-  --dur-sheet: 520ms;
+  /* Motion.sheet: spring(response 0.36, damping 0.86): sheets and panels */
+  --spring-sheet: linear(0, 0.0119, 0.0435, 0.0892, 0.1446, 0.2061, 0.2707, 0.3363, 0.4011, 0.4638, 0.5235, 0.5795, 0.6316, 0.6794, 0.7229, 0.7621, 0.7973, 0.8285, 0.856, 0.8802, 0.9012, 0.9193, 0.9349, 0.9482, 0.9595, 0.9689, 0.9767, 0.9832, 0.9885, 0.9928, 0.9961, 0.9988, 1.0008, 1.0024, 1.0035, 1.0042, 1.0047, 1.0049, 1.005, 1.005, 1.0048, 1.0046, 1.0043, 1.004, 1.0037, 1.0033, 1.003, 1.0027, 1.0024, 1.0021, 1.0019, 1.0016, 1.0014, 1.0012, 1.001, 1.0009, 1.0007, 1.0006, 1.0005, 1.0004, 1);
+  --dur-sheet: 556ms;
 
   /* iOS 26 system chrome (measured): sheets, Liquid Glass bar buttons. */
   --sheet-dim: rgb(0 0 0 / 0.2);

@@ -113,6 +113,30 @@
     color: #ff4245;
   }
 }
+/* On the way out: the dim fades as the sheet drops (or the alert fades). */
+.dlg-backdrop.leaving {
+  pointer-events: none;
+  animation: dlg-fade-out var(--dur-fade) var(--ease-fade) forwards;
+}
+.dlg-backdrop.dlg-bottom.leaving {
+  animation-duration: var(--dur-sheet);
+}
+.dlg-backdrop.leaving .action-sheet {
+  animation: dlg-down var(--dur-sheet) var(--spring-sheet) forwards;
+}
+.dlg-backdrop.leaving .alert {
+  animation: dlg-fade-out var(--dur-fade) var(--ease-fade) forwards;
+}
+@keyframes dlg-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes dlg-down {
+  to {
+    transform: translateY(110%);
+  }
+}
 @keyframes dlg-fade {
   from {
     opacity: 0;
@@ -133,5 +157,11 @@
   .action-sheet,
   .alert {
     animation: dlg-fade var(--dur-fade) var(--ease-fade);
+  }
+  .dlg-backdrop.dlg-bottom.leaving {
+    animation-duration: var(--dur-fade);
+  }
+  .dlg-backdrop.leaving .action-sheet {
+    animation: dlg-fade-out var(--dur-fade) var(--ease-fade) forwards;
   }
 }

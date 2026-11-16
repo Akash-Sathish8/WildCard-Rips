@@ -29,6 +29,8 @@
     }
   ],
   "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+  // Which deploy is running: a new one replaces the container (see src/index.ts).
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "exports": { "ApiContainer": { "type": "durable-object", "storage": "sqlite" } },
   "vars": {
     // Container size (containers/platform/limits): ½ vCPU, 4 GiB. argon2 hashing wants the headroom.
@@ -67,6 +69,7 @@
         }
       ],
       "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
+      "version_metadata": { "binding": "CF_VERSION_METADATA" },
       "exports": { "ApiContainer": { "type": "durable-object", "storage": "sqlite" } },
       "vars": {
         "INSTANCE_TYPE": "basic",

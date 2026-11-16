@@ -6,6 +6,7 @@
  *   client sent under those names, and adds the origin secret the API checks. The API's
  *   GEOIP_PROVIDER=cloudflare code reads these headers unchanged.
  * - One named instance ("api"): rate limits live in the API's memory, so there must be one.
+ *   A new deploy replaces its container (the cron alone would keep the old one running forever).
  * - A cron pings /health/ready every 5 minutes, keeping the container warm and the database checked.
  */
 import { DurableObject } from 'cloudflare:workers';
@@ -48,7 +49,7 @@ const PASSTHROUGH = [
   'REVIEW_ACCOUNT_CODE',
 ] as const;
 
-type Env = { API: DurableObjectNamespace<ApiContainer>; ORIGIN_SECRET: string; INSTANCE_TYPE?: string } & Partial<
+type Env = { API: DurableObjectNamespace<ApiContainer>; ORIGIN_SECRET: string; INSTANCE_TYPE?: string; CF_VERSION_METADATA?: WorkerVersionMetadata } & Partial<
   Record<(typeof PASSTHROUGH)[number], string>
 >;
 
@@ -82,8 +83,28 @@ export class ApiContainer extends DurableObject<Env> {
     return this.ctx.container!.getTcpPort(PORT).fetch(forwarded);
   }
 
+  /** Set once this object has made sure the running container belongs to the current deploy. */
+  private versionChecked = false;
+
+  /**
+   * The cron keeps the container awake, so it would outlive every deploy (and secret change) and
+   * keep running the old image with the old settings. The deploy that started it is stored; a
+   * newer deploy stops it once, and the next lines start it again from the current image.
+   */
+  private async replaceIfStale(container: Container): Promise<void> {
+    const version = this.env.CF_VERSION_METADATA?.id;
+    if (this.versionChecked || !version) return;
+    const started = await this.ctx.storage.get<string>('startedByVersion');
+    if (container.running && started !== version) {
+      await container.destroy();
+      for (let i = 0; i < 150 && container.running; i++) await scheduler.wait(200);
+    }
+    this.versionChecked = true;
+  }
+
   private async ensureRunning(): Promise<void> {
     const container = this.ctx.container!;
+    await this.replaceIfStale(container);
     if (!container.running) {
       const env: Record<string, string> = { API_PORT: String(PORT), API_HOST: '0.0.0.0' };
       for (const key of PASSTHROUGH) {
@@ -97,6 +118,7 @@ export class ApiContainer extends DurableObject<Env> {
         enableInternet: true,
         env,
       });
+      if (this.env.CF_VERSION_METADATA?.id) await this.ctx.storage.put('startedByVersion', this.env.CF_VERSION_METADATA.id);
     }
     await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
     // Migrations run before the server listens, so allow up to a minute on a cold start.

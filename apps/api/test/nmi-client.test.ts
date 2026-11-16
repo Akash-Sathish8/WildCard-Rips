@@ -58,6 +58,13 @@ describe('NMI deposits', () => {
     });
   });
 
+  it('leaves the email out on the sandbox (it only emails its own account owner)', async () => {
+    const { requests, doFetch } = fakeFetch((r) => (r.url.endsWith('/query.php') ? NO_SALES : 'response=1&responsetext=SUCCESS&transactionid=1&response_code=100'));
+    await nmiPayments({ ...cfg(doFetch), gatewayUrl: 'https://sandbox.nmi.com' }).chargeToken!({ depositId: 'dep-1', userId: 'u', amount: 2500n, token: 't', payer });
+    expect(requests[1]!.form.get('email')).toBeNull();
+    expect(requests[1]!.form.get('first_name')).toBe('Ann');
+  });
+
   it('never charges a deposit that already has a successful sale (an earlier answer was lost)', async () => {
     const { requests, doFetch } = fakeFetch(() => querySale('1111', '25.00'));
     const res = await nmiPayments(cfg(doFetch)).chargeToken!({ depositId: 'dep-1', userId: 'u', amount: 2500n, token: 'tok_new', payer });

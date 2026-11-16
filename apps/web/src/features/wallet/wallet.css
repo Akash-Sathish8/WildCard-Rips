@@ -260,14 +260,15 @@ button.ig-row:active:not(:disabled) {
   height: 48px;
   padding: 0 14px;
   border-radius: var(--radius);
-  background: var(--surface);
+  /* NMI's frames paint their own white page, so the fields are light in both themes. */
+  background: #ffffff;
   box-shadow: inset 0 0 0 1px var(--hairline);
   display: flex;
   align-items: center;
 }
 .card-field iframe {
   width: 100% !important;
-  height: 24px !important;
+  height: 28px !important;
 }
 .card-fields-spinner {
   position: absolute;

@@ -49,15 +49,16 @@ function loadCollectJs(form: CardForm): Promise<CollectJs> {
   return promise;
 }
 
-const css = (dark: boolean) => ({
-  color: dark ? '#f5f5f5' : '#111111',
+/** The frames are white pages whatever our theme (see .card-field), so the text is always dark. */
+const css = {
+  color: '#111111',
   'background-color': 'transparent',
   'font-size': '17px',
   'font-family': '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   border: 'none',
   outline: 'none',
   padding: '0',
-});
+};
 
 export const CardFields = forwardRef<CardFieldsHandle, { form: CardForm; disabled?: boolean }>(function CardFields({ form, disabled }, ref) {
   const [ready, setReady] = useState(false);
@@ -67,7 +68,6 @@ export const CardFields = forwardRef<CardFieldsHandle, { form: CardForm; disable
 
   useEffect(() => {
     let alive = true;
-    const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
     loadCollectJs(form)
       .then((collect) => {
         if (!alive) return;
@@ -75,9 +75,9 @@ export const CardFields = forwardRef<CardFieldsHandle, { form: CardForm; disable
           variant: 'inline',
           // Our own button calls startPaymentRequest(); no element of Collect's own is wired up.
           paymentSelector: '#collectjs-unused-pay-button',
-          customCss: css(dark),
+          customCss: css,
           invalidCss: { color: '#e5484d' },
-          placeholderCss: { color: dark ? '#8a8a8a' : '#8a8a8a' },
+          placeholderCss: { color: '#8a8a8a' },
           fields: {
             ccnumber: { selector: '#card-number', title: 'Card number', placeholder: 'Card number' },
             ccexp: { selector: '#card-exp', title: 'Expiry', placeholder: 'MM / YY' },

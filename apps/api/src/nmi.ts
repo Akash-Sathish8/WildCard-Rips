@@ -145,6 +145,8 @@ export const paidSaleFromQuery = (xml: string): QueriedSale | null => unrefunded
 
 export function nmiPayments(cfg: NmiConfig): PaymentsProvider {
   const post = client(cfg);
+  // NMI's sandbox only emails its own account owner and refuses a sale that carries anyone else's email.
+  const sandbox = /(^|\/\/)sandbox\./.test(cfg.gatewayUrl);
   const cardForm: CardForm = { provider: 'nmi', tokenizationKey: cfg.tokenizationKey, scriptUrl: `${cfg.gatewayUrl}/token/Collect.js` };
 
   const paidSale = async (depositId: string) => paidSaleFromQuery(await post('/api/query.php', { order_id: depositId }));
@@ -171,7 +173,7 @@ export function nmiPayments(cfg: NmiConfig): PaymentsProvider {
           order_description: 'WildCard balance top-up',
           first_name: payer.firstName,
           last_name: payer.lastName,
-          email: payer.email,
+          email: sandbox ? undefined : payer.email,
           address1: payer.address?.line1,
           city: payer.address?.city,
           state: payer.address?.region,

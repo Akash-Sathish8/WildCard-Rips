@@ -78,10 +78,12 @@
         "EMAIL_FROM": "WildCard <hello@ripwildcard.com>",
         "ALERT_EMAIL": "ripswildcard@gmail.com",
         "SUPPORT_EMAIL": "support@ripwildcard.com",
-        // Fake payments until Coinflow sandbox keys exist (production mode refuses them, hence
-        // NODE_ENV=development; email is still real, so sign-in codes are never in responses).
-        "PAYMENTS_PROVIDER": "fake",
-        "PAYOUTS_PROVIDER": "fake",
+        // NODE_ENV=development so staging can run sandbox payments; email is still real, so sign-in
+        // codes are never in responses.
+        // NMI's sandbox (test cards only) and manual withdrawals, like production.
+        "PAYMENTS_PROVIDER": "nmi",
+        "PAYOUTS_PROVIDER": "manual",
+        "NMI_GATEWAY_URL": "https://sandbox.nmi.com",
         "WITHDRAWALS_ENABLED": "true",
         "COINFLOW_ENV": "sandbox",
         "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",

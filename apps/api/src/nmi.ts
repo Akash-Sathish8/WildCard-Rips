@@ -108,19 +108,40 @@ const blocks = (xml: string, name: string): string[] => [...xml.matchAll(new Reg
 /** Conditions of a sale that went through (not failed, voided or abandoned). */
 const PAID_CONDITIONS = new Set(['pending', 'pendingsettlement', 'in_progress', 'complete']);
 
-export function paidSaleFromQuery(xml: string): QueriedSale | null {
+/** What the Query API says about one order (= one deposit): its successful sales and how much was refunded. */
+export function orderFromQuery(xml: string): { sales: QueriedSale[]; refundedCents: Cents } {
+  const sales: QueriedSale[] = [];
+  let refundedCents = 0n;
   for (const t of blocks(xml, 'transaction')) {
     const condition = (tag(t, 'condition') ?? '').toLowerCase();
-    if (!PAID_CONDITIONS.has(condition)) continue;
+    const id = tag(t, 'transaction_id');
     for (const a of blocks(t, 'action')) {
-      if (tag(a, 'action_type') !== 'sale' || tag(a, 'success') !== '1') continue;
-      const cents = centsFromAmount(tag(a, 'amount'));
-      const id = tag(t, 'transaction_id');
-      if (id && cents !== null) return { transactionId: id, amountCents: cents, condition };
+      if (tag(a, 'success') !== '1') continue;
+      const type = tag(a, 'action_type');
+      // Refunds are transactions of their own, with a negative amount.
+      const cents = centsFromAmount((tag(a, 'amount') ?? '').replace(/^-/, ''));
+      if (cents === null) continue;
+      if (type === 'refund' || type === 'credit') refundedCents += cents;
+      else if (type === 'sale' && id && PAID_CONDITIONS.has(condition)) sales.push({ transactionId: id, amountCents: cents, condition });
     }
   }
-  return null;
+  return { sales, refundedCents };
 }
+
+/** The order's sales not voided or refunded (refunds are set against its sales in order). */
+export function unrefundedSales(xml: string): QueriedSale[] {
+  const { sales, refundedCents } = orderFromQuery(xml);
+  let left = refundedCents;
+  const out: QueriedSale[] = [];
+  for (const sale of sales) {
+    if (left >= sale.amountCents) left -= sale.amountCents;
+    else out.push(sale);
+  }
+  return out;
+}
+
+/** A sale for the order that still stands, if any. */
+export const paidSaleFromQuery = (xml: string): QueriedSale | null => unrefundedSales(xml)[0] ?? null;
 
 export function nmiPayments(cfg: NmiConfig): PaymentsProvider {
   const post = client(cfg);
@@ -170,8 +191,11 @@ export function nmiPayments(cfg: NmiConfig): PaymentsProvider {
       return { approved: false, reason: r.responsetext || (r.response === '3' ? 'The payment could not be processed' : 'Card declined'), paymentId: r.transactionid || null };
     },
 
-    async refundPayment(transactionId) {
-      // A sale not yet settled can't be refunded, only voided.
+    async refundPayment(transactionId, depositId) {
+      // Webhooks repeat: skip a sale that no longer stands (already refunded or voided).
+      const standing = unrefundedSales(await post('/api/query.php', { order_id: depositId }));
+      if (!standing.some((x) => x.transactionId === transactionId)) return;
+      // Refund (NMI accepts it before settlement too); a void if the refund is refused.
       const refund = parseNmiResult(await post('/api/transact.php', { type: 'refund', transactionid: transactionId }));
       if (refund.response === '1') return;
       const voided = parseNmiResult(await post('/api/transact.php', { type: 'void', transactionid: transactionId }));

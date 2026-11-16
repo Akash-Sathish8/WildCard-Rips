@@ -18,6 +18,8 @@ function fakeFetch(respond: (r: Req) => string) {
 
 const cfg = (doFetch: typeof fetch): NmiConfig => ({ gatewayUrl: 'https://secure.nmi.com', securityKey: 'sec_key_test_123', tokenizationKey: 'tok-key-public', fetch: doFetch });
 const payer: Payer = { email: 'a@b.co', firstName: 'Ann', lastName: 'Bee', address: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514', country: 'US' }, ip: '203.0.113.5' };
+const refundTx = (id: string, amount: string) =>
+  `<transaction><transaction_id>${id}</transaction_id><order_id>dep-1</order_id><condition>pendingsettlement</condition><action><amount>${amount}</amount><action_type>refund</action_type><success>1</success></action></transaction>`;
 const NO_SALES = '<?xml version="1.0"?><nm_response></nm_response>';
 const querySale = (id: string, amount: string, condition = 'pendingsettlement', success = '1') =>
   `<nm_response><transaction><transaction_id>${id}</transaction_id><order_id>dep-1</order_id><condition>${condition}</condition><action><amount>${amount}</amount><action_type>sale</action_type><success>${success}</success></action></transaction></nm_response>`;
@@ -75,17 +77,28 @@ describe('NMI deposits', () => {
     expect(await nmiPayments(cfg(dup.doFetch)).chargeToken!({ depositId: 'dep-1', userId: 'u', amount: 2500n, token: 't', payer })).toEqual({ approved: true, paymentId: '2222', amountCents: 2500n });
   });
 
-  it('refunds, or voids a sale that has not settled yet', async () => {
-    const refunded = fakeFetch(() => 'response=1&responsetext=SUCCESS&transactionid=77');
+  it('refunds a standing sale (or voids it if the refund is refused); skips one already refunded', async () => {
+    const standing = (r: Req, answer: string) => (r.url.endsWith('/query.php') ? querySale('9876', '25.00') : answer);
+    const refunded = fakeFetch((r) => standing(r, 'response=1&responsetext=SUCCESS&transactionid=77'));
     await nmiPayments(cfg(refunded.doFetch)).refundPayment!('9876', 'dep-1');
-    expect(refunded.requests.map((r) => r.form.get('type'))).toEqual(['refund']);
+    expect(refunded.requests.map((r) => r.form.get('type') ?? 'query')).toEqual(['query', 'refund']);
 
-    const voided = fakeFetch((r) => (r.form.get('type') === 'refund' ? 'response=3&responsetext=Refunds must be for settled transactions' : 'response=1&responsetext=Transaction Void Successful'));
+    const voided = fakeFetch((r) => standing(r, r.form.get('type') === 'refund' ? 'response=3&responsetext=Refunds must be for settled transactions' : 'response=1&responsetext=Transaction Void Successful'));
     await nmiPayments(cfg(voided.doFetch)).refundPayment!('9876', 'dep-1');
-    expect(voided.requests.map((r) => [r.form.get('type'), r.form.get('transactionid')])).toEqual([['refund', '9876'], ['void', '9876']]);
+    expect(voided.requests.filter((r) => r.form.get('type')).map((r) => [r.form.get('type'), r.form.get('transactionid')])).toEqual([['refund', '9876'], ['void', '9876']]);
 
-    const neither = fakeFetch(() => 'response=3&responsetext=No');
+    const neither = fakeFetch((r) => standing(r, 'response=3&responsetext=No'));
     await expect(nmiPayments(cfg(neither.doFetch)).refundPayment!('9876', 'dep-1')).rejects.toThrow(/refund failed/);
+
+    // Already refunded (a refund transaction of -25.00 on the same order): nothing more to do.
+    const done = fakeFetch(() => querySale('9876', '25.00').replace('</nm_response>', `${refundTx('9877', '-25.00')}</nm_response>`));
+    await nmiPayments(cfg(done.doFetch)).refundPayment!('9876', 'dep-1');
+    expect(done.requests).toHaveLength(1);
+  });
+
+  it('counts refunds against sales: a refunded sale no longer stands', () => {
+    const xml = querySale('1', '25.00').replace('</nm_response>', `${refundTx('2', '-25.00')}</nm_response>`);
+    expect(paidSaleFromQuery(xml)).toBeNull();
   });
 
   it('reads amounts, answers and query results exactly', () => {

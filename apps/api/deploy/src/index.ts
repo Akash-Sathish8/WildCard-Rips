@@ -28,6 +28,10 @@ const PASSTHROUGH = [
   'PAYMENTS_PROVIDER',
   'PAYOUTS_PROVIDER',
   'WITHDRAWALS_ENABLED',
+  'NMI_GATEWAY_URL',
+  'NMI_SECURITY_KEY',
+  'NMI_TOKENIZATION_KEY',
+  'NMI_WEBHOOK_SIGNING_KEY',
   'COINFLOW_ENV',
   'COINFLOW_API_KEY',
   'COINFLOW_MERCHANT_ID',
@@ -89,7 +93,7 @@ export class ApiContainer extends DurableObject<Env> {
       container.start({
         image: container.images.base,
         instance: this.env.INSTANCE_TYPE ?? 'standard-1',
-        // The API calls Neon, Resend, Coinflow, Apple and Google.
+        // The API calls Neon, Resend, NMI or Coinflow, Apple and Google.
         enableInternet: true,
         env,
       });

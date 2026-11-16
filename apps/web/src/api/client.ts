@@ -7,6 +7,7 @@ import { PARITY } from '../app/parity';
 import type {
   Deposit,
   FairnessState,
+  CardForm,
   IdentitySession,
   ItemCard,
   Me,
@@ -154,10 +155,13 @@ export const api = {
   // Wallet
   wallet: () => send<Wallet>('GET', '/wallet'),
   deposit: (amountCents: string, idempotencyKey: string) =>
-    send<{ deposit: Deposit; checkoutUrl: string | null; balanceCents: string }>('POST', '/wallet/deposit', {
+    send<{ deposit: Deposit; checkoutUrl: string | null; cardForm?: CardForm | null; balanceCents: string }>('POST', '/wallet/deposit', {
       body: { amountCents },
       idempotencyKey,
     }),
+  /** Charge the card fields' single-use token for this deposit (NMI). A decline is a PAYMENT_DECLINED error. */
+  payDeposit: (id: string, paymentToken: string) =>
+    send<{ deposit: Deposit; balanceCents: string }>('POST', `/wallet/deposits/${id}/pay`, { body: { paymentToken } }),
   depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
   withdraw: (amountCents: string, idempotencyKey: string) =>
     send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents }, idempotencyKey }),

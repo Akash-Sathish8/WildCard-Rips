@@ -178,7 +178,7 @@ export async function handleCoinflowEvent(ctx: CoreContext, payments: PaymentsPr
 }
 
 /** Refund a payment we won't credit. Alerts unless `quietIfRefunded` and the refund went through. */
-async function refundOrAlert(
+export async function refundOrAlert(
   ctx: CoreContext,
   payments: PaymentsProvider,
   log: FastifyBaseLogger,
@@ -196,7 +196,7 @@ async function refundOrAlert(
   await ctx.alerts.send({
     severity: 'critical',
     code: p.code,
-    message: `${p.message}; ${refunded ? 'refunded' : 'REFUND FAILED: refund it in the Coinflow dashboard'}`,
+    message: `${p.message}; ${refunded ? 'refunded' : `REFUND FAILED: refund it in the ${payments.name} dashboard`}`,
     data: { depositId: p.depositId, paymentId: p.paymentId, refunded },
   });
 }

@@ -12,7 +12,15 @@ const EnvSchema = z.object({
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
   SEED_ENCRYPTION_KEY: z.string().min(1),
   /** `fake` settles deposits instantly (dev/test). `coinflow` takes cards and Apple Pay through Coinflow's hosted checkout. */
-  PAYMENTS_PROVIDER: z.enum(['fake', 'coinflow']).default('fake'),
+  PAYMENTS_PROVIDER: z.enum(['fake', 'coinflow', 'nmi']).default('fake'),
+  /** NMI gateway origin (`nmi`). A reseller's white-label host works the same. */
+  NMI_GATEWAY_URL: z.string().url().default('https://secure.nmi.com'),
+  /** NMI private security key (Merchant Portal > Settings > Security Keys). */
+  NMI_SECURITY_KEY: optional(z.string().min(8)),
+  /** NMI public tokenization key for Collect.js (sent to the browser). */
+  NMI_TOKENIZATION_KEY: optional(z.string().min(8)),
+  /** NMI webhook signing key (Settings > Webhooks). Unset: /webhooks/nmi answers 404. */
+  NMI_WEBHOOK_SIGNING_KEY: optional(z.string().min(8)),
   /** `sandbox` (api-sandbox.coinflow.cash) or `production`. The API key and merchant must belong to the same one. */
   COINFLOW_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
   /** Merchant dashboard > API keys. Sent as-is in the Authorization header. */
@@ -80,7 +88,7 @@ const EnvSchema = z.object({
    * ID checks, payout accounts and payouts for withdrawals. `coinflow` uses Coinflow's KYC, its hosted
    * bank/debit-card linking and payouts from the Coinflow balance (same COINFLOW_* settings).
    */
-  PAYOUTS_PROVIDER: z.enum(['fake', 'coinflow']).default('fake'),
+  PAYOUTS_PROVIDER: z.enum(['fake', 'coinflow', 'manual']).default('fake'),
   /** Where warning/critical alerts (reports, shipments, withdrawals) are emailed. Needs Resend. */
   ALERT_EMAIL: optional(z.string().email()),
 });
@@ -133,6 +141,12 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const usesCoinflow = env.PAYMENTS_PROVIDER === 'coinflow' || env.PAYOUTS_PROVIDER === 'coinflow';
   if (usesCoinflow && (!env.COINFLOW_API_KEY || !env.COINFLOW_MERCHANT_ID || !env.COINFLOW_WEBHOOK_KEY)) {
     throw new Error('Coinflow requires COINFLOW_API_KEY, COINFLOW_MERCHANT_ID and COINFLOW_WEBHOOK_KEY');
+  }
+  if (env.PAYMENTS_PROVIDER === 'nmi' && (!env.NMI_SECURITY_KEY || !env.NMI_TOKENIZATION_KEY || !env.NMI_WEBHOOK_SIGNING_KEY)) {
+    throw new Error('NMI requires NMI_SECURITY_KEY, NMI_TOKENIZATION_KEY and NMI_WEBHOOK_SIGNING_KEY');
+  }
+  if (env.PAYOUTS_PROVIDER === 'manual' && !env.SUPPORT_EMAIL) {
+    throw new Error('PAYOUTS_PROVIDER=manual needs SUPPORT_EMAIL (where users send their bank details)');
   }
   if (env.NODE_ENV === 'production' && env.WITHDRAWALS_ENABLED && env.PAYOUTS_PROVIDER === 'fake') {
     throw new Error('WITHDRAWALS_ENABLED needs a real PAYOUTS_PROVIDER in production');

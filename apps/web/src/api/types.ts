@@ -163,6 +163,8 @@ export interface Wallet {
   unplayedCents: CentsString;
   kycStatus: KycStatus;
   withdrawalsEnabled: boolean;
+  /** How withdrawals are checked and paid: 'manual' = we check the ID and send a bank transfer. */
+  payoutMode?: string;
   withdrawals: Withdrawal[];
 }
 
@@ -211,4 +213,11 @@ export interface Me {
   user: User;
   balanceCents: CentsString;
   fairness: FairnessState;
+}
+
+/** A processor's card fields to show in the Add funds sheet (NMI Collect.js). Public values only. */
+export interface CardForm {
+  provider: string;
+  tokenizationKey: string;
+  scriptUrl: string;
 }

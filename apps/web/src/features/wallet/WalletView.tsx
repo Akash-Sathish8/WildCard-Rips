@@ -90,7 +90,8 @@ export default function WalletView() {
     if (unplayed > 0n) parts.push(`${formatMoney(unplayed)} from deposits is still to play.`);
     if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
     if (wallet.kycStatus === 'pending') parts.push('Tap Withdraw to finish it.');
-    return parts.length === 0 ? 'Sent to you within a few business days.' : parts.join(' ');
+    if (parts.length === 0) return wallet.payoutMode === 'manual' ? 'Sent by bank transfer once we confirm your details by email.' : 'Sent to you within a few business days.';
+    return parts.join(' ');
   })();
 
   const afterIdentity = async (session: IdentitySession) => {
@@ -103,6 +104,7 @@ export default function WalletView() {
         break;
       default:
         if (session.verificationUrl) openHosted(session.verificationUrl);
+        else if (wallet?.payoutMode === 'manual') setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
         else setIdMessage('Thanks. We’re checking your ID, which usually takes a few minutes.');
     }
     await load();
@@ -115,10 +117,16 @@ export default function WalletView() {
       switch (wallet?.kycStatus ?? 'none') {
         case 'none':
         case 'rejected':
+          if (wallet?.payoutMode === 'manual') {
+            // People check IDs by email: nothing to type here.
+            if (wallet.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
+            else await afterIdentity(await api.startIdentityCheck(null));
+            return;
+          }
           setAskingSSN(true);
           return;
         case 'pending':
-          // Still running, or the user hasn't finished Coinflow's ID page yet.
+          // Still running, or the user hasn't finished the ID page (or the email check) yet.
           await afterIdentity(await api.startIdentityCheck(null));
           return;
         case 'verified':
@@ -126,7 +134,7 @@ export default function WalletView() {
       }
       const account = await api.payoutAccount();
       if (!account) {
-        // Linked on Coinflow's page; coming back reloads the wallet.
+        // Linked on the payout provider's page; coming back reloads the wallet.
         openHosted(await api.payoutAccountLinkURL());
         return;
       }

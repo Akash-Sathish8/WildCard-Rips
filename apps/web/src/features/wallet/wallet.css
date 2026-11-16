@@ -241,6 +241,41 @@ button.ig-row:active:not(:disabled) {
   box-shadow: inset 0 0 0 1.5px var(--text-primary);
 }
 
+/* NMI's card fields (Collect.js frames) styled like the sheet's other fields. */
+.card-fields {
+  position: relative;
+  display: grid;
+  gap: 8px;
+}
+.card-fields.disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.card-fields-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.card-field {
+  height: 48px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  display: flex;
+  align-items: center;
+}
+.card-field iframe {
+  width: 100% !important;
+  height: 24px !important;
+}
+.card-fields-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--text-tertiary);
+}
+
 /* ---------------------------------------------------------------- Alert (SwiftUI .alert) */
 
 .ios-alert-backdrop {

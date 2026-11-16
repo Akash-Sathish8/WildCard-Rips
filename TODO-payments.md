@@ -6,6 +6,19 @@ Everything about money in and out: what was decided, what's built, accounts, how
 
 The code follows Coinflow's docs (docs.coinflow.cash, read 2026-11-12) but **has not run against Coinflow yet**: there is no merchant account. Server tests mock Coinflow's HTTP API and webhooks.
 
+
+## 0. Launch path: NMI card deposits (PayKings) + manual withdrawals
+
+Built on branch `feat/nmi-cards` (2026-11-15) so WildCard can launch before Coinflow underwrites. Deposits: NMI's Collect.js card fields in the Add funds sheet → single-use token → `POST /wallet/deposits/:id/pay` charges it (`apps/api/src/nmi.ts`) and credits the balance from the answer; NMI's `transaction.sale.success` webhook credits one whose answer was lost (`/webhooks/nmi`). Withdrawals: `PAYOUTS_PROVIDER=manual` (`apps/api/src/manual-payouts.ts`).
+
+- [ ] **PayKings application** (the underwriting packet covers it). Disclose cash withdrawals. Get the reserve %, release schedule and termination fee in writing.
+- [ ] **NMI sandbox** (free, self-serve: nmi.com → Developers → Explore Sandbox): security key, tokenization key, webhook signing key → staging (`PAYMENTS_PROVIDER=nmi`, `PAYOUTS_PROVIDER=manual`). Test cards: 4111 1111 1111 1111 (exp 10/29); an amount under $1.00 declines (our minimum is $10, so test declines with an invalid card instead).
+- [ ] **Live keys** from PayKings' NMI portal: `NMI_SECURITY_KEY`, `NMI_TOKENIZATION_KEY`, `NMI_WEBHOOK_SIGNING_KEY` as API secrets. If the gateway is white-labelled (not secure.nmi.com), set `NMI_GATEWAY_URL` and change the host in `apps/web/public/_headers`.
+- [ ] **NMI webhook** (Settings > Webhooks) to `https://api.ripwildcard.com/webhooks/nmi`: `transaction.sale.success`, `transaction.refund.success`, `transaction.void.success`, `chargeback.batch.complete`.
+- [ ] Not built yet: Apple Pay / Google Pay through Collect.js (enable in the NMI portal, then add the wallet fields), 3-D Secure (Gateway.js), and the iOS app (still Coinflow).
+- **Manual ID checks:** a `KYC_REVIEW_REQUESTED` alert arrives by email. Ask the person for a photo ID, compare with `ops user:identity <email>`, then `ops user:kyc <email> verified` (or `rejected`).
+- **Manual payouts:** a `WITHDRAWAL_REQUESTED` alert arrives. Get bank details by email (the app's Withdraw sheet sends people to support@), send the transfer from the company account, then `ops wd:pay <id> <reference>`. `ops wd:reject <id> <reason>` returns the money to the balance. Counsel to confirm paying users from the company account is fine.
+
 ---
 
 ## 1. Before taking real money (blockers)

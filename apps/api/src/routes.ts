@@ -6,6 +6,7 @@ import { schema } from '@rip/db';
 import {
   DomainError,
   assertIdempotencyKey,
+  assertRegionAllows,
   decryptSecret,
   enabledCategoriesFor,
   fairnessStateDto,
@@ -57,6 +58,9 @@ import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requir
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, verifyCoinflowWebhook, type CoinflowEvent } from './coinflow';
 import { closeOpenDeposits, handleCoinflowEvent } from './coinflow-webhook';
+import { verifyNmiWebhook, type NmiEvent } from './nmi';
+import { handleNmiEvent } from './nmi-webhook';
+import { creditDepositPayment } from './deposit-credit';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
@@ -127,6 +131,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   const resetStartPerIp = ipLimit('reset-start');
   const resetFinishPerIp = ipLimit('reset-finish');
   const socialPerIp = ipLimit('social');
+  // Charging card tokens: a cap per signed-in user, so the card form can't be used to test stolen cards.
+  const payLimiter = app.createRateLimit({ max: 10, timeWindow: '15 minutes', keyGenerator: (req) => `deposit-pay|${req.user?.id ?? clientIp(req)}` });
+  const payPerUser = async (req: FastifyRequest) => {
+    const result = await payLimiter(req);
+    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many card attempts. Try again in a few minutes.');
+  };
   const reportPerIp = ipLimit('report');
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
   const signup = deps.signup ?? { inviteOnly: false };
@@ -534,6 +544,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       unplayedCents: limits.unplayedCents.toString(),
       kycStatus: limits.kycStatus,
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
+      // How withdrawals are checked and paid: 'manual' means ops check the ID and send a bank transfer.
+      payoutMode: payouts.name,
       withdrawals: withdrawals.slice(0, 20).map(withdrawalDto),
     };
   });
@@ -615,9 +627,56 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return {
       deposit: { id: res.deposit.id, status: res.deposit.status, amountCents: res.deposit.amountCents.toString() },
       checkoutUrl: res.checkoutUrl,
+      cardForm: res.cardForm,
       balanceCents: res.balanceCents.toString(),
     };
   });
+
+  // Card-field processors (NMI): the page's card fields made a single-use token; charge it for this
+  // deposit and credit the balance from the answer. A decline leaves the deposit open for another card.
+  app.post(
+    '/wallet/deposits/:id/pay',
+    { schema: { params: IdParams, body: z.object({ paymentToken: z.string().min(8).max(512) }) } },
+    async (req) => {
+      const user = requireUser(req);
+      await payPerUser(req);
+      const charge = deps.payments.chargeToken?.bind(deps.payments);
+      if (!charge) throw new DomainError('INVALID_STATE', 'This deposit is paid on a hosted checkout');
+      const [dep] = await ctx.db
+        .select()
+        .from(schema.deposits)
+        .where(and(eq(schema.deposits.id, req.params.id), eq(schema.deposits.userId, user.id)));
+      if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+      const balance = async () => (await getUserCashBalance(ctx.db, user.id)).toString();
+      const dto = (d: typeof dep) => ({ id: d.id, status: d.status, amountCents: d.amountCents.toString() });
+      if (dep.status === 'succeeded') return { deposit: dto(dep), balanceCents: await balance() };
+      if (dep.status === 'failed' || dep.provider !== deps.payments.name) throw new DomainError('INVALID_STATE', 'This deposit is closed. Start a new one.');
+      await assertRegionAllows(ctx, await geoOf(req), { feature: 'deposits' });
+      const address = await addressFor(ctx.db, user.id);
+      const result = await charge({
+        depositId: dep.id,
+        userId: user.id,
+        amount: dep.amountCents,
+        token: req.body.paymentToken,
+        payer: {
+          email: user.email,
+          firstName: user.legalFirstName,
+          lastName: user.legalLastName,
+          address: address ? { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country } : null,
+          ip: clientIp(req),
+        },
+      });
+      if (!result.approved) {
+        await ctx.db
+          .update(schema.deposits)
+          .set({ failureReason: result.reason.slice(0, 500), updatedAt: ctx.now() })
+          .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending')));
+        throw new DomainError('PAYMENT_DECLINED', result.reason || 'Card declined', { depositId: dep.id });
+      }
+      const row = await creditDepositPayment(ctx, deps.payments, req.log, { depositId: dep.id, paymentId: result.paymentId, amountCents: result.amountCents, currency: 'USD' });
+      return { deposit: dto(row ?? dep), balanceCents: await balance() };
+    },
+  );
 
   // The app checks here after paying, until the webhook has credited the deposit.
   app.get('/wallet/deposits/:id', { schema: { params: IdParams } }, async (req) => {
@@ -652,6 +711,16 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // -------------------------------------------------------------------------
   // Webhooks
   // -------------------------------------------------------------------------
+
+  app.post('/webhooks/nmi', async (req, reply) => {
+    if (!deps.nmiWebhookKey) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'NMI is not configured', details: {} } });
+    const raw = req.headers['webhook-signature'];
+    if (!verifyNmiWebhook(req.rawBody ?? '', Array.isArray(raw) ? raw[0] : raw, deps.nmiWebhookKey)) {
+      return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Bad webhook signature', details: {} } });
+    }
+    await handleNmiEvent(ctx, deps.payments, req.body as NmiEvent, req.log);
+    return { received: true };
+  });
 
   app.post('/webhooks/coinflow', async (req, reply) => {
     if (!deps.coinflowWebhookKey) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Coinflow is not configured', details: {} } });

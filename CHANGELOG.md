@@ -1,5 +1,18 @@
 # Changelog
 
+## Payments: NMI card deposits (PayKings) and manual withdrawals
+
+- `PAYMENTS_PROVIDER=nmi`: the Add funds sheet shows NMI's card fields (Collect.js); the card becomes a
+  single-use token that `POST /wallet/deposits/:id/pay` charges (sale, orderid = deposit id, after
+  asking NMI's Query API whether the deposit is already paid). Approved charges credit at once; a
+  decline is `402 PAYMENT_DECLINED` and the deposit stays open. Ten card attempts per user per 15 minutes.
+- `POST /webhooks/nmi` (HMAC `Webhook-Signature`): credits a sale whose answer was lost, refunds a
+  second sale for one deposit, alerts on refunds of credited deposits and on chargebacks.
+- `PAYOUTS_PROVIDER=manual`: ops check IDs (`ops user:identity`, `ops user:kyc`) and pay by bank
+  transfer (`ops wd:pay`). `GET /wallet` reports `payoutMode`; the web app skips the SSN step for it.
+- Production config: `PAYMENTS_PROVIDER=nmi`, `PAYOUTS_PROVIDER=manual`. New settings `NMI_GATEWAY_URL`,
+  `NMI_SECURITY_KEY`, `NMI_TOKENIZATION_KEY`, `NMI_WEBHOOK_SIGNING_KEY`.
+
 ## Payments: back to Coinflow
 
 - Whop suspended the business account on 2026-11-15 ("prohibited business category"; it reclassified

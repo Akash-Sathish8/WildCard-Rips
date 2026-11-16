@@ -5,8 +5,8 @@
 //   npx -y wrangler@4.156.0 deploy --env staging    # staging:    api-staging.ripwildcard.com
 //
 // Secrets (wrangler secret put <NAME> [--env staging]): DATABASE_URL, SESSION_SECRET,
-// SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, COINFLOW_API_KEY,
-// COINFLOW_WEBHOOK_KEY, REVIEW_ACCOUNT_CODE. Non-secret settings are the vars below.
+// SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, NMI_SECURITY_KEY,
+// NMI_TOKENIZATION_KEY, NMI_WEBHOOK_SIGNING_KEY (or COINFLOW_API_KEY, COINFLOW_WEBHOOK_KEY), REVIEW_ACCOUNT_CODE. Non-secret settings are the vars below.
 // After changing a secret, deploy again: the running container keeps its old environment until
 // the Durable Object restarts. APPLE_TEAM_ID/APPLE_KEY_ID are set below, so APPLE_PRIVATE_KEY is
 // required too (the API refuses to start with only some of the three).
@@ -41,8 +41,9 @@
     "EMAIL_FROM": "WildCard <hello@ripwildcard.com>",
     "ALERT_EMAIL": "ripswildcard@gmail.com",
     "SUPPORT_EMAIL": "support@ripwildcard.com",
-    "PAYMENTS_PROVIDER": "coinflow",
-    "PAYOUTS_PROVIDER": "coinflow",
+    // Card deposits through NMI (PayKings); withdrawals checked and paid by people until Coinflow.
+    "PAYMENTS_PROVIDER": "nmi",
+    "PAYOUTS_PROVIDER": "manual",
     "WITHDRAWALS_ENABLED": "true",
     "COINFLOW_ENV": "production",
     "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",

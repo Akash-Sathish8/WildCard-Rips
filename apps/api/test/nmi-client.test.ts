@@ -1,0 +1,116 @@
+import { createHmac } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import type { Payer } from '@rip/core';
+import { centsFromAmount, nmiAmount, nmiPayments, paidSaleFromQuery, parseNmiResult, verifyNmiWebhook, type NmiConfig } from '../src/nmi';
+
+type Req = { url: string; form: URLSearchParams };
+
+/** Records every request; `respond` answers by endpoint. */
+function fakeFetch(respond: (r: Req) => string) {
+  const requests: Req[] = [];
+  const doFetch = (async (url: string, init: RequestInit) => {
+    const r = { url, form: new URLSearchParams(init.body as string) };
+    requests.push(r);
+    return new Response(respond(r), { status: 200 });
+  }) as unknown as typeof fetch;
+  return { requests, doFetch };
+}
+
+const cfg = (doFetch: typeof fetch): NmiConfig => ({ gatewayUrl: 'https://secure.nmi.com', securityKey: 'sec_key_test_123', tokenizationKey: 'tok-key-public', fetch: doFetch });
+const payer: Payer = { email: 'a@b.co', firstName: 'Ann', lastName: 'Bee', address: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514', country: 'US' }, ip: '203.0.113.5' };
+const NO_SALES = '<?xml version="1.0"?><nm_response></nm_response>';
+const querySale = (id: string, amount: string, condition = 'pendingsettlement', success = '1') =>
+  `<nm_response><transaction><transaction_id>${id}</transaction_id><order_id>dep-1</order_id><condition>${condition}</condition><action><amount>${amount}</amount><action_type>sale</action_type><success>${success}</success></action></transaction></nm_response>`;
+
+describe('NMI deposits', () => {
+  it('shows Collect.js card fields with the public key; nothing is created at NMI yet', async () => {
+    const { requests, doFetch } = fakeFetch(() => '');
+    const res = await nmiPayments(cfg(doFetch)).createPayment({ depositId: 'dep-1', userId: 'u', amount: 2500n, payer });
+    expect(res).toEqual({ providerRef: null, checkoutUrl: null, cardForm: { provider: 'nmi', tokenizationKey: 'tok-key-public', scriptUrl: 'https://secure.nmi.com/token/Collect.js' }, settled: false });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('asks whether the deposit is already paid, then charges the token as a sale for the deposit', async () => {
+    const { requests, doFetch } = fakeFetch((r) =>
+      r.url.endsWith('/query.php') ? NO_SALES : 'response=1&responsetext=SUCCESS&authcode=123456&transactionid=9876543210&avsresponse=Y&cvvresponse=M&orderid=dep-1&response_code=100',
+    );
+    const res = await nmiPayments(cfg(doFetch)).chargeToken!({ depositId: 'dep-1', userId: 'user-1', amount: 2550n, token: 'tok_abc', payer });
+    expect(res).toEqual({ approved: true, paymentId: '9876543210', amountCents: 2550n });
+    expect(requests.map((r) => r.url)).toEqual(['https://secure.nmi.com/api/query.php', 'https://secure.nmi.com/api/transact.php']);
+    expect(Object.fromEntries(requests[0]!.form)).toEqual({ security_key: 'sec_key_test_123', order_id: 'dep-1' });
+    expect(Object.fromEntries(requests[1]!.form)).toMatchObject({
+      security_key: 'sec_key_test_123',
+      type: 'sale',
+      payment_token: 'tok_abc',
+      amount: '25.50',
+      currency: 'USD',
+      orderid: 'dep-1',
+      first_name: 'Ann',
+      last_name: 'Bee',
+      email: 'a@b.co',
+      address1: '1 Franklin St',
+      state: 'NC',
+      zip: '27514',
+      ipaddress: '203.0.113.5',
+      merchant_defined_field_1: 'user-1',
+    });
+  });
+
+  it('never charges a deposit that already has a successful sale (an earlier answer was lost)', async () => {
+    const { requests, doFetch } = fakeFetch(() => querySale('1111', '25.00'));
+    const res = await nmiPayments(cfg(doFetch)).chargeToken!({ depositId: 'dep-1', userId: 'u', amount: 2500n, token: 'tok_new', payer });
+    expect(res).toEqual({ approved: true, paymentId: '1111', amountCents: 2500n });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('reports a decline with the processor text; a duplicate-check hit returns the earlier sale', async () => {
+    const declined = fakeFetch((r) => (r.url.endsWith('/query.php') ? NO_SALES : 'response=2&responsetext=DECLINE&transactionid=555&response_code=200'));
+    expect(await nmiPayments(cfg(declined.doFetch)).chargeToken!({ depositId: 'dep-1', userId: 'u', amount: 2500n, token: 't', payer })).toEqual({ approved: false, reason: 'DECLINE', paymentId: '555' });
+
+    let queries = 0;
+    const dup = fakeFetch((r) => {
+      if (r.url.endsWith('/query.php')) return queries++ === 0 ? NO_SALES : querySale('2222', '25.00');
+      return 'response=3&responsetext=Duplicate transaction REFID:1&transactionid=&response_code=430';
+    });
+    expect(await nmiPayments(cfg(dup.doFetch)).chargeToken!({ depositId: 'dep-1', userId: 'u', amount: 2500n, token: 't', payer })).toEqual({ approved: true, paymentId: '2222', amountCents: 2500n });
+  });
+
+  it('refunds, or voids a sale that has not settled yet', async () => {
+    const refunded = fakeFetch(() => 'response=1&responsetext=SUCCESS&transactionid=77');
+    await nmiPayments(cfg(refunded.doFetch)).refundPayment!('9876', 'dep-1');
+    expect(refunded.requests.map((r) => r.form.get('type'))).toEqual(['refund']);
+
+    const voided = fakeFetch((r) => (r.form.get('type') === 'refund' ? 'response=3&responsetext=Refunds must be for settled transactions' : 'response=1&responsetext=Transaction Void Successful'));
+    await nmiPayments(cfg(voided.doFetch)).refundPayment!('9876', 'dep-1');
+    expect(voided.requests.map((r) => [r.form.get('type'), r.form.get('transactionid')])).toEqual([['refund', '9876'], ['void', '9876']]);
+
+    const neither = fakeFetch(() => 'response=3&responsetext=No');
+    await expect(nmiPayments(cfg(neither.doFetch)).refundPayment!('9876', 'dep-1')).rejects.toThrow(/refund failed/);
+  });
+
+  it('reads amounts, answers and query results exactly', () => {
+    expect(nmiAmount(2500n)).toBe('25.00');
+    expect(nmiAmount(1005n)).toBe('10.05');
+    expect(centsFromAmount('25.5')).toBe(2550n);
+    expect(centsFromAmount(19.99)).toBe(1999n);
+    expect(centsFromAmount('x')).toBeNull();
+    expect(parseNmiResult('response=2&responsetext=DECLINE&transactionid=1')).toMatchObject({ response: '2', responsetext: 'DECLINE', transactionid: '1' });
+    expect(paidSaleFromQuery(querySale('1', '10.00', 'failed'))).toBeNull();
+    expect(paidSaleFromQuery(querySale('1', '10.00', 'complete', '0'))).toBeNull();
+    expect(paidSaleFromQuery(querySale('1', '10.00', 'complete'))).toEqual({ transactionId: '1', amountCents: 1000n, condition: 'complete' });
+  });
+});
+
+describe('NMI webhook signature', () => {
+  it('checks the HMAC over nonce.body with the signing key', () => {
+    const key = 'nmi-signing-key';
+    const body = '{"event_type":"transaction.sale.success"}';
+    const s = createHmac('sha256', key).update(`abc123.${body}`).digest('hex');
+    expect(verifyNmiWebhook(body, `t=abc123,s=${s}`, key)).toBe(true);
+    expect(verifyNmiWebhook(`${body} `, `t=abc123,s=${s}`, key)).toBe(false);
+    expect(verifyNmiWebhook(body, `t=other,s=${s}`, key)).toBe(false);
+    expect(verifyNmiWebhook(body, `t=abc123,s=${s}`, 'wrong-key')).toBe(false);
+    expect(verifyNmiWebhook(body, 'garbage', key)).toBe(false);
+    expect(verifyNmiWebhook(body, undefined, key)).toBe(false);
+  });
+});

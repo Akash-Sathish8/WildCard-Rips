@@ -28,6 +28,7 @@ export type DomainErrorCode =
   | 'PAYOUT_ACCOUNT_REQUIRED'
   | 'INVITE_REQUIRED'
   | 'REAUTH_REQUIRED'
+  | 'PAYMENT_DECLINED'
   | 'INTERNAL';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
@@ -61,6 +62,7 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   PAYOUT_ACCOUNT_REQUIRED: 409,
   INVITE_REQUIRED: 403,
   REAUTH_REQUIRED: 403,
+  PAYMENT_DECLINED: 402,
 };
 
 export class DomainError extends Error {

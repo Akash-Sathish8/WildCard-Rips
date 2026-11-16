@@ -8,12 +8,15 @@
  *   user:clear-username <username|email>      remove a username and make the collection private
  *   user:block <username|email> <reason...>   block sign-in and hide the collection; ends sessions
  *   user:unblock <username|email>
+ *   user:identity <username|email>           legal name, birthday, address and ID-check status (for a manual ID check)
+ *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (PAYOUTS_PROVIDER=manual)
  *   ship:list [status=requested]              shipments to pack (requested|shipped|delivered|canceled|all)
  *   ship:mark <id> <carrier> <tracking>       parcel left: record carrier + tracking
  *   ship:delivered <id>
  *   ship:cancel <id> <reason...>              before it leaves: refund the fee, bottle back to the collection
  *   wd:list [status=requested]                withdrawal requests
- *   wd:send <id>                              pay out through PAYOUTS_PROVIDER (Coinflow) to the linked account
+ *   wd:send <id>                              pay out through PAYOUTS_PROVIDER (Coinflow) to the linked account;
+ *                                             with PAYOUTS_PROVIDER=manual, send the transfer yourself and use wd:pay
  *   wd:pay <id> <reference>                   paid some other way: record the reference
  *   wd:reject <id> <reason...>                refuse: money returns to the balance
  *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
@@ -32,6 +35,7 @@ import {
   markShipmentDelivered,
   markShipmentShipped,
   markWithdrawalPaid,
+  setKycStatus,
   parseSeedKey,
   rejectWithdrawal,
   writeAudit,
@@ -41,6 +45,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { coinflowConfigFromEnv, coinflowPayouts, fakePayouts } from '../coinflow';
+import { manualPayouts } from '../manual-payouts';
 import { addInvites, listInvites, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import { loadEnv } from '../env';
@@ -156,6 +161,24 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     console.log(`Cleared @${u.username}; collection is private.`);
   },
 
+  async 'user:identity'(args) {
+    need(args, 1, 'user:identity <username|email>');
+    const u = await findUser(args[0]!);
+    const [addr] = await db.select().from(schema.addresses).where(eq(schema.addresses.userId, u.id));
+    console.log(`${u.email}  ${u.legalFirstName ?? '?'} ${u.legalLastName ?? '?'}  born ${u.claimedDateOfBirth ?? '?'}  ID check: ${u.kycStatus}`);
+    console.log(addr ? `${addr.line1}${addr.line2 ? `, ${addr.line2}` : ''}, ${addr.city}, ${addr.region} ${addr.postalCode}, ${addr.country}` : 'No address on file');
+  },
+
+  async 'user:kyc'(args) {
+    need(args, 2, 'user:kyc <username|email> <verified|rejected|pending>');
+    const status = args[1]!;
+    if (status !== 'verified' && status !== 'rejected' && status !== 'pending') throw new Error('status must be verified, rejected or pending');
+    const u = await findUser(args[0]!);
+    const actor = await adminActor();
+    await setKycStatus(ctx, u.id, status, `identity:manual:${actor.type === 'admin' ? actor.userId : 'ops'}`);
+    console.log(`${u.email}: ID check ${status}.`);
+  },
+
   async 'user:block'(args) {
     need(args, 2, 'user:block <username|email> <reason...>');
     const u = await findUser(args[0]!);
@@ -234,7 +257,12 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
 
   async 'wd:send'(args) {
     need(args, 1, 'wd:send <id>');
-    const payouts = env.PAYOUTS_PROVIDER === 'coinflow' ? coinflowPayouts(coinflowConfigFromEnv(env)!) : fakePayouts;
+    const payouts =
+      env.PAYOUTS_PROVIDER === 'coinflow'
+        ? coinflowPayouts(coinflowConfigFromEnv(env)!)
+        : env.PAYOUTS_PROVIDER === 'manual'
+          ? manualPayouts({ alerts: consoleAlerts, supportEmail: env.SUPPORT_EMAIL ?? 'support@ripwildcard.com' })
+          : fakePayouts;
     const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
     if (!w) throw new Error('No such withdrawal');
     if (w.status !== 'requested') throw new Error(`Withdrawal is ${w.status}`);

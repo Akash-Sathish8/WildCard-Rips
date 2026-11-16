@@ -24,6 +24,8 @@ export interface AppDeps {
   exposeDevCodes: boolean;
   /** Coinflow's Webhook Validation Key. Unset: /webhooks/coinflow answers 404. */
   coinflowWebhookKey?: string;
+  /** NMI's webhook signing key. Unset: /webhooks/nmi answers 404. */
+  nmiWebhookKey?: string;
   /** Cash withdrawals switched on (WITHDRAWALS_ENABLED). Default off. */
   withdrawalsEnabled?: boolean;
   /** ID checks, payout accounts and payouts for withdrawals. Defaults to the fake provider. */

@@ -15,25 +15,46 @@ export const MIN_DEPOSIT_CENTS = 1_000n;
 /** $2,500 per deposit: a ceiling the underwriting packet commits to. */
 export const MAX_DEPOSIT_CENTS = 250_000n;
 
-/** A card processor (Coinflow in production, a fake in dev/test). */
+/** A card processor (NMI or Coinflow in production, a fake in dev/test). */
 export interface PaymentsProvider {
   readonly name: string;
   /**
    * Start collecting `amount` for a deposit. `settled: true` means the money is already captured
-   * (fake provider). Otherwise the app opens `checkoutUrl` (the processor's hosted checkout) and a
-   * webhook settles the deposit later. Called again for a deposit that is still unpaid, so a retry
-   * (same idempotency key, e.g. after the user closed the checkout) gets a fresh link to the same
-   * payment; the processor must refuse to charge one deposit twice.
+   * (fake provider). Otherwise the app either opens `checkoutUrl` (a hosted checkout, settled later
+   * by a webhook) or shows `cardForm` (the processor's card fields in our page, which return a
+   * single-use token the app sends back for `chargeToken`). Called again for a deposit that is
+   * still unpaid, so a retry (same idempotency key) can pay the same deposit; the processor must
+   * refuse to charge one deposit twice.
    */
   createPayment(p: { depositId: string; userId: string; amount: Cents; payer: Payer; client?: ClientKind }): Promise<{
     /** The processor's payment id when it is known now; otherwise the webhook supplies it. */
     providerRef: string | null;
     checkoutUrl: string | null;
+    /** Card fields to embed (processors that tokenize in the page, e.g. NMI's Collect.js). */
+    cardForm?: CardForm | null;
     settled: boolean;
   }>;
+  /**
+   * Charge the single-use token the card form produced, for this deposit. Must not charge a deposit
+   * that the processor already holds a successful payment for (it returns that payment instead).
+   */
+  chargeToken?(p: { depositId: string; userId: string; amount: Cents; token: string; payer: Payer }): Promise<TokenCharge>;
   /** Give back a captured payment in full. Throws if it can't. */
   refundPayment?(providerRef: string, depositId: string): Promise<void>;
 }
+
+/** What the client needs to show a processor's card fields. Public values only. */
+export interface CardForm {
+  provider: string;
+  /** The processor's public tokenization key (safe in the browser). */
+  tokenizationKey: string;
+  /** The processor's script that renders the card fields. */
+  scriptUrl: string;
+}
+
+export type TokenCharge =
+  | { approved: true; paymentId: string; amountCents: Cents }
+  | { approved: false; reason: string; paymentId: string | null };
 
 /** Which app is asking: decides where a hosted page sends the user back (the iOS app's URL scheme, or the web app). */
 export type ClientKind = 'app' | 'web';
@@ -55,6 +76,8 @@ export interface DepositResult {
   deposit: DepositRow;
   /** Where the app sends the user to pay; null once there is nothing (left) to pay. */
   checkoutUrl: string | null;
+  /** Card fields to show instead of a hosted checkout; null once there is nothing (left) to pay. */
+  cardForm: CardForm | null;
   balanceCents: Cents;
   replayed: boolean;
 }
@@ -98,6 +121,7 @@ export async function startDeposit(
 
   let deposit = await getDeposit(ctx, result.depositId);
   let checkoutUrl: string | null = null;
+  let cardForm: CardForm | null = null;
   // providerRef is set once the processor has taken the money (or authorized it); until then the
   // deposit is unpaid and each retry gets a fresh checkout link for it.
   if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name) {
@@ -109,6 +133,7 @@ export async function startDeposit(
       client: input.client ?? 'app',
     });
     checkoutUrl = payment.checkoutUrl;
+    cardForm = payment.cardForm ?? null;
     if (payment.providerRef) {
       await ctx.db
         .update(schema.deposits)
@@ -118,7 +143,7 @@ export async function startDeposit(
     if (payment.settled) await settleDeposit(ctx, deposit.id);
     deposit = await getDeposit(ctx, deposit.id);
   }
-  return { deposit, checkoutUrl, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
+  return { deposit, checkoutUrl, cardForm, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
 }
 
 async function getDeposit(ctx: CoreContext, id: string): Promise<DepositRow> {

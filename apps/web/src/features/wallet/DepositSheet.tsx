@@ -1,7 +1,8 @@
 /**
  * OWNER: wallet. Port of DepositSheet (apps/ios/Rip/Features/Wallet/WalletView.swift): presets and a
- * custom amount, POST /wallet/deposit, then Coinflow's hosted checkout as a full-page redirect
- * (back at /wallet/return). The fake provider settles on the spot.
+ * custom amount, POST /wallet/deposit, then either the processor's card fields in the sheet (NMI:
+ * tokenize, then POST /wallet/deposits/:id/pay) or its hosted checkout as a full-page redirect
+ * (Coinflow, back at /wallet/return). The fake provider settles on the spot.
  */
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
@@ -9,6 +10,8 @@ import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '..
 import { useApp } from '../../app/model';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
 import { savePendingDeposit } from './pendingDeposit';
+import { CardFields, type CardFieldsHandle } from './CardFields';
+import type { CardForm } from '../../api/types';
 import './wallet.css';
 
 export interface DepositSheetProps {
@@ -21,7 +24,7 @@ export interface DepositSheetProps {
   note?: string;
   /** The deposit settled here (fake provider) with this new balance. */
   onPaid?: (balance: Cents) => void;
-  /** Where /wallet/return should send the user after Coinflow, e.g. the pack page to resume "Pay and open". */
+  /** Where /wallet/return should send the user after a hosted checkout, e.g. the pack page to resume "Pay and open". */
   resumeTo?: string;
   /** The sheet's title. Default "Add funds" (PackDetailView passes the pack's name with fixedAmount). */
   title?: string;
@@ -48,6 +51,9 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [paidAwaitingCredit, setPaidAwaitingCredit] = useState(false);
+  // Card fields for this deposit (NMI), once the server has made the deposit.
+  const [card, setCard] = useState<{ form: CardForm; depositId: string } | null>(null);
+  const cardFields = useRef<CardFieldsHandle>(null);
   // One key per amount: a retry of the same amount reuses it, so the server never takes it twice.
   const key = useRef(newIdempotencyKey('deposit'));
   const alive = useRef(true);
@@ -97,7 +103,23 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
     app.watchDeposit(id);
   };
 
+  /** Card fields showing: tokenize the card, charge it for this deposit. A decline keeps the deposit open. */
+  const payWithCard = async () => {
+    if (!card) return;
+    setWorking(true);
+    setError(null);
+    try {
+      const token = await cardFields.current!.tokenize();
+      const res = await api.payDeposit(card.depositId, token);
+      if (res.deposit.status === 'succeeded') return finish(cents(res.balanceCents));
+      return await waitForCredit(card.depositId);
+    } catch (e) {
+      fail(e instanceof Error ? e.message : FAILED);
+    }
+  };
+
   const submit = async () => {
+    if (card) return payWithCard();
     setWorking(true);
     setError(null);
     try {
@@ -106,6 +128,12 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
         case 'succeeded':
           return finish(cents(res.balanceCents));
         case 'pending':
+          if (res.cardForm) {
+            // The amount is fixed now: the card fields charge this deposit.
+            setCard({ form: res.cardForm, depositId: res.deposit.id });
+            setWorking(false);
+            return;
+          }
           if (!res.checkoutUrl) return await waitForCredit(res.deposit.id);
           // Coinflow binds the link to this browser's IP: open it here, full page. /wallet/return picks it up.
           savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
@@ -121,7 +149,7 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
     }
   };
 
-  const locked = working || paidAwaitingCredit;
+  const locked = working || paidAwaitingCredit || card !== null;
 
   return (
     <>
@@ -137,7 +165,7 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
           {formatMoney(amount)}
         </p>
         {note && <p className="t-subheadline secondary" style={{ margin: 0 }}>{note}</p>}
-        {fixedAmount === undefined && (
+        {fixedAmount === undefined && !card && (
           <>
             <div className="deposit-presets" role="group" aria-label="Amount">
               {PRESETS.map((p) => (
@@ -171,6 +199,7 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
             />
           </>
         )}
+        {card && <CardFields ref={cardFields} form={card.form} disabled={working} />}
         {error ? (
           <p className="ios-sheet-error" role="alert">
             {error}
@@ -190,7 +219,7 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
           <>
             {import.meta.env.DEV && <p className="t-footnote tertiary" style={{ margin: 0 }}>Test mode. No real card is charged.</p>}
             <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
-              {fixedAmount === undefined ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
+              {fixedAmount === undefined && !card ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
             </PrimaryButton>
           </>
         )}

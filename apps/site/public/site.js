@@ -1,5 +1,7 @@
 (() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const io = 'IntersectionObserver' in window;
 
   // Nav: frosted once the page moves.
   const nav = document.getElementById('nav');
@@ -7,176 +9,148 @@
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 
-  // Vault: bolts round the frame, ticks round the dial.
-  const bolts = document.getElementById('bolts');
-  if (bolts) {
-    for (let i = 0; i < 12; i++) {
-      const b = document.createElement('span');
-      b.className = 'bolt';
-      b.style.transform = `rotate(${i * 30 + 15}deg) translateX(1010%)`;
-      bolts.appendChild(b);
-    }
-  }
-  const ticks = document.getElementById('ticks');
-  if (ticks) {
-    const ns = 'http://www.w3.org/2000/svg';
-    for (let i = 0; i < 60; i++) {
-      const a = (i / 60) * Math.PI * 2;
-      const major = i % 5 === 0;
-      const r1 = major ? 41 : 44, r2 = 48;
-      const l = document.createElementNS(ns, 'line');
-      l.setAttribute('x1', (Math.cos(a) * r1).toFixed(2));
-      l.setAttribute('y1', (Math.sin(a) * r1).toFixed(2));
-      l.setAttribute('x2', (Math.cos(a) * r2).toFixed(2));
-      l.setAttribute('y2', (Math.sin(a) * r2).toFixed(2));
-      l.setAttribute('stroke', major ? 'rgba(31,210,134,0.85)' : 'rgba(31,210,134,0.35)');
-      l.setAttribute('stroke-width', major ? '1' : '0.6');
-      ticks.appendChild(l);
-    }
-  }
-
-  // Scroll reveals. The hero plays from CSS on load. In the phone swipe row the
-  // three steps reveal together, since two of them start off to the side.
+  // Scroll reveals. The hero plays from CSS on load. In the phone swipe row every pack reveals
+  // together, since the ones off to the side never intersect.
   const items = [...document.querySelectorAll('.reveal')].filter((el) => !el.closest('.hero'));
-  const swipeRow = matchMedia('(max-width: 760px)');
-  if ('IntersectionObserver' in window && !reduce) {
-    const io = new IntersectionObserver((entries) => {
+  if (io && !reduce) {
+    const swipeRow = matchMedia('(max-width: 699px)');
+    const obs = new IntersectionObserver((entries) => {
       for (const e of entries) {
         if (!e.isIntersecting) continue;
-        const group = e.target.classList.contains('step') && swipeRow.matches
-          ? document.querySelectorAll('.step.reveal') : [e.target];
-        group.forEach((el) => { el.classList.add('in'); io.unobserve(el); });
+        const group = e.target.classList.contains('pack') && swipeRow.matches
+          ? document.querySelectorAll('.pack.reveal') : [e.target];
+        group.forEach((el) => { el.classList.add('in'); obs.unobserve(el); });
       }
     }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
-    items.forEach((el) => io.observe(el));
+    items.forEach((el) => obs.observe(el));
   } else {
     items.forEach((el) => el.classList.add('in'));
   }
 
-  // Nav pill: on phones it stays hidden while the hero form is on screen, so
-  // there's never two "Join the waitlist" buttons at once (CSS gates it to <=860px).
-  const heroField = document.querySelector('.hero .waitlist .field');
-  if (heroField && 'IntersectionObserver' in window) {
-    nav.classList.add('cta-gated');
-    new IntersectionObserver(([e]) => nav.classList.toggle('cta', e.intersectionRatio < 0.6), {
-      rootMargin: `-${nav.offsetHeight}px 0px 0px 0px`,
-      threshold: [0, 0.6, 1],
-    }).observe(heroField);
-  }
-
-  // How it works, phone swipe row: dots follow the scroll and jump on tap.
-  const steps = document.querySelector('.steps');
-  const dots = [...document.querySelectorAll('#stepDots button')];
-  if (steps && dots.length) {
-    const cards = [...steps.children];
-    const nearest = () => {
-      const mid = steps.scrollLeft + steps.clientWidth / 2;
-      let best = 0;
-      cards.forEach((c, i) => {
-        const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
-        if (d < Math.abs(cards[best].offsetLeft + cards[best].offsetWidth / 2 - mid)) best = i;
-      });
-      return best;
-    };
-    let frame = 0;
-    const sync = () => {
-      frame = 0;
-      const i = nearest();
-      dots.forEach((b, j) => (j === i ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
-    };
-    steps.addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(sync); }, { passive: true });
-    dots.forEach((b, i) => b.addEventListener('click', () => {
-      const c = cards[i];
-      steps.scrollTo({ left: c.offsetLeft + c.offsetWidth / 2 - steps.clientWidth / 2, behavior: reduce ? 'auto' : 'smooth' });
-    }));
+  // Ticker: a second copy makes the loop seamless (only when it moves).
+  const tick = document.getElementById('tick');
+  if (tick && !reduce) {
+    [...tick.children].forEach((c) => { const k = c.cloneNode(true); k.setAttribute('aria-hidden', 'true'); tick.appendChild(k); });
   }
 
   // Packs: For Him / For Her.
   const packs = {
     him: {
-      deuce: ['$15', 'Travel sprays and minis from the houses everyone knows.'],
-      jack: ['$25', 'Everyday colognes and travel sprays, with a shot at niche.'],
-      king: ['$100', 'Full-size designer bottles, with niche houses at the top.'],
-      ace: ['$500', 'Niche and luxury houses, up to the rarest flacons.'],
+      deuce: ['$15', 'Travel sprays and minis from the houses everyone knows.', 'Nishane Wulong Cha Extrait 15 ml', '$91'],
+      jack: ['$25', 'Everyday colognes and travel sprays, with a shot at niche.', 'Tom Ford Eau de Soleil Blanc 100 ml', '$244'],
+      king: ['$100', 'Full-size designer bottles, with niche houses at the top.', 'Roja Haute Luxe 100 ml', '$900'],
+      ace: ['$500', 'Niche and luxury houses, up to a 2010 Aventus flacon.', 'Creed Aventus 2010, 250 ml', '$2,800'],
     },
     her: {
-      deuce: ['$15', 'Travel sprays and minis of the perfumes everyone knows.'],
-      jack: ['$25', 'Everyday perfumes and travel sprays, with a shot at niche.'],
-      king: ['$100', 'Full-size designer perfumes, with niche houses at the top.'],
-      ace: ['$250', 'Niche and luxury houses, from Paris ateliers to New York.'],
+      deuce: ['$15', 'Travel sprays and minis of the perfumes everyone knows.', 'Nishane Wulong Cha Extrait 15 ml', '$91'],
+      jack: ['$25', 'Everyday perfumes and travel sprays, with a shot at niche.', "Dior J'adore EDP 100 ml", '$260'],
+      king: ['$100', 'Full-size designer perfumes, with niche houses at the top.', 'Bond No. 9 New York Nights 100 ml', '$680'],
+      ace: ['$250', 'Niche and luxury houses, from Kurkdjian to Bond No. 9.', 'Kurkdjian Baccarat Rouge 540 Extrait 75 ml', '$869'],
     },
   };
-  const shelf = document.getElementById('shelf');
-  const cards = document.getElementById('cards');
-  if (shelf && cards) {
-    const thumb = shelf.querySelector('.thumb');
-    const buttons = [...shelf.querySelectorAll('button')];
-    const place = (btn) => {
-      thumb.style.width = btn.offsetWidth + 'px';
-      thumb.style.transform = `translateX(${btn.offsetLeft - 4}px)`;
-    };
+  const seg = document.getElementById('seg');
+  const row = document.getElementById('packs-row');
+  if (seg && row) {
+    const buttons = [...seg.querySelectorAll('button')];
     const select = (btn) => {
       if (btn.getAttribute('aria-pressed') === 'true') return;
+      const shelf = btn.dataset.shelf;
       buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-      place(btn);
-      const data = packs[btn.dataset.shelf];
+      seg.dataset.active = shelf;
       const apply = () => {
-        cards.querySelectorAll('.card').forEach((c) => {
-          const [price, desc] = data[c.dataset.pack];
-          c.querySelector('.price').textContent = price;
-          c.querySelector('.desc').textContent = desc;
+        row.querySelectorAll('.pack').forEach((card) => {
+          const [price, desc, top, val] = packs[shelf][card.dataset.pack];
+          card.querySelector('.price').textContent = price;
+          card.querySelector('.desc').textContent = desc;
+          card.querySelector('.tb').textContent = top;
+          card.querySelector('.val').textContent = `${val} value`;
         });
-        cards.classList.remove('swap');
+        row.classList.remove('swap');
       };
       if (reduce) return apply();
-      cards.classList.add('swap');
-      setTimeout(apply, 220);
+      row.classList.add('swap');
+      setTimeout(apply, 180);
     };
     buttons.forEach((b) => b.addEventListener('click', () => select(b)));
-    const init = () => place(buttons.find((b) => b.getAttribute('aria-pressed') === 'true'));
-    if (document.fonts) document.fonts.ready.then(init); else init();
-    addEventListener('resize', init);
   }
 
-  // Cards: tilt toward the pointer, the sheen follows.
-  if (!reduce && matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    document.querySelectorAll('.card').forEach((card) => {
-      card.addEventListener('pointermove', (e) => {
-        const r = card.getBoundingClientRect();
+  // Phone swipe row: dots follow the scroll and jump on tap.
+  const dots = [...document.querySelectorAll('#packDots button')];
+  if (row && dots.length) {
+    const cards = [...row.children];
+    let frame = 0;
+    const sync = () => {
+      frame = 0;
+      const max = row.scrollWidth - row.clientWidth;
+      // Snap is at the start edge, so the last card can't reach it: the end of the scroll means the last card.
+      let i = 0;
+      if (max > 0 && row.scrollLeft >= max - 4) i = cards.length - 1;
+      else cards.forEach((c, j) => { if (c.offsetLeft - row.offsetLeft - 20 <= row.scrollLeft) i = j; });
+      dots.forEach((b, j) => (j === i ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
+    };
+    row.addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(sync); }, { passive: true });
+    dots.forEach((b, i) => b.addEventListener('click', () => {
+      row.scrollTo({ left: cards[i].offsetLeft - cards[0].offsetLeft, behavior: reduce ? 'auto' : 'smooth' });
+    }));
+  }
+
+  // Desktop only: the hero card and the pack cards lean toward the pointer.
+  if (!reduce && finePointer) {
+    const hero = document.querySelector('.hero');
+    const card = document.getElementById('heroCard');
+    if (hero && card) {
+      hero.addEventListener('pointermove', (e) => {
+        const r = hero.getBoundingClientRect();
         const x = (e.clientX - r.left) / r.width - 0.5;
         const y = (e.clientY - r.top) / r.height - 0.5;
-        card.style.transform = `rotateY(${x * 14}deg) rotateX(${-y * 14}deg) translateZ(0)`;
-        card.style.setProperty('--sheen', `${115 + x * 60}deg`);
+        card.style.transform = `translate(-50%, -50%) rotate(-3deg) rotateY(${x * 22}deg) rotateX(${-y * 16}deg)`;
       });
-      card.addEventListener('pointerleave', () => {
-        card.style.transform = '';
-        card.style.removeProperty('--sheen');
+      hero.addEventListener('pointerleave', () => { card.style.transform = ''; });
+    }
+    document.querySelectorAll('.pack').forEach((p) => {
+      const foil = p.querySelector('.foil');
+      p.addEventListener('pointermove', (e) => {
+        const r = p.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - 0.5;
+        const y = (e.clientY - r.top) / r.height - 0.5;
+        p.style.transform = `translateY(-4px) rotateY(${x * 10}deg) rotateX(${-y * 8}deg)`;
+        foil.style.setProperty('--sheen', `${115 + x * 70}deg`);
       });
+      p.addEventListener('pointerleave', () => { p.style.transform = ''; foil.style.removeProperty('--sheen'); });
     });
   }
 
-  // Film: play only while on screen; never autoplay under Reduce Motion.
-  const film = document.getElementById('film');
-  const toggle = document.getElementById('filmToggle');
-  if (film && toggle) {
-    let userPaused = reduce;
-    const sync = () => {
-      const paused = film.paused;
-      toggle.querySelector('.i-pause').hidden = paused;
-      toggle.querySelector('.i-play').hidden = !paused;
-      toggle.setAttribute('aria-label', paused ? 'Play video' : 'Pause video');
+  // "Rip …" and the join bar take you to the closing form, ready to type.
+  const closeForm = document.getElementById('closeForm');
+  document.querySelectorAll('[data-join]').forEach((a) => a.addEventListener('click', (e) => {
+    if (!closeForm) return;
+    e.preventDefault();
+    closeForm.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    const input = closeForm.querySelector('input[type=email]');
+    if (input && !closeForm.classList.contains('done')) setTimeout(() => input.focus({ preventScroll: true }), reduce ? 0 : 450);
+  }));
+
+  // Phones: the join bar shows once the hero form has scrolled away, and hides at the closing form.
+  const dock = document.getElementById('dock');
+  const heroForm = document.getElementById('heroForm');
+  if (dock && heroForm && closeForm && io) {
+    const seen = new Map();
+    const update = () => {
+      const heroGone = seen.get(heroForm) === false;
+      const closeShown = seen.get(closeForm) === true;
+      const joined = heroForm.classList.contains('done') || closeForm.classList.contains('done');
+      dock.classList.toggle('show', heroGone && !closeShown && !joined);
     };
-    film.addEventListener('play', sync);
-    film.addEventListener('pause', sync);
-    toggle.addEventListener('click', () => {
-      if (film.paused) { userPaused = false; film.play().catch(() => {}); }
-      else { userPaused = true; film.pause(); }
-    });
-    new IntersectionObserver(([e]) => {
-      if (e.isIntersecting && !userPaused) film.play().catch(() => {});
-      else if (!e.isIntersecting) film.pause();
-    }, { threshold: 0.4 }).observe(film);
-    sync();
+    new IntersectionObserver((entries) => {
+      entries.forEach((e) => seen.set(e.target, e.isIntersecting));
+      update();
+    }, { threshold: 0 }).observe(heroForm);
+    const closeObs = new IntersectionObserver((entries) => {
+      entries.forEach((e) => seen.set(e.target, e.isIntersecting));
+      update();
+    }, { rootMargin: '0px 0px -10% 0px' });
+    closeObs.observe(closeForm);
+    dock.update = update;
   }
 
   // Waitlist.
@@ -206,8 +180,9 @@
         });
         if (res.status === 429) throw new Error('Too many tries. Give it a few minutes.');
         if (!res.ok) throw new Error('Something went wrong. Try again.');
-        form.classList.add('done');
-        note.textContent = "We'll email you when WildCard opens.";
+        // Both forms flip, so the page never asks twice.
+        document.querySelectorAll('form.waitlist').forEach((f) => f.classList.add('done'));
+        if (dock && dock.update) dock.update();
       } catch (err) {
         note.textContent = err instanceof TypeError ? 'You look offline. Try again.' : err.message;
         note.classList.add('error');

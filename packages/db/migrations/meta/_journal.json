@@ -71,6 +71,20 @@
       "when": 1794780058414,
       "tag": "0009_payout_provider_account",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795217324357,
+      "tag": "0010_product_prices",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795285785249,
+      "tag": "0011_pack_shelf",
+      "breakpoints": true
     }
   ]
 }

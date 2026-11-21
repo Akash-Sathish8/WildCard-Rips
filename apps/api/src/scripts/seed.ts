@@ -23,6 +23,7 @@ import {
   formatUsd,
   intakeItem,
   parseSeedKey,
+  solveVolatility,
   solveWeights,
   startDeposit,
   type Actor,
@@ -149,9 +150,14 @@ async function main() {
             units.push({ id: item.id, fmv: item.fmvCents! });
           }
         }
-        const solved = solveWeights(units.map((u) => u.fmv), { priceCents: spec.priceCents, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 });
+        const band = { priceCents: spec.priceCents, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 };
+        const values = units.map((u) => u.fmv);
+        const solved = solveWeights(values, band);
         if (!solved.ok) throw new Error(`pack ${spec.slug}: its pool can't reach 90% EV (${solved.reason})`);
         const weights = solved.weights;
+        // Steady and Wild odds; a level that can't reach its target is left unsolved (not offered).
+        const steady = solveVolatility(values, band, 'steady');
+        const wild = solveVolatility(values, band, 'wild');
         const pack = await createPack(ctx, actor, {
           slug: spec.slug,
           name: spec.name,
@@ -164,7 +170,12 @@ async function main() {
           evBandLowBps: 8500,
           evBandHighBps: 9500,
         });
-        const check = await addToPool(ctx, actor, pack.id, units.map((u, i) => ({ itemId: u.id, weight: weights[i]! })));
+        const check = await addToPool(
+          ctx,
+          actor,
+          pack.id,
+          units.map((u, i) => ({ itemId: u.id, weight: weights[i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild.ok ? wild.weights[i]! : null })),
+        );
         await activatePack(ctx, actor, pack.id);
         created += 1;
         console.log(`${catalog.categoryId.padEnd(12)} ${spec.name.padEnd(15)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  EV ${check.ok ? (check.ratioBps / 100).toFixed(2) : '?'}%`);

@@ -12,7 +12,9 @@ import Foundation
 ///   DEMO_EXPLAINER_PAGE   0-3: which explainer page to open on
 ///   DEMO_ADDRESS      search | manual: open the address step searching or with fields filled
 ///   DEMO_PACK         pack slug for pack/rip (her-daily-wear etc. switch to the For Her shelf)
-///   DEMO_AUDIENCE     him | her: which shelf the Packs tab shows
+///   DEMO_SHELF        categoryId:shelf, e.g. fragrances:her: which shelf the Packs tab shows
+///   DEMO_AUDIENCE     him | her (legacy alias for DEMO_SHELF=fragrances:<value>)
+///   DEMO_VOLATILITY   steady | classic | wild: the odds picked on the pack page
 ///   DEMO_SCROLL       top | middle | bottom (on the collection, bottom = the last shelf)
 ///   DEMO_SIGNIN_STEP  email | code (alias for DEMO_ONBOARDING_STEP)
 ///   DEMO_RIP_STAGE    decision | sold | vaulted | error (the opening plays itself; sold and

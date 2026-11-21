@@ -16,6 +16,7 @@ import { getUserCashBalance, getUserCashHistory } from '../ledger/ledger';
 import type { Cents } from '../money';
 import { chanceAtLeastPpm, expectedValue, oddsFor, type EvEntry } from '../packs/ev';
 import type { PoolRow } from '../packs/pool';
+import { poolAt, VOLATILITIES, VOLATILITY_LABEL, type Volatility } from '../packs/volatility';
 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 export const RARITIES: readonly Rarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
@@ -92,6 +93,8 @@ export interface PullViewDto {
   fairness: FairnessProofDto;
   createdAt: string;
   soldForCents: string | null;
+  /** The odds the pull was drawn with ('steady' | 'classic' | 'wild'); fairness.poolSnapshot holds those weights. */
+  volatility: Volatility;
 }
 
 export interface PackSummaryDto {
@@ -120,6 +123,16 @@ export interface PackSummaryDto {
   poolSize: number;
   chanceAtLeastPricePpm: number;
   topItems: ItemCardDto[];
+  /** Steady / Classic / Wild, always all three; `available` false until a level is solved. The top-level EV fields are Classic's. */
+  volatilities: VolatilityDto[];
+}
+
+export interface VolatilityDto {
+  id: Volatility;
+  label: string;
+  available: boolean;
+  evRatioBps: number;
+  chanceAtLeastPricePpm: number;
 }
 
 export interface OddsRowDto {
@@ -127,6 +140,8 @@ export interface OddsRowDto {
   rarity: Rarity;
   weight: number;
   probabilityPpm: number;
+  /** This item's chance at each level (null where the level isn't offered). */
+  probabilityPpmBy: Record<Volatility, number | null>;
 }
 
 export interface PackDetailDto extends PackSummaryDto {
@@ -134,6 +149,8 @@ export interface PackDetailDto extends PackSummaryDto {
   evBand: { targetBps: number; lowBps: number; highBps: number };
   odds: OddsRowDto[];
   rarityOdds: { rarity: Rarity; probabilityPpm: number }[];
+  /** Tier odds at each level (null where the level isn't offered). `rarityOdds` is Classic. */
+  rarityOddsBy: Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>;
   fairness: FairnessStateDto | null;
 }
 
@@ -186,6 +203,30 @@ function shelfOf(ctx: CoreContext, pack: Pick<PackRow, 'categoryId' | 'shelf'>):
   return { shelf: pack.shelf, shelfLabel: shelf?.label ?? manifest?.displayName ?? '', palette: shelf?.palette ?? 'standard' };
 }
 
+function volatilityDto(pack: PackRow, pool: readonly PoolRow[], level: Volatility): VolatilityDto {
+  const odds = poolAt(pool, level);
+  const entries: EvEntry[] = (odds ?? []).map((p) => ({ itemId: p.itemId, weight: p.weight, fmvCents: p.fmvCents }));
+  const ev = odds ? expectedValue(entries) : null;
+  return {
+    id: level,
+    label: VOLATILITY_LABEL[level],
+    available: ev !== null,
+    evRatioBps: ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0,
+    chanceAtLeastPricePpm: ev ? chanceAtLeastPpm(entries, pack.priceCents) : 0,
+  };
+}
+
+function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): { rarity: Rarity; probabilityPpm: number }[] {
+  const byRarity = new Map<Rarity, bigint>(RARITIES.map((r) => [r, 0n]));
+  let total = 0n;
+  for (const p of pool) {
+    const r = rarityFor(p.fmvCents ?? 0n, pack.priceCents);
+    byRarity.set(r, byRarity.get(r)! + BigInt(p.weight));
+    total += BigInt(p.weight);
+  }
+  return RARITIES.map((rarity) => ({ rarity, probabilityPpm: total === 0n ? 0 : Number((byRarity.get(rarity)! * 1_000_000n) / total) }));
+}
+
 function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[]): PackSummaryDto {
   const entries: EvEntry[] = pool.map((p) => ({ itemId: p.itemId, weight: p.weight, fmvCents: p.fmvCents }));
   const ev = expectedValue(entries);
@@ -210,6 +251,7 @@ function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[]): PackSummar
     poolSize: pool.length,
     chanceAtLeastPricePpm: chanceAtLeastPpm(entries, pack.priceCents),
     topItems: top.map((p) => poolRowCard(ctx, p)),
+    volatilities: VOLATILITIES.map((level) => volatilityDto(pack, pool, level)),
   };
 }
 
@@ -224,6 +266,8 @@ async function loadPools(db: DbOrTx, packIds: string[]): Promise<Map<string, Poo
       entryId: pe.id,
       itemId: pe.itemId,
       weight: pe.weight,
+      weightSteady: pe.weightSteady,
+      weightWild: pe.weightWild,
       title: i.title,
       categoryId: i.categoryId,
       itemStatus: i.status,
@@ -271,30 +315,26 @@ export async function getPackDetail(ctx: CoreContext, packId: string, userId: st
   const pool = (await loadPools(ctx.db, [pack.id])).get(pack.id) ?? [];
   const summary = summarize(ctx, pack, pool);
   const { totalWeight, rows } = oddsFor(pool);
+  const levelPools = Object.fromEntries(VOLATILITIES.map((level) => [level, poolAt(pool, level)])) as Record<Volatility, PoolRow[] | null>;
+  const levelRows = Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? oddsFor(levelPools[level]).rows : null])) as Record<Volatility, { probabilityPpm: number }[] | null>;
   const odds: OddsRowDto[] = pool
     .map((p, idx) => ({
       item: poolRowCard(ctx, p),
       rarity: rarityFor(p.fmvCents ?? 0n, pack.priceCents),
       weight: p.weight,
       probabilityPpm: rows[idx]!.probabilityPpm,
+      probabilityPpmBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelRows[level]?.[idx]?.probabilityPpm ?? null])) as Record<Volatility, number | null>,
       fmv: p.fmvCents ?? 0n,
     }))
     .sort((a, b) => (b.fmv > a.fmv ? 1 : b.fmv < a.fmv ? -1 : 0))
     .map(({ fmv: _fmv, ...row }) => row);
-  const rarityWeight = new Map<Rarity, bigint>(RARITIES.map((r) => [r, 0n]));
-  for (const p of pool) {
-    const r = rarityFor(p.fmvCents ?? 0n, pack.priceCents);
-    rarityWeight.set(r, rarityWeight.get(r)! + BigInt(p.weight));
-  }
   return {
     ...summary,
     totalWeight: totalWeight.toString(),
     evBand: { targetBps: pack.targetEvBps, lowBps: pack.evBandLowBps, highBps: pack.evBandHighBps },
     odds,
-    rarityOdds: RARITIES.map((rarity) => ({
-      rarity,
-      probabilityPpm: totalWeight === 0n ? 0 : Number((rarityWeight.get(rarity)! * 1_000_000n) / totalWeight),
-    })),
+    rarityOdds: rarityOddsOf(pack, pool),
+    rarityOddsBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? rarityOddsOf(pack, levelPools[level]) : null])) as Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>,
     fairness: userId ? fairnessStateDto(await getActiveSeed(ctx, userId)) : null,
   };
 }
@@ -362,6 +402,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
       },
       createdAt: pull.createdAt.toISOString(),
       soldForCents: pull.soldForCents?.toString() ?? null,
+      volatility: (VOLATILITIES as readonly string[]).includes(pull.volatility) ? (pull.volatility as Volatility) : 'classic',
     };
   });
 }

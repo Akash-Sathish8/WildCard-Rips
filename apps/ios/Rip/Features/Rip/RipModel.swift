@@ -25,6 +25,8 @@ final class RipModel {
     }
 
     let pack: PackSummary
+    /// The odds the player picked on the pack page.
+    let volatility: Volatility
     private let api: APIClient
     private let onBalance: (Cents) -> Void
     private let onHoldingsChanged: () -> Void
@@ -34,7 +36,8 @@ final class RipModel {
     private var purchaseKey = IdempotencyKey.make("purchase")
     private var sellKey = IdempotencyKey.make("sell")
 
-    init(pack: PackSummary, api: APIClient, onBalance: @escaping (Cents) -> Void, onHoldingsChanged: @escaping () -> Void) {
+    init(pack: PackSummary, volatility: Volatility = .classic, api: APIClient, onBalance: @escaping (Cents) -> Void, onHoldingsChanged: @escaping () -> Void) {
+        self.volatility = volatility
         self.pack = pack
         self.api = api
         self.onBalance = onBalance
@@ -55,7 +58,7 @@ final class RipModel {
         guard purchase == .idle || purchaseError != nil else { return }
         purchase = .buying
         do {
-            let res = try await api.purchase(packId: pack.id, expectedPrice: pack.priceCents, idempotencyKey: purchaseKey)
+            let res = try await api.purchase(packId: pack.id, expectedPrice: pack.priceCents, idempotencyKey: purchaseKey, volatility: volatility)
             purchase = .bought(res.pull)
             onBalance(res.balanceCents)
         } catch let e as APIError {

@@ -131,9 +131,11 @@ final class LiveAPIClient: APIClient {
 
     // MARK: Money movements (idempotent)
 
-    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String) async throws -> PurchaseResponse {
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility) async throws -> PurchaseResponse {
         var body: [String: String] = [:]
         if let expectedPrice { body["expectedPriceCents"] = String(expectedPrice.value) }
+        // Classic goes unsent: the same request as before volatility, so older servers accept it.
+        if volatility != .classic { body["volatility"] = volatility.rawValue }
         return try await send("POST", "/packs/\(packId)/purchase", body: body, idempotencyKey: idempotencyKey)
     }
 

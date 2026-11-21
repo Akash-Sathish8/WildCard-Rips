@@ -7,6 +7,7 @@ import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { activateLocked, loadActivePool, lockPack, type PackRow } from '../packs/pool';
 import { solveWeights } from '../packs/solve';
+import { solveVolatility, type Volatility } from '../packs/volatility';
 import type { FeedRow } from './feed';
 
 /** A price may move at most this much (in bps of the current value) in one run without review. */
@@ -57,8 +58,10 @@ export interface PackReport {
   restored: Array<{ itemId: string; productKey: string | null }>;
   /** Units worth at least the pack's target EV: the bottles that hold its payout up. */
   headroom: number;
-  /** 1 - expected supplier cost / price, when every bottle in the pool has a cost. */
+  /** 1 - expected supplier cost / price at Classic odds, when every bottle in the pool has a cost. */
   marginBps: number | null;
+  /** Payout of each volatility level after the run (bps of price); null where the level isn't offered. */
+  levelsBps: Record<Volatility, number | null>;
 }
 
 export interface RebalanceReport {
@@ -99,13 +102,13 @@ function movedTooFar(from: Cents | null, to: Cents): boolean {
   return diff * 10_000n > from * BigInt(MAX_MOVE_BPS);
 }
 
-function weightsHash(rows: ReadonlyArray<{ entryId: string; weight: number }>): string {
+function weightsHash(rows: ReadonlyArray<{ entryId: string; weight: number; weightSteady?: number | null; weightWild?: number | null }>): string {
   const h = createHash('sha256');
-  for (const r of [...rows].sort((a, b) => (a.entryId < b.entryId ? -1 : 1))) h.update(`${r.entryId}:${r.weight};`);
+  for (const r of [...rows].sort((a, b) => (a.entryId < b.entryId ? -1 : 1))) h.update(`${r.entryId}:${r.weight}:${r.weightSteady ?? ''}:${r.weightWild ?? ''};`);
   return h.digest('hex').slice(0, 16);
 }
 
-const values = (rows: SQL[]) => sql.join(rows, sql`, `);
+const valuesSql = (rows: SQL[]) => sql.join(rows, sql`, `);
 
 /**
  * Reprice every bottle from the feed (rounded up to the dollar) and re-solve every pack's odds back
@@ -222,6 +225,7 @@ function emptyPackReport(pack: PackRow, outcome: PackReport['outcome'], note?: s
     restored: [],
     headroom: 0,
     marginBps: null,
+    levelsBps: { steady: null, classic: null, wild: null },
   };
 }
 
@@ -336,7 +340,7 @@ async function rebalancePack(
     const source = `feed:${feed ? opts.feed!.name : 'none'}`;
     await tx.execute(sql`
       UPDATE items SET oracle_fmv_cents = v.cents, oracle_fmv_source = ${source}, oracle_fmv_at = v.as_of, updated_at = ${now.toISOString()}::timestamptz
-      FROM (VALUES ${values(priceChanges.map((p) => sql`(${p.itemId}::uuid, ${p.toCents}::bigint, ${p.asOf.toISOString()}::timestamptz)`))}) AS v(id, cents, as_of)
+      FROM (VALUES ${valuesSql(priceChanges.map((p) => sql`(${p.itemId}::uuid, ${p.toCents}::bigint, ${p.asOf.toISOString()}::timestamptz)`))}) AS v(id, cents, as_of)
       WHERE items.id = v.id`);
     await tx.insert(schema.priceQuotes).values(
       priceChanges.map((p) => ({ itemId: p.itemId, cents: BigInt(p.toCents), source, asOf: p.asOf, components: { previousCents: p.fromCents, rounding: 'ceil_dollar' } })),
@@ -345,13 +349,13 @@ async function rebalancePack(
   if (pulls.length) {
     await tx.execute(sql`
       UPDATE pool_entries SET status = 'removed', removed_at = ${now.toISOString()}::timestamptz, removed_reason = v.reason
-      FROM (VALUES ${values(pulls.map((p) => sql`(${p.entryId}::uuid, ${p.reason})`))}) AS v(id, reason)
+      FROM (VALUES ${valuesSql(pulls.map((p) => sql`(${p.entryId}::uuid, ${p.reason})`))}) AS v(id, reason)
       WHERE pool_entries.id = v.id AND pool_entries.status = 'active'`);
   }
   if (reasonChanges.length) {
     await tx.execute(sql`
       UPDATE pool_entries SET removed_reason = v.reason
-      FROM (VALUES ${values(reasonChanges.map((p) => sql`(${p.entryId}::uuid, ${p.reason})`))}) AS v(id, reason)
+      FROM (VALUES ${valuesSql(reasonChanges.map((p) => sql`(${p.entryId}::uuid, ${p.reason})`))}) AS v(id, reason)
       WHERE pool_entries.id = v.id AND pool_entries.status = 'removed'`);
   }
   if (restores.length) {
@@ -369,17 +373,32 @@ async function rebalancePack(
   let statusAfter = pack.status;
   let afterRatio: number | null = beforeCheck.ratioBps;
   let finalPool = pool;
+  const levelsBps: Record<Volatility, number | null> = { steady: null, classic: null, wild: null };
   if (solved?.ok) {
-    const changed = pool.map((p, i) => ({ entryId: p.entryId, weight: solved.weights[i]! })).filter((w, i) => w.weight !== pool[i]!.weight);
+    // Steady and Wild ride along with Classic. A level that can't reach its own target is
+    // withdrawn (null weights: not offered) rather than pausing the whole pack.
+    const values = pool.map((p) => p.fmvCents!);
+    const steady = solveVolatility(values, pack, 'steady');
+    const wild = solveVolatility(values, pack, 'wild');
+    const next = pool.map((p, i) => ({
+      entryId: p.entryId,
+      weight: solved.weights[i]!,
+      weightSteady: steady.ok ? steady.weights[i]! : null,
+      weightWild: wild.ok ? wild.weights[i]! : null,
+    }));
+    const changed = next.filter((w, i) => w.weight !== pool[i]!.weight || w.weightSteady !== pool[i]!.weightSteady || w.weightWild !== pool[i]!.weightWild);
     weightsChanged = changed.length;
     if (changed.length) {
       await tx.execute(sql`
-        UPDATE pool_entries SET weight = v.weight
-        FROM (VALUES ${values(changed.map((w) => sql`(${w.entryId}::uuid, ${w.weight}::int)`))}) AS v(id, weight)
+        UPDATE pool_entries SET weight = v.weight, weight_steady = v.steady, weight_wild = v.wild
+        FROM (VALUES ${valuesSql(changed.map((w) => sql`(${w.entryId}::uuid, ${w.weight}::int, ${w.weightSteady}::int, ${w.weightWild}::int)`))}) AS v(id, weight, steady, wild)
         WHERE pool_entries.id = v.id`);
     }
-    finalPool = pool.map((p, i) => ({ ...p, weight: solved.weights[i]! }));
+    finalPool = pool.map((p, i) => ({ ...p, weight: next[i]!.weight, weightSteady: next[i]!.weightSteady, weightWild: next[i]!.weightWild }));
     afterRatio = solved.check.ratioBps;
+    levelsBps.classic = solved.check.ratioBps;
+    levelsBps.steady = steady.ok ? steady.check.ratioBps : null;
+    levelsBps.wild = wild.ok ? wild.check.ratioBps : null;
     if (autoPaused) {
       await activateLocked(tx, { type: 'system', name: 'rebalance' }, pack, finalPool, now);
       statusAfter = 'active';
@@ -468,6 +487,7 @@ async function rebalancePack(
       restored: restores.map(({ itemId, productKey }) => ({ itemId, productKey })),
       headroom,
       marginBps,
+      levelsBps,
     },
   };
 }
@@ -504,7 +524,7 @@ async function repriceUnpooledItems(ctx: CoreContext, feed: Map<string, FeedRow>
       await tx.select({ id: it.id }).from(it).where(inArray(it.id, chunk.map((c) => c.id))).orderBy(asc(it.id)).for('update');
       await tx.execute(sql`
         UPDATE items SET oracle_fmv_cents = v.cents, oracle_fmv_source = ${source}, oracle_fmv_at = v.as_of, updated_at = ${ctx.now().toISOString()}::timestamptz
-        FROM (VALUES ${values(chunk.map((c) => sql`(${c.id}::uuid, ${c.to.toString()}::bigint, ${c.asOf.toISOString()}::timestamptz)`))}) AS v(id, cents, as_of)
+        FROM (VALUES ${valuesSql(chunk.map((c) => sql`(${c.id}::uuid, ${c.to.toString()}::bigint, ${c.asOf.toISOString()}::timestamptz)`))}) AS v(id, cents, as_of)
         WHERE items.id = v.id`);
       await tx.insert(schema.priceQuotes).values(chunk.map((c) => ({ itemId: c.id, cents: c.to, source, asOf: c.asOf, components: { previousCents: c.oracleCents?.toString() ?? null, rounding: 'ceil_dollar' } })));
     });

@@ -225,6 +225,25 @@ before 99% of the world."**
 | **Collector Crypt** | Solana tokenized graded cards, gacha | Record weeks of 215k pack opens, $50M+ revenue; MoonPay PayBox plugin |
 | Godpack (YC W27), Tash Cards (YC S26), Beezie, blockrips, Rarible Gacha, top.market, renaiss, deadstock | Other rip/gacha players | Robby worked with Godpack and Tash; the site redesign used several as references |
 
+### Competitor payouts (research 2026-11-21; sources in the session report)
+
+Few platforms publish EV; when they do, it's in their own valuation and then cut by an 85–93% buyback.
+
+| Platform | Stated EV | Buyback | Volatility choice |
+|---|---|---|---|
+| Trove | not published (~93% estimated from a Starter odds table) | 100% for 2 min, 90% to 24h, 80% after (same as ours) | no |
+| Arena Club | not published | 90% of its own estimate; "Slab Safe" paid floor | Slab Safe only |
+| Courtyard | 96% of price in its own FMV (third-party) | 90% for 7 days (~86% cash) | no |
+| Collector Crypt / Rarible gacha | ~100–101% card EV; ~93% returned overall | 85–93% of "insured value" | no |
+| Tilt Rips | markets "100% EV" (unverified) | 90% | Conservative / Speculative / Risky / Full Tilt |
+| Rips by Triumph | not published | "100% FMV" (one measurement ~92% of eBay) | volatility setting |
+| Fanatics, GameStop, Repackz | not published | 90% minus 6% ≈ 84–85% | no |
+
+Market-wide (Crypto.com Research, Q3 2026): buyback payouts ≈ 86% of pack sales. Takeaway: our 90% EV
+× 100% instant buyback = 90% cash back beats most, but a headline "88%/90%" reads low next to "96–100%"
+claims; lead with cash back, name the FMV source, and our 88/90/92 is the only volatility choice that
+changes EV. Icybox: not found.
+
 ### WildCard's angle
 
 - **Fragrance, and the only rip company catering to women** (For Her shelf, priced for women's market).

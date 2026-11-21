@@ -149,6 +149,30 @@ import Testing
         #expect(wallet.unplayedCents == Cents(100_000) - pack.priceCents)
     }
 
+    @Test func everyPackOffersThreeLevelsOnTheirOwnPayouts() async throws {
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        for summary in try await api.packs() {
+            let detail = try await api.pack(id: summary.id)
+            let levels = Dictionary(uniqueKeysWithValues: detail.volatilityOptions.map { ($0.id, $0) })
+            #expect(levels.count == 3 && levels.values.allSatisfy(\.available), "\(detail.slug)")
+            #expect(abs(levels[.steady]!.evRatioBps - 8_800) <= 60, "\(detail.slug) steady \(levels[.steady]!.evRatioBps)")
+            #expect(abs(levels[.wild]!.evRatioBps - 9_200) <= 60, "\(detail.slug) wild \(levels[.wild]!.evRatioBps)")
+            let legendary = { (l: Volatility) in detail.rarityOdds(at: l).first { $0.rarity == .legendary }!.probabilityPpm }
+            #expect(legendary(.steady) <= legendary(.classic) && legendary(.classic) <= legendary(.wild), "\(detail.slug)")
+        }
+    }
+
+    @Test func aWildRipDrawsWithWildOdds() async throws {
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        let pack = try await api.packs().first { $0.slug == "niche-reserve" }!
+        let bought = try await api.purchase(packId: pack.id, expectedPrice: pack.priceCents, idempotencyKey: "buy-wild-1234", volatility: .wild)
+        #expect(bought.pull.volatility == .wild)
+        let classic = try await api.pack(id: pack.id).odds.reduce(0) { $0 + $1.weight }
+        #expect(bought.pull.fairness.totalWeight != String(classic))
+    }
+
     @Test func packsSitNearNinetyPercent() async throws {
         let api = MockAPIClient(signedIn: true)
         api.latency = .zero
@@ -485,7 +509,7 @@ import Testing
         func categories() async throws -> [Rip.Category] { try offline() }
         func packs() async throws -> [PackSummary] { try offline() }
         func pack(id: String) async throws -> PackDetail { try offline() }
-        func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String) async throws -> PurchaseResponse { try offline() }
+        func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility) async throws -> PurchaseResponse { try offline() }
         func pulls(limit: Int) async throws -> [PullView] { try offline() }
         func pull(id: String) async throws -> PullView { try offline() }
         func sell(pullId: String, expectedOffer: Cents?, idempotencyKey: String) async throws -> SellResponse { try offline() }

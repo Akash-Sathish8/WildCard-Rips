@@ -384,7 +384,7 @@ final class MockAPIClient: APIClient {
 
     // MARK: Money
 
-    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String) async throws -> PurchaseResponse {
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility) async throws -> PurchaseResponse {
         try await pause()
         if let replay = idempotent[idempotencyKey] {
             return PurchaseResponse(pull: refreshed(replay.pull.id) ?? replay.pull, balanceCents: balance, replayed: true)
@@ -398,7 +398,9 @@ final class MockAPIClient: APIClient {
             throw APIError.server(status: 402, code: "INSUFFICIENT_FUNDS", message: "Not enough balance for this pack.")
         }
 
-        let pool = poolEntries(pack)
+        guard let pool = poolEntries(pack, volatility) else {
+            throw APIError.server(status: 400, code: "VALIDATION", message: "\(volatility.label) odds aren't available for this pack right now.")
+        }
         var draw: FairnessVerifier.Draw
         var usedNonce: Int
         var attempts = 0
@@ -430,7 +432,7 @@ final class MockAPIClient: APIClient {
             id: pullId, packId: pack.id, packName: pack.name, status: .revealed, priceCents: price,
             fmvAtRevealCents: card.fmvCents, rarity: MockCatalog.rarity(fmv: card.fmvCents, price: price), item: card,
             buyback: offer(fmv: card.fmvCents, createdAt: created, status: .revealed), fairness: proof,
-            createdAt: created, soldForCents: nil
+            createdAt: created, soldForCents: nil, volatility: volatility
         )
         pulls[pullId] = StoredPull(view: view, fmv: card.fmvCents, createdAt: created)
         order.append(pullId)
@@ -592,8 +594,20 @@ final class MockAPIClient: APIClient {
         "\(pack.slug):\(index):\(pack.pool[index].item.key)"
     }
 
-    private func poolEntries(_ pack: MockCatalog.Pack) -> [PoolEntry] {
-        pack.pool.indices.map { PoolEntry(itemId: itemId(pack, $0), weight: pack.pool[$0].weight) }
+    private func poolEntries(_ pack: MockCatalog.Pack, _ level: Volatility = .classic) -> [PoolEntry]? {
+        guard let weights = weights(pack, level) else { return nil }
+        return pack.pool.indices.map { PoolEntry(itemId: itemId(pack, $0), weight: weights[$0]) }
+    }
+
+    /// Steady and Wild weights per pack, solved once (Classic is the catalog's mockWeight).
+    private var levelWeights: [String: [Volatility: [Int]?]] = [:]
+
+    private func weights(_ pack: MockCatalog.Pack, _ level: Volatility) -> [Int]? {
+        if level == .classic { return pack.pool.map(\.weight) }
+        if let cached = levelWeights[pack.id]?[level] { return cached }
+        let solved = VolatilitySolver.weights(values: pack.pool.map(\.item.fmv), price: pack.price, targetBps: 9_000, level: level)
+        levelWeights[pack.id, default: [:]][level] = .some(solved)
+        return solved
     }
 
     private func itemFor(itemId: String, pack: MockCatalog.Pack) -> MockCatalog.Fragrance {
@@ -621,13 +635,41 @@ final class MockAPIClient: APIClient {
         let rarityOdds = Rarity.allCases.map { r in
             RarityOdds(rarity: r, probabilityPpm: odds.filter { $0.rarity == r }.reduce(0) { $0 + $1.weight } * 1_000_000 / total)
         }
+        // Every level's odds, the way the server sends them.
+        let values = pack.pool.map(\.item.fmv)
+        var options: [VolatilityOption] = []
+        var rarityBy: [String: [RarityOdds]?] = [:]
+        var ppmBy: [String: [String: Int?]] = [:] // itemId -> level -> ppm
+        for level in Volatility.allCases {
+            guard let w = weights(pack, level) else {
+                options.append(VolatilityOption(id: level, label: level.label, available: false, evRatioBps: 0, chanceAtLeastPricePpm: 0))
+                rarityBy[level.rawValue] = .some(nil)
+                continue
+            }
+            let t = w.reduce(0, +)
+            let beat = pack.pool.indices.filter { pack.pool[$0].item.fmv >= pack.price }.reduce(0) { $0 + w[$1] }
+            options.append(VolatilityOption(id: level, label: level.label, available: true,
+                                            evRatioBps: VolatilitySolver.ratioBps(values: values, weights: w, price: pack.price),
+                                            chanceAtLeastPricePpm: Int(Int64(beat) * 1_000_000 / Int64(t))))
+            rarityBy[level.rawValue] = Rarity.allCases.map { r in
+                let sum = pack.pool.indices.filter { MockCatalog.rarity(fmv: Cents(pack.pool[$0].item.fmv), price: price) == r }.reduce(Int64(0)) { $0 + Int64(w[$1]) }
+                return RarityOdds(rarity: r, probabilityPpm: Int(sum * 1_000_000 / Int64(t)))
+            }
+            for i in pack.pool.indices { ppmBy[itemId(pack, i), default: [:]][level.rawValue] = Int(Int64(w[i]) * 1_000_000 / Int64(t)) }
+        }
+        let leveledOdds = odds.map { row -> OddsRow in
+            var r = row
+            r.probabilityPpmBy = ppmBy[row.item.id]
+            return r
+        }
         return PackDetail(
             id: pack.id, slug: pack.slug, name: pack.name, description: pack.description, categoryId: "fragrances", tier: pack.tier,
             shelf: pack.audience, shelfLabel: pack.audience == "her" ? "For Her" : "For Him", palette: pack.audience == "her" ? "rose" : "standard",
             priceCents: price, imageUrl: nil, status: .active, evCents: ev, evRatioBps: evBps, poolSize: pack.pool.count,
             chanceAtLeastPricePpm: atLeast * 1_000_000 / total, topItems: Array(odds.prefix(3).map(\.item)),
             totalWeight: String(total), evBand: EvBand(targetBps: 9_000, lowBps: 8_500, highBps: 9_500),
-            odds: odds, rarityOdds: rarityOdds, fairness: signedIn ? fairness : nil
+            odds: leveledOdds, rarityOdds: rarityOdds, fairness: signedIn ? fairness : nil,
+            volatilities: options, rarityOddsBy: rarityBy
         )
     }
 

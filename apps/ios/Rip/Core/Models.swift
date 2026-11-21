@@ -193,6 +193,8 @@ struct PullView: Codable, Hashable, Sendable, Identifiable {
     let fairness: FairnessProof
     let createdAt: Date
     let soldForCents: Cents?
+    /// The odds it was drawn with (absent from servers before volatility = Classic).
+    var volatility: Volatility? = nil
 }
 
 enum PackStatus: String, Codable, Sendable { case active, paused }
@@ -218,6 +220,8 @@ struct PackSummary: Codable, Hashable, Sendable, Identifiable {
     let poolSize: Int
     let chanceAtLeastPricePpm: Int
     let topItems: [ItemCard]
+    /// Steady, Classic, Wild (absent from servers before volatility).
+    var volatilities: [VolatilityOption]? = nil
 
     /// `categoryId:shelf`, the key the Packs screen stores and links by ("fragrances:her").
     var shelfKey: String { "\(categoryId):\(shelf ?? "")" }
@@ -227,7 +231,49 @@ struct OddsRow: Codable, Hashable, Sendable {
     let item: ItemCard
     let rarity: Rarity
     let weight: Int
+    /// Classic.
     let probabilityPpm: Int
+    /// This item's chance at each level (missing or nil where the level isn't offered).
+    var probabilityPpmBy: [String: Int?]? = nil
+}
+
+/// The odds a player picks before a rip: same pack and price, different spread. Wild pays back a
+/// little more (docs/api-contract.md `Volatility`). Unknown values decode as Classic.
+enum Volatility: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
+    case steady, classic, wild
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .steady: "Steady"
+        case .classic: "Classic"
+        case .wild: "Wild"
+        }
+    }
+
+    /// One line under the picker.
+    var caption: String {
+        switch self {
+        case .steady: "Most pulls land near the price."
+        case .classic: "The standard odds."
+        case .wild: "Long shots at the top items. Pays back a bit more."
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        self = Volatility(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .classic
+    }
+}
+
+/// One of a pack's three levels.
+struct VolatilityOption: Codable, Hashable, Sendable, Identifiable {
+    let id: Volatility
+    let label: String
+    /// False until the level is solved for this pack's pool.
+    let available: Bool
+    let evRatioBps: Int
+    let chanceAtLeastPricePpm: Int
 }
 
 struct RarityOdds: Codable, Hashable, Sendable {
@@ -264,11 +310,29 @@ struct PackDetail: Codable, Hashable, Sendable, Identifiable {
     let odds: [OddsRow]
     let rarityOdds: [RarityOdds]
     let fairness: FairnessState?
+    var volatilities: [VolatilityOption]? = nil
+    /// Tier odds at each level (missing or nil where the level isn't offered).
+    var rarityOddsBy: [String: [RarityOdds]?]? = nil
 
     var summary: PackSummary {
         PackSummary(id: id, slug: slug, name: name, description: description, categoryId: categoryId, tier: tier,
                     shelf: shelf, shelfLabel: shelfLabel, palette: palette, priceCents: priceCents, imageUrl: imageUrl, status: status, evCents: evCents, evRatioBps: evRatioBps,
-                    poolSize: poolSize, chanceAtLeastPricePpm: chanceAtLeastPricePpm, topItems: topItems)
+                    poolSize: poolSize, chanceAtLeastPricePpm: chanceAtLeastPricePpm, topItems: topItems, volatilities: volatilities)
+    }
+
+    /// The pack's levels (Classic only, from a server before volatility).
+    var volatilityOptions: [VolatilityOption] {
+        volatilities ?? [VolatilityOption(id: .classic, label: "Classic", available: true, evRatioBps: evRatioBps, chanceAtLeastPricePpm: chanceAtLeastPricePpm)]
+    }
+
+    /// The level a rip uses: the player's choice when this pack offers it, else Classic.
+    func effectiveLevel(_ chosen: Volatility) -> Volatility {
+        volatilityOptions.contains { $0.id == chosen && $0.available } ? chosen : .classic
+    }
+
+    /// Tier odds at a level (Classic's when the level isn't there).
+    func rarityOdds(at level: Volatility) -> [RarityOdds] {
+        (rarityOddsBy?[level.rawValue] ?? nil) ?? rarityOdds
     }
 }
 

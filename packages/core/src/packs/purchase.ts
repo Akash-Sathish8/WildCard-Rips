@@ -10,8 +10,9 @@ import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
 import { postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
-import { checkEvBand, type EvCheck } from './ev';
-import { applyEvGuard, enforceEvBand, loadActivePool, lockPack } from './pool';
+import type { EvCheck } from './ev';
+import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack } from './pool';
+import { poolAt, VOLATILITY_LABEL, type Volatility } from './volatility';
 
 export interface PurchaseInput {
   userId: string;
@@ -20,6 +21,8 @@ export interface PurchaseInput {
   geo: GeoContext;
   /** The price the client showed. If the pack price changed since, the purchase is refused. */
   expectedPriceCents?: Cents;
+  /** The odds the player picked. Default 'classic'. */
+  volatility?: Volatility;
 }
 
 export interface PurchaseResult {
@@ -52,6 +55,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
   if (!packMeta) throw new DomainError('NOT_FOUND', 'Pack not found');
   await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId });
 
+  const level: Volatility = input.volatility ?? 'classic';
   const alerts: Alert[] = [];
   try {
     const { result, replayed } = await inTransaction(ctx.db, (tx) =>
@@ -61,7 +65,8 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           principal: `user:${input.userId}`,
           scope: 'packs.purchase',
           key: input.idempotencyKey,
-          request: { packId: input.packId, expectedPriceCents: input.expectedPriceCents },
+          // Classic hashes exactly as before volatility existed, so keys from older clients still replay.
+          request: { packId: input.packId, expectedPriceCents: input.expectedPriceCents, ...(level !== 'classic' ? { volatility: level } : {}) },
         },
         async () => {
           alerts.length = 0; // a retried transaction starts clean
@@ -82,8 +87,10 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             .where(eq(schema.users.id, input.userId));
 
           const pool = await loadActivePool(tx, pack.id);
-          const pre = checkEvBand(pack, pool);
-          if (!pre.ok) throw new EvOutOfBand(pre);
+          const pre = firstLevelFailure(pack, pool);
+          if (pre) throw new EvOutOfBand(pre.check);
+          const odds = poolAt(pool, level);
+          if (!odds) throw new DomainError('VALIDATION', `${VOLATILITY_LABEL[level]} odds aren't available for this pack right now`, { volatility: level });
           const notAvailable = pool.find((p) => p.itemStatus !== 'available');
           if (notAvailable) throw new Error(`integrity: pooled item ${notAvailable.itemId} is ${notAvailable.itemStatus}`);
 
@@ -100,7 +107,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             serverSeed,
             clientSeed: seed.clientSeed,
             nonce,
-            pool: pool.map((p) => ({ entryId: p.entryId, itemId: p.itemId, weight: p.weight })),
+            pool: odds.map((p) => ({ entryId: p.entryId, itemId: p.itemId, weight: p.weight })),
           });
           const chosen = pool.find((p) => p.entryId === result.selected.entryId)!;
 
@@ -145,6 +152,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             totalWeight: result.totalWeight,
             poolSnapshot: result.snapshot,
             selectedIndex: result.selectedIndex,
+            volatility: level,
             purchaseTransactionId: sale.transactionId,
             createdAt: now,
           });

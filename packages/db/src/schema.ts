@@ -451,7 +451,11 @@ export const poolEntries = pgTable(
     itemId: uuid('item_id')
       .notNull()
       .references(() => items.id),
+    /** Classic odds (the default volatility). */
     weight: integer('weight').notNull(),
+    /** Steady and Wild odds (packages/core/src/packs/volatility.ts). Null until solved: that level isn't offered. */
+    weightSteady: integer('weight_steady'),
+    weightWild: integer('weight_wild'),
     status: poolEntryStatus('status').notNull().default('active'),
     addedAt: ts('added_at').notNull().defaultNow(),
     removedAt: ts('removed_at'),
@@ -470,6 +474,8 @@ export const poolEntries = pgTable(
       .on(t.itemId)
       .where(sql`${t.status} = 'active'`),
     check('pool_entries_weight_positive', sql`${t.weight} > 0`),
+    check('pool_entries_weight_steady_positive', sql`${t.weightSteady} IS NULL OR ${t.weightSteady} > 0`),
+    check('pool_entries_weight_wild_positive', sql`${t.weightWild} IS NULL OR ${t.weightWild} > 0`),
   ],
 );
 
@@ -542,6 +548,8 @@ export const pulls = pgTable(
     /** Pool at draw time in canonical order: [{ entryId, itemId, weight }]. */
     poolSnapshot: jsonb('pool_snapshot').$type<unknown>().notNull(),
     selectedIndex: integer('selected_index').notNull(),
+    /** The odds the player picked: 'steady' | 'classic' | 'wild'. poolSnapshot holds that level's weights. */
+    volatility: text('volatility').notNull().default('classic'),
     purchaseTransactionId: uuid('purchase_transaction_id')
       .notNull()
       .references(() => ledgerTransactions.id),
@@ -553,6 +561,7 @@ export const pulls = pgTable(
   },
   (t) => [
     uniqueIndex('pulls_seed_nonce_uq').on(t.seedId, t.nonce),
+    check('pulls_volatility_known', sql`${t.volatility} IN ('steady', 'classic', 'wild')`),
     // Backstop against double-pulls: an item can belong to at most one
     // un-sold pull at a time. (Sold items return to inventory and may be pulled again.)
     uniqueIndex('pulls_item_live_uq')

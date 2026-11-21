@@ -33,6 +33,7 @@ struct PullFairnessSheet: View {
                     ProofRow(label: "Nonce", value: String(pull.fairness.nonce))
                     ProofRow(label: "HMAC-SHA256", value: pull.fairness.hmacHex)
                     ProofRow(label: "Roll", value: "\(pull.fairness.roll) mod \(pull.fairness.totalWeight)")
+                    ProofRow(label: "Odds", value: (pull.volatility ?? .classic).label)
                 }
 
                 Section {

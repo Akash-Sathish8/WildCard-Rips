@@ -5,7 +5,7 @@
  */
 import { useCallback, useRef, useState } from 'react';
 import { ApiError, NETWORK_MESSAGE, api, newIdempotencyKey } from '../../api/client';
-import type { PackSummary, PullView, Shipment } from '../../api/types';
+import type { PackSummary, PullView, Shipment, Volatility } from '../../api/types';
 import { cents, type Cents } from '../../lib/money';
 
 export type Purchase =
@@ -37,7 +37,7 @@ export interface RipModel {
   reset(): void;
 }
 
-export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, onHoldingsChanged: () => void): RipModel {
+export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, onHoldingsChanged: () => void, volatility: Volatility = 'classic'): RipModel {
   const [purchase, setPurchaseState] = useState<Purchase>({ kind: 'idle' });
   const [decision, setDecisionState] = useState<Decision>({ kind: 'none' });
   // Mirrors of the state for the async flows (and the double-tap guard).
@@ -68,7 +68,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
     if (p.kind !== 'idle' && p.kind !== 'failed') return;
     setPurchase({ kind: 'buying' });
     try {
-      const res = await api.purchase(pack.id, pack.priceCents, purchaseKey.current);
+      const res = await api.purchase(pack.id, pack.priceCents, purchaseKey.current, volatility);
       setPurchase({ kind: 'bought', pull: res.pull });
       onBalanceRef.current(cents(res.balanceCents));
     } catch (e) {
@@ -79,7 +79,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
       // that same pull back.
       if (error.isDefiniteRefusal) purchaseKey.current = newIdempotencyKey('purchase');
     }
-  }, [pack.id, pack.priceCents, setPurchase]);
+  }, [pack.id, pack.priceCents, volatility, setPurchase]);
 
   const sell = useCallback(async (): Promise<Decision> => {
     const pull = currentPull();

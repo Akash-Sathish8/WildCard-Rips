@@ -138,6 +138,20 @@ export interface PullView {
   fairness: FairnessProof;
   createdAt: IsoDate;
   soldForCents: CentsString | null;
+  /** The odds it was drawn with. Absent from servers before volatility (= classic). */
+  volatility?: Volatility;
+}
+
+/** The odds a player picks before a rip: same pack and price, different spread (docs/api-contract.md). */
+export type Volatility = 'steady' | 'classic' | 'wild';
+
+export interface VolatilityOption {
+  id: Volatility;
+  label: string;
+  /** False until the level is solved for this pack's pool. */
+  available: boolean;
+  evRatioBps: number;
+  chanceAtLeastPricePpm: number;
 }
 
 export type PackStatus = 'active' | 'paused';
@@ -163,6 +177,8 @@ export interface PackSummary {
   poolSize: number;
   chanceAtLeastPricePpm: number;
   topItems: ItemCard[];
+  /** Steady, Classic, Wild in that order. Absent from servers before volatility. */
+  volatilities?: VolatilityOption[];
 }
 
 export interface OddsRow {
@@ -170,6 +186,8 @@ export interface OddsRow {
   rarity: Rarity;
   weight: number;
   probabilityPpm: number;
+  /** This item's chance at each level (null where the level isn't offered). */
+  probabilityPpmBy?: Record<Volatility, number | null>;
 }
 
 export interface PackDetail extends PackSummary {
@@ -177,6 +195,8 @@ export interface PackDetail extends PackSummary {
   evBand: { targetBps: number; lowBps: number; highBps: number };
   odds: OddsRow[];
   rarityOdds: { rarity: Rarity; probabilityPpm: number }[];
+  /** Tier odds at each level (null where the level isn't offered). */
+  rarityOddsBy?: Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>;
   fairness: FairnessState | null;
 }
 

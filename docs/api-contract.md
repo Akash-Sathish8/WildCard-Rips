@@ -91,6 +91,7 @@ interface PullView {
   fairness: FairnessProof;
   createdAt: string;           // reveal time; the buyback clock starts here
   soldForCents: string | null;
+  volatility: Volatility;        // the odds it was drawn with; fairness.poolSnapshot holds those weights
 }
 
 interface ItemDisplay {
@@ -121,6 +122,12 @@ interface CategoryManifest {
   art: ArtKind;                // the category's default art kind
 }
 
+// The odds a player picks before a rip. Same pack, price and pool; only the shape changes.
+//   steady   most pulls land near the price, top items rarer          payout = pack target − 2%
+//   classic  the pack's own odds (default)                            payout = pack target
+//   wild     mostly smaller pulls, much better shot at the top items  payout = pack target + 2%
+type Volatility = 'steady' | 'classic' | 'wild';
+
 interface PackSummary {
   id: string;
   slug: string;
@@ -140,20 +147,26 @@ interface PackSummary {
   poolSize: number;
   chanceAtLeastPricePpm: number; // probability the pull is worth >= the pack price
   topItems: ItemCard[];          // up to 3 highest-value items, for the pack card
+  volatilities: {                // always steady, classic, wild in that order; the top-level EV fields are Classic's
+    id: Volatility; label: string; available: boolean;   // available false until that level is solved for the pool
+    evRatioBps: number; chanceAtLeastPricePpm: number;
+  }[];
 }
 
 interface OddsRow {
   item: ItemCard;
   rarity: Rarity;
   weight: number;
-  probabilityPpm: number;
+  probabilityPpm: number;        // Classic
+  probabilityPpmBy: Record<Volatility, number | null>;  // null where the level isn't offered
 }
 
 interface PackDetail extends PackSummary {
   totalWeight: string;
   evBand: { targetBps: number; lowBps: number; highBps: number };
   odds: OddsRow[];               // sorted by fmv descending
-  rarityOdds: { rarity: Rarity; probabilityPpm: number }[];
+  rarityOdds: { rarity: Rarity; probabilityPpm: number }[];   // Classic
+  rarityOddsBy: Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>;
   fairness: FairnessState | null; // null when unauthenticated
 }
 ```
@@ -196,7 +209,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/categories` | none | `{ categories: CategoryManifest[] }` (enabled for caller's region) |
 | GET | `/packs?category=` | none | `{ packs: PackSummary[], categories: CategoryManifest[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
-| POST | `/packs/:id/purchase` | `{ expectedPriceCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, replayed: boolean }` |
+| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level) | `{ pull: PullView, balanceCents, replayed: boolean }` |
 | GET | `/pulls?limit=&include=pool` | none | `{ pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
 | GET | `/pulls/:id` | none | `PullView` |
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |

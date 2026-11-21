@@ -85,6 +85,13 @@
       "when": 1795285785249,
       "tag": "0011_pack_shelf",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795292913271,
+      "tag": "0012_volatility",
+      "breakpoints": true
     }
   ]
 }

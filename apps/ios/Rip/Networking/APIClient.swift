@@ -67,7 +67,7 @@ protocol APIClient: AnyObject {
     func packs() async throws -> [PackSummary]
     func pack(id: String) async throws -> PackDetail
 
-    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String) async throws -> PurchaseResponse
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility) async throws -> PurchaseResponse
     func pulls(limit: Int) async throws -> [PullView]
     func pull(id: String) async throws -> PullView
     func sell(pullId: String, expectedOffer: Cents?, idempotencyKey: String) async throws -> SellResponse
@@ -97,4 +97,11 @@ protocol APIClient: AnyObject {
 
 enum IdempotencyKey {
     static func make(_ scope: String) -> String { "\(scope)-\(UUID().uuidString.lowercased())" }
+}
+
+extension APIClient {
+    /// A Classic purchase (the default odds).
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String) async throws -> PurchaseResponse {
+        try await purchase(packId: packId, expectedPrice: expectedPrice, idempotencyKey: idempotencyKey, volatility: .classic)
+    }
 }

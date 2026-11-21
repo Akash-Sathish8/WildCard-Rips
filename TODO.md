@@ -27,6 +27,19 @@ Engineering, in order:
 
 Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on `feat/onboarding`).
 
+## Volatility: Steady / Classic / Wild (built 2026-11-21, uncommitted)
+
+Players pick the odds on the pack page: Steady 88% / Classic 90% / Wild 92% average return, same
+pack and price. Solver: `packages/core/src/packs/volatility.ts` (κ steady 1.5, wild −0.8; Classic
+is the original solver, unchanged). Weights in `pool_entries.weight` / `weight_steady` /
+`weight_wild`; `pulls.volatility` records the level; proofs verify from the snapshot as before.
+
+- [ ] Run migration `0012_volatility`, then `pnpm --filter @rip/api ops rebalance` on staging and
+      production (Steady/Wild show as unavailable until solved). Order: 0011, 0012, rebalance, API, web/iOS.
+- [ ] Wild pays 92%: house edge 8% on Wild rips (vs 10%). Watch the mix in reports.
+- [ ] Counsel: a player-chosen risk level is the kind of thing they flagged as slot-like (ships on, Akash's call 2026-11-21).
+- [ ] Web e2e not re-run; unit/API/iOS tests pass.
+
 ## Plug-and-play categories (built 2026-11-21, uncommitted on `feat/vault-v4`)
 
 Adding a product type = `pnpm new:category <id> "<Name>" <noun> <nouns>`, fill in the new folder,

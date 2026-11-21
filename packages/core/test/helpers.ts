@@ -21,6 +21,7 @@ import {
   type Alert,
   type CategoryPlugin,
   type CoreContext,
+  type PoolEntryWeights,
 } from '../src/index';
 
 export const widgetSchema = z.object({
@@ -125,7 +126,7 @@ export async function createItems(env: TestEnv, values: bigint[], cost = (v: big
 /** An active pack with the given pool. Defaults to a wide EV band so the guard only trips on an empty pool. */
 export async function createActivePack(
   env: TestEnv,
-  pool: Array<{ itemId: string; weight: number }>,
+  pool: PoolEntryWeights[],
   opts: { priceCents?: bigint; target?: number; low?: number; high?: number } = {},
 ): Promise<string> {
   const pack = await createPack(env.ctx, env.admin, {

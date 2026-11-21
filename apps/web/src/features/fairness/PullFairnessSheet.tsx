@@ -15,6 +15,7 @@ import { LockIcon } from '../profile/icons';
 import { ListSection } from '../profile/ui';
 import { ProofRow, VerifyRow, useVerification } from './ProofRow';
 import './fairness.css';
+import { VOLATILITY_LABEL } from '../../lib/volatility';
 
 export interface PullFairnessSheetProps {
   pull: PullView;
@@ -133,12 +134,13 @@ function PullProof({ pull: given }: { pull: PullView }) {
         <ProofRow label="Nonce" value={String(f.nonce)} />
         <ProofRow label="HMAC-SHA256" value={f.hmacHex} />
         <ProofRow label="Roll" value={`${f.roll} mod ${f.totalWeight}`} />
+        <ProofRow label="Odds" value={VOLATILITY_LABEL[pull.volatility ?? 'classic']} />
       </ListSection>
 
       <ListSection header="How it works">
         <p className="ls-row no-icon pf-explainer">
           We publish the server seed&apos;s hash before you buy. Your roll is HMAC-SHA256(server seed, &quot;client seed:nonce&quot;) mod the pool&apos;s total
-          weight, which picks the item. Rotating reveals the seed so you can confirm the result.
+          weight, which picks the item. The weights are the odds you picked (Steady, Classic or Wild). Rotating reveals the seed so you can confirm the result.
         </p>
       </ListSection>
     </div>

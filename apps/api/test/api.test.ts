@@ -115,11 +115,20 @@ describe('API main flow', () => {
     expect(detail.json().odds).toHaveLength(6);
     expect(detail.json().odds[0]).toMatchObject({ rarity: 'epic', weight: 1, probabilityPpm: 166_666 });
     expect(detail.json().fairness.serverSeedHash).toBe(me.json().fairness.serverSeedHash);
+    // Volatility: this pool only has Classic odds, so Steady and Wild aren't offered yet.
+    expect(detail.json().volatilities.map((v: { id: string; available: boolean }) => [v.id, v.available])).toEqual([['steady', false], ['classic', true], ['wild', false]]);
+    expect(detail.json().odds[0].probabilityPpmBy).toEqual({ steady: null, classic: 166_666, wild: null });
+    const bogus = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-vol-bogus' }), payload: { volatility: 'extreme' } });
+    expect(bogus.statusCode).toBe(400);
+    const unsolved = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-vol-wild1' }), payload: { volatility: 'wild' } });
+    expect(unsolved.statusCode).toBe(400);
+    expect(unsolved.json().error.message).toMatch(/Wild odds/);
 
     const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500' } });
     expect(buy.statusCode).toBe(200);
     const { pull, balanceCents, replayed } = buy.json();
     expect(replayed).toBe(false);
+    expect(pull.volatility).toBe('classic');
     expect(balanceCents).toBe('7500');
     expect(pull).toMatchObject({ status: 'revealed', packName: 'API Test Pack', priceCents: '2500', buyback: { available: true, bps: 10_000 } });
     expect(pull.fairness.poolSnapshot).toHaveLength(6);

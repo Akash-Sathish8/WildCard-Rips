@@ -9,6 +9,8 @@ import SwiftUI
 /// balance; keeping drops it into the vault.
 struct RipView: View {
     let pack: PackSummary
+    /// The odds the player picked on the pack page.
+    var volatility: Volatility = .classic
     var onClose: () -> Void
     var onAddFunds: (() -> Void)? = nil
 
@@ -110,7 +112,7 @@ struct RipView: View {
             VStack(spacing: 2) {
                 Text(pack.name).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.stageText)
                     .lineLimit(1).minimumScaleFactor(0.8)
-                Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)")
+                Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)\(volatility == .classic ? "" : " · \(volatility.label)")")
                     .font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
@@ -134,7 +136,7 @@ struct RipView: View {
 
     private func start() async {
         if model == nil {
-            model = RipModel(pack: pack, api: app.api, onBalance: { app.apply(balance: $0) }, onHoldingsChanged: { app.holdingsChanged() })
+            model = RipModel(pack: pack, volatility: volatility, api: app.api, onBalance: { app.apply(balance: $0) }, onHoldingsChanged: { app.holdingsChanged() })
         }
         Haptics.shared.prepare()
         Sounds.shared.prepare()

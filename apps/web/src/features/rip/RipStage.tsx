@@ -10,7 +10,8 @@
  * or Enter skips the reveal; S, K, P sell, keep, ship; Esc closes.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import type { PackSummary } from '../../api/types';
+import type { PackSummary, Volatility } from '../../api/types';
+import { VOLATILITY_LABEL } from '../../lib/volatility';
 import { useApp } from '../../app/model';
 import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { cents, formatMoney, type Cents } from '../../lib/money';
@@ -28,6 +29,8 @@ import './rip.css';
 
 export interface RipStageProps {
   pack: PackSummary;
+  /** The odds the player picked on the pack page (default Classic). */
+  volatility?: Volatility;
   /** Closed (Done, Close, or after an error). The pack page refreshes the balance. */
   onClose: () => void;
   /** INSUFFICIENT_FUNDS: the pack page opens Add funds. */
@@ -55,13 +58,13 @@ function useMedia(query: string): boolean {
   return on;
 }
 
-export function RipStage({ pack, onClose, onNeedFunds }: RipStageProps) {
+export function RipStage({ pack, volatility = 'classic', onClose, onNeedFunds }: RipStageProps) {
   const app = useApp();
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const wide = useMedia('(min-width: 768px)');
   /** The pack's vault: Deuce steel, Jack bronze, King gold, Ace obsidian. */
   const finish = vaultFinishFor(pack);
-  const model = useRipModel(pack, app.applyBalance, app.holdingsChanged);
+  const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility);
   /** Bumped by "Open another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
   const [showPanel, setShowPanel] = useState(false);
@@ -239,6 +242,7 @@ export function RipStage({ pack, onClose, onNeedFunds }: RipStageProps) {
           <div className="rip-pack">{pack.name}</div>
           <div className="rip-sub">
             {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))}
+            {volatility !== 'classic' ? ` · ${VOLATILITY_LABEL[volatility]}` : ''}
           </div>
         </div>
         <StagePill balance={app.balance} catchAt={pillCatch} />

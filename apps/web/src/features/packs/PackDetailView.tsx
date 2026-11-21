@@ -11,12 +11,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { FairnessState, OddsRow, PackDetail, Rarity } from '../../api/types';
+import type { FairnessState, OddsRow, PackDetail, Rarity, Volatility } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
 import { BalancePill, GlassButton, Hairline, PrimaryButton, RarityChip, SecondaryButton, SectionHeader, Sheet, SheetBar } from '../../design/components';
 import { cents, formatMoney, MIN_DEPOSIT, oneIn, percentFromPpm, type Cents } from '../../lib/money';
 import { usePacks } from '../../lib/categories';
+import { effectiveLevel, optionsOf, rarityOddsAt, useVolatility, VOLATILITY_CAPTION } from '../../lib/volatility';
+import { Segmented } from './Segmented';
 import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
@@ -44,6 +46,8 @@ export default function PackDetailView() {
     enabled: summary != null,
   });
   const detail = detailQuery.data ?? null;
+  const [chosen, setChosen] = useVolatility();
+  const level: Volatility = detail ? effectiveLevel(detail, chosen) : 'classic';
   const missing = packs.isSuccess && !summary;
   const error = packs.error ?? detailQuery.error;
 
@@ -148,6 +152,8 @@ export default function PackDetailView() {
       {detail ? (
         <PackContent
           detail={detail}
+          level={level}
+          onLevel={setChosen}
           paused={ripping}
           onOdds={() => setShowOdds(true)}
           onFairness={() => setShowFairness(true)}
@@ -177,7 +183,7 @@ export default function PackDetailView() {
           <div className="pk-odds">
             <SheetBar title="Odds by tier" trailing={<GlassButton onClick={closeOdds}>Done</GlassButton>} />
             <div className="pk-odds-body">
-              <OddsByTier rows={detail.rarityOdds} onFairness={() => setShowFairness(true)} />
+              <OddsByTier rows={rarityOddsAt(detail, level)} onFairness={() => setShowFairness(true)} />
             </div>
           </div>
         </Sheet>
@@ -208,6 +214,7 @@ export default function PackDetailView() {
       {ripping && detail && (
         <RipStage
           pack={detail}
+          volatility={level}
           onClose={() => {
             setRipping(false);
             void detailQuery.refetch();
@@ -225,12 +232,16 @@ export default function PackDetailView() {
 
 function PackContent({
   detail,
+  level,
+  onLevel,
   onOdds,
   onFairness,
   buyBar,
   paused,
 }: {
   detail: PackDetail;
+  level: Volatility;
+  onLevel: (v: Volatility) => void;
   onOdds: () => void;
   onFairness: () => void;
   buyBar: ReactNode;
@@ -247,6 +258,7 @@ function PackContent({
           <h2 className="t-product-display">{detail.name}</h2>
           {detail.description && <p>{detail.description}</p>}
         </div>
+        <VolatilityPicker detail={detail} level={level} onChange={onLevel} />
         {buyBar}
       </div>
 
@@ -285,10 +297,38 @@ function PackContent({
         </button>
         <section className="pk-odds-inline card" aria-label="Odds by tier">
           <h2 className="t-headline">Odds by tier</h2>
-          <OddsByTier rows={detail.rarityOdds} onFairness={onFairness} />
+          <OddsByTier rows={rarityOddsAt(detail, level)} onFairness={onFairness} />
         </section>
       </div>
     </div>
+  );
+}
+
+/**
+ * Steady / Classic / Wild, above the buy bar. Same pack and price; the odds below follow the
+ * choice, and the rip draws with it. A level the pack doesn't offer yet is greyed out.
+ */
+function VolatilityPicker({ detail, level, onChange }: { detail: PackDetail; level: Volatility; onChange: (v: Volatility) => void }) {
+  const options = optionsOf(detail);
+  if (options.length < 2) return null;
+  const current = options.find((o) => o.id === level) ?? options[0]!;
+  const beat = Math.round(current.chanceAtLeastPricePpm / 10_000);
+  return (
+    <section className="pk-vol" aria-label="Odds">
+      <Segmented
+        label="Odds"
+        className="pk-vol-picker"
+        tabs={options.map((o) => ({ key: o.id, label: o.label, disabled: !o.available }))}
+        value={level}
+        onChange={(k) => onChange(k as Volatility)}
+      />
+      <p className="pk-vol-caption" aria-live="polite">
+        {VOLATILITY_CAPTION[level]}
+        <span className="pk-vol-stats">
+          {(current.evRatioBps / 100).toFixed(0)}% average return · {beat}% beat the price
+        </span>
+      </p>
+    </section>
   );
 }
 

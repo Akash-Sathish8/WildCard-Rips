@@ -40,6 +40,11 @@ struct PackDetailView: View {
     @State private var openAfterPay = false
     @State private var showAllOdds = false
     @State private var showOdds = false
+    /// Steady / Classic / Wild, remembered for every pack.
+    @AppStorage("packs.volatility") private var chosen: Volatility = .classic
+
+    /// The level a rip uses here: the choice when this pack offers it, else Classic.
+    private func level(_ d: PackDetail) -> Volatility { d.effectiveLevel(chosen) }
 
     var body: some View {
         ScrollView {
@@ -60,6 +65,7 @@ struct PackDetailView: View {
         .task { await load() }
         .task {
             #if DEBUG
+            if let v = Demo.value("DEMO_VOLATILITY").flatMap(Volatility.init(rawValue:)), Demo.once("volatility") { chosen = v }
             if Demo.sheet == "odds" || Demo.sheet == "fairness", Demo.once("odds-sheet") {
                 try? await Task.sleep(for: .milliseconds(600))
                 showOdds = true
@@ -79,7 +85,7 @@ struct PackDetailView: View {
         }
         .fullScreenCover(isPresented: $ripping, onDismiss: { Task { await load() } }) {
             if let detail {
-                RipView(pack: detail.summary, onClose: { ripping = false }, onAddFunds: {
+                RipView(pack: detail.summary, volatility: level(detail), onClose: { ripping = false }, onAddFunds: {
                     ripping = false
                     Task { try? await Task.sleep(for: .milliseconds(450)); paying = true }
                 })
@@ -99,7 +105,7 @@ struct PackDetailView: View {
             }
         }
         .sheet(isPresented: $showOdds) {
-            if let detail { PackOddsSheet(detail: detail, fairness: detail.fairness ?? app.fairness) }
+            if let detail { PackOddsSheet(detail: detail, level: level(detail), fairness: detail.fairness ?? app.fairness) }
         }
     }
 
@@ -114,6 +120,8 @@ struct PackDetailView: View {
                     Text(desc).font(.ripBody).foregroundStyle(Theme.textSecondary)
                 }
             }
+
+            volatilityPicker(d)
 
             // Every bottle in the pack
             VStack(alignment: .leading, spacing: 12) {
@@ -151,6 +159,36 @@ struct PackDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
+    }
+
+    /// Steady / Classic / Wild. Same pack and price; the odds follow the choice and the rip draws
+    /// with it. A level the pack doesn't offer yet can't be picked.
+    @ViewBuilder
+    private func volatilityPicker(_ d: PackDetail) -> some View {
+        let options = d.volatilityOptions
+        if options.count > 1 {
+            let current = options.first { $0.id == level(d) } ?? options[0]
+            VStack(spacing: 8) {
+                Picker("Odds", selection: Binding(get: { level(d) }, set: { chosen = $0 })) {
+                    ForEach(options) { o in
+                        Text(o.label).tag(o.id).selectionDisabled(!o.available)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .hapticFeedback(.selection, trigger: chosen)
+                VStack(spacing: 2) {
+                    Text(level(d).caption)
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                    Text("\(current.evRatioBps / 100)% average return · \(Int((Double(current.chanceAtLeastPricePpm) / 10_000).rounded()))% beat the price")
+                        .font(.ripCaption.monospacedDigit())
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .animation(Motion.standard, value: chosen)
+            }
+        }
     }
 
     private func buyBar(_ d: PackDetail) -> some View {
@@ -256,6 +294,7 @@ struct OddsRowView: View {
 /// The pack's odds by tier, opened from the (i) at the foot of the pack page.
 private struct PackOddsSheet: View {
     let detail: PackDetail
+    var level: Volatility = .classic
     let fairness: FairnessState?
     @Environment(\.dismiss) private var dismiss
     @State private var showFairness = Demo.sheet == "fairness"
@@ -264,9 +303,9 @@ private struct PackOddsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    RarityBar(rows: detail.rarityOdds)
+                    RarityBar(rows: detail.rarityOdds(at: level))
                     VStack(spacing: 8) {
-                        ForEach(detail.rarityOdds.reversed(), id: \.rarity) { row in
+                        ForEach(detail.rarityOdds(at: level).reversed(), id: \.rarity) { row in
                             AdaptiveStack(horizontalAlignment: .leading, spacing: 6) {
                                 RarityChip(rarity: row.rarity)
                                 AdaptiveSpacer()

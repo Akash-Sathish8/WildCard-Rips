@@ -19,7 +19,8 @@ import {
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { ItemCard, PackSummary } from '../../api/types';
-import { shelfKey, shelvesFor, usePacks, type Shelf } from '../../lib/categories';
+import { shelfKey, shelvesFor, usePacks } from '../../lib/categories';
+import { Segmented } from './Segmented';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
 import { BalancePill } from '../../design/components';
@@ -130,7 +131,7 @@ export default function PacksView() {
         <BalancePill balance={app.balance} onClick={() => setAddingFunds(true)} />
       </div>
 
-      {tabs.length > 1 && tab ? <Segmented tabs={tabs} value={tab.key} onChange={pickShelf} /> : null}
+      {tabs.length > 1 && tab ? <Segmented tabs={tabs} value={tab.key} onChange={pickShelf} label="Shelf" /> : null}
 
       {packs.error && all.length === 0 ? (
         <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
@@ -180,36 +181,6 @@ function ShelfGlow({ shelf, current }: { shelf: PackSummary[]; current: PackSumm
 function rgbTriplet(hex: string): string {
   const n = parseInt(hex.slice(1), 16);
   return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
-}
-
-/** Picker(.segmented): the shelves (For Him / For Her, or one per category). */
-function Segmented({ tabs, value, onChange }: { tabs: Shelf[]; value: string; onChange: (key: string) => void }) {
-  const at = Math.max(0, tabs.findIndex((t) => t.key === value));
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    e.preventDefault();
-    const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]!;
-    onChange(next.key);
-    (e.currentTarget.querySelector(`[data-value="${CSS.escape(next.key)}"]`) as HTMLElement | null)?.focus();
-  };
-  return (
-    <div className="pk-segmented" role="radiogroup" aria-label="Shelf" onKeyDown={onKey} style={{ '--seg-at': at, '--seg-n': tabs.length } as CSSProperties}>
-      <span className="pk-segmented-thumb" aria-hidden="true" />
-      {tabs.map((t) => (
-        <button
-          key={t.key}
-          type="button"
-          role="radio"
-          data-value={t.key}
-          aria-checked={t.key === value}
-          tabIndex={t.key === value ? 0 : -1}
-          onClick={() => onChange(t.key)}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 /** Measures an element's width. */

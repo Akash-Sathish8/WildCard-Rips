@@ -15,18 +15,38 @@ actor ImagePipeline {
         return cache
     }()
 
+    /// Finished glass maps, bounded like the photos (each is two RGBA8 maps, up to ~512 KB).
+    nonisolated private final class MapsBox {
+        let maps: SurfaceMaps
+        init(_ maps: SurfaceMaps) { self.maps = maps }
+    }
+    private let finishedMaps: NSCache<NSURL, MapsBox> = {
+        let cache = NSCache<NSURL, MapsBox>()
+        cache.countLimit = 60
+        cache.totalCostLimit = 24 << 20
+        return cache
+    }()
+
     private var inFlight: [URL: Task<UIImage?, Never>] = [:]
-    private var maps: [URL: Task<SurfaceMaps?, Never>] = [:]
+    /// Only maps being built; finished ones live in `finishedMaps`, and a failure isn't kept, so a
+    /// later request (back online) tries again.
+    private var mapsInFlight: [URL: Task<SurfaceMaps?, Never>] = [:]
 
     /// The photo's glass maps (GlassMaps), built once per photo, off the main actor.
     func surfaceMaps(for url: URL) async -> SurfaceMaps? {
-        if let running = maps[url] { return await running.value }
+        if let hit = finishedMaps.object(forKey: url as NSURL) { return hit.maps }
+        if let running = mapsInFlight[url] { return await running.value }
         let task = Task<SurfaceMaps?, Never> {
             guard let image = await self.image(for: url) else { return nil }
             return await Task.detached(priority: .userInitiated) { GlassMaps.maps(for: image) }.value
         }
-        maps[url] = task
-        return await task.value
+        mapsInFlight[url] = task
+        let maps = await task.value
+        mapsInFlight[url] = nil
+        if let maps {
+            finishedMaps.setObject(MapsBox(maps), forKey: url as NSURL, cost: maps.normals.count + maps.regions.count)
+        }
+        return maps
     }
 
     nonisolated func cached(_ url: URL) -> UIImage? {
@@ -162,6 +182,8 @@ private struct PhotoBottle: View {
     /// When the liquid was last kicked, and how hard.
     @State private var kickAt: Date?
     @State private var kick: Double = 0
+    /// True from a kick until it has settled; the timeline (and the shader) only runs while it is.
+    @State private var sloshing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -187,16 +209,23 @@ private struct PhotoBottle: View {
         guard !reduceMotion else { return }
         Task { @MainActor in
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            let at = Date()
             kick = strength
-            kickAt = Date()
+            kickAt = at
+            sloshing = true
+            // The swing has died away by then: pause the timeline (unless a newer kick took over).
+            try? await Task.sleep(for: .seconds(Self.sloshSeconds))
+            if kickAt == at { sloshing = false }
         }
     }
+
+    /// How long a kick keeps the juice moving.
+    private static let sloshSeconds = 4.0
 
     /// The photo as glass: the shader over the fitted photo, re-drawn only while the juice moves.
     private func glassy(_ shape: some View, style: GlassStyle, maps: SurfaceMaps, normals: CGImage, regions: CGImage) -> some View {
         let lean = reduceMotion ? 0 : Double(tilt.width) * 0.32
-        let since = kickAt.map { Date().timeIntervalSince($0) } ?? 99
-        return TimelineView(.animation(paused: reduceMotion || since > 4)) { timeline in
+        return TimelineView(.animation(paused: reduceMotion || !sloshing)) { timeline in
             let t = kickAt.map { timeline.date.timeIntervalSince($0) } ?? 99
             let swing = Slosh.afterKick(t, kick: kick)
             let speed = abs(Slosh.afterKick(t + 0.01, kick: kick) - swing) / 0.01

@@ -131,10 +131,15 @@ export const api = {
   categories: () => send<{ categories: CategoryManifest[] }>('GET', '/categories'),
   packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[] }>('GET', '/packs'),
   pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`),
-  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic') =>
+  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null) =>
     send<{ pull: PullView; balanceCents: string; replayed: boolean }>('POST', `/packs/${packId}/purchase`, {
       // Classic goes unsent: the same request as before volatility, so older servers accept it.
-      body: volatility === 'classic' ? { expectedPriceCents } : { expectedPriceCents, volatility },
+      // The odds version the player saw: the server refuses with ODDS_CHANGED if they moved since.
+      body: {
+        expectedPriceCents,
+        ...(volatility === 'classic' ? {} : { volatility }),
+        ...(expectedOddsVersion ? { expectedOddsVersion } : {}),
+      },
       idempotencyKey,
     }),
 

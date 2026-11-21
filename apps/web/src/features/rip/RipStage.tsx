@@ -58,8 +58,12 @@ function useMedia(query: string): boolean {
   return on;
 }
 
-export function RipStage({ pack, volatility = 'classic', onClose, onNeedFunds }: RipStageProps) {
+export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic', onClose, onNeedFunds }: RipStageProps) {
   const app = useApp();
+  // Frozen as the stage opens: a background refetch of the pack (new price, odds or level) must
+  // never change what this rip buys. A changed price or odds is refused, then Back to pack.
+  const [pack] = useState(() => packProp);
+  const [volatility] = useState(() => volatilityProp);
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const wide = useMedia('(min-width: 768px)');
   /** The pack's vault: Deuce steel, Jack bronze, King gold, Ace obsidian. */
@@ -79,13 +83,17 @@ export function RipStage({ pack, volatility = 'classic', onClose, onNeedFunds }:
   const pull = model.pull;
   const error = model.purchaseError;
 
-  // Buy as the stage opens (once: a failed purchase waits for Try again).
+  // Buy as the stage opens, exactly once: a failed purchase waits for Try again (retry).
   const { buy } = model;
+  const bought = useRef(false);
   useEffect(() => {
     Sounds.unlockIfNeeded();
     void Sounds.prepare();
+    if (bought.current) return;
+    bought.current = true;
     void buy();
-  }, [buy]);
+    // Mount only: `buy` is stable for the frozen pack, and must not re-run when it isn't.
+  }, []);
 
   useEffect(() => {
     if (error) Haptics.error();
@@ -166,10 +174,11 @@ export function RipStage({ pack, volatility = 'classic', onClose, onNeedFunds }:
   }, [run, model.purchase.kind, buy]);
 
   /** The purchase failed and they try again: re-arm a fresh vault. */
+  const { retry: retryPurchase } = model;
   const retry = useCallback(() => {
     setRun((r) => r + 1);
-    void buy();
-  }, [buy]);
+    void retryPurchase();
+  }, [retryPurchase]);
 
   const shipped = useCallback(
     (res: Parameters<typeof model.markShipped>[0]) => {
@@ -255,10 +264,15 @@ export function RipStage({ pack, volatility = 'classic', onClose, onNeedFunds }:
             <div className="rip-error-buttons">
               {error.code === 'INSUFFICIENT_FUNDS' && onNeedFunds ? (
                 <PrimaryButton onClick={onNeedFunds}>Add funds</PrimaryButton>
-              ) : error.code === 'PRICE_CHANGED' || error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
+              ) : error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
                 <PrimaryButton onClick={retry}>Try again</PrimaryButton>
               ) : null}
-              <SecondaryButton onClick={onClose}>Close</SecondaryButton>
+              {error.code === 'PRICE_CHANGED' || error.code === 'ODDS_CHANGED' ? (
+                // Never a blind retry at the old price or odds: back to the pack, which reloads them.
+                <PrimaryButton onClick={onClose}>Back to pack</PrimaryButton>
+              ) : (
+                <SecondaryButton onClick={onClose}>Close</SecondaryButton>
+              )}
             </div>
           </div>
         </div>

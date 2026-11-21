@@ -21,6 +21,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { Segmented } from './Segmented';
+import { DeskCarousel } from './DeskCarousel';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
 import { BalancePill } from '../../design/components';
@@ -198,12 +199,16 @@ function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   return [ref, width];
 }
 
+/** PackCarousel: native scroll-snap on phones, a transform-driven row on wide screens (DeskCarousel). */
+function PackCarousel(props: { packs: PackSummary[]; focused: string; onFocus: (id: string) => void; onOpen: (p: PackSummary) => void }) {
+  return useWide() ? <DeskCarousel {...props} Box={ShelfBox} /> : <PhoneCarousel {...props} />;
+}
+
 /**
- * PackCarousel: the packs side by side, snapping a pack at a time. Each pack gets half the width
- * on a phone (a fifth or a third on wide screens), so its neighbours show at the edges; the
- * ones either side sit smaller and dimmer, leaning away.
+ * The phone carousel: the packs side by side, snapping a pack at a time. Each pack gets half the
+ * width, so its neighbours show at the edges; the ones either side sit smaller and dimmer, leaning away.
  */
-function PackCarousel({
+function PhoneCarousel({
   packs,
   focused,
   onFocus,

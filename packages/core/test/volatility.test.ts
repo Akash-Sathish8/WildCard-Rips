@@ -42,7 +42,8 @@ describe('volatility', () => {
     const { pullId } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC, volatility: 'wild' });
     const view = await getPullView(env.ctx, pullId, user);
     expect(view.volatility).toBe('wild');
-    expect(view.item.id).toBe(items[2]);
+    expect(view.fairness.selectedItemId).toBe(items[2]);
+    expect(view.item.title).toBe((await getPackDetail(env.ctx, packId, null)).odds.find((o) => o.item.id === items[2])!.item.title);
     const snapshot = new Map(view.fairness.poolSnapshot!.map((e) => [e.itemId, e.weight]));
     expect(snapshot.get(items[2]!)).toBe(1_000_000);
     expect(view.fairness.totalWeight).toBe('1000002');

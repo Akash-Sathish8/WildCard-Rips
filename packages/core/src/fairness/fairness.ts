@@ -16,7 +16,7 @@
  * draws with inside the purchase transaction.
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { assertDrawInputs, canonicalizePool as canonicalOrder, isValidClientSeed, rollFromHmac, selectIndex, totalWeightOf } from '@rip/fairness';
+import { assertDrawInputs, canonicalizePool as canonicalOrder, isValidClientSeed, oddsVersionText, rollFromHmac, selectIndex, totalWeightOf } from '@rip/fairness';
 
 export { isValidClientSeed, rollFromHmac, selectIndex, totalWeightOf };
 
@@ -50,6 +50,15 @@ export function hashServerSeed(serverSeed: string): string {
 
 export function computeHmac(serverSeed: string, clientSeed: string, nonce: number): string {
   return createHmac('sha256', Buffer.from(serverSeed, 'utf8')).update(`${clientSeed}:${nonce}`, 'utf8').digest('hex');
+}
+
+/**
+ * The odds version of one level's pool: sha256_hex of its `itemId:weight` lines in canonical order
+ * (@rip/fairness oddsVersionText). The apps send back the version they showed; a purchase refuses
+ * with ODDS_CHANGED when it no longer matches, so the odds you see are the odds you get.
+ */
+export function oddsVersionOf(entries: readonly { itemId: string; weight: number }[]): string {
+  return createHash('sha256').update(oddsVersionText(entries), 'utf8').digest('hex');
 }
 
 /** Canonical order (ascending itemId), keeping only the snapshot's fields. */

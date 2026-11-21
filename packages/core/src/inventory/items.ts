@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm';
-import { schema, type DbOrTx } from '@rip/db';
+import { eq, sql } from 'drizzle-orm';
+import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
 import type { Item } from '../categories/plugin';
 import { inTransaction, type Actor, type CoreContext } from '../context';
@@ -91,4 +91,36 @@ export async function intakeItem(ctx: CoreContext, actor: Actor, input: IntakeIn
 
   if (auth.ok) await refreshItemPrice(ctx, item.id);
   return { item: await getItem(ctx.db, item.id), authenticated: auth.ok, reasons: auth.reasons };
+}
+
+/**
+ * A new unit of the same product as `templateId`: same category, title, product key, attributes,
+ * cost basis, prices, authentication, storage and photos, with a new id and timestamps. Packs draw
+ * with replacement (the business drop ships), so a pull hands the buyer a copy and the pool's unit
+ * stays put. Copies only a template that is still `available` (returns null otherwise), unless
+ * `anyStatus` is set (restocking a unit someone already owns). Posts nothing to the ledger: the
+ * caller books the copy's intake (postInventoryIntake) in the same transaction.
+ */
+export async function copyItem(
+  tx: Tx,
+  templateId: string,
+  to: { status: 'available' } | { status: 'owned'; ownerUserId: string },
+  now: Date,
+  opts: { anyStatus?: boolean } = {},
+): Promise<{ id: string; costBasisCents: Cents } | null> {
+  const owner = to.status === 'owned' ? to.ownerUserId : null;
+  const statusOk = opts.anyStatus ? sql`TRUE` : sql`status = 'available'`;
+  const rows = await tx.execute<{ id: string; cost_basis_cents: string }>(sql`
+    INSERT INTO items (
+      category_id, title, product_key, attributes, status, owner_user_id, cost_basis_cents,
+      oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
+      auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, created_at, updated_at)
+    SELECT
+      category_id, title, product_key, attributes, ${to.status}::item_status, ${owner}::uuid, cost_basis_cents,
+      oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
+      auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz
+    FROM items WHERE id = ${templateId} AND ${statusOk}
+    RETURNING id, cost_basis_cents::text`);
+  const row = rows[0];
+  return row ? { id: row.id, costBasisCents: BigInt(row.cost_basis_cents) } : null;
 }

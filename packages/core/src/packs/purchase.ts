@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
-import { draw } from '../fairness/fairness';
+import { draw, oddsVersionOf } from '../fairness/fairness';
 import { claimNonce } from '../fairness/seeds';
 import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
-import { postPackSale } from '../ledger/operations';
+import { copyItem } from '../inventory/items';
+import { postInventoryIntake, postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
 import type { EvCheck } from './ev';
 import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack } from './pool';
@@ -23,6 +24,8 @@ export interface PurchaseInput {
   expectedPriceCents?: Cents;
   /** The odds the player picked. Default 'classic'. */
   volatility?: Volatility;
+  /** The odds version (oddsVersionOf) the client showed for that level. If the odds changed since, the purchase is refused. */
+  expectedOddsVersion?: string;
 }
 
 export interface PurchaseResult {
@@ -40,9 +43,9 @@ class EvOutOfBand extends Error {
 
 /**
  * Buy and rip a pack. In one transaction: lock the pack, verify it is sellable,
- * debit the user, draw provably-fairly from the live pool, hand the item to the
- * user, record the pull, and re-check the remaining pool's EV. Either all of it
- * happens or none of it does.
+ * debit the user, draw provably-fairly from the live pool, hand the user a copy
+ * of the drawn item (draws are with replacement), record the pull, and re-check
+ * EV. Either all of it happens or none of it does.
  *
  * Lock order: pack row -> user cash row -> fairness seed row -> pool entry/item rows
  * -> system ledger rows (in account-code order).
@@ -65,8 +68,13 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           principal: `user:${input.userId}`,
           scope: 'packs.purchase',
           key: input.idempotencyKey,
-          // Classic hashes exactly as before volatility existed, so keys from older clients still replay.
-          request: { packId: input.packId, expectedPriceCents: input.expectedPriceCents, ...(level !== 'classic' ? { volatility: level } : {}) },
+          // Classic (and no odds version) hashes exactly as before, so keys from older clients still replay.
+          request: {
+            packId: input.packId,
+            expectedPriceCents: input.expectedPriceCents,
+            ...(level !== 'classic' ? { volatility: level } : {}),
+            ...(input.expectedOddsVersion !== undefined ? { expectedOddsVersion: input.expectedOddsVersion } : {}),
+          },
         },
         async () => {
           alerts.length = 0; // a retried transaction starts clean
@@ -91,6 +99,12 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           if (pre) throw new EvOutOfBand(pre.check);
           const odds = poolAt(pool, level);
           if (!odds) throw new DomainError('VALIDATION', `${VOLATILITY_LABEL[level]} odds aren't available for this pack right now`, { volatility: level });
+          if (input.expectedOddsVersion !== undefined) {
+            const oddsVersion = oddsVersionOf(odds);
+            if (oddsVersion !== input.expectedOddsVersion) {
+              throw new DomainError('ODDS_CHANGED', 'The odds just changed. Check them and open again.', { oddsVersion, volatility: level });
+            }
+          }
           const notAvailable = pool.find((p) => p.itemStatus !== 'available');
           if (notAvailable) throw new Error(`integrity: pooled item ${notAvailable.itemId} is ${notAvailable.itemStatus}`);
 
@@ -111,34 +125,27 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           });
           const chosen = pool.find((p) => p.entryId === result.selected.entryId)!;
 
-          // Guarded state transitions: each must affect exactly one row.
-          const entry = await tx
-            .update(schema.poolEntries)
-            .set({ status: 'pulled', pulledAt: now })
-            .where(and(eq(schema.poolEntries.id, chosen.entryId), eq(schema.poolEntries.status, 'active')))
-            .returning({ id: schema.poolEntries.id });
-          const item = await tx
-            .update(schema.items)
-            .set({ status: 'owned', ownerUserId: input.userId, updatedAt: now })
-            .where(and(eq(schema.items.id, chosen.itemId), eq(schema.items.status, 'available')))
-            .returning({ id: schema.items.id });
-          if (entry.length !== 1 || item.length !== 1) throw new Error('integrity: selected item was not available');
+          // Drawn with replacement: the pool entry and its unit stay in the pack. The buyer gets a
+          // new unit of the same product (we drop ship), booked into inventory and straight out again.
+          const copy = await copyItem(tx, chosen.itemId, { status: 'owned', ownerUserId: input.userId }, now);
+          if (!copy) throw new Error('integrity: selected item was not available');
+          await postInventoryIntake(tx, { itemId: copy.id, cost: copy.costBasisCents });
 
           const pullId = randomUUID();
           const sale = await postPackSale(tx, {
             pullId,
             userId: input.userId,
             packId: pack.id,
-            itemId: chosen.itemId,
+            itemId: copy.id,
             price: pack.priceCents,
-            itemCost: chosen.costBasisCents,
+            itemCost: copy.costBasisCents,
           });
 
           await tx.insert(schema.pulls).values({
             id: pullId,
             userId: input.userId,
             packId: pack.id,
-            itemId: chosen.itemId,
+            itemId: copy.id,
             priceCents: pack.priceCents,
             fmvAtRevealCents: chosen.fmvCents!,
             fmvSource: chosen.fmvSource ?? 'unknown',
@@ -157,9 +164,8 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             createdAt: now,
           });
 
-          // The pull changed the pool: re-check EV for the next buyer.
-          const remaining = pool.filter((p) => p.entryId !== chosen.entryId);
-          const guard = await applyEvGuard(tx, pack, remaining, 'pull', now);
+          // Re-check EV for the next buyer. With replacement the pool is unchanged, so this passes.
+          const guard = await applyEvGuard(tx, pack, pool, 'pull', now);
           if (guard.alert) alerts.push(guard.alert);
 
           return { pullId };

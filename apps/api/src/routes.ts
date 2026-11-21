@@ -438,7 +438,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.post(
     '/packs/:id/purchase',
-    { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional() }) } },
+    { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional() }) } },
     async (req) => {
       const user = requireUser(req);
       await requireProfile(ctx.db, user);
@@ -449,6 +449,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         geo: await geoOf(req),
         expectedPriceCents: req.body.expectedPriceCents === undefined ? undefined : BigInt(req.body.expectedPriceCents),
         volatility: req.body.volatility,
+        expectedOddsVersion: req.body.expectedOddsVersion,
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, pullId, user.id), getUserCashBalance(ctx.db, user.id)]);
       return { pull, balanceCents: balance.toString(), replayed };

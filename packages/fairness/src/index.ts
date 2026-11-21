@@ -62,6 +62,18 @@ export function assertDrawInputs(serverSeed: string, clientSeed: string, nonce: 
   if (!Number.isSafeInteger(nonce) || nonce < 0) throw new RangeError('malformed nonce');
 }
 
+/**
+ * The text an odds version hashes: one `itemId:weight` line per entry (each ending in a newline),
+ * in canonical order. The odds version is sha256_hex of it (oddsVersionOf), so any change to which
+ * items are in a level or to their weights gives a new version. Simple on purpose: the iOS app
+ * computes the same string.
+ */
+export function oddsVersionText(entries: readonly PoolEntry[]): string {
+  return canonicalizePool(entries)
+    .map((e) => `${e.itemId}:${e.weight}\n`)
+    .join('');
+}
+
 // ---------------------------------------------------------------------------
 // WebCrypto
 // ---------------------------------------------------------------------------
@@ -76,6 +88,11 @@ function hex(bytes: ArrayBuffer): string {
 
 export async function sha256Hex(text: string): Promise<string> {
   return hex(await globalThis.crypto.subtle.digest('SHA-256', utf8.encode(text)));
+}
+
+/** The odds version of one level's pool: sha256_hex(oddsVersionText(entries)). */
+export async function oddsVersionOf(entries: readonly PoolEntry[]): Promise<string> {
+  return sha256Hex(oddsVersionText(entries));
 }
 
 export async function hmacHex(serverSeed: string, clientSeed: string, nonce: number): Promise<string> {

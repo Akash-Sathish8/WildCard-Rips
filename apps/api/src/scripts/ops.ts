@@ -31,6 +31,10 @@
  *                                             applies price moves over ±50% (otherwise those bottles are held out)
  *   rebalance [--dry-run]                      re-solve every pack's odds on current prices (no feed)
  *   price:override <product_key> <usd> <reason...>   price every unit of a product by hand (vintage, testers); then rebalance
+ *   pools:restore [--dry-run]                  refill pools emptied by the old depleting draw: reactivate pulled entries
+ *                                             whose unit is back in inventory, restock (new unit + intake, same weights)
+ *                                             the ones a player still holds. Then run `ops rebalance` to re-solve the
+ *                                             odds and lift the automatic pauses
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
@@ -45,6 +49,7 @@ import {
   setKycStatus,
   parseSeedKey,
   rejectWithdrawal,
+  restorePools,
   writeAudit,
   type Actor,
   type CoreContext,
@@ -346,6 +351,26 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     need(args, 2, 'wd:reject <id> <reason...>');
     const w = await rejectWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
     console.log(`Withdrawal ${w.id} rejected; ${usd(w.amountCents)} back in the balance.`);
+  },
+
+  async 'pools:restore'(args) {
+    const report = await restorePools(ctx, await adminActor(), { dryRun: args.includes('--dry-run') });
+    if (report.dryRun) console.log('DRY RUN: nothing was saved.');
+    let reactivated = 0;
+    let restocked = 0;
+    let intake = 0n;
+    for (const p of report.packs) {
+      reactivated += p.reactivated;
+      restocked += p.restocked;
+      intake += p.intakeCents;
+      if (p.reactivated + p.restocked + p.skipped.length === 0) continue;
+      console.log(
+        `${p.slug.padEnd(28)} ${p.status.padEnd(8)} pool ${p.activeBefore} -> ${p.activeAfter}: ${p.reactivated} reactivated, ${p.restocked} restocked (${usd(p.intakeCents)} intake)${p.skipped.length ? `, ${p.skipped.length} skipped` : ''}`,
+      );
+      for (const k of p.skipped) console.log(`    skipped entry ${k.entryId} (item ${k.itemId}): ${k.reason}`);
+    }
+    console.log(`${report.packs.length} packs: ${reactivated} entries reactivated, ${restocked} restocked, ${usd(intake)} booked into inventory.`);
+    if (!report.dryRun && reactivated + restocked > 0) console.log('Now run "ops rebalance" to re-solve the odds and lift the automatic pauses.');
   },
 };
 

@@ -5,6 +5,7 @@
  */
 import { PARITY } from '../app/parity';
 import type {
+  CategoryManifest,
   Deposit,
   FairnessState,
   CardForm,
@@ -126,7 +127,8 @@ export const api = {
     send<{ ok: true }>('POST', `/users/${encodeURIComponent(username)}/report`, { body: { reason, note } }),
 
   // Catalog
-  packs: () => send<{ packs: PackSummary[] }>('GET', '/packs'),
+  categories: () => send<{ categories: CategoryManifest[] }>('GET', '/categories'),
+  packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[] }>('GET', '/packs'),
   pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`),
   purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string) =>
     send<{ pull: PullView; balanceCents: string; replayed: boolean }>('POST', `/packs/${packId}/purchase`, {

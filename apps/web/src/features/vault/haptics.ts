@@ -3,6 +3,17 @@
  * it (Android; iOS Safari doesn't). Durations stand in for intensity: a vibration motor only
  * knows on and off. The Haptics switch lives in localStorage `rip.haptics` (on unless set off).
  */
+import { VaultFlags } from './flags';
+
+/** The Haptics switch alone (enabled() also requires the Vibration API). */
+function hapticsSwitchOn(): boolean {
+  try {
+    const v = localStorage.getItem('rip.haptics');
+    return v === null || !['0', 'off', 'false'].includes(v);
+  } catch {
+    return true;
+  }
+}
 
 function enabled(): boolean {
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return false;
@@ -14,7 +25,53 @@ function enabled(): boolean {
   }
 }
 
+/**
+ * iOS Safari has no Vibration API, but toggling a native switch control taps the Taptic Engine
+ * (iOS 18+). One hidden switch, clicked through its label: one light tap per call, so a pattern
+ * becomes a tap per pulse. Behind VaultFlags.iosSwitchHaptics until felt on a device.
+ */
+let switchLabel: HTMLLabelElement | null | undefined;
+function iosTap(): boolean {
+  if (!VaultFlags.iosSwitchHaptics || typeof document === 'undefined') return false;
+  if (switchLabel === undefined) {
+    const probe = document.createElement('input');
+    probe.type = 'checkbox';
+    // Only WebKit knows the switch attribute; elsewhere this is a plain checkbox (no tap).
+    if (!('switch' in probe)) {
+      switchLabel = null;
+      return false;
+    }
+    probe.setAttribute('switch', '');
+    switchLabel = document.createElement('label');
+    switchLabel.setAttribute('aria-hidden', 'true');
+    switchLabel.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+    switchLabel.appendChild(probe);
+    document.body.appendChild(switchLabel);
+  }
+  if (!switchLabel) return false;
+  try {
+    switchLabel.click();
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 function vibrate(pattern: number | number[]) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate !== 'function') {
+    // No Vibration API (iOS Safari): one tap per pulse, if the switch trick is on.
+    if (!hapticsSwitchOn()) return;
+    const pulses = typeof pattern === 'number' ? [pattern] : pattern;
+    let at = 0;
+    pulses.forEach((ms, i) => {
+      if (i % 2 === 0 && ms > 0) {
+        if (at === 0) iosTap();
+        else setTimeout(iosTap, at);
+      }
+      at += ms;
+    });
+    return;
+  }
   if (!enabled()) return;
   try {
     navigator.vibrate(pattern);
@@ -65,6 +122,11 @@ export const Haptics = {
     }
     vibrate(pulses(events));
   },
+  /** The legendary second vault: it stands up, its dial ratchets, a bolt draws back, it opens. */
+  innerAppear: () => vibrate(pulses([[0, 30], [0.12, 18]])),
+  innerDial: () => vibrate(pulses(Array.from({ length: 8 }, (_, i) => [0.85 * (0.5 - 0.5 * Math.cos((Math.PI * i) / 7)), 6] as [number, number]))),
+  innerBolt: (i: number) => vibrate(pulses([[0, 10], [0.13, 22 + 4 * i]])),
+  innerOpen: () => vibrate(pulses([[0, 40], [0.25, 12], [0.4, 10], [0.55, 8]])),
   /** A bottle set down in the collection. */
   keep: () => vibrate(pulses([[0, 30], [0.06, 10]])),
   /** The value counting up: a run of ticks that slows as the number lands. */

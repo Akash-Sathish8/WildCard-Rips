@@ -30,6 +30,8 @@ export type VaultBeat =
   | { kind: 'blast'; count: number; stagger: number }
   | { kind: 'tier'; step: number }
   | { kind: 'reveal'; rank: number }
+  /** The legendary second vault: it stands in the smoke, unlocks, its bolts retract, it opens. */
+  | { kind: 'inner'; step: 'appear' | 'unlock' | 'bolt' | 'open'; index?: number }
   | { kind: 'hush' };
 
 export type VaultExit = 'toBalance' | 'toVault';
@@ -49,6 +51,10 @@ export interface VaultInputs {
   exit: { kind: VaultExit; at: number } | null;
   /** While the pull is still out, how far ahead to write the held countdown. */
   horizon?: number;
+  /** Legendary pulls open a second, inner vault before the reveal (VaultFlags.secondVault). Off when absent. */
+  secondVault?: boolean;
+  /** Epic and legendary light the door's seams during the held breath (VaultFlags.tell). Off when absent. */
+  tell?: boolean;
 }
 
 /** Time between blinks as the mines count down. */
@@ -126,6 +132,15 @@ const NUMBERS = {
   finished: 0,
   /** The bottle leaving: 0 = here, 1 = gone. */
   exit: 0,
+  /** The tell: the door's seams lit in the pull's tier colour (0…1). */
+  tell: 0,
+  /** The legendary second vault: there (0…1), its dial's spin (0…1), bolts drawn (0…4), the
+   * seam of light (0…1), swung open on its hinge (0…1). */
+  inner: 0,
+  innerDial: 0,
+  innerBolts: 0,
+  innerSeam: 0,
+  innerSwing: 0,
 } as const;
 
 export type TrackName = keyof typeof NUMBERS;
@@ -353,6 +368,8 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     beat({ kind: 'hold', duration: T(0.44) });
     anim(easeOut(T(0.1)), { rattle: 0 });
     anim(timing(0.5, 0, 0.9, 0.5, T(0.44)), { charge: 1, push: 1.17, dim: 0.62 });
+    // The tell (off unless VaultFlags.tell): only for a pull that really is epic or legendary.
+    if (input.tell && rank >= 3) anim(easeIn(T(0.44)), { tell: 1 });
     pause(0.44);
 
     // 4. Detonation.
@@ -373,6 +390,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     anim(quint(T(0.6)), { hinges: 1 });
     anim(spring(T(0.5), 0.7), { push: 1 });
     anim(easeOut(T(0.4)), { heat: 0, dim: 0.2, scorch: 1, ambient: 0.2 });
+    if (tracks.tell.goal > 0) anim(easeOut(T(0.3)), { tell: 0 });
     pause(0.2);
 
     // 5. The vault stands open, full of smoke, and its own light comes up behind it.
@@ -400,11 +418,38 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     }
     pause(rank === 0 ? 0.5 : 0.14);
 
+    // 6b. Legendary only: a second vault stands in the smoke. The light has already said
+    // legendary; this is the celebration, not a hint. Its dial spins, its bolts draw back one by
+    // one, light breaks round its edge and it swings open on its hinge.
+    if (input.secondVault && rank === 4) {
+      beat({ kind: 'inner', step: 'appear' });
+      // The shape in the smoke steps back behind it: nothing ghosts through the door as it comes.
+      anim(easeOut(T(0.3)), { silhouette: 0 });
+      anim(easeOut(T(0.55)), { inner: 1, smoke: 0.42 });
+      pause(0.6);
+      beat({ kind: 'inner', step: 'unlock' });
+      anim(timing(0.6, 0, 0.2, 1, T(0.85)), { innerDial: 1 });
+      pause(0.85);
+      for (let i = 0; i < 4; i++) {
+        beat({ kind: 'inner', step: 'bolt', index: i });
+        anim(quint(T(0.14)), { innerBolts: i + 1 });
+        pause(0.17);
+      }
+      anim(easeIn(T(0.45)), { innerSeam: 1, surge: 0.6 });
+      pause(0.45);
+      beat({ kind: 'inner', step: 'open' });
+      anim(quint(T(0.75)), { innerSwing: 1 });
+      anim(easeOut(T(0.35)), { silhouette: 1 });
+      anim(easeOut(T(0.6)), { surge: 0 });
+      pause(0.3);
+    }
+
     // 7. The reveal.
     tl.revealAt.set(now, now);
     tl.ringOn.set(now, false);
     beat({ kind: 'reveal', rank });
     anim(quint(T(0.6)), { revealed: 1, light: glowFor(rank), wash: spillFor(rank), smoke: 0.16, dim: 0, ambient: 0 });
+    if (tracks.inner.goal > 0) anim(easeOut(T(0.4)), { inner: 0 });
     anim(spring(T(0.85), 0.66), { forward: 1 });
     anim(spring(T(0.9), 1), { push: 0.96 });
     anim(delay(timing(0.4, 0, 0.2, 1, T(0.95)), T(0.18)), { glint: 1 });
@@ -451,6 +496,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
       screenFlash: 0, doorOpacity: 0, hinges: 1, scorch: 1,
       light: glowFor(rank), surge: 0, wash: spillFor(rank), smoke: 0.16,
       silhouette: 1, revealed: 1, forward: 1, glint: 1,
+      tell: 0, inner: 0, innerSwing: 1,
     });
     setLit(0, c);
     beat({ kind: 'reveal', rank });

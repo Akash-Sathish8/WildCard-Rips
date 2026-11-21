@@ -1,24 +1,15 @@
 // Port of ShelfLayoutTests (apps/ios/RipTests/RipTests.swift).
 import { describe, expect, it } from 'vitest';
-import { bottleScale, MINIMUM_SHELVES, perShelfFor, ShelfMetrics, shelfCount, shelves, sizeMl } from './shelfLayout';
+import { itemScale, MAX_SCALE, MINIMUM_SHELVES, perShelfFor, ShelfMetrics, shelfCount, shelves } from './shelfLayout';
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 describe('ShelfLayout', () => {
-  it('bottles stand as tall as their size', () => {
-    expect(bottleScale(8)).toBeLessThan(bottleScale(30));
-    expect(bottleScale(30)).toBeLessThan(bottleScale(50));
-    expect(bottleScale(50)).toBeLessThan(bottleScale(100));
-    expect(bottleScale(100)).toBeLessThan(bottleScale(125));
-    expect(bottleScale(125)).toBeLessThan(bottleScale(250));
-    expect(bottleScale(100)).toBe(bottleScale(75));
-    expect(bottleScale(null)).toBeLessThan(1);
-  });
-
-  it('reads the size from the Size fact', () => {
-    expect(sizeMl([{ label: 'Size', value: '100 ml' }])).toBe(100);
-    expect(sizeMl([{ label: 'size', value: '8 ml' }])).toBe(8);
-    expect(sizeMl([{ label: 'Brand', value: 'Creed' }])).toBeNull();
+  it('items stand as tall as their category says, within what the shelf fits', () => {
+    expect(itemScale(0.5)).toBe(0.5);
+    expect(itemScale(3)).toBe(MAX_SCALE);
+    expect(itemScale(0)).toBe(0.1);
+    expect(itemScale(null)).toBeLessThan(1);
   });
 
   it('a collection fills shelves of four in order', () => {
@@ -67,7 +58,7 @@ describe('ShelfLayout', () => {
       let previousRight = 0;
       for (let place = 0; place < per; place++) {
         // The largest size, the worst case, in every place.
-        const scale = bottleScale(250);
+        const scale = MAX_SCALE;
         const c = m.center(place, scale);
         const left = c.x - m.bottleWidth(scale) / 2;
         const right = c.x + m.bottleWidth(scale) / 2;

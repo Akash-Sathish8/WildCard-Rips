@@ -14,9 +14,13 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ItemCard, Rarity } from '../../api/types';
 import { ItemVisual, type GlintHandle } from '../../art/ItemVisual';
+import type { GlassStyle } from '../../art/glass/useGlass';
+import { stageTint } from '../../art/products/productSpec';
 import { RarityChip } from '../../design/components';
 import { rarityRank } from '../../lib/rarity';
-import { fireBeat } from './beats';
+import { fireBeat, setScoreActive } from './beats';
+import { cuesFor } from './audio/cues';
+import { VaultScore } from './audio/engine';
 import { keyframes, Motion, quint, spring, SPRING_BOUNCY, type Curve } from './curves';
 import { APPLE_REF_UNIX, FREEZE_AT, FROZEN_EPOCH_REF_SECONDS } from './demo';
 import {
@@ -29,6 +33,7 @@ import {
   drawFlashRing,
   drawFrameBase,
   drawFrameBody,
+  drawInnerDoor,
   drawInterior,
   drawLip,
   drawMine,
@@ -37,7 +42,8 @@ import {
   drawWash,
   type DoorState,
 } from './draw';
-import { Brand, rarityHighlight, rgba, VaultMetrics, type RGB } from './metrics';
+import { Brand, FINISHES, rarityHighlight, rgba, vaultLight, VaultMetrics, type RGB, type VaultFinish } from './metrics';
+import { VaultFlags } from './flags';
 import { buildTimeline, CHAIN_STAGGER, lastHit, type TrackName, type VaultExit, type VaultTimeline } from './script';
 import { AirLayer } from './shaders';
 import { Sounds } from './sounds';
@@ -53,6 +59,8 @@ export interface VaultHandle {
 export interface VaultOpeningProps {
   /** The pull. null while the purchase is in flight: the mines arm and hold their countdown. */
   item: ItemCard | null;
+  /** The vault's metal: the pack's (see vaultFinishFor). Steel when absent. */
+  finish?: VaultFinish;
   rarity: Rarity | null;
   /** The purchase failed: the mines stand down and the door stays shut. */
   failed?: boolean;
@@ -206,6 +214,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     quick = false,
     live = false,
     handle,
+    finish = FINISHES.steel,
   } = props;
   const reduced = useReducedMotion();
   const freeze = live ? null : FREEZE_AT;
@@ -222,6 +231,8 @@ export function VaultOpening(props: VaultOpeningProps) {
   const doorRef = useRef<HTMLDivElement>(null);
   const doorLayers = useRef<(HTMLCanvasElement | null)[]>([]);
   const overRef = useRef<HTMLCanvasElement>(null);
+  /** The legendary second vault: over the bottle and the smoke, under the outer door. */
+  const innerRef = useRef<HTMLCanvasElement>(null);
   const fxRef = useRef<HTMLCanvasElement>(null);
   const sparksRef = useRef<HTMLCanvasElement>(null);
   const flashRef = useRef<HTMLDivElement>(null);
@@ -239,6 +250,8 @@ export function VaultOpening(props: VaultOpeningProps) {
   const [captionHeight, setCaptionHeight] = useState(0);
   /** The glint across the bottle's glass, moved without a render. */
   const glintRef = useRef<GlintHandle>(null);
+  /** The reveal and the exit each kick the liquid once. */
+  const kicked = useRef<{ reveal: number | null; exit: boolean }>({ reveal: null, exit: false });
   const glint = useRef<number | null>(null);
   /** The frame clock (seconds, rAF's timestamp): one moment for everything drawn in a frame. */
   const clock = useRef(now());
@@ -254,7 +267,19 @@ export function VaultOpening(props: VaultOpeningProps) {
 
   const vt = useCallback(() => (freeze !== null ? freeze : (now() - startRef.current)), [freeze]);
   const rank = rarity ? rarityRank(rarity) : null;
+  /** The bottle as glass. Its light follows the tier (set per frame); epic and legendary split it into colour. */
+  const glassStyle = useMemo<GlassStyle>(
+    () => ({ env: [1, 1, 1], envStrength: 0.4, dispersion: rank === 4 ? 1 : rank === 3 ? 0.6 : 0 }),
+    [rank],
+  );
   const pulled = item !== null && rarity !== null;
+  /** The juice's colour, for the light it throws on the floor. */
+  const juice = useMemo<[number, number, number]>(() => {
+    // The light through a bottle's juice, or off a product's colour; anything else throws plain light.
+    if (!item || item.display.art.kind === 'object') return [1, 1, 1];
+    const j = stageTint(item);
+    return [j.r, j.g, j.b];
+  }, [item]);
 
   // The pull lands: the countdown can let go.
   useLayoutEffect(() => {
@@ -282,6 +307,8 @@ export function VaultOpening(props: VaultOpeningProps) {
         failAt,
         exit: exitAt,
         horizon,
+        secondVault: VaultFlags.secondVault,
+        tell: VaultFlags.tell,
       }),
     // `run` restarts the sequence (loops).
     [pulled, rank, pullAt, frozen, reduced, quick, pace, skipAt, failAt, exitAt, horizon, run],
@@ -384,11 +411,33 @@ export function VaultOpening(props: VaultOpeningProps) {
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
 
+  // The score: every sound of the opening scheduled ahead on the audio clock, and rescheduled
+  // (diffed) whenever the timeline is rebuilt. Same gate as the beats: not for the silent
+  // illustration, not for frozen frames. Until it's ready (audio still locked, stems loading)
+  // the beats play the old one-shots instead.
+  useEffect(() => {
+    if (!haptics || frozen) return;
+    const cues = cuesFor(timeline, finish, rank ?? 0);
+    let live = true;
+    void VaultScore.prepare(cues).then(() => {
+      if (!live || !VaultScore.ready) return;
+      setScoreActive(true);
+      VaultScore.schedule(cues, vt());
+    });
+    return () => {
+      live = false;
+    };
+  }, [timeline, finish, rank, haptics, frozen, vt]);
+
   // Haptics and sound stop when the opening goes away.
   useEffect(() => {
     if (!haptics) return;
     void Sounds.prepare();
-    return () => fireBeat({ kind: 'hush' });
+    return () => {
+      VaultScore.stopAll();
+      setScoreActive(false);
+      fireBeat({ kind: 'hush' });
+    };
   }, [haptics]);
 
   // The frame loop. Every frame is drawn at its own timestamp (not whenever the code gets to
@@ -540,7 +589,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     };
 
     // Cached steel (live only; a frozen frame is drawn as vectors).
-    const cacheKey = `${drawD.toFixed(1)}|${dpr}`;
+    const cacheKey = `${drawD.toFixed(1)}|${dpr}|${finish.id}`;
     if (!frozen && cache.current.key !== cacheKey) {
       const k = dpr * 1.15;
       const make = (span: number, paint: (c: CanvasRenderingContext2D) => void) => {
@@ -555,8 +604,8 @@ export function VaultOpening(props: VaultOpeningProps) {
       };
       cache.current = {
         key: cacheKey,
-        frame: make(drawD * VaultMetrics.frame, (c) => drawFrameBase(c, drawD)),
-        door: make(drawD * 1.2, (c) => drawDoorBase(c, drawD)),
+        frame: make(drawD * VaultMetrics.frame, (c) => drawFrameBase(c, drawD, finish)),
+        door: make(drawD * 1.2, (c) => drawDoorBase(c, drawD, finish)),
       };
     }
 
@@ -564,7 +613,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     const under = prep(underRef.current);
     if (under) {
       drawWash(under, d, v('wash'), tint);
-      drawFrameBody(under, d, v('hinges'), v('scorch'), reduced, frozen ? undefined : (cache.current.frame ?? undefined));
+      drawFrameBody(under, d, v('hinges'), v('scorch'), reduced, frozen ? undefined : (cache.current.frame ?? undefined), finish);
       drawInterior(under, d, light, tint);
       drawLip(under, d);
     }
@@ -585,7 +634,13 @@ export function VaultOpening(props: VaultOpeningProps) {
       if (atmosphere) {
         const det = tl.detonatedAt.value(t);
         const frame = { cx: ox, cy: oy, radius: (d / 2) * S, time: airTime, light: lit, tint };
-        if (glowOn) a.glow.draw(frame, W);
+        // The caustic pool sits where the bottle's foot is (same sums as the bottle below, in
+        // mouth radii), comes up with the reveal, and leaves with the bottle.
+        const fwd = v('forward');
+        const footScale = 0.82 + (VaultMetrics.hero - 0.82) * fwd;
+        const floor = 2 * (0.05 - 0.062 * fwd) + VaultMetrics.bottle.height * footScale;
+        const caustic = reduced ? 0 : Math.max(0, Math.min(1, v('revealed'))) * (0.3 + 0.12 * (rank ?? 0)) * (1 - v('exit'));
+        if (glowOn) a.glow.draw({ ...frame, caustic, juice, floor }, W);
         else a.glow.clear();
         a.smoke.draw({ ...frame, blast: det === null ? 30 : Math.min(t - det, 30), smoke: v('smoke') }, W);
       } else {
@@ -641,6 +696,22 @@ export function VaultOpening(props: VaultOpeningProps) {
       const g = reduced ? null : Math.round(v('glint') * 100) / 100;
       if (g !== glint.current && (g === null || g > 0 || glint.current !== null)) glint.current = g;
       glintRef.current?.set(glint.current);
+      // The glass: lit by the vault's light (the tier climb animates it), and the liquid kicked
+      // once when the bottle comes forward and once when it leaves.
+      const handle = glintRef.current;
+      if (handle) {
+        handle.env([tint[0], tint[1], tint[2]], (0.35 + 0.65 * rev) * (0.8 + 0.12 * (rank ?? 0)));
+        const revealAt = tl.revealAt.value(t);
+        if (revealAt !== null && kicked.current.reveal !== revealAt) {
+          kicked.current.reveal = revealAt;
+          if (!frozen) handle.kick(2.2 + 0.5 * (rank ?? 0));
+        }
+        if (!exitKind) kicked.current.exit = false;
+        if (exitKind && e > 0 && !kicked.current.exit) {
+          kicked.current.exit = true;
+          if (!frozen) handle.kick(exitKind === 'toBalance' ? -3.2 : 2.6);
+        }
+      }
     }
 
     // The door.
@@ -672,9 +743,12 @@ export function VaultOpening(props: VaultOpeningProps) {
           heat: Math.max(0, v('heat')),
           lit: v('lit'),
           popAge: litAt === null || t - litAt > 0.5 ? null : t - litAt,
+          finish,
+          tell: Math.max(0, v('tell')),
+          tellColor: vaultLight(rank ?? 0),
         };
         const res = frozen ? dpr * S : dpr * 1.15;
-        const key = `${E.toFixed(1)}|${res.toFixed(3)}|${s.arcs.map((x) => x.toFixed(3)).join(',')}|${s.heat.toFixed(3)}|${s.lit.toFixed(3)}|${s.popAge?.toFixed(3)}`;
+        const key = `${finish.id}|${s.tell!.toFixed(3)}|${E.toFixed(1)}|${res.toFixed(3)}|${s.arcs.map((x) => x.toFixed(3)).join(',')}|${s.heat.toFixed(3)}|${s.lit.toFixed(3)}|${s.popAge?.toFixed(3)}`;
         if (key !== doorKey.current) {
           doorKey.current = key;
           const paint = (c: HTMLCanvasElement | null, fn: (ctx: CanvasRenderingContext2D) => void, blur: number) => {
@@ -751,6 +825,20 @@ export function VaultOpening(props: VaultOpeningProps) {
     // The blast: a canvas of its own in SwiftUI, so its fire adds to its smoke, not to the scene.
     const det = tl.detonatedAt.value(t);
     const blasting = det !== null && tl.exploding.value(t) && !reduced;
+    // The legendary second vault.
+    if (v('inner') > 0.001 && v('innerSwing') < 0.999) {
+      const inner = prep(innerRef.current);
+      if (inner) {
+        drawInnerDoor(inner, d, {
+          appear: v('inner'),
+          dial: v('innerDial'),
+          bolts: v('innerBolts'),
+          seam: v('innerSeam'),
+          swing: v('innerSwing'),
+          light: vaultLight(4),
+        });
+      }
+    }
     const over = blasting ? overCtx() : null;
     if (det !== null && over) {
       const e = t - det;
@@ -778,7 +866,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     }
 
     // The canvases nothing was drawn on this frame: cleared once, then out of the composite.
-    for (const c of [overRef.current, fxRef.current, sparksRef.current]) {
+    for (const c of [innerRef.current, overRef.current, fxRef.current, sparksRef.current]) {
       if (!c || drawn.has(c) || !inked.current.get(c)) continue;
       c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
       inked.current.set(c, false);
@@ -844,9 +932,10 @@ export function VaultOpening(props: VaultOpeningProps) {
       <canvas ref={underRef} className="vault-layer" aria-hidden="true" />
       <canvas ref={glowRef} className="vault-layer vault-add" aria-hidden="true" />
       <div ref={bottleRef} className="vault-bottle" aria-hidden="true">
-        {item && <ItemVisual item={item} glintRef={glintRef} style={{ width: '100%', height: '100%' }} />}
+        {item && <ItemVisual item={item} glintRef={glintRef} glass={glassStyle} style={{ width: '100%', height: '100%' }} />}
       </div>
       <canvas ref={smokeRef} className="vault-layer" aria-hidden="true" />
+      <canvas ref={innerRef} className="vault-layer" aria-hidden="true" />
       <div ref={doorRef} className="vault-door" aria-hidden="true">
         {DOOR_LAYERS.map((layer, i) => (
           <canvas
@@ -922,9 +1011,7 @@ function FitName({ text, ref }: { text: string; ref: Ref<HTMLDivElement> }) {
   );
 }
 
-function fact(item: ItemCard, label: string): string | null {
-  return item.facts.find((f) => f.label.toLowerCase() === label.toLowerCase())?.value ?? null;
-}
-export const brandOf = (item: ItemCard) => fact(item, 'Brand');
-export const nameOf = (item: ItemCard) => fact(item, 'Fragrance') ?? item.title;
-export const metaOf = (item: ItemCard) => [fact(item, 'Concentration'), fact(item, 'Size'), fact(item, 'Condition')].filter(Boolean).join(' · ');
+export const brandOf = (item: ItemCard) => item.display.brand;
+export const nameOf = (item: ItemCard) => item.display.name;
+/** The detail line plus the first badge (for fragrance: "Eau de Parfum · 100 ml · Sealed"). */
+export const metaOf = (item: ItemCard) => [item.display.detail, item.badges[0]].filter(Boolean).join(' · ');

@@ -1,6 +1,6 @@
 /**
  * OWNER: art. Port of apps/ios/Rip/Features/Rip/Art/PackArt.swift: a pack is a cologne gift box in
- * its tier's colour (PackTheme by tier and audience), banded with satin and closed with a foil
+ * its tier's colour (PackTheme by tier and palette), banded with satin and closed with a foil
  * seal (2/J/K/A), the pack's best bottle printed on the front. The box is still; light moves over it.
  * Width over height is 0.80 (depth included): give it a width.
  */
@@ -17,7 +17,7 @@ import './art.css';
 export type PackSheen = 'still' | { idleDelay: number };
 
 export interface PackBoxProps {
-  pack: Pick<PackSummary, 'tier' | 'audience' | 'name' | 'slug'>;
+  pack: Pick<PackSummary, 'tier' | 'palette' | 'name' | 'slug'>;
   /** The bottle shown on the box front (the pack's best pull), if any. */
   front?: ItemCard | null;
   /**
@@ -41,7 +41,7 @@ export interface PackBoxProps {
 const ZERO = { x: 0, y: 0 };
 
 export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rotatesHero = false, className, style }: PackBoxProps) {
-  const theme = packTheme(pack.tier, pack.audience);
+  const theme = packTheme(pack.tier, pack.palette);
   const [box, size] = useSize<HTMLDivElement>();
   const W = size.w;
   const H = size.w / PACK_ASPECT;

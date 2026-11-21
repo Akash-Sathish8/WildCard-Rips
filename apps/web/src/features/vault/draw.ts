@@ -6,7 +6,7 @@
  * does them); single-colour ones use the canvas shadow.
  */
 import { keyframes, SPRING_BOUNCY, SPRING_SNAPPY } from './curves';
-import { Brand, DANGER, EDGE, rgb, rgba, SeededRandom, VaultMetrics, type RGB } from './metrics';
+import { Brand, DANGER, EDGE, FINISHES, rgb, rgba, SeededRandom, VaultMetrics, type RGB, type VaultFinish } from './metrics';
 
 type Ctx = CanvasRenderingContext2D;
 type Stop = [RGB, number];
@@ -126,12 +126,12 @@ export function drawWash(ctx: Ctx, d: number, amount: number, tint: RGB) {
 }
 
 /** VaultFrameBody: engraved steel, its edge light, soot once the door's gone, and two hinges. */
-export function drawFrameBody(ctx: Ctx, d: number, hinges: number, scorch: number, reduced: boolean, base?: CanvasImageSource) {
+export function drawFrameBody(ctx: Ctx, d: number, hinges: number, scorch: number, reduced: boolean, base?: CanvasImageSource, finish: VaultFinish = FINISHES.steel) {
   const outer = d * VaultMetrics.frame;
   if (base) {
     ctx.drawImage(base, -outer / 2, -outer / 2, outer, outer);
   } else {
-    drawFrameBase(ctx, d);
+    drawFrameBase(ctx, d, finish);
   }
   if (scorch > 0) {
     ctx.save();
@@ -145,7 +145,7 @@ export function drawFrameBody(ctx: Ctx, d: number, hinges: number, scorch: numbe
     ctx.fill();
     ctx.restore();
   }
-  strokeBorder(ctx, outer, 1, rgba(C.white, 0.12));
+  strokeBorder(ctx, outer, 1, rgba(finish.edge, Math.min(1, 0.12 * finish.edgeBoost)));
   ctx.save();
   ctx.globalAlpha = Math.max(0, 0.35 - 0.2 * scorch);
   strokeBorder(ctx, outer - d * 0.07, Math.max(1, d * 0.005), angular(ctx, EDGE));
@@ -163,7 +163,7 @@ export function drawFrameBody(ctx: Ctx, d: number, hinges: number, scorch: numbe
     ctx.translate(-outer / 2 + d * 0.01 - d * 0.45 * flung, side * d * 0.26 + side * d * 0.5 * flung);
     ctx.rotate(rad(side * 160 * flung));
     rrect(ctx, 0, 0, w, h, d * 0.02);
-    ctx.fillStyle = linearV(ctx, -h / 2, h / 2, C.hingeA, C.hingeB);
+    ctx.fillStyle = linearV(ctx, -h / 2, h / 2, finish.hingeA, finish.hingeB);
     ctx.fill();
     rrect(ctx, 0, 0, w - 1, h - 1, Math.max(0, d * 0.02 - 0.5));
     ctx.lineWidth = 1;
@@ -174,16 +174,16 @@ export function drawFrameBody(ctx: Ctx, d: number, hinges: number, scorch: numbe
 }
 
 /** The frame's steel and engraving: everything about it that never changes. */
-export function drawFrameBase(ctx: Ctx, d: number) {
+export function drawFrameBase(ctx: Ctx, d: number, finish: VaultFinish = FINISHES.steel) {
   const outer = d * VaultMetrics.frame;
   circle(ctx, outer / 2);
   const g = ctx.createRadialGradient(outer * (0.35 - 0.5), outer * (0.22 - 0.5), 0, outer * (0.35 - 0.5), outer * (0.22 - 0.5), outer * 0.75);
-  g.addColorStop(0, rgba(C.frameA));
-  g.addColorStop(1, rgba(C.frameB));
+  g.addColorStop(0, rgba(finish.frameA));
+  g.addColorStop(1, rgba(finish.frameB));
   ctx.fillStyle = g;
   ctx.fill();
   ctx.lineWidth = 0.5;
-  ctx.strokeStyle = rgba(Brand.green, 0.1);
+  ctx.strokeStyle = rgba(finish.engrave, finish.engraveAlpha);
   ctx.stroke(rosette(outer, 28, 4, 0.82, 0.06));
 }
 
@@ -241,17 +241,22 @@ export interface DoorState {
   lit: number;
   /** Seconds since `lit` last stepped up (the dial's index pops), or null. */
   popAge: number | null;
+  /** The vault's metal (steel when absent). */
+  finish?: VaultFinish;
+  /** The tell (VaultFlags.tell): 0…1, and the pull's tier colour. */
+  tell?: number;
+  tellColor?: RGB;
 }
 
 /** The door's bolts, face and engraving: the part that never changes. */
-export function drawDoorBase(ctx: Ctx, d: number) {
+export function drawDoorBase(ctx: Ctx, d: number, finish: VaultFinish = FINISHES.steel) {
   for (let i = 0; i < VaultMetrics.bolts; i++) {
     ctx.save();
     ctx.rotate(rad(VaultMetrics.boltAngle(i)));
     const w = d * 0.13;
     const h = d * 0.046;
     capsule(ctx, d * 0.5, 0, w, h);
-    ctx.fillStyle = linearV(ctx, -h / 2, h / 2, D.boltA, D.boltB);
+    ctx.fillStyle = linearV(ctx, -h / 2, h / 2, finish.boltA, finish.boltB);
     ctx.fill();
     capsule(ctx, d * 0.5, 0, w - 0.75, h - 0.75);
     ctx.lineWidth = 0.75;
@@ -261,13 +266,20 @@ export function drawDoorBase(ctx: Ctx, d: number) {
   }
   circle(ctx, d / 2);
   const g = ctx.createRadialGradient(d * (0.36 - 0.5), d * (0.28 - 0.5), 0, d * (0.36 - 0.5), d * (0.28 - 0.5), d * 0.62);
-  g.addColorStop(0, rgba(D.faceA));
-  g.addColorStop(1, rgba(D.faceB));
+  g.addColorStop(0, rgba(finish.faceA));
+  g.addColorStop(1, rgba(finish.faceB));
   ctx.fillStyle = g;
   ctx.fill();
   ctx.lineWidth = 0.6;
-  ctx.strokeStyle = rgba(Brand.green, 0.09);
+  // Steel keeps its exact engraving (0.09 on the door, a hair under the frame's).
+  ctx.strokeStyle = rgba(finish.engrave, finish.engraveAlpha * 0.9);
   ctx.stroke(rosette(d - d * 0.14, 14, 8, 0.5, 0.12));
+  if (finish.guilloche) {
+    // The better vaults are engraved twice: a finer band between the rim and the dial.
+    ctx.lineWidth = 0.45;
+    ctx.strokeStyle = rgba(finish.engrave, finish.engraveAlpha * 0.8);
+    ctx.stroke(rosette(d * 0.8, 36, 3, 0.86, 0.035));
+  }
 }
 
 /** The rim's three arcs (RimArcs), sharp. Each sweeps clockwise from twelve o'clock as it lights. */
@@ -307,7 +319,7 @@ export const DOOR_LAYERS: DoorLayer[] = [
         const e = d * 0.6;
         ctx.drawImage(base, -e, -e, e * 2, e * 2);
       } else {
-        drawDoorBase(ctx, d);
+        drawDoorBase(ctx, d, s.finish);
       }
       if (s.heat > 0) {
         ctx.save();
@@ -322,11 +334,20 @@ export const DOOR_LAYERS: DoorLayer[] = [
         ctx.fill();
         ctx.restore();
       }
-      strokeBorder(ctx, d, d * 0.045, rgba(C.white, 0.06));
+      const fin = s.finish ?? FINISHES.steel;
+      strokeBorder(ctx, d, d * 0.045, rgba(fin.edge, Math.min(1, 0.06 * fin.edgeBoost)));
       ctx.save();
       ctx.globalAlpha = edgeOpacity(s);
       rimArcs(ctx, d, s.arcs, d * 0.018, EDGE);
       ctx.restore();
+    },
+  },
+  // The tell, just over the door's face: light from inside, through the seams between its bolts.
+  {
+    kind: 'glow',
+    blur: 0.02,
+    paint(ctx, d, s) {
+      if (s.tell && s.tellColor) drawTell(ctx, d, s.tell, s.tellColor);
     },
   },
   {
@@ -347,9 +368,10 @@ export const DOOR_LAYERS: DoorLayer[] = [
         rimArcs(ctx, d, s.arcs, d * 0.018, DANGER);
         ctx.restore();
       }
-      strokeBorder(ctx, d, 1, rgba(C.white, 0.16));
+      const fin = s.finish ?? FINISHES.steel;
+      strokeBorder(ctx, d, 1, rgba(fin.edge, Math.min(1, 0.16 * fin.edgeBoost)));
       circle(ctx, (d * 0.62) / 2);
-      ctx.fillStyle = rgba(D.dial);
+      ctx.fillStyle = rgba((s.finish ?? FINISHES.steel).dial);
       ctx.fill();
     },
   },
@@ -419,10 +441,10 @@ export const DOOR_LAYERS: DoorLayer[] = [
   },
   {
     kind: 'plain',
-    paint(ctx, d) {
+    paint(ctx, d, s) {
       const hs = d * 0.16;
       strokeBorder(ctx, hs, d * 0.011, angular(ctx, EDGE));
-      drawWildMark(ctx, hs * 0.54, rgba(C.white));
+      drawWildMark(ctx, hs * 0.54, rgba((s.finish ?? FINISHES.steel).mark));
     },
   },
 ];
@@ -497,7 +519,7 @@ function drawDoorTop(ctx: Ctx, d: number, s: DoorState) {
   // Hub with the W.
   const hs = d * 0.16;
   circle(ctx, hs / 2);
-  ctx.fillStyle = rgba(D.hub);
+  ctx.fillStyle = rgba((s.finish ?? FINISHES.steel).hub);
   ctx.fill();
 }
 
@@ -1046,4 +1068,142 @@ function star(ctx: Ctx, x: number, y: number, r: number) {
   ctx.quadraticCurveTo(x - w, y + w, x - r, y);
   ctx.quadraticCurveTo(x - w, y - w, x, y - r);
   ctx.closePath();
+}
+
+// MARK: - The legendary second vault
+
+export interface InnerDoorState {
+  /** 0…1 there at all. */
+  appear: number;
+  /** 0…1 how far the dial has spun. */
+  dial: number;
+  /** 0…4 bolts drawn back. */
+  bolts: number;
+  /** 0…1 the light breaking round its opening edge. */
+  seam: number;
+  /** 0…1 swung open on its left hinge (1 = edge-on, gone). */
+  swing: number;
+  /** The tier's light (legendary). */
+  light: RGB;
+}
+
+/**
+ * The inner door legendary pulls open: smaller than the vault's mouth, gold, hinged on the left.
+ * Drawn over the bottle (it hides it until it swings), under the outer door's canvases.
+ */
+export function drawInnerDoor(ctx: Ctx, d: number, s: InnerDoorState) {
+  if (s.appear <= 0.001 || s.swing >= 0.999) return;
+  const f = FINISHES.gold;
+  const r = d * 0.39;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, s.appear);
+
+  // The swing: hinged at its left edge, it turns away from the camera; its face foreshortens
+  // and darkens as it turns.
+  const angle = s.swing * (Math.PI / 2) * 0.96;
+  const squash = Math.cos(angle);
+  ctx.translate(-r, 0);
+  ctx.scale(squash, 1);
+  ctx.translate(r, 0);
+
+  // Bolts, under the face: they slide in from the rim as they're drawn.
+  for (let i = 0; i < 4; i++) {
+    const drawn = Math.max(0, Math.min(1, s.bolts - i));
+    const a = rad(45 + i * 90);
+    ctx.save();
+    ctx.rotate(a);
+    const w = d * 0.065;
+    const h = d * 0.05;
+    capsule(ctx, r + d * 0.012 - drawn * w, 0, w, h);
+    ctx.fillStyle = linearV(ctx, -h / 2, h / 2, f.boltA, f.boltB);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Face.
+  circle(ctx, r);
+  const g = ctx.createRadialGradient(-r * 0.3, -r * 0.4, 0, -r * 0.3, -r * 0.4, r * 1.3);
+  g.addColorStop(0, rgba(f.frameA));
+  g.addColorStop(1, rgba(f.faceB));
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.lineWidth = 0.5;
+  ctx.strokeStyle = rgba(f.engrave, 0.26);
+  ctx.stroke(rosette(r * 2 * 0.92, 24, 5, 0.7, 0.08));
+  strokeBorder(ctx, r * 2, Math.max(1, d * 0.012), rgba(f.edge, 0.85));
+  strokeBorder(ctx, r * 2 * 0.86, Math.max(0.75, d * 0.004), rgba(f.edge, 0.45));
+
+  // The dial: two and a half turns, ticks at the rim of a dark ring.
+  const dr = r * 0.46;
+  circle(ctx, dr);
+  ctx.fillStyle = rgba(f.dial);
+  ctx.fill();
+  ctx.save();
+  ctx.rotate(s.dial * TAU * 2.5);
+  ctx.beginPath();
+  for (let i = 0; i < 40; i++) {
+    const a = (i / 40) * TAU;
+    const r0 = dr * (i % 5 === 0 ? 0.74 : 0.84);
+    ctx.moveTo(r0 * Math.cos(a), r0 * Math.sin(a));
+    ctx.lineTo(dr * 0.95 * Math.cos(a), dr * 0.95 * Math.sin(a));
+  }
+  ctx.lineWidth = Math.max(1, d * 0.004);
+  ctx.strokeStyle = rgba(f.edge, 0.8);
+  ctx.stroke();
+  ctx.restore();
+  drawWildMark(ctx, dr * 0.7, rgba(f.mark));
+
+  // Turning away, the face loses the light.
+  if (s.swing > 0) {
+    circle(ctx, r * 1.02);
+    ctx.fillStyle = rgba(C.black, 0.7 * s.swing);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // The seam: light breaking round the opening (right) edge, brighter as it parts. Drawn
+  // without the swing's squash: the gap is in the vault, not on the door.
+  if (s.seam > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const open = s.swing;
+    const edgeX = -r + 2 * r * Math.cos(open * (Math.PI / 2) * 0.96);
+    ctx.lineCap = 'round';
+    for (const [width, alpha] of [[d * 0.05, 0.25], [d * 0.018, 0.6], [d * 0.006, 1]] as const) {
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.005, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = rgba(s.light, alpha * s.seam * (1 - open));
+      ctx.stroke();
+    }
+    if (open > 0) {
+      // The wedge of light pouring out of the opening.
+      const grad = ctx.createLinearGradient(edgeX, 0, r, 0);
+      grad.addColorStop(0, rgba(s.light, 0.55 * s.seam * (1 - open * 0.6)));
+      grad.addColorStop(1, rgba(s.light, 0));
+      ctx.fillStyle = grad;
+      circle(ctx, r);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+/** The tell: the door's seams, between its bolts, lit from inside in the pull's tier colour. */
+export function drawTell(ctx: Ctx, d: number, amount: number, color: RGB) {
+  if (amount <= 0) return;
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (let i = 0; i < VaultMetrics.bolts; i++) {
+    const a = rad(VaultMetrics.boltAngle(i) + 360 / VaultMetrics.bolts / 2);
+    const r0 = d * 0.33;
+    const r1 = d * 0.48;
+    ctx.beginPath();
+    ctx.moveTo(r0 * Math.cos(a), r0 * Math.sin(a));
+    ctx.lineTo(r1 * Math.cos(a), r1 * Math.sin(a));
+    ctx.lineWidth = d * 0.012;
+    ctx.strokeStyle = rgba(color, amount);
+    ctx.stroke();
+  }
+  ctx.restore();
 }

@@ -18,6 +18,7 @@ import { AddressForm } from './AddressForm';
 import '../collection/collection.css';
 import '../wallet/wallet.css';
 import './shipping.css';
+import { useNoun } from '../../lib/categories';
 
 export interface ShipSheetProps {
   pull: PullView;
@@ -157,6 +158,7 @@ function Confirm({
   onShip: () => void;
   onDone: () => void;
 }) {
+  const noun = useNoun();
   const fee = cents(quote.feeCents);
   const free = fee === 0n;
   const freeFrom = formatMoneyCompact(FREE_SHIPPING_FROM_CENTS);
@@ -200,16 +202,19 @@ function Confirm({
           </div>
 
           <p className="t-footnote tertiary ship-note">
-            {free
-              ? `Free on bottles worth ${freeFrom} or more. Ground shipping.`
-              : `Paid from your balance. Free on bottles worth ${freeFrom} or more. Ground shipping.`}
+            {free ? '' : 'Paid from your balance. '}
+            {`Free on ${noun.many} worth ${freeFrom} or more.`}
+            {quote.hazmat ? ' Ground shipping.' : ''}
           </p>
 
           {quote.blockedReason === 'SHIP_REGION_BLOCKED' && (
             <p className="ship-blocked" role="alert">
               <ExclamationCircleIcon size={16} />
               <span>
-                Fragrance ships by ground only, so we can’t ship to {stateName(quote.address?.region ?? '')}. Try another address.
+                {quote.blockedMessage
+                  ? `${quote.blockedMessage}, so we can’t ship to ${stateName(quote.address?.region ?? '')}.`
+                  : `We can’t ship this to ${stateName(quote.address?.region ?? '')} yet.`}{' '}
+                Try another address.
               </span>
             </p>
           )}

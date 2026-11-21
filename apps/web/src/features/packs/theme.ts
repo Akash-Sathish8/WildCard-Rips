@@ -3,7 +3,7 @@
  * paint outside the box itself: the shelf glow and the panel the pack sits on. The box's own
  * colours belong to the art port (PackBox).
  */
-import type { PackAudience } from '../../api/types';
+import type { PackPalette } from '../../api/types';
 
 export interface PackColors {
   light: string;
@@ -76,8 +76,8 @@ const HER: Record<string, PackColors> = {
 };
 
 /** PackTheme.forTier: one saturated colour per pack. */
-export function packColors(tier: string, audience: PackAudience): PackColors {
-  const table = audience === 'her' ? HER : HIM;
+export function packColors(tier: string, palette: PackPalette): PackColors {
+  const table = palette === 'rose' ? HER : HIM;
   return table[tier.toLowerCase()] ?? table.default!;
 }
 

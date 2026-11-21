@@ -9,6 +9,7 @@ import { useApp } from '../../app/model';
 import { GlassButton, Sheet, usePresence } from '../../design/components';
 import { formatMoney, type Cents } from '../../lib/money';
 import { BackChevron, Ellipsis, SignOutIcon, TrashIcon } from './icons';
+import { countOf, useNoun, type Noun } from '../../lib/categories';
 
 export const PROGRESS_COUNT = 2;
 
@@ -106,10 +107,10 @@ function MoreMenu({ onSignOut, onDelete }: { onSignOut: () => void; onDelete: ()
 }
 
 /** What deleting the account gives up, in words (DeleteAccountCopy). */
-export function deleteAccountMessage(balance: Cents, bottles: number): string {
+export function deleteAccountMessage(balance: Cents, items: number, noun: Noun): string {
   const losses: string[] = [];
   if (balance > 0n) losses.push(`your ${formatMoney(balance)} balance`);
-  if (bottles > 0) losses.push(bottles === 1 ? '1 bottle in your collection' : `${bottles} bottles in your collection`);
+  if (items > 0) losses.push(`${countOf(items, noun)} in your collection`);
   const tail = "This can't be undone.";
   if (losses.length === 0) return `Your account and everything in it will be gone for good. ${tail}`;
   return `You'll give up ${losses.join(' and ')}. Your account will be gone for good. ${tail}`;
@@ -117,6 +118,7 @@ export function deleteAccountMessage(balance: Cents, bottles: number): string {
 
 /** The confirmation for deleting the account, then the error if the server refuses. */
 export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const noun = useNoun();
   const app = useApp();
   const [bottles, setBottles] = useState(0);
   const [deleting, setDeleting] = useState(false);
@@ -184,7 +186,7 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
     body = (
       <>
         <h2 className="ob-dialog-title">Delete your account?</h2>
-        <p className="ob-dialog-message">{deleteAccountMessage(app.balance, bottles)}</p>
+        <p className="ob-dialog-message">{deleteAccountMessage(app.balance, bottles, noun)}</p>
         <div className="ob-dialog-actions">
           <button type="button" className="ob-dialog-btn destructive" disabled={deleting} aria-busy={deleting || undefined} onClick={() => void remove()}>
             {deleting ? <span className="spinner" aria-label="Deleting" /> : 'Delete account'}

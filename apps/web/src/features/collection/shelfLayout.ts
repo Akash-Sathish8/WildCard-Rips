@@ -18,24 +18,12 @@ export function perShelfFor(viewportWidth: number): number {
 
 /**
  * Photos are all cut to the same pixel height, so a travel spray and a 200 ml bottle would stand
- * equally tall. The real size is what sets height here.
+ * equally tall. The category sets each item's real size as `display.scale` (1 = full size, at most
+ * MAX_SCALE, which the layout below is sized for).
  */
-export function bottleScale(sizeMl: number | null): number {
-  if (sizeMl === null) return 0.85;
-  if (sizeMl <= 15) return 0.5;
-  if (sizeMl <= 35) return 0.66;
-  if (sizeMl <= 60) return 0.78;
-  if (sizeMl <= 110) return 0.9;
-  if (sizeMl <= 150) return 1.0;
-  return 1.1;
-}
-
-/** "100 ml" in the item's Size fact -> 100 (ItemCard.sizeMl in BottleArt.swift). */
-export function sizeMl(facts: readonly { label: string; value: string }[]): number | null {
-  const size = facts.find((f) => f.label.toLowerCase() === 'size')?.value;
-  if (!size) return null;
-  const n = Number(size.split(' ')[0]);
-  return Number.isInteger(n) ? n : null;
+export const MAX_SCALE = 1.1;
+export function itemScale(scale: number | null | undefined): number {
+  return typeof scale === 'number' && Number.isFinite(scale) ? Math.min(MAX_SCALE, Math.max(0.1, scale)) : 0.85;
 }
 
 /**

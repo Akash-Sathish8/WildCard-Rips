@@ -3,12 +3,13 @@
  * the face-up card for a bottle (the Collection tab's detail view) and the small product tile
  * for lists and odds.
  */
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ItemCard, Rarity } from '../api/types';
 import { RARITY_HEX, RARITY_LABEL } from '../lib/rarity';
-import { bottleSpec, brandOf, concentrationOf, fragranceNameOf, highlightBadgeOf, sizeLabelOf } from './bottle';
+import { stageTint } from './products/productSpec';
 import { alpha, css, hex, WHITE } from './color';
-import { ItemVisual } from './ItemVisual';
+import { ItemVisual, type GlintHandle } from './ItemVisual';
+import type { GlassStyle } from './glass/useGlass';
 import { SvgPath, roundedRect } from './paths';
 import { cx, useSize } from './images';
 import './art.css';
@@ -100,25 +101,39 @@ export interface ItemFrontCardProps {
   tilt?: { x: number; y: number };
   /** Extra liquid lean, -1…1, for the swing after a flip. */
   slosh?: number;
+  /** Draw the photo as glass, lit by the rarity's colour, with the juice settling as it opens. */
+  glass?: boolean;
   className?: string;
   style?: CSSProperties;
 }
 
 /** The face-up card: the bottle on a tinted stage, with a collector label below. Give it a width. */
-export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, className, style }: ItemFrontCardProps) {
-  const spec = useMemo(() => bottleSpec(item), [item]);
+export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, glass = false, className, style }: ItemFrontCardProps) {
+  const glassStyle = useMemo<GlassStyle | null>(() => {
+    if (!glass) return null;
+    const c = parseInt(RARITY_HEX[rarity].highlight.slice(1), 16);
+    return { env: [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255], envStrength: 0.7, dispersion: rarity === 'legendary' ? 1 : rarity === 'epic' ? 0.6 : 0 };
+  }, [glass, rarity]);
+  const glassRef = useRef<GlintHandle>(null);
+  // The card arrives with the sheet: give the juice one push so it settles as it lands.
+  useEffect(() => {
+    if (!glass) return;
+    const t = setTimeout(() => glassRef.current?.kick(1.6), 380);
+    return () => clearTimeout(t);
+  }, [glass, item.id]);
+  const tint = useMemo(() => stageTint(item), [item]);
   const [ref, size] = useSize<HTMLDivElement>();
   const w = size.w;
   const h = w / CardMetrics.aspect;
   const rc = hex(parseInt(RARITY_HEX[rarity].core.slice(1), 16));
   const rh = RARITY_HEX[rarity].highlight;
-  const badge = highlightBadgeOf(item);
-  const juice = spec.juice;
+  const badge = item.display.highlight;
+  const juice = tint;
   const tx = tilt.x;
   const clip = w > 0 ? `path('${continuousRectD(w, h, CardMetrics.corner)}')` : undefined;
-  const brand = brandOf(item);
+  const brand = item.display.brand;
   const glintId = `glint-${useId().replace(/:/g, '')}`;
-  const line3 = [concentrationOf(item), sizeLabelOf(item)].filter(Boolean).join(' · ');
+  const line3 = item.display.detail ?? '';
 
   return (
     <div
@@ -142,7 +157,7 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
                 ].join(', '),
               }}
             >
-              {/* Plinth line the bottle stands on */}
+              {/* Plinth line the item stands on */}
               <div
                 style={{
                   position: 'absolute',
@@ -153,7 +168,7 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
                   background: `linear-gradient(to right, ${css(alpha(WHITE, 0))}, ${css(alpha(WHITE, 0.16))}, ${css(alpha(WHITE, 0))})`,
                 }}
               />
-              <ItemVisual item={item} tilt={tilt} slosh={slosh} style={{ position: 'absolute', left: w * 0.14, right: w * 0.14, top: h * 0.07, bottom: h * 0.05 }} />
+              <ItemVisual item={item} tilt={tilt} slosh={slosh} glass={glassStyle} glintRef={glass ? glassRef : undefined} style={{ position: 'absolute', left: w * 0.14, right: w * 0.14, top: h * 0.07, bottom: h * 0.05 }} />
               {badge ? (
                 <span
                   style={{
@@ -193,7 +208,7 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
                 {(brand ?? '').toUpperCase()}
               </FitText>
               <FitText size={w * 0.088} minScale={0.55} style={{ fontFamily: 'var(--font-serif)', fontWeight: 400, lineHeight: 'normal' }}>
-                {fragranceNameOf(item) ?? item.title}
+                {item.display.name}
               </FitText>
               <FitText size={w * 0.038} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 500, opacity: 0.55, lineHeight: 'normal' }}>
                 {line3}
@@ -223,7 +238,7 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
  * mode (like a product photo). Give it a width; it is square.
  */
 export function BottleThumb({ item, corner = 8, className, style }: { item: ItemCard; corner?: number; className?: string; style?: CSSProperties }) {
-  const spec = useMemo(() => bottleSpec(item), [item]);
+  const tint = useMemo(() => stageTint(item), [item]);
   const [ref, size] = useSize<HTMLDivElement>();
   const w = size.w;
   const d = w > 0 ? continuousRectD(w, w, corner) : null;
@@ -232,7 +247,7 @@ export function BottleThumb({ item, corner = 8, className, style }: { item: Item
       ref={ref}
       className={cx('art-thumb', className)}
       style={{
-        background: `radial-gradient(circle 40px at 50% 60%, ${css(alpha(spec.juice, 0.22))}, ${css(alpha(spec.juice, 0))}), #16161A`,
+        background: `radial-gradient(circle 40px at 50% 60%, ${css(alpha(tint, 0.22))}, ${css(alpha(tint, 0))}), #16161A`,
         clipPath: d ? `path('${d}')` : undefined,
         borderRadius: d ? undefined : corner,
         ...style,

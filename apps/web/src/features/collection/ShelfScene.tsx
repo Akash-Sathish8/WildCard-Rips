@@ -8,7 +8,7 @@ import { ItemVisual } from '../../art/ItemVisual';
 import { cents, formatMoney } from '../../lib/money';
 import { RARITY_LABEL } from '../../lib/rarity';
 import { ShelfBoard, type ShelfPalette } from './ShelfArt';
-import { bottleScale, shelfCount, shelves, sizeMl, type ShelfMetrics } from './shelfLayout';
+import { itemScale, shelfCount, shelves, type ShelfMetrics } from './shelfLayout';
 
 const FILL: CSSProperties = { width: '100%', height: '100%' };
 
@@ -99,7 +99,7 @@ function ShelfRow({
       {/* Reflections stop at the board's front edge. */}
       <div className="shelf-bottles" style={{ height: m.bay + m.topDepth }}>
         {pulls.map((pull, place) => {
-          const scale = bottleScale(sizeMl(pull.item.facts));
+          const scale = itemScale(pull.item.display.scale);
           const w = m.bottleWidth(scale);
           const h = m.height(scale);
           const c = m.center(place, scale);

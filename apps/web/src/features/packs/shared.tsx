@@ -2,7 +2,7 @@
 import type { CSSProperties, SVGProps } from 'react';
 import type { ItemCard } from '../../api/types';
 import { ItemVisual } from '../../art/ItemVisual';
-import { bottleSpec } from '../../art/bottle';
+import { stageTint } from '../../art/products/productSpec';
 import { alpha as fade, css } from '../../art/color';
 import { SecondaryButton } from '../../design/components';
 import { OfflineIcon } from '../../design/icons';
@@ -17,7 +17,7 @@ export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; c
           width: size,
           height: size,
           borderRadius: corner,
-          '--juice': css(fade(bottleSpec(item).juice, 0.22)),
+          '--juice': css(fade(stageTint(item), 0.22)),
         } as CSSProperties
       }
       aria-hidden="true"
@@ -51,10 +51,6 @@ export function InfoIcon({ size = 14, ...rest }: SVGProps<SVGSVGElement> & { siz
   );
 }
 
-/** "Fragrance" fact, else the title (ItemCard.fragranceName in BottleArt.swift). */
-export function fragranceName(item: ItemCard): string {
-  return item.facts.find((f) => f.label.toLowerCase() === 'fragrance')?.value ?? item.title;
-}
 
 /** A plain-language message for a failed load (error.localizedDescription on iOS). */
 export function loadMessage(err: unknown): string {

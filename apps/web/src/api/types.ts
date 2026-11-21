@@ -45,10 +45,46 @@ export interface ItemCard {
   subtitle: string;
   badges: string[];
   facts: { label: string; value: string }[];
+  /** How to lay the card out and draw the item, the same for every category. */
+  display: ItemDisplay;
   imageUrl: string | null;
   imageCredit: string | null;
   fmvCents: CentsString;
 }
+
+/** 'object' is any product's photo; 'bottle' adds the drawn bottle, glass and liquid. Unknown kinds draw as 'object'. */
+export type ItemArtKind = 'object' | 'bottle' | (string & {});
+
+export interface ItemDisplay {
+  /** Small line above the name ("Creed"). */
+  brand: string | null;
+  /** The big line ("Aventus"). */
+  name: string;
+  /** One line under the name ("Eau de Parfum · 100 ml"). */
+  detail: string | null;
+  /** The one badge worth putting on the art ("Tester", "2010 batch"). */
+  highlight: string | null;
+  /** How tall it stands next to others of its category: 1 = full size. */
+  scale: number;
+  /** Real height in cm, for AR. */
+  heightCm: number | null;
+  /** Art kind and its hints (bottle: seed, family, fill, travel). */
+  art: { kind: ItemArtKind; hints: Record<string, string | number | boolean> };
+}
+
+/** A category as the apps see it (GET /categories, and with GET /packs). */
+export interface CategoryManifest {
+  id: string;
+  displayName: string;
+  /** What one item is called in copy, lower case. */
+  noun: { one: string; many: string };
+  /** Tabs on the Packs screen. Empty: one tab, labelled with displayName. */
+  shelves: { id: string; label: string; palette?: PackPalette }[];
+  art: ItemArtKind;
+}
+
+/** Pack box colours by shelf. Unknown names draw as 'standard'. */
+export type PackPalette = 'standard' | 'rose' | (string & {});
 
 export interface BuybackOffer {
   available: boolean;
@@ -104,7 +140,6 @@ export interface PullView {
   soldForCents: CentsString | null;
 }
 
-export type PackAudience = 'him' | 'her';
 export type PackStatus = 'active' | 'paused';
 
 export interface PackSummary {
@@ -114,7 +149,12 @@ export interface PackSummary {
   description: string | null;
   categoryId: string;
   tier: string;
-  audience: PackAudience;
+  /** The Packs-screen tab: one of its category's shelf ids, or '' for a one-shelf category. */
+  shelf: string;
+  /** The shelf's label ("For Her"), or the category's name for a one-shelf category. */
+  shelfLabel: string;
+  /** Pack box colours for its shelf. */
+  palette: PackPalette;
   priceCents: CentsString;
   imageUrl: string | null;
   status: PackStatus;
@@ -180,6 +220,10 @@ export interface ShipQuote {
   feeCents: CentsString;
   address: Omit<Address, 'country' | 'verified'> | null;
   blockedReason: 'ADDRESS_REQUIRED' | 'SHIP_REGION_BLOCKED' | null;
+  /** Why the category can't ship to that region ("Fragrance ships by ground only"), when it says. */
+  blockedMessage?: string | null;
+  /** Hazardous goods (fragrance): ground shipping only. */
+  hazmat?: boolean;
 }
 
 export interface Shipment {

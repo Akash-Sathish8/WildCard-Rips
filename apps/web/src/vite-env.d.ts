@@ -9,6 +9,10 @@ interface ImportMetaEnv {
   readonly VITE_GOOGLE_CLIENT_ID?: string;
   /** MapKit JS token (domain-restricted). Unset: the address form has no suggestions. */
   readonly VITE_MAPKIT_TOKEN?: string;
+  /** Staging only: the shared team account (the API's REVIEW_ACCOUNT_EMAIL). Its name part works as a username. */
+  readonly VITE_TEAM_LOGIN_EMAIL?: string;
+  /** Staging only: that account's fixed sign-in code (the API's REVIEW_ACCOUNT_CODE). */
+  readonly VITE_TEAM_LOGIN_CODE?: string;
 }
 
 interface ImportMeta {

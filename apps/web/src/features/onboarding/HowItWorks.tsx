@@ -16,6 +16,7 @@ import { VaultLoop } from '../rip/VaultLoop';
 import { CabinetFill, CheckSealFill, CheckShield, CheckShieldFill, ShippingBoxFill, UturnCircleFill } from './icons';
 import { pickShowcase, useShowcase } from './showcase';
 import './onboarding.css';
+import { useNoun, type Noun } from '../../lib/categories';
 
 export interface HowItWorksProps {
   mode: 'onboarding' | 'sheet';
@@ -28,18 +29,20 @@ export interface HowItWorksProps {
 
 type Art = 'packs' | 'rip' | 'choices' | 'verified' | 'fair';
 
-const PAGES: { title: string; body: string; art: Art }[] = [
-  { title: 'Pick a pack', body: 'Real bottles, chance to win big on every pull.', art: 'packs' },
-  { title: 'Rip it open', body: "Each rip pulls one bottle by the pack's odds.", art: 'rip' },
+/** The explainer's pages, worded for what the packs hold ("bottle", "watch", or "item" across several categories). */
+const pagesFor = (noun: Noun): { title: string; body: string; art: Art }[] => [
+  { title: 'Pick a pack', body: `Real ${noun.many}, chance to win big on every pull.`, art: 'packs' },
+  { title: 'Rip it open', body: `Each rip pulls one ${noun.one} by the pack's odds.`, art: 'rip' },
   { title: 'Keep, sell, or ship', body: 'Keep it, sell it back for instant credit, or ship it home.', art: 'choices' },
-  { title: 'Verified real', body: 'All perfume is real and authenticated.', art: 'verified' },
+  { title: 'Verified real', body: `Every ${noun.one} is real and authenticated.`, art: 'verified' },
   { title: 'Provable Odds', body: 'Every pull is locked before you pay. Check it yourself.', art: 'fair' },
 ];
+const PAGE_COUNT = 5;
 
 /** `?page=N` opens on that page, like iOS's DEMO_EXPLAINER_PAGE. */
 function initialPage(): number {
   const n = Number(new URLSearchParams(location.search).get('page'));
-  return Number.isInteger(n) ? Math.min(Math.max(n, 0), PAGES.length - 1) : 0;
+  return Number.isInteger(n) ? Math.min(Math.max(n, 0), PAGE_COUNT - 1) : 0;
 }
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -57,7 +60,8 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
   const target = useRef(page);
   const [finishing, setFinishing] = useState(false);
   const [showFairness, setShowFairness] = useState(false);
-  const isLast = page === PAGES.length - 1;
+  const PAGES = pagesFor(useNoun());
+  const isLast = page === PAGE_COUNT - 1;
 
   // Open on the requested page without animating there (before the first paint).
   useLayoutEffect(() => {
@@ -95,7 +99,7 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
   const goTo = (p: number) => {
     const el = pager.current;
     if (!el) return;
-    const next = Math.min(Math.max(p, 0), PAGES.length - 1);
+    const next = Math.min(Math.max(p, 0), PAGE_COUNT - 1);
     target.current = next;
     programmatic.current = true;
     el.scrollTo({ left: next * el.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' });
@@ -140,7 +144,7 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
       <div className="hiw-body">
         <div ref={pager} className="hiw-pager" tabIndex={0} aria-roledescription="carousel" aria-label="How it works" onScroll={onScroll} onKeyDown={onKey} onPointerDown={release} onTouchStart={release} onWheel={release}>
           {PAGES.map((p, i) => (
-            <section key={p.art} className="hiw-page" aria-roledescription="slide" aria-label={`${i + 1} of ${PAGES.length}`} aria-hidden={i !== page || undefined}>
+            <section key={p.art} className="hiw-page" aria-roledescription="slide" aria-label={`${i + 1} of ${PAGE_COUNT}`} aria-hidden={i !== page || undefined}>
               <div className="hiw-page-scroll">
                 {/* An illustration, hidden from screen readers; the page text carries the words. */}
                 <div className="hiw-art" aria-hidden="true">
@@ -166,7 +170,7 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
               key={p.art}
               type="button"
               className="hiw-dot"
-              aria-label={`Page ${i + 1} of ${PAGES.length}: ${p.title}`}
+              aria-label={`Page ${i + 1} of ${PAGE_COUNT}: ${p.title}`}
               aria-current={i === page ? 'true' : undefined}
               onClick={() => goTo(i)}
             />
@@ -225,9 +229,9 @@ function PacksArt() {
   return (
     <div className="hiw-packs">
       <div className="hiw-packs-stack">
-        <PackBox pack={{ name: 'Jack', tier: 'starter', audience: 'him', slug: 'jack' }} front={jack} className="hiw-pack left" style={SIDE} />
-        <PackBox pack={{ name: 'King', tier: 'core', audience: 'him', slug: 'king' }} front={king} className="hiw-pack right" style={SIDE} />
-        <PackBox pack={{ name: 'Ace', tier: 'elite', audience: 'him', slug: 'ace' }} front={ace} className="hiw-pack front" sheen={{ idleDelay: 0 }} />
+        <PackBox pack={{ name: 'Jack', tier: 'starter', palette: 'standard', slug: 'jack' }} front={jack} className="hiw-pack left" style={SIDE} />
+        <PackBox pack={{ name: 'King', tier: 'core', palette: 'standard', slug: 'king' }} front={king} className="hiw-pack right" style={SIDE} />
+        <PackBox pack={{ name: 'Ace', tier: 'elite', palette: 'standard', slug: 'ace' }} front={ace} className="hiw-pack front" sheen={{ idleDelay: 0 }} />
       </div>
     </div>
   );

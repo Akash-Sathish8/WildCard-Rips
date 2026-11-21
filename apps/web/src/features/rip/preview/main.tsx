@@ -8,6 +8,8 @@
  *   &freeze=<seconds>  hold the vault opening at that moment (DEMO_FREEZE_AT)
  *   &stage=error|sold|vaulted   as DEMO_RIP_STAGE
  *   &screen=vault      just the vault (VaultOpeningDemo), no top bar or panel
+ *   &photo=<path|url>  show this dev photo for the pull (docs/bottle-images.json `path`, or a full CDN URL)
+ *   &finish=steel|bronze|gold|obsidian   the vault's metal on screen=vault (default: the pack's)
  *
  * Like the iOS demo it runs against a stand-in server: nothing is bought for real. The pack and
  * the bottle come from the API's catalog (read-only); the purchase, sale and keep are answered
@@ -26,6 +28,7 @@ import { applyParity } from '../../../app/parity';
 import { formatMoney } from '../../../lib/money';
 import { frozenEpochDate } from '../../vault/demo';
 import { VaultOpening } from '../../vault/VaultOpening';
+import { FINISHES, vaultFinishFor, type VaultFinish } from '../../vault/metrics';
 import { RipStage } from '../RipStage';
 
 if (!import.meta.env.DEV) throw new Error('The rip preview is development only.');
@@ -77,7 +80,11 @@ async function resolve(): Promise<Pick> {
   const pool = [...detail.odds].sort((a, b) => Number(BigInt(b.item.fmvCents) - BigInt(a.item.fmvCents)));
   const row = (itemKey && pool.find((o) => keyOf(o.item) === itemKey)) || pool[0]!;
   const rarity = forcedRarity ?? rarityOf(BigInt(row.item.fmvCents), BigInt(detail.priceCents));
-  return { pack: detail, item: row.item, rarity };
+  // &photo=<dev path>: show this dev photo for the pull (a local DB seeded without IMAGE_BASE_URL has none).
+  const photo = q.get('photo');
+  // A full URL (e.g. https://img.ripwildcard.com/bottles/...) is used as is: the CDN, cross-origin.
+  const item = photo ? { ...row.item, imageUrl: /^https?:/.test(photo) ? photo : `/dev-img/bottles/${photo}` } : row.item;
+  return { pack: detail, item, rarity };
 }
 
 /** A stand-in server for the rip (MockAPIClient's rules), so the preview never buys anything. */
@@ -170,7 +177,7 @@ function Preview() {
   if (screen === 'vault') {
     return (
       <div style={{ position: 'fixed', inset: 0 }}>
-        <VaultOpening item={pick.item} rarity={pick.rarity} standalone />
+        <VaultOpening item={pick.item} rarity={pick.rarity} finish={(FINISHES as Record<string, VaultFinish>)[q.get('finish') ?? ''] ?? vaultFinishFor(pick.pack)} standalone />
       </div>
     );
   }

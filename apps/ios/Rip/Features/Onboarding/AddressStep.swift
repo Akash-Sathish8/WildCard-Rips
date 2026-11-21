@@ -45,7 +45,7 @@ struct AddressStep: View {
                     .disabled(resolving != nil)
                 }
             } header: {
-                Text("Where we send bottles you ship.")
+                Text("Where we send \(app.noun.many) you ship.")
                     .textCase(nil)
                     .font(.ripSubheadline)
                     .foregroundStyle(Theme.textSecondary)

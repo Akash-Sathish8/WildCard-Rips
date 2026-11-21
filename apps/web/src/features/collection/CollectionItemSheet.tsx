@@ -13,6 +13,9 @@ import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
 import { useStableCallback } from './chrome';
 import { ItemFrontCard } from '../../art/Cards';
+import { canQuickLook, viewBottleInAR } from '../../art/ar/quicklook';
+import { loadImage } from '../../art/images';
+import { useNoun } from '../../lib/categories';
 
 export function CollectionItemSheet({
   initial,
@@ -29,6 +32,7 @@ export function CollectionItemSheet({
   /** `?sheet=ship`: open the ship sheet once, half a second after this one. */
   openShipAfter?: number;
 }) {
+  const noun = useNoun();
   const app = useApp();
   const [pull, setPull] = useState(initial);
   const [selling, setSelling] = useState(false);
@@ -72,6 +76,24 @@ export function CollectionItemSheet({
   });
   const closeProof = useStableCallback(() => setShowProof(false));
 
+  // Life-size in AR (iPhone and iPad Safari). The model is made on the device from the photo.
+  const [arBusy, setArBusy] = useState(false);
+  const arUrl = pull.item.imageUrl;
+  const canAR = arUrl !== null && canQuickLook();
+  const viewInAR = async () => {
+    if (!arUrl) return;
+    setArBusy(true);
+    try {
+      const image = await loadImage(arUrl);
+      const ok = image !== null && (await viewBottleInAR({ image, heightCm: pull.item.display.heightCm }));
+      if (!ok) setError(`Couldn’t open AR for this ${noun.one}.`);
+    } catch {
+      setError(`Couldn’t open AR for this ${noun.one}.`);
+    } finally {
+      setArBusy(false);
+    }
+  };
+
   const offer = cents(pull.buyback.offerCents);
   const canShip = pull.status === 'vaulted' || pull.status === 'revealed';
 
@@ -81,7 +103,7 @@ export function CollectionItemSheet({
         <div className="item-sheet cx-full-sheet">
           <SheetBar className="cx-bar" trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
           <div className="item-sheet-body">
-            <ItemFrontCard item={pull.item} rarity={pull.rarity} className="item-sheet-card" style={{ width: 200 }} />
+            <ItemFrontCard item={pull.item} rarity={pull.rarity} glass className="item-sheet-card" style={{ width: 200 }} />
             <div className="item-sheet-heading">
               <h2 className="t-product-headline">{pull.item.title}</h2>
               <p className="t-footnote secondary">{pull.item.subtitle}</p>
@@ -98,10 +120,7 @@ export function CollectionItemSheet({
                 </div>
               ))}
             </dl>
-            {pull.item.imageCredit && (
-              // Required by the image's license (attribution).
-              <p className="t-caption tertiary item-sheet-credit">{pull.item.imageCredit}</p>
-            )}
+            {/* No caption under the bottle (Akash, 2026-11-20): imageCredit stays in the data, unshown. */}
             {error && (
               <p className="t-footnote item-sheet-error" role="alert">
                 {error}
@@ -116,8 +135,13 @@ export function CollectionItemSheet({
                 Ship to me
               </SecondaryButton>
               <p className="t-footnote tertiary">
-                Free on bottles worth {formatMoneyCompact(FREE_SHIPPING_FROM_CENTS)}+, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.
+                Free on {noun.many} worth {formatMoneyCompact(FREE_SHIPPING_FROM_CENTS)}+, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.
               </p>
+              {canAR && (
+                <SecondaryButton loading={arBusy} onClick={() => void viewInAR()}>
+                  View in AR
+                </SecondaryButton>
+              )}
               <button type="button" className="t-subheadline secondary item-sheet-proof" onClick={() => setShowProof(true)}>
                 View fairness proof
               </button>

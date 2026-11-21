@@ -16,6 +16,7 @@ import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
 import { BalancePill, GlassButton, Hairline, PrimaryButton, RarityChip, SecondaryButton, SectionHeader, Sheet, SheetBar } from '../../design/components';
 import { cents, formatMoney, MIN_DEPOSIT, oneIn, percentFromPpm, type Cents } from '../../lib/money';
+import { usePacks } from '../../lib/categories';
 import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
@@ -35,11 +36,8 @@ export default function PackDetailView() {
   const qc = useQueryClient();
 
   // The route names the pack by slug; the API by id. The shelf's list (usually cached) maps one to the other.
-  const packs = useQuery({
-    queryKey: ['packs'],
-    queryFn: async () => (await api.packs()).packs,
-  });
-  const summary = packs.data?.find((p) => p.slug === slug) ?? null;
+  const packs = usePacks();
+  const summary = packs.data?.packs.find((p) => p.slug === slug) ?? null;
   const detailQuery = useQuery({
     queryKey: ['pack', summary?.id],
     queryFn: () => api.pack(summary!.id),
@@ -298,7 +296,7 @@ function PackContent({
 function PackHero({ detail, paused }: { detail: PackDetail; paused: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useTilt(ref, paused);
-  const c = packColors(detail.tier, detail.audience);
+  const c = packColors(detail.tier, detail.palette);
   return (
     <div
       ref={ref}

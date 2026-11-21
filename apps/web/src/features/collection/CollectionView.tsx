@@ -18,8 +18,11 @@ import { CollectionItemSheet } from './CollectionItemSheet';
 import { SHELF_DARK, SHELF_LIGHT, ShelfWall } from './ShelfArt';
 import { CollectionShelves } from './ShelfScene';
 import { perShelfFor, ShelfMetrics } from './shelfLayout';
-import { PeopleIcon, WalletBifoldIcon } from './icons';
+import { ARIcon, PeopleIcon, WalletBifoldIcon } from './icons';
+import { canQuickLook, viewShelfInAR } from '../../art/ar/quicklook';
+import { loadImage } from '../../art/images';
 import './collection.css';
+import { countOf, useNoun } from '../../lib/categories';
 
 interface Holdings {
   items: PullView[];
@@ -27,6 +30,7 @@ interface Holdings {
 }
 
 export default function CollectionView() {
+  const noun = useNoun();
   const app = useApp();
   const dark = useDarkMode();
   const palette = dark ? SHELF_DARK : SHELF_LIGHT;
@@ -104,6 +108,22 @@ export default function CollectionView() {
   if (selected && selected !== itemShown) setItemShown(selected);
 
   const count = holdings?.items.length ?? 0;
+  // The whole collection on oak shelves, life-size in AR (iPhone and iPad Safari).
+  const [arBusy, setArBusy] = useState(false);
+  const withPhotos = holdings?.items.filter((p) => p.item.imageUrl) ?? [];
+  const canAR = withPhotos.length > 0 && canQuickLook();
+  const shelfInAR = async () => {
+    setArBusy(true);
+    try {
+      const bottles = (await Promise.all(withPhotos.slice(0, 24).map(async (p) => ({ image: await loadImage(p.item.imageUrl!), heightCm: p.item.display.heightCm }))))
+        .filter((b): b is { image: HTMLImageElement; heightCm: number | null } => b.image !== null);
+      if (!(await viewShelfInAR(bottles))) setError('Couldn’t open AR.');
+    } catch {
+      setError('Couldn’t open AR.');
+    } finally {
+      setArBusy(false);
+    }
+  };
   const total = holdings?.total ?? 0n;
   // One metrics object per size: every shelf canvas redraws when it changes, so not per render.
   const metrics = useMemo(() => (size.width > 0 ? new ShelfMetrics(size.width, perShelfFor(size.viewport)) : null), [size.width, size.viewport]);
@@ -115,6 +135,11 @@ export default function CollectionView() {
         <GlassButton icon className="cx-glass-wide" aria-label="Find a collector" onClick={() => setFindingCollector(true)}>
           <PeopleIcon />
         </GlassButton>
+        {canAR && (
+          <GlassButton icon aria-label="Your shelves in AR" aria-busy={arBusy || undefined} disabled={arBusy} onClick={() => void shelfInAR()}>
+            <ARIcon />
+          </GlassButton>
+        )}
         <GlassButton className="cx-glass-balance" aria-label={`Balance ${formatMoney(app.balance)}. Add funds`} onClick={() => setAddingFunds(true)}>
           <WalletBifoldIcon />
           <span>{formatMoney(app.balance)}</span>
@@ -125,7 +150,7 @@ export default function CollectionView() {
         <header className="collection-header" style={{ opacity: holdings ? 1 : 0 }}>
           <span className="eyebrow">Value</span>
           <span className="t-value collection-value">{formatMoney(total)}</span>
-          <span className="t-footnote tertiary">{count === 1 ? '1 bottle' : `${count} bottles`}</span>
+          <span className="t-footnote tertiary">{countOf(count, noun)}</span>
           {/* The optional nudge: a username lets others find these shelves. */}
           {!app.user?.username && count > 0 && (
             <button type="button" className="collection-username-nudge" onClick={() => setChoosingUsername(true)}>

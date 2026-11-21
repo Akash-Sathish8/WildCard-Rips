@@ -59,6 +59,38 @@ const FAMILY_LABEL: Record<Family, string> = {
   floral: 'Floral',
 };
 
+/**
+ * How tall a bottle stands next to others (1 = a 150 ml bottle). Photos are all cut to the same
+ * pixel height, so without this a travel spray and a 200 ml bottle would stand equally tall.
+ */
+export function bottleScale(sizeMl: number): number {
+  if (sizeMl <= 15) return 0.5;
+  if (sizeMl <= 35) return 0.66;
+  if (sizeMl <= 60) return 0.78;
+  if (sizeMl <= 110) return 0.9;
+  if (sizeMl <= 150) return 1.0;
+  return 1.1;
+}
+
+/**
+ * A bottle's real height (cm) from its volume, for life-size AR. Rough averages: an 8 ml travel
+ * spray is about 7 cm, 50 ml about 10.5 cm, 100 ml about 13 cm, 200 ml about 16 cm.
+ */
+export function bottleHeightCm(sizeMl: number): number {
+  if (sizeMl <= 15) return 7;
+  if (sizeMl <= 35) return 8.5;
+  if (sizeMl <= 60) return 10.5;
+  if (sizeMl <= 110) return 13;
+  if (sizeMl <= 150) return 14.5;
+  return 16;
+}
+
+/** The one badge worth putting on the art: the batch of a discontinued bottle, then a condition other than sealed. */
+export function highlightFor(a: Pick<FragranceAttributes, 'discontinued' | 'productionYear' | 'condition'>): string | null {
+  if (a.discontinued) return a.productionYear !== null ? `${a.productionYear} batch` : 'Discontinued';
+  return a.condition === 'sealed' ? null : CONDITION_LABEL[a.condition];
+}
+
 /** Full-bottle value scaled to what is left, floored to whole cents. */
 export function scaleByFill(fullBottleCents: Cents, fillPercent: number): Cents {
   return (fullBottleCents * BigInt(fillPercent)) / 100n;
@@ -69,6 +101,15 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
     id: 'fragrances',
     displayName: 'Fragrances',
     itemSchema: fragranceAttributesSchema,
+
+    manifest: {
+      noun: { one: 'bottle', many: 'bottles' },
+      shelves: [
+        { id: 'him', label: 'For Him' },
+        { id: 'her', label: 'For Her', palette: 'rose' },
+      ],
+      art: 'bottle',
+    },
 
     async authenticate({ attributes: a }) {
       const checkedAt = new Date();
@@ -120,6 +161,7 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
       signatureRequiredAboveCents: deps.signatureAboveCents ?? 50_000n,
       hazmat: true,
       blockedShipRegions: [...AIR_ONLY_REGIONS],
+      blockedRegionMessage: 'Fragrance ships by ground only',
     },
 
     presentItem(a) {
@@ -141,7 +183,26 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
       if (a.productionYear !== null) facts.push({ label: 'Produced', value: String(a.productionYear) });
       if (a.launchYear !== null) facts.push({ label: 'Launched', value: String(a.launchYear) });
       if (a.gender !== null) facts.push({ label: 'For', value: a.gender === 'unisex' ? 'Everyone' : a.gender === 'men' ? 'Men' : 'Women' });
-      return { subtitle: `${CONCENTRATION_LABEL[a.concentration]} · ${a.sizeMl} ml`, badges, facts };
+      const subtitle = `${CONCENTRATION_LABEL[a.concentration]} · ${a.sizeMl} ml`;
+      return {
+        subtitle,
+        badges,
+        facts,
+        display: {
+          brand: a.brand,
+          name: a.name,
+          detail: subtitle,
+          highlight: highlightFor(a),
+          scale: bottleScale(a.sizeMl),
+          heightCm: bottleHeightCm(a.sizeMl),
+          // Hints for the drawn bottle (apps/web/src/art/bottle.ts, BottleArt.swift): the same
+          // seed always draws the same bottle; family tints the juice; fill is what's left.
+          art: {
+            kind: 'bottle',
+            hints: { seed: `${a.brand}|${a.name}`, family: a.family, fill: a.fillPercent / 100, travel: a.sizeMl <= 15 },
+          },
+        },
+      };
     },
   };
 }

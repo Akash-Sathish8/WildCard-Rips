@@ -244,7 +244,7 @@ final class MockAPIClient: APIClient {
         return MeResponse(user: try current(), balanceCents: balance, fairness: fairness)
     }
 
-    func categories() async throws -> [Category] { [Category(id: "fragrances", displayName: "Fragrances")] }
+    func categories() async throws -> [Category] { [MockCatalog.manifest] }
 
     func packs() async throws -> [PackSummary] {
         try await pause(short: true)
@@ -299,7 +299,9 @@ final class MockAPIClient: APIClient {
             pullId: pullId, valueCents: pull.item.fmvCents,
             feeCents: pull.item.fmvCents >= Self.freeShippingFrom ? .zero : Self.shippingFee,
             address: addr.map { ShipAddress(recipientName: $0.recipientName, line1: $0.line1, line2: $0.line2, city: $0.city, region: $0.region, postalCode: $0.postalCode) },
-            blockedReason: blocked
+            blockedReason: blocked,
+            blockedMessage: blocked == .regionBlocked ? "Fragrance ships by ground only" : nil,
+            hazmat: true
         )
     }
 
@@ -620,7 +622,8 @@ final class MockAPIClient: APIClient {
             RarityOdds(rarity: r, probabilityPpm: odds.filter { $0.rarity == r }.reduce(0) { $0 + $1.weight } * 1_000_000 / total)
         }
         return PackDetail(
-            id: pack.id, slug: pack.slug, name: pack.name, description: pack.description, categoryId: "fragrances", tier: pack.tier, audience: pack.audience,
+            id: pack.id, slug: pack.slug, name: pack.name, description: pack.description, categoryId: "fragrances", tier: pack.tier,
+            shelf: pack.audience, shelfLabel: pack.audience == "her" ? "For Her" : "For Him", palette: pack.audience == "her" ? "rose" : "standard",
             priceCents: price, imageUrl: nil, status: .active, evCents: ev, evRatioBps: evBps, poolSize: pack.pool.count,
             chanceAtLeastPricePpm: atLeast * 1_000_000 / total, topItems: Array(odds.prefix(3).map(\.item)),
             totalWeight: String(total), evBand: EvBand(targetBps: 9_000, lowBps: 8_500, highBps: 9_500),

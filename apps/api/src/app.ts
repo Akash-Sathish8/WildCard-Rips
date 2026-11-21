@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -45,6 +46,8 @@ export interface AppDeps {
   /** Development only: allow the X-Dev-Region header through CORS. */
   devRegionHeader?: boolean;
   logger?: boolean;
+  /** Scheduled jobs (POST /internal/jobs/tick with X-Job-Secret). Absent: the route doesn't exist. */
+  jobs?: { secret: string; tick: () => Promise<unknown> };
 }
 
 declare module 'fastify' {
@@ -160,6 +163,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     global: false,
     errorResponseBuilder: () => new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.'),
   });
+
+  if (deps.jobs) {
+    const jobs = deps.jobs;
+    const expected = Buffer.from(jobs.secret);
+    let running: Promise<unknown> | null = null;
+    // The API Worker's cron calls this; the Worker refuses /internal/* from the internet, and the
+    // secret proves the caller. It answers at once and runs the tick in the background.
+    app.post('/internal/jobs/tick', async (req, reply) => {
+      const given = Buffer.from(String(req.headers['x-job-secret'] ?? ''));
+      if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+        return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));
+      }
+      if (running) return reply.status(202).send({ started: false, reason: 'a tick is already running' });
+      running = jobs.tick().catch((err: unknown) => req.log.error({ err }, 'job tick failed')).finally(() => (running = null));
+      return reply.status(202).send({ started: true });
+    });
+  }
 
   await registerRoutes(app, deps);
   return app;

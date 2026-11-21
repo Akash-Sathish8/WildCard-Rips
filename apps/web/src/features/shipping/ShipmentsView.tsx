@@ -11,6 +11,7 @@ import { ShippingBoxIcon } from '../wallet/icons';
 import { addressOneLine } from './address';
 import '../wallet/wallet.css';
 import './shipping.css';
+import { aNoun, useNoun } from '../../lib/categories';
 
 const STATUS: Record<Shipment['status'], string> = {
   requested: 'Getting ready',
@@ -38,6 +39,7 @@ export function trackingURL(carrier: string | null, number: string): string | nu
 const monthDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 export default function ShipmentsView() {
+  const noun = useNoun();
   const [shipments, setShipments] = useState<Shipment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,7 +81,7 @@ export default function ShipmentsView() {
       <div className="unavailable-view">
         <ShippingBoxIcon size={62} strokeWidth={1.3} />
         <h2>No shipments yet</h2>
-        <p>Ship a bottle from your collection.</p>
+        <p>Ship {aNoun(noun)} from your collection.</p>
       </div>
     );
   }

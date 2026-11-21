@@ -39,8 +39,8 @@ async function loadShowcase(): Promise<Showcase> {
       if (item.imageUrl && !fallback.some((f) => f.title === item.title)) fallback.push(item);
     }
   }
-  // The men's shelf holds the bottles the art uses; its pools are read in parallel.
-  const shelf = packs.filter((p) => p.audience === 'him' && p.status === 'active');
+  // The fragrance For Him shelf holds the bottles the onboarding art uses; its pools are read in parallel.
+  const shelf = packs.filter((p) => p.categoryId === 'fragrances' && p.shelf === 'him' && p.status === 'active');
   const details = await Promise.all(shelf.map((p) => api.pack(p.id).catch(() => null)));
   for (const d of details) for (const row of d?.odds ?? []) add(row.item);
   return { byKey, fallback };

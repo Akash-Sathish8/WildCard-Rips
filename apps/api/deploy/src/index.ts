@@ -7,7 +7,9 @@
  *   GEOIP_PROVIDER=cloudflare code reads these headers unchanged.
  * - One named instance ("api"): rate limits live in the API's memory, so there must be one.
  *   A new deploy replaces its container (the cron alone would keep the old one running forever).
- * - A cron pings /health/ready every 5 minutes, keeping the container warm and the database checked.
+ * - A cron pings /health/ready every 5 minutes, keeping the container warm and the database checked,
+ *   then calls /internal/jobs/tick (with JOB_SECRET) for scheduled jobs: the daily reprice and
+ *   putting EV-guard-paused packs back on sale. /internal/* is never reachable from the internet.
  */
 import { DurableObject } from 'cloudflare:workers';
 
@@ -47,6 +49,9 @@ const PASSTHROUGH = [
   'GOOGLE_CLIENT_IDS',
   'REVIEW_ACCOUNT_EMAIL',
   'REVIEW_ACCOUNT_CODE',
+  'JOB_SECRET',
+  'PRICE_FEED',
+  'REPRICE_HOUR_UTC',
 ] as const;
 
 type Env = { API: DurableObjectNamespace<ApiContainer>; ORIGIN_SECRET: string; INSTANCE_TYPE?: string; CF_VERSION_METADATA?: WorkerVersionMetadata } & Partial<
@@ -58,7 +63,7 @@ const PORT = 4000;
 const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
 
 /** Headers a client must never be able to set for itself. */
-const TRUSTED_HEADERS = ['cf-connecting-ip', 'cf-ipcountry', 'cf-region-code', 'x-origin-secret', 'x-forwarded-for', 'x-real-ip', 'true-client-ip'];
+const TRUSTED_HEADERS = ['cf-connecting-ip', 'cf-ipcountry', 'cf-region-code', 'x-origin-secret', 'x-job-secret', 'x-forwarded-for', 'x-real-ip', 'true-client-ip'];
 
 export class ApiContainer extends DurableObject<Env> {
   private starting: Promise<void> | undefined;
@@ -155,6 +160,10 @@ const api = (env: Env) => env.API.getByName('api');
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    // Scheduled-job routes are for the cron below only.
+    if (new URL(request.url).pathname.startsWith('/internal/')) {
+      return Response.json({ error: { code: 'NOT_FOUND', message: 'Not found', details: {} } }, { status: 404 });
+    }
     try {
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
@@ -166,5 +175,13 @@ export default {
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     const res = await api(env).fetch(new Request('https://api/health/ready', { headers: { 'x-origin-secret': env.ORIGIN_SECRET } }));
     if (!res.ok) throw new Error(`health/ready answered ${res.status}`);
+    if (env.JOB_SECRET) {
+      // Answers at once; the container runs the tick in the background.
+      const tick = await api(env).fetch(
+        new Request('https://api/internal/jobs/tick', { method: 'POST', headers: { 'x-origin-secret': env.ORIGIN_SECRET, 'x-job-secret': env.JOB_SECRET } }),
+      );
+      await tick.body?.cancel();
+      if (tick.status !== 202) throw new Error(`jobs/tick answered ${tick.status}`);
+    }
   },
 } satisfies ExportedHandler<Env>;

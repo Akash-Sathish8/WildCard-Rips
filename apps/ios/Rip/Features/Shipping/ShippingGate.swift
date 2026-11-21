@@ -3,6 +3,11 @@ import SwiftUI
 /// Shipping is open: free for bottles worth $100 or more, $9.99 from the balance otherwise,
 /// ground only. The team packs and posts each one and adds tracking (ops CLI).
 enum Shipping {
+    /// "Fragrance ships by ground only, so we can't ship to Hawaii. Try another address."
+    static func blockedLine(_ reason: String?, region: String) -> String {
+        (reason.map { "\($0), so we can't ship to \(region)." } ?? "We can't ship this to \(region) yet.") + " Try another address."
+    }
+
     static let isOpen = true
     static let freeFrom = Cents(10_000)
 }
@@ -102,13 +107,13 @@ struct ShipSheet: View {
                     .padding(16)
                     .surfaceCard()
 
-                    Text(quote.feeCents == .zero
-                         ? "Free on bottles worth \(Shipping.freeFrom.formattedCompact) or more. Ground shipping."
-                         : "Paid from your balance. Free on bottles worth \(Shipping.freeFrom.formattedCompact) or more. Ground shipping.")
+                    Text((quote.feeCents == .zero ? "" : "Paid from your balance. ")
+                         + "Free on \(app.noun.many) worth \(Shipping.freeFrom.formattedCompact) or more."
+                         + (quote.hazmat == true ? " Ground shipping." : ""))
                         .font(.ripFootnote).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center)
 
                     if quote.blockedReason == .regionBlocked {
-                        Label("Fragrance ships by ground only, so we can't ship to \(USState.named(quote.address?.region ?? "")). Try another address.",
+                        Label(Shipping.blockedLine(quote.blockedMessage, region: USState.named(quote.address?.region ?? "")),
                               systemImage: "exclamationmark.circle.fill")
                             .font(.ripFootnote).foregroundStyle(Theme.negative)
                     }
@@ -169,7 +174,7 @@ struct ShipmentsView: View {
         List {
             if let shipments {
                 if shipments.isEmpty {
-                    ContentUnavailableView("No shipments yet", systemImage: "shippingbox", description: Text("Ship a bottle from your collection."))
+                    ContentUnavailableView("No shipments yet", systemImage: "shippingbox", description: Text("Ship \(app.noun.withArticle) from your collection."))
                         .listRowBackground(Color.clear)
                 }
                 ForEach(shipments) { s in

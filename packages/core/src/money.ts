@@ -41,6 +41,12 @@ export function ratioBps(numerator: bigint, denominator: bigint): number {
   return Number(bps);
 }
 
+/** Round up to the next whole dollar: $79.99 -> $80.00, $80.00 stays. Shown values are whole dollars. */
+export function ceilToDollar(amount: Cents): Cents {
+  if (amount <= 0n) return amount;
+  return ((amount + 99n) / 100n) * 100n;
+}
+
 export function minCents(a: Cents, b: Cents): Cents {
   return a < b ? a : b;
 }

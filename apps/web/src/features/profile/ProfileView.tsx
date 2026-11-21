@@ -32,6 +32,7 @@ import { LINKS } from './links';
 import { useFeedbackSetting } from './settings';
 import { Disclosure, FooterError, ListSection, NavBar, RowLabel, Switch, useBack } from './ui';
 import './profile.css';
+import { useNoun } from '../../lib/categories';
 
 export default function ProfileView() {
   return (
@@ -67,6 +68,7 @@ function kycLabel(user: User | null): string {
 }
 
 function ProfileHome() {
+  const noun = useNoun();
   const app = useApp();
   const user = app.user;
   const [params, setParams] = useSearchParams();
@@ -108,7 +110,7 @@ function ProfileHome() {
   let visibilityFooter;
   if (visibilityError) visibilityFooter = <FooterError>{visibilityError}</FooterError>;
   else if (!user?.username) visibilityFooter = 'Choose a username to share your collection.';
-  else visibilityFooter = isPublic ? `Anyone on WildCard can see your bottles at @${user.username}.` : 'Only you can see your bottles.';
+  else visibilityFooter = isPublic ? `Anyone on WildCard can see your ${noun.many} at @${user.username}.` : `Only you can see your ${noun.many}.`;
 
   return (
     <main className="page profile-column">

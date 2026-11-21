@@ -29,10 +29,11 @@ struct PackTheme {
     /// The printed plate behind the bottle on the front.
     var plate: Color { deep.mix(with: .black, by: 0.62) }
 
-    /// One saturated colour per pack, so no two on a shelf read alike. For Him runs copper,
-    /// cobalt, emerald, gold; For Her runs lilac, peony, ruby, plum.
-    static func forTier(_ tier: String, audience: PackAudience = .him) -> PackTheme {
-        if audience == .her {
+    /// One saturated colour per pack, so no two on a shelf read alike. The standard palette runs
+    /// copper, cobalt, emerald, gold; rose (For Her) runs lilac, peony, ruby, plum. The palette
+    /// comes from the pack's shelf; names this build doesn't know draw as standard.
+    static func forTier(_ tier: String, palette: String? = nil) -> PackTheme {
+        if palette == "rose" {
             return switch tier.lowercased() {
             case "minis":
                 PackTheme(light: Color(hex: 0xC3A4F6), base: Color(hex: 0x8F68D8), deep: Color(hex: 0x40247C), foil: Color(hex: 0xEDE3FB), foilLight: .white,
@@ -203,7 +204,7 @@ struct PackArt: View {
 
     let name: String
     let tier: String
-    var audience: PackAudience = .him
+    var palette: String? = nil
     /// A photo of the pack's best bottle, printed on the front. Without one the seal is the
     /// centrepiece (never a drawn bottle).
     var heroURL: URL?
@@ -221,10 +222,10 @@ struct PackArt: View {
 
     @State private var hero: UIImage?
 
-    init(name: String, tier: String, audience: PackAudience = .him, heroURL: URL? = nil, heroURLs: [URL] = [], tilt: CGSize = .zero, sheen: Sheen = .still, rotatesHero: Bool = false) {
+    init(name: String, tier: String, palette: String? = nil, heroURL: URL? = nil, heroURLs: [URL] = [], tilt: CGSize = .zero, sheen: Sheen = .still, rotatesHero: Bool = false) {
         self.name = name
         self.tier = tier
-        self.audience = audience
+        self.palette = palette
         self.heroURL = heroURL
         self.tilt = tilt
         self.sheen = sheen
@@ -238,7 +239,7 @@ struct PackArt: View {
     private var cycling: Bool { rotatesHero && heroURLs.count > 1 && hero != nil }
 
     var body: some View {
-        let theme = PackTheme.forTier(tier, audience: audience)
+        let theme = PackTheme.forTier(tier, palette: palette)
         GeometryReader { geo in
             let size = geo.size
             ZStack {

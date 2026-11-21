@@ -115,6 +115,47 @@ final class Haptics {
         play(events) { [soft] in soft.impactOccurred(intensity: 1) }
     }
 
+    // MARK: - The legendary second vault
+
+    /// It stands up in the smoke: a heavy swell.
+    func innerAppear() {
+        guard isOn else { return }
+        let swell = CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: [
+            .init(relativeTime: 0, value: 0.2), .init(relativeTime: 0.4, value: 1), .init(relativeTime: 0.7, value: 0),
+        ], relativeTime: 0)
+        play([continuous(at: 0, duration: 0.7, intensity: 0.8, sharpness: 0.15), transient(at: 0.45, intensity: 0.7, sharpness: 0.3)],
+             curves: [swell]) { [heavy] in heavy.impactOccurred(intensity: 0.8) }
+    }
+
+    /// Its dial spinning: a ratchet that runs fast in the middle and settles.
+    func innerDial() {
+        guard isOn else { return }
+        let n = 14
+        let events = (0..<n).map { i in
+            let k = Double(i) / Double(n - 1)
+            return transient(at: 0.85 * (0.5 - 0.5 * cos(.pi * k)), intensity: 0.35 + 0.25 * Float(sin(.pi * k)), sharpness: 0.9)
+        }
+        play(events) { [selection] in selection.selectionChanged() }
+    }
+
+    /// One of its bolts drawing back: a slide, then the clunk. Heavier each time.
+    func innerBolt(_ i: Int) {
+        guard isOn else { return }
+        let k = Float(min(max(i, 0), 3)) / 3
+        play([
+            continuous(at: 0, duration: 0.12, intensity: 0.25, sharpness: 0.6),
+            transient(at: 0.13, intensity: 0.7 + 0.3 * k, sharpness: 0.35),
+        ]) { [rigid] in rigid.impactOccurred(intensity: 0.7 + 0.3 * CGFloat(k)) }
+    }
+
+    /// It swings open: one deep beat and a trail of light ones.
+    func innerOpen() {
+        guard isOn else { return }
+        var events = [transient(at: 0, intensity: 1, sharpness: 0.25), continuous(at: 0.01, duration: 0.35, intensity: 0.6, sharpness: 0.15)]
+        for i in 0..<6 { events.append(transient(at: 0.25 + Double(i) * 0.08, intensity: 0.5 - 0.06 * Float(i), sharpness: 0.85)) }
+        play(events) { [heavy] in heavy.impactOccurred(intensity: 1) }
+    }
+
     /// A bottle set down in the collection: glass on wood, one soft, heavy beat.
     func keep() {
         guard isOn else { return }

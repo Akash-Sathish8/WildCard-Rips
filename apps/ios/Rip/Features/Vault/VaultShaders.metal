@@ -45,7 +45,8 @@ static float2 mouthSpace(float2 position, float4 bounds, float mouth) {
 /// Light from deep inside the vault: a hot core and wandering shafts that spill past the
 /// mouth. Drawn additively, behind the bottle.
 [[ stitchable ]] half4 vaultGlow(float2 position, half4 color, float4 bounds,
-                                 float time, float light, float mouth, half4 tint) {
+                                 float time, float light, float mouth, half4 tint,
+                                 float caustic, half4 juiceColor, float floorY) {
     float2 p = mouthSpace(position, bounds, mouth);
     float r = length(p);
     float2 dir = p / max(r, 0.0001);
@@ -69,6 +70,32 @@ static float2 mouthSpace(float2 position, float4 bounds, float mouth) {
     float3 hot = mix(c, float3(1.0), 0.72);
     float3 col = c * (core * 0.85 + rays * 0.78 * spill) + hot * hotspot * 0.85;
     col = clamp(col * light, 0.0, 1.0);
+
+    // Caustics: the vault's light through the bottle's juice, pooled at its foot (same as the
+    // web's glow shader): a warped Voronoi net, bright where cells meet.
+    if (caustic > 0.0) {
+        float2 f = float2(p.x, (p.y - floorY) * 3.2);
+        float pool = exp(-dot(f, f) / 0.16);
+        float2 cq = float2(p.x * 4.2, (p.y - floorY) * 11.0);
+        cq += (float2(fbm(cq * 0.55 + float2(time * 0.09, 0.0), 3), fbm(cq * 0.55 + float2(3.1, -time * 0.07), 3)) - 0.5) * 1.5;
+        float2 cell = floor(cq);
+        float f1 = 8.0, f2 = 8.0;
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                float2 g = float2(float(i), float(j));
+                float h = hash21(cell + g);
+                float k = hash21(cell + g + 17.0);
+                float2 o = 0.5 + 0.42 * sin(time * (0.35 + 0.25 * h) + 6.2831 * float2(h, k));
+                float dd = length(g + o - fract(cq));
+                if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) { f2 = dd; }
+            }
+        }
+        float ridge = pow(1.0 - smoothstep(0.0, 0.26, f2 - f1), 2.4);
+        ridge *= 0.45 + 0.75 * vnoise(cq * 0.8 + float2(time * 0.2, -time * 0.15));
+        float3 juice = mix(float3(juiceColor.rgb), float3(1.0), 0.25);
+        col += juice * pool * (0.05 + 0.9 * ridge * ridge) * caustic;
+        col = clamp(col, 0.0, 1.0);
+    }
     float a = max(col.r, max(col.g, col.b));
     return half4(half3(col), half(a));
 }

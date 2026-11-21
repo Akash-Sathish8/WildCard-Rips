@@ -41,7 +41,8 @@ struct RipView: View {
                     exit: exit,
                     onOpened: { opened() },
                     panelUp: showPanel,
-                    quick: run > 0
+                    quick: run > 0,
+                    vaultFinish: VaultFinish.forPack(tier: pack.tier, price: pack.priceCents)
                 )
                 .id(run)
 
@@ -109,7 +110,7 @@ struct RipView: View {
             VStack(spacing: 2) {
                 Text(pack.name).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.stageText)
                     .lineLimit(1).minimumScaleFactor(0.8)
-                Text("\(pack.audience.label) · \(pack.priceCents.formatted)")
+                Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)")
                     .font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
             }

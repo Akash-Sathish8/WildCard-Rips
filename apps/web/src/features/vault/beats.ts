@@ -1,11 +1,20 @@
 /** Port of VaultBeat.fire(): haptics and sound for one beat of the opening, on the same frame as its picture. */
 import { Haptics } from './haptics';
 import type { VaultBeat } from './script';
-import { Sounds, type Sound } from './sounds';
+import { Sounds as Bank, type Sound } from './sounds';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
+/** While the score (audio/engine.ts) plays the opening, beats only drive haptics. */
+let scoreActive = false;
+export function setScoreActive(on: boolean): void {
+  scoreActive = on;
+}
+
+const SILENT = { prepare: () => Promise.resolve(), play: () => {}, loop: () => {}, fade: () => {}, stop: () => {} };
+
 export function fireBeat(beat: VaultBeat): void {
+  const Sounds = scoreActive ? SILENT : Bank;
   switch (beat.kind) {
     case 'prepare':
       void Sounds.prepare();
@@ -41,6 +50,24 @@ export function fireBeat(beat: VaultBeat): void {
     case 'reveal':
       Haptics.reveal(beat.rank);
       Sounds.play((['reveal0', 'reveal1', 'reveal2', 'reveal3', 'reveal4'] as Sound[])[clamp(beat.rank, 0, 4)]!);
+      break;
+    case 'inner':
+      // Its own haptics; its sounds come from the score (these one-shots are the fallback
+      // while the score isn't running).
+      if (beat.step === 'appear') {
+        Haptics.innerAppear();
+        Sounds.play('mine1', 0.75);
+      } else if (beat.step === 'unlock') {
+        Haptics.innerDial();
+        Sounds.play('tick1', 0.6);
+      } else if (beat.step === 'bolt') {
+        const i = clamp(beat.index ?? 0, 0, 3);
+        Haptics.innerBolt(i);
+        Sounds.play((['tick0', 'tick1', 'tick2', 'tick3'] as Sound[])[i]!, 0.55 + 0.1 * i);
+      } else {
+        Haptics.innerOpen();
+        Sounds.play('tier4', 0.9);
+      }
       break;
     case 'hush':
       Sounds.stop('drone', 0.25);

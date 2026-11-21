@@ -14,6 +14,7 @@ import { useStableCallback } from '../collection/chrome';
 import { AlertCircleIcon, BackIcon, CheckCircleIcon, FlagIcon, MoreIcon, UnknownPersonIcon } from '../collection/icons';
 import { ItemFrontCard } from '../../art/Cards';
 import './collectors.css';
+import { countOf, useNoun } from '../../lib/categories';
 
 export const REPORT_REASONS: { reason: ReportReason; label: string }[] = [
   { reason: 'offensive_username', label: 'Offensive username' },
@@ -103,6 +104,7 @@ function PublicCollectionView({
   reporting: boolean;
   setReporting: (v: boolean) => void;
 }) {
+  const noun = useNoun();
   const app = useApp();
   const [collection, setCollection] = useState<PublicCollection | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -195,7 +197,7 @@ function PublicCollectionView({
           <div className="public-header">
             <span className="eyebrow">Value</span>
             <span className="t-value">{formatMoney(cents(collection.totalValueCents))}</span>
-            <span className="t-footnote tertiary">{count === 1 ? '1 bottle' : `${count} bottles`}</span>
+            <span className="t-footnote tertiary">{countOf(count, noun)}</span>
           </div>
           {reported ? (
             <p className="public-note t-footnote secondary" role="status">
@@ -207,7 +209,7 @@ function PublicCollectionView({
             </p>
           ) : null}
           {count === 0 ? (
-            <p className="public-empty t-subheadline secondary">No bottles yet.</p>
+            <p className="public-empty t-subheadline secondary">No {noun.many} yet.</p>
           ) : (
             <ul className="public-grid">
               {collection.items.map((entry) => (

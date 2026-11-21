@@ -20,6 +20,7 @@ import { keyframes, SPRING_BOUNCY } from '../vault/curves';
 import { Haptics } from '../vault/haptics';
 import { Sounds } from '../vault/sounds';
 import { VaultOpening, type VaultExit, type VaultHandle } from '../vault/VaultOpening';
+import { vaultFinishFor } from '../vault/metrics';
 import { DecisionPanel } from './DecisionPanel';
 import { Wallet, XMark } from './icons';
 import { useRipModel } from './useRipModel';
@@ -58,6 +59,8 @@ export function RipStage({ pack, onClose, onNeedFunds }: RipStageProps) {
   const app = useApp();
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const wide = useMedia('(min-width: 768px)');
+  /** The pack's vault: Deuce steel, Jack bronze, King gold, Ace obsidian. */
+  const finish = vaultFinishFor(pack);
   const model = useRipModel(pack, app.applyBalance, app.holdingsChanged);
   /** Bumped by "Open another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
@@ -218,6 +221,7 @@ export function RipStage({ pack, onClose, onNeedFunds }: RipStageProps) {
           handle={vault}
           item={pull?.item ?? null}
           rarity={pull?.rarity ?? null}
+          finish={finish}
           failed={error !== null}
           reserved={{ top: TOP_BAR, bottom: showPanel && !wide ? panelHeight : 0, right: showPanel && wide ? DOCK : 0 }}
           exit={exit}
@@ -234,7 +238,7 @@ export function RipStage({ pack, onClose, onNeedFunds }: RipStageProps) {
         <div className="rip-title">
           <div className="rip-pack">{pack.name}</div>
           <div className="rip-sub">
-            {pack.audience === 'her' ? 'For Her' : 'For Him'} · {formatMoney(cents(pack.priceCents))}
+            {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))}
           </div>
         </div>
         <StagePill balance={app.balance} catchAt={pillCatch} />

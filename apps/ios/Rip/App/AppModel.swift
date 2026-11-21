@@ -16,6 +16,10 @@ final class AppModel {
     private(set) var fairness: FairnessState?
     /// Bumped after anything that changes holdings, so lists can refresh.
     private(set) var holdingsVersion = 0
+    /// The categories on sale here (manifests: noun, shelves, art). Empty until loaded.
+    private(set) var categories: [Category] = []
+    /// What items are called in copy: the category's ("bottle") when there's one, else "item".
+    var noun: Noun { Noun.app(categories) }
 
     init(api: APIClient) {
         self.api = api
@@ -80,7 +84,14 @@ final class AppModel {
         return user.isOnboarded ? .signedIn : .onboarding
     }
 
+    /// Loads the category manifests once (a launch, or the Packs screen's pull to refresh).
+    func loadCategories(force: Bool = false) async {
+        guard force || categories.isEmpty else { return }
+        if let loaded = try? await api.categories() { categories = loaded }
+    }
+
     func refresh() async {
+        if categories.isEmpty { Task { await loadCategories() } }
         do {
             let me = try await api.me()
             user = me.user

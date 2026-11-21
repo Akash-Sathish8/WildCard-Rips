@@ -9,6 +9,7 @@ import { useApp } from '../../app/model';
 import { usePresence } from '../../design/components';
 import { deleteAccountMessage } from './copy';
 import './dialogs.css';
+import { useNoun } from '../../lib/categories';
 
 /** Focus the dialog, close on Esc, give focus back when it closes. */
 function useModal(open: boolean, onEscape: () => void) {
@@ -94,6 +95,7 @@ export function Alert({ open, title, message, children, onEscape }: { open: bool
 }
 
 export function DeleteAccountConfirmation({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const noun = useNoun();
   const app = useApp();
   /** Bottles still in the collection, counted when the dialog opens. */
   const [bottles, setBottles] = useState(0);
@@ -133,7 +135,7 @@ export function DeleteAccountConfirmation({ open, onClose }: { open: boolean; on
 
   return (
     <>
-      <ActionSheet open={open} title="Delete your account?" message={deleteAccountMessage(app.balance, bottles)} onCancel={onClose}>
+      <ActionSheet open={open} title="Delete your account?" message={deleteAccountMessage(app.balance, bottles, noun)} onCancel={onClose}>
         <button type="button" className="action-sheet-button destructive" disabled={deleting} onClick={() => void remove()}>
           Delete account
         </button>

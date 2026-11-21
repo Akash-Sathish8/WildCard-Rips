@@ -24,6 +24,13 @@
  *                                             `wrangler kv key list` JSON)
  *   invite:list [pending|accepted|revoked|all=all]
  *   invite:revoke <email>                     take an invite back (an account already made stays)
+ *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
+ *   reprice --feed <csv> [--dry-run] [--accept-moves]
+ *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
+ *                                             unpriced ones, and re-solve every pack's odds to its target. --accept-moves
+ *                                             applies price moves over ±50% (otherwise those bottles are held out)
+ *   rebalance [--dry-run]                      re-solve every pack's odds on current prices (no feed)
+ *   price:override <product_key> <usd> <reason...>   price every unit of a product by hand (vintage, testers); then rebalance
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
@@ -46,6 +53,9 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { coinflowConfigFromEnv, coinflowPayouts, fakePayouts } from '../coinflow';
 import { manualPayouts } from '../manual-payouts';
+import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
+import { loadCatalogs, productKeysByTitle } from '../catalog';
+import { summarize } from '../jobs';
 import { addInvites, listInvites, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import { loadEnv } from '../env';
@@ -209,16 +219,15 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
 
   async 'ship:list'([status = 'requested']) {
     const rows = await db
-      .select({ s: schema.shipments, email: schema.users.email, attrs: schema.items.attributes })
+      .select({ s: schema.shipments, email: schema.users.email, title: schema.items.title })
       .from(schema.shipments)
       .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
       .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
       .where(status === 'all' ? undefined : eq(schema.shipments.status, status as 'requested'))
       .orderBy(schema.shipments.createdAt);
     if (!rows.length) return console.log(`No ${status} shipments.`);
-    for (const { s, email, attrs } of rows) {
-      const a = (attrs ?? {}) as { brand?: string; name?: string; sizeMl?: number };
-      console.log(`${s.id}  ${s.status}  ${day(s.createdAt)}  fee ${usd(s.feeCents)}  ${a.brand ?? ''} ${a.name ?? ''} ${a.sizeMl ? `${a.sizeMl} ml` : ''}`);
+    for (const { s, email, title } of rows) {
+      console.log(`${s.id}  ${s.status}  ${day(s.createdAt)}  fee ${usd(s.feeCents)}  ${title}`);
       console.log(`    ${s.recipientName}, ${s.line1}${s.line2 ? `, ${s.line2}` : ''}, ${s.city}, ${s.region} ${s.postalCode}  <${email}>`);
       if (s.trackingNumber) console.log(`    ${s.carrier} ${s.trackingNumber}`);
     }
@@ -278,6 +287,59 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     need(args, 2, 'wd:pay <id> <reference>');
     const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!);
     console.log(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
+  },
+
+  async 'catalog:link'(args) {
+    const dryRun = args.includes('--dry-run');
+    const byTitle = productKeysByTitle(await loadCatalogs(ctx.registry));
+    const items = await db.select({ id: schema.items.id, title: schema.items.title, productKey: schema.items.productKey }).from(schema.items);
+    const unmatched = items.filter((i) => !byTitle.has(i.title));
+    if (unmatched.length) {
+      const titles = [...new Set(unmatched.map((i) => i.title))];
+      throw new Error(`${unmatched.length} of ${items.length} items have a title that isn't in the catalog, so nothing was linked: ${titles.slice(0, 10).join('; ')}${titles.length > 10 ? '; ...' : ''}`);
+    }
+    const todo = items.filter((i) => i.productKey !== byTitle.get(i.title));
+    console.log(`${items.length} items, all in the catalog (${new Set(items.map((i) => byTitle.get(i.title))).size} products). ${todo.length} need linking.`);
+    if (dryRun || todo.length === 0) return;
+    for (let i = 0; i < todo.length; i += 500) {
+      const chunk = todo.slice(i, i + 500);
+      await db.execute(sql`
+        UPDATE items SET product_key = v.key
+        FROM (VALUES ${sql.join(chunk.map((c) => sql`(${c.id}::uuid, ${byTitle.get(c.title)!})`), sql`, `)}) AS v(id, key)
+        WHERE items.id = v.id`);
+    }
+    console.log(`Linked ${todo.length} items.`);
+  },
+
+  async reprice(args) {
+    const at = args.indexOf('--feed');
+    const file = at >= 0 ? args[at + 1] : undefined;
+    if (!file) throw new Error('Usage: reprice --feed <csv> [--dry-run] [--accept-moves]');
+    const rows = parseFeedCsv(await readFile(file, 'utf8'));
+    const report = await repriceAndRebalance(ctx, await adminActor(), {
+      feed: { name: basename(file).replace(/\.csv$/, ''), rows },
+      dryRun: args.includes('--dry-run'),
+      acceptMoves: args.includes('--accept-moves'),
+    });
+    console.log(summarize(report).text);
+    if (report.aborted) process.exitCode = 1;
+  },
+
+  async rebalance(args) {
+    const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, dryRun: args.includes('--dry-run') });
+    console.log(summarize(report).text);
+  },
+
+  async 'price:override'(args) {
+    need(args, 3, 'price:override <product_key> <usd> <reason...>');
+    const [key, amount, ...why] = args;
+    const cents = parseUsd(amount!);
+    if (cents <= 0n) throw new Error('The price must be positive');
+    const units = await db.select({ id: schema.items.id }).from(schema.items).where(eq(schema.items.productKey, key!));
+    if (units.length === 0) throw new Error(`No items with product_key ${key} (run catalog:link first?)`);
+    const actor = await adminActor();
+    for (const u of units) await setPriceOverride(ctx, actor, u.id, cents, why.join(' '));
+    console.log(`${units.length} units of ${key} priced at ${usd(cents)}. Run "rebalance" to put them back in their packs.`);
   },
 
   async 'wd:reject'(args) {

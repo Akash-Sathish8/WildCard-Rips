@@ -1,9 +1,9 @@
 /**
  * PackTheme from PackArt.swift: the visual identity of a pack tier. Packs are physical objects
  * (gift boxes), so they look the same in light and dark mode. One saturated colour per pack:
- * For Him runs copper, cobalt, emerald, gold; For Her runs lilac, peony, ruby, plum.
+ * The standard palette runs copper, cobalt, emerald, gold; rose (For Her) runs lilac, peony, ruby, plum.
  */
-import type { PackAudience } from '../api/types';
+import type { PackPalette } from '../api/types';
 import { BLACK, hex, mix, WHITE, type RGBA } from './color';
 
 export interface PackTheme {
@@ -64,18 +64,18 @@ function theme(
 
 const cache = new Map<string, PackTheme>();
 
-/** `PackTheme.forTier(tier, audience:)`. Tiers: minis (2), starter (J, the default), core (K), elite (A). */
-export function packTheme(tier: string, audience: PackAudience = 'him'): PackTheme {
-  const key = `${audience}:${tier.toLowerCase()}`;
+/** `PackTheme.forTier(tier, palette:)`. Tiers: minis (2), starter (J, the default), core (K), elite (A). Unknown palettes draw as standard. */
+export function packTheme(tier: string, palette: PackPalette = 'standard'): PackTheme {
+  const key = `${palette}:${tier.toLowerCase()}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const t = make(tier.toLowerCase(), audience);
+  const t = make(tier.toLowerCase(), palette);
   cache.set(key, t);
   return t;
 }
 
-function make(tier: string, audience: PackAudience): PackTheme {
-  if (audience === 'her') {
+function make(tier: string, palette: PackPalette): PackTheme {
+  if (palette === 'rose') {
     switch (tier) {
       case 'minis':
         return theme(0xc3a4f6, 0x8f68d8, 0x40247c, 0xede3fb, WHITE, 0xfbf8ff, 0xede3fb, 0x130e1e, 0x08060d, '2');

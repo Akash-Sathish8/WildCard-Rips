@@ -82,3 +82,12 @@ export const WalletBifoldIcon = (p: P) => (
     <circle cx="16.3" cy="10.8" r="0.9" fill="currentColor" stroke="none" />
   </svg>
 );
+
+/** arkit: a cube in brackets, the AR button (Collection toolbar). */
+export const ARIcon = (p: P) => (
+  <svg width={22} height={22} viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" {...p}>
+    <path d="M1.5 6V3.2a1.7 1.7 0 0 1 1.7-1.7H6M16 1.5h2.8a1.7 1.7 0 0 1 1.7 1.7V6M20.5 16v2.8a1.7 1.7 0 0 1-1.7 1.7H16M6 20.5H3.2a1.7 1.7 0 0 1-1.7-1.7V16" />
+    <path d="m11 5.6 4.7 2.7v5.4L11 16.4l-4.7-2.7V8.3z" />
+    <path d="M6.3 8.3 11 11l4.7-2.7M11 11v5.4" />
+  </svg>
+);

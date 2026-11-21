@@ -60,3 +60,61 @@ describe('curves', () => {
     expect(spring(0.85, 0.66).at(0.85)).toBeGreaterThan(1);
   });
 });
+
+describe('vault v4: finishes, the second vault and the tell', () => {
+  const blastTracks = ['screenFlash', 'doorFlight', 'hinges', 'ring', 'mines', 'push', 'scorch'] as const;
+  const sample = (tl: ReturnType<typeof buildTimeline>, from: number, to: number) =>
+    blastTracks.map((k) => Array.from({ length: 40 }, (_, i) => tl.tracks[k].value(from + ((to - from) * i) / 39)));
+
+  it('leaves the explosion exactly as it was, at every rank, with every option', () => {
+    for (const rank of [0, 1, 2, 3, 4]) {
+      const plain = buildTimeline({ ...base, rank });
+      const full = buildTimeline({ ...base, rank, secondVault: true, tell: true });
+      expect(beatsOf(full, 'blast')).toEqual(beatsOf(plain, 'blast'));
+      const at = beatsOf(plain, 'blast')[0]!;
+      // From the hold to well after the door has flown: identical.
+      expect(sample(full, at - 0.5, at + 1.2)).toEqual(sample(plain, at - 0.5, at + 1.2));
+    }
+  });
+
+  it('opens the second vault for legendary only, after the climb and before the reveal', () => {
+    for (const rank of [0, 1, 2, 3]) {
+      const tl = buildTimeline({ ...base, rank, secondVault: true });
+      expect(beatsOf(tl, 'inner')).toEqual([]);
+      expect(beatsOf(tl, 'reveal')).toEqual(beatsOf(buildTimeline({ ...base, rank }), 'reveal'));
+    }
+    const tl = buildTimeline({ ...base, rank: 4, secondVault: true });
+    const inner = tl.beats.filter((b) => b.beat.kind === 'inner');
+    expect(inner.map((b) => (b.beat as { step: string }).step)).toEqual(['appear', 'unlock', 'bolt', 'bolt', 'bolt', 'bolt', 'open']);
+    const lastTier = Math.max(...beatsOf(tl, 'tier'));
+    const reveal = beatsOf(tl, 'reveal')[0]!;
+    expect(inner[0]!.at).toBeGreaterThan(lastTier);
+    expect(inner[inner.length - 1]!.at).toBeLessThan(reveal);
+    // Gone once the bottle is out.
+    expect(tl.tracks.inner.value(reveal + 1)).toBeCloseTo(0, 3);
+  });
+
+  it('keeps the second vault off unless asked (iOS parity timings unchanged)', () => {
+    expect(beatsOf(buildTimeline({ ...base, rank: 4 }), 'inner')).toEqual([]);
+  });
+
+  it('never tells below epic, and never without the flag', () => {
+    for (const rank of [0, 1, 2]) {
+      const tl = buildTimeline({ ...base, rank, tell: true });
+      expect(Math.max(...Array.from({ length: 200 }, (_, i) => tl.tracks.tell.value(i * 0.06)))).toBe(0);
+    }
+    const off = buildTimeline({ ...base, rank: 4 });
+    expect(Math.max(...Array.from({ length: 200 }, (_, i) => off.tracks.tell.value(i * 0.06)))).toBe(0);
+    const on = buildTimeline({ ...base, rank: 3, tell: true });
+    const blast = beatsOf(on, 'blast')[0]!;
+    expect(on.tracks.tell.value(blast)).toBeGreaterThan(0.9);
+  });
+
+  it('skipping from inside the second vault lands on the bottle with no door in the way', () => {
+    const full = buildTimeline({ ...base, rank: 4, secondVault: true });
+    const appear = full.beats.find((b) => b.beat.kind === 'inner')!.at;
+    const tl = buildTimeline({ ...base, rank: 4, secondVault: true, skipAt: appear + 0.8 });
+    expect(tl.tracks.inner.value(appear + 2)).toBeCloseTo(0, 3);
+    expect(tl.tracks.revealed.value(appear + 2)).toBeCloseTo(1, 3);
+  });
+});

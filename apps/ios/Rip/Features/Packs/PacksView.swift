@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The Packs tab: one shelf (For Him or For Her) shown a pack at a time. The pack in the
+/// The Packs tab: one shelf (For Him, For Her, or a whole category; from the category
+/// manifests) shown a pack at a time. The pack in the
 /// middle is large; its neighbours peek in at the edges. Swipe, or tap a neighbour, to bring
 /// it to the middle; tap the middle pack to open it.
 struct PacksView: View {
@@ -9,37 +10,42 @@ struct PacksView: View {
     @State private var packs: [PackSummary] = []
     @State private var error: String?
     @State private var path = NavigationPath()
-    /// The shelf on show. Remembered between launches.
-    @AppStorage("packs.audience") private var audience: PackAudience = .him
+    /// The shelf on show (`categoryId:shelfId`). Remembered between launches; "" = the first.
+    @AppStorage("packs.shelf") private var shelfKey: String = ShelfTab.key(fromLegacy: UserDefaults.standard.string(forKey: "packs.audience")) ?? ""
     /// The pack in the middle of the shelf.
     @State private var focused: String?
     /// Shelf -> pack page zoom: the pack you tapped is the page that opens.
     @Namespace private var zoom
     @State private var addingFunds = false
 
-    private var shelf: [PackSummary] { packs.filter { $0.audience == audience } }
+    private var tabs: [ShelfTab] { ShelfTab.tabs(categories: app.categories, packs: packs) }
+    /// The tab on show: the remembered one if it's still there, else the first.
+    private var tab: ShelfTab? { tabs.first { $0.key == shelfKey } ?? tabs.first }
+    private var shelf: [PackSummary] { packs.filter { $0.shelfKey == tab?.key } }
     private var current: PackSummary? { shelf.first { $0.id == focused } ?? shelf.first }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 0) {
-                    Picker("Shelf", selection: $audience) {
-                        ForEach(PackAudience.allCases, id: \.self) { a in
-                            Text(a.label).tag(a)
+                    if tabs.count > 1 {
+                        Picker("Shelf", selection: Binding(get: { tab?.key ?? "" }, set: { shelfKey = $0 })) {
+                            ForEach(tabs) { t in
+                                Text(t.label).tag(t.key)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .hapticFeedback(.selection, trigger: shelfKey)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
                     }
-                    .pickerStyle(.segmented)
-                    .hapticFeedback(.selection, trigger: audience)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
 
                     if let error, packs.isEmpty {
                         ErrorState(message: error) { Task { await load() } }
                     } else if let current {
                         PackCarousel(packs: shelf, focused: $focused, zoom: zoom, open: open)
                             .padding(.top, 8)
-                            .id(audience)
+                            .id(tab?.key)
                             .transition(.opacity)
                         PackShelfInfo(pack: current, index: shelf.firstIndex { $0.id == current.id } ?? 0, count: shelf.count) {
                             open(current)
@@ -50,7 +56,7 @@ struct PacksView: View {
                     }
                 }
                 .padding(.bottom, 24)
-                .animation(Motion.standard, value: audience)
+                .animation(Motion.standard, value: tab?.key)
             }
             .background { background }
             .navigationTitle("Packs")
@@ -65,24 +71,24 @@ struct PacksView: View {
             .refreshable { await load() }
             .task { await load() }
             .task {
-                if let a = Demo.value("DEMO_AUDIENCE").flatMap(PackAudience.init(rawValue:)), Demo.once("audience") {
-                    audience = a
+                if let key = Demo.value("DEMO_SHELF") ?? ShelfTab.key(fromLegacy: Demo.value("DEMO_AUDIENCE")), Demo.once("audience") {
+                    shelfKey = key
                 }
                 if packs.isEmpty { await load() }
                 if Demo.screen == "packs", let slug = Demo.pack, let p = packs.first(where: { $0.slug == slug }), Demo.once("shelf-pack") {
-                    audience = p.audience
+                    shelfKey = p.shelfKey
                     focused = p.id
                 }
                 if ["pack", "rip"].contains(Demo.screen ?? ""), Demo.once("open-pack") {
                     let slug = Demo.pack ?? "daily-wear"
                     if let p = packs.first(where: { $0.slug == slug }) {
-                        audience = p.audience
+                        shelfKey = p.shelfKey
                         focused = p.id
                         path.append(p.id)
                     }
                 }
             }
-            .onChange(of: audience) {
+            .onChange(of: shelfKey) {
                 // A new shelf starts at its first pack (unless a pack on it was just picked).
                 if !shelf.contains(where: { $0.id == focused }) { focused = shelf.first?.id }
             }
@@ -91,7 +97,7 @@ struct PacksView: View {
 
     /// The page, lit in the colour of the pack in the middle.
     private var background: some View {
-        let theme = current.map { PackTheme.forTier($0.tier, audience: $0.audience) }
+        let theme = current.map { PackTheme.forTier($0.tier, palette: $0.palette) }
         let dark = colorScheme == .dark
         return ZStack {
             Theme.background
@@ -117,7 +123,9 @@ struct PacksView: View {
 
     private func load() async {
         do {
+            async let categories: Void = app.loadCategories(force: !packs.isEmpty)
             packs = try await app.api.packs()
+            await categories
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -152,7 +160,7 @@ private struct PackCarousel: View {
                                 withAnimation(Motion.standard) { focused = pack.id }
                             }
                         } label: {
-                            PackArt(name: pack.name, tier: pack.tier, audience: pack.audience,
+                            PackArt(name: pack.name, tier: pack.tier, palette: pack.palette,
                                     heroURL: pack.topItems.first?.imageUrl, heroURLs: pack.topItems.compactMap(\.imageUrl),
                                     sheen: .idle(delay: Double(index % 3) * 0.9), rotatesHero: middle)
                                 .frame(width: box)
@@ -279,7 +287,7 @@ private struct TopPulls: View {
                                 .font(.ripSubheadline.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(Theme.textPrimary)
                                 .numberFit()
-                            Text(item.fragranceName ?? item.title)
+                            Text(item.display.name)
                                 .font(.ripCaption)
                                 .foregroundStyle(Theme.textSecondary)
                                 .lineLimit(1)

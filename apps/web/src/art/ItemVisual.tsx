@@ -1,16 +1,22 @@
 /**
- * OWNER: art. Port of apps/ios/Rip/Features/Rip/Art/ItemVisual.swift: the bottle for an item, its
- * real photo (a cutout) when it has one, the drawn bottle (BottleArt) while it loads or when it
- * doesn't. The photo arrives with a short blur crossfade, so the swap reads as one object coming
+ * OWNER: art. Port of apps/ios/Rip/Features/Rip/Art/ItemVisual.swift: an item's real photo (a
+ * cutout) when it has one; while it loads or when it doesn't, it is drawn by its art kind: the
+ * bottle (BottleArt), a product (ProductArt: watch, bag, lipstick, compact, sneaker, ring), or a
+ * neutral block (ObjectArt) for kinds this build doesn't know. Glass and liquid
+ * are bottle-only. The photo arrives with a short blur crossfade, so the swap reads as one object coming
  * into focus, not two swapping. Bottom-aligned in its box.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ItemCard } from '../api/types';
 import { BottleArt } from './BottleArt';
-import { bottleSpec } from './bottle';
+import { bottleSpec, isBottle } from './bottle';
+import { ObjectArt } from './ObjectArt';
+import { ProductArt } from './products/ProductArt';
+import { isProductKind } from './products/productSpec';
 import { alpha, WHITE } from './color';
 import type { Tilt } from './drawBottle';
 import { cx, useImage, useReducedMotion, useSize } from './images';
+import { useGlass, type GlassStyle } from './glass/useGlass';
 import { layer, linear, prepare } from './paths';
 import './art.css';
 
@@ -31,6 +37,12 @@ export interface ItemVisualProps {
    * the band's own canvas. Takes over from `glint` once used.
    */
   glintRef?: Ref<GlintHandle>;
+  /**
+   * Draw the photo as glass (WebGL2): lens, lit rim, key light, a liquid that stays level, and
+   * the glint bending around the curve. null/absent = the flat photo. Falls back to the flat
+   * photo when WebGL2 isn't there.
+   */
+  glass?: GlassStyle | null;
   className?: string;
   style?: CSSProperties;
 }
@@ -38,13 +50,18 @@ export interface ItemVisualProps {
 /** The glint, driven from outside React (see `glintRef`). */
 export interface GlintHandle {
   set(glint: number | null): void;
+  /** An impulse to the liquid (rad/s) when the bottle itself moves suddenly. Glass only. */
+  kick(impulse: number): void;
+  /** The light around the glass right now, 0…1 per channel. Glass only. */
+  env(color: [number, number, number], strength: number): void;
 }
 
 const ZERO: Tilt = { x: 0, y: 0 };
 /** The blur crossfade: 0.28 s on the app's press curve. */
 const SWAP_MS = 280;
 
-export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, glint = null, glintRef, className, style }: ItemVisualProps) {
+export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, glint = null, glintRef, glass = null, className, style }: ItemVisualProps) {
+  const bottle = isBottle(item);
   const spec = useMemo(() => bottleSpec(item), [item]);
   const { image, missing, instant } = useImage(item.imageUrl);
   const drawn = !image && (drawnWhileLoading || !item.imageUrl || missing);
@@ -66,12 +83,18 @@ export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawn
     <div className={cx('art-visual', className)} style={style} aria-hidden="true">
       {drawn || leaving ? (
         <div className={`art-layer${leaving ? ' art-blur-out' : ''}`}>
-          <BottleArt spec={spec} tilt={tilt} slosh={slosh} />
+          {bottle ? (
+            <BottleArt spec={spec} tilt={tilt} slosh={slosh} />
+          ) : isProductKind(item.display.art.kind) ? (
+            <ProductArt item={item} kind={item.display.art.kind} />
+          ) : (
+            <ObjectArt item={item} />
+          )}
         </div>
       ) : null}
       {image ? (
         <div className={`art-layer${instant ? '' : ' art-blur-in'}`}>
-          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} glintRef={glintRef} />
+          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} glintRef={glintRef} glass={bottle ? glass : null} />
         </div>
       ) : null}
     </div>
@@ -88,22 +111,26 @@ function PhotoBottle({
   reflection,
   glint,
   glintRef,
+  glass,
 }: {
   image: HTMLImageElement;
   tilt: Tilt;
   reflection: number;
   glint: number | null;
   glintRef?: Ref<GlintHandle>;
+  glass: GlassStyle | null;
 }) {
   const [box, size] = useSize<HTMLDivElement>();
   const canvas = useRef<HTMLCanvasElement>(null);
   const mirror = useRef<HTMLCanvasElement>(null);
   const band = useRef<HTMLCanvasElement>(null);
+  const glassCanvas = useRef<HTMLCanvasElement>(null);
   const reduced = useReducedMotion();
   // scaledToFit: the largest copy of the photo that fits, standing on the bottom edge.
   const k = size.w > 0 && size.h > 0 ? Math.min(size.w / image.naturalWidth, size.h / image.naturalHeight) : 0;
   const w = image.naturalWidth * k;
   const h = image.naturalHeight * k;
+  const lit = useGlass(glassCanvas, image, { w, h }, glass, tilt, reduced, glint);
 
   useLayoutEffect(() => {
     const el = canvas.current;
@@ -199,18 +226,26 @@ function PhotoBottle({
   useLayoutEffect(() => {
     shown.current = glint;
     paintBand.current();
-  }, [glint]);
+    lit.control.glint(glint);
+  }, [glint, lit.control]);
   useLayoutEffect(() => paintBand.current(), [image, w, h]);
   useImperativeHandle(
     glintRef,
     () => ({
       set(g: number | null) {
+        lit.control.glint(g);
         if (g === shown.current) return;
         shown.current = g;
         paintBand.current();
       },
+      kick(impulse: number) {
+        lit.control.kick(impulse);
+      },
+      env(color: [number, number, number], strength: number) {
+        lit.control.env(color, strength);
+      },
     }),
-    [],
+    [lit.control],
   );
 
   useLayoutEffect(() => {
@@ -251,7 +286,13 @@ function PhotoBottle({
         }}
       >
         <canvas ref={canvas} style={{ display: 'block', width: w, height: h }} />
-        {banded ? <canvas ref={band} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none' }} /> : null}
+        {banded ? (
+          <canvas ref={band} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none', visibility: lit.active ? 'hidden' : undefined }} />
+        ) : null}
+        {glass ? (
+          // Over the flat photo (which stays underneath until the glass is ready, and if it never is).
+          <canvas ref={glassCanvas} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h, pointerEvents: 'none', opacity: lit.active ? 1 : 0 }} />
+        ) : null}
         {reflection > 0 ? (
           <canvas ref={mirror} style={{ position: 'absolute', left: 0, top: h, width: w, height: h / 2, opacity: reflection, pointerEvents: 'none' }} />
         ) : null}

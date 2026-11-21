@@ -57,6 +57,11 @@ class SoundBank {
     return this.ctx;
   }
 
+  /** The shared AudioContext (made on first ask), for the score (audio/engine.ts). */
+  audio(): AudioContext | null {
+    return this.context();
+  }
+
   /** Call from a user gesture: browsers keep audio locked until one. */
   unlock(): void {
     const ctx = this.context();

@@ -1,0 +1,59 @@
+import type { CategoryManifest, CategoryPlugin, ItemArtKind, ItemDisplay, ItemPresentation } from './plugin';
+
+export const ITEM_ART_KINDS: readonly ItemArtKind[] = ['object', 'bottle', 'watch', 'bag', 'lipstick', 'compact', 'sneaker', 'ring'];
+export const SHELF_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+/** The tallest an item stands on the collection shelves (the apps' shelf layout is sized for it). */
+export const MAX_ITEM_SCALE = 1.1;
+
+/** The plugin's manifest with defaults filled in: "item"/"items", one shelf, photo art. */
+export function categoryManifest(plugin: Pick<CategoryPlugin, 'id' | 'displayName' | 'manifest'>): CategoryManifest {
+  const m = plugin.manifest ?? {};
+  return {
+    id: plugin.id,
+    displayName: m.displayName ?? plugin.displayName,
+    noun: m.noun ?? { one: 'item', many: 'items' },
+    shelves: m.shelves ?? [],
+    art: m.art ?? 'object',
+  };
+}
+
+/** Problems with a plugin's manifest (empty when fine). Used by assertValidPlugin. */
+export function manifestProblems(plugin: Pick<CategoryPlugin, 'id' | 'displayName' | 'manifest'>): string[] {
+  const problems: string[] = [];
+  const m = categoryManifest(plugin);
+  if (!m.noun.one.trim() || !m.noun.many.trim()) problems.push('manifest.noun needs both one and many');
+  if (!ITEM_ART_KINDS.includes(m.art)) problems.push(`manifest.art must be one of ${ITEM_ART_KINDS.join(', ')}`);
+  const seen = new Set<string>();
+  for (const s of m.shelves) {
+    if (!SHELF_ID_RE.test(s.id)) problems.push(`manifest.shelves: bad id "${s.id}" (must match ${SHELF_ID_RE})`);
+    if (seen.has(s.id)) problems.push(`manifest.shelves: "${s.id}" is listed twice`);
+    if (!s.label?.trim()) problems.push(`manifest.shelves: "${s.id}" needs a label`);
+    seen.add(s.id);
+  }
+  return problems;
+}
+
+/** The shelf a pack sits on when none is given: the category's first, or '' for a one-shelf category. */
+export function defaultShelf(manifest: CategoryManifest): string {
+  return manifest.shelves[0]?.id ?? '';
+}
+
+/** Full display fields for an item card, from what the plugin gave plus defaults. */
+export function itemDisplay(
+  title: string,
+  presentation: Pick<ItemPresentation, 'subtitle' | 'display'>,
+  art: ItemArtKind,
+): ItemDisplay {
+  const d = presentation.display ?? {};
+  const scale = typeof d.scale === 'number' && Number.isFinite(d.scale) ? Math.min(MAX_ITEM_SCALE, Math.max(0.1, d.scale)) : 0.85;
+  return {
+    brand: d.brand ?? null,
+    name: d.name ?? title,
+    // null means "no detail line"; only a missing detail falls back to the subtitle.
+    detail: d.detail !== undefined ? d.detail : presentation.subtitle || null,
+    highlight: d.highlight ?? null,
+    scale,
+    heightCm: d.heightCm ?? null,
+    art: { kind: d.art?.kind ?? art, hints: d.art?.hints ?? {} },
+  };
+}

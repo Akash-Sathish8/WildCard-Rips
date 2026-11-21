@@ -18,54 +18,59 @@ import {
   type RefObject,
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../../api/client';
-import type { ItemCard, PackAudience, PackSummary } from '../../api/types';
+import type { ItemCard, PackSummary } from '../../api/types';
+import { shelfKey, shelvesFor, usePacks, type Shelf } from '../../lib/categories';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
 import { BalancePill } from '../../design/components';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { DepositSheet } from '../wallet/DepositSheet';
-import { BottleThumb, ErrorState, fragranceName, loadMessage } from './shared';
+import { BottleThumb, ErrorState, loadMessage } from './shared';
 import { packColors } from './theme';
 import './packs.css';
 
-const AUDIENCES: { value: PackAudience; label: string }[] = [
-  { value: 'him', label: 'For Him' },
-  { value: 'her', label: 'For Her' },
-];
-const AUDIENCE_KEY = 'packs.audience';
+const SHELF_KEY = 'packs.shelf';
+/** Before shelves came from categories, the tab was "him" or "her" under this key (and ?audience=). */
+const LEGACY_KEY = 'packs.audience';
 /** The pack in the middle, kept while the tab is open so coming back from a pack lands on it (as the NavigationStack does). */
 let rememberedFocus: string | null = null;
 
-/** @AppStorage("packs.audience"), with `?audience=her` as a deep link that also sticks. */
-function useAudience(): [PackAudience, (a: PackAudience) => void] {
+const legacyShelf = (audience: string | null) => (audience === 'him' || audience === 'her' ? `fragrances:${audience}` : null);
+
+/**
+ * The picked shelf (`${categoryId}:${shelfId}`), remembered like @AppStorage("packs.shelf"), with
+ * `?shelf=fragrances:her` (or the older `?audience=her`) as a deep link that also sticks. Null
+ * until something was picked: the first shelf then.
+ */
+function useShelfKey(): [string | null, (key: string) => void] {
   const [params, setParams] = useSearchParams();
-  const linked = params.get('audience');
-  const [audience, setAudienceState] = useState<PackAudience>(() => {
-    if (linked === 'him' || linked === 'her') return linked;
+  const linked = params.get('shelf') ?? legacyShelf(params.get('audience'));
+  const [key, setKeyState] = useState<string | null>(() => {
+    if (linked) return linked;
     try {
-      return localStorage.getItem(AUDIENCE_KEY) === 'her' ? 'her' : 'him';
+      return localStorage.getItem(SHELF_KEY) ?? legacyShelf(localStorage.getItem(LEGACY_KEY));
     } catch {
-      return 'him';
+      return null;
     }
   });
   useEffect(() => {
+    if (!key) return;
     try {
-      localStorage.setItem(AUDIENCE_KEY, audience);
+      localStorage.setItem(SHELF_KEY, key);
     } catch {
       // Private mode: the shelf just isn't remembered.
     }
-  }, [audience]);
-  const setAudience = useCallback(
-    (a: PackAudience) => {
-      setAudienceState(a);
+  }, [key]);
+  const setKey = useCallback(
+    (k: string) => {
+      setKeyState(k);
       // Keep a deep link honest if the page was opened with one.
-      if (params.has('audience')) {
+      if (params.has('shelf') || params.has('audience')) {
         setParams(
           (p) => {
-            p.set('audience', a);
+            p.delete('audience');
+            p.set('shelf', k);
             return p;
           },
           { replace: true },
@@ -74,7 +79,7 @@ function useAudience(): [PackAudience, (a: PackAudience) => void] {
     },
     [params, setParams],
   );
-  return [audience, setAudience];
+  return [key, setKey];
 }
 
 function useWide(): boolean {
@@ -92,7 +97,7 @@ function useWide(): boolean {
 export default function PacksView() {
   const app = useApp();
   const navigate = useNavigate();
-  const [audience, setAudience] = useAudience();
+  const [picked, setPicked] = useShelfKey();
   const [focused, setFocusedState] = useState<string | null>(rememberedFocus);
   const setFocused = useCallback((id: string | null) => {
     rememberedFocus = id;
@@ -100,21 +105,20 @@ export default function PacksView() {
     startTransition(() => setFocusedState(id));
   }, []);
   const [addingFunds, setAddingFunds] = useState(false);
-  const packs = useQuery({
-    queryKey: ['packs'],
-    queryFn: async () => (await api.packs()).packs,
-  });
+  const packs = usePacks();
 
-  const all = packs.data ?? [];
-  const shelf = useMemo(() => all.filter((p) => p.audience === audience), [all, audience]);
+  const all = useMemo(() => packs.data?.packs ?? [], [packs.data]);
+  const tabs = useMemo(() => shelvesFor(packs.data?.categories ?? [], all), [packs.data, all]);
+  const tab = tabs.find((t) => t.key === picked) ?? tabs[0] ?? null;
+  const shelf = useMemo(() => (tab ? all.filter((p) => shelfKey(p) === tab.key) : []), [all, tab]);
   const current = shelf.find((p) => p.id === focused) ?? shelf[0] ?? null;
   const index = current ? shelf.indexOf(current) : 0;
 
-  const pickAudience = (a: PackAudience) => {
-    if (a === audience) return;
+  const pickShelf = (key: string) => {
+    if (key === tab?.key) return;
     // A new shelf starts at its first pack.
     setFocused(null);
-    setAudience(a);
+    setPicked(key);
   };
   const open = (p: PackSummary) => navigate(`/packs/${p.slug}`);
 
@@ -126,12 +130,12 @@ export default function PacksView() {
         <BalancePill balance={app.balance} onClick={() => setAddingFunds(true)} />
       </div>
 
-      <Segmented value={audience} onChange={pickAudience} />
+      {tabs.length > 1 && tab ? <Segmented tabs={tabs} value={tab.key} onChange={pickShelf} /> : null}
 
       {packs.error && all.length === 0 ? (
         <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
       ) : current ? (
-        <div className="pk-shelf" key={audience}>
+        <div className="pk-shelf" key={tab?.key}>
           <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} />
           <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
         </div>
@@ -154,7 +158,7 @@ function ShelfGlow({ shelf, current }: { shelf: PackSummary[]; current: PackSumm
   return (
     <div className="pk-glow" aria-hidden="true">
       {shelf.map((p) => {
-        const c = packColors(p.tier, p.audience);
+        const c = packColors(p.tier, p.palette);
         return (
           <div
             key={p.id}
@@ -178,30 +182,30 @@ function rgbTriplet(hex: string): string {
   return `${(n >> 16) & 255} ${(n >> 8) & 255} ${n & 255}`;
 }
 
-/** Picker(.segmented): For Him / For Her. */
-function Segmented({ value, onChange }: { value: PackAudience; onChange: (a: PackAudience) => void }) {
-  const at = AUDIENCES.findIndex((a) => a.value === value);
+/** Picker(.segmented): the shelves (For Him / For Her, or one per category). */
+function Segmented({ tabs, value, onChange }: { tabs: Shelf[]; value: string; onChange: (key: string) => void }) {
+  const at = Math.max(0, tabs.findIndex((t) => t.key === value));
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
-    const next = AUDIENCES[(at + (e.key === 'ArrowRight' ? 1 : AUDIENCES.length - 1)) % AUDIENCES.length]!;
-    onChange(next.value);
-    (e.currentTarget.querySelector(`[data-value="${next.value}"]`) as HTMLElement | null)?.focus();
+    const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]!;
+    onChange(next.key);
+    (e.currentTarget.querySelector(`[data-value="${CSS.escape(next.key)}"]`) as HTMLElement | null)?.focus();
   };
   return (
-    <div className="pk-segmented" role="radiogroup" aria-label="Shelf" onKeyDown={onKey} style={{ '--seg-at': at } as CSSProperties}>
+    <div className="pk-segmented" role="radiogroup" aria-label="Shelf" onKeyDown={onKey} style={{ '--seg-at': at, '--seg-n': tabs.length } as CSSProperties}>
       <span className="pk-segmented-thumb" aria-hidden="true" />
-      {AUDIENCES.map((a) => (
+      {tabs.map((t) => (
         <button
-          key={a.value}
+          key={t.key}
           type="button"
           role="radio"
-          data-value={a.value}
-          aria-checked={a.value === value}
-          tabIndex={a.value === value ? 0 : -1}
-          onClick={() => onChange(a.value)}
+          data-value={t.key}
+          aria-checked={t.key === value}
+          tabIndex={t.key === value ? 0 : -1}
+          onClick={() => onChange(t.key)}
         >
-          {a.label}
+          {t.label}
         </button>
       ))}
     </div>
@@ -537,7 +541,7 @@ function TopPulls({ pack }: { pack: PackSummary }) {
               <BottleThumb item={item} />
               <span className="pk-top-text" aria-hidden="true">
                 <span className="pk-top-value">{formatMoneyCompact(value)}</span>
-                <span className="pk-top-name">{fragranceName(item)}</span>
+                <span className="pk-top-name">{item.display.name}</span>
               </span>
             </li>
           );

@@ -12,6 +12,9 @@ struct CollectionView: View {
     @State private var findingCollector = Demo.sheet == "collector"
     @State private var choosingUsername = false
     @State private var addingFunds = false
+    /// The collection on oak shelves, life-size in AR Quick Look.
+    @State private var shelfAR: ARFile?
+    @State private var buildingShelf = false
 
     var body: some View {
         let palette = ShelfPalette.of(colorScheme)
@@ -39,9 +42,23 @@ struct CollectionView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Find a collector", systemImage: "person.2") { findingCollector = true }
                 }
+                if VaultFlags.ar, let items = holdings?.items, items.contains(where: { $0.item.imageUrl != nil }) {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Your shelves in AR", systemImage: "arkit") {
+                            buildingShelf = true
+                            Task {
+                                let sources = items.compactMap { p in p.item.imageUrl.map { ARSource(imageUrl: $0, heightCm: p.item.display.heightCm) } }
+                                if let url = await ARBottle.file(for: sources, shelf: true) { shelfAR = ARFile(url: url) }
+                                buildingShelf = false
+                            }
+                        }
+                        .disabled(buildingShelf)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { addingFunds = true } }
             }
             .sheet(isPresented: $findingCollector) { CollectorSearch() }
+            .fullScreenCover(item: $shelfAR) { file in ARQuickLookView(url: file.url).ignoresSafeArea() }
             .sheet(isPresented: $addingFunds) { DepositSheet() }
             .sheet(isPresented: $choosingUsername) {
                 NavigationStack {
@@ -66,7 +83,7 @@ struct CollectionView: View {
                 .font(.ripValue)
                 .foregroundStyle(Theme.textPrimary)
                 .contentTransition(.numericText(value: Double(total.value)))
-            Text(count == 1 ? "1 bottle" : "\(count) bottles")
+            Text(app.noun.count(count))
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textTertiary)
             // The optional nudge: a username lets others find these shelves.
@@ -102,12 +119,14 @@ struct CollectionItemSheet: View {
     @State private var showProof = false
     @State private var sellKey = IdempotencyKey.make("sell")
     @State private var shipping = false
+    @State private var bottleAR: ARFile?
+    @State private var buildingAR = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    ItemFrontCard(item: pull.item, rarity: pull.rarity).frame(width: 200)
+                    ItemFrontCard(item: pull.item, rarity: pull.rarity, glass: true).frame(width: 200)
                         .padding(.top, 8)
                     VStack(spacing: 4) {
                         Text(pull.item.title).font(.ripProductHeadline).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.center)
@@ -133,11 +152,7 @@ struct CollectionItemSheet: View {
                     .padding(16)
                     .surfaceCard()
 
-                    if let credit = pull.item.imageCredit {
-                        // Required by the image's license (attribution).
-                        Text(credit).font(.ripCaption).foregroundStyle(Theme.textTertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    // No caption under the bottle (Akash, 2026-11-20): imageCredit stays in the data, unshown.
 
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 
@@ -150,8 +165,24 @@ struct CollectionItemSheet: View {
                         Button("Ship to me") { shipping = true }
                             .buttonStyle(.secondary)
                             .disabled(pull.status != .vaulted && pull.status != .revealed)
-                        Text("Free on bottles worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
+                        Text("Free on \(app.noun.many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                        if VaultFlags.ar, let url = pull.item.imageUrl {
+                            // Life-size in AR Quick Look; the model is made on the phone from the photo.
+                            Button("View in AR") {
+                                buildingAR = true
+                                Task {
+                                    if let file = await ARBottle.file(for: [ARSource(imageUrl: url, heightCm: pull.item.display.heightCm)], shelf: false) {
+                                        bottleAR = ARFile(url: file)
+                                    } else {
+                                        error = "Couldn’t open AR for this \(app.noun.one)."
+                                    }
+                                    buildingAR = false
+                                }
+                            }
+                            .buttonStyle(.secondary)
+                            .disabled(buildingAR)
+                        }
                         Button("View fairness proof") { showProof = true }
                             .font(.ripSubheadline)
                             .foregroundStyle(Theme.textSecondary)
@@ -164,6 +195,7 @@ struct CollectionItemSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showProof) { PullFairnessSheet(pull: pull) }
+            .fullScreenCover(item: $bottleAR) { file in ARQuickLookView(url: file.url).ignoresSafeArea() }
             .task { if Demo.sheet == "ship", Demo.once("ship-sheet") { try? await Task.sleep(for: .milliseconds(500)); shipping = true } }
             .sheet(isPresented: $shipping, onDismiss: { if pull.status == .shipRequested { dismiss() } }) {
                 ShipSheet(pull: pull) { res in

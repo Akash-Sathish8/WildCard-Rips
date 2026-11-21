@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isRegionListed } from '@rip/core';
+import { catalogProblems, categoryManifest, isRegionListed } from '@rip/core';
+import catalogJson from '../../../../docs/fragrance-catalog.json' with { type: 'json' };
 import { runCategoryPluginContract } from '@rip/core/testing';
 import {
   createAttributeGuide,
@@ -8,6 +9,7 @@ import {
   createFragrancePlugin,
   FIXTURE_UNKNOWN_BATCH_CODE,
   fragranceAttributesSchema,
+  parseFragranceCatalog,
   scaleByFill,
   type FragranceAttributes,
 } from '../src/index';
@@ -73,6 +75,7 @@ const diorHomme: FragranceAttributes = {
 };
 
 runCategoryPluginContract(() => createFixtureFragrancePlugin(), {
+  catalog: parseFragranceCatalog(catalogJson),
   valid: [
     { title: 'Creed Aventus EDP 100 ml', attributes: aventus },
     { title: 'Creed Aventus EDP 250 ml, 2010 batch', attributes: vintageAventus },
@@ -226,7 +229,30 @@ describe('fragrance item cards', () => {
         { label: 'Batch', value: 'A1310W01' },
         { label: 'Produced', value: '2010' },
       ],
+      display: {
+        brand: 'Creed',
+        name: 'Aventus',
+        detail: 'Eau de Parfum · 250 ml',
+        highlight: '2010 batch',
+        scale: 1.1,
+        heightCm: 16,
+        art: { kind: 'bottle', hints: { seed: 'Creed|Aventus', family: 'woody', fill: 1, travel: false } },
+      },
     });
+  });
+
+  it('gives the art what it needs: highlight, size and fill', () => {
+    expect(present(ombreLeatherPartial).display).toMatchObject({ highlight: 'Partial', art: { hints: { fill: 0.8, family: 'leather' } } });
+    expect(present(leMaleTester).display?.highlight).toBe('Tester');
+    expect(present({ ...diorHomme, productionYear: null }).display?.highlight).toBe('Discontinued');
+    expect(present({ ...aventus, productionYear: 2022 }).display?.highlight).toBeNull();
+    expect(present({ ...aventus, sizeMl: 10 }).display).toMatchObject({ scale: 0.5, heightCm: 7, art: { hints: { travel: true } } });
+  });
+
+  it('declares its shelves, noun and bottle art', () => {
+    const m = categoryManifest(createFixtureFragrancePlugin());
+    expect(m).toMatchObject({ id: 'fragrances', noun: { one: 'bottle', many: 'bottles' }, art: 'bottle' });
+    expect(m.shelves.map((s) => s.id)).toEqual(['him', 'her']);
   });
 
   it('describes a partial with no known year', () => {
@@ -263,5 +289,26 @@ describe('fragrance item cards', () => {
       'Parfum · 100 ml',
       'Extrait de Parfum · 100 ml',
     ]);
+  });
+});
+
+describe('fragrance catalog', () => {
+  const catalog = parseFragranceCatalog(catalogJson);
+  const plugin = createFixtureFragrancePlugin();
+
+  it('parses the real catalog into a valid generic catalog', () => {
+    expect(catalogProblems(catalog, categoryManifest(plugin))).toEqual([]);
+    expect(catalog.packs.length).toBeGreaterThan(0);
+    expect(new Set(catalog.packs.map((p) => p.shelf))).toEqual(new Set(['him', 'her']));
+  });
+
+  it('gives every unit valid attributes and its own batch code', () => {
+    const [first] = Object.values(catalog.pools);
+    const product = first![0]!;
+    const a = product.unitAttributes(0);
+    const b = product.unitAttributes(1);
+    expect(plugin.itemSchema.safeParse(a).success).toBe(true);
+    expect(a.batchCode).not.toBe(b.batchCode);
+    expect(a.guideValueCents).toBe(product.valueCents.toString());
   });
 });

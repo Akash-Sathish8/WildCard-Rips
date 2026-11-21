@@ -1,0 +1,178 @@
+/**
+ * Plug-and-play categories: a second category (watches, defined right here as plain data and a
+ * few functions) goes through the registry, the catalog loader and the API without any change to
+ * the core or the routes, and the apps get everything they need to show it from the responses.
+ */
+import { randomBytes } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { createTestDb, truncateAll } from '@rip/db/testing';
+import {
+  activatePack,
+  addToPool,
+  createPack,
+  DEFAULT_BUYBACK_POLICY,
+  ensureSystemAccounts,
+  intakeItem,
+  type CategoryCatalog,
+  type CategoryPlugin,
+  type CoreContext,
+} from '@rip/core';
+import { buildApp } from '../src/app';
+import { loadCatalogs, productKeysByTitle } from '../src/catalog';
+import { fakePayments, headerGeoProvider } from '../src/providers';
+import { buildRegistry, INSTALLED_CATEGORIES, type InstalledCategory } from '../src/registry';
+import { testIdentity } from './identity-keys';
+
+const watchSchema = z.object({ brand: z.string(), model: z.string(), caseMm: z.number().int(), serial: z.string(), valueCents: z.string() });
+type Watch = z.infer<typeof watchSchema>;
+
+const watches: CategoryPlugin<Watch> = {
+  id: 'watches',
+  displayName: 'Watches',
+  itemSchema: watchSchema,
+  manifest: { noun: { one: 'watch', many: 'watches' } },
+  async authenticate() {
+    return { ok: true, method: 'serial_lookup', reasons: [], details: {}, checkedAt: new Date() };
+  },
+  async priceOracle(item) {
+    return { cents: BigInt(item.attributes.valueCents), source: 'test', asOf: new Date() };
+  },
+  buybackPolicy: DEFAULT_BUYBACK_POLICY,
+  shippingRules: { insuranceRequired: true, signatureRequiredAboveCents: 50_000n, hazmat: false, blockedShipRegions: [] },
+  presentItem: (a) => ({
+    subtitle: `${a.caseMm} mm`,
+    badges: [],
+    facts: [{ label: 'Serial', value: a.serial }],
+    display: { brand: a.brand, name: a.model },
+  }),
+};
+
+const watchCatalog: CategoryCatalog<Watch> = {
+  categoryId: 'watches',
+  packs: [{ slug: 'watch-starter', name: 'Starter', tier: 'starter', shelf: '', priceCents: 10_000n, pool: 'starter', description: '' }],
+  pools: {
+    starter: [5_000, 8_000, 12_000, 30_000].map((v, i) => ({
+      key: `watch-${i}`,
+      title: `Test Watch ${i} 40 mm`,
+      valueCents: BigInt(v),
+      units: 1,
+      unitAttributes: (u: number) => ({ brand: 'Test Co', model: `Model ${i}`, caseMm: 40, serial: `S${i}-${u}`, valueCents: String(v) }),
+    })),
+  },
+};
+
+const INSTALLED: InstalledCategory[] = [
+  ...INSTALLED_CATEGORIES,
+  { id: 'watches', plugin: () => watches as CategoryPlugin, catalog: async () => watchCatalog as CategoryCatalog },
+];
+
+const handle = createTestDb();
+const registry = buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }, INSTALLED);
+const ctx: CoreContext = { db: handle.db, registry, seedKey: randomBytes(32), alerts: { send() {} }, now: () => new Date() };
+const actor = { type: 'system', name: 'test' } as const;
+const REGION = { 'x-dev-region': 'US-NC' };
+let app: FastifyInstance;
+
+beforeAll(async () => {
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  app = await buildApp({
+    ctx,
+    geo: headerGeoProvider,
+    payments: fakePayments,
+    email: { name: 'test', async sendLoginCode() {} },
+    identity: (await testIdentity()).verifier,
+    sessionSecret: 'x'.repeat(48),
+    exposeDevCodes: true,
+    logger: false,
+  });
+
+  // Stock one watch pack straight from its catalog, the way the seed does.
+  const spec = watchCatalog.packs[0]!;
+  const ids: string[] = [];
+  for (const c of watchCatalog.pools[spec.pool]!) {
+    const { item } = await intakeItem(ctx, actor, { categoryId: 'watches', title: c.title, attributes: c.unitAttributes(0), costBasisCents: c.valueCents / 2n });
+    ids.push(item.id);
+  }
+  const pack = await createPack(ctx, actor, {
+    slug: spec.slug, name: spec.name, categoryId: 'watches', tier: spec.tier, priceCents: spec.priceCents,
+    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 1_000_000,
+  });
+  await addToPool(ctx, actor, pack.id, ids.map((itemId) => ({ itemId, weight: 1 })));
+  await activatePack(ctx, actor, pack.id);
+});
+
+afterAll(async () => {
+  await app.close();
+  await handle.close();
+});
+
+describe('plug-and-play categories', () => {
+  it('serves every category manifest, with defaults for what a category leaves out', async () => {
+    const res = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().categories).toEqual([
+      {
+        id: 'fragrances',
+        displayName: 'Fragrances',
+        noun: { one: 'bottle', many: 'bottles' },
+        shelves: [
+          { id: 'him', label: 'For Him' },
+          { id: 'her', label: 'For Her', palette: 'rose' },
+        ],
+        art: 'bottle',
+      },
+      { id: 'watches', displayName: 'Watches', noun: { one: 'watch', many: 'watches' }, shelves: [], art: 'object' },
+    ]);
+  });
+
+  it('lists the new category’s packs with its manifest, a shelf and display fields', async () => {
+    const res = await app.inject({ method: 'GET', url: '/packs', headers: REGION });
+    const body = res.json();
+    expect(body.categories.map((c: { id: string }) => c.id)).toEqual(['fragrances', 'watches']);
+    const pack = body.packs.find((p: { slug: string }) => p.slug === 'watch-starter');
+    expect(pack).toMatchObject({ categoryId: 'watches', shelf: '', audience: 'him' });
+    expect(pack).toMatchObject({ shelfLabel: 'Watches', palette: 'standard' });
+    const her = body.packs.find((p: { shelf: string }) => p.shelf === 'her');
+    if (her) expect(her).toMatchObject({ shelfLabel: 'For Her', palette: 'rose', audience: 'her' });
+    expect(pack.topItems[0].display).toEqual({
+      brand: 'Test Co',
+      name: 'Model 3',
+      detail: '40 mm',
+      highlight: null,
+      scale: 0.85,
+      heightCm: null,
+      art: { kind: 'object', hints: {} },
+    });
+  });
+
+  it('keeps packs on their category’s shelves', async () => {
+    await expect(
+      createPack(ctx, actor, { slug: 'watch-bad', name: 'Bad', categoryId: 'watches', tier: 'starter', shelf: 'her', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 }),
+    ).rejects.toThrow(/one shelf/);
+    await expect(
+      createPack(ctx, actor, { slug: 'frag-bad', name: 'Bad', categoryId: 'fragrances', tier: 'starter', shelf: 'kids', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 }),
+    ).rejects.toThrow(/him, her/);
+    const her = await createPack(ctx, actor, { slug: 'frag-her', name: 'Her', categoryId: 'fragrances', tier: 'starter', shelf: 'her', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 });
+    expect(her.shelf).toBe('her');
+    const him = await createPack(ctx, actor, { slug: 'frag-default', name: 'Default', categoryId: 'fragrances', tier: 'starter', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 });
+    expect(him.shelf).toBe('him');
+  });
+
+  it('loads and checks every installed catalog', async () => {
+    const catalogs = await loadCatalogs(registry, INSTALLED);
+    expect(catalogs.map((c) => c.categoryId)).toEqual(['fragrances', 'watches']);
+    const byTitle = productKeysByTitle(catalogs);
+    expect(byTitle.get('Test Watch 2 40 mm')).toBe('watch-2');
+
+    const broken: InstalledCategory = { id: 'watches', plugin: () => watches as CategoryPlugin, catalog: async () => ({ ...watchCatalog, packs: [{ ...watchCatalog.packs[0]!, shelf: 'him' }] }) as CategoryCatalog };
+    await expect(loadCatalogs(registry, [broken])).rejects.toThrow(/shelf "him"/);
+  });
+
+  it('rejects a category whose manifest is malformed', () => {
+    const bad = { ...watches, manifest: { shelves: [{ id: 'Bad Id', label: '' }] } } as CategoryPlugin;
+    expect(() => buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }, [{ id: 'watches', plugin: () => bad }])).toThrow(/bad id "Bad Id"/);
+  });
+});

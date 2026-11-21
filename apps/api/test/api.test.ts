@@ -103,7 +103,7 @@ describe('API main flow', () => {
     expect(depAgain.json().balanceCents).toBe('10000');
 
     const cats = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
-    expect(cats.json()).toEqual({ categories: [{ id: 'fragrances', displayName: 'Fragrances' }] });
+    expect(cats.json().categories.map((c: { id: string; displayName: string }) => [c.id, c.displayName])).toEqual([['fragrances', 'Fragrances']]);
 
     const list = await app.inject({ method: 'GET', url: '/packs', headers: REGION });
     const summary = list.json().packs.find((p: { id: string }) => p.id === packId);

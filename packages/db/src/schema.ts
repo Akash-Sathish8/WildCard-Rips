@@ -316,6 +316,11 @@ export const items = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     categoryId: text('category_id').notNull(),
     title: text('title').notNull(),
+    /**
+     * The catalog product this unit is (e.g. "creed-aventus-edp-100"): the key the daily price feed
+     * is matched on. Null for items that aren't linked to the catalog.
+     */
+    productKey: text('product_key'),
     /** Category-specific fields, validated by the plugin's itemSchema. */
     attributes: jsonb('attributes').$type<Record<string, unknown>>().notNull(),
     status: itemStatus('status').notNull().default('pending_auth'),
@@ -345,6 +350,7 @@ export const items = pgTable(
   (t) => [
     index('items_category_status_idx').on(t.categoryId, t.status),
     index('items_owner_idx').on(t.ownerUserId),
+    index('items_product_key_idx').on(t.productKey),
     check('items_cost_nonneg', sql`${t.costBasisCents} >= 0`),
     check(
       'items_owner_matches_status',
@@ -373,13 +379,31 @@ export const priceQuotes = pgTable(
   (t) => [index('price_quotes_item_idx').on(t.itemId, t.createdAt)],
 );
 
+/**
+ * The latest quote per catalog product from the price feed (a dropship supplier, or a CSV).
+ * retail_cents is the supplier's own selling price; items show it rounded up to the dollar.
+ * cost_cents is what the supplier charges us (margin checks only; never an item's cost basis).
+ */
+export const productPrices = pgTable(
+  'product_prices',
+  {
+    productKey: text('product_key').primaryKey(),
+    retailCents: money('retail_cents').notNull(),
+    costCents: money('cost_cents'),
+    /** Null when the feed doesn't say. */
+    inStock: boolean('in_stock'),
+    source: text('source').notNull(),
+    asOf: ts('as_of').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [check('product_prices_retail_positive', sql`${t.retailCents} > 0`)],
+);
+
 // ---------------------------------------------------------------------------
 // Packs, pools, fairness, pulls
 // ---------------------------------------------------------------------------
 
 export const packStatus = pgEnum('pack_status', ['draft', 'active', 'paused', 'archived']);
-/** Which shelf a pack sits on: the For Him tab or the For Her tab. */
-export const packAudience = pgEnum('pack_audience', ['him', 'her']);
 
 export const packs = pgTable(
   'packs',
@@ -390,7 +414,8 @@ export const packs = pgTable(
     description: text('description'),
     categoryId: text('category_id').notNull(),
     tier: text('tier').notNull(),
-    audience: packAudience('audience').notNull().default('him'),
+    /** The Packs-screen tab it sits on: one of its category manifest's shelf ids ('him'), or '' for a one-shelf category. */
+    shelf: text('shelf').notNull().default(''),
     priceCents: money('price_cents').notNull(),
     /** Expected value as a ratio of price, in basis points (9000 = 90%). */
     targetEvBps: integer('target_ev_bps').notNull(),
@@ -398,6 +423,8 @@ export const packs = pgTable(
     evBandHighBps: integer('ev_band_high_bps').notNull(),
     status: packStatus('status').notNull().default('draft'),
     pausedReason: text('paused_reason'),
+    /** Who paused it: 'ev_guard' and 'rebalance' pauses are lifted by the rebalance job; 'admin' ones never are. */
+    pausedBy: text('paused_by'),
     pausedAt: ts('paused_at'),
     imageUrl: text('image_url'),
     createdAt: ts('created_at').notNull().defaultNow(),
@@ -428,6 +455,12 @@ export const poolEntries = pgTable(
     status: poolEntryStatus('status').notNull().default('active'),
     addedAt: ts('added_at').notNull().defaultNow(),
     removedAt: ts('removed_at'),
+    /**
+     * Why the rebalance job took it out: 'unpriced' (not in the price feed), 'out_of_stock', or
+     * 'held' (a price move too large to apply unreviewed). The job restores these on its own; a
+     * null reason is a manual removal and is never restored.
+     */
+    removedReason: text('removed_reason'),
     pulledAt: ts('pulled_at'),
   },
   (t) => [
@@ -669,3 +702,24 @@ export const settings = pgTable('settings', {
   value: jsonb('value').$type<unknown>().notNull(),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
+
+/**
+ * Scheduled job runs: a lease so a job runs once per day (and never twice at once), plus the
+ * report of what it did.
+ */
+export const jobRuns = pgTable(
+  'job_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    job: text('job').notNull(),
+    /** The UTC day this run is for. */
+    runDate: date('run_date', { mode: 'string' }).notNull(),
+    status: text('status').notNull(), // running | succeeded | failed
+    attempts: integer('attempts').notNull().default(1),
+    startedAt: ts('started_at').notNull().defaultNow(),
+    finishedAt: ts('finished_at'),
+    report: jsonb('report').$type<Record<string, unknown>>(),
+    error: text('error'),
+  },
+  (t) => [uniqueIndex('job_runs_job_day_uq').on(t.job, t.runDate)],
+);

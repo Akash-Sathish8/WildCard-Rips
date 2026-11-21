@@ -14,6 +14,7 @@ import { ExclamationCircleIcon } from '../wallet/icons';
 import { addressSearchAvailable, resolve, suggest, type Suggestion } from './addressSearch';
 import '../wallet/wallet.css';
 import './shipping.css';
+import { useNoun } from '../../lib/categories';
 
 export interface AddressFormProps {
   /** Ask for the recipient's name (shipping needs it). Default true, as on iOS. */
@@ -28,6 +29,7 @@ export interface AddressFormProps {
 type Field = 'search' | 'name' | 'line1' | 'line2' | 'city' | 'postalCode';
 
 export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continue' }: AddressFormProps) {
+  const noun = useNoun();
   const app = useApp();
   const user = app.user;
   const saved = user?.address ?? null;
@@ -148,7 +150,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
         if (canSave && !working) void save();
       }}
     >
-      <p className="addr-intro">Where we send bottles you ship.</p>
+      <p className="addr-intro">Where we send {noun.many} you ship.</p>
 
       {addressSearchAvailable && (
         <div className="addr-group">

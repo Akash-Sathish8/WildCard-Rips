@@ -57,52 +57,29 @@ export function fnv1a64(s: string): bigint {
   return h;
 }
 
-/** `item.fact("Brand")`: case-insensitive label match. */
-export function fact(item: Pick<ItemCard, 'facts'>, label: string): string | null {
-  const l = label.toLowerCase();
-  return item.facts.find((f) => f.label.toLowerCase() === l)?.value ?? null;
+/** True when the item is drawn as a bottle (glass, liquid, the drawn fallback); everything else is its photo. */
+export function isBottle(item: Pick<ItemCard, 'display'>): boolean {
+  return item.display.art.kind === 'bottle';
 }
 
-export const brandOf = (item: Pick<ItemCard, 'facts'>) => fact(item, 'Brand');
-export const fragranceNameOf = (item: Pick<ItemCard, 'facts'>) => fact(item, 'Fragrance');
-export const concentrationOf = (item: Pick<ItemCard, 'facts'>) => fact(item, 'Concentration');
-export const sizeLabelOf = (item: Pick<ItemCard, 'facts'>) => fact(item, 'Size');
-export const conditionOf = (item: Pick<ItemCard, 'facts'>) => fact(item, 'Condition');
-export const familyOf = (item: Pick<ItemCard, 'facts'>) => fact(item, 'Family');
+const hintString = (v: unknown) => (typeof v === 'string' ? v : null);
 
-/** "100 ml" -> 100 (Swift `Int(first word)`: digits only, optional sign). */
-export function sizeMlOf(item: Pick<ItemCard, 'facts'>): number | null {
-  const first = sizeLabelOf(item)?.split(' ').find((p) => p.length > 0) ?? '';
-  return /^[+-]?\d+$/.test(first) ? parseInt(first, 10) : null;
-}
-
-/** "Partial, 80% full" -> 0.8; everything else is a full bottle. */
-export function fillFractionOf(item: Pick<ItemCard, 'facts'>): number {
-  const c = conditionOf(item);
-  if (!c || !c.toLowerCase().startsWith('partial')) return 1;
-  const digits = c.split(/[^0-9]+/).find((p) => p.length > 0);
-  if (!digits) return 1;
-  return Math.min(Math.max(Number(digits) / 100, 0.05), 1);
-}
-
-/** The one badge worth showing on the art: rarity of the bottle itself, then condition. */
-export function highlightBadgeOf(item: Pick<ItemCard, 'facts' | 'badges'>): string | null {
-  if (item.badges.includes('Discontinued')) return item.badges.find((b) => b.endsWith(' batch')) ?? 'Discontinued';
-  const c = conditionOf(item);
-  if (c && c !== 'Sealed') return c.split(',').find((p) => p.length > 0) ?? null;
-  return null;
-}
-
-/** `item.bottle`: how to draw this item's bottle. */
-export function bottleSpec(item: Pick<ItemCard, 'facts' | 'title'>): BottleSpec {
-  const h = fnv1a64(`${brandOf(item) ?? item.title}|${fragranceNameOf(item) ?? ''}`);
+/**
+ * `item.bottle`: how to draw this item's bottle, from the category's art hints (`seed`, `family`,
+ * `fill`, `travel`). The same seed always draws the same bottle, on every device.
+ */
+export function bottleSpec(item: Pick<ItemCard, 'display' | 'title'>): BottleSpec {
+  const { brand, name, art } = item.display;
+  const hints = art.hints;
+  const h = fnv1a64(hintString(hints.seed) ?? `${brand ?? item.title}|${name}`);
   const shapes: Silhouette[] = ['tower', 'block', 'flask', 'orb', 'faceted'];
-  const family = familyOf(item)?.toLowerCase() ?? null;
+  const family = hintString(hints.family)?.toLowerCase() ?? null;
+  const fill = typeof hints.fill === 'number' ? Math.min(Math.max(hints.fill, 0.05), 1) : 1;
   return {
-    silhouette: (sizeMlOf(item) ?? 100) <= 15 ? 'travel' : shapes[Number(h % BigInt(shapes.length))]!,
+    silhouette: hints.travel === true ? 'travel' : shapes[Number(h % BigInt(shapes.length))]!,
     cap: CAPS[Number((h >> 8n) % BigInt(CAPS.length))]!,
     juice: juiceForFamily(family),
     smoked: family === 'leather' || (h >> 16n) % 7n === 0n,
-    fill: fillFractionOf(item),
+    fill,
   };
 }

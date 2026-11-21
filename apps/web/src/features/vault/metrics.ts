@@ -87,3 +87,106 @@ export class SeededRandom {
     return lo + unit * (hi - lo);
   }
 }
+
+// MARK: - Finishes
+
+/**
+ * The metal a pack's vault is made of. Every pack opens in a vault; the better the pack, the
+ * better the vault (Deuce steel, Jack bronze, King gold, Ace obsidian and gold). Only the metal
+ * changes: the brand's lights (rim arcs, handle, dial ticks), the mines and the explosion are
+ * the same on every finish.
+ */
+export interface VaultFinish {
+  id: 'steel' | 'bronze' | 'gold' | 'obsidian';
+  frameA: RGB;
+  frameB: RGB;
+  hingeA: RGB;
+  hingeB: RGB;
+  boltA: RGB;
+  boltB: RGB;
+  faceA: RGB;
+  faceB: RGB;
+  dial: RGB;
+  hub: RGB;
+  /** The engraving cut into the frame and the door. */
+  engrave: RGB;
+  engraveAlpha: number;
+  /** A second, finer guilloché band on the door (gold and obsidian). */
+  guilloche: boolean;
+  /** The W on the hub. */
+  mark: RGB;
+  /** The thin lines on the frame's and the door's edges (an inlay on the better vaults). */
+  edge: RGB;
+  edgeBoost: number;
+}
+
+export const FINISHES: Record<VaultFinish['id'], VaultFinish> = {
+  // Today's vault, value for value.
+  steel: {
+    id: 'steel',
+    frameA: rgb(0x1a2620), frameB: rgb(0x0b110d),
+    hingeA: rgb(0x3a4a42), hingeB: rgb(0x141c18),
+    boltA: rgb(0xb7c7bf), boltB: rgb(0x56665e),
+    faceA: rgb(0x1a2821), faceB: rgb(0x09100c),
+    dial: rgb(0x060a08), hub: rgb(0x070b09),
+    engrave: rgb(0x40dd9e), engraveAlpha: 0.1,
+    guilloche: false,
+    mark: rgb(0xffffff),
+    edge: rgb(0xffffff), edgeBoost: 1,
+  },
+  bronze: {
+    id: 'bronze',
+    frameA: rgb(0x2c2118), frameB: rgb(0x100b07),
+    hingeA: rgb(0x5e4834), hingeB: rgb(0x221911),
+    boltA: rgb(0xd2ab7f), boltB: rgb(0x6e5137),
+    faceA: rgb(0x2e2218), faceB: rgb(0x0e0a06),
+    dial: rgb(0x0a0705), hub: rgb(0x0b0806),
+    engrave: rgb(0xc98c4c), engraveAlpha: 0.13,
+    guilloche: false,
+    mark: rgb(0xf4e3cc),
+    edge: rgb(0xf0c99a), edgeBoost: 1.4,
+  },
+  gold: {
+    id: 'gold',
+    frameA: rgb(0x7a5f26), frameB: rgb(0x231908),
+    hingeA: rgb(0xa48236), hingeB: rgb(0x3b2c10),
+    boltA: rgb(0xf6e09a), boltB: rgb(0x9d7c34),
+    faceA: rgb(0x46361a), faceB: rgb(0x140e05),
+    dial: rgb(0x0d0904), hub: rgb(0x0e0a05),
+    engrave: rgb(0xf3d27e), engraveAlpha: 0.2,
+    guilloche: true,
+    mark: rgb(0xfff4d6),
+    edge: rgb(0xffe39a), edgeBoost: 2,
+  },
+  obsidian: {
+    id: 'obsidian',
+    frameA: rgb(0x18181f), frameB: rgb(0x040406),
+    hingeA: rgb(0x2e2e37), hingeB: rgb(0x0d0d11),
+    boltA: rgb(0xeccb72), boltB: rgb(0x8c6c2a),
+    faceA: rgb(0x14141b), faceB: rgb(0x020203),
+    dial: rgb(0x020203), hub: rgb(0x020203),
+    engrave: rgb(0xd9b45a), engraveAlpha: 0.22,
+    guilloche: true,
+    mark: rgb(0xf3d27e),
+    edge: rgb(0xe9c46a), edgeBoost: 3,
+  },
+};
+
+/** The vault a pack opens in: by its tier, or by its price rank when the tier is unknown. */
+export function vaultFinishFor(pack: { tier?: string | null; priceCents?: string | number | bigint | null } | null | undefined): VaultFinish {
+  switch (pack?.tier) {
+    case 'minis':
+      return FINISHES.steel;
+    case 'starter':
+      return FINISHES.bronze;
+    case 'core':
+      return FINISHES.gold;
+    case 'elite':
+      return FINISHES.obsidian;
+  }
+  const price = pack?.priceCents == null ? 0 : Number(pack.priceCents);
+  if (price >= 25_000) return FINISHES.obsidian;
+  if (price >= 10_000) return FINISHES.gold;
+  if (price >= 2_500) return FINISHES.bronze;
+  return FINISHES.steel;
+}

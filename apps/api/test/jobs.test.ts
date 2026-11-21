@@ -1,0 +1,109 @@
+import { randomBytes } from 'node:crypto';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { schema } from '@rip/db';
+import { createTestDb, truncateAll } from '@rip/db/testing';
+import { ensureSystemAccounts, type Alert, type CoreContext, type PriceFeed } from '@rip/core';
+import { buildApp } from '../src/app';
+import { feedFromConfig, runTick, summarize } from '../src/jobs';
+import { fakePayments, headerGeoProvider } from '../src/providers';
+import { buildRegistry } from '../src/registry';
+import { testIdentity } from './identity-keys';
+
+const handle = createTestDb();
+const clock = { now: new Date('2026-11-20T14:00:00.000Z') };
+const alerts: Alert[] = [];
+const ctx: CoreContext = {
+  db: handle.db,
+  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  seedKey: randomBytes(32),
+  alerts: { send: (a) => void alerts.push(a) },
+  now: () => clock.now,
+};
+afterAll(() => handle.close());
+beforeEach(async () => {
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  alerts.length = 0;
+  clock.now = new Date('2026-11-20T14:00:00.000Z');
+});
+
+const SECRET = 's'.repeat(40);
+async function appWith(jobs?: { secret: string; tick: () => Promise<unknown> }) {
+  return buildApp({
+    ctx,
+    geo: headerGeoProvider,
+    payments: fakePayments,
+    email: { name: 'test', async sendLoginCode() {} },
+    identity: (await testIdentity()).verifier,
+    sessionSecret: 'x'.repeat(48),
+    exposeDevCodes: false,
+    logger: false,
+    ...(jobs ? { jobs } : {}),
+  });
+}
+
+describe('POST /internal/jobs/tick', () => {
+  it("doesn't exist without a JOB_SECRET", async () => {
+    const app = await appWith();
+    const res = await app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('answers 404 to a wrong or missing secret, and starts the tick with the right one', async () => {
+    let ticks = 0;
+    const app = await appWith({ secret: SECRET, tick: async () => void ticks++ });
+    expect((await app.inject({ method: 'POST', url: '/internal/jobs/tick' })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': 'nope' } })).statusCode).toBe(404);
+    const ok = await app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    expect(ok.statusCode).toBe(202);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(ticks).toBe(1);
+  });
+});
+
+describe('runTick', () => {
+  const config = { priceFeed: undefined, repriceHourUtc: 13 };
+
+  it('runs the daily reprice once per day, after the set hour', async () => {
+    clock.now = new Date('2026-11-20T12:30:00.000Z');
+    expect((await runTick(ctx, config, null)).daily.ran).toBe(false);
+    clock.now = new Date('2026-11-20T13:05:00.000Z');
+    expect((await runTick(ctx, config, null)).daily.ran).toBe(true);
+    clock.now = new Date('2026-11-20T13:10:00.000Z');
+    expect((await runTick(ctx, config, null)).daily.ran).toBe(false);
+    clock.now = new Date('2026-11-21T13:05:00.000Z');
+    expect((await runTick(ctx, config, null)).daily.ran).toBe(true);
+    const runs = await handle.db.select().from(schema.jobRuns);
+    expect(runs.map((r) => [r.runDate, r.status])).toEqual([
+      ['2026-11-20', 'succeeded'],
+      ['2026-11-21', 'succeeded'],
+    ]);
+  });
+
+  it('retries a failed run on later ticks, at most six times a day, and alerts', async () => {
+    const broken: PriceFeed = { name: 'broken', load: async () => { throw new Error('feed is down'); } };
+    for (let i = 0; i < 8; i++) {
+      clock.now = new Date(clock.now.getTime() + 5 * 60_000);
+      await runTick(ctx, config, broken);
+    }
+    const [run] = await handle.db.select().from(schema.jobRuns);
+    expect(run).toMatchObject({ status: 'failed', attempts: 6, error: 'feed is down' });
+    expect(alerts.filter((a) => a.code === 'daily_reprice_failed')).toHaveLength(6);
+  });
+
+  it('reads a csv: feed over HTTPS', async () => {
+    const feed = feedFromConfig('csv:https://prices.example.com/feed.csv', (async () =>
+      new Response('product_key,retail_cents,cost_cents,in_stock,source,as_of\nk,1999,,,fx,2026-11-20\n')) as unknown as typeof fetch);
+    expect(feed?.name).toBe('prices.example.com');
+    expect(await feed!.load()).toMatchObject([{ productKey: 'k', retailCents: 1999n }]);
+    expect(feedFromConfig(undefined)).toBeNull();
+  });
+});
+
+describe('summarize', () => {
+  it('says nothing changed when nothing did', () => {
+    const s = summarize({ feed: null, dryRun: false, startedAt: '', finishedAt: '', coverageBps: null, aborted: null, packs: [], held: [], otherItemsRepriced: 0 });
+    expect(s.changed).toBe(false);
+    expect(s.text).toMatch(/none/);
+  });
+});

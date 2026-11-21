@@ -33,8 +33,9 @@ interface ItemCard {
   title: string;               // "Creed Aventus EDP 250 ml, 2010 batch"
   subtitle: string;            // from plugin.presentItem, e.g. "Eau de Parfum · 250 ml"
   badges: string[];            // e.g. ["Sealed", "Discontinued", "2010 batch"]
-  facts: { label: string; value: string }[];  // see "Fragrance item cards"
-  imageUrl: string | null;     // null -> the app renders procedural category art
+  facts: { label: string; value: string }[];  // label/value rows for the item sheet; apps never parse them
+  display: ItemDisplay;        // how to lay the card out and draw the item, the same for every category
+  imageUrl: string | null;     // null -> the app draws the item by display.art.kind
   imageCredit?: string | null; // attribution the image license requires; the app shows it on the item sheet
   fmvCents: string;            // current effective FMV: the bottle's retail (list) price once the team has entered it
                                // in docs/catalog-prices.csv, else the older guide price. Our buy cost is never sent.
@@ -92,6 +93,34 @@ interface PullView {
   soldForCents: string | null;
 }
 
+interface ItemDisplay {
+  brand: string | null;        // small line above the name: "Creed"
+  name: string;                // the big line: "Aventus" (default: title)
+  detail: string | null;       // one line under it: "Eau de Parfum · 100 ml" (default: subtitle)
+  highlight: string | null;    // the one badge put on the art: "Tester", "2010 batch"
+  scale: number;               // 0.1…1.1, how tall it stands on the collection shelves (1 = full size)
+  heightCm: number | null;     // real height, for life-size AR
+  art: { kind: ArtKind; hints: Record<string, string | number | boolean> };
+}
+
+// What's drawn until the item has a photo (and which effects apply). Unknown kinds draw as 'object'.
+//   bottle   the drawn bottle + glass and liquid on the photo. hints: seed, family, fill (0…1), travel
+//   watch | bag | lipstick | compact | sneaker | ring   procedural product art.
+//            hints: seed, tint (a name such as "cognac" or "#RRGGBB"), accent ("gold", "silver", "rose",
+//            "black", "gunmetal"), variant (watch round|square|tonneau, bag tote|satchel|clutch|bucket,
+//            lipstick classic|slim, compact round|square, sneaker low|high, ring solitaire|band|halo)
+//   object   a neutral block with the brand's initial
+type ArtKind = 'bottle' | 'watch' | 'bag' | 'lipstick' | 'compact' | 'sneaker' | 'ring' | 'object';
+
+// A category as the apps see it: GET /categories, and alongside GET /packs.
+interface CategoryManifest {
+  id: string;                  // "fragrances"
+  displayName: string;         // "Fragrances"
+  noun: { one: string; many: string };  // app copy: "3 bottles", "Ship a bottle". "item" once several categories show
+  shelves: { id: string; label: string; palette?: 'standard' | 'rose' }[];  // Packs-screen tabs; [] = one tab (displayName)
+  art: ArtKind;                // the category's default art kind
+}
+
 interface PackSummary {
   id: string;
   slug: string;
@@ -99,7 +128,10 @@ interface PackSummary {
   description: string | null;
   categoryId: string;
   tier: string;                // "minis" | "starter" | "core" | "elite" (display label)
-  audience: "him" | "her";     // shelf: the For Him or For Her tab
+  shelf: string;               // the Packs-screen tab: a shelf id from its manifest ("her"), "" for a one-shelf category
+  shelfLabel: string;          // "For Her", or the category's displayName
+  palette: string;             // pack box colours: "standard" | "rose" (unknown -> standard)
+  audience: "him" | "her";     // DEPRECATED: for app builds from before shelves; "her" when shelf is "her", else "him"
   priceCents: string;
   imageUrl: string | null;
   status: 'active' | 'paused';
@@ -128,7 +160,7 @@ interface PackDetail extends PackSummary {
 
 ### Fragrance item cards
 
-For `categoryId: "fragrances"` the app may rely on these exact strings:
+Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"` sends:
 
 - `subtitle`: `"<concentration> · <size> ml"`, concentration one of `Eau de Cologne`, `Eau de Toilette`,
   `Eau de Parfum`, `Parfum`, `Extrait de Parfum`.
@@ -161,8 +193,8 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | PUT | `/me/collection/visibility` | `{ public: boolean }` | `{ user: User }`; `409 INVALID_STATE` when making it public without a username |
 | GET | `/users/:username/collection` | none (signed in) | `{ username, items: { id, item: ItemCard, rarity, packName }[], totalValueCents }`; `404` when private or unknown |
 | POST | `/users/:username/report` | `{ reason: 'offensive_username' \| 'impersonation' \| 'spam' \| 'other', note? }` | `{ ok: true }`; logged for review (audit `user.reported` + `USER_REPORTED` alert). `404` when not public, `409` for yourself. |
-| GET | `/categories` | none | `{ categories: { id, displayName }[] }` (enabled for caller's region) |
-| GET | `/packs?category=` | none | `{ packs: PackSummary[] }` (active and paused; paused shows as unavailable) |
+| GET | `/categories` | none | `{ categories: CategoryManifest[] }` (enabled for caller's region) |
+| GET | `/packs?category=` | none | `{ packs: PackSummary[], categories: CategoryManifest[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
 | POST | `/packs/:id/purchase` | `{ expectedPriceCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, replayed: boolean }` |
 | GET | `/pulls?limit=&include=pool` | none | `{ pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
@@ -170,7 +202,7 @@ For `categoryId: "fragrances"` the app may rely on these exact strings:
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |
 | POST | `/pulls/:id/vault` | none | `{ pull: PullView }` |
 | GET | `/vault?include=pool` | none | `{ items: PullView[], totalValueCents }` (status `revealed` or `vaulted`; `poolSnapshot` only with `include=pool`) |
-| GET | `/pulls/:id/ship-quote` | none | `{ quote: { pullId, valueCents, feeCents, address: { recipientName, line1, line2, city, region, postalCode } \| null, blockedReason: 'ADDRESS_REQUIRED' \| 'SHIP_REGION_BLOCKED' \| null } }` |
+| GET | `/pulls/:id/ship-quote` | none | `{ quote: { pullId, valueCents, feeCents, address: { recipientName, line1, line2, city, region, postalCode } \| null, blockedReason: 'ADDRESS_REQUIRED' \| 'SHIP_REGION_BLOCKED' \| null, blockedMessage: string \| null, hazmat: boolean } }` (`blockedMessage`: the category's reason, e.g. "Fragrance ships by ground only"; `hazmat`: ground shipping only) |
 | POST | `/pulls/:id/ship` | `{ expectedFeeCents? }` + `Idempotency-Key` | `{ shipment: Shipment, pull: PullView, balanceCents }`. See Shipping. |
 | GET | `/shipments` | none | `{ shipments: Shipment[] }` newest first |
 | GET | `/wallet` | none | `{ balanceCents, transactions: { id, kind, description, amountCents, createdAt }[], withdrawableCents, unplayedCents, kycStatus, withdrawalsEnabled: boolean, withdrawals: Withdrawal[] }` (`amountCents` signed from the user's view). See Withdrawals. |

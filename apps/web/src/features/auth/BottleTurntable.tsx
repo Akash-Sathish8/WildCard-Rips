@@ -28,6 +28,7 @@ const DRAWN: ItemCard[] = ['woody', 'amber', 'citrus', 'leather', 'aquatic', 'fl
   subtitle: '',
   badges: [],
   facts: [{ label: 'Family', value: family[0]!.toUpperCase() + family.slice(1) }],
+  display: { brand: null, name: `Turntable ${family}`, detail: null, highlight: null, scale: 0.9, heightCm: null, art: { kind: 'bottle', hints: { seed: `Turntable ${family}|`, family } } },
   imageUrl: null,
   imageCredit: null,
   fmvCents: '0',

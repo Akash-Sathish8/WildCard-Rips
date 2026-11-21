@@ -49,7 +49,7 @@ vec2 mouthSpace() {
 }
 `;
 
-const GLOW = COMMON.replace('out vec4 outColor;', 'uniform vec2 uViewport;\nuniform float uLight;\nout vec4 outColor;') + `
+const GLOW = COMMON.replace('out vec4 outColor;', 'uniform vec2 uViewport;\nuniform float uLight;\nuniform float uCaustic;\nuniform vec3 uJuice;\nuniform float uFloor;\nout vec4 outColor;') + `
 void main() {
   vec2 p = mouthSpace();
   float r = length(p);
@@ -73,6 +73,38 @@ void main() {
   vec3 hot = mix(c, vec3(1.0), 0.72);
   vec3 col = c * (core * 0.85 + rays * 0.78 * spill) + hot * hotspot * 0.85;
   col = clamp(col * uLight, 0.0, 1.0);
+
+  // Caustics: the vault's light passing through the bottle's juice and pooling on the floor at
+  // its foot, rippling as the light shifts. An ellipse (the floor seen at a low angle), with
+  // ridged noise for the bright filaments a glass of liquid throws.
+  if (uCaustic > 0.0) {
+    vec2 f = vec2(p.x, (p.y - uFloor) * 3.2);
+    float pool = exp(-dot(f, f) / 0.16);
+    // A caustic net: light gathers where two cells of an animated Voronoi pattern meet
+    // (F2 - F1 near zero), and the cells between stay dark.
+    vec2 cq = vec2(p.x * 4.2, (p.y - uFloor) * 11.0);
+    // Warped, so the net's lines bend like light through a curved glass, not a grid.
+    cq += (vec2(fbm(cq * 0.55 + vec2(time * 0.09, 0.0), 3), fbm(cq * 0.55 + vec2(3.1, -time * 0.07), 3)) - 0.5) * 1.5;
+    vec2 cell = floor(cq);
+    float f1 = 8.0;
+    float f2 = 8.0;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = vec2(float(i), float(j));
+        float h = hash21(cell + g);
+        float k = hash21(cell + g + 17.0);
+        vec2 o = 0.5 + 0.42 * sin(time * (0.35 + 0.25 * h) + 6.2831 * vec2(h, k));
+        float dd = length(g + o - fract(cq));
+        if (dd < f1) { f2 = f1; f1 = dd; } else if (dd < f2) { f2 = dd; }
+      }
+    }
+    float ridge = pow(1.0 - smoothstep(0.0, 0.26, f2 - f1), 2.4);
+    // Some filaments burn brighter than others, and that drifts.
+    ridge *= 0.45 + 0.75 * vnoise(cq * 0.8 + vec2(time * 0.2, -time * 0.15));
+    vec3 juice = mix(uJuice, vec3(1.0), 0.25);
+    col += juice * pool * (0.05 + 0.9 * ridge * ridge) * uCaustic;
+  }
+  col = clamp(col, 0.0, 1.0);
   float a = max(col.r, max(col.g, col.b));
   outColor = vec4(col, a);
 }
@@ -131,6 +163,11 @@ export interface AirFrame {
   time: number;
   light: number;
   tint: [number, number, number];
+  /** glow only: 0…1 the caustic pool at the bottle's foot, its colour and where the floor is
+   * (in mouth radii below the door's center). */
+  caustic?: number;
+  juice?: [number, number, number];
+  floor?: number;
   /** smoke only */
   blast?: number;
   smoke?: number;
@@ -179,7 +216,7 @@ export class AirLayer {
       return;
     }
     this.program = p;
-    for (const name of ['uCenter', 'uRadius', 'uTime', 'uTint', 'uViewport', 'uLight', 'uBlast', 'uSmoke']) this.u[name] = gl.getUniformLocation(p, name);
+    for (const name of ['uCenter', 'uRadius', 'uTime', 'uTint', 'uViewport', 'uLight', 'uBlast', 'uSmoke', 'uCaustic', 'uJuice', 'uFloor']) this.u[name] = gl.getUniformLocation(p, name);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -252,6 +289,12 @@ export class AirLayer {
     gl.uniform3f(this.u.uTint!, f.tint[0], f.tint[1], f.tint[2]);
     gl.uniform2f(this.u.uViewport!, W, H);
     gl.uniform1f(this.u.uLight!, f.light);
+    if (this.kind === 'glow') {
+      gl.uniform1f(this.u.uCaustic!, f.caustic ?? 0);
+      const j = f.juice ?? [1, 1, 1];
+      gl.uniform3f(this.u.uJuice!, j[0], j[1], j[2]);
+      gl.uniform1f(this.u.uFloor!, f.floor ?? 1.1);
+    }
     if (this.kind === 'smoke') {
       gl.uniform1f(this.u.uBlast!, f.blast ?? 30);
       gl.uniform1f(this.u.uSmoke!, f.smoke ?? 0);

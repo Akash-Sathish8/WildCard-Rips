@@ -53,6 +53,8 @@ struct VaultOpeningView: View {
     var panelUp = false
     /// A repeat opening ("Open another"): the build-up plays quicker. The reveal never does.
     var quick = false
+    /// The vault's metal: the pack's (VaultFinish.forPack). Steel when absent.
+    var vaultFinish: VaultFinish = .steel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -106,6 +108,14 @@ struct VaultOpeningView: View {
     @State private var wash: Double = 0
     @State private var tier = 0
     @State private var pings: [VaultPing] = []
+
+    // The tell (VaultFlags.tell) and the legendary second vault (VaultFlags.secondVault)
+    @State private var tell: Double = 0
+    @State private var inner: Double = 0
+    @State private var innerDial: Double = 0
+    @State private var innerBolts: Double = 0
+    @State private var innerSeam: Double = 0
+    @State private var innerSwing: Double = 0
 
     // The bottle
     @State private var silhouette = false
@@ -212,7 +222,7 @@ struct VaultOpeningView: View {
 
     private var accessibilityText: String {
         guard finished, let item = pulled, let rarity = pulledRarity else { return "Opening the vault" }
-        return "Vault open. \(item.brand ?? "") \(item.fragranceName ?? item.title), \(rarity.label)"
+        return "Vault open. \(item.display.brand ?? "") \(item.display.name), \(rarity.label)"
     }
 
     private var rank: Int { pulledRarity?.rank ?? 0 }
@@ -223,12 +233,18 @@ struct VaultOpeningView: View {
         let tint = VaultLight.color(tier: tier)
         return ZStack {
             TintWash(d: d, amount: wash, tint: tint)
-            VaultFrameBody(d: d, hingesOff: hingesOff, scorch: scorch)
+            VaultFrameBody(d: d, hingesOff: hingesOff, scorch: scorch, finish: vaultFinish)
             VaultInterior(d: d, light: light, tint: tint)
             VaultFrameLip(d: d)
 
             if atmosphere {
-                VaultGlow(d: d, light: light * (1 + 0.55 * surge), tint: tint, still: reduceMotion)
+                // The caustic pool comes up with the reveal, where the bottle's foot stands, and
+                // leaves with the bottle.
+                VaultGlow(d: d, light: light * (1 + 0.55 * surge), tint: tint, still: reduceMotion,
+                          caustic: reduceMotion || !revealed || exit != nil ? 0 : 0.3 + 0.12 * Double(rank),
+                          // The light through a bottle's juice, or off a product's colour; anything else throws plain light.
+                          juice: pulled.flatMap { $0.display.art.kind == ItemArt.object ? nil : $0.stageTint } ?? .white,
+                          floorY: 2 * (forward ? -0.012 : 0.05) + 0.66 * (forward ? (reserved.bottom > 0 ? VaultMetrics.heroTight : VaultMetrics.hero) : 0.82))
             }
 
             bottle(d: d, tint: tint)
@@ -237,7 +253,12 @@ struct VaultOpeningView: View {
                 VaultSmoke(d: d, blastAt: detonatedAt, smoke: smoke, light: light * (1 + 0.55 * surge), tint: tint, still: reduceMotion)
             }
 
-            VaultDoor(d: d, lit: lit, heat: heat)
+            if inner > 0 {
+                InnerVaultDoor(d: d, appear: inner, dial: innerDial, bolts: innerBolts, seam: innerSeam, swing: innerSwing,
+                               light: VaultLight.color(tier: 4).color)
+            }
+
+            VaultDoor(d: d, lit: lit, heat: heat, finish: vaultFinish, tell: tell, tellColor: VaultLight.color(tier: rank).color)
                 .modifier(DoorFlight(progress: doorFlight, d: d))
                 .opacity(doorOpacity)
 
@@ -280,7 +301,10 @@ struct VaultOpeningView: View {
     @ViewBuilder
     private func bottle(d: CGFloat, tint: RGB) -> some View {
         if let item = pulled {
-            ItemVisual(item: item, glint: reduceMotion ? nil : glint)
+            // As glass, lit by the vault's light; the top tiers split it into colour.
+            ItemVisual(item: item, glint: reduceMotion ? nil : glint,
+                       glass: GlassStyle(env: tint.color, envStrength: (revealed ? 1 : 0.35) * (0.8 + 0.12 * Double(rank)),
+                                         dispersion: rank == 4 ? 1 : rank == 3 ? 0.6 : 0))
                 .frame(width: d * VaultMetrics.bottle.width, height: d * VaultMetrics.bottle.height)
                 .brightness(revealed ? 0 : -1)
                 // The vault's light wrapping around its edges.
@@ -342,7 +366,7 @@ struct VaultOpeningView: View {
         let up = labelIn && (standalone || !panelUp)
         let rise = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.55)
         return VStack(spacing: 8) {
-            if let brand = item.brand {
+            if let brand = item.display.brand {
                 Text(brand.uppercased())
                     .font(.ripCaption)
                     .tracking(1.4)
@@ -351,7 +375,7 @@ struct VaultOpeningView: View {
                     .offset(y: up || reduceMotion ? 0 : 8)
                     .animation(rising(reduceMotion ? Motion.fade : rise.paced, up), value: up)
             }
-            Text(item.fragranceName ?? item.title)
+            Text(item.display.name)
                 .font(.system(.largeTitle, design: .serif))
                 .foregroundStyle(Theme.stageText)
                 .multilineTextAlignment(.center)
@@ -416,6 +440,7 @@ struct VaultOpeningView: View {
             detonatedAt = nil; exploding = false; screenFlash = 0; ringOn = false; ring = 0
             doorFlight = 0; doorOpacity = 1; hingesOff = false; scorch = 0
             atmosphere = false; particles = false; smoke = 0; light = 0; surge = 0; wash = 0; tier = 0; pings = []
+            tell = 0; inner = 0; innerDial = 0; innerBolts = 0; innerSeam = 0; innerSwing = 0
             silhouette = false; revealed = false; forward = reduceMotion; glint = 0; bob = false; revealAt = nil
             labelIn = false; finished = false
         }
@@ -481,7 +506,7 @@ struct VaultOpeningView: View {
             kicks += 1
             minesLanded = i + 1
             ledSolo = i
-            feel(.mine(i))
+            feel(.mine(i, vaultFinish.id))
             withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.42)))) { lit = i + 1 }
             guard await pause(0.12) else { return }
             ledSolo = nil
@@ -522,6 +547,10 @@ struct VaultOpeningView: View {
         feel(.hold(t(0.44)))
         withAnimation(held(.easeOut(duration: t(0.1)))) { rattle = 0 }
         withAnimation(held(.timingCurve(0.5, 0, 0.9, 0.5, duration: t(0.44)))) { charge = 1; push = 1.17; dim = 0.62 }
+        // The tell (off unless VaultFlags.tell): only for a pull that really is epic or legendary.
+        if VaultFlags.tell && rank >= 3 {
+            withAnimation(held(.easeIn(duration: t(0.44)))) { tell = 1 }
+        }
         guard await pause(0.44) else { return }
 
         // 4. Detonation. One full-screen flash for all three, so nothing strobes.
@@ -543,6 +572,7 @@ struct VaultOpeningView: View {
         withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.6)))) { hingesOff = true }
         withAnimation(clock.heldSpring(response: t(0.5), dampingFraction: 0.7)) { push = 1 }
         withAnimation(held(.easeOut(duration: t(0.4)))) { heat = 0; dim = 0.2; scorch = 1; ambient = 0.2 }
+        if tell > 0 { withAnimation(held(.easeOut(duration: t(0.3)))) { tell = 0 } }
         guard await pause(0.2) else { return }
 
         // 5. The vault stands open, full of smoke, and its own light comes up behind it.
@@ -568,6 +598,31 @@ struct VaultOpeningView: View {
         // Long enough to know it isn't climbing again.
         guard await pause(rank == 0 ? 0.5 : 0.14) else { return }
 
+        // 6b. Legendary only: a second vault stands in the smoke. The light has already said
+        // legendary; this is the celebration, not a hint. Its dial spins, its bolts draw back one
+        // by one, light breaks round its edge and it swings open on its hinge.
+        if VaultFlags.secondVault && rank == 4 {
+            feel(.inner(.appear))
+            withAnimation(held(.easeOut(duration: t(0.3)))) { silhouette = false }
+            withAnimation(held(.easeOut(duration: t(0.55)))) { inner = 1; smoke = 0.42 }
+            guard await pause(0.6) else { return }
+            feel(.inner(.unlock))
+            withAnimation(held(.timingCurve(0.6, 0, 0.2, 1, duration: t(0.85)))) { innerDial = 1 }
+            guard await pause(0.85) else { return }
+            for i in 0..<4 {
+                feel(.inner(.bolt(i)))
+                withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.14)))) { innerBolts = Double(i + 1) }
+                guard await pause(0.17) else { return }
+            }
+            withAnimation(held(.easeIn(duration: t(0.45)))) { innerSeam = 1; surge = 0.6 }
+            guard await pause(0.45) else { return }
+            feel(.inner(.open))
+            withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.75)))) { innerSwing = 1 }
+            withAnimation(held(.easeOut(duration: t(0.35)))) { silhouette = true }
+            withAnimation(held(.easeOut(duration: t(0.6)))) { surge = 0 }
+            guard await pause(0.3) else { return }
+        }
+
         // 7. The reveal. The key light finds the bottle and it comes forward out of the
         // vault, while the vault itself falls back behind it.
         let reveal = clock.now
@@ -576,6 +631,7 @@ struct VaultOpeningView: View {
         withAnimation(held(.timingCurve(0.23, 1, 0.32, 1, duration: t(0.6)))) {
             revealed = true; light = Self.glow(rank: rank); wash = Self.spill(rank: rank); smoke = 0.16; dim = 0; ambient = 0
         }
+        if inner > 0 { withAnimation(held(.easeOut(duration: t(0.4)))) { inner = 0 } }
         withAnimation(clock.heldSpring(response: t(0.85), dampingFraction: 0.66)) { forward = true }
         withAnimation(clock.heldSpring(response: t(0.9), dampingFraction: 1)) { push = 0.96 }
         withAnimation(held(.timingCurve(0.4, 0, 0.2, 1, duration: t(0.95)).delay(t(0.18)))) { glint = 1 }
@@ -635,6 +691,11 @@ struct VaultOpeningView: View {
 
     private func finish() {
         withAnimation(held(Motion.enter)) { finished = true }
+        // The room fades once the bottle has been left alone a while.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            feel(.settle)
+        }
         if !reduceMotion {
             // It never quite stands still.
             withAnimation(clock.heldRepeat(duration: t(3.4))) { bob = true }
@@ -669,6 +730,7 @@ struct VaultOpeningView: View {
             screenFlash = 0; doorOpacity = 0; hingesOff = true; scorch = 1
             tier = rank; light = Self.glow(rank: rank); surge = 0; wash = Self.spill(rank: rank); smoke = 0.16
             silhouette = true; revealed = true; forward = true; glint = 1
+            tell = 0; inner = 0; innerSwing = 1
         }
         feel(.reveal(rank))
         labelIn = true
@@ -684,13 +746,13 @@ struct VaultOpeningDemo: View {
 
     var body: some View {
         if let pick {
-            VaultOpeningView(item: pick.item, rarity: pick.rarity)
+            VaultOpeningView(item: pick.item, rarity: pick.rarity, vaultFinish: pick.finish)
         } else {
             Theme.stage.ignoresSafeArea()
         }
     }
 
-    private static func resolve() -> (item: ItemCard, rarity: Rarity)? {
+    private static func resolve() -> (item: ItemCard, rarity: Rarity, finish: VaultFinish)? {
         let key = Demo.value("DEMO_ITEM")
         let packs = MockCatalog.packs
         let pack = packs.first { p in
@@ -703,6 +765,9 @@ struct VaultOpeningDemo: View {
         guard let fragrance = entry?.item else { return nil }
         let rarity = Demo.value("DEMO_RARITY").flatMap(Rarity.init(rawValue:))
             ?? MockCatalog.rarity(fmv: Cents(fragrance.fmv), price: Cents(pack.price))
-        return (MockCatalog.card(for: fragrance, id: fragrance.key), rarity)
+        // DEMO_FINISH=steel|bronze|gold|obsidian, else the pack's own vault.
+        let finish = VaultFinish.named(Demo.value("DEMO_FINISH"))
+            ?? VaultFinish.forPack(tier: pack.tier, price: Cents(pack.price))
+        return (MockCatalog.card(for: fragrance, id: fragrance.key), rarity, finish)
     }
 }

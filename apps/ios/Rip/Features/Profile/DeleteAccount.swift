@@ -35,23 +35,24 @@ private struct DeleteAccountConfirmation: ViewModifier {
     @Binding var isPresented: Bool
     /// Balance, bottles and pending withdrawals, fetched fresh when the dialog opens and sent back with the delete.
     @State private var preview: DeletionPreview?
-    @State private var loadFailed = false
     /// The numbers changed between showing and deleting: the fresh ones, to confirm again.
     @State private var changed: DeletionPreview?
     @State private var deleting = false
     @State private var error: String?
     /// The server wants a fresh sign-in before deleting (the session is older than 10 minutes).
     @State private var needsSignIn = false
+    /// The dialog itself. iOS freezes a confirmation dialog's text and buttons once it is up, so it
+    /// opens only after the fresh numbers arrive (isPresented is the request to open it).
+    @State private var showing = false
 
     private var message: String {
-        if loadFailed { return DeleteAccountCopy.loadFailed }
         guard let preview else { return DeleteAccountCopy.loading }
         return DeleteAccountCopy.blocker(preview) ?? DeleteAccountCopy.message(preview, noun: app.noun)
     }
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog("Delete your account?", isPresented: $isPresented, titleVisibility: .visible) {
+            .confirmationDialog("Delete your account?", isPresented: $showing, titleVisibility: .visible) {
                 if let preview, DeleteAccountCopy.blocker(preview) == nil {
                     Button("Delete account", role: .destructive) { Task { await delete(preview) } }
                 }
@@ -84,20 +85,26 @@ private struct DeleteAccountConfirmation: ViewModifier {
             .task(id: isPresented) {
                 guard isPresented else { return }
                 preview = nil
-                await loadPreview()
+                if await loadPreview() != nil {
+                    showing = true
+                } else {
+                    isPresented = false
+                    error = DeleteAccountCopy.loadFailed
+                }
+            }
+            .onChange(of: showing) { _, open in
+                if !open { isPresented = false }
             }
             .disabled(deleting)
     }
 
     @discardableResult
     private func loadPreview() async -> DeletionPreview? {
-        loadFailed = false
         do {
             let fresh = try await app.api.deletionPreview()
             preview = fresh
             return fresh
         } catch {
-            loadFailed = true
             return nil
         }
     }

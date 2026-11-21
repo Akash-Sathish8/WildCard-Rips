@@ -82,7 +82,7 @@ final class OnboardingUITests: XCTestCase {
         app.buttons["Delete account"].waitAndTap()
         // The system dialog says what is given up; a new mock account starts with a balance.
         XCTAssertTrue(app.staticTexts["Delete your account?"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "This can't be undone.")).firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "This can't be undone.")).firstMatch.waitForExistence(timeout: 5))
         app.buttons["Delete account"].waitAndTap()
         XCTAssertTrue(app.buttons["Continue with Apple"].waitForExistence(timeout: 5))
     }

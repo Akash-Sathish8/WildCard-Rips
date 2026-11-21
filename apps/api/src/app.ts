@@ -8,6 +8,7 @@ import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from '.
 import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-session';
 import type { AppleTokenClient, IdentityVerifier } from './identity';
 import type { PayoutsProvider } from './coinflow';
+import type { KycProvider } from './kyc';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
 import { registerRoutes } from './routes';
 
@@ -29,8 +30,10 @@ export interface AppDeps {
   nmiWebhookKey?: string;
   /** Cash withdrawals switched on (WITHDRAWALS_ENABLED). Default off. */
   withdrawalsEnabled?: boolean;
-  /** ID checks, payout accounts and payouts for withdrawals. Defaults to the fake provider. */
+  /** Payout accounts and payouts for withdrawals. Defaults to the fake provider. */
   payouts?: PayoutsProvider;
+  /** The ID check before the first withdrawal (KYC_PROVIDER). Defaults to the fake provider. */
+  kyc?: KycProvider;
   /** Behind Cloudflare: refuse requests that didn't come through it (they lack this secret). */
   originSecret?: string;
   /** The visitor's IP, for rate limits and session records. Defaults to the socket address. */

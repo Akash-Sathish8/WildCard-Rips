@@ -357,9 +357,10 @@ describe('Sign-up: home state and 18+ / Terms', () => {
     const [audit] = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, user.id));
     expect(audit).toMatchObject({ action: 'terms.accepted', after: { termsVersion: TERMS_VERSION, homeRegion: 'NC', adult: true } });
 
-    // No name, birthday or street address needed to add money or finish sign-up.
+    // No name, birthday or street address needed to finish sign-up: the first deposit asks for them.
     const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-elig-0001' }, payload: { amountCents: '1000' } });
-    expect(dep.statusCode).toBe(200);
+    expect(dep.statusCode).toBe(409);
+    expect(dep.json().error).toMatchObject({ code: 'IDENTITY_DETAILS_REQUIRED', details: { missing: ['name', 'birthday', 'address'] } });
     const done = await app.inject({ method: 'POST', url: '/me/onboarding/complete', headers: auth(token) });
     expect(done.statusCode).toBe(200);
     expect(done.json().user.onboardedAt).toBe(clock.now.toISOString());

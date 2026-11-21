@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { coinflowPayments, coinflowPayouts, type CoinflowConfig } from '../src/coinflow';
+import { coinflowKyc } from '../src/kyc';
 
 // The requests the Coinflow client makes, checked against the shapes in docs.coinflow.cash.
 
@@ -109,7 +110,7 @@ describe('Coinflow withdrawals', () => {
 
   it('registers the user for KYC and passes on the verification page when more is needed', async () => {
     const { calls, doFetch } = fakeFetch(() => ({ status: 451, body: { verification: { status: 'pending' }, verificationLink: 'https://verify.coinflow/abc' } }));
-    expect(await coinflowPayouts(cfg(doFetch)).verifyIdentity(info)).toEqual({ status: 'pending', url: 'https://verify.coinflow/abc' });
+    expect(await coinflowKyc(cfg(doFetch)).start(info)).toEqual({ status: 'pending', url: 'https://verify.coinflow/abc' });
     expect(calls[0]).toMatchObject({
       method: 'POST',
       url: 'https://api-sandbox.coinflow.cash/api/withdraw/kyc',
@@ -124,13 +125,13 @@ describe('Coinflow withdrawals', () => {
 
   it('maps approved and rejected, and re-reads an existing withdrawer without the SSN', async () => {
     const approved = fakeFetch(() => ({ body: { withdrawer: { verification: { status: 'approved' } } } }));
-    expect(await coinflowPayouts(cfg(approved.doFetch)).verifyIdentity(info)).toEqual({ status: 'verified', url: null });
+    expect(await coinflowKyc(cfg(approved.doFetch)).start(info)).toEqual({ status: 'verified', url: null });
     const rejected = fakeFetch(() => ({ body: { withdrawer: { verification: { status: 'rejected' } } } }));
-    expect(await coinflowPayouts(cfg(rejected.doFetch)).verifyIdentity({ ...info, ssnLast4: null })).toEqual({ status: 'rejected', url: null });
+    expect(await coinflowKyc(cfg(rejected.doFetch)).start({ ...info, ssnLast4: null })).toEqual({ status: 'rejected', url: null });
     expect(rejected.calls[0]!.method).toBe('GET');
     expect(rejected.calls[0]!.url).toMatch(/\/api\/withdraw\?redirectLink=/);
     const none = fakeFetch(() => ({ status: 404, body: { message: 'not found' } }));
-    await expect(coinflowPayouts(cfg(none.doFetch)).verifyIdentity({ ...info, ssnLast4: null })).rejects.toMatchObject({ code: 'VALIDATION' });
+    await expect(coinflowKyc(cfg(none.doFetch)).start({ ...info, ssnLast4: null })).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
   it('builds the hosted bank-linking URL from a session key', async () => {

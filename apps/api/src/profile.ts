@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
 import { DomainError, isRegionListed, loadComplianceSnapshot, writeAudit, type CoreContext } from '@rip/core';
 import { addressFor, type AddressRow, type UserRow } from './auth';
@@ -207,4 +207,36 @@ export async function addressRegionFor(db: DbOrTx, userId: string): Promise<stri
   if (address) return `${address.country}-${address.region}`;
   const [row] = await db.select({ homeRegion: schema.users.homeRegion }).from(schema.users).where(eq(schema.users.id, userId));
   return row?.homeRegion ? `US-${row.homeRegion}` : null;
+}
+
+export type IdentityDetail = 'name' | 'birthday' | 'address';
+
+/** What of the legal name, birthday and home address is still missing (sign-up skips all three). */
+export function missingIdentityDetails(user: UserRow, address: AddressRow | null): IdentityDetail[] {
+  const missing: IdentityDetail[] = [];
+  if (!user.legalFirstName || !user.legalLastName) missing.push('name');
+  if (!user.claimedDateOfBirth) missing.push('birthday');
+  if (!address) missing.push('address');
+  return missing;
+}
+
+/** Whether the user has ever had a deposit go through. */
+export async function hasDeposited(db: DbOrTx, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: schema.deposits.id })
+    .from(schema.deposits)
+    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'succeeded')))
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * The first deposit collects the legal name, birthday and home address (the card is charged in
+ * that name and address, and the ID check before the first withdrawal uses them). Older accounts
+ * that already deposited are asked at the ID check instead.
+ */
+export async function detailsNeededToDeposit(db: DbOrTx, user: UserRow, address: AddressRow | null): Promise<IdentityDetail[]> {
+  const missing = missingIdentityDetails(user, address);
+  if (missing.length === 0 || (await hasDeposited(db, user.id))) return [];
+  return missing;
 }

@@ -93,6 +93,12 @@ export const users = pgTable('users', {
    */
   deletedAt: ts('deleted_at'),
   createdAt: ts('created_at').notNull().defaultNow(),
+  /**
+   * Payments hold: set by ops, by a refund or chargeback of a credited deposit, or by repeated card
+   * declines. No withdrawal, payout, shipment or card charge goes through until ops release it.
+   */
+  paymentsHoldAt: ts('payments_hold_at'),
+  holdReason: text('hold_reason'),
 }, (t) => [uniqueIndex('users_username_uq').on(sql`lower(${t.username})`)]);
 
 export const authProvider = pgEnum('auth_provider', ['apple', 'google']);
@@ -232,6 +238,8 @@ export const ledgerAccounts = pgTable(
     // A user's cash account is a liability: its signed balance is <= 0.
     // A positive balance would mean the user owes us money (an overdraft).
     check('ledger_accounts_user_cash_no_overdraft', sql`${t.kind} <> 'user_cash' OR ${t.balance} <= 0`),
+    // What a user owes us (a reversed deposit their balance couldn't cover) is an asset: >= 0.
+    check('ledger_accounts_user_receivable_nonneg', sql`${t.kind} <> 'user_receivable' OR ${t.balance} >= 0`),
   ],
 );
 
@@ -294,6 +302,51 @@ export const deposits = pgTable(
     uniqueIndex('deposits_user_idem_uq').on(t.userId, t.idempotencyKey),
     check('deposits_positive', sql`${t.amountCents} > 0`),
   ],
+);
+
+/**
+ * Refunds and voids WildCard itself sent to the processor (a second payment for one deposit, a
+ * payment for a deleted account). The refund webhook looks here so it doesn't treat our own refund
+ * as the cardholder taking a credited deposit back, and a retry doesn't refund twice.
+ */
+export const depositRefunds = pgTable(
+  'deposit_refunds',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    depositId: uuid('deposit_id')
+      .notNull()
+      .references(() => deposits.id),
+    provider: text('provider').notNull(),
+    /** The payment that was refunded. */
+    paymentRef: text('payment_ref').notNull(),
+    /** The processor's id for the refund or void itself. */
+    providerRef: text('provider_ref').notNull(),
+    kind: text('kind').notNull(),
+    amountCents: money('amount_cents').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('deposit_refunds_provider_ref_uq').on(t.provider, t.providerRef),
+    index('deposit_refunds_payment_idx').on(t.provider, t.paymentRef),
+    check('deposit_refunds_kind_known', sql`${t.kind} IN ('refund', 'void')`),
+    check('deposit_refunds_amount_nonneg', sql`${t.amountCents} >= 0`),
+  ],
+);
+
+/** Every declined card charge, kept server-side with the processor's raw reason (card-testing caps). */
+export const paymentDeclines = pgTable(
+  'payment_declines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    depositId: uuid('deposit_id').references(() => deposits.id),
+    provider: text('provider').notNull(),
+    reason: text('reason'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('payment_declines_user_idx').on(t.userId, t.createdAt), index('payment_declines_deposit_idx').on(t.depositId)],
 );
 
 // ---------------------------------------------------------------------------
@@ -619,7 +672,8 @@ export const shipments = pgTable(
   ],
 );
 
-export const withdrawalStatus = pgEnum('withdrawal_status', ['requested', 'paid', 'rejected']);
+/** returned: paid, then the payout bounced or failed and the money went back to the balance. */
+export const withdrawalStatus = pgEnum('withdrawal_status', ['requested', 'paid', 'rejected', 'returned']);
 
 /** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */
 export const withdrawals = pgTable(

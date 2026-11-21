@@ -405,7 +405,7 @@ import Testing
         api.latency = .zero
         _ = try await api.startEmailAuth(email: "a@b.co", password: "long enough")
         _ = try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
-        try await api.deleteAccount()
+        try await api.deleteAccount(expecting: try await api.deletionPreview())
         #expect(!api.isAuthenticated)
         await #expect(throws: APIError.unauthenticated) { try await api.me() }
         // The email signs up again as a new account, with any password.
@@ -418,6 +418,41 @@ import Testing
         #expect(DeleteAccountCopy.message(balance: .zero, bottles: 1).hasPrefix("You'll give up 1 bottle in your collection. "))
         #expect(DeleteAccountCopy.message(balance: .zero, bottles: 2, noun: Noun(one: "watch", many: "watches")).hasPrefix("You'll give up 2 watches in your collection. "))
         #expect(DeleteAccountCopy.message(balance: Cents(1_250), bottles: 3).hasPrefix("You'll give up your $12.50 balance and 3 bottles in your collection. "))
+        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 2, shipping: 1).hasPrefix("You'll give up 2 bottles in your collection (1 waiting to ship). "))
+    }
+
+    @Test func deleteConfirmationWaitsForWithdrawals() {
+        let preview = DeletionPreview(
+            balanceCents: Cents(1_500), withdrawableCents: Cents(1_500), items: 0, shippingItems: 0,
+            pendingWithdrawals: [], withdrawalsEnabled: false
+        )
+        #expect(DeleteAccountCopy.blocker(preview) == nil)
+        let on = DeletionPreview(
+            balanceCents: Cents(1_500), withdrawableCents: Cents(1_500), items: 0, shippingItems: 0,
+            pendingWithdrawals: [], withdrawalsEnabled: true
+        )
+        #expect(DeleteAccountCopy.blocker(on) == "Withdraw your $15.00 first, then delete your account.")
+        let pending = DeletionPreview(
+            balanceCents: Cents(1_500), withdrawableCents: Cents(1_500), items: 0, shippingItems: 0,
+            pendingWithdrawals: [.init(id: "w", amountCents: Cents(1_000))], withdrawalsEnabled: true
+        )
+        #expect(DeleteAccountCopy.blocker(pending) == "Your $10.00 withdrawal is on its way. Delete your account once it arrives.")
+    }
+
+    @Test func deletingRefusesWhenTheBalanceChanged() async throws {
+        let api = MockAPIClient(start: .signedOut)
+        api.latency = .zero
+        _ = try await api.startEmailAuth(email: "c@d.co", password: "long enough")
+        _ = try await api.verifyEmailAuth(email: "c@d.co", code: "424242")
+        let shown = try await api.deletionPreview()
+        let stale = DeletionPreview(
+            balanceCents: shown.balanceCents + Cents(100), withdrawableCents: shown.withdrawableCents, items: shown.items,
+            shippingItems: shown.shippingItems, pendingWithdrawals: shown.pendingWithdrawals, withdrawalsEnabled: shown.withdrawalsEnabled
+        )
+        await #expect(throws: APIError.server(status: 409, code: "BALANCE_CHANGED", message: "Your balance or collection just changed. Check it and try again.")) {
+            try await api.deleteAccount(expecting: stale)
+        }
+        #expect(api.isAuthenticated)
     }
 
     @Test func existingDemoAccountsStartOnboarded() async throws {
@@ -496,7 +531,8 @@ import Testing
         func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse { try offline() }
         func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse { try offline() }
         func logout() async {}
-        func deleteAccount() async throws { throw APIError.network("offline") }
+        func deleteAccount(expecting preview: DeletionPreview) async throws { throw APIError.network("offline") }
+        func deletionPreview() async throws -> DeletionPreview { try offline() }
         func saveEligibility(_ update: EligibilityUpdate) async throws -> User { try offline() }
         func updateProfile(_ profile: ProfileUpdate) async throws -> User { try offline() }
         func updateAddress(_ address: AddressUpdate) async throws -> User { try offline() }

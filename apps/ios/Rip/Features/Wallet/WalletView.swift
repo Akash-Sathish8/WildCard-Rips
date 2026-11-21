@@ -187,7 +187,8 @@ struct WalletView: View {
         case "shipping_fee": "shippingbox"
         case "shipping_fee_refunded": "arrow.uturn.left"
         case "withdrawal_requested", "withdrawal_paid": "arrow.up"
-        case "withdrawal_reversed": "arrow.uturn.down"
+        case "withdrawal_reversed", "withdrawal_returned": "arrow.uturn.down"
+        case "deposit_reversed", "receivable_collected": "arrow.uturn.left"
         default: "circle"
         }
     }

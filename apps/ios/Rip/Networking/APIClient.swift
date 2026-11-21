@@ -44,8 +44,11 @@ protocol APIClient: AnyObject {
     func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse
     func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse
     func logout() async
-    /// Deletes the account for good and ends the session. Any balance and vaulted bottles are given up.
-    func deleteAccount() async throws
+    /// Deletes the account for good and ends the session. Gives up exactly what `preview` showed
+    /// (balance, vaulted and shipping bottles); BALANCE_CHANGED if that changed since.
+    func deleteAccount(expecting preview: DeletionPreview) async throws
+    /// What deleting would give up, fetched fresh for the confirmation.
+    func deletionPreview() async throws -> DeletionPreview
 
     // Onboarding
     /// Home state and the 18+ / Terms confirmation: sign-up's one required step.

@@ -63,27 +63,49 @@ final class MockAPIClient: APIClient {
 
     // MARK: Auth
 
+    /// Like the server: the same answer for every email; the password is judged once the code is right.
     func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse {
         try await pause()
         let email = email.lowercased()
         guard email.contains("@") else { throw APIError.server(status: 400, code: "VALIDATION", message: "Enter a valid email address.") }
-        if let saved = passwords[email] {
-            guard saved == password else { throw APIError.server(status: 401, code: "UNAUTHENTICATED", message: "Wrong email or password.") }
-            pendingPassword = nil
-        } else {
-            guard password.count >= 8 else { throw APIError.server(status: 400, code: "VALIDATION", message: "Password needs at least 8 characters.") }
-            pendingPassword = (email, password)
-        }
-        return AuthStartResponse(ok: true, newAccount: passwords[email] == nil, devCode: "424242")
+        guard password.count >= 8 else { throw APIError.server(status: 400, code: "VALIDATION", message: "Password needs at least 8 characters.") }
+        pendingPassword = (email, password)
+        return AuthStartResponse(ok: true, devCode: "424242")
     }
 
     func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse {
         try await pause()
         guard code == "424242" else { throw APIError.server(status: 400, code: "VALIDATION", message: "That code is incorrect or expired.") }
-        if let pending = pendingPassword, pending.email == email.lowercased() { passwords[pending.email] = pending.password }
-        pendingPassword = nil
+        if let pending = pendingPassword, pending.email == email.lowercased() {
+            pendingPassword = nil
+            if let saved = passwords[pending.email] {
+                guard saved == pending.password else { throw APIError.server(status: 401, code: "WRONG_PASSWORD", message: "Wrong password. Try again.") }
+            } else {
+                passwords[pending.email] = pending.password
+            }
+        }
         return signIn(email: email, displayName: nil)
     }
+
+    func startPasswordReset(email: String) async throws -> AuthStartResponse {
+        try await pause()
+        let email = email.lowercased()
+        guard email.contains("@") else { throw APIError.server(status: 400, code: "VALIDATION", message: "Enter a valid email address.") }
+        return AuthStartResponse(ok: true, devCode: passwords[email] == nil ? nil : Self.resetCode)
+    }
+
+    func finishPasswordReset(email: String, code: String, newPassword: String) async throws -> AuthVerifyResponse {
+        try await pause()
+        let email = email.lowercased()
+        guard newPassword.count >= 8 else { throw APIError.server(status: 400, code: "VALIDATION", message: "Password needs at least 8 characters.") }
+        guard code == Self.resetCode, passwords[email] != nil else {
+            throw APIError.server(status: 401, code: "UNAUTHENTICATED", message: "That code is invalid or expired")
+        }
+        passwords[email] = newPassword
+        return signIn(email: email, displayName: nil)
+    }
+
+    private static let resetCode = "42424242"
 
     func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse {
         try await pause()

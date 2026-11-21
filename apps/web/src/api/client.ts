@@ -106,7 +106,7 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
 export const api = {
   // Auth
   startEmailAuth: (email: string, password: string) =>
-    send<{ ok: true; newAccount: boolean; devCode?: string }>('POST', '/auth/email/start', { body: { email, password }, authed: false }),
+    send<{ ok: true; devCode?: string }>('POST', '/auth/email/start', { body: { email, password }, authed: false }),
   verifyEmailAuth: (email: string, code: string) => send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code }, authed: false }),
   signInWithGoogle: (idToken: string, rawNonce: string) => send<{ user: User }>('POST', '/auth/google', { body: { idToken, rawNonce }, authed: false }),
   startPasswordReset: (email: string) => send<{ ok: true; devCode?: string }>('POST', '/auth/password/reset/start', { body: { email }, authed: false }),

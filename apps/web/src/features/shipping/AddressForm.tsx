@@ -5,12 +5,14 @@
  * Profile > Shipping address; the screen around it renders the title.
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { PrimaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { US_STATES, isValidPostalCode, stateName } from '../../lib/rules';
 import { ExclamationCircleIcon } from '../wallet/icons';
+import { Alert } from '../profile/DeleteAccount';
 import { addressSearchAvailable, resolve, suggest, type Suggestion } from './addressSearch';
 import '../wallet/wallet.css';
 import './shipping.css';
@@ -43,6 +45,8 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
   const [postalCode, setPostalCode] = useState(saved?.postalCode ?? '');
   const [regionError, setRegionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Moving a saved address needs a recent sign-in (REAUTH_REQUIRED), as deleting the account does. */
+  const [reauth, setReauth] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
 
   const [query, setQuery] = useState('');
@@ -129,6 +133,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
       onSaved(updated);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'REGION_BLOCKED') setRegionError(`Not available in ${stateName(region)} yet.`);
+      else if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') setReauth(e.message);
       else setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
     } finally {
       setWorking(false);
@@ -315,6 +320,26 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
           {saveTitle}
         </PrimaryButton>
       </div>
+
+      {/* On top of the sheet this form may sit in. */}
+      {createPortal(
+        <Alert open={reauth !== null} title="Couldn't change your address" message={reauth ?? ''} onEscape={() => setReauth(null)}>
+          <button type="button" className="alert-button" onClick={() => setReauth(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="alert-button bold"
+            onClick={() => {
+              setReauth(null);
+              void app.signOut();
+            }}
+          >
+            Sign in again
+          </button>
+        </Alert>,
+        document.body,
+      )}
     </form>
   );
 }

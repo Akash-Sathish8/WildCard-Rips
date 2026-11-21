@@ -20,6 +20,8 @@ struct AddressStep: View {
     @State private var postalCode = ""
     @State private var regionError: String?
     @State private var error: String?
+    /// Moving a saved address needs a recent sign-in (REAUTH_REQUIRED), as deleting the account does.
+    @State private var reauth: String?
     @State private var working = false
     @FocusState private var focus: Field?
 
@@ -122,6 +124,15 @@ struct AddressStep: View {
             try? await Task.sleep(for: .milliseconds(250))
             if line1.isEmpty { focus = .search }
         }
+        .alert("Couldn't change your address", isPresented: .constant(reauth != nil)) {
+            Button("Sign in again") {
+                reauth = nil
+                Task { await app.signOut() }
+            }
+            Button("Cancel", role: .cancel) { reauth = nil }
+        } message: {
+            Text(reauth ?? "")
+        }
     }
 
     private var canSave: Bool {
@@ -193,6 +204,9 @@ struct AddressStep: View {
         } catch let e as APIError where e.code == "REGION_BLOCKED" {
             Haptics.shared.error()
             withAnimation(Motion.snappy) { regionError = "Not available in \(USState.named(region)) yet." }
+        } catch let e as APIError where e.code == "REAUTH_REQUIRED" {
+            Haptics.shared.error()
+            reauth = e.localizedDescription
         } catch {
             Haptics.shared.error()
             withAnimation(Motion.snappy) { self.error = error.localizedDescription }

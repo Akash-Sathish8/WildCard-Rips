@@ -383,24 +383,11 @@ struct Noun: Codable, Hashable, Sendable {
 // MARK: - Responses
 
 struct MeResponse: Codable, Sendable { let user: User; let balanceCents: Cents; let fairness: FairnessState }
+/// Email sign-in and password reset, step 1. The same for every email (it never says whether one has an account).
 struct AuthStartResponse: Codable, Sendable {
     let ok: Bool
-    /// True when this email has no account yet; the code creates it.
-    var newAccount: Bool = false
+    /// The local API and the mock hand back the code (no inbox in development). Never sent in production.
     let devCode: String?
-
-    init(ok: Bool, newAccount: Bool = false, devCode: String?) {
-        self.ok = ok
-        self.newAccount = newAccount
-        self.devCode = devCode
-    }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        ok = try c.decode(Bool.self, forKey: .ok)
-        newAccount = try c.decodeIfPresent(Bool.self, forKey: .newAccount) ?? false
-        devCode = try c.decodeIfPresent(String.self, forKey: .devCode)
-    }
 }
 struct AuthVerifyResponse: Codable, Sendable { let token: String; let user: User }
 struct UserResponse: Codable, Sendable { let user: User }

@@ -191,9 +191,9 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/auth/email/start` | `{ email, password }` | `{ ok: true, newAccount: boolean, devCode?: string }` (`devCode` only when `EMAIL_PROVIDER=console` and not production). See Email and password. |
-| POST | `/auth/email/verify` | `{ email, code }` | `{ token, user: User }` (web: `{ user }` + session cookie). `403 INVITE_REQUIRED` for a new account while invite-only. |
-| POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails a 6-digit reset code. |
+| POST | `/auth/email/start` | `{ email, password }` | `{ ok: true, devCode?: string }`, the same for every email (`devCode` only when `EMAIL_PROVIDER=console`, not production, and a code was sent). See Email and password. |
+| POST | `/auth/email/verify` | `{ email, code }` | `{ token, user: User }` (web: `{ user }` + session cookie). `401 WRONG_PASSWORD` when the code is right but the password typed with it wasn't. `403 INVITE_REQUIRED` for a new account while invite-only. |
+| POST | `/auth/password/reset/start` | `{ email }` | `{ ok: true, devCode? }`, the same whether or not the account exists. Emails an 8-digit reset code. |
 | POST | `/auth/password/reset/finish` | `{ email, code, newPassword }` | `{ token, user: User }` (web: cookie). Sets the password, ends every other session. See Email and password. |
 | POST | `/auth/apple` | `{ identityToken, rawNonce, firstName?, lastName?, authorizationCode? }` | `{ token, user: User }` (see Sign in with Apple / Google) |
 | POST | `/auth/google` | `{ idToken, rawNonce }` | `{ token, user: User }` |
@@ -202,7 +202,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | DELETE | `/me` | none | `{ ok: true, forfeitedCents, forfeitedItems }`; `403 REAUTH_REQUIRED` if the session was opened more than 10 minutes ago (see Deleting an account) |
 | GET | `/me` | none | `{ user: User, balanceCents, fairness: FairnessState }` |
 | PUT | `/me/profile` | `{ legalFirstName, legalLastName, dateOfBirth }` (`YYYY-MM-DD`) | `{ user: User }`; `403 AGE_RESTRICTED` under 18, `409 INVALID_STATE` once KYC is verified |
-| PUT | `/me/address` | `{ line1, line2?, city, region, postalCode, recipientName? }` (`region` = 2-letter US state or DC, ZIP or ZIP+4; a saved `recipientName` is kept when omitted) | `{ user: User }`; `451 REGION_BLOCKED` for blocked states |
+| PUT | `/me/address` | `{ line1, line2?, city, region, postalCode, recipientName? }` (`region` = 2-letter US state or DC, ZIP or ZIP+4; a saved `recipientName` is kept when omitted) | `{ user: User }`; `451 REGION_BLOCKED` for blocked states; `403 REAUTH_REQUIRED` when it replaces a saved address with another place and the session was opened more than 10 minutes ago (the first address never needs it). A replaced address emails the account. |
 | PUT | `/me/eligibility` | `{ region, acceptTerms: true }` (`region` = 2-letter US state or DC) | `{ user: User }`; `400 VALIDATION` unless `acceptTerms` is true, `451 REGION_BLOCKED` for blocked states. Records the state, the Terms version and the time (see Onboarding). |
 | POST | `/me/onboarding/complete` | none | `{ user: User }`; `403 ONBOARDING_REQUIRED` until `/me/eligibility` is saved (older accounts: profile and address) |
 | PUT | `/me/username` | `{ username }` | `{ user: User }`; `400 VALIDATION` (format), `422 USERNAME_NOT_ALLOWED` (reserved or offensive), `409 USERNAME_TAKEN`. See Usernames. |
@@ -271,12 +271,13 @@ interface Address {
 
 ### Email and password
 
-- Email sign-in is a password, then a 6-digit code sent to the inbox. No code is sent until the password checks out.
-- An account with a password must match it: `401 UNAUTHENTICATED` otherwise.
-- A new email (or an Apple/Google account with no password yet) chooses its password here, at least 8 characters (`400 VALIDATION` otherwise). It is saved, hashed with argon2id, only when the code is verified; the account itself is created then too. `newAccount` tells the app which copy to show.
-- Password attempts are limited to 10 per address per IP per 15 minutes (`429 RATE_LIMITED`), on top of 5 codes per address per 15 minutes.
-- **Forgot password**: `/auth/password/reset/start` emails a reset code (same 10-minute life, same per-address and per-IP limits) to an existing, unblocked account, and answers `{ ok: true }` either way. `/auth/password/reset/finish` checks it (5 attempts), sets the new password (at least 8 characters), ends every other session and signs this device in. A reset code can't sign in and a sign-in code can't reset.
-- **Invite-only** (`INVITE_ONLY=true`): a new account needs its email in the invites list (`ops invite:add` / `invite:import`). `/auth/email/start` says so up front with `403 INVITE_REQUIRED` (before any code is sent); Apple and Google sign-ups get the same. Existing accounts sign in as usual.
+- Email sign-in is a password, then a 6-digit code sent to the inbox. `/auth/email/start` answers `{ ok: true }` for every email, so it never says whether an account exists, needs an invite, or the password was right. The inbox gets the code, or an "invite-only for now" note (no account, no invite), or a "codes are paused" note (see the lockout below).
+- An account with a password must match it. The password is checked at start but reported only at verify, once the right code proves the inbox: `401 WRONG_PASSWORD`, and that code is used up (try again from start).
+- A password under 8 characters is refused at start for every email (`400 VALIDATION`). A new email (or an Apple/Google account with no password yet) chooses its password there; it is saved, hashed with argon2id, only when the code is verified, and the account itself is created then too.
+- Limits: 5 codes per address per 15 minutes (every start issues one), 10 starts per address per IP and 20 password checks per address from any IP per 15 minutes (`429 RATE_LIMITED`). Per-IP limits count an IPv6 client by its /64.
+- **Lockout**: 20 wrong code guesses for one address within 24 hours (sign-in and reset codes together) stop every code for that address, right or wrong, with the usual `401 UNAUTHENTICATED`, until the guesses are a day old. The team gets a critical `AUTH_CODES_LOCKED` alert.
+- **Forgot password**: `/auth/password/reset/start` emails an 8-digit reset code (same 10-minute life, same per-address and per-IP limits) to an existing, unblocked account, and answers `{ ok: true }` either way. `/auth/password/reset/finish` checks it (5 attempts), sets the new password (at least 8 characters), ends every other session and signs this device in. A reset code can't sign in and a sign-in code can't reset.
+- **Invite-only** (`INVITE_ONLY=true`): a new account needs its email in the invites list (`ops invite:add` / `invite:import`). `/auth/email/start` answers as usual and emails the address how to request an invite instead of a code. Apple and Google sign-ups get `403 INVITE_REQUIRED`. Existing accounts sign in as usual.
 
 ### Sign in with Apple / Google
 

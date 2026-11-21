@@ -51,6 +51,14 @@ final class LiveAPIClient: APIClient {
         signedIn(try await send("POST", "/auth/email/verify", body: ["email": email, "code": code], authed: false))
     }
 
+    func startPasswordReset(email: String) async throws -> AuthStartResponse {
+        try await send("POST", "/auth/password/reset/start", body: ["email": email], authed: false)
+    }
+
+    func finishPasswordReset(email: String, code: String, newPassword: String) async throws -> AuthVerifyResponse {
+        signedIn(try await send("POST", "/auth/password/reset/finish", body: ["email": email, "code": code, "newPassword": newPassword], authed: false))
+    }
+
     func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse {
         signedIn(try await send("POST", "/auth/apple", body: request, authed: false))
     }

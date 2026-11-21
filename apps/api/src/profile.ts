@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
 import { DomainError, isRegionListed, loadComplianceSnapshot, writeAudit, type CoreContext } from '@rip/core';
-import { addressFor, type UserRow } from './auth';
+import { addressFor, type AddressRow, type UserRow } from './auth';
 
 /** Spec §8: users must be 18 or older. KYC confirms it before the first withdrawal or shipment. */
 export const MINIMUM_AGE = 18;
@@ -71,6 +71,28 @@ export interface AddressInput {
   city: string;
   region: string;
   postalCode: string;
+}
+
+/**
+ * Whether saving `input` replaces a saved address with a different place (parcels would go
+ * somewhere else). Setting the first address, re-saving the same one, or changing only the
+ * recipient's name doesn't.
+ */
+export function movesAddress(saved: AddressRow | null, input: AddressInput): boolean {
+  if (!saved) return false;
+  const norm = (s: string | null | undefined) => (s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return (
+    norm(saved.line1) !== norm(input.line1) ||
+    norm(saved.line2) !== norm(input.line2) ||
+    norm(saved.city) !== norm(input.city) ||
+    norm(saved.region) !== norm(input.region) ||
+    norm(saved.postalCode) !== norm(input.postalCode)
+  );
+}
+
+/** An address on one line, for the "address changed" email. */
+export function addressLine(a: AddressRow): string {
+  return [a.line1, a.line2, a.city, `${a.region} ${a.postalCode}`].filter(Boolean).join(', ');
 }
 
 /** Save the home address. Refuses addresses in blocked states. Editing clears any verification. */

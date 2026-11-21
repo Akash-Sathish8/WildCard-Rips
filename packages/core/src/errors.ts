@@ -32,7 +32,8 @@ export type DomainErrorCode =
   | 'INTERNAL'
   | 'ODDS_CHANGED'
   | 'IDENTITY_DETAILS_REQUIRED'
-  | 'CARD_FORM_UNSUPPORTED';
+  | 'CARD_FORM_UNSUPPORTED'
+  | 'WRONG_PASSWORD';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
   INTERNAL: 500,
@@ -69,6 +70,8 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   ODDS_CHANGED: 409,
   IDENTITY_DETAILS_REQUIRED: 409,
   CARD_FORM_UNSUPPORTED: 409,
+  // Email sign-in: reported only after the emailed code proved the inbox.
+  WRONG_PASSWORD: 401,
 };
 
 export class DomainError extends Error {

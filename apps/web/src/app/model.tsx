@@ -98,8 +98,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await refresh();
       },
       async didSignIn(u) {
+        // In at once on the user the sign-in returned; balance and seed follow from /me. If that
+        // fails the user is still signed in (the cookie is set), and the next refresh catches up.
         setUser(u);
-        await refresh();
+        setPhase(phaseFor(u));
+        void refresh();
       },
       updateUser: setUser,
       finishOnboarding(u) {

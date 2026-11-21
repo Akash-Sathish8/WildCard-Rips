@@ -586,15 +586,18 @@ All production infrastructure lives under **ripswildcard@gmail.com** accounts.
 # API (Docker Desktop running; its bin first on PATH)
 cd ~/rip-platform/apps/api/deploy && npx -y wrangler@4.156.0 deploy [--env staging]
 
-# Staging web: MUST include the team-login vars (code is TEAM_LOGIN_CODE in ~/.config/wildcard/staging.env)
+# Staging web: MUST include the team-login vars (code is TEAM_LOGIN_CODE in ~/.config/wildcard/staging.env).
+# --mode staging: skips apps/web/.env.production (so no Google sign-in) and its production check.
 cd ~/rip-platform
 VITE_API_BASE_URL=https://api-staging.ripwildcard.com \
 VITE_TEAM_LOGIN_EMAIL=wildcardteam@ripwildcard.com VITE_TEAM_LOGIN_CODE=<code> \
-  pnpm --filter @rip/web build
+  pnpm --filter @rip/web build --mode staging
 cd apps/web/deploy && npx -y wrangler@4.156.0 deploy --env staging
 
-# Production web: no team-login vars, ever
-VITE_API_BASE_URL=https://api.ripwildcard.com pnpm --filter @rip/web build
+# Production web: no team-login vars, ever. The API URL and Google web client id come from the
+# committed apps/web/.env.production (the build fails without them); the MapKit token isn't in
+# the repo, so pass it here or address search is off.
+VITE_MAPKIT_TOKEN=<token> pnpm --filter @rip/web build
 cd apps/web/deploy && npx -y wrangler@4.156.0 deploy
 
 # Marketing site (bump ?v= in all HTML files before any CSS/JS change; the edge caches them 4h)

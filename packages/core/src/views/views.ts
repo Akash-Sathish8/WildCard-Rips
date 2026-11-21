@@ -5,7 +5,8 @@
 import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
 import { buybackOfferAt } from '../buyback/policy';
-import type { BuybackPolicy } from '../categories/plugin';
+import { categoryManifest, itemDisplay } from '../categories/manifest';
+import type { BuybackPolicy, CategoryManifest, ItemDisplay, ItemPresentation } from '../categories/plugin';
 import { enabledCategoriesFor } from '../compliance/regions';
 import type { CoreContext } from '../context';
 import { DomainError } from '../errors';
@@ -35,6 +36,8 @@ export interface ItemCardDto {
   subtitle: string;
   badges: string[];
   facts: { label: string; value: string }[];
+  /** How to lay the card out and draw the item, the same shape for every category. */
+  display: ItemDisplay;
   imageUrl: string | null;
   /** Credit for imageUrl (license attribution, or a placeholder notice). */
   imageCredit: string | null;
@@ -98,6 +101,16 @@ export interface PackSummaryDto {
   description: string | null;
   categoryId: string;
   tier: string;
+  /** The Packs-screen tab: a shelf id from the category's manifest, or '' for a one-shelf category. */
+  shelf: string;
+  /** That shelf's label ("For Her"), or the category's name for a one-shelf category ("Watches"). */
+  shelfLabel: string;
+  /** Pack box colours, from the shelf: 'standard' unless the manifest says otherwise ('rose'). */
+  palette: string;
+  /**
+   * @deprecated Use `shelf`. Kept for app builds from before categories had shelves: 'her' when
+   * shelf is 'her', else 'him' (those builds fail to decode any other value).
+   */
   audience: 'him' | 'her';
   priceCents: string;
   imageUrl: string | null;
@@ -137,9 +150,11 @@ export function itemCard(
   item: Pick<ItemRow, 'id' | 'categoryId' | 'title' | 'attributes' | 'photos' | 'photoCredit'> & { fmvCents: Cents | null },
   fallbackFmv: Cents = 0n,
 ): ItemCardDto {
-  let presentation = { subtitle: '', badges: [] as string[], facts: [] as { label: string; value: string }[] };
+  let presentation: ItemPresentation = { subtitle: '', badges: [], facts: [] };
+  let art: ItemDisplay['art']['kind'] = 'object';
   if (ctx.registry.has(item.categoryId)) {
     const plugin = ctx.registry.get(item.categoryId);
+    art = categoryManifest(plugin).art;
     const parsed = plugin.itemSchema.safeParse(item.attributes);
     if (parsed.success && plugin.presentItem) presentation = plugin.presentItem(parsed.data);
   }
@@ -150,6 +165,7 @@ export function itemCard(
     subtitle: presentation.subtitle,
     badges: presentation.badges,
     facts: presentation.facts,
+    display: itemDisplay(item.title, presentation, art),
     imageUrl: item.photos[0] ?? null,
     imageCredit: item.photos[0] ? item.photoCredit : null,
     fmvCents: (item.fmvCents ?? fallbackFmv).toString(),
@@ -162,6 +178,12 @@ export function itemCard(
 
 function poolRowCard(ctx: CoreContext, p: PoolRow): ItemCardDto {
   return itemCard(ctx, { id: p.itemId, categoryId: p.categoryId, title: p.title, attributes: p.attributes, photos: p.photos, photoCredit: p.photoCredit, fmvCents: p.fmvCents });
+}
+
+function shelfOf(ctx: CoreContext, pack: Pick<PackRow, 'categoryId' | 'shelf'>): Pick<PackSummaryDto, 'shelf' | 'shelfLabel' | 'palette'> {
+  const manifest = ctx.registry.has(pack.categoryId) ? categoryManifest(ctx.registry.get(pack.categoryId)) : null;
+  const shelf = manifest?.shelves.find((s) => s.id === pack.shelf);
+  return { shelf: pack.shelf, shelfLabel: shelf?.label ?? manifest?.displayName ?? '', palette: shelf?.palette ?? 'standard' };
 }
 
 function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[]): PackSummaryDto {
@@ -178,7 +200,8 @@ function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[]): PackSummar
     description: pack.description,
     categoryId: pack.categoryId,
     tier: pack.tier,
-    audience: pack.audience,
+    ...shelfOf(ctx, pack),
+    audience: pack.shelf === 'her' ? 'her' : 'him',
     priceCents: pack.priceCents.toString(),
     imageUrl: pack.imageUrl,
     status: pack.status === 'active' ? 'active' : 'paused',
@@ -216,6 +239,11 @@ async function loadPools(db: DbOrTx, packIds: string[]): Promise<Map<string, Poo
     .where(and(inArray(pe.packId, packIds), eq(pe.status, 'active')));
   for (const { packId, ...row } of rows) byPack.get(packId)!.push(row);
   return byPack;
+}
+
+/** Manifests of the categories enabled in `region`, in registration order. */
+export async function listCategories(ctx: CoreContext, region: string | null): Promise<CategoryManifest[]> {
+  return (await enabledCategoriesFor(ctx, region)).map((p) => categoryManifest(p));
 }
 
 /** Packs on sale (or paused) for categories enabled in `region`. */

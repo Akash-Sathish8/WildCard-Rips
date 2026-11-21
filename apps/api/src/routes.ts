@@ -8,7 +8,7 @@ import {
   assertIdempotencyKey,
   assertRegionAllows,
   decryptSecret,
-  enabledCategoriesFor,
+  listCategories,
   fairnessStateDto,
   getActiveSeed,
   getPackDetail,
@@ -423,14 +423,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Catalog
   // -------------------------------------------------------------------------
 
-  app.get('/categories', async (req) => {
-    const cats = await enabledCategoriesFor(ctx, deps.geo.regionFor(req));
-    return { categories: cats.map((c) => ({ id: c.id, displayName: c.displayName })) };
-  });
+  // Each category's manifest (noun, shelves, art kind): everything the apps need to show it.
+  app.get('/categories', async (req) => ({ categories: await listCategories(ctx, deps.geo.regionFor(req)) }));
 
   app.get('/packs', { schema: { querystring: z.object({ category: z.string().max(32).optional() }) } }, async (req) => {
-    const packs = await listPacks(ctx, { categoryId: req.query.category, region: deps.geo.regionFor(req) });
-    return { packs };
+    const region = deps.geo.regionFor(req);
+    const [packs, categories] = await Promise.all([listPacks(ctx, { categoryId: req.query.category, region }), listCategories(ctx, region)]);
+    // The manifests ride along so the Packs screen builds its shelves from one request.
+    return { packs, categories };
   });
 
   app.get('/packs/:id', { schema: { params: IdParams } }, async (req) => getPackDetail(ctx, req.params.id, req.user?.id ?? null));

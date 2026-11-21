@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
+import { categoryManifest, defaultShelf } from '../categories/manifest';
 import { inTransaction, type Actor, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { formatUsd, type Cents } from '../money';
@@ -75,7 +76,7 @@ export async function applyEvGuard(
   const reason = describeEvFailure(check);
   await tx
     .update(schema.packs)
-    .set({ status: 'paused', pausedReason: reason, pausedAt: now, updatedAt: now })
+    .set({ status: 'paused', pausedReason: reason, pausedBy: 'ev_guard', pausedAt: now, updatedAt: now })
     .where(eq(schema.packs.id, pack.id));
   await writeAudit(tx, {
     actor: { type: 'system', name: 'ev_guard' },
@@ -127,8 +128,8 @@ export interface CreatePackInput {
   description?: string;
   categoryId: string;
   tier: string;
-  /** Shelf: For Him or For Her. Defaults to him. */
-  audience?: 'him' | 'her';
+  /** The Packs-screen tab (a shelf id from the category's manifest). Defaults to its first shelf. */
+  shelf?: string;
   priceCents: Cents;
   targetEvBps: number;
   evBandLowBps: number;
@@ -137,7 +138,12 @@ export interface CreatePackInput {
 }
 
 export async function createPack(ctx: CoreContext, actor: Actor, input: CreatePackInput): Promise<PackRow> {
-  ctx.registry.get(input.categoryId);
+  const manifest = categoryManifest(ctx.registry.get(input.categoryId));
+  const shelf = input.shelf ?? defaultShelf(manifest);
+  const shelves = manifest.shelves.map((s) => s.id);
+  if (shelves.length === 0 ? shelf !== '' : !shelves.includes(shelf)) {
+    throw new DomainError('VALIDATION', `Shelf "${shelf}" isn't one of ${manifest.displayName}'s shelves${shelves.length ? ` (${shelves.join(', ')})` : ' (it has one shelf: leave shelf out)'}`);
+  }
   if (input.priceCents <= 0n) throw new DomainError('VALIDATION', 'Price must be positive');
   if (!(0 <= input.evBandLowBps && input.evBandLowBps <= input.targetEvBps && input.targetEvBps <= input.evBandHighBps)) {
     throw new DomainError('VALIDATION', 'EV band must satisfy low <= target <= high');
@@ -145,7 +151,7 @@ export async function createPack(ctx: CoreContext, actor: Actor, input: CreatePa
   return inTransaction(ctx.db, async (tx) => {
     const [pack] = await tx
       .insert(schema.packs)
-      .values({ ...input, description: input.description ?? null, imageUrl: input.imageUrl ?? null, status: 'draft' })
+      .values({ ...input, shelf, description: input.description ?? null, imageUrl: input.imageUrl ?? null, status: 'draft' })
       .returning();
     await writeAudit(tx, { actor, action: 'pack.created', entityType: 'pack', entityId: pack!.id, after: pack });
     return pack!;
@@ -242,30 +248,34 @@ export function setPoolWeights(
 export async function activatePack(ctx: CoreContext, actor: Actor, packId: string): Promise<PackRow> {
   return inTransaction(ctx.db, async (tx) => {
     const pack = await lockPack(tx, packId);
-    if (pack.status === 'archived') throw new DomainError('INVALID_STATE', 'Archived packs cannot be activated');
-    const pool = await loadActivePool(tx, packId);
-    const check = checkEvBand(pack, pool);
-    if (!check.ok) {
-      throw new DomainError('INVALID_STATE', `Cannot activate: ${describeEvFailure(check)}`, {
-        reason: check.reason,
-        ratioBps: check.ratioBps,
-      });
-    }
-    const [updated] = await tx
-      .update(schema.packs)
-      .set({ status: 'active', pausedReason: null, pausedAt: null, updatedAt: ctx.now() })
-      .where(eq(schema.packs.id, packId))
-      .returning();
-    await writeAudit(tx, {
-      actor,
-      action: 'pack.activated',
-      entityType: 'pack',
-      entityId: packId,
-      before: { status: pack.status },
-      after: { status: 'active', ratioBps: check.ratioBps },
-    });
-    return updated!;
+    return activateLocked(tx, actor, pack, await loadActivePool(tx, packId), ctx.now());
   });
+}
+
+/** activatePack inside the caller's transaction; the pack row must already be locked. */
+export async function activateLocked(tx: Tx, actor: Actor, pack: PackRow, pool: readonly PoolRow[], now: Date): Promise<PackRow> {
+  if (pack.status === 'archived') throw new DomainError('INVALID_STATE', 'Archived packs cannot be activated');
+  const check = checkEvBand(pack, pool);
+  if (!check.ok) {
+    throw new DomainError('INVALID_STATE', `Cannot activate: ${describeEvFailure(check)}`, {
+      reason: check.reason,
+      ratioBps: check.ratioBps,
+    });
+  }
+  const [updated] = await tx
+    .update(schema.packs)
+    .set({ status: 'active', pausedReason: null, pausedBy: null, pausedAt: null, updatedAt: now })
+    .where(eq(schema.packs.id, pack.id))
+    .returning();
+  await writeAudit(tx, {
+    actor,
+    action: 'pack.activated',
+    entityType: 'pack',
+    entityId: pack.id,
+    before: { status: pack.status, pausedBy: pack.pausedBy },
+    after: { status: 'active', ratioBps: check.ratioBps },
+  });
+  return updated!;
 }
 
 export async function pausePack(ctx: CoreContext, actor: Actor, packId: string, reason: string): Promise<PackRow> {
@@ -275,7 +285,7 @@ export async function pausePack(ctx: CoreContext, actor: Actor, packId: string, 
     if (pack.status !== 'active') throw new DomainError('INVALID_STATE', `Pack is ${pack.status}`);
     const [updated] = await tx
       .update(schema.packs)
-      .set({ status: 'paused', pausedReason: reason, pausedAt: ctx.now(), updatedAt: ctx.now() })
+      .set({ status: 'paused', pausedReason: reason, pausedBy: 'admin', pausedAt: ctx.now(), updatedAt: ctx.now() })
       .where(eq(schema.packs.id, packId))
       .returning();
     await writeAudit(tx, { actor, action: 'pack.paused', entityType: 'pack', entityId: packId, before: { status: pack.status }, after: { status: 'paused' }, reason });

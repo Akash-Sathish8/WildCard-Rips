@@ -1,0 +1,12 @@
+{
+  "packs": [
+    { "slug": "template-starter", "name": "Starter", "tier": "starter", "price": 25, "pool": "starter", "description": "TODO: one line about this pack." }
+  ],
+  "pools": {
+    "starter": [
+      { "key": "template-example-a", "brand": "Example Co", "model": "Model A", "valueCents": 1200, "units": 3 },
+      { "key": "template-example-b", "brand": "Example Co", "model": "Model B", "valueCents": 2400, "units": 2 },
+      { "key": "template-example-c", "brand": "Example Co", "model": "Model C", "valueCents": 6000, "units": 1 }
+    ]
+  }
+}

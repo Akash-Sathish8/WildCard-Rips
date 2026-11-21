@@ -34,6 +34,50 @@ export interface CategoryPlugin<TAttrs = unknown> {
 
   /** Optional presentation hints so generic UIs can render an item card. */
   presentItem?(attrs: TAttrs): ItemPresentation;
+
+  /**
+   * How the apps show this category: what an item is called, the shelves on the Packs screen
+   * and how an item is drawn. Optional; `categoryManifest()` fills the gaps with defaults that
+   * work for any product (items, one shelf, photo art).
+   */
+  manifest?: Partial<CategoryManifest>;
+}
+
+/**
+ * Everything an app needs to show a category without category-specific code. Served to the
+ * apps with the pack list (`GET /packs` -> `categories`), so a new category needs no app release.
+ */
+export interface CategoryManifest {
+  id: string;
+  displayName: string;
+  /** What one item is called in app copy: { one: 'bottle', many: 'bottles' }. Lower case. */
+  noun: { one: string; many: string };
+  /**
+   * Tabs on the Packs screen (For Him / For Her). Every pack sits on one shelf (`packs.shelf`).
+   * Empty: the category is one shelf, labelled with its displayName.
+   */
+  shelves: CategoryShelf[];
+  /**
+   * How apps draw an item. Its photo always wins; this is what's drawn while it loads or when
+   * there is none, and which effects apply:
+   *   'bottle'   the drawn bottle, plus glass and liquid on the photo (fragrance)
+   *   'watch' | 'bag' | 'lipstick' | 'compact' | 'sneaker' | 'ring'   a procedural drawing of
+   *              that product, steered by the item's art hints (seed, tint, accent, variant)
+   *   'object'   (the default) a neutral block with the brand's initial; works for anything
+   * Apps that don't know a kind fall back to 'object'.
+   */
+  art: ItemArtKind;
+}
+
+export type ItemArtKind = 'object' | 'bottle' | 'watch' | 'bag' | 'lipstick' | 'compact' | 'sneaker' | 'ring';
+
+export interface CategoryShelf {
+  /** Stable slug stored on packs, e.g. "him". */
+  id: string;
+  /** Tab label, e.g. "For Him". */
+  label: string;
+  /** Pack box colours. 'standard' unless set; apps fall back to it for names they don't know. */
+  palette?: 'standard' | 'rose';
 }
 
 export interface ItemDraft<TAttrs = unknown> {
@@ -92,6 +136,8 @@ export interface ShippingRules {
   hazmat: boolean;
   /** Regions this category cannot be shipped to (ISO 3166-1/2 codes). */
   blockedShipRegions: string[];
+  /** What the user is told when their address is in a blocked region. A generic line if unset. */
+  blockedRegionMessage?: string;
 }
 
 export interface ItemPresentation {
@@ -99,4 +145,27 @@ export interface ItemPresentation {
   badges: string[];
   /** Label/value pairs for a detail view. */
   facts: Array<{ label: string; value: string }>;
+  /** Structured fields apps lay out directly (no parsing of `facts`). Missing parts get defaults. */
+  display?: Partial<ItemDisplay>;
+}
+
+/**
+ * How an item card is laid out, the same for every category: a small `brand` line, a big
+ * `name`, a `detail` line, and hints for the art. Sent on every item card as `display`.
+ */
+export interface ItemDisplay {
+  /** Small line above the name ("Creed", "Rolex"). */
+  brand: string | null;
+  /** The big line ("Aventus", "Submariner"). Defaults to the item's title. */
+  name: string;
+  /** One line under the name ("EDP · 100 ml", "41 mm · Steel"). Defaults to the subtitle. */
+  detail: string | null;
+  /** The one badge worth putting on the art ("Tester", "2010 batch"), if any. */
+  highlight: string | null;
+  /** How tall the item stands next to others of its category (collection shelves): 1 = full size, 0.1…1.1. Default 0.85. */
+  scale: number;
+  /** Real height in centimetres (AR, true-size views), if known. */
+  heightCm: number | null;
+  /** Art kind and its hints. Hints are opaque to the core; each art kind documents its own. */
+  art: { kind: ItemArtKind; hints: Record<string, string | number | boolean> };
 }

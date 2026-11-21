@@ -4,7 +4,7 @@ import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { getItem, toPluginItem } from '../inventory/items';
-import { maxCents, type Cents } from '../money';
+import { ceilToDollar, maxCents, type Cents } from '../money';
 import { enforceEvBand, packsContainingItems } from '../packs/pool';
 
 export interface RefreshedPrice {
@@ -25,7 +25,14 @@ export async function refreshItemPrice(ctx: CoreContext, itemId: string): Promis
   const plugin = ctx.registry.get(row.categoryId);
   const item = toPluginItem(ctx, row);
 
-  const quote = await plugin.priceOracle(item);
+  // A product the price feed has quoted is priced from the feed (rounded up, like the daily job),
+  // so intake of a new unit never undercuts or overrides the feed with the category's guide price.
+  const fed = row.productKey
+    ? (await ctx.db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, row.productKey)))[0]
+    : undefined;
+  const quote = fed
+    ? { cents: ceilToDollar(fed.retailCents), source: `feed:${fed.source}`, asOf: fed.asOf, components: { retailCents: fed.retailCents.toString() } }
+    : await plugin.priceOracle(item);
   const floor = plugin.valueFloor ? await plugin.valueFloor(item) : null;
   if (typeof quote.cents !== 'bigint' || quote.cents < 0n) throw new Error(`${plugin.id} oracle returned invalid cents`);
   const effective = floor === null ? quote.cents : maxCents(quote.cents, floor);

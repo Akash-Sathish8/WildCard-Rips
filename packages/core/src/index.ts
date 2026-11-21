@@ -7,6 +7,8 @@ export * from './audit';
 export * from './idempotency';
 
 export * from './categories/plugin';
+export * from './categories/manifest';
+export * from './categories/catalog';
 export * from './categories/registry';
 
 export * from './ledger/ledger';
@@ -17,6 +19,7 @@ export * from './fairness/crypto';
 export * from './fairness/seeds';
 
 export * from './packs/ev';
+export * from './packs/solve';
 export * from './packs/pool';
 export * from './packs/purchase';
 
@@ -26,6 +29,8 @@ export * from './buyback/actions';
 export * from './inventory/items';
 export * from './accounts/closure';
 export * from './pricing/pricing';
+export * from './pricing/feed';
+export * from './pricing/rebalance';
 export * from './payments/deposits';
 export * from './payments/withdrawals';
 export * from './shipping/shipments';

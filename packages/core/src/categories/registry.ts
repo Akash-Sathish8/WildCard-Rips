@@ -1,5 +1,6 @@
 import { validateBuybackPolicy } from '../buyback/policy';
 import { DomainError } from '../errors';
+import { manifestProblems } from './manifest';
 import type { CategoryPlugin } from './plugin';
 
 const ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
@@ -24,6 +25,7 @@ export function assertValidPlugin(plugin: CategoryPlugin): void {
       if (!REGION_RE.test(r)) problems.push(`shippingRules.blockedShipRegions: bad region "${r}"`);
     }
   }
+  problems.push(...manifestProblems(plugin));
   for (const r of plugin.restrictedRegions ?? []) {
     if (!REGION_RE.test(r)) problems.push(`restrictedRegions: bad region "${r}"`);
   }

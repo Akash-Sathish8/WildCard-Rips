@@ -16,6 +16,7 @@ import { coinflowConfigFromEnv, coinflowPayments, coinflowPayouts, fakePayouts }
 import { nmiConfigFromEnv, nmiPayments } from './nmi';
 import { manualPayouts } from './manual-payouts';
 import { buildRegistry } from './registry';
+import { runTick } from './jobs';
 
 const env = loadEnv();
 const coinflow = coinflowConfigFromEnv(env);
@@ -58,6 +59,9 @@ const app = await buildApp({
       : env.PAYOUTS_PROVIDER === 'manual'
         ? manualPayouts({ alerts: ctx.alerts, supportEmail: env.SUPPORT_EMAIL! })
         : fakePayouts,
+  jobs: env.JOB_SECRET
+    ? { secret: env.JOB_SECRET, tick: () => runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC }) }
+    : undefined,
 });
 
 const shutdown = async () => {

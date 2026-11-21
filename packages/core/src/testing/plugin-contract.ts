@@ -6,6 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buybackOfferAt, validateBuybackPolicy } from '../buyback/policy';
+import { catalogProblems, type CategoryCatalog } from '../categories/catalog';
+import { categoryManifest, itemDisplay, ITEM_ART_KINDS } from '../categories/manifest';
 import type { CategoryPlugin, Item } from '../categories/plugin';
 import { assertValidPlugin, CategoryRegistry } from '../categories/registry';
 
@@ -16,6 +18,8 @@ export interface PluginContractFixtures {
   invalid: unknown[];
   /** An item that parses but must fail authentication. */
   authFailure?: { title: string; attributes: unknown };
+  /** The category's starting catalog: checked against the manifest, every unit must parse and authenticate. */
+  catalog?: CategoryCatalog;
 }
 
 export function runCategoryPluginContract(makePlugin: () => CategoryPlugin, fixtures: PluginContractFixtures): void {
@@ -103,6 +107,41 @@ export function runCategoryPluginContract(makePlugin: () => CategoryPlugin, fixt
       expect(typeof r.hazmat).toBe('boolean');
       expect(r.signatureRequiredAboveCents === null || typeof r.signatureRequiredAboveCents === 'bigint').toBe(true);
       expect(Array.isArray(r.blockedShipRegions)).toBe(true);
+    });
+
+    it('has a usable manifest (noun, shelves, art kind)', () => {
+      const m = categoryManifest(plugin);
+      expect(m.id).toBe(plugin.id);
+      expect(m.noun.one.length).toBeGreaterThan(0);
+      expect(m.noun.many.length).toBeGreaterThan(0);
+      expect(ITEM_ART_KINDS).toContain(m.art);
+    });
+
+    it('presentItem() (if provided) gives display fields the apps can lay out', () => {
+      if (!plugin.presentItem) return;
+      for (const f of fixtures.valid) {
+        const p = plugin.presentItem(plugin.itemSchema.parse(f.attributes));
+        const d = itemDisplay(f.title, p, categoryManifest(plugin).art);
+        expect(d.name.length).toBeGreaterThan(0);
+        expect(d.scale).toBeGreaterThan(0);
+        expect(ITEM_ART_KINDS).toContain(d.art.kind);
+        if (p.display?.scale !== undefined) expect(p.display.scale, 'display.scale is 0.1…1.1').toBe(d.scale);
+        for (const v of Object.values(d.art.hints)) expect(['string', 'number', 'boolean']).toContain(typeof v);
+      }
+    });
+
+    it('catalog (if given) is valid and every unit passes intake', async () => {
+      const catalog = fixtures.catalog;
+      if (!catalog) return;
+      expect(catalogProblems(catalog, categoryManifest(plugin))).toEqual([]);
+      for (const products of Object.values(catalog.pools)) {
+        for (const c of products) {
+          const parsed = plugin.itemSchema.safeParse(c.unitAttributes(0));
+          expect(parsed.success, `${c.key}: ${parsed.success ? '' : parsed.error.message}`).toBe(true);
+          const auth = await plugin.authenticate({ categoryId: plugin.id, title: c.title, attributes: parsed.data });
+          expect(auth.ok, `${c.key}: ${auth.reasons.join('; ')}`).toBe(true);
+        }
+      }
     });
 
     it('presentItem() (if provided) returns a card-ready description', () => {

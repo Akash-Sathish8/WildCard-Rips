@@ -1,32 +1,61 @@
 # Category plug-ins
 
-Every product vertical (fragrances, gold jewelry, watches, ...) is a plug-in that
-implements `CategoryPlugin` from `@rip/core`. The core never imports a category;
-apps register plug-ins in a `CategoryRegistry` at startup. `fragrances/` is the
-worked example.
+Every product vertical (fragrances, watches, bags, makeup, ...) is a plug-in that implements
+`CategoryPlugin` from `@rip/core`. Nothing else knows about a category: the core, the seed, the ops
+tools, the web app and the iOS app all read it through the registry and the manifests the API
+serves. `fragrances/` is the worked example; `_template/` is what new ones start from.
 
-**Rule:** adding a category must not require any change in `packages/core`. If it
-does, the interface is wrong. Fix the interface first, in its own change.
+**Rule:** adding a category must not require a change anywhere except its own folder and one
+entry in `apps/api/src/registry.ts`. If it does, the interface is wrong: fix the interface first,
+in its own change.
 
-## Adding a category
+## Adding a category (about 15 minutes to a first pack)
 
-1. Copy `_template/` to a new folder, e.g. `gold/`. Rename the package to
-   `@rip/category-gold` in `package.json`.
-2. Set `id` (a stable slug; it is stored on every item and pack) and `displayName`.
-3. Define `itemSchema` with zod: exactly the fields intake needs for one item.
-   Money fields are integer-cent strings; weights and contents are integers in
-   small units (for example millionths of a troy ounce). No floats.
-4. Implement `authenticate()` against a verifier interface you inject (assay lab,
-   hallmark registry, batch-code lookup). Return `ok: false` with reasons for a
-   failed check; throw only for infrastructure errors.
-5. Implement `priceOracle()` (and `valueFloor()` if the item has a hard floor such
-   as melt value). The core re-applies the floor to every quote. Leave it out when
-   there is no floor (fragrances have none); the core then stores none.
-6. Set `buybackPolicy`, `shippingRules` (hazmat, signature threshold, blocked
-   ship regions as ISO 3166-1/2 codes such as `US-AK`) and `restrictedRegions`
-   (where it may not be sold at all).
-7. Optionally implement `presentItem()` so the app can render item cards.
-8. Make the contract suite pass: `runCategoryPluginContract(() => createX(), fixtures)`
-   from `@rip/core/testing`, plus category-specific tests.
-9. Register it in `apps/api/src/registry.ts`. Per-region availability is the
-   `category:<id>` feature flag; no deploy needed to switch it off somewhere.
+```sh
+pnpm new:category watches "Watches" watch watches   # id, display name, noun, plural noun
+```
+
+That copies `_template/` to `packages/categories/watches`, renames everything, adds it to
+`INSTALLED_CATEGORIES` in `apps/api/src/registry.ts` and the API's dependencies, and runs
+`pnpm install`. Then, in the new `src/index.ts`:
+
+1. **Fields** (`itemSchema`, zod): exactly what intake captures for one unit. Money is integer-cent
+   strings; weights and sizes are integers in small units. No floats.
+2. **Manifest** (how the apps show it; all optional):
+   - `noun`: what one item is called in copy ("watch" / "watches").
+   - `shelves`: tabs on the Packs screen, e.g. `[{ id: 'him', label: 'For Him' }, { id: 'her', label: 'For Her', palette: 'rose' }]`.
+     Leave empty for one tab named after the category.
+   - `art`: what's drawn until an item has a photo: `watch`, `bag`, `lipstick`, `compact`, `sneaker`,
+     `ring`, `bottle` (adds glass and liquid; fragrance) or `object` (a neutral block).
+3. **Display** (`presentItem().display`): `brand`, `name`, `detail` (the line under the name), `highlight`
+   (the one badge on the art), `scale` (shelf height, 1 = full size), `heightCm` (AR), and art hints:
+   `{ kind: 'watch', hints: { tint: 'navy', accent: 'gold', variant: 'square' } }`. See
+   `docs/api-contract.md` (ItemDisplay) for every hint.
+4. **Authenticate** against a verifier interface you inject (serial lookup, lab report). Return
+   `ok: false` with reasons for a failed check; throw only for infrastructure errors.
+5. **Price**: `priceOracle()`, plus `valueFloor()` if the item has a hard floor such as melt value.
+6. **Rules**: `buybackPolicy`, `shippingRules` (hazmat, signature threshold, `blockedShipRegions`
+   as ISO 3166-1/2 codes, and `blockedRegionMessage`, e.g. "Nail polish ships by ground only"),
+   and `restrictedRegions` (where it may not be sold at all).
+7. **Catalog**: the starting stock in `data/catalog.json` (packs, each naming a pool and a shelf;
+   pools of products with a value and a unit count), mapped to the generic `CategoryCatalog` by
+   `parse<Name>Catalog()`. Keep the file in whatever shape is easiest to maintain.
+8. `pnpm --filter @rip/category-watches test`: the contract suite (`runCategoryPluginContract`)
+   checks the schema, auth, price, buyback, shipping, manifest, display and that every catalog
+   unit passes intake.
+9. `pnpm db:seed`: stocks only packs that don't exist yet (it skips existing slugs), solving each
+   pack's odds to 90% EV.
+
+Photos: add entries keyed by product key to `docs/bottle-images.json`. Until a product has one, the
+apps draw it by its art kind. The apps need no release: they read the new category, its shelves,
+noun and art from `GET /packs`. Switch it off per region without a deploy with the
+`category:<id>` feature flag.
+
+## What the apps rely on
+
+- `GET /categories` and `GET /packs` -> `categories`: the manifests (noun, shelves, art).
+- Every item card's `display`: layout and art. Apps never parse `facts` (those are for the item sheet).
+- Every pack's `shelf`, `shelfLabel` and `palette`.
+
+An app build that doesn't know an art kind draws it as `object`; an unknown palette draws as
+`standard`. So a category that needs a new kind of drawing still works in old builds.

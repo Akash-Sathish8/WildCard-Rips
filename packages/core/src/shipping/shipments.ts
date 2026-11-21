@@ -32,6 +32,10 @@ export interface ShipQuote {
   address: { recipientName: string | null; line1: string; line2: string | null; city: string; region: string; postalCode: string } | null;
   /** Why this can't ship yet, if it can't: ADDRESS_REQUIRED or SHIP_REGION_BLOCKED. */
   blockedReason: 'ADDRESS_REQUIRED' | 'SHIP_REGION_BLOCKED' | null;
+  /** Why the category can't ship to the address's region ("Fragrance ships by ground only"), when blocked and the category says. */
+  blockedMessage: string | null;
+  /** Hazardous goods (fragrance): ground shipping only. */
+  hazmat: boolean;
 }
 
 async function loadPullForShipping(db: CoreContext['db'], userId: string, pullId: string) {
@@ -46,6 +50,12 @@ async function loadPullForShipping(db: CoreContext['db'], userId: string, pullId
 
 function blockedRegions(ctx: CoreContext, categoryId: string): Set<string> {
   return new Set(ctx.registry.get(categoryId).shippingRules.blockedShipRegions);
+}
+
+/** The category's line for a blocked region, e.g. "Fragrance ships by ground only, so we can't ship to HI". */
+export function blockedRegionMessage(ctx: CoreContext, categoryId: string, region: string): string {
+  const rules = ctx.registry.get(categoryId).shippingRules;
+  return rules.blockedRegionMessage ? `${rules.blockedRegionMessage}, so we can't ship to ${region}` : `We can't ship this to ${region} yet`;
 }
 
 function regionBlocked(blocked: Set<string>, region: string): boolean {
@@ -68,6 +78,8 @@ export async function shipQuote(ctx: CoreContext, userId: string, pullId: string
       ? { recipientName: addr.recipientName, line1: addr.line1, line2: addr.line2, city: addr.city, region: addr.region, postalCode: addr.postalCode }
       : null,
     blockedReason,
+    blockedMessage: blockedReason === 'SHIP_REGION_BLOCKED' ? (ctx.registry.get(item.categoryId).shippingRules.blockedRegionMessage ?? null) : null,
+    hazmat: ctx.registry.get(item.categoryId).shippingRules.hazmat,
   };
 }
 
@@ -118,7 +130,7 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
         const [addr] = await tx.select().from(schema.addresses).where(eq(schema.addresses.userId, input.userId));
         if (!addr || !addr.recipientName) throw new DomainError('ADDRESS_REQUIRED', 'Add a shipping address first');
         if (regionBlocked(blocked, addr.region)) {
-          throw new DomainError('SHIP_REGION_BLOCKED', "Fragrance ships by ground only, so we can't ship to this state", { region: addr.region });
+          throw new DomainError('SHIP_REGION_BLOCKED', blockedRegionMessage(ctx, item.categoryId, addr.region), { region: addr.region });
         }
 
         const fee = shippingFeeFor(item.fmvCents ?? pull.fmvAtRevealCents);

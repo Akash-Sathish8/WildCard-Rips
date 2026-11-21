@@ -33,6 +33,8 @@ export interface IntakeInput {
   photos?: string[];
   /** Credit line shown with photos[0]. */
   photoCredit?: string | null;
+  /** Catalog product key (items.product_key), which the daily price feed matches on. */
+  productKey?: string | null;
 }
 
 export interface IntakeResult {
@@ -73,6 +75,7 @@ export async function intakeItem(ctx: CoreContext, actor: Actor, input: IntakeIn
         storageLocation: input.storageLocation ?? null,
         photos: input.photos ?? [],
         photoCredit: input.photoCredit ?? null,
+        productKey: input.productKey?.trim() || null,
       })
       .returning();
     await postInventoryIntake(tx, { itemId: row!.id, cost: input.costBasisCents });

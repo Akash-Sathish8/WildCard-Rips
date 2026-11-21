@@ -56,6 +56,18 @@ const EnvSchema = z.object({
   REVIEW_ACCOUNT_EMAIL: optional(z.string().email()),
   REVIEW_ACCOUNT_CODE: optional(z.string().regex(/^\d{6}$/, 'REVIEW_ACCOUNT_CODE must be 6 digits')),
   FRAGRANCE_BATCH_VERIFIER: z.enum(['fixture']).default('fixture'),
+  /**
+   * Shared secret the API Worker's cron sends to POST /internal/jobs/tick (header X-Job-Secret).
+   * Unset: the route answers 404 and no scheduled jobs run in this process.
+   */
+  JOB_SECRET: optional(z.string().min(32, 'JOB_SECRET must be at least 32 characters')),
+  /**
+   * Where the daily reprice gets prices: `csv:<https url>` (our feed format, see
+   * packages/core/src/pricing/feed.ts). Unset: the daily run only rebalances odds on current prices.
+   */
+  PRICE_FEED: optional(z.string().regex(/^csv:https:\/\/\S+$/, 'PRICE_FEED must look like csv:https://...')),
+  /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
+  REPRICE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(13),
   /** Sign in with Apple audience: the iOS bundle id. */
   APPLE_BUNDLE_ID: z.string().min(1).default('dev.akash.Rip'),
   /**

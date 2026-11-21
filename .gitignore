@@ -34,3 +34,6 @@ apps/site/.wrangler/
 # Local secrets for `wrangler pages dev` (ADMIN_PASSWORD)
 apps/site/.dev.vars*
 .wrangler/
+
+# Claude Code session worktrees (other sessions work in these)
+.claude/worktrees/

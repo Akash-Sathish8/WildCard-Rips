@@ -15,6 +15,7 @@
     "db:migrate": "pnpm --filter @rip/db migrate",
     "db:migrate:test": "pnpm --filter @rip/db migrate:test",
     "db:seed": "pnpm --filter @rip/api seed",
+    "new:category": "node tools/new-category.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {

@@ -256,6 +256,9 @@ button.ig-row:active:not(:disabled) {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+.card-fields-row.three {
+  grid-template-columns: 1.2fr 1fr 1fr;
+}
 .card-field {
   height: 48px;
   padding: 0 14px;
@@ -269,6 +272,24 @@ button.ig-row:active:not(:disabled) {
 .card-field iframe {
   width: 100% !important;
   height: 28px !important;
+}
+/* Name and ZIP: our own inputs, drawn like the frames beside them (light in both themes). */
+.card-input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  color: #111111;
+  font-size: 17px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.card-input::placeholder {
+  color: #8a8a8a;
+}
+.card-input:focus-visible {
+  box-shadow: inset 0 0 0 1.5px #8a8a8a;
 }
 .card-fields-spinner {
   position: absolute;

@@ -120,6 +120,8 @@ export const api = {
   saveEligibility: (region: string, acceptTerms: boolean) => send<{ user: User }>('PUT', '/me/eligibility', { body: { region, acceptTerms } }),
   saveAddress: (a: { line1: string; line2: string | null; city: string; region: string; postalCode: string; recipientName?: string | null }) =>
     send<{ user: User }>('PUT', '/me/address', { body: a }),
+  /** Legal name and birthday (YYYY-MM-DD), asked before the first ID check. Locked once verified. */
+  updateProfile: (p: { legalFirstName: string; legalLastName: string; dateOfBirth: string }) => send<{ user: User }>('PUT', '/me/profile', { body: p }),
   completeOnboarding: () => send<{ user: User }>('POST', '/me/onboarding/complete', { body: {} }),
   setUsername: (username: string) => send<{ user: User }>('PUT', '/me/username', { body: { username } }),
   setCollectionPublic: (isPublic: boolean) => send<{ user: User }>('PUT', '/me/collection/visibility', { body: { public: isPublic } }),
@@ -164,8 +166,8 @@ export const api = {
       idempotencyKey,
     }),
   /** Charge the card fields' single-use token for this deposit (NMI). A decline is a PAYMENT_DECLINED error. */
-  payDeposit: (id: string, paymentToken: string) =>
-    send<{ deposit: Deposit; balanceCents: string }>('POST', `/wallet/deposits/${id}/pay`, { body: { paymentToken } }),
+  payDeposit: (id: string, paymentToken: string, billing?: { cardholderName: string; billingZip: string }) =>
+    send<{ deposit: Deposit; balanceCents: string }>('POST', `/wallet/deposits/${id}/pay`, { body: { paymentToken, ...billing } }),
   depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
   withdraw: (amountCents: string, idempotencyKey: string) =>
     send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents }, idempotencyKey }),

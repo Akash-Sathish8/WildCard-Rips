@@ -1,10 +1,12 @@
 /**
  * OWNER: wallet. NMI's card fields (Collect.js, inline) inside the Add funds sheet. The card number,
  * expiry and CVV are typed into NMI's frames, never into this page; `tokenize()` turns them into a
- * single-use token that the API charges (POST /wallet/deposits/:id/pay).
+ * single-use token that the API charges (POST /wallet/deposits/:id/pay). The cardholder's name and
+ * billing ZIP sit beside them as plain inputs, for the processor's address check.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { CardForm } from '../../api/types';
+import { isValidPostalCode } from '../../lib/rules';
 
 interface CollectJsResponse {
   token?: string;
@@ -23,9 +25,22 @@ declare global {
 }
 
 export interface CardFieldsHandle {
-  /** Resolves with a single-use token, or rejects with a message for the user. */
-  tokenize(): Promise<string>;
+  /** Resolves with a single-use token (and the typed name and ZIP), or rejects with a message for the user. */
+  tokenize(): Promise<CardTokenResult>;
 }
+
+export interface CardTokenResult {
+  token: string;
+  cardholderName: string;
+  billingZip: string;
+}
+
+/** Collect.js's three fields; each must have reported valid before a token is asked for. */
+export const CARD_FIELDS = ['ccnumber', 'ccexp', 'cvv'] as const;
+const CHECK_CARD = 'Check your card number, expiry and CVV.';
+
+/** True once every card field has said it is valid (an untouched field hasn't said anything). */
+export const cardFieldsValid = (valid: Record<string, boolean>): boolean => CARD_FIELDS.every((f) => valid[f] === true);
 
 let loaded: { key: string; promise: Promise<CollectJs> } | null = null;
 
@@ -60,8 +75,18 @@ const css = {
   padding: '0',
 };
 
-export const CardFields = forwardRef<CardFieldsHandle, { form: CardForm; disabled?: boolean }>(function CardFields({ form, disabled }, ref) {
+export interface CardFieldsProps {
+  form: CardForm;
+  disabled?: boolean;
+  /** Prefills: the legal name and the saved address's ZIP, when there are any. */
+  defaultName?: string;
+  defaultZip?: string;
+}
+
+export const CardFields = forwardRef<CardFieldsHandle, CardFieldsProps>(function CardFields({ form, disabled, defaultName = '', defaultZip = '' }, ref) {
   const [ready, setReady] = useState(false);
+  const [name, setName] = useState(defaultName);
+  const [zip, setZip] = useState(defaultZip);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<{ resolve: (t: string) => void; reject: (e: Error) => void } | null>(null);
   const valid = useRef<Record<string, boolean>>({});
@@ -86,6 +111,11 @@ export const CardFields = forwardRef<CardFieldsHandle, { form: CardForm; disable
           fieldsAvailableCallback: () => alive && setReady(true),
           validationCallback: (field: string, ok: boolean) => {
             valid.current[field] = ok;
+            // Collect.js found a bad field mid-request and won't call back: stop the spinner now.
+            if (!ok && pending.current) {
+              pending.current.reject(new Error(CHECK_CARD));
+              pending.current = null;
+            }
           },
           timeoutDuration: 15000,
           timeoutCallback: () => {
@@ -106,22 +136,51 @@ export const CardFields = forwardRef<CardFieldsHandle, { form: CardForm; disable
   }, [form]);
 
   useImperativeHandle(ref, () => ({
-    tokenize: () =>
-      new Promise<string>((resolve, reject) => {
-        const collect = window.CollectJS;
-        if (!collect || !ready) return reject(new Error('The card form is still loading.'));
-        if (Object.values(valid.current).some((ok) => !ok)) return reject(new Error('Check your card details.'));
+    tokenize: async () => {
+      const collect = window.CollectJS;
+      if (!collect || !ready) throw new Error('The card form is still loading.');
+      const cardholderName = name.trim().replace(/\s+/g, ' ');
+      if (cardholderName.length < 2) throw new Error('Enter the name on the card.');
+      if (!isValidPostalCode(zip)) throw new Error('Enter the billing ZIP.');
+      // The field typed in last reports on blur, a moment after the tap: give it that moment.
+      for (let i = 0; i < 4 && !cardFieldsValid(valid.current); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!cardFieldsValid(valid.current)) throw new Error(CHECK_CARD);
+      const token = await new Promise<string>((resolve, reject) => {
         pending.current = { resolve, reject };
         collect.startPaymentRequest();
-      }),
+      });
+      return { token, cardholderName, billingZip: zip };
+    },
   }));
 
   return (
     <div className={`card-fields${disabled ? ' disabled' : ''}`} aria-busy={!ready}>
+      <input
+        className="card-field card-input"
+        placeholder="Name on card"
+        aria-label="Name on card"
+        autoComplete="cc-name"
+        autoCapitalize="words"
+        autoCorrect="off"
+        spellCheck={false}
+        value={name}
+        disabled={disabled}
+        onChange={(e) => setName(e.target.value)}
+      />
       <div className="card-field" id="card-number" />
-      <div className="card-fields-row">
+      <div className="card-fields-row three">
         <div className="card-field" id="card-exp" />
         <div className="card-field" id="card-cvv" />
+        <input
+          className="card-field card-input"
+          placeholder="ZIP"
+          aria-label="Billing ZIP"
+          autoComplete="postal-code"
+          inputMode="numeric"
+          value={zip}
+          disabled={disabled}
+          onChange={(e) => setZip(e.target.value.replace(/\D/g, '').slice(0, 5))}
+        />
       </div>
       {!ready && !error && <span className="spinner card-fields-spinner" aria-label="Loading card form" />}
       {error && (

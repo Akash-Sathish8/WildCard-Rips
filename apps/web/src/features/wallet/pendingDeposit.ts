@@ -39,3 +39,64 @@ export function clearPendingDeposit(): void {
     // Nothing to clear.
   }
 }
+
+/**
+ * "Pay and open" across Coinflow's redirect: the pack page opens the box by itself only when this
+ * tab started that payment and /wallet/return saw it credited. A bare `?resume=open` link (someone
+ * else's, or a stale one) never buys anything without a tap.
+ */
+interface ResumeToken {
+  depositId: string;
+  /** The pack page's path, e.g. /packs/ace-reserve. */
+  path: string;
+  credited: boolean;
+}
+
+const RESUME_KEY = 'wallet.resumeOpen';
+
+const pathOf = (to: string) => to.split(/[?#]/)[0]!;
+
+function readResumeToken(): ResumeToken | null {
+  try {
+    const raw = sessionStorage.getItem(RESUME_KEY);
+    if (!raw) return null;
+    const t = JSON.parse(raw) as Partial<ResumeToken>;
+    if (typeof t.depositId !== 'string' || typeof t.path !== 'string') return null;
+    return { depositId: t.depositId, path: t.path, credited: t.credited === true };
+  } catch {
+    return null;
+  }
+}
+
+function writeResumeToken(t: ResumeToken): void {
+  try {
+    sessionStorage.setItem(RESUME_KEY, JSON.stringify(t));
+  } catch {
+    // No storage: the player taps Open pack once they're back.
+  }
+}
+
+/** DepositSheet, just before it hands the tab to the hosted checkout for "Pay and open". */
+export function saveResumeToken(depositId: string, resumeTo: string): void {
+  writeResumeToken({ depositId, path: pathOf(resumeTo), credited: false });
+}
+
+/** /wallet/return, once that deposit has succeeded. */
+export function markResumeCredited(depositId: string): void {
+  const t = readResumeToken();
+  if (t?.depositId === depositId) writeResumeToken({ ...t, credited: true });
+}
+
+/** The pack page: may `?resume=open` open the box at this path without a tap? Doesn't consume it. */
+export function resumeAllowed(path: string): boolean {
+  const t = readResumeToken();
+  return t !== null && t.credited && t.path === pathOf(path);
+}
+
+export function clearResumeToken(): void {
+  try {
+    sessionStorage.removeItem(RESUME_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}

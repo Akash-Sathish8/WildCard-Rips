@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
 import { useSearchParams } from 'react-router';
-import { api } from '../../api/client';
+import { ApiError, api } from '../../api/client';
 import type { Wallet, WalletTransaction } from '../../api/types';
 import { PrimaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
@@ -25,6 +25,8 @@ import {
 import type { IdentitySession } from '../../api/types';
 import { Alert, openHosted } from './ui';
 import { IdentitySheet, WithdrawSheet } from './Withdraw';
+import { IdentityDetailsSheet } from './IdentityDetailsSheet';
+import { missingDetails, type IdentityDetail } from './identityDetails';
 import './wallet.css';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
@@ -53,6 +55,8 @@ export default function WalletView() {
   const [withdrawing, setWithdrawing] = useState(false);
   const [payoutLabel, setPayoutLabel] = useState<string | null>(null);
   const [idMessage, setIdMessage] = useState<string | null>(null);
+  // The ID check needs details sign-up skipped: ask for them, then run it again (with the SSN digits, if typed).
+  const [details, setDetails] = useState<{ missing: IdentityDetail[]; ssn: string | null } | null>(null);
 
   const depositing = params.get('sheet') === 'deposit';
   const setDepositing = (on: boolean) =>
@@ -85,7 +89,8 @@ export default function WalletView() {
   const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
 
   const withdrawFooter = (() => {
-    if (wallet?.withdrawalsEnabled !== true) return 'Opens after ID verification.';
+    if (!wallet) return '';
+    if (!wallet.withdrawalsEnabled) return 'Withdrawals are paused right now.';
     const parts: string[] = [];
     if (unplayed > 0n) parts.push(`${formatMoney(unplayed)} from deposits is still to play.`);
     if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
@@ -110,6 +115,16 @@ export default function WalletView() {
     await load();
   };
 
+  /** Runs the ID check; when it still needs the legal name, birthday or address, asks for them first. */
+  const checkIdentity = async (ssn: string | null) => {
+    try {
+      await afterIdentity(await api.startIdentityCheck(ssn));
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'IDENTITY_DETAILS_REQUIRED')) throw e;
+      setDetails({ missing: missingDetails(e.details.missing, app.user), ssn });
+    }
+  };
+
   /** ID check first (once), then a bank account or debit card (once), then the amount. */
   const startWithdraw = async () => {
     setCheckingId(true);
@@ -120,14 +135,14 @@ export default function WalletView() {
           if (wallet?.payoutMode === 'manual') {
             // People check IDs by email: nothing to type here.
             if (wallet.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
-            else await afterIdentity(await api.startIdentityCheck(null));
+            else await checkIdentity(null);
             return;
           }
           setAskingSSN(true);
           return;
         case 'pending':
           // Still running, or the user hasn't finished the ID page (or the email check) yet.
-          await afterIdentity(await api.startIdentityCheck(null));
+          await checkIdentity(null);
           return;
         case 'verified':
           break;
@@ -209,7 +224,7 @@ export default function WalletView() {
             </div>
           )}
         </div>
-        <p className="ig-footer">{withdrawFooter}</p>
+        {withdrawFooter && <p className="ig-footer">{withdrawFooter}</p>}
       </section>
 
       <DepositSheet
@@ -232,8 +247,7 @@ export default function WalletView() {
             onClose={closeAndReload(() => setAskingSSN(false))}
             onSubmit={async (ssn) => {
               try {
-                const session = await api.startIdentityCheck(ssn);
-                await afterIdentity(session);
+                await checkIdentity(ssn);
                 return null;
               } catch (e) {
                 return message(e);
@@ -242,6 +256,19 @@ export default function WalletView() {
           />
         </>
       )}
+      <IdentityDetailsSheet
+        open={details !== null}
+        missing={details?.missing ?? null}
+        onClose={() => setDetails(null)}
+        onDone={() => {
+          const ssn = details?.ssn ?? null;
+          setDetails(null);
+          setCheckingId(true);
+          checkIdentity(ssn)
+            .catch((e: unknown) => setIdMessage(message(e)))
+            .finally(() => setCheckingId(false));
+        }}
+      />
       <Alert title="Withdraw" message={idMessage} onDismiss={() => setIdMessage(null)} />
     </main>
   );

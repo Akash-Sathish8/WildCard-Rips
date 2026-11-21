@@ -10,7 +10,7 @@ import { api } from '../../api/client';
 import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents } from '../../lib/money';
-import { clearPendingDeposit, readPendingDeposit } from './pendingDeposit';
+import { clearPendingDeposit, markResumeCredited, readPendingDeposit } from './pendingDeposit';
 import './wallet.css';
 
 type Phase = { kind: 'checking' } | { kind: 'declined' } | { kind: 'waiting' };
@@ -42,6 +42,8 @@ export default function WalletReturn() {
         if (!res || cancelled) continue;
         if (res.deposit.status === 'succeeded') {
           clearPendingDeposit();
+          // Only a credited "Pay and open" may open the box without another tap.
+          markResumeCredited(pending.depositId);
           appRef.current.applyBalance(cents(res.balanceCents));
           navigate(pending.resumeTo, { replace: true });
           return;

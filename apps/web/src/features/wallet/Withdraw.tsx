@@ -76,8 +76,26 @@ export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onCl
   );
 }
 
+interface WithdrawSheetProps {
+  open: boolean;
+  onClose: () => void;
+  withdrawable: Cents;
+  destination: string;
+}
+
 /** How much to cash out. Only money that has been played (and sell-backs) can go. */
-export function WithdrawSheet({ open, onClose, withdrawable, destination }: { open: boolean; onClose: () => void; withdrawable: Cents; destination: string }) {
+export function WithdrawSheet(props: WithdrawSheetProps) {
+  // A fresh sheet (amount, key, Requested state) every time it opens, like a SwiftUI sheet's @State.
+  return (
+    <Sheet open={props.open} onClose={props.onClose} label="Withdraw" detent="medium">
+      <div className="ios-sheet">
+        <WithdrawBody {...props} />
+      </div>
+    </Sheet>
+  );
+}
+
+function WithdrawBody({ onClose, withdrawable, destination }: WithdrawSheetProps) {
   const app = useApp();
   const [text, setText] = useState('');
   const [working, setWorking] = useState(false);
@@ -114,68 +132,66 @@ export function WithdrawSheet({ open, onClose, withdrawable, destination }: { op
   };
 
   return (
-    <Sheet open={open} onClose={onClose} label="Withdraw" detent="medium">
-      <div className="ios-sheet">
-        <SheetBar className="wallet-bar" title="Withdraw" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
-        <form
-          className="ios-sheet-body"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (allowed && !working && !done) void submit();
+    <>
+      <SheetBar className="wallet-bar" title="Withdraw" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
+      <form
+        className="ios-sheet-body"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (allowed && !working && !done) void submit();
+        }}
+      >
+        <div>
+          <p className="t-value" style={{ margin: 0 }}>
+            {formatMoney(amount)}
+          </p>
+          <p className="t-subheadline secondary" style={{ margin: '20px 0 0' }}>
+            Up to {formatMoney(withdrawable)}
+          </p>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <BankIcon size={18} />
+          <span className="t-subheadline" style={{ flex: 1 }}>
+            {destination}
+          </span>
+          <button type="button" className="t-subheadline" disabled={working || done} onClick={() => void changeAccount()}>
+            Change
+          </button>
+        </div>
+        <input
+          className="field-card"
+          inputMode="decimal"
+          placeholder="Amount"
+          aria-label="Amount"
+          value={text}
+          disabled={working || done}
+          onChange={(e) => {
+            setText(e.target.value);
+            setKey(newIdempotencyKey('withdraw'));
+            setError(null);
           }}
-        >
-          <div>
-            <p className="t-value" style={{ margin: 0 }}>
-              {formatMoney(amount)}
-            </p>
-            <p className="t-subheadline secondary" style={{ margin: '20px 0 0' }}>
-              Up to {formatMoney(withdrawable)}
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <BankIcon size={18} />
-            <span className="t-subheadline" style={{ flex: 1 }}>
-              {destination}
-            </span>
-            <button type="button" className="t-subheadline" disabled={working || done} onClick={() => void changeAccount()}>
-              Change
-            </button>
-          </div>
-          <input
-            className="field-card"
-            inputMode="decimal"
-            placeholder="Amount"
-            aria-label="Amount"
-            value={text}
-            disabled={working || done}
-            onChange={(e) => {
-              setText(e.target.value);
-              setKey(newIdempotencyKey('withdraw'));
-              setError(null);
-            }}
-          />
-          {error ? (
-            <p className="ios-sheet-error" role="alert">
-              {error}
-            </p>
-          ) : text !== '' && amount < MIN_WITHDRAWAL ? (
-            <p className="ios-sheet-note">Minimum $10.00</p>
-          ) : null}
-          <div className="spacer" />
-          {done ? (
-            <>
-              <p className="ios-sheet-note">Requested. We’ll send it within a few business days.</p>
-              <PrimaryButton type="button" onClick={onClose}>
-                Done
-              </PrimaryButton>
-            </>
-          ) : (
-            <PrimaryButton type="submit" loading={working} disabled={!allowed}>
-              Withdraw {formatMoney(amount)}
+        />
+        {error ? (
+          <p className="ios-sheet-error" role="alert">
+            {error}
+          </p>
+        ) : text !== '' && amount < MIN_WITHDRAWAL ? (
+          <p className="ios-sheet-note">Minimum $10.00</p>
+        ) : null}
+        <div className="spacer" />
+        {done ? (
+          <>
+            <p className="ios-sheet-note">Requested. We’ll send it within a few business days.</p>
+            <PrimaryButton type="button" onClick={onClose}>
+              Done
             </PrimaryButton>
-          )}
-        </form>
-      </div>
-    </Sheet>
+          </>
+        ) : (
+          <PrimaryButton type="submit" loading={working} disabled={!allowed}>
+            Withdraw {formatMoney(amount)}
+          </PrimaryButton>
+        )}
+      </form>
+    </>
   );
 }

@@ -8,7 +8,10 @@ import './app/shell.css';
 import { App } from './app/App';
 import { AppProvider } from './app/model';
 import { applyParity } from './app/parity';
+import { ErrorBoundary } from './app/ErrorBoundary';
+import { installPreloadRecovery } from './app/recovery';
 
+installPreloadRecovery();
 applyParity();
 
 const queryClient = new QueryClient({
@@ -21,9 +24,11 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <AppProvider>
-          <App />
-        </AppProvider>
+        <ErrorBoundary>
+          <AppProvider>
+            <App />
+          </AppProvider>
+        </ErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

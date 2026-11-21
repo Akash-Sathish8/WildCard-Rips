@@ -6,15 +6,9 @@
 
 :root {
   /* UIColor.secondaryLabel: List section headers and footers. */
-  --ios-secondary-label: rgb(60 60 67 / 0.6);
+  --ios-secondary-label: var(--text-secondary);
   /* List row separators. */
-  --ios-separator: rgb(0 0 0 / 0.09);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ios-secondary-label: rgb(235 235 245 / 0.6);
-    --ios-separator: rgb(255 255 255 / 0.14);
-  }
+  --ios-separator: var(--hairline-strong);
 }
 
 /* ---------------------------------------------------------------- Inset-grouped list */

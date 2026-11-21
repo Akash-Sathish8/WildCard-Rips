@@ -13,9 +13,9 @@ import { cents, formatMoney, type Cents } from '../../lib/money';
 import { CollectorSearch } from '../collectors/CollectorSearch';
 import { UsernameEditorInSheet } from '../collectors/UsernameEditor';
 import { DepositSheet } from '../wallet/DepositSheet';
-import { useDarkMode, useStableCallback } from './chrome';
+import { useStableCallback } from './chrome';
 import { CollectionItemSheet } from './CollectionItemSheet';
-import { SHELF_DARK, SHELF_LIGHT, ShelfWall } from './ShelfArt';
+import { SHELF_DARK, ShelfWall } from './ShelfArt';
 import { CollectionShelves } from './ShelfScene';
 import { perShelfFor, ShelfMetrics } from './shelfLayout';
 import { ARIcon, PeopleIcon, WalletBifoldIcon } from './icons';
@@ -32,8 +32,7 @@ interface Holdings {
 export default function CollectionView() {
   const noun = useNoun();
   const app = useApp();
-  const dark = useDarkMode();
-  const palette = dark ? SHELF_DARK : SHELF_LIGHT;
+  const palette = SHELF_DARK;
   const [params, setParams] = useSearchParams();
   const deepSheet = useRef(params.get('sheet'));
 
@@ -173,7 +172,6 @@ export default function CollectionView() {
               loaded={holdings !== null}
               metrics={metrics}
               palette={palette}
-              dark={dark}
               onSelect={setSelected}
             />
           ) : null}

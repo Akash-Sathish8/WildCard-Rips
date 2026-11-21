@@ -80,7 +80,8 @@ function MainTabs() {
       </Lazy>
       <nav className="tabbar" aria-label="Main">
         <span className="tabbar-brand" aria-hidden="true">
-          WildCard
+          <img src="/img/card.webp" alt="" width={22} height={27} />
+          Wildcard
         </span>
         {TABS.map(({ to, label, Icon }) => (
           <NavLink key={to} to={to} className="tab">

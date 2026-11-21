@@ -17,7 +17,6 @@ export function CollectionShelves({
   loaded,
   metrics,
   palette,
-  dark,
   onSelect,
 }: {
   pulls: PullView[];
@@ -25,7 +24,6 @@ export function CollectionShelves({
   loaded: boolean;
   metrics: ShelfMetrics;
   palette: ShelfPalette;
-  dark: boolean;
   onSelect: (pull: PullView) => void;
 }) {
   // Bottles on the first shelves rise into place once, the first time they show.
@@ -46,7 +44,6 @@ export function CollectionShelves({
           index={index}
           metrics={metrics}
           palette={palette}
-          dark={dark}
           visible={index > 1 || appeared}
           onSelect={onSelect}
         >
@@ -71,7 +68,6 @@ function ShelfRow({
   index,
   metrics: m,
   palette,
-  dark,
   visible,
   onSelect,
   children,
@@ -80,21 +76,18 @@ function ShelfRow({
   index: number;
   metrics: ShelfMetrics;
   palette: ShelfPalette;
-  dark: boolean;
   visible: boolean;
   onSelect: (pull: PullView) => void;
   children?: ReactNode;
 }) {
   return (
     <div className="shelf-row" style={{ width: m.width, height: m.rowHeight }}>
-      {dark && (
-        // Display light: the wall behind the bottles glows, warmest at the board.
-        <div
-          className="shelf-glow"
-          style={{ left: m.inset, width: m.shelfWidth, height: m.bay, '--glow-r': `${m.shelfWidth * 0.62}px` } as CSSProperties}
-          aria-hidden="true"
-        />
-      )}
+      {/* Display light: the wall behind the bottles glows, warmest at the board. */}
+      <div
+        className="shelf-glow"
+        style={{ left: m.inset, width: m.shelfWidth, height: m.bay, '--glow-r': `${m.shelfWidth * 0.62}px` } as CSSProperties}
+        aria-hidden="true"
+      />
       <ShelfBoard metrics={m} palette={palette} seed={index * 7} top={m.bay} />
       {/* Reflections stop at the board's front edge. */}
       <div className="shelf-bottles" style={{ height: m.bay + m.topDepth }}>

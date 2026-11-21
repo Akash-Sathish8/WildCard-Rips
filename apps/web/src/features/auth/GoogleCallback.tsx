@@ -97,9 +97,9 @@ export default function GoogleCallback() {
       ) : (
         <div className="unavailable">
           <h1>{view === 'done' ? 'You can close this window' : 'Nothing to finish here'}</h1>
-          <p>{view === 'done' ? 'Go back to WildCard to carry on.' : 'This sign-in window isn’t needed any more.'}</p>
+          <p>{view === 'done' ? 'Go back to Wildcard to carry on.' : 'This sign-in window isn’t needed any more.'}</p>
           <a className="btn btn-primary" href="/">
-            <span>Back to WildCard</span>
+            <span>Back to Wildcard</span>
           </a>
         </div>
       )}

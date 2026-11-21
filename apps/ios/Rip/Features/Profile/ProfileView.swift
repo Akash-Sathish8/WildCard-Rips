@@ -240,10 +240,15 @@ struct FairnessView: View {
                             }
                             Spacer()
                             if let seed = pull.fairness.serverSeed {
-                                let ok = FairnessVerifier.verify(pull.fairness, serverSeed: seed).isValid
-                                Label(ok ? "Verified" : "Mismatch", systemImage: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                                    .font(.ripCaption)
-                                    .foregroundStyle(ok ? Theme.positive : Theme.negative)
+                                let report = FairnessVerifier.verify(pull.fairness, serverSeed: seed)
+                                if report.isValid || report.isFailed {
+                                    let ok = report.isValid
+                                    Label(ok ? "Verified" : "Mismatch", systemImage: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                                        .font(.ripCaption)
+                                        .foregroundStyle(ok ? Theme.positive : Theme.negative)
+                                } else {
+                                    Text("Not checked").font(.ripCaption).foregroundStyle(Theme.textTertiary)
+                                }
                             } else {
                                 Text("Seed active").font(.ripCaption).foregroundStyle(Theme.textTertiary)
                             }

@@ -17,13 +17,19 @@ nonisolated enum FairnessVerifier {
         let selectedItemId: String
     }
 
+    /// The draw checks are nil when they couldn't run (no pool on the pull): "not checked", never failed.
     struct Report: Equatable, Sendable {
         let commitmentMatches: Bool
-        let hmacMatches: Bool
-        let rollMatches: Bool
-        let winnerMatches: Bool
+        let hmacMatches: Bool?
+        let rollMatches: Bool?
+        let winnerMatches: Bool?
         let recomputed: Draw?
-        var isValid: Bool { commitmentMatches && hmacMatches && rollMatches && winnerMatches }
+        /// The draw wasn't re-run because the pool is missing.
+        var isIncomplete: Bool { hmacMatches == nil || rollMatches == nil || winnerMatches == nil }
+        /// Every check ran and passed.
+        var isValid: Bool { commitmentMatches && hmacMatches == true && rollMatches == true && winnerMatches == true }
+        /// A check ran and failed. An incomplete report with a good commitment hasn't failed.
+        var isFailed: Bool { !commitmentMatches || hmacMatches == false || rollMatches == false || winnerMatches == false }
     }
 
     static func sha256Hex(_ text: String) -> String {
@@ -74,8 +80,12 @@ nonisolated enum FairnessVerifier {
     /// Verify a pull's proof. Requires the revealed server seed.
     static func verify(_ proof: FairnessProof, serverSeed: String) -> Report {
         let commitment = sha256Hex(serverSeed) == proof.serverSeedHash
-        guard let pool = proof.poolSnapshot,
-              let d = draw(serverSeed: serverSeed, clientSeed: proof.clientSeed, nonce: proof.nonce, pool: pool) else {
+        guard let pool = proof.poolSnapshot else {
+            // Lists (GET /vault) leave the pool out: nothing to re-run, which is not a failure.
+            return Report(commitmentMatches: commitment, hmacMatches: nil, rollMatches: nil, winnerMatches: nil, recomputed: nil)
+        }
+        guard let d = draw(serverSeed: serverSeed, clientSeed: proof.clientSeed, nonce: proof.nonce, pool: pool) else {
+            // A pool that is there but empty or weightless can't have produced this pull.
             return Report(commitmentMatches: commitment, hmacMatches: false, rollMatches: false, winnerMatches: false, recomputed: nil)
         }
         return Report(

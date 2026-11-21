@@ -70,6 +70,22 @@ import Testing
         #expect(!FairnessVerifier.verify(proof, serverSeed: tampered).isValid)
     }
 
+    @Test func missingPoolIsNotCheckedNotFailed() throws {
+        let pool = (0..<4).map { PoolEntry(itemId: "item-\($0)", weight: $0 + 1) }
+        let seed = String(repeating: "0f", count: 32)
+        let d = try #require(FairnessVerifier.draw(serverSeed: seed, clientSeed: "abc", nonce: 1, pool: pool))
+        // As GET /vault returns it: seed revealed, no pool.
+        let listed = FairnessProof(serverSeedHash: FairnessVerifier.sha256Hex(seed), clientSeed: "abc", nonce: 1, hmacHex: d.hmacHex,
+                                   roll: String(d.roll), totalWeight: String(d.totalWeight), selectedIndex: d.selectedIndex,
+                                   serverSeed: seed, poolSize: 4, poolSnapshot: nil, selectedItemId: d.selectedItemId)
+        let report = FairnessVerifier.verify(listed, serverSeed: seed)
+        #expect(report.commitmentMatches)
+        #expect(report.hmacMatches == nil && report.rollMatches == nil && report.winnerMatches == nil)
+        #expect(report.isIncomplete && !report.isFailed && !report.isValid)
+        // A wrong seed still fails on the commitment alone.
+        #expect(FairnessVerifier.verify(listed, serverSeed: String(repeating: "1f", count: 32)).isFailed)
+    }
+
     @Test func frequenciesFollowWeights() throws {
         let pool = [PoolEntry(itemId: "a", weight: 1), PoolEntry(itemId: "b", weight: 3)]
         let seed = String(repeating: "7a", count: 32)

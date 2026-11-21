@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { checkLedgerInvariants, ensureSystemAccounts, setKycStatus, type Alert, type CoreContext, type PaymentsProvider, type TokenCharge } from '@rip/core';
+import { checkLedgerInvariants, ensureSystemAccounts, setKycStatus, type Alert, type CoreContext, type Payer, type PaymentsProvider, type TokenCharge } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
@@ -29,7 +29,7 @@ const PASSWORD = 'correct horse battery';
 const FORM = { provider: 'nmi', tokenizationKey: 'tok-public', scriptUrl: 'https://secure.nmi.com/token/Collect.js' };
 
 /** Tokens decide the outcome: `ok-token-<id>` approves as transaction <id>; anything else declines. */
-const charges: { depositId: string; token: string }[] = [];
+const charges: { depositId: string; token: string; payer: Payer }[] = [];
 const refunded: string[] = [];
 let chargedAmountOverride: bigint | null = null;
 const nmiLike: PaymentsProvider = {
@@ -37,8 +37,8 @@ const nmiLike: PaymentsProvider = {
   async createPayment() {
     return { providerRef: null, checkoutUrl: null, cardForm: FORM, settled: false };
   },
-  async chargeToken({ depositId, amount, token }): Promise<TokenCharge> {
-    charges.push({ depositId, token });
+  async chargeToken({ depositId, amount, token, payer }): Promise<TokenCharge> {
+    charges.push({ depositId, token, payer });
     if (token.startsWith('ok-token-')) return { approved: true, paymentId: token.slice('ok-token-'.length), amountCents: chargedAmountOverride ?? amount };
     return { approved: false, reason: 'DECLINE', paymentId: null };
   },
@@ -81,7 +81,9 @@ afterAll(async () => {
   await handle.close();
 });
 
-const auth = (extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...extra });
+/** The app here is a build that shows card fields (it says so with X-Rip-Card-Form). */
+const CARD_APP = { 'x-rip-client': 'ios', 'x-rip-card-form': '1' };
+const auth = (extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...CARD_APP, ...extra });
 const balance = async () => BigInt((await app.inject({ method: 'GET', url: '/wallet', headers: auth() })).json().balanceCents);
 const row = async (id: string) => (await handle.db.select().from(schema.deposits).where(eq(schema.deposits.id, id)))[0]!;
 
@@ -90,7 +92,8 @@ async function deposit(amountCents: string) {
   expect(res.statusCode).toBe(200);
   return res.json() as { deposit: { id: string; status: string }; cardForm: typeof FORM | null; checkoutUrl: string | null };
 }
-const pay = (id: string, paymentToken: string) => app.inject({ method: 'POST', url: `/wallet/deposits/${id}/pay`, headers: auth(), payload: { paymentToken } });
+const pay = (id: string, paymentToken: string, extra: Record<string, string> = {}) =>
+  app.inject({ method: 'POST', url: `/wallet/deposits/${id}/pay`, headers: auth(), payload: { paymentToken, ...extra } });
 
 function webhook(event: Record<string, unknown>, key = SIGNING_KEY) {
   const body = JSON.stringify(event);
@@ -183,6 +186,30 @@ describe('NMI card deposits', () => {
     expect((await row(d.deposit.id)).status).toBe('pending');
   });
 
+  it('tells app builds without card fields to use the web, without opening a deposit', async () => {
+    const before = (await handle.db.select().from(schema.deposits)).length;
+    for (const headers of [{ 'x-rip-client': '' }, { 'x-rip-client': 'ios', 'x-rip-card-form': '0' }]) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/wallet/deposit',
+        headers: { authorization: `Bearer ${token}`, ...REGION, ...headers, 'idempotency-key': `dep-${randomUUID()}` },
+        payload: { amountCents: '2500' },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error).toMatchObject({ code: 'CARD_FORM_UNSUPPORTED', message: 'Add funds on the web for now.' });
+    }
+    expect((await handle.db.select().from(schema.deposits)).length).toBe(before);
+  });
+
+  it('passes the typed cardholder name and billing ZIP to the processor, else the legal name', async () => {
+    const d = await deposit('2500');
+    expect((await pay(d.deposit.id, 'bad-card-token', { cardholderName: '  Ann  Marie Lee ', billingZip: '10001' })).statusCode).toBe(402);
+    expect(charges.at(-1)!.payer).toMatchObject({ firstName: 'Ann Marie', lastName: 'Lee', billingZip: '10001', address: { postalCode: '27514' } });
+    expect((await pay(d.deposit.id, 'bad-card-token', { billingZip: 'nope' })).statusCode).toBe(400);
+    await pay(d.deposit.id, 'ok-token-8001');
+    expect(charges.at(-1)!.payer).toMatchObject({ firstName: 'Test', lastName: 'User', billingZip: null });
+  });
+
   it('keeps the ledger balanced', async () => {
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
@@ -204,5 +231,39 @@ describe('Manual withdrawals', () => {
     await setKycStatus(ctx, userId, 'verified', 'identity:manual:test');
     expect((await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth() })).json()).toEqual({ account: { label: 'Bank transfer (we confirm details by email)' } });
     expect((await app.inject({ method: 'POST', url: '/me/payout-account/link', headers: auth() })).json().url).toMatch(/^mailto:support@test\.local\?subject=/);
+  });
+
+  it('a rejection by ops stands when the player asks again', async () => {
+    expect(await setKycStatus(ctx, userId, 'rejected', 'identity:manual:test', { manual: true })).toBe(true);
+    alerts.length = 0;
+    const again = await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(), payload: {} });
+    expect(again.json()).toEqual({ status: 'rejected', verificationUrl: null });
+    expect(alerts).toEqual([]);
+    const [u] = await handle.db.select({ kyc: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId));
+    expect(u!.kyc).toBe('rejected');
+  });
+
+  it('reports whether the ID check changed; only ops can send a verified player back to pending', async () => {
+    expect(await setKycStatus(ctx, userId, 'verified', 'identity:manual:test', { manual: true })).toBe(true);
+    expect(await setKycStatus(ctx, userId, 'verified', 'identity:manual:test', { manual: true })).toBe(false);
+    expect(await setKycStatus(ctx, userId, 'pending', 'identity:manual')).toBe(false);
+    expect(await setKycStatus(ctx, userId, 'pending', 'identity:manual:test', { manual: true })).toBe(true);
+  });
+
+  it('asks for whatever the ID check is missing (name, birthday, address) before it starts', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const start = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: REGION });
+    const fresh = (await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: start.json().devCode }, headers: REGION })).json().token as string;
+    const as = { authorization: `Bearer ${fresh}`, ...REGION };
+    await app.inject({ method: 'PUT', url: '/me/eligibility', headers: as, payload: { region: 'NC', acceptTerms: true } });
+    const session = () => app.inject({ method: 'POST', url: '/me/identity/session', headers: as, payload: {} });
+
+    const first = await session();
+    expect(first.statusCode).toBe(409);
+    expect(first.json().error).toMatchObject({ code: 'IDENTITY_DETAILS_REQUIRED', details: { missing: ['name', 'birthday', 'address'] } });
+    await app.inject({ method: 'PUT', url: '/me/profile', headers: as, payload: { legalFirstName: 'New', legalLastName: 'Player', dateOfBirth: '1995-02-03' } });
+    expect((await session()).json().error).toMatchObject({ code: 'IDENTITY_DETAILS_REQUIRED', details: { missing: ['address'] } });
+    await app.inject({ method: 'PUT', url: '/me/address', headers: as, payload: { line1: '2 Main St', city: 'Durham', region: 'NC', postalCode: '27701' } });
+    expect((await session()).json()).toEqual({ status: 'pending', verificationUrl: null });
   });
 });

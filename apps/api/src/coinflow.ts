@@ -122,7 +122,7 @@ export function coinflowPayments(cfg: CoinflowConfig): PaymentsProvider {
               : undefined,
           // Values must be strings; they come back on every purchase webhook.
           webhookInfo: { depositId, userId },
-          chargebackProtectionData: [{ productName: 'WildCard balance top-up', productType: 'topUp', quantity: 1, rawProductData: { depositId } }],
+          chargebackProtectionData: [{ productName: 'Wildcard balance top-up', productType: 'topUp', quantity: 1, rawProductData: { depositId } }],
           idempotencyKey: `deposit:${depositId}`,
           expiresIn: { minutes: 30 },
           standaloneLinkConfig: { callbackUrl: cfg.returnUrls[client], endUserDeviceIpAddress: ip },

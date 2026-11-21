@@ -40,7 +40,7 @@
     "WEB_ORIGINS": "https://app.ripwildcard.com",
     "INVITE_ONLY": "true",
     "EMAIL_PROVIDER": "resend",
-    "EMAIL_FROM": "WildCard <hello@ripwildcard.com>",
+    "EMAIL_FROM": "Wildcard <hello@ripwildcard.com>",
     "ALERT_EMAIL": "ripswildcard@gmail.com",
     "SUPPORT_EMAIL": "support@ripwildcard.com",
     // Card deposits through NMI (PayKings); withdrawals checked and paid by people until Coinflow.
@@ -78,7 +78,7 @@
         "WEB_ORIGINS": "https://app-staging.ripwildcard.com,http://localhost:5173",
         "INVITE_ONLY": "true",
         "EMAIL_PROVIDER": "resend",
-        "EMAIL_FROM": "WildCard <hello@ripwildcard.com>",
+        "EMAIL_FROM": "Wildcard <hello@ripwildcard.com>",
         "ALERT_EMAIL": "ripswildcard@gmail.com",
         "SUPPORT_EMAIL": "support@ripwildcard.com",
         // NODE_ENV=development so staging can run sandbox payments; email is still real, so sign-in

@@ -30,8 +30,25 @@ function devBottlePhotos(): Plugin {
   };
 }
 
+/**
+ * A production build has to know its API and Google's web client (apps/web/.env.production).
+ * Without them the app calls localhost and "Continue with Google" silently disappears, so the
+ * build fails instead. Other modes (dev, test, `--mode staging`) don't need them.
+ */
+function requireProductionEnv(): Plugin {
+  return {
+    name: 'require-production-env',
+    apply: 'build',
+    configResolved(config) {
+      if (config.mode !== 'production') return;
+      const missing = ['VITE_API_BASE_URL', 'VITE_GOOGLE_CLIENT_ID'].filter((key) => !config.env[key]);
+      if (missing.length > 0) throw new Error(`Production build needs ${missing.join(' and ')} (see apps/web/.env.production).`);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), devBottlePhotos()],
+  plugins: [react(), devBottlePhotos(), requireProductionEnv()],
   server: { port: 5173, strictPort: true, host: 'localhost' },
   preview: { port: 4173, strictPort: true },
   build: { target: 'es2022', sourcemap: true },

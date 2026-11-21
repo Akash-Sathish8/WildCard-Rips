@@ -3,10 +3,9 @@
 // /wallet/return). Build with the API it should call, then deploy from this folder
 // (ripswildcard Cloudflare account):
 //
-//   staging:     VITE_API_BASE_URL=https://api-staging.ripwildcard.com pnpm --filter @rip/web build
+//   staging:     VITE_API_BASE_URL=https://api-staging.ripwildcard.com pnpm --filter @rip/web build --mode staging
 //                npx -y wrangler@4 deploy --env staging      # app-staging.ripwildcard.com
-//   production:  VITE_API_BASE_URL=https://api.ripwildcard.com VITE_GOOGLE_CLIENT_ID=... \
-//                VITE_MAPKIT_TOKEN=... pnpm --filter @rip/web build
+//   production:  VITE_MAPKIT_TOKEN=... pnpm --filter @rip/web build   # API URL + Google id: apps/web/.env.production
 //                npx -y wrangler@4 deploy                    # app.ripwildcard.com
 //
 // Run wrangler from a folder outside the pnpm workspace or with this config path; it trips on

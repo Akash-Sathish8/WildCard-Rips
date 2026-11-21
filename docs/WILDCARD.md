@@ -283,7 +283,8 @@ idempotency keys, audit log, blocked regions, feature flags, settings.
 # API (Docker Desktop running; its bin first on PATH)
 cd apps/api/deploy && npx -y wrangler@4.156.0 deploy [--env staging]
 # Web (build with the right API URL, then deploy from outside the repo root)
-VITE_API_BASE_URL=https://api-staging.ripwildcard.com pnpm --filter @rip/web build
+# (production: plain `pnpm --filter @rip/web build`, which reads apps/web/.env.production)
+VITE_API_BASE_URL=https://api-staging.ripwildcard.com pnpm --filter @rip/web build --mode staging
 npx -y wrangler@4.156.0 deploy --env staging --config <repo>/apps/web/deploy/wrangler.jsonc
 # Site (bump ?v= in all HTML files before any CSS/JS change; the edge caches them 4h).
 # Deploy a copy of public/ WITHOUT the counsel-pending refunds.html / shipping.html:

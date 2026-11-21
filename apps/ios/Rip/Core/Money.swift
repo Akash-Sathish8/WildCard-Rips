@@ -10,7 +10,7 @@ struct Cents: Hashable, Comparable, Sendable, Codable, CustomStringConvertible {
     static let zero = Cents(0)
     /// Deposit limits, matching the server (`MIN_DEPOSIT_CENTS` / `MAX_DEPOSIT_CENTS`).
     static let minDeposit = Cents(1_000)
-    static let maxDeposit = Cents(1_000_000)
+    static let maxDeposit = Cents(250_000)
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()

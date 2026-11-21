@@ -155,6 +155,10 @@ final class LiveAPIClient: APIClient {
 
     func depositStatus(id: String) async throws -> DepositStatusResponse { try await send("GET", "/wallet/deposits/\(id)") }
 
+    func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse {
+        try await send("POST", "/wallet/deposits/\(id)/pay", body: ["paymentToken": token, "cardholderName": cardholderName, "billingZip": billingZip])
+    }
+
     func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse {
         try await send("POST", "/wallet/withdrawals", body: ["amountCents": String(amount.value)], idempotencyKey: idempotencyKey)
     }
@@ -218,6 +222,10 @@ final class LiveAPIClient: APIClient {
         if let idempotencyKey { req.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key") }
         if authed, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let devRegion { req.setValue(devRegion, forHTTPHeaderField: "X-Dev-Region") }
+        // Which app is asking, and that it can show card fields (CardFormSheet). Older builds sent
+        // neither, so the server tells them to add funds on the web instead of taking a card it can't.
+        req.setValue("ios", forHTTPHeaderField: "X-Rip-Client")
+        req.setValue("1", forHTTPHeaderField: "X-Rip-Card-Form")
 
         let (data, response): (Data, URLResponse)
         do {

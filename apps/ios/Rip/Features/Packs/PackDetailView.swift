@@ -87,7 +87,13 @@ struct PackDetailView: View {
             if let detail {
                 RipView(pack: detail.summary, volatility: level(detail), onClose: { ripping = false }, onAddFunds: {
                     ripping = false
-                    Task { try? await Task.sleep(for: .milliseconds(450)); paying = true }
+                    // The buy was refused because this copy of the balance was stale: size the payment from the server's.
+                    Task {
+                        let closed = ContinuousClock.now
+                        await app.refresh()
+                        try? await Task.sleep(until: closed + .milliseconds(450))
+                        paying = true
+                    }
                 })
                 // No zoom transition here: a zoom-presented cover dismissed the rip on its own
                 // mid-reveal (5 of 5 recorded runs). Plain slide-up cover until that's solved.

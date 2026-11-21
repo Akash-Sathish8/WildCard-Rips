@@ -132,8 +132,9 @@ live). Webhooks are accepted with either the `Coinflow-Signature` HMAC or the va
 API swaps a localhost IP for the machine's public one. Sandbox test card `4242 4242 4242 4242`, CVV
 `123`, any ZIP succeeds; ZIP `99999` is declined.
 
-Withdrawals (off until `WITHDRAWALS_ENABLED=true`) use `PAYOUTS_PROVIDER=coinflow`: Coinflow's KYC on
-the sign-up details plus the SSN's last four (`POST /me/identity/session`), a bank account or debit
+Withdrawals (off until `WITHDRAWALS_ENABLED=true`) use `PAYOUTS_PROVIDER=coinflow` (and `KYC_PROVIDER`,
+which follows it unless set): Coinflow's KYC on the legal details from the first deposit plus the SSN's
+last four (`POST /me/identity/session`), a bank account or debit
 card linked on Coinflow's hosted page (`POST /me/payout-account/link`), and `ops wd:send <id>` to pay
 out from the Coinflow balance. Everything still open is in [TODO-payments.md](TODO-payments.md).
 

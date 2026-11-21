@@ -131,8 +131,9 @@ Eight packs are live, For Him and For Her, each priced for about 90% EV on shown
   sending a code (`INVITE_REQUIRED`). Invites are managed with `ops invite:add|import|list|revoke`.
   The waitlist from the site can be imported.
 - Forgot password: separate emailed code; a reset ends every other session.
-- Sign-up: self-attested "I'm 18 or older and agree to the Terms". Legal name, DOB and address are
-  collected before money routes and confirmed by the ID check before the first withdrawal.
+- Sign-up: self-attested "I'm 18 or older and agree to the Terms". Legal name, DOB and home address are
+  collected at the first deposit (Akash, 2026-11-21; older accounts are asked at the ID check) and
+  confirmed by the ID check before the first withdrawal.
 - Usernames and public collections, with user reports and moderation (`ops reports`, `user:rename`,
   `user:clear-username`, `user:block`, `user:unblock`).
 - Account deletion: `DELETE /me` needs a sign-in from the last 10 minutes. Deleting with a balance forfeits
@@ -172,10 +173,12 @@ with banks that accept it (~24h approval) and runs on NMI, which is known in adv
 ### Current deposit flow (NMI)
 
 1. `POST /wallet/deposit {amountCents}` (with `Idempotency-Key`) creates a pending deposit. The response
-   carries `cardForm` (NMI tokenization key + Collect.js URL).
+   carries `cardForm` (NMI tokenization key + Collect.js URL). The first deposit answers
+   `409 IDENTITY_DETAILS_REQUIRED` (`details.missing`) until the legal name, birthday and home address are
+   saved; the Add funds sheet asks for them, then carries on with the same deposit.
 2. The web Add funds sheet loads NMI's **Collect.js** card fields (card number, expiry, CVV in NMI's iframes;
    the card never touches our page). "Pay $X" tokenizes the card into a single-use token.
-3. `POST /wallet/deposits/:id/pay {paymentToken, cardholderName?, billingZip?}` charges it (`apps/api/src/nmi.ts`; the typed name and ZIP go to NMI as first_name/last_name/zip, else the legal name and saved address):
+3. `POST /wallet/deposits/:id/pay {paymentToken, cardholderName?, billingZip?}` charges it (`apps/api/src/nmi.ts`; the card form starts on the legal name and the home ZIP; a different typed name or ZIP wins, else the legal name and saved address):
    - first asks NMI's Query API whether this deposit (order id = deposit id) already has a sale, so it never double-charges;
    - then a `sale` on the Payment API, with payer name, address, IP, user id and deposit id;
    - approved → the deposit is credited immediately; declined → 402 `PAYMENT_DECLINED`, deposit stays open for another card.
@@ -188,6 +191,11 @@ Refunds and chargebacks don't debit the balance automatically (the ledger forbid
 ops block the user and debit by hand.
 
 ### Current withdrawal flow (manual)
+
+ID checks are their own provider (`KYC_PROVIDER`, `apps/api/src/kyc.ts`), separate from payouts
+(`PAYOUTS_PROVIDER`): `manual` (below), `coinflow` (SSN last four, then Coinflow's hosted ID + selfie
+page), `fake` (dev/test). Unset, it follows `PAYOUTS_PROVIDER`; another vendor is one more provider in
+`kyc.ts`. Staging and production run `manual` (no Coinflow keys yet). `GET /wallet` reports `kycMode`.
 
 1. Customer taps Withdraw → `POST /me/identity/session` → ops get a `KYC_REVIEW_REQUESTED` alert (max one per person per hour).
 2. Ops ask for a photo ID by email, compare with `ops user:identity <email>`, record `ops user:kyc <email> verified|rejected`.
@@ -215,8 +223,8 @@ ops block the user and debit by hand.
   `transaction.refund.success`, `transaction.void.success`, `transaction.credit.success`, `chargeback.batch.complete`.
 - [ ] Redeploy production API and web from `feat/nmi-cards`; one small real deposit + refund to prove it.
 - [ ] Not built: Apple Pay / Google Pay through Collect.js, 3-D Secure (Gateway.js), NMI on iOS (iOS is still Coinflow).
-- [ ] Withdraw on an account without a legal profile just says "Finish sign-up first" with no link to finish it;
-  deposits are allowed without a legal name (NMI gets a blank cardholder name). Consider requiring the profile before the first deposit.
+- [x] The legal name, birthday and home address are collected at the first deposit (2026-11-21), so NMI
+  gets the cardholder's name and address; older accounts are asked at the ID check.
 
 ---
 

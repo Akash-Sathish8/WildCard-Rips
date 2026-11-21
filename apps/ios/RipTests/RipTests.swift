@@ -177,6 +177,24 @@ import Testing
         #expect(wallet.unplayedCents == Cents(100_000) - pack.priceCents)
     }
 
+    @Test func firstDepositAsksForTheLegalNameBirthdayAndAddress() async throws {
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        api.hasDeposited = false
+        await #expect(throws: APIError.server(status: 409, code: "IDENTITY_DETAILS_REQUIRED", message: "Add your legal name, birthday and address first.")) {
+            _ = try await api.deposit(amount: Cents(2_500), idempotencyKey: "dep-first-001")
+        }
+        _ = try await api.updateProfile(ProfileUpdate(legalFirstName: "Jordan", legalLastName: "Ellis", dateOfBirth: "1990-04-12"))
+        #expect(try await api.deposit(amount: Cents(2_500), idempotencyKey: "dep-first-001").deposit.status == "succeeded")
+    }
+
+    @Test func walletDecodesKycModeApartFromPayoutMode() throws {
+        let json = #"{"balanceCents":"0","transactions":[],"payoutMode":"manual","kycMode":"coinflow"}"#
+        let wallet = try JSONDecoder().decode(WalletResponse.self, from: Data(json.utf8))
+        #expect(wallet.payoutMode == "manual")
+        #expect(wallet.kycMode == "coinflow")
+    }
+
     @Test func depositsStopAtTheServersCap() async throws {
         #expect(Cents.maxDeposit == Cents(250_000))
         let api = MockAPIClient(signedIn: true)

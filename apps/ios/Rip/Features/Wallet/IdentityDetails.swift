@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Sign-up skips the legal name, birthday and home address, so the ID check asks for whatever is
-/// missing (IDENTITY_DETAILS_REQUIRED): About you, then the address. The wallet runs the check
-/// again once the sheet is gone.
+/// Sign-up skips the legal name, birthday and home address, so the first deposit (or, for older
+/// accounts, the ID check) asks for whatever is missing (IDENTITY_DETAILS_REQUIRED): About you, then
+/// the address. The caller carries on once the sheet is gone.
 struct IdentityDetailsSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss

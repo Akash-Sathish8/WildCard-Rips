@@ -139,6 +139,8 @@ struct WalletView: View {
     @State private var detailsAfterSSN: String?
 
     private var manualPayouts: Bool { wallet?.payoutMode == "manual" }
+    /// People check IDs by email (no SSN step). Older APIs only say how payouts work.
+    private var manualKyc: Bool { (wallet?.kycMode ?? wallet?.payoutMode) == "manual" }
 
     private var withdrawable: Cents { wallet?.withdrawableCents ?? .zero }
     private var unplayed: Cents { wallet?.unplayedCents ?? .zero }
@@ -180,7 +182,7 @@ struct WalletView: View {
         do {
             switch wallet?.kycStatus ?? .none {
             case .none, .rejected:
-                if manualPayouts {
+                if manualKyc {
                     // People check IDs by email: nothing to type here.
                     if wallet?.kycStatus == .rejected {
                         idMessage = "We couldn't verify your ID. Contact support and we'll sort it out."
@@ -226,7 +228,7 @@ struct WalletView: View {
         default:
             if let link = session.verificationUrl, let url = URL(string: link) {
                 openURL(url)
-            } else if manualPayouts {
+            } else if manualKyc {
                 idMessage = "Thanks. We'll email you to check your ID before your first withdrawal."
             } else {
                 idMessage = "Thanks. We're checking your ID, which usually takes a few minutes."
@@ -262,7 +264,8 @@ struct WalletView: View {
 
 /// Picks an amount, then pays: instantly with the mock/fake provider, in the processor's card fields
 /// (NMI, CardFormSheet), or through Coinflow's hosted checkout (card and Apple Pay), after which it
-/// waits for the server to credit the deposit (Coinflow's webhook).
+/// waits for the server to credit the deposit (Coinflow's webhook). The first deposit asks for the
+/// legal name, birthday and home address first (IDENTITY_DETAILS_REQUIRED), then carries on.
 struct DepositSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -284,6 +287,9 @@ struct DepositSheet: View {
     @State private var cardCharged: DepositStatusResponse?
     /// Deposits whose hosted checkout was opened here: only those can be "paid, waiting for the credit".
     @State private var openedCheckouts: Set<String> = []
+    /// The first deposit needs the legal name, birthday and address; once saved, the deposit carries on.
+    @State private var askingDetails = false
+    @State private var detailsSaved = false
 
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
     private var amountAllowed: Bool { (Cents.minDeposit...Cents.maxDeposit).contains(amount) }
@@ -352,6 +358,9 @@ struct DepositSheet: View {
             Color.clear.sheet(item: $cardPayment, onDismiss: onCardSheetGone) { c in
                 CardFormSheet(form: c.form, depositId: c.depositId, amount: amount) { cardCharged = $0 }
             }
+            Color.clear.sheet(isPresented: $askingDetails, onDismiss: onDetailsSheetGone) {
+                IdentityDetailsSheet(user: app.user) { detailsSaved = true }
+            }
         }
     }
 
@@ -413,9 +422,20 @@ struct DepositSheet: View {
                 key = IdempotencyKey.make("deposit")
                 fail("That payment didn't go through. Try again.")
             }
+        } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
+            // The first deposit: legal name, birthday and address, then this same deposit carries on.
+            working = false
+            askingDetails = true
         } catch {
             fail(error.localizedDescription)
         }
+    }
+
+    /// The details sheet is gone: saved, so carry on with the deposit (same key). Cancelled: nothing happened.
+    private func onDetailsSheetGone() {
+        guard detailsSaved else { return }
+        detailsSaved = false
+        Task { await submit() }
     }
 
     private func onCheckout(_ outcome: CoinflowCheckoutSheet.Outcome, depositId: String) {

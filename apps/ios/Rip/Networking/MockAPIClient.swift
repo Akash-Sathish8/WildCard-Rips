@@ -34,6 +34,9 @@ final class MockAPIClient: APIClient {
     /// Deposited money not yet spent on boxes (it can't be withdrawn until it is).
     private var unplayed = Cents(100_000)
     private var kyc: User.KycStatus = .none
+    /// Starts true (the demo balance is a deposit). False: the next deposit asks for the legal name,
+    /// birthday and address first, as the API does for a new account.
+    var hasDeposited = true
     private var shipmentList: [Shipment] = []
     private var shipped: [String: ShipResponse] = [:]
     private var withdrawalList: [Withdrawal] = []
@@ -509,6 +512,13 @@ final class MockAPIClient: APIClient {
         guard (Cents.minDeposit.value...Cents.maxDeposit.value).contains(amount.value) else {
             throw APIError.server(status: 400, code: "VALIDATION", message: "Deposit must be between $10.00 and $2,500.00")
         }
+        if !hasDeposited {
+            let user = try current()
+            if user.legalName == nil || user.dateOfBirth == nil || user.address == nil {
+                throw APIError.server(status: 409, code: "IDENTITY_DETAILS_REQUIRED", message: "Add your legal name, birthday and address first.")
+            }
+        }
+        hasDeposited = true
         balance = balance + amount
         unplayed = unplayed + amount
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: amount, createdAt: now()))

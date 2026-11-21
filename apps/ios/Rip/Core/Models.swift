@@ -467,8 +467,11 @@ struct WalletResponse: Codable, Sendable {
     /// Withdrawals are switched off server-side until legal and payments sign off.
     var withdrawalsEnabled: Bool? = nil
     var withdrawals: [Withdrawal]? = nil
-    /// "manual": people check IDs and send bank transfers (no SSN, no Coinflow pages). "coinflow" otherwise.
+    /// How withdrawals are paid: "manual" means people send bank transfers. "coinflow" otherwise.
     var payoutMode: String? = nil
+    /// Who checks IDs: "coinflow" asks for the SSN's last four, "manual" means people check it by email.
+    /// Older APIs leave it out: payoutMode says it then.
+    var kycMode: String? = nil
 }
 
 struct Withdrawal: Codable, Hashable, Sendable, Identifiable {

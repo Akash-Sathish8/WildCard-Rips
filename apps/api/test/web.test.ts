@@ -311,6 +311,10 @@ describe('Coinflow return per client', () => {
     const { cookie } = await webSignIn();
     const eligible = await app.inject({ method: 'PUT', url: '/me/eligibility', headers: { ...WEB, cookie }, payload: { region: 'NC', acceptTerms: true } });
     expect(eligible.statusCode).toBe(200);
+    const details = { legalFirstName: 'Web', legalLastName: 'User', dateOfBirth: '1990-04-12' };
+    expect((await app.inject({ method: 'PUT', url: '/me/profile', headers: { ...WEB, cookie }, payload: details })).statusCode).toBe(200);
+    const home = { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' };
+    expect((await app.inject({ method: 'PUT', url: '/me/address', headers: { ...WEB, cookie }, payload: home })).statusCode).toBe(200);
     const res = await app.inject({
       method: 'POST',
       url: '/wallet/deposit',

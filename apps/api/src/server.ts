@@ -15,6 +15,7 @@ import {
 import { coinflowConfigFromEnv, coinflowPayments, coinflowPayouts, fakePayouts } from './coinflow';
 import { nmiConfigFromEnv, nmiPayments } from './nmi';
 import { manualPayouts } from './manual-payouts';
+import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
 import { runTick } from './jobs';
 import { checkWebhookCoverage } from './deposit-credit';
@@ -64,8 +65,9 @@ const app = await buildApp({
     env.PAYOUTS_PROVIDER === 'coinflow'
       ? coinflowPayouts(coinflow!)
       : env.PAYOUTS_PROVIDER === 'manual'
-        ? manualPayouts({ alerts: ctx.alerts, supportEmail: env.SUPPORT_EMAIL! })
+        ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL! })
         : fakePayouts,
+  kyc: kycProviderFor(env.KYC_PROVIDER, { coinflow, alerts: ctx.alerts }),
   jobs: env.JOB_SECRET
     ? { secret: env.JOB_SECRET, tick: () => runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC }) }
     : undefined,

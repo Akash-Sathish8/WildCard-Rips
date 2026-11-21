@@ -9,7 +9,7 @@ The code follows Coinflow's docs (docs.coinflow.cash, read 2026-11-12) but **has
 
 ## 0. Launch path: NMI card deposits (PayKings) + manual withdrawals
 
-Built on branch `feat/nmi-cards` (2026-11-15) so WildCard can launch before Coinflow underwrites. Deposits: NMI's Collect.js card fields in the Add funds sheet → single-use token → `POST /wallet/deposits/:id/pay` charges it (`apps/api/src/nmi.ts`) and credits the balance from the answer; NMI's `transaction.sale.success` webhook credits one whose answer was lost (`/webhooks/nmi`). Withdrawals: `PAYOUTS_PROVIDER=manual` (`apps/api/src/manual-payouts.ts`).
+Built on branch `feat/nmi-cards` (2026-11-15) so WildCard can launch before Coinflow underwrites. Deposits: NMI's Collect.js card fields in the Add funds sheet → single-use token → `POST /wallet/deposits/:id/pay` charges it (`apps/api/src/nmi.ts`) and credits the balance from the answer; NMI's `transaction.sale.success` webhook credits one whose answer was lost (`/webhooks/nmi`). Withdrawals: `PAYOUTS_PROVIDER=manual` (`apps/api/src/manual-payouts.ts`), ID checks `KYC_PROVIDER=manual` (`apps/api/src/kyc.ts`; unset follows `PAYOUTS_PROVIDER`). The first deposit collects the legal name, birthday and home address, so NMI gets the cardholder's name and address.
 
 - [ ] **PayKings application** (the underwriting packet covers it). Disclose cash withdrawals. Get the reserve %, release schedule and termination fee in writing.
 - [ ] **NMI sandbox** (free, self-serve: nmi.com → Developers → Explore Sandbox): security key, tokenization key, webhook signing key → staging (`PAYMENTS_PROVIDER=nmi`, `PAYOUTS_PROVIDER=manual`). Test cards: 4111 1111 1111 1111 (exp 10/29); an amount under $1.00 declines (our minimum is $10, so test declines with an invalid card instead).
@@ -62,6 +62,7 @@ Built on branch `feat/nmi-cards` (2026-11-15) so WildCard can launch before Coin
 - [ ] Check that the checkout's `success` message (handler `ReactNativeWebView`) and the redirect to `wildcardrips://coinflow/return` both end the sheet. Neither has been seen live.
 - [ ] Apple Pay in the web view on a real iPhone (sandbox needs a real card; Coinflow says it won't charge it).
 - [ ] Chargebacks: force one from the dashboard's Purchases page and check the alert.
+- [ ] ID checks on Coinflow without its payouts: `KYC_PROVIDER=coinflow` (needs the `COINFLOW_*` keys; payouts can stay `manual`). Another ID vendor later is one more provider in `apps/api/src/kyc.ts` plus a name in `env.ts`.
 - [ ] Withdrawals (with `WITHDRAWALS_ENABLED=true`, `PAYOUTS_PROVIDER=coinflow`): SSN last four → KYC (sandbox), link a bank on Coinflow's page (Plaid sandbox) or the test debit card `4169 0500 0000 0004` 12/29 CVV 123, fund the sandbox balance from the dashboard's `/faucet`, request a withdrawal, then `pnpm --filter @rip/api ops wd:send <id>`.
 
 ## 4. Related work
@@ -103,9 +104,10 @@ With Coinflow's hosted checkout the app no longer has an Apple Pay entitlement o
 - `ops wd:send <id>` pays out with `POST /api/merchant/withdraws/payout/delegated` from the Coinflow balance. The idempotency key is `withdrawal:<id>`; a bank account goes at `standard` speed, a debit card at `card` speed. Coinflow's 503 is retried. Withdraw Failure, On Hold and Unclaimed webhooks raise alerts.
 
 ### Code
-- `apps/api/src/coinflow.ts`: the client, payments provider, payouts provider (KYC, link, account, payout) and webhook verification.
+- `apps/api/src/coinflow.ts`: the client, payments provider, payouts provider (link, account, payout) and webhook verification.
+- `apps/api/src/kyc.ts`: ID check providers (`coinflow` KYC, `manual`, `fake`), selected by `KYC_PROVIDER`.
 - `apps/api/src/coinflow-webhook.ts`: the event handling.
-- `apps/api/src/env.ts`: the `COINFLOW_*` settings, `PAYMENTS_PROVIDER`, `PAYOUTS_PROVIDER`.
+- `apps/api/src/env.ts`: the `COINFLOW_*` settings, `PAYMENTS_PROVIDER`, `PAYOUTS_PROVIDER`, `KYC_PROVIDER`.
 - `apps/ios/Rip/Features/Wallet/CoinflowCheckout.swift`: the checkout sheet.
 - `WalletView.swift`: `DepositSheet`, and the withdraw flow.
 - `Withdraw.swift`: `IdentitySheet` (the SSN's last four) and `WithdrawSheet` (with a "Change" link to the bank page).

@@ -1,5 +1,15 @@
 # Changelog
 
+## Details at the first deposit; ID checks on their own provider
+
+- The first deposit collects the legal name, birthday and home address (`409 IDENTITY_DETAILS_REQUIRED`
+  on `POST /wallet/deposit` until saved, before any deposit exists); web and iOS show the details step in
+  Add funds and Pay and open, then carry on. Cards are charged in the legal name by default. Older
+  accounts are still asked at the ID check.
+- `KYC_PROVIDER` (`coinflow` | `manual` | `fake`, default `PAYOUTS_PROVIDER`, `apps/api/src/kyc.ts`) picks
+  who checks IDs, apart from payouts. `GET /wallet` reports `kycMode`; the apps pick the SSN step or the
+  by-email copy from it. Staging and production: `manual`.
+
 ## Payments: NMI card deposits (PayKings) and manual withdrawals
 
 - `PAYMENTS_PROVIDER=nmi`: the Add funds sheet shows NMI's card fields (Collect.js); the card becomes a

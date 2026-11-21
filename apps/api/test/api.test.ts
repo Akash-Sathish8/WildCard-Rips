@@ -83,6 +83,9 @@ async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
   const headers = { authorization: `Bearer ${token}`, ...REGION };
   const eligibility = await app.inject({ method: 'PUT', url: '/me/eligibility', headers, payload: { region: 'NC', acceptTerms: true } });
   expect(eligibility.statusCode).toBe(200);
+  // The first deposit asks for the legal name, birthday and home address.
+  expect((await app.inject({ method: 'PUT', url: '/me/profile', headers, payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } })).statusCode).toBe(200);
+  expect((await app.inject({ method: 'PUT', url: '/me/address', headers, payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } })).statusCode).toBe(200);
   return token;
 }
 

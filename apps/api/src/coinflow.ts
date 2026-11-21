@@ -1,13 +1,13 @@
 /**
  * Coinflow: card / Apple Pay deposits through Coinflow's hosted checkout, and (when withdrawals open)
- * ID checks, bank linking and payouts to users from the Coinflow balance.
+ * bank linking and payouts to users from the Coinflow balance. Its ID check (KYC) lives in kyc.ts.
  *
  * Docs: https://docs.coinflow.cash (checkout link, webhooks, withdraw/KYC, delegated payouts).
  * Auth is the raw API key in `Authorization` (no "Bearer"); the user is our users.id in
  * `x-coinflow-auth-user-id`, so the same id ties together a user's payments, KYC and payouts.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type Cents, type ClientKind, type PaymentsProvider } from '@rip/core';
+import type { Cents, ClientKind, PaymentsProvider } from '@rip/core';
 import type { Env } from './env';
 
 export type CoinflowEnv = 'sandbox' | 'production';
@@ -56,7 +56,8 @@ export class CoinflowError extends Error {
   }
 }
 
-function client(cfg: CoinflowConfig) {
+/** Calls Coinflow's API as the merchant (and, with `userId`, on behalf of that user). */
+export function coinflowClient(cfg: CoinflowConfig) {
   const doFetch = cfg.fetch ?? fetch;
   return async function call<T>(
     method: 'GET' | 'POST' | 'PUT',
@@ -96,7 +97,7 @@ function client(cfg: CoinflowConfig) {
  * gets (each retry makes a fresh one), Coinflow takes the money for it at most once.
  */
 export function coinflowPayments(cfg: CoinflowConfig): PaymentsProvider {
-  const call = client(cfg);
+  const call = coinflowClient(cfg);
   const publicIp = devPublicIp(cfg);
   return {
     name: 'coinflow',
@@ -241,10 +242,8 @@ export interface CoinflowEvent {
 }
 
 // ---------------------------------------------------------------------------
-// Withdrawals: ID check, payout account, payout
+// Withdrawals: payout account, payout (the ID check is kyc.ts)
 // ---------------------------------------------------------------------------
-
-export type KycResult = { status: 'verified' | 'pending' | 'rejected'; url: string | null };
 
 export interface PayoutAccount {
   token: string;
@@ -253,25 +252,9 @@ export interface PayoutAccount {
   speed: 'standard' | 'card';
 }
 
-export interface IdentityInfo {
-  userId: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  /** YYYY-MM-DD */
-  dateOfBirth: string;
-  address: { line1: string; city: string; region: string; postalCode: string; country: string };
-  /** Last four of the SSN; needed the first time only. */
-  ssnLast4: string | null;
-  /** Where the ID page sends the user back. Default: the iOS app. */
-  client?: ClientKind;
-}
-
-/** ID verification before the first withdrawal, plus where and how payouts are sent. */
+/** Where and how withdrawals are paid. The ID check before the first one is a KycProvider (kyc.ts). */
 export interface PayoutsProvider {
   readonly name: string;
-  /** Start or re-check the ID check. `url` is a page the user still has to finish (ID + selfie). */
-  verifyIdentity(info: IdentityInfo): Promise<KycResult>;
   /** A hosted page where the user links a bank account or debit card. */
   payoutAccountLinkUrl(userId: string, client?: ClientKind): Promise<string>;
   payoutAccount(userId: string): Promise<PayoutAccount | null>;
@@ -279,12 +262,9 @@ export interface PayoutsProvider {
   sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount }): Promise<{ reference: string }>;
 }
 
-/** Verifies everyone and "pays" instantly. Dev and test only. */
+/** "Pays" instantly. Dev and test only. */
 export const fakePayouts: PayoutsProvider = {
   name: 'fake',
-  async verifyIdentity() {
-    return { status: 'verified', url: null };
-  },
   async payoutAccountLinkUrl() {
     return 'https://example.com/fake-bank-link';
   },
@@ -296,65 +276,19 @@ export const fakePayouts: PayoutsProvider = {
   },
 };
 
-type Verification = { status?: string; rejectionReasons?: string[] };
 type WithdrawerResponse = {
   withdrawer?: {
-    verification?: Verification;
     bankAccounts?: { token?: string; alias?: string; last4?: string; isDeleted?: boolean }[];
     cards?: { token?: string; last4?: string; type?: string; isDeleted?: boolean }[];
   };
-  verification?: Verification;
-  verificationLink?: string;
 };
 
-function kycFrom(res: { status: number; json: WithdrawerResponse }): KycResult {
-  const status = res.json.withdrawer?.verification?.status ?? res.json.verification?.status;
-  const url = res.status === 451 ? (res.json.verificationLink ?? null) : null;
-  if (status === 'approved') return { status: 'verified', url: null };
-  if (status === 'rejected' || status === 'expired') return { status: 'rejected', url: null };
-  return { status: 'pending', url };
-}
-
 export function coinflowPayouts(cfg: CoinflowConfig): PayoutsProvider {
-  const call = client(cfg);
+  const call = coinflowClient(cfg);
   const withdrawer = (userId: string, client: ClientKind) =>
     call<WithdrawerResponse>('GET', `/withdraw?redirectLink=${encodeURIComponent(cfg.returnUrls[client])}`, { userId, ok: [451] });
   return {
     name: 'coinflow',
-    async verifyIdentity(info) {
-      if (!info.ssnLast4) {
-        // Already registered: re-read where the check stands (and the link, if it still needs the user).
-        try {
-          return kycFrom(await withdrawer(info.userId, info.client ?? 'app'));
-        } catch (err) {
-          if (err instanceof CoinflowError && (err.status === 404 || err.status === 400)) {
-            throw new DomainError('VALIDATION', 'Enter the last four digits of your SSN', { field: 'ssnLast4' });
-          }
-          throw err;
-        }
-      }
-      const res = await call<WithdrawerResponse>('POST', '/withdraw/kyc', {
-        userId: info.userId,
-        ok: [451, 409],
-        body: {
-          merchantId: cfg.merchantId,
-          redirectLink: cfg.returnUrls[info.client ?? 'app'],
-          info: {
-            email: info.email,
-            firstName: info.firstName,
-            surName: info.lastName,
-            physicalAddress: info.address.line1,
-            city: info.address.city,
-            state: info.address.region,
-            zip: info.address.postalCode,
-            country: info.address.country,
-            dob: info.dateOfBirth.replaceAll('-', ''),
-            ssn: info.ssnLast4,
-          },
-        },
-      });
-      return res.status === 409 ? kycFrom(await withdrawer(info.userId, info.client ?? 'app')) : kycFrom(res);
-    },
     async payoutAccountLinkUrl(userId, client = 'app') {
       const { json } = await call<{ key?: string }>('GET', '/auth/session-key', { userId });
       if (!json.key) throw new Error('Coinflow returned no session key');

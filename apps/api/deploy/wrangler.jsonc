@@ -46,6 +46,8 @@
     // Card deposits through NMI (PayKings); withdrawals checked and paid by people until Coinflow.
     "PAYMENTS_PROVIDER": "nmi",
     "PAYOUTS_PROVIDER": "manual",
+    // ID checks by people too (kyc.ts). "coinflow" once there are Coinflow keys.
+    "KYC_PROVIDER": "manual",
     "WITHDRAWALS_ENABLED": "true",
     "COINFLOW_ENV": "production",
     "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",
@@ -86,6 +88,7 @@
         // NMI's sandbox (test cards only) and manual withdrawals, like production.
         "PAYMENTS_PROVIDER": "nmi",
         "PAYOUTS_PROVIDER": "manual",
+        "KYC_PROVIDER": "manual",
         "NMI_GATEWAY_URL": "https://sandbox.nmi.com",
         "WITHDRAWALS_ENABLED": "true",
         "COINFLOW_ENV": "sandbox",

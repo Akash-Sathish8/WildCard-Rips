@@ -102,8 +102,13 @@ export async function apiCall<T>(user: TestUser, method: string, path: string, b
   return json;
 }
 
-/** Put money in the user's balance through the fake payments provider (settles at once). */
+/**
+ * Put money in the user's balance through the fake payments provider (settles at once). The first
+ * deposit needs the legal name, birthday and home address, so those are saved first.
+ */
 export async function deposit(user: TestUser, dollars: number): Promise<void> {
+  await apiCall(user, 'PUT', '/me/profile', { legalFirstName: 'Avery', legalLastName: 'Tester', dateOfBirth: '1990-04-12' });
+  await apiCall(user, 'PUT', '/me/address', { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' });
   await apiCall(user, 'POST', '/wallet/deposit', { amountCents: String(dollars * 100) }, true);
 }
 

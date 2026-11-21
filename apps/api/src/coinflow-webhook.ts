@@ -16,6 +16,7 @@ import { creditDepositPayment, isOwnRefund, refundOrAlert } from './deposit-cred
 
 export { refundOrAlert };
 const COINFLOW_ACTOR = { type: 'system', name: 'coinflow' } as const;
+import { coinflowKycUpdate } from './kyc';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuidOrNull = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null);
@@ -28,12 +29,11 @@ export async function handleCoinflowEvent(ctx: CoreContext, payments: PaymentsPr
   const type = event.eventType ?? '';
   const d = event.data ?? {};
 
-  // ID check before the first withdrawal. `wallet` is the user id we sent as x-coinflow-auth-user-id.
+  // ID check before the first withdrawal (KYC_PROVIDER=coinflow, kyc.ts).
   if (type.startsWith('KYC ')) {
-    const userId = uuidOrNull(d.wallet);
-    const status = type === 'KYC Success' ? 'verified' : type === 'KYC Failure' ? 'rejected' : type === 'KYC Created' ? 'pending' : null;
-    if (userId && status) {
-      await setKycStatus(ctx, userId, status, 'identity:coinflow').catch((err: unknown) => {
+    const update = coinflowKycUpdate(event);
+    if (update) {
+      await setKycStatus(ctx, update.userId, update.status, 'identity:coinflow').catch((err: unknown) => {
         if (!isDomainError(err, 'NOT_FOUND')) throw err;
       });
     }

@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
 import { manualPayouts } from '../src/manual-payouts';
+import { manualKyc } from '../src/kyc';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
 
@@ -61,7 +62,8 @@ beforeAll(async () => {
     payments: nmiLike,
     nmiWebhookKey: SIGNING_KEY,
     withdrawalsEnabled: true,
-    payouts: manualPayouts({ alerts: ctx.alerts, supportEmail: 'support@test.local' }),
+    payouts: manualPayouts({ supportEmail: 'support@test.local' }),
+    kyc: manualKyc({ alerts: ctx.alerts }),
     email: { name: 'test', async sendLoginCode() {} },
     identity: (await testIdentity()).verifier,
     sessionSecret: 'x'.repeat(48),

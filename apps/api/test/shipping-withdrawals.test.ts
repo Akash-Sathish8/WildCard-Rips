@@ -18,7 +18,8 @@ import {
   type CoreContext,
 } from '@rip/core';
 import { buildApp } from '../src/app';
-import type { IdentityInfo, PayoutsProvider } from '../src/coinflow';
+import type { PayoutsProvider } from '../src/coinflow';
+import type { IdentityInfo, KycProvider } from '../src/kyc';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -68,12 +69,16 @@ async function makePack(slug: string, values: number[]): Promise<string> {
 // Like Coinflow: SSN last four 0000 needs the hosted ID + selfie step; anything else passes at once.
 const kycCalls: IdentityInfo[] = [];
 const linked = new Set<string>();
-const testPayouts: PayoutsProvider = {
-  name: 'test',
-  async verifyIdentity(info) {
+const testKyc: KycProvider = {
+  name: 'coinflow',
+  rejectionIsFinal: false,
+  async start(info) {
     kycCalls.push(info);
     return info.ssnLast4 === '0000' ? { status: 'pending', url: 'https://verify.example/selfie' } : { status: 'verified', url: null };
   },
+};
+const testPayouts: PayoutsProvider = {
+  name: 'test',
   async payoutAccountLinkUrl(userId) {
     return `https://bank-link.example/${userId}`;
   },
@@ -100,7 +105,7 @@ beforeAll(async () => {
     logger: false,
   };
   closed = await buildApp(base);
-  open = await buildApp({ ...base, withdrawalsEnabled: true, payouts: testPayouts });
+  open = await buildApp({ ...base, withdrawalsEnabled: true, payouts: testPayouts, kyc: testKyc });
   cheapPack = await makePack('cheap', [4500, 5000, 6000, 7000, 8000, 9000]);
   dearPack = await makePack('dear', [12000, 15000, 18000, 20000]);
 });
@@ -161,11 +166,13 @@ async function balance(app: FastifyInstance, token: string): Promise<string> {
 describe('Shipping', () => {
   it('asks for an address and a name, refuses air-only states, charges $9.99 under $100', async () => {
     const token = await signIn(closed);
+    await completeProfile(closed, token);
     await deposit(closed, token, 5000);
     const pullId = await buy(closed, token, cheapPack);
 
+    // The first deposit saved the home address, but not who parcels go to: that can't ship yet.
     let quote = (await closed.inject({ method: 'GET', url: `/pulls/${pullId}/ship-quote`, headers: auth(token) })).json().quote;
-    expect(quote).toMatchObject({ feeCents: '999', blockedReason: 'ADDRESS_REQUIRED', address: null });
+    expect(quote).toMatchObject({ feeCents: '999', blockedReason: 'ADDRESS_REQUIRED', address: { recipientName: null, region: 'NC' } });
     expect((await ship(closed, token, pullId)).json().error.code).toBe('ADDRESS_REQUIRED');
 
     // An address without a name still can't ship.
@@ -227,6 +234,7 @@ describe('Shipping', () => {
 
   it('ships bottles worth $100+ free', async () => {
     const token = await signIn(closed);
+    await completeProfile(closed, token);
     await deposit(closed, token, 2500);
     const pullId = await buy(closed, token, dearPack);
     await setAddress(closed, token, 'NC', 'Sam Doe');
@@ -237,6 +245,7 @@ describe('Shipping', () => {
 
   it('refuses when the balance can not cover the fee', async () => {
     const token = await signIn(closed);
+    await completeProfile(closed, token);
     await deposit(closed, token, 2600);
     const pullId = await buy(closed, token, cheapPack);
     await setAddress(closed, token, 'NC', 'Lee Doe');
@@ -249,6 +258,7 @@ describe('Shipping', () => {
 describe('Withdrawals', () => {
   it('stay closed while the switch is off', async () => {
     const token = await signIn(closed);
+    await completeProfile(closed, token);
     await deposit(closed, token, 2000);
     const wallet = (await closed.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
     expect(wallet).toMatchObject({ withdrawalsEnabled: false, withdrawableCents: '0', unplayedCents: '2000', kycStatus: 'none' });

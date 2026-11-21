@@ -64,6 +64,8 @@ import {
   addressLine,
   addressRegionFor,
   completeOnboarding,
+  detailsNeededToDeposit,
+  missingIdentityDetails,
   movesAddress,
   requireProfile,
   saveEligibility,
@@ -78,6 +80,7 @@ import { verifyNmiWebhook, type NmiEvent } from './nmi';
 import { handleNmiEvent } from './nmi-webhook';
 import { creditDepositPayment } from './deposit-credit';
 import { assertCardAttemptsLeft, recordDecline } from './card-declines';
+import { fakeKyc } from './kyc';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
@@ -135,10 +138,17 @@ function idempotencyKey(req: FastifyRequest): string {
   return key;
 }
 
-/** The name typed on the card form ("Ann Marie Lee" -> Ann Marie / Lee), else the legal name. */
-function cardholder(typed: string | undefined, user: UserRow): { firstName: string | null; lastName: string | null } {
+/**
+ * The name to charge: the legal name (collected at the first deposit) by default, and when the card
+ * form still shows it, its own first/last split. A different name typed on the card form wins
+ * ("Ann Marie Lee" -> Ann Marie / Lee).
+ */
+export function cardholder(typed: string | undefined, user: Pick<UserRow, 'legalFirstName' | 'legalLastName'>): { firstName: string | null; lastName: string | null } {
   const words = typed?.split(/\s+/).filter(Boolean) ?? [];
-  if (words.length === 0) return { firstName: user.legalFirstName, lastName: user.legalLastName };
+  const legal = { firstName: user.legalFirstName, lastName: user.legalLastName };
+  if (words.length === 0) return legal;
+  const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (legal.firstName && legal.lastName && norm(words.join(' ')) === norm(`${legal.firstName} ${legal.lastName}`)) return legal;
   if (words.length === 1) return { firstName: words[0]!, lastName: null };
   return { firstName: words.slice(0, -1).join(' '), lastName: words[words.length - 1]! };
 }
@@ -155,6 +165,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // What rate limits count against: the IP, with IPv6 cut to its /64.
   const limitIp = (req: FastifyRequest) => rateLimitIp(clientIp(req));
   const payouts = deps.payouts ?? fakePayouts;
+  const kyc = deps.kyc ?? fakeKyc;
   // One IP cycling through many addresses: bounds emails sent, argon2 work and code guesses.
   // In-memory, so per instance; move to Redis if the API ever runs more than one.
   const emailAuthPerIp = deps.emailAuthPerIp ?? 30;
@@ -635,8 +646,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       unplayedCents: limits.unplayedCents.toString(),
       kycStatus: limits.kycStatus,
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
-      // How withdrawals are checked and paid: 'manual' means ops check the ID and send a bank transfer.
+      // How withdrawals are paid: 'manual' means ops send a bank transfer.
       payoutMode: payouts.name,
+      // Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' means ops check it by email.
+      kycMode: kyc.name,
       withdrawals: withdrawals.slice(0, 20).map(withdrawalDto),
     };
   });
@@ -665,18 +678,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     await requireProfile(ctx.db, user);
     if (user.kycStatus === 'verified') return { status: 'verified', verificationUrl: null };
     // An operator's rejection stands: asking again doesn't reopen the review.
-    if (user.kycStatus === 'rejected' && payouts.name === 'manual') return { status: 'rejected', verificationUrl: null };
+    if (user.kycStatus === 'rejected' && kyc.rejectionIsFinal) return { status: 'rejected', verificationUrl: null };
     const address = await addressFor(ctx.db, user.id);
-    // Sign-up skips these; the app asks for whatever is missing, then calls again.
-    const missing = [
-      ...(user.legalFirstName && user.legalLastName ? [] : ['name']),
-      ...(user.claimedDateOfBirth ? [] : ['birthday']),
-      ...(address ? [] : ['address']),
-    ];
+    // The first deposit asks for these; older accounts are asked here, and the app calls again.
+    const missing = missingIdentityDetails(user, address);
     if (!address || !user.legalFirstName || !user.legalLastName || !user.claimedDateOfBirth) {
       throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
     }
-    const result = await payouts.verifyIdentity({
+    const result = await kyc.start({
       userId: user.id,
       email: user.email,
       firstName: user.legalFirstName,
@@ -686,7 +695,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       ssnLast4: req.body?.ssnLast4 ?? null,
       client: clientKind(req),
     });
-    await setKycStatus(ctx, user.id, result.status, `identity:${payouts.name}`);
+    await setKycStatus(ctx, user.id, result.status, `identity:${kyc.name}`);
     return { status: result.status, verificationUrl: result.url };
   });
 
@@ -715,6 +724,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     }
     await assertNoHold(ctx.db, user.id, 'self');
     const address = await addressFor(ctx.db, user.id);
+    // The first deposit collects the legal name, birthday and home address, before any deposit
+    // exists: the card is charged in that name, and the ID check uses them later. A blocked
+    // region is told so first, rather than asked for details it can't use.
+    const missing = await detailsNeededToDeposit(ctx.db, user, address);
+    if (missing.length > 0) {
+      await assertRegionAllows(ctx, await geoOf(req), { feature: 'deposits' });
+      throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
+    }
     const res = await startDeposit(ctx, deps.payments, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),

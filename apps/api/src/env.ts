@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+/** Who checks IDs before the first withdrawal (kyc.ts). */
+export const KYC_PROVIDERS = ['coinflow', 'manual', 'fake'] as const;
+export type KycProviderName = (typeof KYC_PROVIDERS)[number];
+
 /** An env var that may be absent or left empty in the file. */
 const optional = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 
@@ -105,11 +109,18 @@ const EnvSchema = z.object({
    * bank/debit-card linking and payouts from the Coinflow balance (same COINFLOW_* settings).
    */
   PAYOUTS_PROVIDER: z.enum(['fake', 'coinflow', 'manual']).default('fake'),
+  /**
+   * Who checks IDs before the first withdrawal (kyc.ts), apart from who pays out. `coinflow` uses
+   * Coinflow's KYC (same COINFLOW_* settings), `manual` alerts ops to check the ID by email, `fake`
+   * verifies everyone (dev/test). Unset: the same as PAYOUTS_PROVIDER.
+   */
+  KYC_PROVIDER: optional(z.enum(KYC_PROVIDERS)),
   /** Where warning/critical alerts (reports, shipments, withdrawals) are emailed. Needs Resend. */
   ALERT_EMAIL: optional(z.string().email()),
 });
 
-export type Env = z.infer<typeof EnvSchema>;
+/** KYC_PROVIDER is always set once loaded (it defaults to PAYOUTS_PROVIDER). */
+export type Env = Omit<z.infer<typeof EnvSchema>, 'KYC_PROVIDER'> & { KYC_PROVIDER: KycProviderName };
 
 /** A comma-separated setting as a list, blanks dropped. */
 export const list = (v: string | undefined): string[] => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -123,7 +134,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const lines = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment:\n${lines}`);
   }
-  const env = parsed.data;
+  const env: Env = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? parsed.data.PAYOUTS_PROVIDER };
   // The web app's dev server (apps/web) unless told otherwise; production must name its origins.
   if (env.NODE_ENV !== 'production') {
     env.WEB_ORIGINS ??= 'http://localhost:5173';
@@ -154,7 +165,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.NODE_ENV === 'production' && appleKey === 0) {
     throw new Error('APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are required in production (account deletion revokes Apple tokens)');
   }
-  const usesCoinflow = env.PAYMENTS_PROVIDER === 'coinflow' || env.PAYOUTS_PROVIDER === 'coinflow';
+  const usesCoinflow = env.PAYMENTS_PROVIDER === 'coinflow' || env.PAYOUTS_PROVIDER === 'coinflow' || env.KYC_PROVIDER === 'coinflow';
   if (usesCoinflow && (!env.COINFLOW_API_KEY || !env.COINFLOW_MERCHANT_ID || !env.COINFLOW_WEBHOOK_KEY)) {
     throw new Error('Coinflow requires COINFLOW_API_KEY, COINFLOW_MERCHANT_ID and COINFLOW_WEBHOOK_KEY');
   }
@@ -166,6 +177,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (env.NODE_ENV === 'production' && env.WITHDRAWALS_ENABLED && env.PAYOUTS_PROVIDER === 'fake') {
     throw new Error('WITHDRAWALS_ENABLED needs a real PAYOUTS_PROVIDER in production');
+  }
+  if (env.NODE_ENV === 'production' && env.WITHDRAWALS_ENABLED && env.KYC_PROVIDER === 'fake') {
+    throw new Error('WITHDRAWALS_ENABLED needs a real KYC_PROVIDER in production (fake verifies everyone)');
   }
   for (const origin of list(env.WEB_ORIGINS)) {
     let url: URL;

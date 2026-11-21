@@ -1,6 +1,6 @@
 /**
- * PackPanel from PackArt.swift: the dark panel a pack is displayed on, its own colour in shadow,
- * with a pool of light behind the pack so the box stands off it, and faint certificate waves.
+ * PackPanel from PackArt.swift: the brand's dark panel a pack is displayed on, with a pool of
+ * green light behind the pack so the box stands off it, and faint certificate waves.
  * Fills its container (put it behind the box).
  */
 import { useLayoutEffect, useRef, type CSSProperties } from 'react';
@@ -31,7 +31,7 @@ export function PackPanel({ theme: t, spot = { x: 0.5, y: 0.5 }, spotRadius = 22
     if (!ctx) return;
     ctx.fillStyle = linear(ctx, 0, 0, 0, h, even([t.panelTop, t.panelBottom]));
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = radial(ctx, w * spot.x, h * spot.y, spotRadius, even([alpha(t.light, 0.3), alpha(t.base, 0.1), alpha(t.base, 0)]));
+    ctx.fillStyle = radial(ctx, w * spot.x, h * spot.y, spotRadius, even([alpha(t.glow, 0.1 + 0.1 * t.glowStrength), alpha(t.glow, 0.04), alpha(t.glow, 0)]));
     ctx.fillRect(0, 0, w, h);
     ctx.lineWidth = 0.5;
     ctx.strokeStyle = css(alpha(t.foil, 0.05));

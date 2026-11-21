@@ -24,7 +24,7 @@ export interface AppModel {
   updateUser(user: User): void;
   finishOnboarding(user: User): void;
   signOut(): Promise<void>;
-  deleteAccount(): Promise<void>;
+  deleteAccount(expected: { expectedBalanceCents: string; expectedItems: number }): Promise<void>;
   setBalance(balance: Cents): void;
   applyBalance(balance: Cents): void;
   holdingsChanged(): void;
@@ -110,8 +110,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await api.logout().catch(() => undefined);
         clearSession();
       },
-      async deleteAccount() {
-        await api.deleteAccount();
+      async deleteAccount(expected) {
+        await api.deleteAccount(expected);
         clearSession();
       },
       setBalance: setBalanceState,

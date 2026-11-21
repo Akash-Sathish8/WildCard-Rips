@@ -23,6 +23,7 @@ import type {
   User,
   Wallet,
   Withdrawal,
+  DeletionPreview,
 } from './types';
 
 export const API_BASE: string = PARITY.api ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:4000';
@@ -116,7 +117,10 @@ export const api = {
 
   // Me
   me: () => send<Me>('GET', '/me'),
-  deleteAccount: () => send<{ ok: true; forfeitedCents: string; forfeitedItems: number }>('DELETE', '/me'),
+  /** Sends back what the confirmation showed; the server answers BALANCE_CHANGED if it changed. */
+  deleteAccount: (expected: { expectedBalanceCents: string; expectedItems: number }) =>
+    send<{ ok: true; forfeitedCents: string; forfeitedItems: number }>('DELETE', '/me', { body: expected }),
+  deletionPreview: () => send<DeletionPreview>('GET', '/me/deletion'),
   saveEligibility: (region: string, acceptTerms: boolean) => send<{ user: User }>('PUT', '/me/eligibility', { body: { region, acceptTerms } }),
   saveAddress: (a: { line1: string; line2: string | null; city: string; region: string; postalCode: string; recipientName?: string | null }) =>
     send<{ user: User }>('PUT', '/me/address', { body: a }),

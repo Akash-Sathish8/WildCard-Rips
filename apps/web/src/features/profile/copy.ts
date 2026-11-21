@@ -1,12 +1,31 @@
 import { countOf, type Noun } from '../../lib/noun';
 import { formatMoney, type Cents } from '../../lib/money';
+import type { DeletionPreview } from '../../api/types';
 
-/** What deleting the account gives up, in words. The user reads this before confirming. */
-export function deleteAccountMessage(balance: Cents, items: number, noun: Noun): string {
+/**
+ * What deleting the account gives up, in words. The user reads this before confirming. `shipping`
+ * of the `items` are waiting to ship: their shipment is canceled too.
+ */
+export function deleteAccountMessage(balance: Cents, items: number, noun: Noun, shipping = 0): string {
   const losses: string[] = [];
   if (balance > 0n) losses.push(`your ${formatMoney(balance)} balance`);
-  if (items > 0) losses.push(`${countOf(items, noun)} in your collection`);
+  if (items > 0) losses.push(`${countOf(items, noun)} in your collection${shipping > 0 ? ` (${shipping} waiting to ship)` : ''}`);
   const tail = "This can't be undone.";
   if (losses.length === 0) return `Your account and everything in it will be gone for good. ${tail}`;
   return `You'll give up ${losses.join(' and ')}. Your account will be gone for good. ${tail}`;
 }
+
+/** Why the account can't be deleted yet, or null. The server refuses the same cases (WITHDRAW_FIRST). */
+export function deletionBlocker(p: DeletionPreview): string | null {
+  const pending = p.pendingWithdrawals.reduce((sum, w) => sum + BigInt(w.amountCents), 0n);
+  if (pending > 0n) return `Your ${formatMoney(pending)} withdrawal is on its way. Delete your account once it arrives.`;
+  const withdrawable = BigInt(p.withdrawableCents);
+  if (p.withdrawalsEnabled && withdrawable > 0n) return `Withdraw your ${formatMoney(withdrawable)} first, then delete your account.`;
+  return null;
+}
+
+/** The confirmation text for a fresh preview. */
+export const deletionMessage = (p: DeletionPreview, noun: Noun): string => deleteAccountMessage(BigInt(p.balanceCents), p.items, noun, p.shippingItems);
+
+/** What DELETE /me sends back: exactly what the confirmation showed. */
+export const deletionExpectation = (p: DeletionPreview) => ({ expectedBalanceCents: p.balanceCents, expectedItems: p.items });

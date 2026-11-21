@@ -38,6 +38,9 @@ const ICONS: Record<string, Icon> = {
   withdrawal_requested: ArrowUpIcon,
   withdrawal_paid: ArrowUpIcon,
   withdrawal_reversed: ArrowUturnDownIcon,
+  withdrawal_returned: ArrowUturnDownIcon,
+  deposit_reversed: ArrowUturnLeftIcon,
+  receivable_collected: ArrowUturnLeftIcon,
 };
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');

@@ -4,12 +4,14 @@
  * account. Plus the delete confirmation (Profile/DeleteAccount.swift), which says what is given up.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ApiError, api } from '../../api/client';
+import { ApiError } from '../../api/client';
 import { useApp } from '../../app/model';
 import { GlassButton, Sheet, usePresence } from '../../design/components';
-import { formatMoney, type Cents } from '../../lib/money';
 import { BackChevron, Ellipsis, SignOutIcon, TrashIcon } from './icons';
-import { countOf, useNoun, type Noun } from '../../lib/categories';
+import { useNoun } from '../../lib/categories';
+import { deletionBlocker, deletionExpectation, deletionMessage } from '../profile/copy';
+import { PREVIEW_FAILED, PREVIEW_LOADING, useDeletionPreview } from '../profile/deletion';
+import type { DeletionPreview } from '../../api/types';
 
 export const PROGRESS_COUNT = 2;
 
@@ -106,21 +108,14 @@ function MoreMenu({ onSignOut, onDelete }: { onSignOut: () => void; onDelete: ()
   );
 }
 
-/** What deleting the account gives up, in words (DeleteAccountCopy). */
-export function deleteAccountMessage(balance: Cents, items: number, noun: Noun): string {
-  const losses: string[] = [];
-  if (balance > 0n) losses.push(`your ${formatMoney(balance)} balance`);
-  if (items > 0) losses.push(`${countOf(items, noun)} in your collection`);
-  const tail = "This can't be undone.";
-  if (losses.length === 0) return `Your account and everything in it will be gone for good. ${tail}`;
-  return `You'll give up ${losses.join(' and ')}. Your account will be gone for good. ${tail}`;
-}
-
 /** The confirmation for deleting the account, then the error if the server refuses. */
 export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const noun = useNoun();
   const app = useApp();
-  const [bottles, setBottles] = useState(0);
+  /** Balance, bottles and pending withdrawals, fetched when the dialog opens and sent back with the delete. */
+  const { preview, failed, reload } = useDeletionPreview(open);
+  /** Set when the server said the numbers changed: the dialog shows the fresh ones and asks again. */
+  const [changedNote, setChangedNote] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const deletingRef = useRef(false);
   // Stable, so the sheet doesn't re-run its focus handling on every render.
@@ -131,23 +126,20 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
 
   useEffect(() => {
     if (!open) return;
-    let live = true;
     setError(null);
-    api
-      .vault()
-      .then((v) => live && setBottles(v.items.length))
-      .catch(() => live && setBottles(0));
-    return () => {
-      live = false;
-    };
+    setChangedNote(false);
   }, [open]);
 
-  const remove = async () => {
+  const remove = async (shown: DeletionPreview) => {
     setDeleting(true);
     deletingRef.current = true;
     try {
-      await app.deleteAccount();
+      await app.deleteAccount(deletionExpectation(shown));
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'BALANCE_CHANGED' && (await reload())) {
+        setChangedNote(true);
+        return;
+      }
       setError({
         message: e instanceof Error ? e.message : 'Something went wrong. Try again.',
         needsSignIn: e instanceof ApiError && e.code === 'REAUTH_REQUIRED',
@@ -183,14 +175,18 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
       </>
     );
   } else {
+    const blocker = preview ? deletionBlocker(preview) : null;
+    const message = failed ? PREVIEW_FAILED : !preview ? PREVIEW_LOADING : (blocker ?? deletionMessage(preview, noun));
     body = (
       <>
-        <h2 className="ob-dialog-title">Delete your account?</h2>
-        <p className="ob-dialog-message">{deleteAccountMessage(app.balance, bottles, noun)}</p>
+        <h2 className="ob-dialog-title">{changedNote ? 'Your balance changed' : 'Delete your account?'}</h2>
+        <p className="ob-dialog-message">{message}</p>
         <div className="ob-dialog-actions">
-          <button type="button" className="ob-dialog-btn destructive" disabled={deleting} aria-busy={deleting || undefined} onClick={() => void remove()}>
-            {deleting ? <span className="spinner" aria-label="Deleting" /> : 'Delete account'}
-          </button>
+          {preview && !blocker ? (
+            <button type="button" className="ob-dialog-btn destructive" disabled={deleting} aria-busy={deleting || undefined} onClick={() => void remove(preview)}>
+              {deleting ? <span className="spinner" aria-label="Deleting" /> : 'Delete account'}
+            </button>
+          ) : null}
           <button type="button" className="ob-dialog-btn cancel" disabled={deleting} onClick={onClose}>
             Cancel
           </button>

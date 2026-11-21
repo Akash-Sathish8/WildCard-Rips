@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deleteAccountMessage } from './copy';
+import { deleteAccountMessage, deletionBlocker } from './copy';
 
 const BOTTLE = { one: 'bottle', many: 'bottles' };
 
@@ -17,5 +17,17 @@ describe('deleteAccountMessage (DeleteAccountCopy.message)', () => {
   });
   it('uses the category noun', () => {
     expect(deleteAccountMessage(0n, 2, { one: 'watch', many: 'watches' })).toBe("You'll give up 2 watches in your collection. Your account will be gone for good. This can't be undone.");
+  });
+});
+
+describe('deleting with bottles waiting to ship or money still to withdraw', () => {
+  const preview = { balanceCents: '1500', withdrawableCents: '1500', items: 2, shippingItems: 1, pendingWithdrawals: [], withdrawalsEnabled: false };
+  it('says which bottles were waiting to ship', () => {
+    expect(deleteAccountMessage(0n, 2, BOTTLE, 1)).toBe("You'll give up 2 bottles in your collection (1 waiting to ship). Your account will be gone for good. This can't be undone.");
+  });
+  it('asks to wait for a withdrawal, or to withdraw first while withdrawals are on', () => {
+    expect(deletionBlocker(preview)).toBeNull();
+    expect(deletionBlocker({ ...preview, withdrawalsEnabled: true })).toBe('Withdraw your $15.00 first, then delete your account.');
+    expect(deletionBlocker({ ...preview, pendingWithdrawals: [{ id: 'w', amountCents: '1000' }] })).toBe('Your $10.00 withdrawal is on its way. Delete your account once it arrives.');
   });
 });

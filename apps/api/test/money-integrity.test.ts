@@ -123,7 +123,7 @@ const userRow = async (id: string) => (await handle.db.select().from(schema.user
 const codes = () => alerts.map((a) => a.code);
 
 async function openDeposit(u: User, amountCents = '2500'): Promise<string> {
-  const res = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: u.h({ 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents } });
+  const res = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: u.h({ 'x-rip-client': 'ios', 'x-rip-card-form': '1', 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents } });
   expect(res.statusCode).toBe(200);
   return res.json().deposit.id;
 }

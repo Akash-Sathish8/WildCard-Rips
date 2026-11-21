@@ -20,6 +20,15 @@ import type { Cents } from '../money';
 export const FREE_SHIPPING_FROM_CENTS: Cents = 10_000n;
 export const SHIPPING_FEE_CENTS: Cents = 999n;
 
+/**
+ * The fee for shipping a pulled bottle. Free when it's worth the threshold now OR was at the reveal,
+ * where the decision panel promised "Free shipping"; a later reprice never takes that back.
+ */
+export function shipFeeForPull(currentCents: Cents | null, atRevealCents: Cents): Cents {
+  const now = currentCents ?? atRevealCents;
+  return shippingFeeFor(now > atRevealCents ? now : atRevealCents);
+}
+
 export function shippingFeeFor(valueCents: Cents): Cents {
   return valueCents >= FREE_SHIPPING_FROM_CENTS ? 0n : SHIPPING_FEE_CENTS;
 }
@@ -74,7 +83,7 @@ export async function shipQuote(ctx: CoreContext, userId: string, pullId: string
   return {
     pullId,
     valueCents,
-    feeCents: shippingFeeFor(valueCents),
+    feeCents: shipFeeForPull(item.fmvCents, pull.fmvAtRevealCents),
     address: addr
       ? { recipientName: addr.recipientName, line1: addr.line1, line2: addr.line2, city: addr.city, region: addr.region, postalCode: addr.postalCode }
       : null,
@@ -135,7 +144,7 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
           throw new DomainError('SHIP_REGION_BLOCKED', blockedRegionMessage(ctx, item.categoryId, addr.region), { region: addr.region });
         }
 
-        const fee = shippingFeeFor(item.fmvCents ?? pull.fmvAtRevealCents);
+        const fee = shipFeeForPull(item.fmvCents, pull.fmvAtRevealCents);
         if (input.expectedFeeCents !== undefined && fee !== input.expectedFeeCents) {
           throw new DomainError('PRICE_CHANGED', 'The shipping fee changed', { feeCents: fee.toString() });
         }

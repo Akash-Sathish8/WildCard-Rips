@@ -312,3 +312,13 @@ describe('fragrance catalog', () => {
     expect(a.guideValueCents).toBe(product.valueCents.toString());
   });
 });
+
+describe('feed prices', () => {
+  const plugin = createFixtureFragrancePlugin();
+  it('take only sealed, full, current-production bottles; testers, partials and vintages are priced by hand (#45)', () => {
+    expect(plugin.feedPriceApplies!(aventus)).toBe(true);
+    expect(plugin.feedPriceApplies!(leMaleTester)).toBe(false);
+    expect(plugin.feedPriceApplies!(ombreLeatherPartial)).toBe(false);
+    expect(plugin.feedPriceApplies!(vintageAventus)).toBe(false);
+  });
+});

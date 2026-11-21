@@ -36,6 +36,13 @@ export interface CategoryPlugin<TAttrs = unknown> {
   presentItem?(attrs: TAttrs): ItemPresentation;
 
   /**
+   * Whether a supplier feed's price for this unit's product applies to this unit. Feeds quote new,
+   * standard units (a sealed bottle); a tester, a vintage batch or a partial is worth something else
+   * and is priced by hand (ops price:override) instead. Absent: every unit takes the feed price.
+   */
+  feedPriceApplies?(attrs: TAttrs): boolean;
+
+  /**
    * How the apps show this category: what an item is called, the shelves on the Packs screen
    * and how an item is drawn. Optional; `categoryManifest()` fills the gaps with defaults that
    * work for any product (items, one shelf, photo art).

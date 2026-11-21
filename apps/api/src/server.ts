@@ -16,7 +16,7 @@ import { coinflowConfigFromEnv, coinflowPayments, coinflowPayouts, fakePayouts }
 import { nmiConfigFromEnv, nmiPayments } from './nmi';
 import { manualPayouts } from './manual-payouts';
 import { buildRegistry } from './registry';
-import { runTick } from './jobs';
+import { jobsConfigFromEnv, runTick } from './jobs';
 import { checkWebhookCoverage } from './deposit-credit';
 
 const env = loadEnv();
@@ -67,7 +67,7 @@ const app = await buildApp({
         ? manualPayouts({ alerts: ctx.alerts, supportEmail: env.SUPPORT_EMAIL! })
         : fakePayouts,
   jobs: env.JOB_SECRET
-    ? { secret: env.JOB_SECRET, tick: () => runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC }) }
+    ? { secret: env.JOB_SECRET, tick: () => runTick(ctx, jobsConfigFromEnv(env)) }
     : undefined,
 });
 

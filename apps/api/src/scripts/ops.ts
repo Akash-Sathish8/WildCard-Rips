@@ -75,13 +75,14 @@ import { coinflowConfigFromEnv, coinflowPayouts, fakePayouts } from '../coinflow
 import { manualPayouts } from '../manual-payouts';
 import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysByTitle } from '../catalog';
-import { summarize } from '../jobs';
+import { jobsConfigFromEnv, summarize } from '../jobs';
 import { addInvites, listInvites, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
 
 const env = loadEnv();
+const jobs = jobsConfigFromEnv(env);
 const { db, close } = createDb(env.DATABASE_URL, { max: 2 });
 const ctx: CoreContext = {
   db,
@@ -347,13 +348,15 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
       feed: { name: basename(file).replace(/\.csv$/, ''), rows },
       dryRun: args.includes('--dry-run'),
       acceptMoves: args.includes('--accept-moves'),
+      maxFeedAgeDays: jobs.maxFeedAgeDays,
+      margin: jobs.margin,
     });
     console.log(summarize(report).text);
     if (report.aborted) process.exitCode = 1;
   },
 
   async rebalance(args) {
-    const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, dryRun: args.includes('--dry-run') });
+    const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, dryRun: args.includes('--dry-run'), margin: jobs.margin });
     console.log(summarize(report).text);
   },
 

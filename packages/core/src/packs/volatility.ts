@@ -33,10 +33,19 @@ export const SHAPE_KAPPA: Record<Volatility, number> = { steady: 1.5, classic: 0
 /** Largest weight the solver hands out. pool_entries weights are int4, and a pool sums them as bigint. */
 export const MAX_WEIGHT = 1_000_000;
 
-/** The level's band: the pack's band and target shifted by the level's offset. */
+/**
+ * The level's band: the pack's target and band shifted by the level's offset, then kept inside the
+ * pack's own band, so no level can ever pay above the pack's ceiling (Wild 87–95%, not 97%) or
+ * below its floor (Steady 85–93%).
+ */
 export function bandFor(band: EvBand, level: Volatility): EvBand {
   const d = EV_OFFSET_BPS[level];
-  return { priceCents: band.priceCents, targetEvBps: band.targetEvBps + d, evBandLowBps: band.evBandLowBps + d, evBandHighBps: band.evBandHighBps + d };
+  return {
+    priceCents: band.priceCents,
+    targetEvBps: band.targetEvBps + d,
+    evBandLowBps: Math.max(band.evBandLowBps + d, band.evBandLowBps),
+    evBandHighBps: Math.min(band.evBandHighBps + d, band.evBandHighBps),
+  };
 }
 
 export type SolveResult =

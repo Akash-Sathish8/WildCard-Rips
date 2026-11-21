@@ -33,6 +33,7 @@ export * from './accounts/holds';
 export * from './pricing/pricing';
 export * from './pricing/feed';
 export * from './pricing/rebalance';
+export * from './pricing/applies';
 export * from './payments/deposits';
 export * from './payments/withdrawals';
 export * from './payments/reversals';

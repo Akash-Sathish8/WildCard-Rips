@@ -72,6 +72,18 @@ const EnvSchema = z.object({
   PRICE_FEED: optional(z.string().regex(/^csv:https:\/\/\S+$/, 'PRICE_FEED must look like csv:https://...')),
   /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
   REPRICE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(13),
+  /** Feed quotes older than this many days count as missing; an all-stale feed aborts the run. */
+  PRICE_FEED_MAX_AGE_DAYS: z.coerce.number().positive().default(3),
+  /**
+   * Margin floor for every odds level, in bps of the pack price, on expected cost (every pull ships;
+   * see MarginPolicy in packages/core/src/pricing/rebalance.ts). A level under it is withdrawn;
+   * Classic under it pauses the pack. Set it negative to only report.
+   */
+  MARGIN_FLOOR_BPS: z.coerce.number().int().default(0),
+  /** What one free-shipping label costs WildCard, in cents (counted for bottles that ship free). */
+  SHIPPING_LABEL_CENTS: z.coerce.number().int().min(0).default(1000),
+  /** Card processing cost per rip, in bps of the pack price (0 while rips are paid from balance). */
+  PROCESSOR_FEE_BPS: z.coerce.number().int().min(0).max(2000).default(0),
   /** Sign in with Apple audience: the iOS bundle id. */
   APPLE_BUNDLE_ID: z.string().min(1).default('dev.akash.Rip'),
   /**

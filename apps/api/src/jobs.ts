@@ -10,6 +10,7 @@
  */
 import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
+import type { Env } from './env';
 import {
   csvFeed,
   formatUsd,
@@ -18,6 +19,7 @@ import {
   type CoreContext,
   type PriceFeed,
   type RebalanceReport,
+  type MarginPolicy,
 } from '@rip/core';
 
 const ACTOR: Actor = { type: 'system', name: 'reprice' };
@@ -29,6 +31,20 @@ const MAX_ATTEMPTS = 6;
 export interface JobsConfig {
   priceFeed: string | undefined;
   repriceHourUtc: number;
+  /** Feed quotes older than this count as missing (default 3 days). */
+  maxFeedAgeDays?: number;
+  /** Margin floor for every odds level (unset: reported, not enforced). */
+  margin?: MarginPolicy;
+}
+
+/** JobsConfig from the API's environment. */
+export function jobsConfigFromEnv(env: Pick<Env, 'PRICE_FEED' | 'REPRICE_HOUR_UTC' | 'PRICE_FEED_MAX_AGE_DAYS' | 'MARGIN_FLOOR_BPS' | 'SHIPPING_LABEL_CENTS' | 'PROCESSOR_FEE_BPS'>): JobsConfig {
+  return {
+    priceFeed: env.PRICE_FEED,
+    repriceHourUtc: env.REPRICE_HOUR_UTC,
+    maxFeedAgeDays: env.PRICE_FEED_MAX_AGE_DAYS,
+    margin: { floorBps: env.MARGIN_FLOOR_BPS, labelCostCents: BigInt(env.SHIPPING_LABEL_CENTS), processorFeeBps: env.PROCESSOR_FEE_BPS },
+  };
 }
 
 /** PRICE_FEED as a feed, or null when none is configured. */
@@ -72,7 +88,7 @@ export interface TickResult {
 
 export async function runTick(ctx: CoreContext, config: JobsConfig, feed: PriceFeed | null = feedFromConfig(config.priceFeed)): Promise<TickResult> {
   // 1. Packs the EV guard paused: re-solve on current prices and put them back on sale.
-  const resumed = await repriceAndRebalance(ctx, ACTOR, { feed: null, onlyAutoPaused: true });
+  const resumed = await repriceAndRebalance(ctx, ACTOR, { feed: null, onlyAutoPaused: true, margin: config.margin });
 
   // 2. The daily reprice.
   const now = ctx.now();
@@ -81,7 +97,7 @@ export async function runTick(ctx: CoreContext, config: JobsConfig, feed: PriceF
   if (!lease) return { resumed, daily: { ran: false } };
   try {
     const rows = feed ? await feed.load() : null;
-    const report = await repriceAndRebalance(ctx, ACTOR, { feed: feed && rows ? { name: feed.name, rows } : null });
+    const report = await repriceAndRebalance(ctx, ACTOR, { feed: feed && rows ? { name: feed.name, rows } : null, maxFeedAgeDays: config.maxFeedAgeDays, margin: config.margin });
     // An abort is a data problem (the feed covers too little, bottles aren't linked): retrying won't help, and it already alerted.
     await finishLease(ctx, lease, report.aborted ? 'aborted' : 'succeeded', report, report.aborted);
     const summary = summarize(report);
@@ -117,13 +133,17 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
       p.weightsChanged ? `${p.weightsChanged} odds` : '',
     ].filter(Boolean);
     lines.push(
-      `${p.name.padEnd(6)} ${p.slug.padEnd(18)} ${p.outcome.padEnd(10)} payout ${pct(p.ratioBpsBefore)} → ${pct(p.ratioBpsAfter)}  bottles ${p.poolSizeBefore} → ${p.poolSizeAfter}  ${status}${counts.length ? `  (${counts.join(', ')})` : ''}${p.note ? `  ${p.note}` : ''}${p.marginBps !== null ? `  margin ${pct(p.marginBps)}` : ''}${p.levelsBps && p.levelsBps.classic !== null ? `  steady/wild ${pct(p.levelsBps.steady)}/${pct(p.levelsBps.wild)}` : ''}`,
+      `${p.name.padEnd(6)} ${p.slug.padEnd(18)} ${p.outcome.padEnd(10)} payout ${pct(p.ratioBpsBefore)} → ${pct(p.ratioBpsAfter)}  bottles ${p.poolSizeBefore} → ${p.poolSizeAfter}  ${status}${counts.length ? `  (${counts.join(', ')})` : ''}${p.note ? `  ${p.note}` : ''}${p.levelsBps && p.levelsBps.classic !== null ? `  steady/wild ${pct(p.levelsBps.steady)}/${pct(p.levelsBps.wild)}` : ''}${p.levelsMarginBps && p.levelsMarginBps.classic !== null ? `  margin ${pct(p.levelsMarginBps.steady)}/${pct(p.levelsMarginBps.classic)}/${pct(p.levelsMarginBps.wild)}` : ''}`,
     );
   }
   const pulled = report.packs.flatMap((p) => p.pulled.map((x) => `${x.productKey ?? x.itemId} (${x.reason})`));
   if (pulled.length) lines.push(`Pulled until priced: ${[...new Set(pulled)].join(', ')}`);
   if (report.held.length) {
     lines.push(`Held for review (moved over ±50%; rerun with --accept-moves to apply): ${report.held.map((h) => `${h.productKey} ${formatUsd(BigInt(h.fromCents))} → ${formatUsd(BigInt(h.toCents))}`).join(', ')}`);
+    changed = true;
+  }
+  if (report.staleQuotes) {
+    lines.push(`Ignored ${report.staleQuotes} stale feed quotes (older than the allowed age): those bottles count as unpriced.`);
     changed = true;
   }
   if (report.otherItemsRepriced) lines.push(`Also repriced ${report.otherItemsRepriced} bottles outside packs (collections).`);

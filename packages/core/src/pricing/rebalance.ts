@@ -7,7 +7,9 @@ import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { activateLocked, loadActivePool, lockPack, type PackRow } from '../packs/pool';
 import { solveWeights } from '../packs/solve';
-import { solveVolatility, type Volatility } from '../packs/volatility';
+import { solveVolatility, VOLATILITIES, type Volatility } from '../packs/volatility';
+import { FREE_SHIPPING_FROM_CENTS } from '../shipping/shipments';
+import { DEFAULT_MAX_FEED_AGE_DAYS, feedPriceAppliesTo, isStaleQuote } from './applies';
 import type { FeedRow } from './feed';
 
 /** A price may move at most this much (in bps of the current value) in one run without review. */
@@ -31,6 +33,25 @@ export interface RebalanceOptions {
   packIds?: readonly string[];
   /** Only packs the EV guard or this job paused (the frequent tick). */
   onlyAutoPaused?: boolean;
+  /** Quotes older than this many days count as missing (default 3). */
+  maxFeedAgeDays?: number;
+  /** Minimum expected margin per rip. Unset: margins are reported, not enforced. */
+  margin?: MarginPolicy;
+}
+
+/**
+ * What a rip must leave WildCard, on expected cost: every pulled bottle's supplier cost (the feed's
+ * cost, else the unit's cost basis), plus a shipping label for every bottle that ships free, plus
+ * the processor's cut of the price. Conservative: assumes every pull ships, none sells back.
+ */
+export interface MarginPolicy {
+  /** Below this (bps of price) a level is withdrawn; for Classic the pack pauses. */
+  floorBps: number;
+  /** Card processing cost as bps of the price (0 when rips are paid from balance). */
+  processorFeeBps: number;
+  /** What one free-shipping label costs WildCard. */
+  labelCostCents: Cents;
+  freeShippingFromCents?: Cents;
 }
 
 export interface PriceChange {
@@ -58,8 +79,10 @@ export interface PackReport {
   restored: Array<{ itemId: string; productKey: string | null }>;
   /** Units worth at least the pack's target EV: the bottles that hold its payout up. */
   headroom: number;
-  /** 1 - expected supplier cost / price at Classic odds, when every bottle in the pool has a cost. */
+  /** Classic's expected margin (levelsMarginBps.classic), for older readers. */
   marginBps: number | null;
+  /** Expected margin per level after the run (MarginPolicy terms; bps of price); null when a cost is unknown or the level isn't offered. */
+  levelsMarginBps: Record<Volatility, number | null>;
   /** Payout of each volatility level after the run (bps of price); null where the level isn't offered. */
   levelsBps: Record<Volatility, number | null>;
 }
@@ -75,6 +98,8 @@ export interface RebalanceReport {
   packs: PackReport[];
   /** Price moves over ±50% that were not applied (the bottles are held out of their packs). */
   held: Array<{ productKey: string; fromCents: string; toCents: string }>;
+  /** Feed rows ignored as stale (older than maxFeedAgeDays). */
+  staleQuotes: number;
   /** Items outside any pool (owned by users, or unpooled) whose value changed. */
   otherItemsRepriced: number;
 }
@@ -111,6 +136,26 @@ function weightsHash(rows: ReadonlyArray<{ entryId: string; weight: number; weig
 const valuesSql = (rows: SQL[]) => sql.join(rows, sql`, `);
 
 /**
+ * Expected margin of one rip at these odds (bps of price), on MarginPolicy terms: price minus each
+ * bottle's cost and, for bottles that ship free, a label, weighted by odds; minus the processor's
+ * cut. Null when any bottle's cost is unknown.
+ */
+export function expectedMarginBps(price: Cents, values: readonly Cents[], costs: ReadonlyArray<Cents | null>, weights: readonly number[], policy?: MarginPolicy): number | null {
+  if (costs.some((c) => c === null)) return null;
+  const label = policy?.labelCostCents ?? 0n;
+  const freeFrom = policy?.freeShippingFromCents ?? FREE_SHIPPING_FROM_CENTS;
+  let total = 0n;
+  let cost = 0n;
+  for (let i = 0; i < weights.length; i++) {
+    const w = BigInt(weights[i]!);
+    total += w;
+    cost += w * (costs[i]! + (values[i]! >= freeFrom ? label : 0n));
+  }
+  if (total === 0n) return null;
+  return Number(((price * total - cost) * 10_000n) / (price * total)) - (policy?.processorFeeBps ?? 0);
+}
+
+/**
  * Reprice every bottle from the feed (rounded up to the dollar) and re-solve every pack's odds back
  * to its target EV, one pack at a time, each in one transaction holding the pack lock (the same lock
  * a purchase takes, so a draw never sees half-updated odds). Bottles without a fresh price, out of
@@ -120,7 +165,11 @@ const valuesSql = (rows: SQL[]) => sql.join(rows, sql`, `);
  */
 export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: RebalanceOptions): Promise<RebalanceReport> {
   const startedAt = ctx.now();
-  const feed = opts.feed ? new Map(opts.feed.rows.map((r) => [r.productKey, r])) : null;
+  // Stale quotes count as missing, so a frozen supplier export can't keep old prices alive.
+  const maxAgeDays = opts.maxFeedAgeDays ?? DEFAULT_MAX_FEED_AGE_DAYS;
+  const freshRows = opts.feed ? opts.feed.rows.filter((r) => !isStaleQuote(r.asOf, startedAt, maxAgeDays)) : null;
+  const feed = freshRows ? new Map(freshRows.map((r) => [r.productKey, r])) : null;
+  const applies = (categoryId: string, attributes: unknown) => feedPriceAppliesTo(ctx, categoryId, attributes);
   const report: RebalanceReport = {
     feed: opts.feed?.name ?? null,
     dryRun: !!opts.dryRun,
@@ -130,6 +179,7 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
     aborted: null,
     packs: [],
     held: [],
+    staleQuotes: 0,
     otherItemsRepriced: 0,
   };
   const alerts: Alert[] = [];
@@ -143,24 +193,39 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
   const packs = await ctx.db.select().from(schema.packs).where(packFilter).orderBy(asc(schema.packs.slug));
 
   // Rails, before anything is written.
+  if (opts.feed && freshRows) {
+    report.staleQuotes = opts.feed.rows.length - freshRows.length;
+    if (opts.feed.rows.length > 0 && freshRows.length === 0) {
+      const newest = opts.feed.rows.reduce((m, r) => (r.asOf > m ? r.asOf : m), opts.feed.rows[0]!.asOf);
+      report.aborted = `The ${opts.feed.name} feed is stale: its newest quote is from ${newest.toISOString().slice(0, 10)} (older than ${maxAgeDays} days). Nothing was changed.`;
+      alerts.push({ severity: 'critical', code: 'reprice_aborted', message: report.aborted });
+      return finish();
+    }
+  }
   if (feed) {
-    const pooled = await ctx.db
-      .select({ productKey: schema.items.productKey, status: schema.poolEntries.status })
-      .from(schema.poolEntries)
-      .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
-      .where(
-        and(
-          inArray(schema.poolEntries.packId, packs.map((p) => p.id)),
-          sql`(${schema.poolEntries.status} = 'active' OR (${schema.poolEntries.status} = 'removed' AND ${schema.poolEntries.removedReason} IN ('unpriced','out_of_stock','held')))`,
-        ),
-      );
-    const unmapped = pooled.filter((p) => p.status === 'active' && !p.productKey).length;
+    // Coverage counts only what's for sale and priced by the feed: active entries in packs that are
+    // on sale (or auto-paused), not overridden by hand, whose category takes feed prices. Products
+    // the job already pulled, or that ops price by hand, don't make a healthy feed look short.
+    const onSale = packs.filter((p) => p.status === 'active' || (p.status === 'paused' && AUTO_PAUSES.has(p.pausedBy ?? ''))).map((p) => p.id);
+    const pooled = onSale.length
+      ? await ctx.db
+          .select({
+            productKey: schema.items.productKey,
+            overrideCents: schema.items.fmvOverrideCents,
+            categoryId: schema.items.categoryId,
+            attributes: schema.items.attributes,
+          })
+          .from(schema.poolEntries)
+          .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+          .where(and(inArray(schema.poolEntries.packId, onSale), eq(schema.poolEntries.status, 'active')))
+      : [];
+    const unmapped = pooled.filter((p) => !p.productKey).length;
     if (unmapped > 0) {
       report.aborted = `${unmapped} bottles in packs aren't linked to a catalog product (run ops catalog:link)`;
       alerts.push({ severity: 'critical', code: 'reprice_aborted', message: report.aborted });
       return finish();
     }
-    const keys = new Set(pooled.map((p) => p.productKey!));
+    const keys = new Set(pooled.filter((p) => p.overrideCents === null && applies(p.categoryId, p.attributes)).map((p) => p.productKey!));
     const covered = [...keys].filter((k) => feed.has(k)).length;
     report.coverageBps = keys.size === 0 ? 10_000 : Math.floor((covered * 10_000) / keys.size);
     if (report.coverageBps < MIN_FEED_COVERAGE_BPS) {
@@ -168,14 +233,14 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
       alerts.push({ severity: 'critical', code: 'reprice_aborted', message: report.aborted });
       return finish();
     }
-    if (!opts.dryRun) await upsertProductPrices(ctx, opts.feed!.rows);
+    if (!opts.dryRun) await upsertProductPrices(ctx, freshRows!);
   }
 
   const heldKeys = new Map<string, { productKey: string; fromCents: string; toCents: string }>();
   for (const pack of packs) {
     try {
       const { packReport, packAlerts } = await inTransaction(ctx.db, async (tx) => {
-        const out = await rebalancePack(tx, ctx.now(), actor, pack.id, feed, opts, heldKeys);
+        const out = await rebalancePack(tx, ctx.now(), actor, pack.id, feed, opts, heldKeys, applies);
         if (opts.dryRun) throw new DryRunRollback(out.packReport);
         return out;
       });
@@ -201,7 +266,9 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
   }
 
   if (feed && !opts.packIds?.length && !opts.onlyAutoPaused) {
-    report.otherItemsRepriced = await repriceUnpooledItems(ctx, feed, opts);
+    // Packs this run actually repriced; bottles in the rest (draft, admin-paused) get the new prices here.
+    const repriced = report.packs.filter((r) => r.outcome !== 'skipped' && r.outcome !== 'error').map((r) => r.packId);
+    report.otherItemsRepriced = await repriceUnpooledItems(ctx, feed, opts, repriced, applies);
   }
   return finish();
 }
@@ -225,6 +292,7 @@ function emptyPackReport(pack: PackRow, outcome: PackReport['outcome'], note?: s
     restored: [],
     headroom: 0,
     marginBps: null,
+    levelsMarginBps: { steady: null, classic: null, wild: null },
     levelsBps: { steady: null, classic: null, wild: null },
   };
 }
@@ -258,6 +326,8 @@ interface Candidate {
   itemStatus: string;
   oracleCents: Cents | null;
   overrideCents: Cents | null;
+  categoryId: string;
+  attributes: unknown;
 }
 
 async function rebalancePack(
@@ -268,6 +338,7 @@ async function rebalancePack(
   feed: Map<string, FeedRow> | null,
   opts: RebalanceOptions,
   heldKeys: Map<string, { productKey: string; fromCents: string; toCents: string }>,
+  applies: (categoryId: string, attributes: unknown) => boolean = () => true,
 ): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
   const pack = await lockPack(tx, packId);
   const packAlerts: Alert[] = [];
@@ -291,6 +362,8 @@ async function rebalancePack(
       itemStatus: it.status,
       oracleCents: it.oracleFmvCents,
       overrideCents: it.fmvOverrideCents,
+      categoryId: it.categoryId,
+      attributes: it.attributes,
     })
     .from(pe)
     .innerJoin(it, eq(it.id, pe.itemId))
@@ -311,7 +384,8 @@ async function rebalancePack(
   const restores: Array<{ entryId: string; itemId: string; productKey: string | null }> = [];
 
   for (const c of candidates) {
-    const quote = feed && c.productKey ? feed.get(c.productKey) : undefined;
+    // A unit the feed's price doesn't fit (a tester, a vintage batch) is priced by hand or not at all.
+    const quote = feed && c.productKey && applies(c.categoryId, c.attributes) ? feed.get(c.productKey) : undefined;
     const target = quote ? ceilToDollar(quote.retailCents) : null;
     const held = target !== null && !opts.acceptMoves && movedTooFar(c.oracleCents, target);
     if (target !== null && !held && target !== c.oracleCents) {
@@ -374,17 +448,53 @@ async function rebalancePack(
   let afterRatio: number | null = beforeCheck.ratioBps;
   let finalPool = pool;
   const levelsBps: Record<Volatility, number | null> = { steady: null, classic: null, wild: null };
+  const levelsMarginBps: Record<Volatility, number | null> = { steady: null, classic: null, wild: null };
+  let belowFloor: number | null = null;
   if (solved?.ok) {
     // Steady and Wild ride along with Classic. A level that can't reach its own target is
     // withdrawn (null weights: not offered) rather than pausing the whole pack.
     const values = pool.map((p) => p.fmvCents!);
     const steady = solveVolatility(values, pack, 'steady');
     const wild = solveVolatility(values, pack, 'wild');
+    const levelWeights: Record<Volatility, number[] | null> = {
+      steady: steady.ok ? steady.weights : null,
+      classic: solved.weights,
+      wild: wild.ok ? wild.weights : null,
+    };
+    // Margin on expected cost, per level. A level below the floor is withdrawn; Classic below it
+    // pauses the pack (below).
+    const keyOf = new Map(candidates.map((c) => [c.itemId, c.productKey]));
+    const costs = pool.map((p) => {
+      const key = keyOf.get(p.itemId);
+      const fed = key && feed ? feed.get(key)?.costCents : null;
+      return fed ?? (p.costBasisCents > 0n ? p.costBasisCents : null);
+    });
+    for (const level of VOLATILITIES) {
+      const w = levelWeights[level];
+      levelsMarginBps[level] = w ? expectedMarginBps(pack.priceCents, values, costs, w, opts.margin) : null;
+    }
+    if (opts.margin) {
+      for (const level of ['steady', 'wild'] as const) {
+        const m = levelsMarginBps[level];
+        if (m !== null && m < opts.margin.floorBps) {
+          levelWeights[level] = null;
+          packAlerts.push({
+            severity: 'warning',
+            code: 'volatility_withdrawn',
+            message: `"${pack.name}" (${pack.slug}): ${level} odds withdrawn, expected margin ${(m / 100).toFixed(2)}% is under the ${(opts.margin.floorBps / 100).toFixed(2)}% floor.`,
+            data: { packId, level, marginBps: m },
+          });
+          levelsMarginBps[level] = null;
+        }
+      }
+      const m = levelsMarginBps.classic;
+      if (m !== null && m < opts.margin.floorBps) belowFloor = m;
+    }
     const next = pool.map((p, i) => ({
       entryId: p.entryId,
       weight: solved.weights[i]!,
-      weightSteady: steady.ok ? steady.weights[i]! : null,
-      weightWild: wild.ok ? wild.weights[i]! : null,
+      weightSteady: levelWeights.steady ? levelWeights.steady[i]! : null,
+      weightWild: levelWeights.wild ? levelWeights.wild[i]! : null,
     }));
     const changed = next.filter((w, i) => w.weight !== pool[i]!.weight || w.weightSteady !== pool[i]!.weightSteady || w.weightWild !== pool[i]!.weightWild);
     weightsChanged = changed.length;
@@ -397,9 +507,25 @@ async function rebalancePack(
     finalPool = pool.map((p, i) => ({ ...p, weight: next[i]!.weight, weightSteady: next[i]!.weightSteady, weightWild: next[i]!.weightWild }));
     afterRatio = solved.check.ratioBps;
     levelsBps.classic = solved.check.ratioBps;
-    levelsBps.steady = steady.ok ? steady.check.ratioBps : null;
-    levelsBps.wild = wild.ok ? wild.check.ratioBps : null;
-    if (autoPaused) {
+    levelsBps.steady = steady.ok && levelWeights.steady ? steady.check.ratioBps : null;
+    levelsBps.wild = wild.ok && levelWeights.wild ? wild.check.ratioBps : null;
+    if (belowFloor !== null) {
+      // Odds are right but the pack loses money on expected cost: off sale until prices or costs move.
+      const reason = `rebalance:margin_floor (${(belowFloor / 100).toFixed(2)}%)`;
+      if (pack.status === 'active' || autoPaused) {
+        await tx.update(schema.packs).set({ status: 'paused', pausedReason: reason, pausedBy: 'rebalance', pausedAt: now, updatedAt: now }).where(eq(schema.packs.id, packId));
+        if (pack.status === 'active') {
+          await writeAudit(tx, { actor: { type: 'system', name: 'rebalance' }, action: 'pack.auto_paused', entityType: 'pack', entityId: packId, before: { status: pack.status }, after: { status: 'paused', reason } });
+          packAlerts.push({
+            severity: 'critical',
+            code: 'pack_auto_paused',
+            message: `Pack "${pack.name}" (${pack.slug}) paused: expected margin ${(belowFloor / 100).toFixed(2)}% is under the ${(opts.margin!.floorBps / 100).toFixed(2)}% floor.`,
+            data: { packId, reason },
+          });
+        }
+        statusAfter = 'paused';
+      }
+    } else if (autoPaused) {
       await activateLocked(tx, { type: 'system', name: 'rebalance' }, pack, finalPool, now);
       statusAfter = 'active';
     }
@@ -428,24 +554,7 @@ async function rebalancePack(
 
   const threshold = (pack.priceCents * BigInt(pack.targetEvBps)) / 10_000n;
   const headroom = finalPool.filter((p) => (p.fmvCents ?? 0n) >= threshold).length;
-  let marginBps: number | null = null;
-  if (feed && finalPool.length) {
-    let total = 0n;
-    let cost = 0n;
-    let known = true;
-    const keyOf = new Map(candidates.map((c) => [c.itemId, c.productKey]));
-    for (const p of finalPool) {
-      const key = keyOf.get(p.itemId);
-      const q = key ? feed.get(key) : undefined;
-      if (!q?.costCents) {
-        known = false;
-        break;
-      }
-      total += BigInt(p.weight);
-      cost += BigInt(p.weight) * q.costCents;
-    }
-    if (known && total > 0n) marginBps = Number(((pack.priceCents * total - cost) * 10_000n) / (pack.priceCents * total));
-  }
+  const marginBps = levelsMarginBps.classic;
 
   const changedSomething = priceChanges.length + pulls.length + restores.length + weightsChanged > 0 || statusAfter !== pack.status;
   if (changedSomething) {
@@ -487,28 +596,36 @@ async function rebalancePack(
       restored: restores.map(({ itemId, productKey }) => ({ itemId, productKey })),
       headroom,
       marginBps,
+      levelsMarginBps,
       levelsBps,
     },
   };
 }
 
 /**
- * Items outside any active pool (in users' collections, or unpooled) still show a live value (vault
- * totals, the shipping fee threshold), so they follow the feed too. Locked in id order, in chunks.
+ * Items the pack runs didn't reprice still show a live value (vault totals, the shipping fee
+ * threshold), so they follow the feed too: bottles in users' collections, unpooled ones, and bottles
+ * in packs the run skipped (draft or admin-paused), so a pack reactivated later doesn't sell on
+ * stale prices. Locked in id order, in chunks.
  */
-async function repriceUnpooledItems(ctx: CoreContext, feed: Map<string, FeedRow>, opts: RebalanceOptions): Promise<number> {
+async function repriceUnpooledItems(
+  ctx: CoreContext,
+  feed: Map<string, FeedRow>,
+  opts: RebalanceOptions,
+  repricedPackIds: readonly string[],
+  applies: (categoryId: string, attributes: unknown) => boolean,
+): Promise<number> {
   const it = schema.items;
-  const rows = await ctx.db
-    .select({ id: it.id, productKey: it.productKey, oracleCents: it.oracleFmvCents })
-    .from(it)
-    .where(
-      and(
-        inArray(it.productKey, [...feed.keys()]),
-        inArray(it.status, ['available', 'owned', 'ship_requested', 'shipped']),
-        sql`NOT EXISTS (SELECT 1 FROM pool_entries pe WHERE pe.item_id = ${it.id} AND pe.status = 'active')`,
-      ),
-    )
-    .orderBy(asc(it.id));
+  const inRepricedPack = repricedPackIds.length
+    ? sql`EXISTS (SELECT 1 FROM pool_entries pe WHERE pe.item_id = ${it.id} AND pe.status = 'active' AND pe.pack_id IN (${sql.join(repricedPackIds.map((id) => sql`${id}::uuid`), sql`, `)}))`
+    : sql`FALSE`;
+  const rows = (
+    await ctx.db
+      .select({ id: it.id, productKey: it.productKey, oracleCents: it.oracleFmvCents, overrideCents: it.fmvOverrideCents, categoryId: it.categoryId, attributes: it.attributes })
+      .from(it)
+      .where(and(inArray(it.productKey, [...feed.keys()]), inArray(it.status, ['available', 'owned', 'ship_requested', 'shipped']), sql`NOT ${inRepricedPack}`))
+      .orderBy(asc(it.id))
+  ).filter((r) => applies(r.categoryId, r.attributes));
   const changes = rows
     .map((r) => {
       const q = feed.get(r.productKey!)!;

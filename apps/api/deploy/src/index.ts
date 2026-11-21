@@ -52,6 +52,10 @@ const PASSTHROUGH = [
   'JOB_SECRET',
   'PRICE_FEED',
   'REPRICE_HOUR_UTC',
+  'PRICE_FEED_MAX_AGE_DAYS',
+  'MARGIN_FLOOR_BPS',
+  'SHIPPING_LABEL_CENTS',
+  'PROCESSOR_FEE_BPS',
 ] as const;
 
 type Env = { API: DurableObjectNamespace<ApiContainer>; ORIGIN_SECRET: string; INSTANCE_TYPE?: string; CF_VERSION_METADATA?: WorkerVersionMetadata } & Partial<

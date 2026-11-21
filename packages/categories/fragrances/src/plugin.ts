@@ -140,6 +140,10 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
       };
     },
 
+    // Supplier feeds quote new, sealed, current-production bottles. Testers, unboxed, partials and
+    // vintage batches are priced by hand (decisions 2026-11-20).
+    feedPriceApplies: (a) => a.condition === 'sealed' && a.fillPercent === 100 && a.productionYear === null,
+
     // No valueFloor: a fragrance has no hard floor like melt value, so the core stores none.
     async priceOracle(item: Item<FragranceAttributes>) {
       const a = item.attributes;

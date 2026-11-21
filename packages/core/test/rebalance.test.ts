@@ -15,6 +15,9 @@ import {
   repriceAndRebalance,
   rotateSeed,
   setPriceOverride,
+  bandFor,
+  feedPriceAppliesTo,
+  shipFeeForPull,
   solveWeights,
   verifyPull,
   type FeedRow,
@@ -315,5 +318,103 @@ describe('repriceAndRebalance', () => {
     await refreshItemPrice(env.ctx, fresh!);
     const [row] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, fresh!));
     expect(row).toMatchObject({ fmvCents: 3100n, oracleFmvSource: 'feed:test' });
+  });
+
+  // --- Review 2026-11-21 pricing/margin fixes ---
+
+  it('ignores stale quotes, and aborts when every quote is stale (#27, #44)', async () => {
+    await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const old = new Date(env.ctx.now().getTime() - 10 * 86_400_000);
+    const allStale = await repriceAndRebalance(env.ctx, env.admin, {
+      feed: feedOf({ k0: 449n, k1: 649n, k2: 999n, k3: 1599n, k4: 3099n }, { k0: { asOf: old }, k1: { asOf: old }, k2: { asOf: old }, k3: { asOf: old }, k4: { asOf: old } }),
+    });
+    expect(allStale.aborted).toMatch(/stale/);
+    expect(allStale.packs).toEqual([]);
+    expect(env.alerts.some((a) => a.code === 'reprice_aborted')).toBe(true);
+
+    // One stale quote: that bottle counts as unpriced and leaves the pack; the rest are repriced.
+    const some = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 449n, k1: 649n, k2: 999n, k3: 1599n, k4: 3099n }, { k4: { asOf: old } }) });
+    expect(some.aborted).toBeNull();
+    expect(some.staleQuotes).toBe(1);
+    expect(some.packs[0]!.pulled.map((p) => [p.productKey, p.reason])).toEqual([['k4', 'unpriced']]);
+  });
+
+  it('counts coverage only over products still for sale, so churn never aborts every run (#10)', async () => {
+    await keyedPack([300n, 400n, 500n, 600n, 700n, 800n, 900n, 1200n, 1500n, 2500n]);
+    const quote = (keys: number[]) => feedOf(Object.fromEntries(keys.map((k) => [`k${k}`, BigInt([300, 400, 500, 600, 700, 800, 900, 1200, 1500, 2500][k]! - 1)])));
+    // Day 1: the feed drops k8 and k9 (80% coverage), so they leave the pack.
+    const day1 = await repriceAndRebalance(env.ctx, env.admin, { feed: quote([0, 1, 2, 3, 4, 5, 6, 7]) });
+    expect(day1.aborted).toBeNull();
+    // Day 2: k7 drops too. Counted over all ten that's 70% and would abort; over what's for sale it's 7/8.
+    const day2 = await repriceAndRebalance(env.ctx, env.admin, { feed: quote([0, 1, 2, 3, 4, 5, 6]) });
+    expect(day2.aborted).toBeNull();
+    expect(day2.coverageBps).toBe(8750);
+  });
+
+  it('caps every level inside the pack band: Wild never pays above the ceiling (#4, #5)', () => {
+    const band = { priceCents: 1000n, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 };
+    expect(bandFor(band, 'wild')).toMatchObject({ targetEvBps: 9200, evBandLowBps: 8700, evBandHighBps: 9500 });
+    expect(bandFor(band, 'steady')).toMatchObject({ targetEvBps: 8800, evBandLowBps: 8500, evBandHighBps: 9300 });
+    expect(bandFor(band, 'classic')).toMatchObject({ targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 });
+  });
+
+  it('reports each level’s expected margin, and enforces the floor (#14)', async () => {
+    // Units cost 80% of their value (createItems default), so Classic at 90% keeps about 28%.
+    const { packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const open = await repriceAndRebalance(env.ctx, env.admin, { feed: null, margin: { floorBps: 0, processorFeeBps: 0, labelCostCents: 0n } });
+    const m = open.packs[0]!.levelsMarginBps;
+    expect(Math.abs(m.classic! - 2800)).toBeLessThanOrEqual(5);
+    expect(m.steady!).toBeGreaterThan(m.classic!);
+    expect(m.wild!).toBeLessThan(m.classic!);
+    expect((await packRow(packId)).status).toBe('active');
+
+    // A 29% floor: Wild (about 26.4%) is withdrawn, Classic (28%) pauses the pack, Steady (29.6%) stays solved.
+    const strict = await repriceAndRebalance(env.ctx, env.admin, { feed: null, margin: { floorBps: 2900, processorFeeBps: 0, labelCostCents: 0n } });
+    expect(strict.packs[0]).toMatchObject({ statusAfter: 'paused' });
+    expect((await packRow(packId)).pausedReason).toMatch(/margin_floor/);
+    const pool = await loadActivePool(env.ctx.db, packId);
+    expect(pool.every((p) => p.weightWild === null)).toBe(true);
+    expect(pool.every((p) => p.weightSteady !== null)).toBe(true);
+    expect(env.alerts.map((a) => a.code)).toEqual(expect.arrayContaining(['volatility_withdrawn', 'pack_auto_paused']));
+
+    // Labels count for bottles that ship free: a $10 label on the two $15+ bottles lowers the margin.
+    const labelled = await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [packId], margin: { floorBps: -10_000, processorFeeBps: 100, labelCostCents: 1000n, freeShippingFromCents: 1500n } });
+    expect(labelled.packs[0]!.levelsMarginBps.classic!).toBeLessThan(m.classic! - 100);
+  });
+
+  it('reprices bottles in a pack an admin paused, without touching its odds (#28)', async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    await pausePack(env.ctx, env.admin, packId, 'Supplier issue');
+    const before = await loadActivePool(env.ctx.db, packId);
+    const report = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 449n, k1: 649n, k2: 999n, k3: 1599n, k4: 3099n }) });
+    expect(report.packs[0]).toMatchObject({ outcome: 'skipped' });
+    expect(report.otherItemsRepriced).toBe(5);
+    const items = await env.ctx.db.select().from(schema.items).where(inArray(schema.items.id, ids));
+    expect(items.map((i) => i.oracleFmvCents).sort((a, b) => Number(a! - b!))).toEqual([500n, 700n, 1000n, 1600n, 3100n]);
+    const after = await loadActivePool(env.ctx.db, packId);
+    expect(after.map((p) => p.weight)).toEqual(before.map((p) => p.weight));
+    expect((await packRow(packId)).status).toBe('paused');
+  });
+});
+
+describe('feed price rules and the ship fee', () => {
+  it('lets the category decide whether a feed price fits a unit (#45)', () => {
+    const registry = {
+      has: (id: string) => id === 'cat',
+      get: () => ({
+        itemSchema: { safeParse: (a: unknown) => ({ success: true, data: a }) },
+        feedPriceApplies: (a: { sealed: boolean }) => a.sealed,
+      }),
+    } as unknown as Parameters<typeof feedPriceAppliesTo>[0]['registry'];
+    expect(feedPriceAppliesTo({ registry }, 'cat', { sealed: true })).toBe(true);
+    expect(feedPriceAppliesTo({ registry }, 'cat', { sealed: false })).toBe(false);
+    expect(feedPriceAppliesTo({ registry }, 'other', {})).toBe(true);
+  });
+
+  it('keeps shipping free when the bottle was worth the threshold at the reveal (#29)', () => {
+    expect(shipFeeForPull(9_500n, 12_000n)).toBe(0n);
+    expect(shipFeeForPull(12_000n, 9_500n)).toBe(0n);
+    expect(shipFeeForPull(null, 12_000n)).toBe(0n);
+    expect(shipFeeForPull(9_000n, 9_500n)).toBe(999n);
   });
 });

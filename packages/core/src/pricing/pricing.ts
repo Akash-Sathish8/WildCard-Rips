@@ -6,6 +6,7 @@ import { DomainError } from '../errors';
 import { getItem, toPluginItem } from '../inventory/items';
 import { ceilToDollar, maxCents, type Cents } from '../money';
 import { enforceEvBand, packsContainingItems } from '../packs/pool';
+import { feedPriceAppliesTo, isStaleQuote } from './applies';
 
 export interface RefreshedPrice {
   itemId: string;
@@ -27,9 +28,11 @@ export async function refreshItemPrice(ctx: CoreContext, itemId: string): Promis
 
   // A product the price feed has quoted is priced from the feed (rounded up, like the daily job),
   // so intake of a new unit never undercuts or overrides the feed with the category's guide price.
-  const fed = row.productKey
+  // Only a fresh quote, and only for a unit the feed's price fits (not a tester or vintage batch).
+  const latest = row.productKey && feedPriceAppliesTo(ctx, row.categoryId, row.attributes)
     ? (await ctx.db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, row.productKey)))[0]
     : undefined;
+  const fed = latest && !isStaleQuote(latest.asOf, ctx.now()) ? latest : undefined;
   const quote = fed
     ? { cents: ceilToDollar(fed.retailCents), source: `feed:${fed.source}`, asOf: fed.asOf, components: { retailCents: fed.retailCents.toString() } }
     : await plugin.priceOracle(item);

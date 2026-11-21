@@ -102,7 +102,7 @@ describe('runTick', () => {
 
 describe('summarize', () => {
   it('says nothing changed when nothing did', () => {
-    const s = summarize({ feed: null, dryRun: false, startedAt: '', finishedAt: '', coverageBps: null, aborted: null, packs: [], held: [], otherItemsRepriced: 0 });
+    const s = summarize({ feed: null, dryRun: false, startedAt: '', finishedAt: '', coverageBps: null, aborted: null, packs: [], held: [], staleQuotes: 0, otherItemsRepriced: 0 });
     expect(s.changed).toBe(false);
     expect(s.text).toMatch(/none/);
   });

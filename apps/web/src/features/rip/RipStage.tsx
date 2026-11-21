@@ -10,6 +10,7 @@
  * or Enter skips the reveal; S, K, P sell, keep, ship; Esc closes.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import type { ApiError } from '../../api/client';
 import type { PackSummary, Volatility } from '../../api/types';
 import { VOLATILITY_LABEL } from '../../lib/volatility';
 import { useApp } from '../../app/model';
@@ -34,7 +35,7 @@ export interface RipStageProps {
   /** Closed (Done, Close, or after an error). The pack page refreshes the balance. */
   onClose: () => void;
   /** INSUFFICIENT_FUNDS: the pack page opens Add funds. */
-  onNeedFunds?: () => void;
+  onNeedFunds?: (error: ApiError) => void;
 }
 
 /** Height of the top bar, kept clear above the vault. */
@@ -263,7 +264,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             <p>{error.message}</p>
             <div className="rip-error-buttons">
               {error.code === 'INSUFFICIENT_FUNDS' && onNeedFunds ? (
-                <PrimaryButton onClick={onNeedFunds}>Add funds</PrimaryButton>
+                <PrimaryButton onClick={() => onNeedFunds(error)}>Add funds</PrimaryButton>
               ) : error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
                 <PrimaryButton onClick={retry}>Try again</PrimaryButton>
               ) : null}

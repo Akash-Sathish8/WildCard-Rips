@@ -109,6 +109,14 @@ function idempotencyKey(req: FastifyRequest): string {
   return key;
 }
 
+/** The name typed on the card form ("Ann Marie Lee" -> Ann Marie / Lee), else the legal name. */
+function cardholder(typed: string | undefined, user: UserRow): { firstName: string | null; lastName: string | null } {
+  const words = typed?.split(/\s+/).filter(Boolean) ?? [];
+  if (words.length === 0) return { firstName: user.legalFirstName, lastName: user.legalLastName };
+  if (words.length === 1) return { firstName: words[0]!, lastName: null };
+  return { firstName: words.slice(0, -1).join(' '), lastName: words[words.length - 1]! };
+}
+
 export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Promise<void> {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const { ctx } = deps;
@@ -582,9 +590,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
     if (user.kycStatus === 'verified') return { status: 'verified', verificationUrl: null };
+    // An operator's rejection stands: asking again doesn't reopen the review.
+    if (user.kycStatus === 'rejected' && payouts.name === 'manual') return { status: 'rejected', verificationUrl: null };
     const address = await addressFor(ctx.db, user.id);
+    // Sign-up skips these; the app asks for whatever is missing, then calls again.
+    const missing = [
+      ...(user.legalFirstName && user.legalLastName ? [] : ['name']),
+      ...(user.claimedDateOfBirth ? [] : ['birthday']),
+      ...(address ? [] : ['address']),
+    ];
     if (!address || !user.legalFirstName || !user.legalLastName || !user.claimedDateOfBirth) {
-      throw new DomainError('ONBOARDING_REQUIRED', 'Finish sign-up first.');
+      throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
     }
     const result = await payouts.verifyIdentity({
       userId: user.id,
@@ -618,6 +634,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
     await requireProfile(ctx.db, user);
+    // Card-field processors (NMI) need a client that can show the card fields. Older app builds
+    // can't, and would wait on a deposit nobody can pay, so they are told to use the web.
+    if (deps.payments.chargeToken && clientKind(req) === 'app' && req.headers['x-rip-card-form'] !== '1') {
+      throw new DomainError('CARD_FORM_UNSUPPORTED', 'Add funds on the web for now.');
+    }
     const address = await addressFor(ctx.db, user.id);
     const res = await startDeposit(ctx, deps.payments, {
       userId: user.id,
@@ -645,7 +666,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // deposit and credit the balance from the answer. A decline leaves the deposit open for another card.
   app.post(
     '/wallet/deposits/:id/pay',
-    { schema: { params: IdParams, body: z.object({ paymentToken: z.string().min(8).max(512) }) } },
+    {
+      schema: {
+        params: IdParams,
+        body: z.object({
+          paymentToken: z.string().min(8).max(512),
+          // Typed beside the card fields, for the processor's address check. Older clients send neither.
+          cardholderName: z.string().trim().min(2).max(80).optional(),
+          billingZip: z.string().trim().regex(POSTAL_CODE_RE, 'Enter a 5-digit ZIP').optional(),
+        }),
+      },
+    },
     async (req) => {
       const user = requireUser(req);
       await payPerUser(req);
@@ -669,9 +700,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         token: req.body.paymentToken,
         payer: {
           email: user.email,
-          firstName: user.legalFirstName,
-          lastName: user.legalLastName,
+          ...cardholder(req.body.cardholderName, user),
           address: address ? { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country } : null,
+          billingZip: req.body.billingZip ?? null,
           ip: clientIp(req),
         },
       });

@@ -78,7 +78,7 @@ struct WalletView: View {
                             .foregroundStyle(Theme.textTertiary)
                     }
                 } footer: {
-                    Text(withdrawFooter)
+                    if !withdrawFooter.isEmpty { Text(withdrawFooter) }
                 }
                 .listRowBackground(Theme.surface)
             }
@@ -90,16 +90,34 @@ struct WalletView: View {
             .task { if Demo.sheet == "deposit" { depositing = true } }
             .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) { DepositSheet() }
             .sheet(isPresented: $withdrawing, onDismiss: { Task { await load() } }) { WithdrawSheet(withdrawable: withdrawable, destination: payoutLabel ?? "") }
-            .sheet(isPresented: $askingSSN, onDismiss: { Task { await load() } }) {
+            .sheet(isPresented: $askingSSN, onDismiss: {
+                // The check needed details sign-up skipped: ask for them now that this sheet is gone.
+                if let ssn = detailsAfterSSN {
+                    detailsAfterSSN = nil
+                    details = DetailsRequest(ssn: ssn)
+                } else {
+                    Task { await load() }
+                }
+            }) {
                 IdentitySheet { ssn in
                     do {
                         let session = try await app.api.startIdentityCheck(ssnLast4: ssn)
                         await afterIdentity(session)
                         return nil
+                    } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
+                        detailsAfterSSN = ssn
+                        return nil
                     } catch {
                         return error.localizedDescription
                     }
                 }
+            }
+            .sheet(item: $details, onDismiss: {
+                guard let request = detailsSaved else { return }
+                detailsSaved = nil
+                Task { await runCheckAfterDetails(request) }
+            }) { request in
+                IdentityDetailsSheet(user: app.user) { detailsSaved = request }
             }
             .alert("Withdraw", isPresented: Binding(get: { idMessage != nil }, set: { if !$0 { idMessage = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -115,17 +133,44 @@ struct WalletView: View {
     @State private var askingSSN = false
     @State private var payoutLabel: String?
     @State private var idMessage: String?
+    /// The ID check needs the legal name, birthday or address first (IDENTITY_DETAILS_REQUIRED).
+    @State private var details: DetailsRequest?
+    @State private var detailsSaved: DetailsRequest?
+    @State private var detailsAfterSSN: String?
+
+    private var manualPayouts: Bool { wallet?.payoutMode == "manual" }
 
     private var withdrawable: Cents { wallet?.withdrawableCents ?? .zero }
     private var unplayed: Cents { wallet?.unplayedCents ?? .zero }
 
     private var withdrawFooter: String {
-        guard wallet?.withdrawalsEnabled == true else { return "Opens after ID verification." }
+        guard let wallet else { return "" }
+        guard wallet.withdrawalsEnabled == true else { return "Withdrawals are paused right now." }
         var parts: [String] = []
         if unplayed > .zero { parts.append("\(unplayed.formatted) from deposits is still to play.") }
-        if wallet?.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
-        if wallet?.kycStatus == .pending { parts.append("Tap Withdraw to finish it.") }
-        return parts.isEmpty ? "Sent to you within a few business days." : parts.joined(separator: " ")
+        if wallet.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
+        if wallet.kycStatus == .pending { parts.append("Tap Withdraw to finish it.") }
+        if parts.isEmpty { return manualPayouts ? "Sent by bank transfer once we confirm your details by email." : "Sent to you within a few business days." }
+        return parts.joined(separator: " ")
+    }
+
+    /// Runs the ID check; when it still needs the legal name, birthday or address, asks for them first.
+    private func checkIdentity(ssn: String?) async throws {
+        do {
+            await afterIdentity(try await app.api.startIdentityCheck(ssnLast4: ssn))
+        } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
+            details = DetailsRequest(ssn: ssn)
+        }
+    }
+
+    private func runCheckAfterDetails(_ request: DetailsRequest) async {
+        checkingId = true
+        defer { checkingId = false }
+        do {
+            try await checkIdentity(ssn: request.ssn)
+        } catch {
+            idMessage = error.localizedDescription
+        }
     }
 
     /// ID check first (once), then a bank account or debit card (once), then the amount.
@@ -135,11 +180,20 @@ struct WalletView: View {
         do {
             switch wallet?.kycStatus ?? .none {
             case .none, .rejected:
+                if manualPayouts {
+                    // People check IDs by email: nothing to type here.
+                    if wallet?.kycStatus == .rejected {
+                        idMessage = "We couldn't verify your ID. Contact support and we'll sort it out."
+                    } else {
+                        try await checkIdentity(ssn: nil)
+                    }
+                    return
+                }
                 askingSSN = true
                 return
             case .pending:
-                // Still running, or the user hasn't finished Coinflow's ID page yet.
-                await afterIdentity(try await app.api.startIdentityCheck(ssnLast4: nil))
+                // Still running, or the user hasn't finished the ID page (or the email check) yet.
+                try await checkIdentity(ssn: nil)
                 return
             case .verified:
                 break
@@ -172,6 +226,8 @@ struct WalletView: View {
         default:
             if let link = session.verificationUrl, let url = URL(string: link) {
                 openURL(url)
+            } else if manualPayouts {
+                idMessage = "Thanks. We'll email you to check your ID before your first withdrawal."
             } else {
                 idMessage = "Thanks. We're checking your ID, which usually takes a few minutes."
             }
@@ -204,8 +260,9 @@ struct WalletView: View {
     }
 }
 
-/// Picks an amount, then pays: instantly with the mock/fake provider, or through Coinflow's hosted
-/// checkout (card and Apple Pay), after which it waits for the server to credit the deposit (Coinflow's webhook).
+/// Picks an amount, then pays: instantly with the mock/fake provider, in the processor's card fields
+/// (NMI, CardFormSheet), or through Coinflow's hosted checkout (card and Apple Pay), after which it
+/// waits for the server to credit the deposit (Coinflow's webhook).
 struct DepositSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -222,6 +279,11 @@ struct DepositSheet: View {
     @State private var key = IdempotencyKey.make("deposit")
     @State private var checkout: Checkout?
     @State private var paidAwaitingCredit = false
+    /// Card fields for this deposit (NMI), and the charge they made once that sheet is gone.
+    @State private var cardPayment: CardPayment?
+    @State private var cardCharged: DepositStatusResponse?
+    /// Deposits whose hosted checkout was opened here: only those can be "paid, waiting for the credit".
+    @State private var openedCheckouts: Set<String> = []
 
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
     private var amountAllowed: Bool { (Cents.minDeposit...Cents.maxDeposit).contains(amount) }
@@ -250,6 +312,8 @@ struct DepositSheet: View {
                     Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
                 } else if !custom.isEmpty && amount < Cents.minDeposit {
                     Text("Minimum \(Cents.minDeposit.formatted)").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                } else if amount > Cents.maxDeposit {
+                    Text("Up to \(Cents.maxDeposit.formattedCompact) at a time").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
                 if paidAwaitingCredit {
@@ -282,6 +346,12 @@ struct DepositSheet: View {
         .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
         .sheet(item: $checkout) { c in
             CoinflowCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { onCheckout($0, depositId: c.depositId) }
+        }
+        .background {
+            // A second presenter for the card sheet, so it never competes with the checkout's.
+            Color.clear.sheet(item: $cardPayment, onDismiss: onCardSheetGone) { c in
+                CardFormSheet(form: c.form, depositId: c.depositId, amount: amount) { cardCharged = $0 }
+            }
         }
     }
 
@@ -323,13 +393,22 @@ struct DepositSheet: View {
             case "succeeded":
                 finish(balance: res.balanceCents)
             case "pending":
-                guard let link = res.checkoutUrl, let url = URL(string: link) else {
-                    // Nothing left to pay on this deposit (paid on an earlier try); wait for the credit.
+                if let form = res.cardForm {
+                    // The processor's card fields (NMI); the amount is fixed for this deposit now.
+                    cardPayment = CardPayment(form: form, depositId: res.deposit.id)
+                    working = false
+                } else if let link = res.checkoutUrl, let url = URL(string: link) {
+                    openedCheckouts.insert(res.deposit.id)
+                    checkout = Checkout(url: url, depositId: res.deposit.id)
+                    working = false
+                } else if openedCheckouts.contains(res.deposit.id) {
+                    // Paid at the checkout opened here on an earlier try: wait for the credit.
                     await waitForCredit(res.deposit.id)
-                    return
+                } else {
+                    // Nothing to pay with: never call that paid.
+                    key = IdempotencyKey.make("deposit")
+                    fail("We couldn't start that payment. Try again.")
                 }
-                checkout = Checkout(url: url, depositId: res.deposit.id)
-                working = false
             default:
                 key = IdempotencyKey.make("deposit")
                 fail("That payment didn't go through. Try again.")
@@ -349,6 +428,17 @@ struct DepositSheet: View {
             // Same idempotency key: tapping Add again opens a fresh checkout for this deposit. If they
             // did pay before closing, the balance updates on its own once the webhook lands.
             app.watchDeposit(depositId)
+        }
+    }
+
+    /// The card sheet is gone: done if the charge was credited, else wait for the credit. Cancelled: nothing happened.
+    private func onCardSheetGone() {
+        guard let res = cardCharged else { return }
+        cardCharged = nil
+        if res.deposit.status == "succeeded" {
+            finish(balance: res.balanceCents)
+        } else {
+            Task { await waitForCredit(res.deposit.id) }
         }
     }
 
@@ -396,4 +486,17 @@ private struct Checkout: Identifiable {
     let id = UUID()
     let url: URL
     let depositId: String
+}
+
+/// Card fields for one deposit, shown as a sheet.
+private struct CardPayment: Identifiable {
+    let id = UUID()
+    let form: CardForm
+    let depositId: String
+}
+
+/// An ID check waiting on the details sheet, with the SSN digits if they were typed.
+private struct DetailsRequest: Identifiable {
+    let id = UUID()
+    let ssn: String?
 }

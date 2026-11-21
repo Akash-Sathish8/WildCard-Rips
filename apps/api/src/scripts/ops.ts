@@ -9,7 +9,7 @@
  *   user:block <username|email> <reason...>   block sign-in and hide the collection; ends sessions
  *   user:unblock <username|email>
  *   user:identity <username|email>           legal name, birthday, address and ID-check status (for a manual ID check)
- *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (PAYOUTS_PROVIDER=manual)
+ *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (PAYOUTS_PROVIDER=manual); also revokes one; errors if nothing changed
  *   ship:list [status=requested]              shipments to pack (requested|shipped|delivered|canceled|all)
  *   ship:mark <id> <carrier> <tracking>       parcel left: record carrier + tracking
  *   ship:delivered <id>
@@ -190,8 +190,9 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     if (status !== 'verified' && status !== 'rejected' && status !== 'pending') throw new Error('status must be verified, rejected or pending');
     const u = await findUser(args[0]!);
     const actor = await adminActor();
-    await setKycStatus(ctx, u.id, status, `identity:manual:${actor.type === 'admin' ? actor.userId : 'ops'}`);
-    console.log(`${u.email}: ID check ${status}.`);
+    const changed = await setKycStatus(ctx, u.id, status, `identity:manual:${actor.type === 'admin' ? actor.userId : 'ops'}`, { manual: true });
+    if (!changed) throw new Error(`${u.email}: ID check is already ${u.kycStatus}. Nothing changed.`);
+    console.log(`${u.email}: ID check ${u.kycStatus} -> ${status}.`);
   },
 
   async 'user:block'(args) {

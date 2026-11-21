@@ -21,12 +21,13 @@ export const VOLATILITY_CAPTION: Record<Volatility, string> = {
 const KEY = 'packs.volatility';
 export const isVolatility = (v: unknown): v is Volatility => v === 'steady' || v === 'classic' || v === 'wild';
 
-/** The remembered choice, with `?volatility=wild` as a deep link that also sticks. */
+/** The remembered choice, with `?volatility=wild` as a deep link for this visit (never saved). */
 export function useVolatility(): [Volatility, (v: Volatility) => void] {
   const [params] = useSearchParams();
   const [level, setLevel] = useState<Volatility>(() => {
     const linked = params.get('volatility');
-    if (isVolatility(linked)) return linked;
+    // Not with ?resume=open: a link that may open a box never picks its odds.
+    if (isVolatility(linked) && !params.has('resume')) return linked;
     try {
       const saved = localStorage.getItem(KEY);
       return isVolatility(saved) ? saved : 'classic';

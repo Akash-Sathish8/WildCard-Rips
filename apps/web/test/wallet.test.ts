@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { User } from '../src/api/types';
+import { cardFieldsValid } from '../src/features/wallet/CardFields';
+import { isAdultBirthday, latestAdultBirthday, missingDetails } from '../src/features/wallet/identityDetails';
+import { clearResumeToken, markResumeCredited, resumeAllowed, saveResumeToken } from '../src/features/wallet/pendingDeposit';
+
+describe('ID check details', () => {
+  const user = (over: Partial<User>): User =>
+    ({ legalName: null, dateOfBirth: null, address: null, ...over }) as User;
+
+  it("takes the server's list, else what the user lacks, else all three", () => {
+    expect(missingDetails(['address', 'bogus'], null)).toEqual(['address']);
+    expect(missingDetails(undefined, user({ legalName: { first: 'A', last: 'B' }, dateOfBirth: '1990-01-01' }))).toEqual(['address']);
+    expect(missingDetails([], user({}))).toEqual(['name', 'birthday', 'address']);
+    expect(missingDetails(null, null)).toEqual(['name', 'birthday', 'address']);
+  });
+
+  it('caps the birthday at 18 years ago, and not before 1900', () => {
+    const today = new Date(2026, 10, 21);
+    expect(latestAdultBirthday(today)).toBe('2008-11-21');
+    expect(isAdultBirthday('2008-11-21', today)).toBe(true);
+    expect(isAdultBirthday('2008-11-22', today)).toBe(false);
+    expect(isAdultBirthday('1899-12-31', today)).toBe(false);
+    expect(isAdultBirthday('1990-02-30', today)).toBe(false);
+    expect(isAdultBirthday('', today)).toBe(false);
+    // Feb 29 today: 18 years back has no Feb 29, so the cutoff is Feb 28.
+    expect(latestAdultBirthday(new Date(2028, 1, 29))).toBe('2010-02-28');
+  });
+});
+
+describe('card fields', () => {
+  it('need all three Collect.js fields to have reported valid', () => {
+    expect(cardFieldsValid({})).toBe(false);
+    expect(cardFieldsValid({ ccnumber: true, ccexp: true })).toBe(false);
+    expect(cardFieldsValid({ ccnumber: true, ccexp: true, cvv: false })).toBe(false);
+    expect(cardFieldsValid({ ccnumber: true, ccexp: true, cvv: true })).toBe(true);
+  });
+});
+
+describe('Pay and open across the hosted checkout', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+  });
+  afterEach(() => {
+    delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+  });
+
+  it('a bare ?resume=open link never opens a box', () => {
+    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+  });
+
+  it('opens only after this tab paid and the deposit was credited, for that pack', () => {
+    saveResumeToken('dep-1', '/packs/ace-reserve?resume=open');
+    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+    markResumeCredited('dep-other');
+    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+    markResumeCredited('dep-1');
+    expect(resumeAllowed('/packs/ace-reserve')).toBe(true);
+    expect(resumeAllowed('/packs/other-pack')).toBe(false);
+    clearResumeToken();
+    expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+  });
+});

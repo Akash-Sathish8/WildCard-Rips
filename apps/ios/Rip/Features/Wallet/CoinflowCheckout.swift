@@ -130,7 +130,8 @@ private struct CheckoutWebView: UIViewRepresentable {
     }
 }
 
-private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+/// Shared with CardFormSheet.
+final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     weak var target: WKScriptMessageHandler?
     init(_ target: WKScriptMessageHandler) { self.target = target }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {

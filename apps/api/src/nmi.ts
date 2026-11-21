@@ -163,6 +163,8 @@ export function nmiPayments(cfg: NmiConfig): PaymentsProvider {
       // A sale for this deposit may already have gone through (its answer lost on the way back).
       const existing = await paidSale(depositId);
       if (existing) return { approved: true, paymentId: existing.transactionId, amountCents: existing.amountCents };
+      // A billing ZIP that isn't the saved address's means the saved street isn't the card's either.
+      const street = payer.billingZip && payer.billingZip !== payer.address?.postalCode ? null : payer.address;
       const r = parseNmiResult(
         await post('/api/transact.php', {
           type: 'sale',
@@ -174,11 +176,11 @@ export function nmiPayments(cfg: NmiConfig): PaymentsProvider {
           first_name: payer.firstName,
           last_name: payer.lastName,
           email: sandbox ? undefined : payer.email,
-          address1: payer.address?.line1,
-          city: payer.address?.city,
-          state: payer.address?.region,
-          zip: payer.address?.postalCode,
-          country: payer.address?.country,
+          address1: street?.line1,
+          city: street?.city,
+          state: street?.region,
+          zip: payer.billingZip || street?.postalCode,
+          country: street?.country ?? (payer.billingZip ? 'US' : undefined),
           ipaddress: payer.ip,
           merchant_defined_field_1: userId,
           merchant_defined_field_2: depositId,

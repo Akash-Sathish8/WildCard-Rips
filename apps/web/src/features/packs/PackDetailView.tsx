@@ -5,7 +5,8 @@
  *
  * Deep links: `?sheet=odds` opens the odds, `?sheet=fairness` the odds and then how pulls are
  * verified, `?sheet=pay` the payment. `?resume=open` (where Coinflow's checkout comes back to)
- * opens the pack once the balance covers it.
+ * opens the pack once the balance covers it, but only for a "Pay and open" this tab paid for
+ * (see pendingDeposit.ts); otherwise it is dropped and Open pack takes a tap.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -23,6 +24,7 @@ import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
 import { DepositSheet } from '../wallet/DepositSheet';
+import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
 import { BackChevron, BottleThumb, ErrorState, InfoIcon, loadMessage } from './shared';
 import { alpha, packColors } from './theme';
 import { useTilt } from './useTilt';
@@ -57,7 +59,8 @@ export default function PackDetailView() {
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
   const [ripping, setRipping] = useState(false);
-  const [resume, setResume] = useState(params.get('resume') === 'open');
+  // Only a "Pay and open" this tab started, and /wallet/return saw credited, opens the box by itself.
+  const [resume, setResume] = useState(() => params.get('resume') === 'open' && resumeAllowed(`/packs/${slug}`));
 
   /** Drop a one-shot query parameter once it has done its job. */
   const clearParam = useCallback(
@@ -79,13 +82,20 @@ export default function PackDetailView() {
 
   // Back from Coinflow: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
-    if (!resume || !detail || detail.status === 'paused') return;
+    // A bare ?resume=open (a shared link, or a payment that wasn't credited here): drop it; Open pack is a tap.
+    if (!resume) {
+      if (params.has('resume')) clearParam('resume', 'volatility');
+      return;
+    }
+    // One use: captured in state, so the token goes now.
+    clearResumeToken();
+    if (!detail || detail.status === 'paused') return;
     if (app.balance >= price) {
       setResume(false);
       clearParam('resume');
       setRipping(true);
     }
-  }, [resume, detail, app.balance, price, clearParam]);
+  }, [resume, detail, app.balance, price, params, clearParam]);
 
   const openRip = () => {
     setResume(false);
@@ -220,7 +230,11 @@ export default function PackDetailView() {
             void detailQuery.refetch();
             void qc.invalidateQueries({ queryKey: ['packs'] });
           }}
-          onNeedFunds={() => {
+          onNeedFunds={(e) => {
+            // The client balance was stale (that's why the buy was refused): size the payment from the server's.
+            const available = e.details.availableCents;
+            if (typeof available === 'string' && /^\d+$/.test(available)) app.setBalance(cents(available));
+            else void app.refresh();
             setRipping(false);
             window.setTimeout(() => setPaying(true), 450);
           }}

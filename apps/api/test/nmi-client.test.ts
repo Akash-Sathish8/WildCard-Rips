@@ -65,6 +65,21 @@ describe('NMI deposits', () => {
     expect(requests[1]!.form.get('first_name')).toBe('Ann');
   });
 
+  it('sends the typed billing ZIP; a different ZIP drops the saved street, and no address still sends the ZIP', async () => {
+    const charge = async (p: Payer) => {
+      const { requests, doFetch } = fakeFetch((r) => (r.url.endsWith('/query.php') ? NO_SALES : 'response=1&responsetext=SUCCESS&transactionid=1&response_code=100'));
+      await nmiPayments(cfg(doFetch)).chargeToken!({ depositId: 'dep-1', userId: 'u', amount: 2500n, token: 't', payer: p });
+      return Object.fromEntries(requests[1]!.form);
+    };
+    expect(await charge({ ...payer, billingZip: '27514' })).toMatchObject({ address1: '1 Franklin St', zip: '27514' });
+    const moved = await charge({ ...payer, firstName: 'Card', lastName: 'Holder', billingZip: '10001' });
+    expect(moved).toMatchObject({ first_name: 'Card', last_name: 'Holder', zip: '10001', country: 'US' });
+    expect(moved.address1).toBeUndefined();
+    expect(moved.city).toBeUndefined();
+    const bare = await charge({ ...payer, address: null, billingZip: '27701' });
+    expect(bare).toMatchObject({ zip: '27701', country: 'US' });
+  });
+
   it('never charges a deposit that already has a successful sale (an earlier answer was lost)', async () => {
     const { requests, doFetch } = fakeFetch(() => querySale('1111', '25.00'));
     const res = await nmiPayments(cfg(doFetch)).chargeToken!({ depositId: 'dep-1', userId: 'u', amount: 2500n, token: 'tok_new', payer });

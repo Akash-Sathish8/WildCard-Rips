@@ -163,6 +163,11 @@ import Testing
         #expect(wallet.withdrawableCents == .zero) // the starting $1,000 is a deposit
         await #expect(throws: APIError.self) { _ = try await api.requestWithdrawal(amount: Cents(1_000), idempotencyKey: "wd-12345678") }
 
+        // The ID check asks for what sign-up skipped (the legal name and birthday) before it runs.
+        await #expect(throws: APIError.server(status: 409, code: "IDENTITY_DETAILS_REQUIRED", message: "Add your legal name, birthday and address first.")) {
+            _ = try await api.startIdentityCheck(ssnLast4: "1234")
+        }
+        _ = try await api.updateProfile(ProfileUpdate(legalFirstName: "Jordan", legalLastName: "Ellis", dateOfBirth: "1990-04-12"))
         _ = try await api.startIdentityCheck(ssnLast4: "1234")
         let pack = try #require(try await api.packs().first)
         let bought = try await api.purchase(packId: pack.id, expectedPrice: nil, idempotencyKey: "buy-wd-12345")
@@ -170,6 +175,22 @@ import Testing
         wallet = try await api.wallet()
         #expect(wallet.withdrawableCents == sold.soldForCents)
         #expect(wallet.unplayedCents == Cents(100_000) - pack.priceCents)
+    }
+
+    @Test func depositsStopAtTheServersCap() async throws {
+        #expect(Cents.maxDeposit == Cents(250_000))
+        let api = MockAPIClient(signedIn: true)
+        api.latency = .zero
+        await #expect(throws: APIError.self) { _ = try await api.deposit(amount: Cents(250_001), idempotencyKey: "dep-12345678") }
+        #expect(try await api.deposit(amount: Cents(250_000), idempotencyKey: "dep-87654321").deposit.status == "succeeded")
+    }
+
+    @Test func depositDecodesTheCardForm() throws {
+        let json = #"{"deposit":{"id":"d1","status":"pending","amountCents":"2500"},"checkoutUrl":null,"cardForm":{"provider":"nmi","tokenizationKey":"tok","scriptUrl":"https://secure.nmi.com/token/Collect.js"},"balanceCents":"0"}"#
+        let res = try JSONDecoder().decode(DepositResponse.self, from: Data(json.utf8))
+        #expect(res.cardForm?.tokenizationKey == "tok")
+        let old = #"{"deposit":{"id":"d1","status":"succeeded","amountCents":"2500"},"checkoutUrl":null,"balanceCents":"2500"}"#
+        #expect(try JSONDecoder().decode(DepositResponse.self, from: Data(old.utf8)).cardForm == nil)
     }
 
     @Test func everyPackOffersThreeLevelsOnTheirOwnPayouts() async throws {
@@ -541,6 +562,7 @@ import Testing
         func wallet() async throws -> WalletResponse { try offline() }
         func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse { try offline() }
         func depositStatus(id: String) async throws -> DepositStatusResponse { try offline() }
+        func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse { try offline() }
         func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse { try offline() }
         func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse { try offline() }
         func payoutAccount() async throws -> PayoutAccountInfo? { try offline() }

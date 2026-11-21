@@ -167,13 +167,17 @@ export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: strin
   });
 }
 
-/** Record the ID-verification result from the identity provider. */
-export async function setKycStatus(ctx: CoreContext, userId: string, status: KycStatus, source: string): Promise<void> {
-  await inTransaction(ctx.db, async (tx) => {
+/**
+ * Record the ID-verification result from the identity provider. Returns whether anything changed.
+ * `opts.manual` is an operator's decision (ops user:kyc), which may also send a verified user back
+ * to pending.
+ */
+export async function setKycStatus(ctx: CoreContext, userId: string, status: KycStatus, source: string, opts: { manual?: boolean } = {}): Promise<boolean> {
+  return inTransaction(ctx.db, async (tx) => {
     const [u] = await tx.select({ kyc: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId)).for('update');
     if (!u) throw new DomainError('NOT_FOUND', 'User not found');
-    // A verified user stays verified unless the provider explicitly rejects later.
-    if (u.kyc === status || (u.kyc === 'verified' && status === 'pending')) return;
+    // A verified user stays verified unless the provider explicitly rejects later (or ops says so).
+    if (u.kyc === status || (u.kyc === 'verified' && status === 'pending' && !opts.manual)) return false;
     await tx
       .update(schema.users)
       .set({ kycStatus: status, kycVerifiedAt: status === 'verified' ? ctx.now() : null })
@@ -186,5 +190,6 @@ export async function setKycStatus(ctx: CoreContext, userId: string, status: Kyc
       before: { kycStatus: u.kyc },
       after: { kycStatus: status },
     });
+    return true;
   });
 }

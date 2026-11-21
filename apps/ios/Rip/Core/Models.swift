@@ -480,6 +480,8 @@ struct WalletResponse: Codable, Sendable {
     /// Withdrawals are switched off server-side until legal and payments sign off.
     var withdrawalsEnabled: Bool? = nil
     var withdrawals: [Withdrawal]? = nil
+    /// "manual": people check IDs and send bank transfers (no SSN, no Coinflow pages). "coinflow" otherwise.
+    var payoutMode: String? = nil
 }
 
 struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
@@ -552,7 +554,19 @@ struct ShipmentsResponse: Codable, Sendable { let shipments: [Shipment] }
 struct DepositInfo: Codable, Sendable { let id: String; let status: String; let amountCents: Cents }
 /// `checkoutUrl` is Coinflow's hosted checkout while the deposit still has to be paid; null when it
 /// settled at once (mock/fake) or is already paid and waiting to be credited.
-struct DepositResponse: Codable, Sendable { let deposit: DepositInfo; let checkoutUrl: String?; let balanceCents: Cents }
+struct DepositResponse: Codable, Sendable {
+    let deposit: DepositInfo
+    let checkoutUrl: String?
+    let balanceCents: Cents
+    /// Card fields to show instead of a checkout link (NMI's Collect.js); the token goes to `payDeposit`.
+    var cardForm: CardForm? = nil
+}
+/// What the card fields need. Public values only: the processor's script and its browser-safe key.
+struct CardForm: Codable, Hashable, Sendable {
+    let provider: String
+    let tokenizationKey: String
+    let scriptUrl: String
+}
 struct DepositStatusResponse: Codable, Sendable { let deposit: DepositInfo; let balanceCents: Cents }
 struct RevealedSeed: Codable, Sendable, Hashable { let serverSeed: String; let serverSeedHash: String; let clientSeed: String; let noncesUsed: Int }
 struct RotateResponse: Codable, Sendable { let revealed: RevealedSeed; let next: FairnessState }

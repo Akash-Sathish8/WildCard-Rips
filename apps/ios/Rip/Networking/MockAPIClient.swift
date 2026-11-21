@@ -370,6 +370,13 @@ final class MockAPIClient: APIClient {
     func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse {
         try await pause()
         guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals aren't open yet.") }
+        if kyc != .verified {
+            // As the API does: sign-up skips these, so the app asks for them first.
+            let user = try current()
+            if user.legalName == nil || user.dateOfBirth == nil || user.address == nil {
+                throw APIError.server(status: 409, code: "IDENTITY_DETAILS_REQUIRED", message: "Add your legal name, birthday and address first.")
+            }
+        }
         kyc = .verified
         return IdentitySessionResponse(status: "verified", verificationUrl: nil)
     }
@@ -478,7 +485,7 @@ final class MockAPIClient: APIClient {
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse {
         try await pause()
         guard (Cents.minDeposit.value...Cents.maxDeposit.value).contains(amount.value) else {
-            throw APIError.server(status: 400, code: "VALIDATION", message: "Deposits must be between $10.00 and $10,000.00.")
+            throw APIError.server(status: 400, code: "VALIDATION", message: "Deposit must be between $10.00 and $2,500.00")
         }
         balance = balance + amount
         unplayed = unplayed + amount
@@ -492,6 +499,11 @@ final class MockAPIClient: APIClient {
         try await pause(short: true)
         guard let info = deposits[id] else { throw APIError.server(status: 404, code: "NOT_FOUND", message: "Deposit not found") }
         return DepositStatusResponse(deposit: info, balanceCents: balance)
+    }
+
+    /// The mock settles deposits on the spot, so there is never a card to charge: report the deposit as is.
+    func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse {
+        try await depositStatus(id: id)
     }
 
     // MARK: Fairness

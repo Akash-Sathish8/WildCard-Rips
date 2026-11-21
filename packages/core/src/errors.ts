@@ -30,7 +30,9 @@ export type DomainErrorCode =
   | 'REAUTH_REQUIRED'
   | 'PAYMENT_DECLINED'
   | 'INTERNAL'
-  | 'ODDS_CHANGED';
+  | 'ODDS_CHANGED'
+  | 'IDENTITY_DETAILS_REQUIRED'
+  | 'CARD_FORM_UNSUPPORTED';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
   INTERNAL: 500,
@@ -65,6 +67,8 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   REAUTH_REQUIRED: 403,
   PAYMENT_DECLINED: 402,
   ODDS_CHANGED: 409,
+  IDENTITY_DETAILS_REQUIRED: 409,
+  CARD_FORM_UNSUPPORTED: 409,
 };
 
 export class DomainError extends Error {

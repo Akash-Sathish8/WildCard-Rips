@@ -65,6 +65,8 @@ export interface Payer {
   firstName: string | null;
   lastName: string | null;
   address: { line1: string; city: string; region: string; postalCode: string; country: string } | null;
+  /** The ZIP typed beside the card fields; wins over `address.postalCode` when given. */
+  billingZip?: string | null;
   /** The device's public IP (hosted checkout links only open from the address they were made for). */
   ip: string;
 }

@@ -175,7 +175,7 @@ with banks that accept it (~24h approval) and runs on NMI, which is known in adv
    carries `cardForm` (NMI tokenization key + Collect.js URL).
 2. The web Add funds sheet loads NMI's **Collect.js** card fields (card number, expiry, CVV in NMI's iframes;
    the card never touches our page). "Pay $X" tokenizes the card into a single-use token.
-3. `POST /wallet/deposits/:id/pay {paymentToken}` charges it (`apps/api/src/nmi.ts`):
+3. `POST /wallet/deposits/:id/pay {paymentToken, cardholderName?, billingZip?}` charges it (`apps/api/src/nmi.ts`; the typed name and ZIP go to NMI as first_name/last_name/zip, else the legal name and saved address):
    - first asks NMI's Query API whether this deposit (order id = deposit id) already has a sale, so it never double-charges;
    - then a `sale` on the Payment API, with payer name, address, IP, user id and deposit id;
    - approved → the deposit is credited immediately; declined → 402 `PAYMENT_DECLINED`, deposit stays open for another card.

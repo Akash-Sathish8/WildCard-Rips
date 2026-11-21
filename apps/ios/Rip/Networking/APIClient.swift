@@ -85,6 +85,8 @@ protocol APIClient: AnyObject {
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse
     /// Checked after paying at the checkout, until the server has credited the deposit.
     func depositStatus(id: String) async throws -> DepositStatusResponse
+    /// Charges the card fields' single-use token for this deposit (NMI). A decline is PAYMENT_DECLINED.
+    func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse
     func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse
     /// Starts (with the SSN's last four, the first time) or re-checks the ID check needed before the first withdrawal.
     func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse

@@ -9,7 +9,7 @@ import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
-import { savePendingDeposit } from './pendingDeposit';
+import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
 import { CardFields, type CardFieldsHandle } from './CardFields';
 import type { CardForm } from '../../api/types';
 import './wallet.css';
@@ -109,8 +109,8 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
     setWorking(true);
     setError(null);
     try {
-      const token = await cardFields.current!.tokenize();
-      const res = await api.payDeposit(card.depositId, token);
+      const { token, cardholderName, billingZip } = await cardFields.current!.tokenize();
+      const res = await api.payDeposit(card.depositId, token, { cardholderName, billingZip });
       if (res.deposit.status === 'succeeded') return finish(cents(res.balanceCents));
       return await waitForCredit(card.depositId);
     } catch (e) {
@@ -137,6 +137,8 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
           if (!res.checkoutUrl) return await waitForCredit(res.deposit.id);
           // Coinflow binds the link to this browser's IP: open it here, full page. /wallet/return picks it up.
           savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
+          // "Pay and open": the pack page may open the box once /wallet/return sees this deposit credited.
+          if (resumeTo) saveResumeToken(res.deposit.id, resumeTo);
           window.location.assign(res.checkoutUrl);
           return;
         default:
@@ -199,13 +201,23 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
             />
           </>
         )}
-        {card && <CardFields ref={cardFields} form={card.form} disabled={working} />}
+        {card && (
+          <CardFields
+            ref={cardFields}
+            form={card.form}
+            disabled={working}
+            defaultName={app.user?.legalName ? `${app.user.legalName.first} ${app.user.legalName.last}` : ''}
+            defaultZip={app.user?.address?.postalCode.slice(0, 5) ?? ''}
+          />
+        )}
         {error ? (
           <p className="ios-sheet-error" role="alert">
             {error}
           </p>
         ) : custom !== '' && amount < MIN_DEPOSIT ? (
           <p className="ios-sheet-note">Minimum {formatMoney(MIN_DEPOSIT)}</p>
+        ) : amount > MAX_DEPOSIT ? (
+          <p className="ios-sheet-note">Up to {formatMoneyCompact(MAX_DEPOSIT)} at a time</p>
         ) : null}
         <div className="spacer" />
         {paidAwaitingCredit ? (

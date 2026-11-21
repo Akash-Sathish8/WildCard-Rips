@@ -10,7 +10,7 @@
  *                                             (their requested withdrawals and shipments stay queued, held)
  *   user:unblock <username|email>
  *   user:identity <username|email>           legal name, birthday, address and ID-check status (for a manual ID check)
- *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (PAYOUTS_PROVIDER=manual); also revokes one; errors if nothing changed
+ *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (KYC_PROVIDER=manual); also revokes one; errors if nothing changed
  *   ship:list [status=requested]              shipments to pack (requested|shipped|delivered|canceled|all)
  *   ship:mark <id> <carrier> <tracking>       parcel left: record carrier + tracking
  *   ship:delivered <id>

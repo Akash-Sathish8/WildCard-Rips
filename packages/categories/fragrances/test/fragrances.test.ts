@@ -257,7 +257,7 @@ describe('fragrance item cards', () => {
 
   it('describes a partial with no known year', () => {
     const p = present(ombreLeatherPartial);
-    expect(p.badges).toEqual(['Partial']);
+    expect(p.badges).toEqual(['Partial, 80% full']);
     expect(p.facts).toContainEqual({ label: 'Condition', value: 'Partial, 80% full' });
     expect(p.facts).toContainEqual({ label: 'Family', value: 'Leather' });
     expect(p.facts.map((f) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Condition', 'Family', 'Batch']);

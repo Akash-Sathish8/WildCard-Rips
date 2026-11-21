@@ -4,7 +4,7 @@
  * better pull) and the win sits beside it as a chip; the Sell button carries its own deadline as
  * a band of light draining over the full-value window. Then the outcome, and Done or Open another.
  */
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { PullView } from '../../api/types';
 import { PrimaryButton, RarityChip, SecondaryButton } from '../../design/components';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
@@ -30,6 +30,8 @@ export interface DecisionPanelProps {
   onDone: () => void;
   onDismissError: () => void;
   reduced: boolean;
+  /** Wide screens: the pack and the odds level, heading the docked panel. */
+  context?: ReactNode;
 }
 
 /** The clock the sell timer reads: frozen with the vault in a parity frame. */
@@ -119,6 +121,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
     <div className="decision" style={surface}>
       <div className="decision-scroll">
         <div className="decision-header">
+          {p.context && <div className="decision-context">{p.context}</div>}
           <div className="decision-row">
             <RarityChip rarity={rarity} onStage />
             <button type="button" className="decision-verify pressable" onClick={p.onVerify}>

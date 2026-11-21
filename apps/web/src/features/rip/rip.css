@@ -1,21 +1,9 @@
 /* The rip: RipView.swift's stage, top bar, error card and DecisionPanel.swift. Always dark. */
 
 .rip {
-  /* The stage is always dark: the dark theme's tokens, whatever the page uses. */
-  --background: #0a0a0b;
-  --surface: #131315;
-  --surface-raised: #1b1b1e;
-  --surface-pressed: #232327;
-  --hairline: rgb(255 255 255 / 0.08);
-  --hairline-strong: rgb(255 255 255 / 0.15);
-  --text-primary: #f5f5f4;
-  --text-secondary: #a1a1a8;
-  --text-tertiary: #6c6c73;
-  --ink: #f5f5f4;
-  --on-ink: #0a0a0b;
-  --positive: #3dd68c;
-  --caution: #f5b342;
-  --positive-stage: #3dd68c;
+  /* The app's (dark, brand) tokens; the panel's own surface is a step under them. */
+  --panel-bg: #0a110d;
+  --positive-stage: var(--positive);
   color-scheme: dark;
   position: fixed;
   inset: 0;
@@ -162,7 +150,7 @@
   right: 0;
   top: 100%;
   height: 24px;
-  background: #0e0e10;
+  background: var(--panel-bg);
   pointer-events: none;
 }
 @keyframes rip-rise {
@@ -190,7 +178,7 @@
   border-radius: 32px 32px 0 0;
   background:
     radial-gradient(circle 320px at 50% 0, var(--glow), transparent) padding-box,
-    linear-gradient(#0e0e10, #0e0e10) padding-box,
+    linear-gradient(var(--panel-bg), var(--panel-bg)) padding-box,
     linear-gradient(90deg, var(--edge-end), var(--edge-mid), var(--edge-end)) border-box;
 }
 .decision-scroll {
@@ -369,8 +357,9 @@
   min-height: 60px;
   border-radius: var(--radius);
   overflow: hidden;
-  background: #d9d9d6;
-  color: #0c0c0d;
+  /* The brand's holo, muted where the full-value window has drained away. */
+  background: linear-gradient(100deg, #93d9b4 0%, #9dd6d1 48%, #d7e5ab 100%);
+  color: var(--on-ink);
 }
 .sell:disabled {
   cursor: default;
@@ -378,7 +367,7 @@
 .sell-band {
   position: absolute;
   inset: 0;
-  background: #f7f7f5;
+  background: var(--holo);
   transform-origin: left center;
   transition: transform 1s linear;
 }
@@ -522,9 +511,13 @@
   padding: 0 18px;
 }
 
-/* Wide screens: the stage keeps the vault's aspect on the left, the panel docks on the right. */
-.rip-docked .rip-top {
-  right: 420px;
+/*
+ * Wide screens: the stage keeps the vault's aspect on the left, the panel docks on the right.
+ * The top bar runs the full width (the balance sits at the far right, over the panel); once the
+ * panel is up it names the pack itself, so the bar's title steps aside.
+ */
+.rip-docked .rip-title {
+  visibility: hidden;
 }
 .rip-wide .rip-panel {
   --panel-safe: 0px;
@@ -534,16 +527,53 @@
   max-height: none;
   animation-name: rip-dock;
 }
+/* The docked panel: the pull's header at the top (under the balance), its value and the actions at the foot. */
 .rip-wide .decision {
-  justify-content: flex-end;
+  justify-content: space-between;
   border-radius: 0;
   border: 0;
   border-left: 1px solid transparent;
-  padding: calc(24px + var(--safe-top)) 28px calc(24px + var(--safe-bottom));
+  padding: calc(64px + var(--safe-top)) 28px calc(24px + var(--safe-bottom));
   background:
     radial-gradient(circle 420px at 50% 100%, var(--glow), transparent) padding-box,
-    linear-gradient(#0e0e10, #0e0e10) padding-box,
+    linear-gradient(var(--panel-bg), var(--panel-bg)) padding-box,
     linear-gradient(180deg, var(--edge-end), var(--edge-mid), var(--edge-end)) border-box;
+}
+.rip-wide .decision-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.rip-wide .decision-header {
+  flex: 1;
+}
+.rip-wide .decision-value {
+  margin-top: auto;
+}
+/* The pack it came from and the odds it was ripped at (wide screens only). */
+.decision-context {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--stage-hairline);
+}
+.decision-context-pack {
+  font-family: var(--font-display);
+  font-size: var(--text-title2);
+  line-height: var(--lh-title2);
+  font-weight: 900;
+  font-stretch: 112%;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+  color: var(--stage-text);
+}
+.decision-context-sub {
+  font-size: var(--text-footnote);
+  line-height: normal;
+  font-weight: 500;
+  color: var(--stage-secondary);
+  font-variant-numeric: tabular-nums;
 }
 .rip-wide .rip-panel::after {
   top: 0;

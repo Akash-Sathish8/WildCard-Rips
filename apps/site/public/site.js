@@ -3,11 +3,37 @@
   const finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const io = 'IntersectionObserver' in window;
 
-  // Nav: frosted once the page moves.
+  // Launch switch: <html data-phase="live"> turns every waitlist CTA into a link to the app and
+  // swaps each waitlist form for an "Enter the vault" button. "waitlist" leaves the page as written.
+  // Runs first so the reveal, join and dock code below see the swapped markup.
+  const applyPhase = () => {
+    if (document.documentElement.dataset.phase !== 'live') return;
+    const app = 'https://app.ripwildcard.com';
+    document.querySelectorAll('a[href$="#join"]').forEach((a) => {
+      a.href = app;
+      a.removeAttribute('data-join');
+      if (!a.closest('.pack')) a.textContent = 'Enter the vault'; // pack buttons keep "Rip Deuce" etc.
+    });
+    // Same id, class and delay as the form, so layout, reveal and the dock keep working.
+    document.querySelectorAll('form.waitlist').forEach((form) => {
+      const box = document.createElement('div');
+      box.id = form.id;
+      box.className = form.className;
+      box.style.cssText = form.style.cssText;
+      box.append(Object.assign(document.createElement('a'), { className: 'btn', href: app, textContent: 'Enter the vault' }));
+      form.replaceWith(box);
+    });
+    document.querySelectorAll('[data-live]').forEach((el) => { el.textContent = el.dataset.live; });
+  };
+  applyPhase();
+
+  // Nav: frosted once the page moves (the legal pages ship it frosted).
   const nav = document.getElementById('nav');
-  const onScroll = () => nav.classList.toggle('scrolled', scrollY > 8);
-  addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
+  if (nav) {
+    const onScroll = () => nav.classList.toggle('scrolled', scrollY > 8);
+    addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+  }
 
   // Scroll reveals. The hero plays from CSS on load. In the phone swipe row every pack reveals
   // together, since the ones off to the side never intersect.

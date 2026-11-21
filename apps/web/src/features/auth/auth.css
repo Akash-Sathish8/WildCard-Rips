@@ -1,4 +1,4 @@
-/* Account step (AccountStep.swift) and its turntable hero (BottleTurntable.swift). */
+/* Account step (AccountStep.swift) and its brand hero (BrandHero.swift). */
 
 /*
  * SwiftUI sizes a one-line Text to the font's own line height (ascender + descender, about
@@ -77,10 +77,13 @@
 
 .acct-title {
   margin: 23.33px 0 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: var(--text-large-title);
-  line-height: 41.67px;
-  font-weight: 400;
+  line-height: 38px;
+  font-weight: 900;
+  font-stretch: 112%;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
   text-wrap: pretty;
 }
@@ -223,101 +226,74 @@
   }
 }
 
-/* Turntable */
-.turntable {
-  --tt-warm: 233 201 143;
-  --tt-spot-a: 0.16;
-  --tt-spot-b: 0.045;
-  --tt-plinth-a: 0.26;
-  --tt-plinth-b: 0.05;
-  --tt-rim: rgb(0 0 0 / 0.1);
+/* The brand hero (BrandHero): the card logo glowing on black, two ghost cards behind it. */
+.brand-hero {
   position: relative;
   width: 100%;
-  touch-action: pan-y;
+  perspective: 1200px;
   -webkit-user-select: none;
   user-select: none;
-  cursor: grab;
 }
-.turntable:active {
-  cursor: grabbing;
+.brand-hero-glow {
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  top: -35%;
+  bottom: -35%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgb(46 240 138 / 0.16), rgb(46 240 138 / 0.05) 55%, rgb(46 240 138 / 0) 100%);
 }
-@media (prefers-color-scheme: dark) {
-  .turntable {
-    --tt-spot-a: 0.24;
-    --tt-spot-b: 0.07;
-    --tt-plinth-a: 0.34;
-    --tt-plinth-b: 0.07;
-    --tt-rim: rgb(255 255 255 / 0.18);
+.brand-hero-card {
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: auto;
+  height: 64%;
+  max-width: none;
+  transform: translate(-50%, -50%) rotate(-3deg) rotateY(var(--tilt-y)) rotateX(var(--tilt-x));
+  filter: drop-shadow(0 26px 40px rgb(0 0 0 / 0.7)) drop-shadow(0 0 36px rgb(46 240 138 / 0.32));
+  animation: brand-float 6s ease-in-out infinite;
+  transition: transform 0.3s var(--ease-press);
+  -webkit-user-drag: none;
+  will-change: transform;
+}
+.brand-hero-ghost {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 48%;
+  aspect-ratio: 5 / 6.3;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #0f1a14, #08100c);
+  box-shadow:
+    inset 0 0 0 2px rgb(46 240 138 / 0.2),
+    0 20px 40px rgb(0 0 0 / 0.5);
+  font: 900 52px/1 var(--font-display);
+  font-stretch: 112%;
+  color: rgb(46 240 138 / 0.26);
+}
+.brand-hero-ghost.l {
+  transform: translate(-128%, -46%) rotate(-14deg);
+}
+.brand-hero-ghost.r {
+  transform: translate(28%, -54%) rotate(12deg);
+}
+@keyframes brand-float {
+  50% {
+    translate: 0 -10px;
   }
 }
-/* The spotlight: a warm pool falling from above, starting under the status bar so it has no edge. */
-.turntable-spot {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -80px;
-  bottom: -80px;
-  pointer-events: none;
-  background: radial-gradient(
-    circle var(--tt-spot, 340px) at 50% 0,
-    rgb(var(--tt-warm) / var(--tt-spot-a)),
-    rgb(var(--tt-warm) / var(--tt-spot-b)) 50%,
-    rgb(var(--tt-warm) / 0) 100%
-  );
-}
-/* Plinth light the bottles stand in, and its rim. */
-.turntable-plinth {
-  position: absolute;
-  left: 0;
-  width: 100%;
-  top: 67%;
-  height: 30%;
-  border-radius: 50%;
-  pointer-events: none;
-  background: radial-gradient(
-    circle var(--tt-plinth, 180px) at 50% 50%,
-    rgb(var(--tt-warm) / var(--tt-plinth-a)),
-    rgb(var(--tt-warm) / var(--tt-plinth-b)) 50%,
-    rgb(var(--tt-warm) / 0) 100%
-  );
-}
-.turntable-rim {
-  position: absolute;
-  left: 10%;
-  width: 80%;
-  top: calc(73% - 0.33px);
-  height: 18%;
-  overflow: visible;
-  pointer-events: none;
-}
-.turntable-ring {
-  position: absolute;
-  inset: 0;
-  animation: acct-fade 350ms var(--ease-fade) both;
-}
-.turntable-slot {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform-origin: 0 0;
-  will-change: transform, opacity;
-  pointer-events: none;
-}
-.turntable-photo {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: 50% 100%;
-  -webkit-user-drag: none;
-}
-.turntable-filters {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
+@media (prefers-reduced-motion: reduce) {
+  .brand-hero-card {
+    animation: none;
+  }
 }
 
-/* Wide screens: the same column, centered, with the turntable above it. */
+/* Wide screens: the same column, centered, with the hero above it. */
 @media (min-width: 768px) {
   .acct {
     align-items: center;
@@ -330,18 +306,6 @@
   .acct-hero {
     width: min(560px, 100%);
     height: 340px;
-  }
-  /* The spotlight spreads past the stage, so it never shows an edge on a wide page. */
-  .acct-hero .turntable-spot {
-    left: -50vw;
-    right: -50vw;
-    top: -100vh;
-    background: radial-gradient(
-      circle var(--tt-spot, 340px) at 50% calc(100vh - 80px),
-      rgb(var(--tt-warm) / var(--tt-spot-a)),
-      rgb(var(--tt-warm) / var(--tt-spot-b)) 50%,
-      rgb(var(--tt-warm) / 0) 100%
-    );
   }
   .acct-column {
     flex: none;

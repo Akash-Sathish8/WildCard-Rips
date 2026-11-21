@@ -11,7 +11,7 @@ import { useApp } from '../../app/model';
 import { PrimaryButton } from '../../design/components';
 import { cssLinear } from '../../design/motion';
 import { Motion } from '../vault/curves';
-import { BottleTurntable } from './BottleTurntable';
+import { BrandHero } from './BrandHero';
 import { takeOutcome } from './google';
 import { GoogleButton } from './GoogleButton';
 import { ExclamationCircleFill } from './icons';
@@ -75,7 +75,7 @@ export function AccountStep() {
   const [invite, setInvite] = useState<string>('');
   const workingRef = useRef<Method | null>(null);
 
-  // Leaving the first step, the turntable fades and shrinks where it stood (iOS: .opacity +
+  // Leaving the first step, the hero fades and shrinks where it stood (iOS: .opacity +
   // .scale(0.96, anchor: .top)) while the column below moves up into its place on
   // Motion.standard; coming back, the reverse. Worked out during render, so the hero is never
   // unmounted for a frame between the two.
@@ -295,7 +295,7 @@ export function AccountStep() {
     code: `Enter the code sent to ${normalizedEmail}.`,
     forgot: "We'll email you a code to set a new password.",
     reset: `Enter the code sent to ${normalizedEmail} and choose a new password.`,
-    invite: invite || "WildCard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.",
+    invite: invite || "Wildcard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.",
   }[mode];
 
   return (
@@ -309,7 +309,7 @@ export function AccountStep() {
             if (e.animationName === 'acct-hero-out') setHeroLeaving(false);
           }}
         >
-          <BottleTurntable className={`acct-hero${heroReturning || heroLeaving ? '' : ' enter'}`} />
+          <BrandHero className={`acct-hero${heroReturning || heroLeaving ? '' : ' enter'}`} />
         </div>
       )}
 

@@ -64,7 +64,9 @@ Running: staging API cron (every 5 min tick; daily reprice after 13:00 UTC). Pro
 - [ ] **Dropship account** (FragranceX dropship recommended; Perfumebox as a second source). Then write its feed adapter (emits `FeedRow`s) and set `PRICE_FEED` + credentials on the API Worker. Until then the daily run only rebalances on current prices.
 - [ ] Production: `wrangler secret put JOB_SECRET` (new value, keep it in `~/.config/wildcard/prod.env`) when the production API is deployed.
 - [ ] Price the 29 pulled products: the dropship feed will cover most; vintage Aventus 2010/2014, Dior Homme 2006 (unboxed) and the Le Male tester need `ops price:override`.
-- [ ] Fixed odds with replacement (decision 2026-11-14). Pools still deplete: pulls of top bottles drain a pack between runs (the 5-minute tick re-solves it, but each re-solve leans on fewer chase bottles).
+- [x] Fixed odds with replacement (decision 2026-11-14, built 2026-11-21): a pull keeps its pool entry and hands the buyer a new unit of the bottle; purchases pin an odds version (`ODDS_CHANGED`).
+- [ ] After the API deploys: back up, then `ops pools:restore --dry-run`, `ops pools:restore` and `ops rebalance` on rip_dev, staging and production, to refill the pools the old depleting draw emptied.
+- [ ] No repeats (decision 2026-11-14): not built. It changes per-user outcomes and EV and needs a spec (value groups, proof fields) first.
 
 ## Vault v4 (built 2026-11-19, branch `feat/vault-v4`, uncommitted)
 

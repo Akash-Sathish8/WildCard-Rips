@@ -112,10 +112,14 @@ Eight packs, named after card ranks, on two shelves. Each priced for about **90%
 
 - Five rarity tiers: common, uncommon, rare, epic, legendary. Odds are shown **by tier**, not per bottle
   (the Terms match; changed 2026-11-14 because the old Terms promised per-bottle odds the apps never showed).
-- **Fixed odds, drawn with replacement**: a pull never removes a bottle, so odds and EV are the same on
-  every pull. Each bottle has an in-stock switch.
-- **No repeats**: a pull that lands on a bottle you already own triggers a second provably-fair step that
-  picks a different bottle of about the same value; the proof covers it.
+- **Fixed odds, drawn with replacement** (built 2026-11-21): a pull never removes a bottle. The drawn
+  pool entry stays active and the buyer gets a new unit of that bottle (a per-pull `items` row), so odds
+  and EV are the same on every pull until the rebalance re-solves them. Out-of-stock bottles are pulled
+  by the rebalance and come back on their own.
+- **Odds version**: each level's odds have an `oddsVersion` hash; the apps send the one they showed and
+  the purchase is refused (`ODDS_CHANGED`) if the odds moved. Odds and seed are locked before you pay.
+- **No repeats** (planned, not built): a pull landing on a bottle you already own would get a second
+  provably-fair step picking a different bottle of about the same value. Repeats can happen today.
 - **EV band** 85–95% enforced when a pack is activated or repriced, plus a margin floor on real cost
   (cost + processor fee + expected shipping).
 - **No adaptive odds**: never per user, never behaviour-driven.
@@ -248,7 +252,8 @@ changes EV. Icybox: not found.
 
 - **Fragrance, and the only rip company catering to women** (For Her shelf, priced for women's market).
 - Real everyday-use product (people actually wear what they pull), not just a store of value.
-- Drop shipping means no inventory to deplete and fixed odds forever.
+- Drop shipping means no inventory to deplete: every pull is a new unit, so odds stay fixed between
+  rebalances.
 - Profitability story Akash wants in pitches: **~10% house edge per pack plus sell-back recycling**
   (sold-back value is spent on more packs).
 - Expansion: other categories plug into `packages/categories` (`_template`); team doc names
@@ -694,7 +699,7 @@ LeapYear, YC, Jack Settleman, Faisal, Colgate, UNC Innovators; pitch deck leadin
 | 11/11 | Delaware C corp via Clerky |
 | 11/12 | **Web first, invite-only, real money.** Stripe → Coinflow. Marketing site live. Shipping open. Profile pictures dropped. /about page removed (don't re-add without asking) |
 | 11/13 | Cloudflare Workers + Containers for the API; Neon Postgres 18; bottles **drop shipped** (no "held in our vault" claims) |
-| 11/14 | Fixed odds with replacement; no repeats; odds by tier; production hides unlicensed photos |
+| 11/14 | Fixed odds with replacement (built 11/21); no repeats (planned, not built); odds by tier; production hides unlicensed photos |
 | 11/15 | **Withdrawals must exist at launch.** Whop tried and suspended. Back to Coinflow, then **PayKings/NMI as the launch path**; manual withdrawals; $2,500 deposit cap |
 | 11/16 | NMI verified on staging (sandbox) |
 | 11/17 | Site redesign "Holo" shipped (separate phone and desktop layouts) |

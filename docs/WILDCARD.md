@@ -75,10 +75,19 @@ Eight packs are live, For Him and For Her, each priced for about 90% EV on shown
 
 - **Rarity tiers:** common, uncommon, rare, epic, legendary. Odds are shown **by tier**, not per bottle
   (the Terms say the same).
-- **Fixed odds, drawn with replacement:** a pull never removes a bottle from the pool, so odds and EV
-  are identical on every pull. Each bottle has an in-stock switch for ops.
-- **No repeats:** if a pull lands on a bottle the user already owns, a second provably-fair step picks a
-  different bottle of about the same value from that slot's value group; the proof covers it.
+- **Fixed odds, drawn with replacement (built 2026-11-21):** a pull never removes a bottle from the pool.
+  The drawn pool entry stays active and the buyer gets a new unit of that bottle (its own `items` row,
+  booked in and out of inventory on the ledger), so odds and EV are the same on every pull until the
+  rebalance re-solves them. The proof names the pool's unit (`selectedItemId`). Bottles the feed marks
+  out of stock are pulled from their pack by the rebalance and put back once in stock. Pools emptied by
+  the old depleting draw are refilled with `ops pools:restore`, then `ops rebalance`.
+- **Odds version:** each level's odds carry an `oddsVersion` (sha256 of its sorted `itemId:weight`
+  lines). The apps send the one they showed; if the odds moved, the purchase is refused
+  (`409 ODDS_CHANGED`). Odds and seed are both locked before you pay. A seed rotate starts a fresh
+  client seed.
+- **No repeats (planned, not built):** the idea is that a pull landing on a bottle the user already owns
+  gets a second provably-fair step picking a different bottle of about the same value. Today a player
+  can pull the same bottle twice.
 - **EV band:** a pack's EV must sit between 85% and 95% when it's activated or repriced, and a margin
   floor on real cost (cost + processor fee + expected shipping) is checked too.
 - **No adaptive odds:** odds never change per user or with behaviour.

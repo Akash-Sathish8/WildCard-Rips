@@ -203,12 +203,20 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
   return { shipment, replayed };
 }
 
-export async function listShipments(ctx: CoreContext, userId: string): Promise<ShipmentRow[]> {
-  return ctx.db
-    .select()
+/** What's in the parcel, so a list of shipments can say which bottle each one is. */
+export interface ShipmentItem {
+  title: string;
+  imageUrl: string | null;
+}
+
+export async function listShipments(ctx: CoreContext, userId: string): Promise<(ShipmentRow & { item: ShipmentItem })[]> {
+  const rows = await ctx.db
+    .select({ shipment: schema.shipments, title: schema.items.title, photos: schema.items.photos })
     .from(schema.shipments)
+    .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
     .where(eq(schema.shipments.userId, userId))
     .orderBy(desc(schema.shipments.createdAt));
+  return rows.map((r) => ({ ...r.shipment, item: { title: r.title, imageUrl: r.photos[0] ?? null } }));
 }
 
 async function lockShipment(tx: Tx, id: string): Promise<ShipmentRow> {

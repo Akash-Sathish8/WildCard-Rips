@@ -184,6 +184,13 @@ struct ShipmentsView: View {
                             Spacer()
                             Text(s.createdAt, format: .dateTime.month().day()).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                         }
+                        if let item = s.item {
+                            HStack(spacing: 10) {
+                                ShipmentThumb(url: item.imageUrl).frame(width: 40, height: 40)
+                                Text(item.title).font(.ripSubheadline).foregroundStyle(Theme.textPrimary).lineLimit(2)
+                            }
+                            .padding(.vertical, 2)
+                        }
                         Text(s.address.oneLine).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                         if let tracking = s.trackingNumber {
                             if let url = trackingURL(carrier: s.carrier, number: tracking) {
@@ -234,6 +241,32 @@ struct ShipmentsView: View {
             error = nil
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// The photo of what's in a parcel, on the same dark plate as BottleThumb (a box while it loads or
+/// when there is no photo).
+private struct ShipmentThumb: View {
+    let url: URL?
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color(hex: 0x16161A)
+            if let image {
+                Image(uiImage: image).resizable().interpolation(.high).scaledToFit().padding(.vertical, 4)
+            } else {
+                Image(systemName: "shippingbox").foregroundStyle(Color.white.opacity(0.35))
+            }
+        }
+        .clipShape(.rect(cornerRadius: 8, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(0.08)) }
+        .accessibilityHidden(true)
+        .task(id: url) {
+            guard let url else { return }
+            if let hit = ImagePipeline.shared.cached(url) { image = hit; return }
+            image = await ImagePipeline.shared.image(for: url)
         }
     }
 }

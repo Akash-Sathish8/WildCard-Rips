@@ -257,6 +257,8 @@ export interface Shipment {
   createdAt: IsoDate;
   shippedAt: IsoDate | null;
   deliveredAt: IsoDate | null;
+  /** What's in the parcel (absent from a server that predates it). */
+  item?: { title: string; imageUrl: string | null } | null;
 }
 
 export interface PublicCollection {

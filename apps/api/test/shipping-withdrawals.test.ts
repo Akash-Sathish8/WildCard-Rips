@@ -205,6 +205,10 @@ describe('Shipping', () => {
 
     const list = (await closed.inject({ method: 'GET', url: '/shipments', headers: auth(token) })).json().shipments;
     expect(list).toHaveLength(1);
+    // Each parcel says which bottle is in it.
+    const shippedItem = (await closed.inject({ method: 'GET', url: `/pulls/${pullId}`, headers: auth(token) })).json().item;
+    expect(list[0].item).toEqual({ title: shippedItem.title, imageUrl: shippedItem.imageUrl });
+    expect(res.json().shipment.item).toEqual(list[0].item);
 
     // Ops cancels before it leaves: fee back, bottle back.
     await cancelShipment(ctx, admin, res.json().shipment.id, 'test');

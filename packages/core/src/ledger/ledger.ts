@@ -22,6 +22,8 @@ export const SYSTEM_ACCOUNT_TYPES: Record<SystemAccountKind, 'asset' | 'liabilit
 
 export const systemAccountCode = (kind: SystemAccountKind) => `system:${kind}`;
 export const userCashAccountCode = (userId: string) => `user:${userId}:cash`;
+/** What a user owes us: the part of a reversed deposit their balance couldn't cover (asset, >= 0). */
+export const userReceivableAccountCode = (userId: string) => `user:${userId}:receivable`;
 
 /** One side of a posting. Amounts are always positive; direction is explicit. */
 export type PostingLine =
@@ -85,6 +87,24 @@ export async function ensureUserCashAccount(db: DbOrTx, userId: string): Promise
     .values({ code, kind: 'user_cash', type: 'liability', userId })
     .onConflictDoNothing({ target: schema.ledgerAccounts.code });
   return code;
+}
+
+export async function ensureUserReceivableAccount(db: DbOrTx, userId: string): Promise<string> {
+  const code = userReceivableAccountCode(userId);
+  await db
+    .insert(schema.ledgerAccounts)
+    .values({ code, kind: 'user_receivable', type: 'asset', userId })
+    .onConflictDoNothing({ target: schema.ledgerAccounts.code });
+  return code;
+}
+
+/** What a user owes us (0 if nothing). */
+export async function getUserReceivable(db: DbOrTx, userId: string): Promise<Cents> {
+  const [row] = await db
+    .select({ balance: schema.ledgerAccounts.balance })
+    .from(schema.ledgerAccounts)
+    .where(eq(schema.ledgerAccounts.code, userReceivableAccountCode(userId)));
+  return row ? row.balance : 0n;
 }
 
 /**

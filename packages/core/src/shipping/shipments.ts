@@ -7,6 +7,7 @@
  */
 import { and, desc, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
+import { assertNoHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Actor, type CoreContext, type Tx } from '../context';
@@ -113,6 +114,7 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
       async () => {
         const now = ctx.now();
         const cash = await lockUserCash(tx, input.userId);
+        await assertNoHold(tx, input.userId, 'self');
         const [pull] = await tx
           .select()
           .from(schema.pulls)
@@ -230,6 +232,8 @@ export async function markShipmentShipped(
     if (row.status !== 'requested' && row.status !== 'shipped') {
       throw new DomainError('INVALID_STATE', `Shipment is ${row.status}`);
     }
+    // Correcting the tracking of a parcel already gone is fine; dispatching for a held owner isn't.
+    if (row.status === 'requested') await assertNoHold(tx, row.userId, 'ops');
     const now = ctx.now();
     const [updated] = await tx
       .update(schema.shipments)
@@ -261,7 +265,9 @@ export async function markShipmentDelivered(ctx: CoreContext, actor: Actor, id: 
 
 /**
  * Ops: cancel a shipment that hasn't left. The fee is refunded and the bottle goes
- * back into the user's collection.
+ * back into the user's collection. If the account was deleted meanwhile, nobody can use either:
+ * the fee stays platform revenue (forfeited with the rest) and the bottle goes back to inventory,
+ * closed like a forfeited pull (sold for 0).
  */
 export async function cancelShipment(ctx: CoreContext, actor: Actor, id: string, reason: string): Promise<ShipmentRow> {
   return inTransaction(ctx.db, async (tx) => {
@@ -272,15 +278,29 @@ export async function cancelShipment(ctx: CoreContext, actor: Actor, id: string,
     if (row.status === 'canceled') return row;
     if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Shipment is ${row.status}; it can't be canceled`);
     const now = ctx.now();
-    if (row.feeCents > 0n) await postShippingFeeRefunded(tx, { shipmentId: row.id, userId: row.userId, amount: row.feeCents });
+    const [owner] = await tx.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, row.userId));
+    const forfeited = Boolean(owner?.deletedAt);
+    if (row.feeCents > 0n && !forfeited) await postShippingFeeRefunded(tx, { shipmentId: row.id, userId: row.userId, amount: row.feeCents });
     const [updated] = await tx
       .update(schema.shipments)
       .set({ status: 'canceled', canceledAt: now })
       .where(eq(schema.shipments.id, id))
       .returning();
-    await tx.update(schema.items).set({ status: 'owned', updatedAt: now }).where(eq(schema.items.id, row.itemId));
-    await tx.update(schema.pulls).set({ status: 'vaulted' }).where(eq(schema.pulls.id, row.pullId));
-    await writeAudit(tx, { actor, action: 'shipment.canceled', entityType: 'shipment', entityId: id, reason });
+    if (forfeited) {
+      const [pull] = await tx.select({ decidedAt: schema.pulls.decidedAt }).from(schema.pulls).where(eq(schema.pulls.id, row.pullId));
+      await tx
+        .update(schema.items)
+        .set({ status: 'available', ownerUserId: null, costBasisCents: 0n, updatedAt: now })
+        .where(eq(schema.items.id, row.itemId));
+      await tx
+        .update(schema.pulls)
+        .set({ status: 'sold', soldForCents: 0n, soldAt: now, decidedAt: pull?.decidedAt ?? now })
+        .where(eq(schema.pulls.id, row.pullId));
+    } else {
+      await tx.update(schema.items).set({ status: 'owned', updatedAt: now }).where(eq(schema.items.id, row.itemId));
+      await tx.update(schema.pulls).set({ status: 'vaulted' }).where(eq(schema.pulls.id, row.pullId));
+    }
+    await writeAudit(tx, { actor, action: 'shipment.canceled', entityType: 'shipment', entityId: id, reason, after: { forfeited } });
     return updated!;
   });
 }

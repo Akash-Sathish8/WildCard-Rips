@@ -29,7 +29,10 @@ export type DomainErrorCode =
   | 'INVITE_REQUIRED'
   | 'REAUTH_REQUIRED'
   | 'PAYMENT_DECLINED'
-  | 'INTERNAL';
+  | 'INTERNAL'
+  | 'PAYMENTS_HOLD'
+  | 'BALANCE_CHANGED'
+  | 'WITHDRAW_FIRST';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
   INTERNAL: 500,
@@ -63,6 +66,9 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   INVITE_REQUIRED: 403,
   REAUTH_REQUIRED: 403,
   PAYMENT_DECLINED: 402,
+  PAYMENTS_HOLD: 403,
+  BALANCE_CHANGED: 409,
+  WITHDRAW_FIRST: 409,
 };
 
 export class DomainError extends Error {

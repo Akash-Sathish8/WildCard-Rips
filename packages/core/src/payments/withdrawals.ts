@@ -9,13 +9,14 @@
  */
 import { and, desc, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
+import { assertNoHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Actor, type CoreContext, type DbOrTx, type Tx } from '../context';
 import { DomainError } from '../errors';
 import { withIdempotency } from '../idempotency';
 import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
-import { postWithdrawalPaid, postWithdrawalRequested, postWithdrawalReversed } from '../ledger/operations';
+import { postClosedAccountForfeit, postWithdrawalPaid, postWithdrawalRequested, postWithdrawalReturned, postWithdrawalReversed } from '../ledger/operations';
 import type { Cents } from '../money';
 
 export const MIN_WITHDRAWAL_CENTS: Cents = 1_000n;
@@ -75,6 +76,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
           .from(schema.users)
           .where(eq(schema.users.id, input.userId));
         if (!u || u.deletedAt) throw new DomainError('NOT_FOUND', 'User not found');
+        await assertNoHold(tx, input.userId, 'self');
         if (u.kyc !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID before your first withdrawal', { kycStatus: u.kyc });
         const withdrawable = withdrawableFrom(cash.available, u.unplayed);
         if (input.amountCents > withdrawable) {
@@ -139,6 +141,7 @@ export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: str
     const row = await lockRequested(tx, id);
     if (row.status === 'paid') return row;
     if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}`);
+    await assertNoHold(tx, row.userId, 'ops');
     const posted = await postWithdrawalPaid(tx, { withdrawalId: id, amount: row.amountCents });
     const [updated] = await tx
       .update(schema.withdrawals)
@@ -150,19 +153,55 @@ export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: str
   });
 }
 
-/** Ops: refuse the payout. The money goes back to the user's balance. */
+/** Whether the withdrawal's owner deleted their account (money for them is forfeited, not credited). */
+async function ownerDeleted(tx: Tx, userId: string): Promise<boolean> {
+  const [u] = await tx.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, userId));
+  return Boolean(u?.deletedAt);
+}
+
+/**
+ * Ops: refuse the payout. The money goes back to the user's balance, or, when the account was
+ * deleted meanwhile, to platform revenue like the rest of its balance.
+ */
 export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'rejected') return row;
     if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}`);
-    const posted = await postWithdrawalReversed(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });
+    const posted = (await ownerDeleted(tx, row.userId))
+      ? await postClosedAccountForfeit(tx, { userId: row.userId, eventId: id, amount: row.amountCents, from: 'pending_withdrawals' })
+      : await postWithdrawalReversed(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });
     const [updated] = await tx
       .update(schema.withdrawals)
       .set({ status: 'rejected', settleTransactionId: posted.transactionId, decidedAt: ctx.now() })
       .where(eq(schema.withdrawals.id, id))
       .returning();
     await writeAudit(tx, { actor, action: 'withdrawal.rejected', entityType: 'withdrawal', entityId: id, reason });
+    return updated!;
+  });
+}
+
+/**
+ * Ops (or Coinflow's 'Withdraw Failure'/'Unclaimed'): a paid withdrawal came back. The money goes
+ * back to the user's balance (key `withdrawal:<id>:returned`), or to platform revenue if the
+ * account was deleted, and the withdrawal becomes 'returned'. Safe to repeat.
+ */
+export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string): Promise<WithdrawalRow> {
+  return inTransaction(ctx.db, async (tx) => {
+    const row = await lockRequested(tx, id);
+    if (row.status === 'returned') return row;
+    if (row.status !== 'paid') {
+      throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}; only a paid one can be returned${row.status === 'requested' ? ' (reject it instead)' : ''}`);
+    }
+    const deleted = await ownerDeleted(tx, row.userId);
+    if (deleted) await postClosedAccountForfeit(tx, { userId: row.userId, eventId: id, amount: row.amountCents, from: 'processor_clearing' });
+    else await postWithdrawalReturned(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });
+    const [updated] = await tx
+      .update(schema.withdrawals)
+      .set({ status: 'returned', decidedAt: ctx.now() })
+      .where(eq(schema.withdrawals.id, id))
+      .returning();
+    await writeAudit(tx, { actor, action: 'withdrawal.returned', entityType: 'withdrawal', entityId: id, reason, after: { forfeited: deleted } });
     return updated!;
   });
 }

@@ -4,7 +4,16 @@
  */
 import type { Tx } from '@rip/db';
 import type { Cents } from '../money';
-import { credit, debit, postTransaction, systemAccountCode as sys, userCashAccountCode, type PostedTransaction } from './ledger';
+import {
+  credit,
+  debit,
+  postTransaction,
+  systemAccountCode as sys,
+  userCashAccountCode,
+  userReceivableAccountCode,
+  type PostedTransaction,
+  type PostingLine,
+} from './ledger';
 
 /** Card deposit settled by the processor: the processor owes us; we owe the user. */
 export function postDepositSettled(
@@ -148,5 +157,70 @@ export function postShippingFeeRefunded(
     description: 'Shipping refunded',
     metadata: { shipmentId: p.shipmentId },
     lines: [debit(sys('platform_revenue'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],
+  });
+}
+
+/**
+ * A credited deposit came back from the processor (refund, void, chargeback): the processor no
+ * longer owes us that money. It comes out of the user's cash up to what they hold; the rest is
+ * what they owe us (their receivable), so cash is never overdrawn.
+ */
+export function postDepositReversed(
+  tx: Tx,
+  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string },
+): Promise<PostedTransaction> {
+  const owed = p.amount - p.fromCash;
+  const lines: PostingLine[] = [credit(sys('processor_clearing'), p.amount)];
+  if (p.fromCash > 0n) lines.push(debit(userCashAccountCode(p.userId), p.fromCash));
+  if (owed > 0n) lines.push(debit(userReceivableAccountCode(p.userId), owed));
+  return postTransaction(tx, {
+    kind: 'deposit_reversed',
+    idempotencyKey: `deposit:${p.depositId}:reversed`,
+    description: 'Deposit reversed',
+    metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString() },
+    lines,
+  });
+}
+
+/** Cash a user holds pays down what they owe us. `seq` makes each collection its own posting. */
+export function postReceivableCollected(tx: Tx, p: { userId: string; amount: Cents; seq: string }): Promise<PostedTransaction> {
+  return postTransaction(tx, {
+    kind: 'receivable_collected',
+    idempotencyKey: `receivable:${p.userId}:${p.seq}`,
+    description: 'Reversed deposit repaid',
+    metadata: { userId: p.userId },
+    lines: [debit(userCashAccountCode(p.userId), p.amount), credit(userReceivableAccountCode(p.userId), p.amount)],
+  });
+}
+
+/** A paid withdrawal bounced or failed: the processor has the money back, and so does the user. */
+export function postWithdrawalReturned(
+  tx: Tx,
+  p: { withdrawalId: string; userId: string; amount: Cents },
+): Promise<PostedTransaction> {
+  return postTransaction(tx, {
+    kind: 'withdrawal_returned',
+    idempotencyKey: `withdrawal:${p.withdrawalId}:returned`,
+    description: 'Withdrawal returned',
+    metadata: { withdrawalId: p.withdrawalId },
+    lines: [debit(sys('processor_clearing'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],
+  });
+}
+
+/**
+ * Money that would go back to a deleted account (a withdrawal rejected or returned after the
+ * account was deleted) is forfeited like the rest of its balance. One posting per event, since
+ * `account_closed:<userId>` was used at deletion. `from` is where the money sits now.
+ */
+export function postClosedAccountForfeit(
+  tx: Tx,
+  p: { userId: string; eventId: string; amount: Cents; from: 'pending_withdrawals' | 'processor_clearing' },
+): Promise<PostedTransaction> {
+  return postTransaction(tx, {
+    kind: 'balance_forfeited',
+    idempotencyKey: `account_closed:${p.userId}:${p.eventId}`,
+    description: 'Balance given up on account deletion',
+    metadata: { userId: p.userId, eventId: p.eventId },
+    lines: [debit(sys(p.from), p.amount), credit(sys('platform_revenue'), p.amount)],
   });
 }

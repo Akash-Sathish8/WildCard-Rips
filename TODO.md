@@ -113,12 +113,12 @@ Everything between today's internal TestFlight and a public App Store launch, in
 
 **4. Product features still missing**
 - [ ] Withdrawals are built and switched off (`WITHDRAWALS_ENABLED=false`): play-through rule, Coinflow KYC, bank/debit-card linking on Coinflow's page, `ops wd:send` payout from the Coinflow balance. Turn on only after the lawyer and Coinflow agree; set `PAYOUTS_PROVIDER=coinflow` and subscribe the webhook to the KYC and Withdraw events. (→ Still blocks App Review, TestFlight 1.0 feedback)
-- [ ] Forgot password.
+- [x] Forgot password: web and iOS (email, then an 8-digit code and a new password). iOS added 2026-11-21.
 - [x] Moderation for usernames and public collections: ops CLI (`pnpm --filter @rip/api ops reports | user:rename | user:clear-username | user:block`), plus email alerts to `ALERT_EMAIL`. A web admin screen can come later. (→ TestFlight 1.0 feedback)
 - [ ] Fix the open once-over issues, at least: `DELETE /me` re-auth, purchase-in-flight on close, stale sell offer, 3-D Secure return URL. (→ Once-over of 2026-11-10)
 
 **5. Production backend**
-- [ ] Deploy the API (Railway + Postgres), Resend email, Cloudflare headers. (→ Production server) Put it on `api.ripwildcard.com` (that zone is in the ripswildcard Cloudflare account) instead of `wildcard-api.akashsathish.com`, and update the Release API URL in `apps/ios/project.yml` and the Apple notification URL to match.
+- [ ] Deploy the API (Railway + Postgres), Resend email, Cloudflare headers. (→ Production server) Put it on `api.ripwildcard.com` (that zone is in the ripswildcard Cloudflare account) instead of `wildcard-api.akashsathish.com`, The iOS Release and Beta API URL in `apps/ios/project.yml` is `https://api.ripwildcard.com` (2026-11-21); the Apple notification URL still has to match (see Production server).
 - [ ] Database backups (daily, tested restore), error tracking and uptime alerts on the API and the money flows.
 - [ ] Production seed with real packs and odds; review account funded from a promo grant, not the fake provider. (→ Once-over)
 - [ ] Git remote (private GitHub) so the code isn't only on this Mac. (→ Once-over)
@@ -206,7 +206,7 @@ Lives in the **ripswildcard@gmail.com Cloudflare account** (ac70971995455ea01359
 - [ ] Cloudflare: turn on "Add visitor location headers" and add a Transform Rule that sets `X-Origin-Secret` to `ORIGIN_SECRET`.
 - [ ] Resend: verify the sender domain (DNS records in Cloudflare), set `EMAIL_FROM`.
 - [ ] Apple Developer → Services → Sign in with Apple for Email Communication: register the sender domain and address, so codes reach Hide My Email users.
-- [ ] Apple Developer → App ID → Sign in with Apple: set the server-to-server notification URL to `https://wildcard-api.akashsathish.com/auth/apple/notifications`.
+- [ ] Apple Developer → App ID → Sign in with Apple: set the server-to-server notification URL to `https://api.ripwildcard.com/auth/apple/notifications` (replace any `wildcard-api.akashsathish.com` URL there; that host no longer serves the API).
 - [ ] Release build on the iPhone against production: Apple, Google, email code, reviewer account, delete account.
 
 ## Legal

@@ -57,10 +57,13 @@ struct ShipSheet: View {
                         Button("Back") { editingAddress = false }
                     } else {
                         Button(shipped == nil ? "Cancel" : "Done") { dismiss() }
+                            .disabled(working)
                     }
                 }
             }
         }
+        // The request is on its way: closing now would leave the rip not knowing it shipped.
+        .interactiveDismissDisabled(working)
         .task { await load() }
     }
 

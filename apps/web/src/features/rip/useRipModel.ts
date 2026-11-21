@@ -29,7 +29,10 @@ export interface RipModel {
   decision: Decision;
   pull: PullView | null;
   purchaseError: ApiError | null;
+  /** Buy once, from idle only (the stage opening, or Open another after reset). */
   buy(): Promise<void>;
+  /** Try a failed purchase again (Try again), reusing the key unless the server refused. */
+  retry(): Promise<void>;
   sell(): Promise<Decision>;
   keep(): Promise<Decision>;
   markShipped(res: { shipment: Shipment; pull: PullView; balance: Cents }): void;
@@ -65,12 +68,14 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
   const currentPull = () => (purchaseRef.current.kind === 'bought' ? purchaseRef.current.pull : null);
   const mayDecide = () => decisionRef.current.kind === 'none' || decisionRef.current.kind === 'failed';
 
-  const buy = useCallback(async () => {
-    const p = purchaseRef.current;
-    if (p.kind !== 'idle' && p.kind !== 'failed') return;
+  /** The odds the player was shown for this level (sent so the server refuses if they changed). */
+  const oddsVersion = pack.volatilities?.find((v) => v.id === volatility)?.oddsVersion ?? null;
+
+  const purchaseFrom = useCallback(async (from: readonly Purchase['kind'][]) => {
+    if (!from.includes(purchaseRef.current.kind)) return;
     setPurchase({ kind: 'buying' });
     try {
-      const res = await api.purchase(pack.id, pack.priceCents, purchaseKey.current, volatility);
+      const res = await api.purchase(pack.id, pack.priceCents, purchaseKey.current, volatility, oddsVersion);
       setPurchase({ kind: 'bought', pull: res.pull });
       onBalanceRef.current(cents(res.balanceCents));
     } catch (e) {
@@ -81,7 +86,9 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
       // that same pull back.
       if (error.isDefiniteRefusal) purchaseKey.current = newIdempotencyKey('purchase');
     }
-  }, [pack.id, pack.priceCents, volatility, setPurchase]);
+  }, [pack.id, pack.priceCents, volatility, oddsVersion, setPurchase]);
+  const buy = useCallback(() => purchaseFrom(['idle']), [purchaseFrom]);
+  const retry = useCallback(() => purchaseFrom(['failed']), [purchaseFrom]);
 
   const sell = useCallback(async (): Promise<Decision> => {
     const pull = currentPull();
@@ -164,6 +171,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
     pull: purchase.kind === 'bought' ? purchase.pull : null,
     purchaseError: purchase.kind === 'failed' ? purchase.error : null,
     buy,
+    retry,
     sell,
     keep,
     markShipped,

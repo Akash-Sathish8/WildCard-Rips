@@ -135,7 +135,11 @@ export interface RotationResult {
   next: PublicSeedState;
 }
 
-/** Reveal the active server seed and start a new pair with the same client seed. */
+/**
+ * Reveal the active server seed and start a new pair with a fresh random client seed. Carrying the
+ * old client seed over would let anyone who knows the next server seed work out the next pull in
+ * advance; the player can still set their own seed on the new pair.
+ */
 export async function rotateSeed(ctx: CoreContext, userId: string): Promise<RotationResult> {
   await getActiveSeed(ctx, userId);
   return inTransaction(ctx.db, async (tx) => {
@@ -149,7 +153,7 @@ export async function rotateSeed(ctx: CoreContext, userId: string): Promise<Rota
       .update(schema.fairnessSeeds)
       .set({ status: 'revealed', serverSeedRevealed: serverSeed, revealedAt: ctx.now() })
       .where(eq(schema.fairnessSeeds.id, old.id));
-    const next = await insertSeed(tx, ctx.seedKey, userId, old.clientSeed);
+    const next = await insertSeed(tx, ctx.seedKey, userId, generateClientSeed());
     await writeAudit(tx, {
       actor: { type: 'user', userId },
       action: 'fairness.seed_rotated',

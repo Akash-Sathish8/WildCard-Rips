@@ -20,8 +20,8 @@ export interface FairnessInfoSheetProps {
 }
 
 const STEPS = [
-  ['Locked before you pay', "A secret seed fixes your next pull. You see its hash first, so it can't change."],
-  ['Your seed counts too', 'Your seed is mixed in, so neither side can steer the result.'],
+  ['Locked before you pay', "The odds you see and a secret seed are fixed before you pay. You get the seed's hash first."],
+  ['Your seed counts too', 'Your seed is mixed in. Each pull keeps the odds it used, so you can check them.'],
   ['Check it any time', 'Rotate to reveal the old seed and re-check every past pull.'],
 ] as const;
 
@@ -41,7 +41,7 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
         <div className="fi-intro">
           <ShieldCheckIcon size={28} className="fi-shield" />
           <h2 className="t-product-display fi-title">Provable Odds</h2>
-          <p className="fi-lede">Every pull is locked before you pay. Check it yourself.</p>
+          <p className="fi-lede">Odds and seed are locked before you pay. Check it yourself.</p>
         </div>
 
         <ol className="fi-steps">

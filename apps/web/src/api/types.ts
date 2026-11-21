@@ -152,6 +152,8 @@ export interface VolatilityOption {
   available: boolean;
   evRatioBps: number;
   chanceAtLeastPricePpm: number;
+  /** Hash of this level's odds; send it back with a purchase. Null when not offered, absent from older servers. */
+  oddsVersion?: string | null;
 }
 
 export type PackStatus = 'active' | 'paused';

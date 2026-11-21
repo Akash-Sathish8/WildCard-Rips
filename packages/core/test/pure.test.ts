@@ -12,6 +12,7 @@ import {
   formatUsd,
   generateServerSeed,
   hashServerSeed,
+  oddsVersionOf,
   parseUsd,
   ratioBps,
   rarityFor,
@@ -125,6 +126,10 @@ describe('expected value', () => {
 });
 
 describe('provably fair draw', () => {
+  it('odds version matches the pinned vector (same as @rip/fairness and iOS)', () => {
+    expect(oddsVersionOf([{ itemId: 'b', weight: 2 }, { itemId: 'a', weight: 1 }])).toBe('6408fdc5c36df5df57957e7b230e4b48c55b06ce849303e855d52f1356f2980e');
+  });
+
   const pool: PoolSnapshotEntry[] = [
     { entryId: 'e3', itemId: 'c-item', weight: 1 },
     { entryId: 'e1', itemId: 'a-item', weight: 6 },

@@ -12,11 +12,13 @@ import {
   getWallet,
   isDomainError,
   listPacks,
+  oddsVersionOf,
   purchasePack,
   refreshItemPrice,
   rotateSeed,
   sellBack,
   setClientSeed,
+  setPoolWeights,
   setPriceOverride,
   vaultPull,
   verifyPull,
@@ -31,8 +33,21 @@ async function expectCode(p: Promise<unknown>, code: string) {
   await expect(p).rejects.toSatisfy((e: unknown) => isDomainError(e) && e.code === code);
 }
 
+/** Ledger balanced, caches right, and inventory book value equals the cost of every platform-held item. */
+async function expectLedgerClean() {
+  const report = await checkLedgerInvariants(env.ctx.db);
+  expect(report.totalSum).toBe(0n);
+  expect(report.unbalancedTransactions).toEqual([]);
+  expect(report.cacheMismatches).toEqual([]);
+  expect(report.overdrawnUsers).toEqual([]);
+  const [row] = await env.ctx.db.execute<{ inv: string; items: string }>(sql`
+    SELECT (SELECT balance FROM ledger_accounts WHERE code = 'system:inventory')::text AS inv,
+           (SELECT COALESCE(SUM(cost_basis_cents), 0) FROM items WHERE owner_user_id IS NULL)::text AS items`);
+  expect(BigInt(row!.inv)).toBe(BigInt(row!.items));
+}
+
 describe('purchase', () => {
-  it('debits the user, hands over the item, records a verifiable pull', async () => {
+  it('debits the user, hands over a copy of the drawn item, records a verifiable pull', async () => {
     const user = await createUser(env, 5000n);
     const items = await createItems(env, [500n, 900n, 3000n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
@@ -47,16 +62,46 @@ describe('purchase', () => {
     expect(view.buyback).toMatchObject({ available: true, bps: 10_000, offerCents: view.fmvAtRevealCents });
     expect(view.fairness.poolSize).toBe(3);
     expect(view.fairness.poolSnapshot).toHaveLength(3);
-    expect(view.fairness.selectedItemId).toBe(view.item.id);
+    // The proof names the drawn pool entry's item; the buyer owns a new unit of the same product.
+    const drawn = view.fairness.poolSnapshot![view.fairness.selectedIndex]!.itemId;
+    expect(view.fairness.selectedItemId).toBe(drawn);
+    expect(items).toContain(drawn);
+    expect(view.item.id).not.toBe(drawn);
     expect(view.fairness.serverSeed).toBeNull();
 
     const [item] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, view.item.id));
-    expect(item).toMatchObject({ status: 'owned', ownerUserId: user });
+    const [template] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, drawn));
+    expect(item).toMatchObject({ status: 'owned', ownerUserId: user, title: template!.title, costBasisCents: template!.costBasisCents, fmvCents: template!.fmvCents });
+    expect(template).toMatchObject({ status: 'available', ownerUserId: null });
 
+    // Drawn with replacement: the pool is exactly as it was.
     const detail = await getPackDetail(env.ctx, packId, user);
-    expect(detail.poolSize).toBe(2);
-    expect(detail.odds.map((o) => o.item.id)).not.toContain(view.item.id);
+    expect(detail.poolSize).toBe(3);
+    expect(detail.odds.map((o) => o.item.id).sort()).toEqual([...items].sort());
     expect(detail.rarityOdds.reduce((s, r) => s + r.probabilityPpm, 0)).toBeGreaterThan(999_990);
+    await expectLedgerClean();
+  });
+
+  it('refuses when the odds changed since the client showed them', async () => {
+    const user = await createUser(env, 5000n);
+    const items = await createItems(env, [500n, 900n, 3000n]);
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
+    const shown = (await getPackDetail(env.ctx, packId, user)).volatilities.find((v) => v.id === 'classic')!.oddsVersion!;
+    expect(shown).toMatch(/^[0-9a-f]{64}$/);
+
+    await setPoolWeights(env.ctx, env.admin, packId, [{ itemId: items[2]!, weight: 2 }]);
+    const now = (await getPackDetail(env.ctx, packId, user)).volatilities.find((v) => v.id === 'classic')!.oddsVersion!;
+    expect(now).not.toBe(shown);
+
+    await expect(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC, expectedOddsVersion: shown })).rejects.toSatisfy(
+      (e: unknown) => isDomainError(e, 'ODDS_CHANGED') && e.httpStatus === 409 && e.details?.oddsVersion === now,
+    );
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
+    const ok = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC, expectedOddsVersion: now });
+    expect(ok.replayed).toBe(false);
+    // The version is the sha256 of the drawn snapshot's itemId:weight lines.
+    const view = await getPullView(env.ctx, ok.pullId, user);
+    expect(oddsVersionOf(view.fairness.poolSnapshot!)).toBe(now);
   });
 
   it('refuses when the balance is short, and moves nothing', async () => {
@@ -98,33 +143,50 @@ describe('purchase', () => {
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(49_000n);
   });
 
-  it('never gives the same item twice under concurrent load', async () => {
+  it('concurrent buyers each get their own unit and the pool never shrinks', async () => {
     const items = await createItems(env, [300n, 400n, 500n, 600n, 700n, 800n, 900n, 1000n, 1500n, 4000n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
     const users = await Promise.all(Array.from({ length: 40 }, () => createUser(env, 2000n)));
 
     const settled = await Promise.allSettled(users.map((userId) => purchasePack(env.ctx, { userId, packId, idempotencyKey: idem(), geo: GEO_NC })));
-    const ok = settled.filter((s) => s.status === 'fulfilled');
-    const failed = settled.filter((s): s is PromiseRejectedResult => s.status === 'rejected');
-    expect(ok).toHaveLength(10);
-    for (const f of failed) expect(isDomainError(f.reason, 'PACK_UNAVAILABLE')).toBe(true);
+    expect(settled.filter((s) => s.status === 'rejected')).toEqual([]);
 
     const pulls = await env.ctx.db.select().from(schema.pulls);
-    expect(pulls).toHaveLength(10);
-    expect(new Set(pulls.map((p) => p.itemId)).size).toBe(10);
-    expect(new Set(pulls.map((p) => p.userId)).size).toBe(10);
+    expect(pulls).toHaveLength(40);
+    expect(new Set(pulls.map((p) => p.itemId)).size).toBe(40);
+    expect(new Set(pulls.map((p) => p.userId)).size).toBe(40);
+    for (const p of pulls) expect(items).not.toContain(p.itemId);
     const [pack] = await env.ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
-    expect(pack!.status).toBe('paused');
-    expect(pack!.pausedReason).toMatch(/empty_pool/);
+    expect(pack!.status).toBe('active');
+    expect((await getPackDetail(env.ctx, packId, null)).poolSize).toBe(10);
 
-    const report = await checkLedgerInvariants(env.ctx.db);
-    expect(report.totalSum).toBe(0n);
-    expect(report.unbalancedTransactions).toEqual([]);
-    expect(report.cacheMismatches).toEqual([]);
+    await expectLedgerClean();
     const balances = await Promise.all(users.map((u) => getUserCashBalance(env.ctx.db, u)));
-    expect(balances.filter((b) => b === 1000n)).toHaveLength(10);
-    expect(balances.filter((b) => b === 2000n)).toHaveLength(30);
+    expect(balances.every((b) => b === 1000n)).toBe(true);
   });
+
+  it('rips the cheapest pack 500 times without it pausing, and the books stay clean', async () => {
+    // A minis-like pool: a few units under the price, most above it. Under the old depleting pool
+    // the cheap units went first and the pack paused for good after a handful of rips.
+    const values = [300n, 450n, 600n, 750n, 900n, 1100n, 1300n, 1600n, 2000n, 2600n, 3400n, 5000n];
+    const items = await createItems(env, values);
+    const weights = [400, 300, 220, 160, 120, 80, 50, 30, 18, 10, 5, 2];
+    const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: weights[i]! })), { priceCents: 1000n });
+    const before = await getPackDetail(env.ctx, packId, null);
+    const users = await Promise.all(Array.from({ length: 5 }, () => createUser(env, 100_000n)));
+    for (let i = 0; i < 500; i++) {
+      const userId = users[i % users.length]!;
+      await purchasePack(env.ctx, { userId, packId, idempotencyKey: idem(), geo: GEO_NC, expectedPriceCents: 1000n });
+    }
+    const after = await getPackDetail(env.ctx, packId, null);
+    expect(after.status).toBe('active');
+    expect(after.poolSize).toBe(items.length);
+    expect(after.evRatioBps).toBe(before.evRatioBps);
+    expect(after.volatilities.map((v) => v.oddsVersion)).toEqual(before.volatilities.map((v) => v.oddsVersion));
+    expect(await env.ctx.db.select().from(schema.pulls)).toHaveLength(500);
+    for (const u of users) expect(await getUserCashBalance(env.ctx.db, u)).toBe(100_000n - 100n * 1000n);
+    await expectLedgerClean();
+  }, 120_000);
 });
 
 describe('fairness', () => {
@@ -142,7 +204,9 @@ describe('fairness', () => {
     expect(rotated.revealed.serverSeedHash).toBe(before.serverSeedHash);
     expect(rotated.revealed.noncesUsed).toBe(6);
     expect(rotated.next.serverSeedHash).not.toBe(before.serverSeedHash);
-    expect(rotated.next.clientSeed).toBe('my-lucky-seed');
+    // A fresh client seed on the new pair, never the old one carried over.
+    expect(rotated.next.clientSeed).not.toBe('my-lucky-seed');
+    expect(rotated.next.clientSeed).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
 
     for (const [i, id] of pullIds.entries()) {
       const v = await getPullView(env.ctx, id, user);
@@ -183,13 +247,20 @@ describe('fairness', () => {
     expect(active[0]!.serverSeedHash).not.toBe(before.serverSeedHash);
   });
 
-  it('a client seed change racing a rotate lands on the new active seed', async () => {
+  it('a client seed change racing a rotate lands on exactly the pair it reports', async () => {
     const user = await createUser(env);
     for (let round = 0; round < 5; round++) {
       const seed = `racing-${round}`;
       const [, set] = await Promise.all([rotateSeed(env.ctx, user), setClientSeed(env.ctx, user, seed)]);
       expect(set.clientSeed).toBe(seed);
-      expect((await getActiveSeed(env.ctx, user)).clientSeed).toBe(seed);
+      // Either the change landed on the new pair, or on the old one before the rotate revealed it
+      // (the new pair then gets a fresh client seed). Never lost, never on both.
+      const withSeed = await env.ctx.db
+        .select()
+        .from(schema.fairnessSeeds)
+        .where(and(eq(schema.fairnessSeeds.userId, user), eq(schema.fairnessSeeds.clientSeed, seed)));
+      expect(withSeed).toHaveLength(1);
+      expect(withSeed[0]!.serverSeedHash).toBe(set.serverSeedHash);
     }
   });
 
@@ -217,14 +288,15 @@ describe('expected-value guard', () => {
     await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }), 'PACK_UNAVAILABLE');
   });
 
-  it('auto-pauses when a pull leaves the remaining pool out of band', async () => {
-    // One cheap item and one chase: after either is pulled the remaining EV is far from 90%.
+  it('a pull leaves the pool and its EV as they were (drawn with replacement)', async () => {
+    // One cheap item and one chase: under a depleting pool either pull would leave EV far from 90%.
     const items = await createItems(env, [100n, 1700n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n, low: 8500, high: 9500 });
     const user = await createUser(env, 5000n);
-    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    for (let i = 0; i < 4; i++) await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
     const [pack] = await env.ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
-    expect(pack!.status).toBe('paused');
+    expect(pack!.status).toBe('active');
+    expect((await getPackDetail(env.ctx, packId, null)).poolSize).toBe(2);
   });
 
   it('price overrides require a reason and are audited', async () => {
@@ -349,7 +421,7 @@ describe('sell-back and vault', () => {
     ]);
   });
 
-  it('a sold item can be pooled and pulled again', async () => {
+  it('a sold copy goes back to inventory; the pool keeps every unit', async () => {
     const { user, pullId, packId } = await pulled();
     await sellBack(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC });
     const live = await env.ctx.db
@@ -357,6 +429,10 @@ describe('sell-back and vault', () => {
       .from(schema.pulls)
       .where(and(eq(schema.pulls.id, pullId), sql`${schema.pulls.status} = 'sold'`));
     expect(live).toHaveLength(1);
-    expect((await getPackDetail(env.ctx, packId, null)).poolSize).toBe(2);
+    const [item] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, live[0]!.itemId));
+    expect(item).toMatchObject({ status: 'available', ownerUserId: null });
+    expect((await getPackDetail(env.ctx, packId, null)).poolSize).toBe(3);
+    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    await expectLedgerClean();
   });
 });

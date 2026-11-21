@@ -274,6 +274,8 @@ struct VolatilityOption: Codable, Hashable, Sendable, Identifiable {
     let available: Bool
     let evRatioBps: Int
     let chanceAtLeastPricePpm: Int
+    /// Hash of this level's odds (FairnessVerifier.oddsVersion); sent back with a purchase. Nil when not offered or from older servers.
+    var oddsVersion: String? = nil
 }
 
 struct RarityOdds: Codable, Hashable, Sendable {

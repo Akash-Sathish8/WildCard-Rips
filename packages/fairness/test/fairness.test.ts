@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { drawAsync, hmacHex, sha256Hex, verifyPull, type PoolEntry } from '../src/index';
+import { drawAsync, hmacHex, oddsVersionOf, oddsVersionText, sha256Hex, verifyPull, type PoolEntry } from '../src/index';
 
 const SEED = 'ab'.repeat(32);
 
@@ -11,6 +11,17 @@ describe('WebCrypto verifier', () => {
     const pool = Array.from({ length: 10 }, (_, i) => ({ itemId: `item-${i}`, weight: i + 1 }));
     const d = await drawAsync({ serverSeed: SEED, clientSeed: 'client', nonce: 0, pool });
     expect(d).toMatchObject({ totalWeight: 55n, roll: 22n, selectedIndex: 6, selectedItemId: 'item-6' });
+  });
+
+  it('odds version: sha256 of itemId:weight lines in canonical order (pinned for iOS)', async () => {
+    const entries = [
+      { itemId: 'b', weight: 2 },
+      { itemId: 'a', weight: 1 },
+    ];
+    expect(oddsVersionText(entries)).toBe('a:1\nb:2\n');
+    expect(await oddsVersionOf(entries)).toBe('6408fdc5c36df5df57957e7b230e4b48c55b06ce849303e855d52f1356f2980e');
+    expect(await oddsVersionOf([...entries].reverse())).toBe(await oddsVersionOf(entries));
+    expect(await oddsVersionOf([{ itemId: 'a', weight: 1 }, { itemId: 'b', weight: 3 }])).not.toBe(await oddsVersionOf(entries));
   });
 
   it('agrees with node:crypto on random seeds, nonces and pools', async () => {

@@ -10,7 +10,7 @@ import type { BuybackPolicy, CategoryManifest, ItemDisplay, ItemPresentation } f
 import { enabledCategoriesFor } from '../compliance/regions';
 import type { CoreContext } from '../context';
 import { DomainError } from '../errors';
-import type { PoolSnapshotEntry } from '../fairness/fairness';
+import { oddsVersionOf, type PoolSnapshotEntry } from '../fairness/fairness';
 import { getActiveSeed, type PublicSeedState } from '../fairness/seeds';
 import { getUserCashBalance, getUserCashHistory } from '../ledger/ledger';
 import type { Cents } from '../money';
@@ -133,6 +133,8 @@ export interface VolatilityDto {
   available: boolean;
   evRatioBps: number;
   chanceAtLeastPricePpm: number;
+  /** sha256 of this level's `itemId:weight` lines (oddsVersionOf); null when not offered. Send it back with a purchase. */
+  oddsVersion: string | null;
 }
 
 export interface OddsRowDto {
@@ -213,6 +215,7 @@ function volatilityDto(pack: PackRow, pool: readonly PoolRow[], level: Volatilit
     available: ev !== null,
     evRatioBps: ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0,
     chanceAtLeastPricePpm: ev ? chanceAtLeastPpm(entries, pack.priceCents) : 0,
+    oddsVersion: ev ? oddsVersionOf(entries) : null,
   };
 }
 
@@ -353,6 +356,9 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
       pull: pullColumns,
       pool: includePool ? p.poolSnapshot : sql<null>`null`,
       poolSize: sql<number>`jsonb_array_length(${p.poolSnapshot})`,
+      // The drawn entry's item, which the proof re-derives. Since draws are with replacement the
+      // pull's own item is a copy of it.
+      drawnItemId: sql<string>`${p.poolSnapshot} -> ${p.selectedIndex} ->> 'itemId'`,
       packName: schema.packs.name,
       item: schema.items,
       serverSeed: schema.fairnessSeeds.serverSeedRevealed,
@@ -365,7 +371,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
     .orderBy(desc(p.createdAt), desc(p.id))
     .limit(limit);
   const now = ctx.now();
-  return rows.map(({ pull, pool, poolSize, packName, item, serverSeed }) => {
+  return rows.map(({ pull, pool, poolSize, drawnItemId, packName, item, serverSeed }) => {
     const live = LIVE_STATUSES.includes(pull.status);
     const offer = live ? buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now) : null;
     const snapshot = pool as PoolSnapshotEntry[] | null;
@@ -398,7 +404,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
         serverSeed: serverSeed ?? null,
         poolSize: Number(poolSize),
         ...(snapshot ? { poolSnapshot: snapshot.map((e) => ({ itemId: e.itemId, weight: e.weight })) } : {}),
-        selectedItemId: pull.itemId,
+        selectedItemId: drawnItemId ?? pull.itemId,
       },
       createdAt: pull.createdAt.toISOString(),
       soldForCents: pull.soldForCents?.toString() ?? null,

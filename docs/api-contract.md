@@ -73,6 +73,8 @@ interface FairnessProof {
   // fetches GET /pulls/:id (and gets the current serverSeed with it) before verifying, and a
   // verifier without the pool reports "not checked" (@rip/fairness: status 'incomplete').
   poolSnapshot?: { itemId: string; weight: number }[];
+  // The pool entry the draw landed on (poolSnapshot[selectedIndex].itemId). Packs draw with
+  // replacement, so the pull's own item is a new unit of it with a different id.
   selectedItemId: string;
 }
 
@@ -150,6 +152,7 @@ interface PackSummary {
   volatilities: {                // always steady, classic, wild in that order; the top-level EV fields are Classic's
     id: Volatility; label: string; available: boolean;   // available false until that level is solved for the pool
     evRatioBps: number; chanceAtLeastPricePpm: number;
+    oddsVersion: string | null;  // sha256 hex of the level's `itemId:weight\n` lines in ascending itemId order; null when not offered
   }[];
 }
 
@@ -209,7 +212,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/categories` | none | `{ categories: CategoryManifest[] }` (enabled for caller's region) |
 | GET | `/packs?category=` | none | `{ packs: PackSummary[], categories: CategoryManifest[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
-| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level) | `{ pull: PullView, balanceCents, replayed: boolean }` |
+| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility?, expectedOddsVersion? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level and odds version; `409 PRICE_CHANGED` / `409 ODDS_CHANGED` (`details.oddsVersion`) when the price or that level's odds moved since the app showed them) | `{ pull: PullView, balanceCents, replayed: boolean }` |
 | GET | `/pulls?limit=&include=pool` | none | `{ pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
 | GET | `/pulls/:id` | none | `PullView` |
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |
@@ -226,7 +229,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/wallet/deposit` | `{ amountCents }` + `Idempotency-Key` | `{ deposit: { id, status, amountCents }, checkoutUrl: string \| null, balanceCents }`. $10 to $10,000. The fake provider settles instantly (`checkoutUrl` null). Coinflow returns `pending` plus a hosted checkout link (valid 30 minutes, only from the requesting IP); repeating the request with the same key returns the same deposit with a fresh link until it has been paid (then `checkoutUrl` is null). Coinflow takes the money for one deposit at most once. The `Settled` webhook credits it only if the subtotal and currency match. |
 | GET | `/wallet/deposits/:id` | none | `{ deposit: { id, status, amountCents }, balanceCents }` (the caller's own deposits only; the app checks this after paying until `status` is `succeeded`) |
 | POST | `/fairness/client-seed` | `{ clientSeed }` | `FairnessState`. Racing a rotate from another device, it applies to the new active seed. |
-| POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }`; `409 INVALID_STATE` when another rotate for the same user committed while this one waited (refetch `/me` and the pulls) |
+| POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }` (the new pair gets a fresh random client seed); `409 INVALID_STATE` when another rotate for the same user committed while this one waited (refetch `/me` and the pulls) |
 
 ```ts
 interface User {

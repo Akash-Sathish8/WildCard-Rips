@@ -123,8 +123,18 @@ describe('API main flow', () => {
     const unsolved = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-vol-wild1' }), payload: { volatility: 'wild' } });
     expect(unsolved.statusCode).toBe(400);
     expect(unsolved.json().error.message).toMatch(/Wild odds/);
+    // Every offered level carries an odds version; a purchase that sends a stale one is refused.
+    const classic = detail.json().volatilities.find((v: { id: string }) => v.id === 'classic');
+    expect(classic.oddsVersion).toMatch(/^[0-9a-f]{64}$/);
+    expect(detail.json().volatilities.find((v: { id: string }) => v.id === 'wild').oddsVersion).toBeNull();
+    expect(summary.volatilities.find((v: { id: string }) => v.id === 'classic').oddsVersion).toBe(classic.oddsVersion);
+    const staleOdds = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-odds-old' }), payload: { expectedPriceCents: '2500', expectedOddsVersion: 'f'.repeat(64) } });
+    expect(staleOdds.statusCode).toBe(409);
+    expect(staleOdds.json().error).toMatchObject({ code: 'ODDS_CHANGED', details: { oddsVersion: classic.oddsVersion } });
+    const badOdds = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-odds-bad' }), payload: { expectedOddsVersion: 'nope' } });
+    expect(badOdds.statusCode).toBe(400);
 
-    const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500' } });
+    const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500', expectedOddsVersion: classic.oddsVersion } });
     expect(buy.statusCode).toBe(200);
     const { pull, balanceCents, replayed } = buy.json();
     expect(replayed).toBe(false);
@@ -132,14 +142,20 @@ describe('API main flow', () => {
     expect(balanceCents).toBe('7500');
     expect(pull).toMatchObject({ status: 'revealed', packName: 'API Test Pack', priceCents: '2500', buyback: { available: true, bps: 10_000 } });
     expect(pull.fairness.poolSnapshot).toHaveLength(6);
-    expect(pull.fairness.selectedItemId).toBe(pull.item.id);
+    // Drawn with replacement: the proof names the pool's unit, the player owns a new unit of it.
+    expect(pull.fairness.selectedItemId).toBe(pull.fairness.poolSnapshot[pull.fairness.selectedIndex].itemId);
+    expect(pull.item.id).not.toBe(pull.fairness.selectedItemId);
+    expect(detail.json().odds.map((o: { item: { id: string } }) => o.item.id)).toContain(pull.fairness.selectedItemId);
     expect(pull.item).toMatchObject({ categoryId: 'fragrances', subtitle: 'Eau de Parfum · 100 ml', badges: ['Sealed'] });
     expect(pull.item.facts.map((f: { label: string }) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Condition', 'Family', 'Batch']);
     expect(pull.item.facts[0]).toEqual({ label: 'Brand', value: 'Test House' });
     expect(pull.createdAt).toBe('2026-11-06T15:00:00.000Z');
 
-    const replay = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500' } });
+    const replay = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500', expectedOddsVersion: classic.oddsVersion } });
     expect(replay.json()).toMatchObject({ replayed: true, pull: { id: pull.id }, balanceCents: '7500' });
+    // The pool keeps all six units.
+    const after = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) });
+    expect(after.json()).toMatchObject({ poolSize: 6, status: 'active' });
 
     clock.now = new Date(clock.now.getTime() + 121_000);
     const stale = await app.inject({ method: 'POST', url: `/pulls/${pull.id}/sell`, headers: auth(token, { 'idempotency-key': 'sell-000001' }), payload: { expectedOfferCents: pull.buyback.offerCents } });

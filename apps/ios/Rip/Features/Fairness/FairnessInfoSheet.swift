@@ -17,15 +17,15 @@ struct FairnessInfoSheet: View {
                         Text("Provable Odds")
                             .font(.ripProductDisplay)
                             .foregroundStyle(Theme.textPrimary)
-                        Text("Every pull is locked before you pay. Check it yourself.")
+                        Text("Odds and seed are locked before you pay. Check it yourself.")
                             .font(.ripBody)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
                     VStack(alignment: .leading, spacing: 16) {
-                        step(1, "Locked before you pay", "A secret seed fixes your next pull. You see its hash first, so it can't change.")
-                        step(2, "Your seed counts too", "Your seed is mixed in, so neither side can steer the result.")
+                        step(1, "Locked before you pay", "The odds you see and a secret seed are fixed before you pay. You get the seed's hash first.")
+                        step(2, "Your seed counts too", "Your seed is mixed in. Each pull keeps the odds it used, so you can check them.")
                         step(3, "Check it any time", "Rotate to reveal the old seed and re-check every past pull.")
                     }
 

@@ -35,6 +35,12 @@ final class RipModel {
     private(set) var decision: Decision = .none
     private var purchaseKey = IdempotencyKey.make("purchase")
     private var sellKey = IdempotencyKey.make("sell")
+    /// The purchase in flight. Owned here, not by the view: closing the rip mid-purchase must not
+    /// cancel the request (the server buys anyway), so the balance and collection still update.
+    private var purchaseTask: Task<Void, Never>?
+
+    /// The odds the player was shown for this level; the server refuses with ODDS_CHANGED if they moved.
+    var oddsVersion: String? { pack.volatilities?.first { $0.id == volatility }?.oddsVersion }
 
     init(pack: PackSummary, volatility: Volatility = .classic, api: APIClient, onBalance: @escaping (Cents) -> Void, onHoldingsChanged: @escaping () -> Void) {
         self.volatility = volatility
@@ -54,11 +60,30 @@ final class RipModel {
         return nil
     }
 
-    func buy() async {
-        guard purchase == .idle || purchaseError != nil else { return }
+    /// Buy once, from idle only (the rip opening, or Open another after reset).
+    @discardableResult
+    func buy() -> Task<Void, Never>? {
+        guard purchase == .idle else { return nil }
+        return startPurchase()
+    }
+
+    /// Try a failed purchase again (reusing the key unless the server refused).
+    @discardableResult
+    func retry() -> Task<Void, Never>? {
+        guard purchaseError != nil else { return nil }
+        return startPurchase()
+    }
+
+    private func startPurchase() -> Task<Void, Never> {
         purchase = .buying
+        let task = Task { await self.performPurchase() }
+        purchaseTask = task
+        return task
+    }
+
+    private func performPurchase() async {
         do {
-            let res = try await api.purchase(packId: pack.id, expectedPrice: pack.priceCents, idempotencyKey: purchaseKey, volatility: volatility)
+            let res = try await api.purchase(packId: pack.id, expectedPrice: pack.priceCents, idempotencyKey: purchaseKey, volatility: volatility, expectedOddsVersion: oddsVersion)
             purchase = .bought(res.pull)
             onBalance(res.balanceCents)
         } catch let e as APIError {
@@ -107,12 +132,16 @@ final class RipModel {
         }
     }
 
-    /// Shipped from the ship sheet (which made the request).
-    func markShipped(_ res: ShipResponse) {
+    /// Shipped from the ship sheet (which made the request). Ignored unless it is this rip's pull:
+    /// a late response must never land on the next rip.
+    @discardableResult
+    func markShipped(_ res: ShipResponse) -> Bool {
+        guard res.pull.id == pull?.id else { return false }
         purchase = .bought(res.pull)
         decision = .shipped
         onBalance(res.balanceCents)
         onHoldingsChanged()
+        return true
     }
 
     func clearDecisionError() {

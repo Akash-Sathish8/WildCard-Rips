@@ -48,6 +48,13 @@ import Testing
         #expect(d.selectedItemId == "item-6")
     }
 
+    /// Same vector as packages/fairness (oddsVersionOf) and core: sha256 of "a:1\nb:2\n".
+    @Test func oddsVersionMatchesServer() {
+        let entries = [PoolEntry(itemId: "b", weight: 2), PoolEntry(itemId: "a", weight: 1)]
+        #expect(FairnessVerifier.oddsVersion(entries) == "6408fdc5c36df5df57957e7b230e4b48c55b06ce849303e855d52f1356f2980e")
+        #expect(FairnessVerifier.oddsVersion(entries.reversed()) == FairnessVerifier.oddsVersion(entries))
+    }
+
     @Test func modMatchesSmallCases() {
         #expect(FairnessVerifier.mod([0x01, 0x00], 7) == 256 % 7)
         #expect(FairnessVerifier.mod([0xFF, 0xFF, 0xFF, 0xFF], 1_000) == 4_294_967_295 % 1_000)

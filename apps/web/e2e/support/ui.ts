@@ -28,7 +28,7 @@ export async function submitEmailAndPassword(page: Page, email: string, password
  */
 export async function enterCode(page: Page, email: string, started: Response): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await expect(page.getByText(`Enter the code sent to ${email}.`)).toBeVisible();
+  await expect(page.getByText(`If ${email} can sign in, we sent it a code.`)).toBeVisible();
   const field = page.getByRole('textbox', { name: '6-digit code' });
   const { devCode } = (await started.json()) as { devCode?: string };
   expect(devCode, 'EMAIL_PROVIDER=console returns the code').toMatch(/^\d{6}$/);

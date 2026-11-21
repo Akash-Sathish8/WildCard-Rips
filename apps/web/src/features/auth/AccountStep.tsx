@@ -1,8 +1,9 @@
 /**
  * Port of apps/ios/Rip/Features/Onboarding/AccountStep.swift: create an account or sign in.
  * On the web it's Google and email (Sign in with Apple is iOS only); email is a password, then a
- * 6-digit code. New on the web, in the same style: "Forgot?" (email → code + new password) and the
- * invite gate (INVITE_REQUIRED) with a link to request an invite.
+ * 6-digit code. A wrong password is only reported after the code (the API never says up front
+ * whether an email has an account), and sends the user back to the password. "Forgot?" (email →
+ * 8-digit code + new password) and the invite gate (INVITE_REQUIRED, from Google) as on iOS.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { ApiError, api } from '../../api/client';
@@ -23,6 +24,8 @@ type Mode = 'providers' | 'email' | 'code' | 'forgot' | 'reset' | 'invite';
 type Method = 'google' | 'email';
 
 const PASSWORD_MIN = 8;
+/** Sign-in codes are 6 digits, reset codes 8. */
+const codeLength = (mode: Mode) => (mode === 'reset' ? 8 : 6);
 
 /** `?step=email` (or `code`) opens that step directly, like iOS's DEMO_ONBOARDING_STEP. */
 function initialMode(): Mode {
@@ -118,6 +121,8 @@ export function AccountStep() {
   const emailField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
   const codeField = useRef<HTMLInputElement>(null);
+  /** Back on the email step after a wrong password: land in the password field, not the email. */
+  const focusPassword = useRef(false);
 
   const normalizedEmail = TeamLogin.matches(email) ? TeamLogin.email : email.trim().toLowerCase();
 
@@ -154,16 +159,26 @@ export function AccountStep() {
 
   // Focus the step's first field, like iOS's @FocusState on appear and on each switch.
   useEffect(() => {
-    if (mode === 'email' || mode === 'forgot') emailField.current?.focus({ preventScroll: true });
+    if (mode === 'email' && focusPassword.current) passwordField.current?.focus({ preventScroll: true });
+    else if (mode === 'email' || mode === 'forgot') emailField.current?.focus({ preventScroll: true });
     else if (mode === 'code' || mode === 'reset') codeField.current?.focus({ preventScroll: true });
+    focusPassword.current = false;
   }, [mode]);
 
-  /** Errors that change the screen (the invite gate) or show under the buttons. */
+  /** Errors that change the screen (the invite gate, a wrong password) or show under the buttons. */
   const fail = (e: unknown) => {
     if (e instanceof ApiError && e.code === 'INVITE_REQUIRED') {
       setInvite(e.message);
       switchTo('invite');
       return;
+    }
+    if (e instanceof ApiError && e.code === 'WRONG_PASSWORD') {
+      // The code was right, the password wasn't: type it again (that sends a new code).
+      setCode('');
+      setPassword('');
+      if (mode === 'email') passwordField.current?.focus({ preventScroll: true });
+      else focusPassword.current = true;
+      switchTo('email');
     }
     setError(messageOf(e));
   };
@@ -229,9 +244,9 @@ export function AccountStep() {
   };
 
   const onCodeInput = (raw: string) => {
-    const digits = raw.replace(/\D/g, '').slice(0, 6);
+    const digits = raw.replace(/\D/g, '').slice(0, codeLength(mode));
     setCode(digits);
-    // Submits on the sixth digit.
+    // Sign-in submits on the sixth digit.
     if (digits.length === 6 && mode === 'code') void verifyCode(digits);
   };
 
@@ -252,7 +267,7 @@ export function AccountStep() {
     }
   };
 
-  const canFinishReset = code.length === 6 && newPassword.length >= PASSWORD_MIN;
+  const canFinishReset = code.length === codeLength('reset') && newPassword.length >= PASSWORD_MIN;
 
   const finishReset = async () => {
     if (workingRef.current || !canFinishReset) return;
@@ -292,10 +307,10 @@ export function AccountStep() {
   const subtitle = {
     providers: 'Keep, sell back, or ship.',
     email: "We'll email you a code to confirm.",
-    code: `Enter the code sent to ${normalizedEmail}.`,
+    code: `If ${normalizedEmail} can sign in, we sent it a code.`,
     forgot: "We'll email you a code to set a new password.",
-    reset: `Enter the code sent to ${normalizedEmail} and choose a new password.`,
-    invite: invite || "WildCard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.",
+    reset: `If ${normalizedEmail} has an account, we sent it a code. Enter it and choose a new password.`,
+    invite: invite || "Wildcard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.",
   }[mode];
 
   return (
@@ -457,9 +472,9 @@ export function AccountStep() {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 pattern="[0-9]*"
-                maxLength={6}
-                placeholder="6-digit code"
-                aria-label="6-digit code"
+                maxLength={8}
+                placeholder="8-digit code"
+                aria-label="8-digit code"
                 value={code}
                 onChange={(e) => onCodeInput(e.target.value)}
               />

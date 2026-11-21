@@ -1,7 +1,8 @@
 /**
- * Journey 1: invite-only sign-up. An email without an invite meets the gate; once ops invites it,
- * it signs up with a password and the emailed code, says where it lives and that it's 18+, reads
- * How it works, and lands on Packs. Plus: a blocked state is refused at "Before you play".
+ * Journey 1: invite-only sign-up. An email without an invite gets the same answer as any other (its
+ * inbox hears it is invite-only); once ops invites it, it signs up with a password and the emailed code,
+ * says where it lives and that it's 18+, reads How it works, and lands on Packs. Plus: a blocked
+ * state is refused at "Before you play".
  */
 import { expect, test } from '@playwright/test';
 import { createUser, ops, signIn, uniqueEmail } from './support/backend';
@@ -14,25 +15,22 @@ test('invite gate, then sign-up, eligibility and How it works land on Packs', as
   await page.goto('/');
   await expectSignedOut(page);
 
-  // No invite yet: the API refuses before sending a code, and the app shows the gate.
+  // No invite yet: the API answers as for anyone (the inbox gets the invite-only note, no code).
   await page.getByRole('button', { name: 'Continue with email' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in with email' })).toBeVisible();
-  const refused = await submitEmailAndPassword(page, email, PASSWORD);
-  expect(refused.status()).toBe(403);
-  expect(((await refused.json()) as { error: { code: string } }).error.code).toBe('INVITE_REQUIRED');
-  await expect(page.getByRole('heading', { name: 'You’re early.' })).toBeVisible();
-  await expect(page.getByText("WildCard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.")).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Request an invite' })).toHaveAttribute('href', /ripwildcard\.com/);
+  const uninvited = await submitEmailAndPassword(page, email, PASSWORD);
+  expect(uninvited.status()).toBe(200);
+  expect(await uninvited.json()).toEqual({ ok: true });
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await expect(page.getByText(`If ${email} can sign in, we sent it a code.`)).toBeVisible();
 
   // Ops invites the address.
   expect(ops('invite:add', email)).toContain('Invited 1 new');
 
   // Back to email: the same address now gets a code.
-  await page.getByRole('button', { name: 'Other options' }).click();
-  await page.getByRole('button', { name: 'Continue with email' }).click();
+  await page.getByRole('button', { name: 'Change email' }).click();
   const started = await submitEmailAndPassword(page, email, PASSWORD);
   expect(started.status()).toBe(200);
-  expect(((await started.json()) as { newAccount: boolean }).newAccount).toBe(true);
   await enterCode(page, email, started);
 
   // Before you play: the state and the one switch for 18+ and the Terms.

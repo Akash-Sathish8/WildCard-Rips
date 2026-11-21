@@ -31,12 +31,12 @@ test('forgot password: reset with the emailed code, signed in; the old password 
   const started = page.waitForResponse((r) => r.url().endsWith('/auth/password/reset/start'));
   await page.getByRole('button', { name: 'Send code' }).click();
   const { devCode } = (await (await started).json()) as { devCode?: string };
-  expect(devCode).toMatch(/^\d{6}$/);
+  expect(devCode).toMatch(/^\d{8}$/);
 
   // The code (filled in from the dev response, or typed) and a new password.
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await expect(page.getByText(`Enter the code sent to ${user.email} and choose a new password.`)).toBeVisible();
-  const code = page.getByRole('textbox', { name: '6-digit code' });
+  await expect(page.getByText(`If ${user.email} has an account, we sent it a code. Enter it and choose a new password.`)).toBeVisible();
+  const code = page.getByRole('textbox', { name: '8-digit code' });
   if ((await code.inputValue()) === '') await code.fill(devCode!);
   await expect(code).toHaveValue(devCode!);
   const setPassword = page.getByRole('button', { name: 'Set password' });
@@ -50,21 +50,26 @@ test('forgot password: reset with the emailed code, signed in; the old password 
   await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
   expect(sql(`select (revoked_at is not null)::text from sessions where token_hash = encode(sha256('${otherDevice}'::bytea), 'hex')`)).toBe('true');
 
-  // The old password no longer works…
+  // The old password no longer works: the API says so only after the code proves the inbox…
   await openTab(page, 'Profile');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expectSignedOut(page);
   await page.getByRole('button', { name: 'Continue with email' }).click();
-  const refused = await submitEmailAndPassword(page, user.email, OLD_PASSWORD);
-  expect(refused.status()).toBe(401);
-  await expect(page.getByRole('alert')).toHaveText('Wrong email or password.');
-  // …but the stale 401 isn't treated as an expired session: still on the email step.
+  const started1 = await submitEmailAndPassword(page, user.email, OLD_PASSWORD);
+  expect(started1.status()).toBe(200);
+  expect(await started1.json()).toEqual({ ok: true, devCode: expect.stringMatching(/^\d{6}$/) });
+  const refused = page.waitForResponse((r) => r.url().endsWith('/auth/email/verify'));
+  await enterCode(page, user.email, started1);
+  expect((await refused).status()).toBe(401);
+  // …then it's back to the password, with the email kept.
   await expect(page.getByRole('heading', { name: 'Sign in with email' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Wrong password. Try again.');
+  await expect(page.getByRole('textbox', { name: 'Email' })).toHaveValue(user.email);
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
 
   // …and the new one does.
   const started2 = await submitEmailAndPassword(page, user.email, NEW_PASSWORD);
   expect(started2.status()).toBe(200);
-  expect(((await started2.json()) as { newAccount: boolean }).newAccount).toBe(false);
   await enterCode(page, user.email, started2);
   await expectSignedIn(page);
 });

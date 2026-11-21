@@ -26,7 +26,8 @@ struct RipView: View {
     @State private var pillCatch = 0
     @State private var showVerify = false
     @State private var shipping = false
-    @State private var shippedResponse: ShipResponse?
+    /// Shipped while the ship sheet was up: the bottle leaves the stage once the sheet closes.
+    @State private var exitAfterShipping = false
 
     /// Height of the top bar, kept clear above the vault.
     private static let topBarHeight: CGFloat = 52
@@ -89,8 +90,8 @@ struct RipView: View {
         .sheet(isPresented: $showVerify) {
             if let pull { PullFairnessSheet(pull: pull) }
         }
-        .sheet(isPresented: $shipping, onDismiss: { Task { await afterShipping() } }) {
-            if let pull { ShipSheet(pull: pull) { res in shippedResponse = res } }
+        .sheet(isPresented: $shipping, onDismiss: { afterShipping() }) {
+            if let pull { ShipSheet(pull: pull) { res in shipped(res) } }
         }
     }
 
@@ -140,7 +141,8 @@ struct RipView: View {
         }
         Haptics.shared.prepare()
         Sounds.shared.prepare()
-        await model?.buy()
+        // The model owns the purchase task, so closing the rip now doesn't cancel it.
+        model?.buy()
     }
 
     private func opened() {
@@ -171,11 +173,21 @@ struct RipView: View {
         }
     }
 
+    /// The ship request finished: apply it at once (only if it is this rip's pull), even when the
+    /// sheet was already closed. The bottle leaves the stage once the sheet is gone.
+    private func shipped(_ res: ShipResponse) {
+        guard let model, model.markShipped(res) else { return }
+        if shipping { exitAfterShipping = true } else { leaveAfterShipping() }
+    }
+
     /// The ship sheet closed: if the bottle is on its way, it leaves the stage like a kept one.
-    private func afterShipping() async {
-        guard let model, let res = shippedResponse else { return }
-        shippedResponse = nil
-        model.markShipped(res)
+    private func afterShipping() {
+        guard exitAfterShipping else { return }
+        leaveAfterShipping()
+    }
+
+    private func leaveAfterShipping() {
+        exitAfterShipping = false
         Sounds.shared.play(.landEven, volume: 0.8)
         withAnimation(reduceMotion ? Motion.fade : Motion.momentum) { exit = .toVault }
     }
@@ -195,15 +207,16 @@ struct RipView: View {
         model?.reset()
         withAnimation(reduceMotion ? Motion.fade : Motion.sheet) { showPanel = false }
         exit = nil
+        exitAfterShipping = false
         panelHeight = 0
         run += 1
-        Task { await model?.buy() }
+        model?.buy()
     }
 
     /// The purchase failed and the user tries again: re-arm a fresh vault.
     private func retry() {
         run += 1
-        Task { await model?.buy() }
+        model?.retry()
     }
 }
 
@@ -222,10 +235,15 @@ private struct PurchaseErrorView: View {
             AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
                 if error.code == "INSUFFICIENT_FUNDS", let onAddFunds {
                     Button("Add funds", action: onAddFunds).buttonStyle(.primary)
-                } else if error.code == nil || error.code == "PRICE_CHANGED" || error.code == "BUSY" {
+                } else if error.code == nil || error.code == "BUSY" {
                     Button("Try again", action: onRetry).buttonStyle(.primary)
                 }
-                Button("Close", action: onClose).buttonStyle(.secondary)
+                if error.code == "PRICE_CHANGED" || error.code == "ODDS_CHANGED" {
+                    // Never a blind retry at the old price or odds: back to the pack, which reloads them.
+                    Button("Back to pack", action: onClose).buttonStyle(.primary)
+                } else {
+                    Button("Close", action: onClose).buttonStyle(.secondary)
+                }
             }
         }
         .padding(18)

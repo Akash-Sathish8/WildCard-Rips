@@ -83,7 +83,7 @@ struct PackDetailView: View {
             }
             #endif
         }
-        .fullScreenCover(isPresented: $ripping, onDismiss: { Task { await load() } }) {
+        .fullScreenCover(isPresented: $ripping, onDismiss: { Task { await load(); await app.refresh() } }) {
             if let detail {
                 RipView(pack: detail.summary, volatility: level(detail), onClose: { ripping = false }, onAddFunds: {
                     ripping = false

@@ -385,6 +385,10 @@ final class MockAPIClient: APIClient {
     // MARK: Money
 
     func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility) async throws -> PurchaseResponse {
+        try await purchase(packId: packId, expectedPrice: expectedPrice, idempotencyKey: idempotencyKey, volatility: volatility, expectedOddsVersion: nil)
+    }
+
+    func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility, expectedOddsVersion: String?) async throws -> PurchaseResponse {
         try await pause()
         if let replay = idempotent[idempotencyKey] {
             return PurchaseResponse(pull: refreshed(replay.pull.id) ?? replay.pull, balanceCents: balance, replayed: true)
@@ -400,6 +404,9 @@ final class MockAPIClient: APIClient {
 
         guard let pool = poolEntries(pack, volatility) else {
             throw APIError.server(status: 400, code: "VALIDATION", message: "\(volatility.label) odds aren't available for this pack right now.")
+        }
+        if let expectedOddsVersion, expectedOddsVersion != FairnessVerifier.oddsVersion(pool) {
+            throw APIError.server(status: 409, code: "ODDS_CHANGED", message: "The odds just changed. Check them and open again.")
         }
         var draw: FairnessVerifier.Draw
         var usedNonce: Int
@@ -505,6 +512,8 @@ final class MockAPIClient: APIClient {
             pulls[id]?.view = copy(stored.view, revealedSeed: serverSeed)
         }
         serverSeed = Self.randomHex(32)
+        // A fresh client seed on the new pair, like the server.
+        clientSeed = String(Self.randomHex(6))
         nonce = 0
         return RotateResponse(revealed: revealed, next: fairness)
     }
@@ -650,7 +659,8 @@ final class MockAPIClient: APIClient {
             let beat = pack.pool.indices.filter { pack.pool[$0].item.fmv >= pack.price }.reduce(0) { $0 + w[$1] }
             options.append(VolatilityOption(id: level, label: level.label, available: true,
                                             evRatioBps: VolatilitySolver.ratioBps(values: values, weights: w, price: pack.price),
-                                            chanceAtLeastPricePpm: Int(Int64(beat) * 1_000_000 / Int64(t))))
+                                            chanceAtLeastPricePpm: Int(Int64(beat) * 1_000_000 / Int64(t)),
+                                            oddsVersion: poolEntries(pack, level).map(FairnessVerifier.oddsVersion)))
             rarityBy[level.rawValue] = Rarity.allCases.map { r in
                 let sum = pack.pool.indices.filter { MockCatalog.rarity(fmv: Cents(pack.pool[$0].item.fmv), price: price) == r }.reduce(Int64(0)) { $0 + Int64(w[$1]) }
                 return RarityOdds(rarity: r, probabilityPpm: Int(sum * 1_000_000 / Int64(t)))

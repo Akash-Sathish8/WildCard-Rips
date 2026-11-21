@@ -55,6 +55,12 @@ nonisolated enum FairnessVerifier {
         pool.sorted { Array($0.itemId.utf16).lexicographicallyPrecedes(Array($1.itemId.utf16)) }
     }
 
+    /// sha256_hex of one `itemId:weight` line per entry (each ending in a newline), in canonical
+    /// order: the odds version the server checks a purchase against (@rip/fairness oddsVersionOf).
+    static func oddsVersion(_ pool: [PoolEntry]) -> String {
+        sha256Hex(canonical(pool).map { "\($0.itemId):\($0.weight)\n" }.joined())
+    }
+
     static func draw(serverSeed: String, clientSeed: String, nonce: Int, pool: [PoolEntry]) -> Draw? {
         let ordered = canonical(pool)
         let total = ordered.reduce(UInt64(0)) { $0 + UInt64(max($1.weight, 0)) }

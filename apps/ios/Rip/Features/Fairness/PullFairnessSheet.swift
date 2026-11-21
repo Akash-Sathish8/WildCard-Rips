@@ -1,27 +1,37 @@
 import SwiftUI
 
 /// The proof for one pull, with an on-device check once the seed is revealed.
+///
+/// Pull lists (the Collection, from GET /vault) come without the pool, and a seed revealed after the
+/// list loaded isn't on them either, so the sheet fetches the single pull (GET /pulls/:id) when either
+/// is missing, as the web sheet does. A pool that still isn't there is "not checked", never failed.
 struct PullFairnessSheet: View {
-    let pull: PullView
+    private let given: PullView
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @State private var fresh: PullView?
+    @State private var loading: Bool
+    @State private var loadFailed = false
+
+    init(pull: PullView) {
+        given = pull
+        _loading = State(initialValue: Self.needsFetch(pull))
+    }
+
+    private static func needsFetch(_ pull: PullView) -> Bool {
+        pull.fairness.poolSnapshot == nil || pull.fairness.serverSeed == nil
+    }
+
+    private var pull: PullView {
+        if let fresh, fresh.id == given.id { return fresh }
+        return given
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    if let seed = pull.fairness.serverSeed {
-                        let report = FairnessVerifier.verify(pull.fairness, serverSeed: seed)
-                        VerifyRow(ok: report.commitmentMatches, text: "Seed matches the hash shown before purchase")
-                        VerifyRow(ok: report.hmacMatches && report.rollMatches, text: "Roll recomputed: \(pull.fairness.roll) of \(pull.fairness.totalWeight)")
-                        VerifyRow(ok: report.winnerMatches, text: "Roll picks this item from \(pull.fairness.poolSize) in the pool")
-                    } else {
-                        Label {
-                            Text("Rotate your seed in Profile > Provable Odds to check this pull.")
-                                .font(.ripFootnote)
-                        } icon: {
-                            Image(systemName: "lock").foregroundStyle(Theme.textTertiary)
-                        }
-                    }
+                    verification
                 } header: {
                     Text("Verification")
                 }
@@ -51,19 +61,73 @@ struct PullFairnessSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .task { await load() }
+    }
+
+    @ViewBuilder private var verification: some View {
+        if loading {
+            Label {
+                Text("Checking…").font(.ripFootnote)
+            } icon: {
+                ProgressView().tint(Theme.textTertiary)
+            }
+        } else if let seed = pull.fairness.serverSeed {
+            let report = FairnessVerifier.verify(pull.fairness, serverSeed: seed)
+            let rolled: Bool? = report.hmacMatches.flatMap { h in report.rollMatches.map { h && $0 } }
+            VerifyRow(ok: report.commitmentMatches, text: "Seed matches the hash shown before purchase")
+            VerifyRow(ok: rolled, text: "Roll recomputed: \(pull.fairness.roll) of \(pull.fairness.totalWeight)")
+            VerifyRow(ok: report.winnerMatches, text: "Roll picks this item from \(pull.fairness.poolSize) in the pool")
+            if report.isIncomplete {
+                retryRow(loadFailed ? "Couldn’t load this pull to re-run the roll." : "Pool not loaded, so the roll wasn’t re-run.")
+            }
+        } else if loadFailed {
+            // The pull in hand may predate a rotate: don't claim the seed is still active.
+            retryRow("Couldn’t load this pull to check it.")
+        } else {
+            Label {
+                Text("Rotate your seed in Profile > Provable Odds to check this pull.")
+                    .font(.ripFootnote)
+            } icon: {
+                Image(systemName: "lock").foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private func retryRow(_ text: String) -> some View {
+        HStack {
+            Text(text).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 8)
+            Button("Try again") { Task { await load(force: true) } }
+                .font(.ripFootnote.weight(.semibold))
+        }
+    }
+
+    /// Fetches the full pull once per open (only when the one in hand lacks the pool or the seed).
+    private func load(force: Bool = false) async {
+        guard force || (Self.needsFetch(given) && fresh == nil) else { return }
+        loading = true
+        loadFailed = false
+        defer { loading = false }
+        do {
+            fresh = try await app.api.pull(id: given.id)
+        } catch {
+            if !Task.isCancelled { loadFailed = true }
+        }
     }
 }
 
+/// One check: passed, failed, or not checked (nil).
 struct VerifyRow: View {
-    let ok: Bool
+    let ok: Bool?
     let text: String
     var body: some View {
         Label {
             Text(text).font(.ripFootnote)
         } icon: {
-            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                .foregroundStyle(ok ? Theme.positive : Theme.negative)
+            Image(systemName: ok == nil ? "minus.circle.fill" : ok == true ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                .foregroundStyle(ok == nil ? Theme.textTertiary : ok == true ? Theme.positive : Theme.negative)
         }
+        .accessibilityLabel("\(ok == nil ? "Not checked" : ok == true ? "Passed" : "Failed"): \(text)")
     }
 }
 

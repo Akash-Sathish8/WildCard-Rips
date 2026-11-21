@@ -1,9 +1,11 @@
-import { lazy, Suspense, type ReactNode } from 'react';
-import { NavLink, Navigate, Route, Routes } from 'react-router';
+import { Suspense, type ReactNode } from 'react';
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
 import { PrimaryButton } from '../design/components';
 import { OfflineIcon } from '../design/icons';
 import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
 import { useApp } from './model';
+import { ErrorBoundary } from './ErrorBoundary';
+import { lazyRetry as lazy } from './recovery';
 
 const OnboardingFlow = lazy(() => import('../features/onboarding/OnboardingFlow'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
@@ -51,8 +53,14 @@ export function App() {
   }
 }
 
+/** A lazy screen: blank while its chunk loads, Reload if it can't (reset by moving to another route). */
 function Lazy({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<div className="center-screen" aria-busy="true" />}>{children}</Suspense>;
+  const { pathname } = useLocation();
+  return (
+    <ErrorBoundary resetKey={pathname}>
+      <Suspense fallback={<div className="center-screen" aria-busy="true" />}>{children}</Suspense>
+    </ErrorBoundary>
+  );
 }
 
 const TABS = [

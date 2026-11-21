@@ -322,6 +322,8 @@ interface Address {
 interface Shipment {
   id: string;
   pullId: string;
+  /** What's in the parcel: the item's title and its photo (items.photos[0]). */
+  item: { title: string; imageUrl: string | null } | null;
   status: 'requested' | 'shipped' | 'delivered' | 'canceled';
   feeCents: string;
   address: { recipientName: string; line1: string; line2: string | null; city: string; region: string; postalCode: string };

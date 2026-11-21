@@ -34,6 +34,8 @@ export interface RipModel {
   keep(): Promise<Decision>;
   markShipped(res: { shipment: Shipment; pull: PullView; balance: Cents }): void;
   clearDecisionError(): void;
+  /** The sell offer's window ran out: fetch the pull so the button shows, and sell sends, the new offer. */
+  refreshOffer(): Promise<void>;
   reset(): void;
 }
 
@@ -138,6 +140,17 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
     if (decisionRef.current.kind === 'failed') setDecision({ kind: 'none' });
   }, [setDecision]);
 
+  const refreshOffer = useCallback(async () => {
+    const pull = currentPull();
+    if (!pull || !mayDecide()) return;
+    const fresh = await api.pull(pull.id).catch(() => null);
+    const now = currentPull();
+    if (!fresh || !now || fresh.id !== now.id || !mayDecide()) return;
+    if (fresh.buyback.offerCents === now.buyback.offerCents && fresh.buyback.nextChangeAt === now.buyback.nextChangeAt) return;
+    if (fresh.buyback.offerCents !== now.buyback.offerCents) sellKey.current = newIdempotencyKey('sell');
+    setPurchase({ kind: 'bought', pull: fresh });
+  }, [setPurchase]);
+
   const reset = useCallback(() => {
     setPurchase({ kind: 'idle' });
     setDecision({ kind: 'none' });
@@ -155,6 +168,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
     keep,
     markShipped,
     clearDecisionError,
+    refreshOffer,
     reset,
   };
 }

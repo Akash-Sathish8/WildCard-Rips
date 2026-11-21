@@ -27,7 +27,7 @@ import { BalancePill } from '../../design/components';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { DepositSheet } from '../wallet/DepositSheet';
-import { BottleThumb, ErrorState, loadMessage } from './shared';
+import { BottleThumb, ErrorState, NoPacks, loadMessage } from './shared';
 import { packColors } from './theme';
 import './packs.css';
 
@@ -144,6 +144,8 @@ export default function PacksView() {
         <div className="pk-loading" aria-busy="true">
           <span className="spinner tertiary" aria-label="Loading" />
         </div>
+      ) : packs.isSuccess && all.length === 0 ? (
+        <NoPacks />
       ) : null}
 
       <DepositSheet open={addingFunds} onClose={() => setAddingFunds(false)} />

@@ -16,6 +16,8 @@ struct DecisionPanel: View {
     var onAgain: () -> Void
     var onDone: () -> Void
     var onDismissError: () -> Void
+    /// The sell offer's window ran out: the owner fetches the pull so the button shows the new offer.
+    var onOfferExpired: () -> Void = {}
     /// Panel never grows past this; content scrolls inside instead (large text sizes).
     var maxHeight: CGFloat = .infinity
     /// Shared with the stage's count-up so the number docks into the panel.
@@ -207,7 +209,7 @@ struct DecisionPanel: View {
                 .background(Theme.caution.opacity(0.10), in: .rect(cornerRadius: 12, style: .continuous))
             }
 
-            SellButton(offer: pull.buyback, loading: decision == .working(.sell), action: onSell)
+            SellButton(offer: pull.buyback, loading: decision == .working(.sell), action: onSell, onExpired: onOfferExpired)
                 .disabled(!pull.buyback.available || isWorking)
 
             AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
@@ -338,6 +340,9 @@ private struct SellButton: View {
     let offer: BuybackOffer
     var loading = false
     var action: () -> Void
+    /// Called once the offer's window has run out (and again a few seconds later while the new
+    /// offer hasn't arrived), so the button doesn't sit on "Offer updating…" with the old price.
+    var onExpired: () -> Void = {}
 
     /// Length of the full-value window, matching the server's buyback policy.
     private let window: TimeInterval = 120
@@ -379,6 +384,17 @@ private struct SellButton: View {
         }
         .buttonStyle(.pressable)
         .accessibilityLabel("Sell for \(offer.offerCents.formatted)")
+        .task(id: offer.nextChangeAt) {
+            // A new offer has a new nextChangeAt, which cancels this and starts the next wait.
+            guard let at = offer.nextChangeAt, Demo.freezeAt == nil else { return }
+            var wait = Demo.seconds(max(0, at.timeIntervalSince(Demo.clock(.now)))) + 1
+            for _ in 0..<3 {
+                try? await Task.sleep(for: .seconds(wait))
+                if Task.isCancelled { return }
+                onExpired()
+                wait = 3
+            }
+        }
     }
 
     private func caption(remaining: TimeInterval?) -> String {

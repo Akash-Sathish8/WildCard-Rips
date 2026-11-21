@@ -8,6 +8,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 /** While the score (audio/engine.ts) plays the opening, beats only drive haptics. */
 let scoreActive = false;
 export function setScoreActive(on: boolean): void {
+  // The score can take over mid-opening (its stems decode after the first mine started the bank's
+  // drone). The beats that would stop the drone then go to SILENT, so stop it here.
+  if (on && !scoreActive) Bank.stop('drone', 0.25);
   scoreActive = on;
 }
 

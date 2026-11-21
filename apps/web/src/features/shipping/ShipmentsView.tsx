@@ -99,6 +99,14 @@ export default function ShipmentsView() {
                 {monthDay(s.createdAt)}
               </time>
             </div>
+            {s.item && (
+              <div className="shipment-item">
+                <span className="shipment-thumb" aria-hidden="true">
+                  {s.item.imageUrl ? <img src={s.item.imageUrl} alt="" loading="lazy" decoding="async" /> : <ShippingBoxIcon size={20} strokeWidth={1.3} />}
+                </span>
+                <span className="t-subheadline">{s.item.title}</span>
+              </div>
+            )}
             <span className="t-footnote secondary">{addressOneLine(s.address)}</span>
             {tracking &&
               (url ? (

@@ -333,7 +333,8 @@ final class MockAPIClient: APIClient {
         let shipment = Shipment(
             id: UUID().uuidString.lowercased(), pullId: pullId, status: .requested, feeCents: fee,
             address: ShipAddress(recipientName: name, line1: addr.line1, line2: addr.line2, city: addr.city, region: addr.region, postalCode: addr.postalCode),
-            carrier: nil, trackingNumber: nil, createdAt: now(), shippedAt: nil, deliveredAt: nil
+            carrier: nil, trackingNumber: nil, createdAt: now(), shippedAt: nil, deliveredAt: nil,
+            item: ShipmentItem(title: pull.item.title, imageUrl: pull.item.imageUrl)
         )
         shipmentList.append(shipment)
         let res = ShipResponse(shipment: shipment, pull: refreshed(pullId)!, balanceCents: balance)

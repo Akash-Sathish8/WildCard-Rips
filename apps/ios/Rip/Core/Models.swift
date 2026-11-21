@@ -541,7 +541,10 @@ struct Shipment: Codable, Hashable, Sendable, Identifiable {
     let createdAt: Date
     let shippedAt: Date?
     let deliveredAt: Date?
+    /// What's in the parcel (nil from a server that predates it).
+    var item: ShipmentItem? = nil
 }
+struct ShipmentItem: Codable, Hashable, Sendable { let title: String; let imageUrl: URL? }
 struct ShipResponse: Codable, Sendable { let shipment: Shipment; let pull: PullView; let balanceCents: Cents }
 struct ShipmentsResponse: Codable, Sendable { let shipments: [Shipment] }
 struct DepositInfo: Codable, Sendable { let id: String; let status: String; let amountCents: Cents }

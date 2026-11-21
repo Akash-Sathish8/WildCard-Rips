@@ -33,6 +33,7 @@ import {
   listWithdrawals,
   setKycStatus,
   type GeoContext,
+  type ShipmentItem,
   type ShipmentRow,
   type WithdrawalRow,
 } from '@rip/core';
@@ -69,10 +70,11 @@ const IdParams = z.object({ id: Uuid });
 /** Deleting an account needs a sign-in this recent (a stolen session alone can't wipe balance and collection). */
 export const REAUTH_WINDOW_MS = 10 * 60_000;
 
-function shipmentDto(s: ShipmentRow) {
+function shipmentDto(s: ShipmentRow & { item?: ShipmentItem }) {
   return {
     id: s.id,
     pullId: s.pullId,
+    item: s.item ?? null,
     status: s.status,
     feeCents: s.feeCents.toString(),
     address: { recipientName: s.recipientName, line1: s.line1, line2: s.line2, city: s.city, region: s.region, postalCode: s.postalCode },
@@ -523,7 +525,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         expectedFeeCents: req.body.expectedFeeCents === undefined ? undefined : BigInt(req.body.expectedFeeCents),
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, req.params.id, user.id), getUserCashBalance(ctx.db, user.id)]);
-      return { shipment: shipmentDto(shipment), pull, balanceCents: balance.toString() };
+      return {
+        shipment: shipmentDto({ ...shipment, item: { title: pull.item.title, imageUrl: pull.item.imageUrl } }),
+        pull,
+        balanceCents: balance.toString(),
+      };
     },
   );
 

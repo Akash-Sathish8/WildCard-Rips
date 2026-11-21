@@ -68,6 +68,23 @@
   line-height: var(--lh-subheadline);
   color: var(--text-secondary);
 }
+.pk-empty {
+  gap: 4px;
+  padding-top: 100px;
+}
+.pk-empty svg {
+  margin-bottom: 8px;
+}
+.pk-empty h2 {
+  margin: 0;
+  font-size: var(--text-title2);
+  line-height: var(--lh-title2);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.pk-empty p {
+  color: var(--text-tertiary);
+}
 
 .pk-loading {
   display: flex;

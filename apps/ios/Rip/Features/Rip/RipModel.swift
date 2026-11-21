@@ -119,6 +119,15 @@ final class RipModel {
         if isDecisionError { decision = .none }
     }
 
+    /// The sell offer's window ran out: fetch the pull so the button shows, and sell sends, the new offer.
+    func refreshOffer() async {
+        guard let pull, decision == .none || isDecisionError,
+              let fresh = try? await api.pull(id: pull.id),
+              fresh.id == self.pull?.id, fresh != self.pull, decision == .none || isDecisionError else { return }
+        if fresh.buyback.offerCents != pull.buyback.offerCents { sellKey = IdempotencyKey.make("sell") }
+        purchase = .bought(fresh)
+    }
+
     /// Start a fresh rip of the same pack.
     func reset() {
         purchase = .idle

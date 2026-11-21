@@ -9,6 +9,8 @@ struct PacksView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var packs: [PackSummary] = []
     @State private var error: String?
+    /// The last load came back (possibly empty: a region with no packs).
+    @State private var loaded = false
     @State private var path = NavigationPath()
     /// The shelf on show (`categoryId:shelfId`). Remembered between launches; "" = the first.
     @AppStorage("packs.shelf") private var shelfKey: String = ShelfTab.key(fromLegacy: UserDefaults.standard.string(forKey: "packs.audience")) ?? ""
@@ -51,6 +53,9 @@ struct PacksView: View {
                             open(current)
                         }
                         .padding(.horizontal, 16)
+                    } else if loaded, packs.isEmpty {
+                        ContentUnavailableView("No packs in your area yet", systemImage: "shippingbox", description: Text("Check back soon."))
+                            .padding(.top, 100)
                     } else {
                         ProgressView().tint(Theme.textTertiary).padding(.top, 160)
                     }
@@ -127,6 +132,7 @@ struct PacksView: View {
             packs = try await app.api.packs()
             await categories
             error = nil
+            loaded = true
         } catch {
             self.error = error.localizedDescription
         }

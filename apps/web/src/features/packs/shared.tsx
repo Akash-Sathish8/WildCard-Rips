@@ -6,6 +6,7 @@ import { stageTint } from '../../art/products/productSpec';
 import { alpha as fade, css } from '../../art/color';
 import { SecondaryButton } from '../../design/components';
 import { OfflineIcon } from '../../design/icons';
+import { ShippingBoxIcon } from '../wallet/icons';
 
 /** BottleArt.swift BottleThumb: the bottle on a small dark tile. */
 export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; corner?: number; size?: number }) {
@@ -23,6 +24,17 @@ export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; c
       aria-hidden="true"
     >
       <ItemVisual item={item} className="pk-thumb-visual" />
+    </div>
+  );
+}
+
+/** PacksView.swift's ContentUnavailableView: the load worked but nothing is on sale here (a region with no packs). */
+export function NoPacks() {
+  return (
+    <div className="pk-error pk-empty" role="status">
+      <ShippingBoxIcon size={48} strokeWidth={1.3} />
+      <h2>No packs in your area yet</h2>
+      <p>Check back soon.</p>
     </div>
   );
 }

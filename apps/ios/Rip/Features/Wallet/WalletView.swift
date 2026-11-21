@@ -84,7 +84,7 @@ struct WalletView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle("Wallet")
+            .navigationTitle("WALLET")
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
             .task { if Demo.sheet == "deposit" { depositing = true } }

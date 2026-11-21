@@ -6,7 +6,6 @@ import SwiftUI
 /// it to the middle; tap the middle pack to open it.
 struct PacksView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.colorScheme) private var colorScheme
     @State private var packs: [PackSummary] = []
     @State private var error: String?
     @State private var path = NavigationPath()
@@ -59,7 +58,7 @@ struct PacksView: View {
                 .animation(Motion.standard, value: tab?.key)
             }
             .background { background }
-            .navigationTitle("Packs")
+            .navigationTitle("PACKS")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { addingFunds = true } }
             }
@@ -98,13 +97,12 @@ struct PacksView: View {
     /// The page, lit in the colour of the pack in the middle.
     private var background: some View {
         let theme = current.map { PackTheme.forTier($0.tier, palette: $0.palette) }
-        let dark = colorScheme == .dark
         return ZStack {
             Theme.background
             if let theme {
                 GeometryReader { geo in
                     RadialGradient(
-                        colors: [theme.light.opacity(dark ? 0.30 : 0.22), theme.base.opacity(dark ? 0.12 : 0.08), .clear],
+                        colors: [theme.glowLight.opacity(0.2), theme.glowBase.opacity(0.07), .clear],
                         center: UnitPoint(x: 0.5, y: 0.34), startRadius: 0, endRadius: geo.size.width * 0.9
                     )
                 }
@@ -141,7 +139,6 @@ private struct PackCarousel: View {
     let zoom: Namespace.ID
     var open: (PackSummary) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         GeometryReader { geo in
@@ -167,7 +164,7 @@ private struct PackCarousel: View {
                                 .background(alignment: .bottom) {
                                     // Where the box meets the ground.
                                     Ellipse()
-                                        .fill(RadialGradient(colors: [.black.opacity(colorScheme == .dark ? 0.5 : 0.16), .clear], center: .center, startRadius: 0, endRadius: box * 0.45))
+                                        .fill(RadialGradient(colors: [.black.opacity(0.5), .clear], center: .center, startRadius: 0, endRadius: box * 0.45))
                                         .frame(width: box * 0.9, height: box * 0.09)
                                         .offset(y: box * 0.04)
                                 }
@@ -223,8 +220,9 @@ private struct PackShelfInfo: View {
                             .padding(.vertical, 3)
                             .overlay { Capsule().strokeBorder(Theme.hairlineStrong) }
                     }
-                    Text(pack.name)
-                        .font(.system(size: nameSize, weight: .regular, design: .serif))
+                    Text(pack.name.uppercased())
+                        .font(Font(Brand.archivo(nameSize)))
+                        .tracking(-nameSize * 0.01)
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)

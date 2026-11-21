@@ -65,7 +65,9 @@ targets:
         # Moving to another Apple Developer account: see "Switching Apple Developer accounts" in TODO.md.
         DEVELOPMENT_TEAM: 6LUH3937N2
         CODE_SIGN_STYLE: Automatic
-        INFOPLIST_KEY_CFBundleDisplayName: WildCard
+        INFOPLIST_KEY_CFBundleDisplayName: Wildcard
+        # Dark only, like ripwildcard.com: the brand's near-black and green.
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
@@ -108,6 +110,10 @@ targets:
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        UIUserInterfaceStyle: Dark
+        # The brand's display face (ripwildcard.com), variable weight and width.
+        UIAppFonts:
+          - Archivo.ttf
   RipTests:
     type: bundle.unit-test
     platform: iOS

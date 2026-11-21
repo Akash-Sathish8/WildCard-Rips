@@ -51,7 +51,7 @@ struct ProfileView: View {
                     } else if app.user?.username == nil {
                         Text("Choose a username to share your collection.")
                     } else {
-                        Text(app.user?.isCollectionPublic == true ? "Anyone on WildCard can see your \(app.noun.many) at @\(app.user?.username ?? "")." : "Only you can see your \(app.noun.many).")
+                        Text(app.user?.isCollectionPublic == true ? "Anyone on Wildcard can see your \(app.noun.many) at @\(app.user?.username ?? "")." : "Only you can see your \(app.noun.many).")
                     }
                 }
                 .listRowBackground(Theme.surface)
@@ -72,7 +72,7 @@ struct ProfileView: View {
 
                 Section {
                     Button { showHowItWorks = true } label: {
-                        DisclosureLabel("How WildCard works", systemImage: "sparkles.rectangle.stack")
+                        DisclosureLabel("How Wildcard works", systemImage: "sparkles.rectangle.stack")
                     }
                     .foregroundStyle(Theme.textPrimary)
                     NavigationLink(value: ProfileRoute.fairness) {
@@ -119,7 +119,7 @@ struct ProfileView: View {
             .hapticFeedback(.warning, trigger: confirmingDelete) { _, now in now }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle("Profile")
+            .navigationTitle("PROFILE")
             .navigationDestination(for: ProfileRoute.self) { route in
                 switch route {
                 case .fairness: FairnessView()

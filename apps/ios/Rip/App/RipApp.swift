@@ -9,6 +9,11 @@ struct RipApp: App {
         // The system page dots (How it works) in the app's ink, in both themes.
         UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Theme.textPrimary)
         UIPageControl.appearance().pageIndicatorTintColor = UIColor(Theme.hairlineStrong)
+        // Large titles in the brand's display type (Archivo, as ripwildcard.com's headings).
+        let large = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: Brand.archivo(32), maximumPointSize: 46)
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: large, .foregroundColor: UIColor(Theme.textPrimary)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: Brand.archivo(15), maximumPointSize: 22),
+                                                            .foregroundColor: UIColor(Theme.textPrimary)]
     }
 
     var body: some Scene {

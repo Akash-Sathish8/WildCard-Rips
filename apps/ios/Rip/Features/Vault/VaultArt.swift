@@ -1,24 +1,6 @@
 import SwiftUI
 
-/// WildCard's palette, sampled from the app icon. Stage only: these are light
-/// sources on the dark stage, never utility chrome.
-enum Brand {
-    static let mint = Color(hex: 0x72FFB8)
-    static let green = Color(hex: 0x40DD9E)
-    static let cyan = Color(hex: 0x5FE2E4)
-    static let lime = Color(hex: 0xE1FD90)
-
-    /// The icon's edge light, run around a circle.
-    static var edge: AngularGradient {
-        AngularGradient(colors: [lime, mint, cyan, green, lime], center: .center)
-    }
-
-    /// The same edge once the mines are counting down: the door running hot.
-    static var danger: AngularGradient {
-        AngularGradient(colors: [Color(hex: 0xFF8A5C), Color(hex: 0xFF3B30), Color(hex: 0xFF5A3C), Color(hex: 0xFF2D2D), Color(hex: 0xFF8A5C)],
-                        center: .center)
-    }
-}
+// Brand (the palette) lives in DesignSystem/Brand.swift.
 
 /// The W from the middle of the app icon's dial: one stroke with round caps and joins, the
 /// middle peak lower than the outer arms. Traced from the icon with the card's tilt taken out.

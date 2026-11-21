@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The shelves' materials. Two rooms, one per appearance: dark walnut under a warm lamp,
-/// and pale oak against an ivory wall in daylight.
+/// The shelves' materials: dark walnut under a warm lamp, on the brand's near-black wall
+/// (the app is dark only).
 struct ShelfPalette {
     let wallTop: Color
     let wallBottom: Color
@@ -28,7 +28,7 @@ struct ShelfPalette {
     let wallText: Color
 
     static let dark = ShelfPalette(
-        wallTop: Color(hex: 0x15110D), wallBottom: Color(hex: 0x0B0908), wallLight: Theme.warmLight,
+        wallTop: Color(hex: 0x0A110D), wallBottom: Color(hex: 0x050806), wallLight: Theme.warmLight,
         topBack: Color(hex: 0x2A1B12), topFront: Color(hex: 0x4A3020), gloss: Color(hex: 0x8A6240, opacity: 0.35),
         edgeTop: Color(hex: 0x3A2518), edgeBottom: Color(hex: 0x24160D), edgeHighlight: Color(hex: 0xB98A5C, opacity: 0.55),
         underShelf: Color.black.opacity(0.6),
@@ -37,38 +37,21 @@ struct ShelfPalette {
         contact: Color.black.opacity(0.55), reflection: 0.24, wallText: Color(hex: 0xA1978A)
     )
 
-    static let light = ShelfPalette(
-        wallTop: Color(hex: 0xF6F1E8), wallBottom: Color(hex: 0xEDE6D9), wallLight: .white,
-        topBack: Color(hex: 0xD9C3A0), topFront: Color(hex: 0xEBD9BA), gloss: Color.white.opacity(0.26),
-        edgeTop: Color(hex: 0xD4BC96), edgeBottom: Color(hex: 0xC0A57C), edgeHighlight: Color(hex: 0xFFF6E3, opacity: 0.9),
-        underShelf: Color(hex: 0x6B5232, opacity: 0.24),
-        grainDark: Color(hex: 0x9C7F55, opacity: 0.13), grainLight: Color(hex: 0xFFF3DC, opacity: 0.16),
-        seam: Color(hex: 0x7A6140, opacity: 0.35),
-        contact: Color(hex: 0x4A3A22, opacity: 0.35), reflection: 0.14, wallText: Color(hex: 0x7C7263)
-    )
-
-    static func of(_ scheme: ColorScheme) -> ShelfPalette { scheme == .dark ? .dark : .light }
 }
 
 /// The wall the shelves hang on. It stays put while the shelves scroll past.
 struct ShelfWall: View {
     let palette: ShelfPalette
-    let dark: Bool
 
     var body: some View {
         ZStack {
             LinearGradient(colors: [palette.wallTop, palette.wallBottom], startPoint: .top, endPoint: .bottom)
-            if dark {
-                // A lamp above: a warm pool on the wall that fades into the room.
-                GeometryReader { geo in
-                    RadialGradient(
-                        colors: [palette.wallLight.opacity(0.20), palette.wallLight.opacity(0.06), .clear],
-                        center: UnitPoint(x: 0.5, y: 0.08), startRadius: 0, endRadius: max(geo.size.width, geo.size.height) * 0.62
-                    )
-                }
-            } else {
-                // Daylight from a window to the left.
-                LinearGradient(colors: [palette.wallLight.opacity(0.5), palette.wallLight.opacity(0)], startPoint: .topLeading, endPoint: UnitPoint(x: 0.75, y: 0.7))
+            // A lamp above: a warm pool on the wall that fades into the room.
+            GeometryReader { geo in
+                RadialGradient(
+                    colors: [palette.wallLight.opacity(0.14), palette.wallLight.opacity(0.04), .clear],
+                    center: UnitPoint(x: 0.5, y: 0.08), startRadius: 0, endRadius: max(geo.size.width, geo.size.height) * 0.62
+                )
             }
         }
         .accessibilityHidden(true)

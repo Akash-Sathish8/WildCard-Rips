@@ -289,7 +289,7 @@ private struct PanelSurface: View {
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
         shape
-            .fill(Color(hex: 0x0E0E10))
+            .fill(Color(hex: 0x0A110D))
             .overlay {
                 // Glow spilling down from the reveal above.
                 shape.fill(RadialGradient(
@@ -365,13 +365,14 @@ private struct SellButton: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
-                .foregroundStyle(Color(hex: 0x0C0C0D))
+                .foregroundStyle(Theme.onInk)
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .background {
+                    // The brand's holo, muted where the full-value window has drained away.
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Color(hex: 0xD9D9D6)
-                            Color(hex: 0xF7F7F5)
+                            LinearGradient(colors: [Color(hex: 0x93D9B4), Color(hex: 0x9DD6D1), Color(hex: 0xD7E5AB)], startPoint: .leading, endPoint: .trailing)
+                            Brand.holo
                                 .frame(width: geo.size.width * fraction)
                                 .animation(Animation.linear(duration: 1).paced, value: fraction)
                         }
@@ -379,7 +380,7 @@ private struct SellButton: View {
                 }
                 .clipShape(.rect(cornerRadius: Theme.radius, style: .continuous))
                 .opacity(loading ? 0 : 1)
-                .overlay { if loading { ProgressView().tint(Color(hex: 0x0C0C0D)) } }
+                .overlay { if loading { ProgressView().tint(Theme.onInk) } }
             }
         }
         .buttonStyle(.pressable)

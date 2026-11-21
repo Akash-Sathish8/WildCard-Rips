@@ -52,7 +52,7 @@ const text = (body: string, status: number, extra: Record<string, string> = {}) 
     headers: { ...BASE_HEADERS, 'content-security-policy': LOCKED_CSP, 'content-type': 'text/plain; charset=utf-8', ...extra },
   });
 
-const unauthorized = () => text('Authentication required.\n', 401, { 'www-authenticate': 'Basic realm="WildCard admin", charset="UTF-8"' });
+const unauthorized = () => text('Authentication required.\n', 401, { 'www-authenticate': 'Basic realm="Wildcard admin", charset="UTF-8"' });
 const tooMany = () => text('Too many failed attempts. Try again in 10 minutes.\n', 429, { 'retry-after': String(FAIL_WINDOW) });
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
@@ -301,7 +301,7 @@ function renderPage({ signups, undated, incomplete }: SignupList, now: Date, non
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#050706">
-<title>Waitlist · WildCard admin</title>
+<title>Waitlist · Wildcard admin</title>
 <link rel="icon" type="image/png" href="/img/favicon.png">
 <style nonce="${nonce}">
 @font-face { font-family: "Inter"; src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
@@ -347,7 +347,7 @@ tbody tr:last-child td { border-bottom: 0; }
 <main>
   <header class="head">
     <div>
-      <p class="eyebrow">WildCard admin</p>
+      <p class="eyebrow">Wildcard admin</p>
       <h1>Waitlist</h1>
       <p class="count"><strong>${real.toLocaleString('en-US')}</strong> sign-up${real === 1 ? '' : 's'}${tagged ? ` · <strong>${tagged.toLocaleString('en-US')}</strong> tagged` : ''}</p>
     </div>

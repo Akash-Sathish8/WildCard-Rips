@@ -9,7 +9,6 @@ struct CollectionShelves: View {
     let loaded: Bool
     let metrics: ShelfMetrics
     let palette: ShelfPalette
-    let dark: Bool
     var onSelect: (PullView) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,7 +19,7 @@ struct CollectionShelves: View {
         let shelves = ShelfLayout.shelves(pulls)
         LazyVStack(spacing: 0) {
             ForEach(0..<ShelfLayout.shelfCount(bottles: pulls.count), id: \.self) { index in
-                ShelfRow(pulls: index < shelves.count ? shelves[index] : [], index: index, metrics: metrics, palette: palette, dark: dark,
+                ShelfRow(pulls: index < shelves.count ? shelves[index] : [], index: index, metrics: metrics, palette: palette,
                          visible: index > 1 || appeared, reduceMotion: reduceMotion, onSelect: onSelect)
                     .overlay(alignment: .top) {
                         if index == 0 { status.frame(height: metrics.bay) }
@@ -53,7 +52,6 @@ private struct ShelfRow: View {
     let index: Int
     let metrics: ShelfMetrics
     let palette: ShelfPalette
-    let dark: Bool
     let visible: Bool
     let reduceMotion: Bool
     var onSelect: (PullView) -> Void
@@ -76,15 +74,13 @@ private struct ShelfRow: View {
                 .offset(y: metrics.bay)
         }
         .background(alignment: .bottom) {
-            if dark {
-                // Display light: the wall behind the bottles glows, warmest at the board.
-                RadialGradient(colors: [palette.wallLight.opacity(0.13), palette.wallLight.opacity(0.04), .clear],
-                               center: .bottom, startRadius: 0, endRadius: metrics.shelfWidth * 0.62)
-                    .frame(width: metrics.shelfWidth, height: metrics.bay)
-                    .padding(.bottom, metrics.topDepth + metrics.edge)
-                    .blendMode(.plusLighter)
-                    .allowsHitTesting(false)
-            }
+            // Display light: the wall behind the bottles glows, warmest at the board.
+            RadialGradient(colors: [palette.wallLight.opacity(0.13), palette.wallLight.opacity(0.04), .clear],
+                           center: .bottom, startRadius: 0, endRadius: metrics.shelfWidth * 0.62)
+                .frame(width: metrics.shelfWidth, height: metrics.bay)
+                .padding(.bottom, metrics.topDepth + metrics.edge)
+                .blendMode(.plusLighter)
+                .allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)
     }

@@ -121,7 +121,7 @@ struct PackDetailView: View {
             PackHero(detail: d)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(d.name).font(.ripProductDisplay).foregroundStyle(Theme.textPrimary)
+                Text(d.name).brandDisplay().foregroundStyle(Theme.textPrimary)
                 if let desc = d.description {
                     Text(desc).font(.ripBody).foregroundStyle(Theme.textSecondary)
                 }

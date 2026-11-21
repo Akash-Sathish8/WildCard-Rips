@@ -4,39 +4,15 @@
  * LabeledContent values, the disclosure arrow) uses those colours, not the app's tokens.
  */
 :root {
-  --ls-label: #000;
-  --ls-secondary: rgb(60 60 67 / 0.6);
-  --ls-tertiary: rgb(60 60 67 / 0.3);
-  --ls-separator: rgb(0 0 0 / 0.09);
-  --ls-switch-off: rgb(60 60 67 / 0.3);
+  --ls-label: var(--text-primary);
+  --ls-secondary: var(--text-secondary);
+  --ls-tertiary: var(--text-tertiary);
+  --ls-separator: var(--hairline-strong);
+  --ls-switch-off: rgb(210 255 230 / 0.22);
   --ls-card: var(--surface);
-  --nav-glass: #fefefd;
-  --nav-glyph: #191918;
-  --nav-glass-shadow: 0 2px 18px rgb(0 0 0 / 0.07), 0 0 0 0.5px rgb(0 0 0 / 0.02);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ls-label: #fff;
-    --ls-secondary: rgb(235 235 245 / 0.6);
-    --ls-tertiary: rgb(235 235 245 / 0.3);
-    --ls-separator: rgb(235 235 245 / 0.15);
-    --ls-switch-off: rgb(235 235 245 / 0.3);
-    --nav-glass: #1c1c1e;
-    --nav-glyph: #f4f4f6;
-    --nav-glass-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
-  }
-}
-/* Always dark (over the rip stage). */
-.theme-dark {
-  --ls-label: #fff;
-  --ls-secondary: rgb(235 235 245 / 0.6);
-  --ls-tertiary: rgb(235 235 245 / 0.3);
-  --ls-separator: rgb(235 235 245 / 0.15);
-  --ls-switch-off: rgb(235 235 245 / 0.3);
-  --nav-glass: #1c1c1e;
-  --nav-glyph: #f4f4f6;
-  --nav-glass-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
-  --ls-card: var(--surface);
+  --nav-glass: var(--glass-fill);
+  --nav-glyph: var(--text-primary);
+  --nav-glass-shadow: var(--glass-shadow);
 }
 
 /* A pushed screen (inline title): content starts under the 44pt bar. */
@@ -127,12 +103,7 @@ button.ls-row:focus-visible {
   border-radius: 26px;
 }
 .ls-row.destructive {
-  color: #ff383c;
-}
-@media (prefers-color-scheme: dark) {
-  .ls-row.destructive {
-    color: #ff4245;
-  }
+  color: #ff4245;
 }
 
 .ls-icon {

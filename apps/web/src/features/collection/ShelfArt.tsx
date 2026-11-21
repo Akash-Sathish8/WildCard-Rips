@@ -1,8 +1,8 @@
 /**
- * The shelves' materials. Port of apps/ios/Rip/Features/Collection/ShelfArt.swift. Two rooms, one
- * per appearance: dark walnut under a warm lamp, and pale oak against an ivory wall in daylight.
+ * The shelves' materials. Port of apps/ios/Rip/Features/Collection/ShelfArt.swift: dark walnut
+ * under a warm lamp (the app is dark only).
  */
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import type { ShelfMetrics } from './shelfLayout';
 
 export interface ShelfPalette {
@@ -51,41 +51,9 @@ export const SHELF_DARK: ShelfPalette = {
   reflection: 0.24,
 };
 
-export const SHELF_LIGHT: ShelfPalette = {
-  wallTop: hex(0xf6f1e8),
-  wallBottom: hex(0xede6d9),
-  wallLight: '255 255 255',
-  topBack: hex(0xd9c3a0),
-  topFront: hex(0xebd9ba),
-  gloss: 'rgb(255 255 255 / 0.26)',
-  glossClear: 'rgb(255 255 255 / 0)',
-  edgeTop: hex(0xd4bc96),
-  edgeBottom: hex(0xc0a57c),
-  edgeHighlight: hex(0xfff6e3, 0.9),
-  underShelf: hex(0x6b5232, 0.24),
-  grainDark: hex(0x9c7f55, 0.13),
-  grainLight: hex(0xfff3dc, 0.16),
-  seam: hex(0x7a6140, 0.35),
-  contact: hex(0x4a3a22, 0.35),
-  reflection: 0.14,
-};
-
 /** The wall the shelves hang on. It stays put (fixed) while the shelves scroll past. */
 export function ShelfWall() {
-  const id = useId();
-  return (
-    <div className="shelf-wall" aria-hidden="true">
-      {/* Daylight from a window to the left: SwiftUI's gradient runs from the top-left corner to
-          (75%, 70%) in points, which userSpaceOnUse reproduces at any aspect ratio. */}
-      <svg>
-        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="75%" y2="70%">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.5" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
-        <rect width="100%" height="100%" fill={`url(#${id})`} />
-      </svg>
-    </div>
-  );
+  return <div className="shelf-wall" aria-hidden="true" />;
 }
 
 /** SplitMix64, as SeededRandom in Effects.swift, so the wood's figure matches the app's. */

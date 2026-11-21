@@ -3,7 +3,6 @@ import SwiftUI
 /// The Collection tab: your bottles, standing on shelves.
 struct CollectionView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.colorScheme) private var colorScheme
     @State private var holdings: VaultResponse?
     @State private var error: String?
     @State private var selected: PullView?
@@ -17,7 +16,7 @@ struct CollectionView: View {
     @State private var buildingShelf = false
 
     var body: some View {
-        let palette = ShelfPalette.of(colorScheme)
+        let palette = ShelfPalette.dark
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -28,7 +27,7 @@ struct CollectionView: View {
                         ErrorState(message: error) { Task { await load() } }
                     } else if width > 0 {
                         CollectionShelves(pulls: holdings?.items ?? [], loaded: holdings != nil, metrics: ShelfMetrics(width: width),
-                                          palette: palette, dark: colorScheme == .dark) { selected = $0 }
+                                          palette: palette) { selected = $0 }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -36,8 +35,8 @@ struct CollectionView: View {
                 .padding(.bottom, 24)
             }
             .demoScrollAnchor()
-            .background { ShelfWall(palette: palette, dark: colorScheme == .dark).ignoresSafeArea() }
-            .navigationTitle("Collection")
+            .background { ShelfWall(palette: palette).ignoresSafeArea() }
+            .navigationTitle("COLLECTION")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Find a collector", systemImage: "person.2") { findingCollector = true }

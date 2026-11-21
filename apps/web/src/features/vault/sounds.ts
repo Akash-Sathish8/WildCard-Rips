@@ -49,6 +49,16 @@ class SoundBank {
     if (this.ctx) return this.ctx;
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return null;
+    // Ambient, like the app's AVAudioSession: Safari on iPhone then respects the silent switch and
+    // mixes with music or a call instead of interrupting it (Audio Session API, Safari 16.4+).
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (session) {
+      try {
+        session.type = 'ambient';
+      } catch {
+        // A browser without this type keeps its default.
+      }
+    }
     try {
       this.ctx = new Ctor({ latencyHint: 'interactive' });
     } catch {

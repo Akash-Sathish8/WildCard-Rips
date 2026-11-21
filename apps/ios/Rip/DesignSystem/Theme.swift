@@ -1,36 +1,37 @@
 import SwiftUI
 import UIKit
 
-/// Semantic color tokens. Two premium themes (light and dark) that follow the
-/// system appearance. Flat by design: depth comes from surface steps and
-/// hairlines, never drop shadows.
+/// Semantic color tokens. One theme, dark only: the brand of ripwildcard.com (near-black with a
+/// green tint, one green accent, the holo gradient of the card logo). The app runs in dark
+/// appearance (UIUserInterfaceStyle Dark) so system chrome matches. Flat by design: depth comes
+/// from surface steps and hairlines, never drop shadows.
 enum Theme {
-    // Surfaces
-    static let background = dynamic(light: 0xFAFAF9, dark: 0x0A0A0B)
-    static let surface = dynamic(light: 0xFFFFFF, dark: 0x131315)
-    static let surfaceRaised = dynamic(light: 0xF3F3F2, dark: 0x1B1B1E)
-    static let surfacePressed = dynamic(light: 0xEAEAE8, dark: 0x232327)
+    // Surfaces (site --bg, --card, --card-2)
+    static let background = Color(hex: 0x050806)
+    static let surface = Color(hex: 0x0D1511)
+    static let surfaceRaised = Color(hex: 0x111B16)
+    static let surfacePressed = Color(hex: 0x17241D)
 
-    // Lines
-    static let hairline = dynamic(light: 0x000000, lightAlpha: 0.08, dark: 0xFFFFFF, darkAlpha: 0.08)
-    static let hairlineStrong = dynamic(light: 0x000000, lightAlpha: 0.14, dark: 0xFFFFFF, darkAlpha: 0.15)
+    // Lines (site --line, --line-2)
+    static let hairline = Color(hex: 0xD2FFE6, opacity: 0.09)
+    static let hairlineStrong = Color(hex: 0xD2FFE6, opacity: 0.17)
 
-    // Text
-    static let textPrimary = dynamic(light: 0x0C0C0D, dark: 0xF5F5F4)
-    static let textSecondary = dynamic(light: 0x5C5C63, dark: 0xA1A1A8)
-    static let textTertiary = dynamic(light: 0x8E8E95, dark: 0x6C6C73)
+    // Text (site --tx, --tx-2, --tx-3 on the background)
+    static let textPrimary = Color(hex: 0xF2F7F3)
+    static let textSecondary = Color(hex: 0xA6ABA7)
+    static let textTertiary = Color(hex: 0x727673)
 
-    /// Inverted ink for primary buttons: near-black in light, near-white in dark.
+    /// Text and spinners on the primary (holo) button.
     static let ink = textPrimary
-    static let onInk = dynamic(light: 0xFFFFFF, dark: 0x0A0A0B)
+    static let onInk = Color(hex: 0x04140B)
 
     // Signals
-    static let positive = dynamic(light: 0x0F7A4A, dark: 0x3DD68C)
-    static let negative = dynamic(light: 0xC22A2A, dark: 0xFF6B6B)
-    static let caution = dynamic(light: 0x9A6400, dark: 0xF5B342)
+    static let positive = Color(hex: 0x2EF08A)
+    static let negative = Color(hex: 0xFF6B6B)
+    static let caution = Color(hex: 0xF5B342)
 
     /// Restrained metallic accent used for value, never for chrome.
-    static let gold = dynamic(light: 0x8A6516, dark: 0xD9B565)
+    static let gold = Color(hex: 0xD9B565)
 
     /// The reveal stage is always dark: it is a focused, cinematic moment where
     /// light effects need contrast, like a full-screen photo viewer.
@@ -39,23 +40,12 @@ enum Theme {
     static let stageSecondary = Color(hex: 0x9C9CA3)
     static let stageHairline = Color.white.opacity(0.10)
 
-    /// Lamp light: the warm gold of the app icon's glow, softened. Lights the sign-in
-    /// turntable and the collection's shelves.
+    /// Lamp light: the warm gold of the app icon's glow, softened. Lights the collection's shelves.
     static let warmLight = Color(hex: 0xE9C98F)
 
     static let radiusSmall: CGFloat = 8
     static let radius: CGFloat = 14
     static let radiusLarge: CGFloat = 22
-
-    /// Nonisolated: UIKit resolves dynamic colors on whatever thread renders them (SwiftUI's
-    /// async renderer included), and a main-actor closure traps there under Swift 6.
-    nonisolated private static func dynamic(light: UInt32, lightAlpha: CGFloat = 1, dark: UInt32, darkAlpha: CGFloat = 1) -> Color {
-        Color(UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor(hex: dark, alpha: darkAlpha)
-                : UIColor(hex: light, alpha: lightAlpha)
-        })
-    }
 }
 
 extension Color {

@@ -139,14 +139,8 @@
   color: var(--text-primary);
 }
 .unavailable-view {
-  --cuv-icon: rgb(125 125 125);
-  --cuv-description: var(--text-tertiary);
-}
-@media (prefers-color-scheme: dark) {
-  .unavailable-view {
-    --cuv-icon: rgb(132 132 133);
-    --cuv-description: rgb(144 144 151);
-  }
+  --cuv-icon: var(--text-tertiary);
+  --cuv-description: var(--text-secondary);
 }
 .unavailable-view svg {
   color: var(--cuv-icon);

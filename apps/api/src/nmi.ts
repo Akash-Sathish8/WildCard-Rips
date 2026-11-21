@@ -193,7 +193,7 @@ export function nmiPayments(cfg: NmiConfig): PaymentsProvider {
           amount: nmiAmount(amount),
           currency: 'USD',
           orderid: depositId,
-          order_description: 'WildCard balance top-up',
+          order_description: 'Wildcard balance top-up',
           first_name: payer.firstName,
           last_name: payer.lastName,
           email: sandbox ? undefined : payer.email,

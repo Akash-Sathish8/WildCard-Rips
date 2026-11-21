@@ -6,30 +6,15 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  /* Daylight from a window to the left, then the ivory wall. */
-  background: linear-gradient(#f6f1e8, #ede6d9);
-}
-.shelf-wall svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-@media (prefers-color-scheme: dark) {
-  .shelf-wall {
-    /* A lamp above: a warm pool on the wall that fades into the room. */
-    background:
-      radial-gradient(
-        circle calc(max(100vw, 100vh) * 0.62) at 50% 8%,
-        rgb(233 201 143 / 0.2),
-        rgb(233 201 143 / 0.06) 50%,
-        rgb(233 201 143 / 0) 100%
-      ),
-      linear-gradient(#15110d, #0b0908);
-  }
-  .shelf-wall svg {
-    display: none;
-  }
+  /* A lamp above: a warm pool on the brand's near-black wall that fades into the room. */
+  background:
+    radial-gradient(
+      circle calc(max(100vw, 100vh) * 0.62) at 50% 8%,
+      rgb(233 201 143 / 0.14),
+      rgb(233 201 143 / 0.04) 50%,
+      rgb(233 201 143 / 0) 100%
+    ),
+    linear-gradient(#0a110d, #050806);
 }
 
 .collection-toolbar {
@@ -55,17 +40,7 @@
 }
 .cx-glass-balance svg {
   color: var(--text-secondary);
-  --glass-fill: #fffdf7;
-}
-@media (prefers-color-scheme: dark) {
-  /* The glass picks up the lamp: a warm rim, barely any fill. */
-  .collection-toolbar .glass-btn {
-    background: rgb(233 201 143 / 0.05);
-    box-shadow: inset 0 0 0 1px rgb(233 201 143 / 0.28);
-  }
-  .cx-glass-balance svg {
-    --glass-fill: #32291c;
-  }
+  --glass-fill: var(--surface-raised);
 }
 
 .collection {
@@ -192,10 +167,8 @@
   margin: 0;
   line-height: normal;
 }
-@media (prefers-color-scheme: dark) {
-  .shelves-status {
-    color: #a1978a;
-  }
+.shelves-status {
+  color: #a1978a;
 }
 
 .cx-error-state {

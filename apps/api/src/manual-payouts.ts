@@ -28,7 +28,7 @@ export function manualPayouts(opts: { alerts: AlertSink; supportEmail: string; n
       return { status: 'pending', url: null };
     },
     async payoutAccountLinkUrl() {
-      return `mailto:${opts.supportEmail}?subject=${encodeURIComponent('WildCard withdrawal: bank details')}`;
+      return `mailto:${opts.supportEmail}?subject=${encodeURIComponent('Wildcard withdrawal: bank details')}`;
     },
     async payoutAccount() {
       return { token: 'manual', label: 'Bank transfer (we confirm details by email)', speed: 'standard' };

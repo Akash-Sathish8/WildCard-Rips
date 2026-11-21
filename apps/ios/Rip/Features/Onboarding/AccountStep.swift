@@ -18,7 +18,6 @@ struct AccountStep: View {
     @State private var appeared = false
     /// The raw nonce for the Apple request in flight; Apple sees only its hash.
     @State private var appleNonce = ""
-    @Environment(\.colorScheme) private var colorScheme
     @FocusState private var focus: Field?
 
     enum Mode { case providers, email, code, forgot, reset }
@@ -54,7 +53,7 @@ struct AccountStep: View {
             if mode == .providers {
                 // Frameless and full-bleed: the stage runs to the screen edges (it sits outside
                 // the padded column below) and takes the top of the screen, sized from the space.
-                BottleTurntable()
+                BrandHero()
                     .containerRelativeFrame(.vertical) { length, _ in min(length * 0.42, 380) }
                     .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                     .entrance(appeared, index: 0, reduceMotion: reduceMotion)
@@ -71,7 +70,7 @@ struct AccountStep: View {
     private var column: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.ripProductDisplay)
+                .brandDisplay()
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, mode == .providers ? 8 : 24)
@@ -157,7 +156,7 @@ struct AccountStep: View {
             } onCompletion: { result in
                 Task { await completeApple(result) }
             }
-            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+            .signInWithAppleButtonStyle(.white)
             .frame(height: 54)
             .clipShape(.rect(cornerRadius: Theme.radius, style: .continuous))
             .overlay {

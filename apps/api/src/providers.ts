@@ -220,7 +220,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
           body: JSON.stringify({
             from,
             to: [to],
-            subject: `[WildCard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
+            subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
             text: `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
           }),
         });

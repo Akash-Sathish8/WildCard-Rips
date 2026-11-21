@@ -70,6 +70,6 @@ export function assertSameOrigin(req: FastifyRequest, cfg: WebSessionConfig): vo
   if (SAFE_METHODS.has(req.method)) return;
   const origin = req.headers.origin;
   if (!origin || !cfg.origins.includes(origin)) {
-    throw new DomainError('FORBIDDEN', 'This request must come from the WildCard app');
+    throw new DomainError('FORBIDDEN', 'This request must come from the Wildcard app');
   }
 }

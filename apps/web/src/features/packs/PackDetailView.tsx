@@ -269,7 +269,7 @@ function PackContent({
       <div className="pk-col pk-col-lead">
         <PackHero detail={detail} paused={paused} />
         <div className="pk-detail-head">
-          <h2 className="t-product-display">{detail.name}</h2>
+          <h2 className="t-pack-name">{detail.name}</h2>
           {detail.description && <p>{detail.description}</p>}
         </div>
         <VolatilityPicker detail={detail} level={level} onChange={onLevel} />

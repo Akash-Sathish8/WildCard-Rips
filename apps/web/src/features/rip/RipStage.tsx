@@ -293,6 +293,16 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             onDismissError={model.clearDecisionError}
             onOfferExpired={() => void model.refreshOffer()}
             reduced={reduced}
+            context={
+              wide ? (
+                <>
+                  <div className="decision-context-pack">{pack.name}</div>
+                  <div className="decision-context-sub">
+                    {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))} · {VOLATILITY_LABEL[volatility]} odds
+                  </div>
+                </>
+              ) : undefined
+            }
           />
         </div>
       )}

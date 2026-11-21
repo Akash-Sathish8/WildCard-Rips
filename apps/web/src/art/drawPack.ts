@@ -1,12 +1,12 @@
 /**
- * The gift box from PackArt.swift, drawn on a canvas: its three faces, the lid, the satin band,
- * the security print, the stamped type, the arched plate with the pack's best bottle, and the
- * foil seal. Everything follows from the W×H frame (aspect 0.80), in points.
+ * The gift box from PackArt.swift, drawn on a canvas: its three faces, the lid with the W mark,
+ * the satin band, the security print, the stamped type, the arched plate with the pack's best
+ * bottle, and the foil seal. Everything follows from the W×H frame (aspect 0.80), in points.
  */
 import { alpha, BLACK, css, mix, WHITE, type RGBA } from './color';
 import { guillocheRosette } from './Guilloche';
 import { even, linear, polygon, radial, rectPath, roundedRect, type PathSink, type Rect } from './paths';
-import type { PackTheme } from './packTheme';
+import { HOLO, type PackTheme } from './packTheme';
 
 export const PACK_ASPECT = 0.8;
 
@@ -150,8 +150,11 @@ function centredText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy
   });
 }
 
-export const SANS = '{size} system-ui, -apple-system, "SF Pro Text", Inter, sans-serif';
+const SANS_FAMILY = 'system-ui, -apple-system, "SF Pro Text", Inter, sans-serif';
+export const SANS = `{size} ${SANS_FAMILY}`;
 export const SERIF = '{size} ui-serif, "New York", "Source Serif 4", Georgia, serif';
+/** The brand's display face (site .disp), self-hosted in public/fonts. */
+export const DISPLAY = '{size} Archivo, "Arial Black", system-ui, sans-serif';
 
 /** A stamped foil medallion: scalloped edge, raised rim, serif tier numeral pressed into it. */
 export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foil: RGBA, foilLight: RGBA, stamp: RGBA, cx: number, cy: number, d: number) {
@@ -259,12 +262,59 @@ function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeomet
   fill(under.front, css(alpha(BLACK, 0.28)));
   fill(under.side, css(alpha(BLACK, 0.28)));
 
-  // Edges: the lid's front edge is brightest, the near corner a touch lit.
-  fill(rectPath({ x: f.x, y: f.y - line * 0.5, w: f.w, h: line }), css(alpha(WHITE, 0.55)));
-  fill(rectPath({ x: fMaxX - line * 0.5, y: f.y, w: line, h: f.h }), linear(ctx, 0, f.y, 0, fMaxY, even([alpha(WHITE, 0.32), alpha(WHITE, 0.06)])));
+  // Edges glow the brand green: the lid's front edge brightest, the near corner fading down,
+  // and a fine rim round the whole box.
+  const g = t.glowStrength;
+  fill(rectPath({ x: f.x, y: f.y - line * 0.5, w: f.w, h: line }), css(alpha(mix(t.glow, WHITE, 0.35), 0.5 + 0.35 * g)));
+  fill(rectPath({ x: fMaxX - line * 0.5, y: f.y, w: line, h: f.h }), linear(ctx, 0, f.y, 0, fMaxY, even([alpha(t.glow, 0.25 + 0.4 * g), alpha(t.glow, 0.04)])));
   ctx.lineWidth = line * 0.8;
-  ctx.strokeStyle = css(alpha(BLACK, 0.35));
+  ctx.strokeStyle = css(alpha(t.glow, 0.12 + 0.2 * g));
   ctx.stroke(box.silhouette);
+}
+
+/** The W from the app icon (VaultArt.swift WildMark): one stroke, round caps and joins, centred on (cx, cy). */
+export function drawWildMark(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number, style: string | CanvasGradient) {
+  const pts: [number, number][] = [
+    [0.075, 0.079],
+    [0.237, 0.568],
+    [0.5, 0.22],
+    [0.763, 0.568],
+    [0.925, 0.079],
+  ];
+  const h = width * 0.647;
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => {
+    const px = cx - width / 2 + x * width;
+    const py = cy - h / 2 + y * width;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.lineWidth = width * 0.158;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = style;
+  ctx.stroke();
+}
+
+/** The holo gradient (green, cyan, lime) across a span, as the site's .holo-tx. */
+function holo(ctx: CanvasRenderingContext2D, x0: number, x1: number, a = 1): CanvasGradient {
+  return linear(ctx, x0, 0, x1, 0, even(HOLO.map((c) => alpha(c, a))));
+}
+
+/** The lid's mark: the W, then WILDCARD, in the holo gradient. */
+function drawLidMark(ctx: CanvasRenderingContext2D, f: Rect, cy: number) {
+  const size = f.w * 0.05;
+  const tracking = f.w * 0.02;
+  const text = 'WILDCARD';
+  ctx.font = `700 ${size}px ${SANS_FAMILY}`;
+  const textW = ctx.measureText(text).width + tracking * text.length;
+  const markW = size * 1.5;
+  const gap = size * 0.7;
+  const x0 = f.x + f.w / 2 - (markW + gap + textW) / 2;
+  const fill = holo(ctx, x0, x0 + markW + gap + textW);
+  drawWildMark(ctx, x0 + markW / 2, cy, markW, fill);
+  ctx.fillStyle = fill;
+  centredText(ctx, text, x0 + markW + gap + textW / 2, cy, `700 ${SANS}`, size, tracking);
 }
 
 /** The pack's best bottle, printed on the front in an arched plate. `image` null keeps the empty plate. */
@@ -286,7 +336,7 @@ function drawHeroPlate(ctx: CanvasRenderingContext2D, t: PackTheme, image: Canva
   ctx.fill(arch);
   ctx.save();
   ctx.clip(arch);
-  ctx.fillStyle = radial(ctx, r.x + r.w * 0.5, r.y + r.h * 0.62, r.w * 0.62, even([alpha(t.foilLight, 0.34), alpha(t.light, 0.1), alpha(t.light, 0)]));
+  ctx.fillStyle = radial(ctx, r.x + r.w * 0.5, r.y + r.h * 0.62, r.w * 0.62, even([alpha(t.glow, 0.1 + 0.12 * t.glowStrength), alpha(t.glow, 0.04), alpha(t.glow, 0)]));
   ctx.fillRect(r.x, r.y, r.w, r.h);
   ctx.restore();
   ctx.lineWidth = line;
@@ -328,21 +378,47 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
     ctx.beginPath();
     ctx.rect(f.x, box.seam, f.w, f.h - box.lid);
     ctx.clip();
-    ctx.globalCompositeOperation = 'overlay';
     ctx.lineWidth = Math.max(f.w / 240, 0.5);
-    ctx.strokeStyle = css(alpha(t.foilLight, 0.16));
+    ctx.strokeStyle = css(alpha(t.glow, 0.07));
     ctx.stroke(guillocheRosette({ x: midX - s / 2, y: cy - s / 2, w: s, h: s }, { loops: 11, layers: 6, inner: 0.3, amplitude: 0.16 }));
     ctx.restore();
   }
 
-  ctx.fillStyle = css(alpha(t.mark, 0.92));
-  centredText(ctx, 'WILDCARD', midX, f.y + box.lid * 0.5, `600 ${SANS}`, f.w * 0.05, f.w * 0.02);
+  drawLidMark(ctx, f, f.y + box.lid * 0.5);
 
   if (hero) drawHeroPlate(ctx, t, drawsHero ? hero : null, hero.naturalWidth, hero.naturalHeight, box);
 
   ctx.fillStyle = css(t.ink);
-  centredText(ctx, name, midX, f.y + f.h * (hero ? 0.716 : 0.8), `400 ${SERIF}`, f.w * (hero ? 0.102 : 0.112), 0, f.w * 0.88, 0.6);
+  withStretch(ctx, 'semi-expanded', () =>
+    centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (hero ? 0.716 : 0.8), `900 ${DISPLAY}`, f.w * (hero ? 0.088 : 0.1), f.w * 0.004, f.w * 0.88, 0.6),
+  );
 
   const d = f.w * (hero ? 0.22 : 0.46);
+  drawSealRing(ctx, midX, bandY, d, t.glowStrength);
   drawFoilSeal(ctx, t.numeral, t.foil, t.foilLight, mix(t.deep, BLACK, 0.2), midX, bandY, d);
+}
+
+/** A holo ring round the seal, glowing green: the brand's edge light. */
+function drawSealRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, d: number, strength: number) {
+  const r = d * 0.54;
+  const ring = ctx.createConicGradient(0, cx, cy);
+  [HOLO[2]!, HOLO[0]!, HOLO[1]!, HOLO[0]!, HOLO[2]!].forEach((c, i) => ring.addColorStop(i / 4, css(c)));
+  ctx.save();
+  ctx.shadowColor = css(alpha(HOLO[0]!, 0.6 * strength));
+  ctx.shadowBlur = d * 0.12;
+  ctx.globalAlpha = 0.55 + 0.4 * strength;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.lineWidth = Math.max(d * 0.022, 0.75);
+  ctx.strokeStyle = ring;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Canvas font-stretch where the browser has it (the brand's type is Archivo at 112%). */
+function withStretch(ctx: CanvasRenderingContext2D, stretch: CanvasFontStretch, draw: () => void) {
+  const had = 'fontStretch' in ctx ? ctx.fontStretch : null;
+  if (had !== null) ctx.fontStretch = stretch;
+  draw();
+  if (had !== null) ctx.fontStretch = had;
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Filled ink button: the one primary action on a screen.
+/// The brand's holo button (the site's .btn): the one primary action on a screen.
 struct PrimaryButtonStyle: ButtonStyle {
     var isLoading = false
     @Environment(\.isEnabled) private var isEnabled
@@ -16,7 +16,13 @@ struct PrimaryButtonStyle: ButtonStyle {
         }
         .frame(maxWidth: .infinity, minHeight: 54)
         .foregroundStyle(Theme.onInk)
-        .background(Theme.ink.opacity(isEnabled || isLoading ? 1 : 0.3), in: .rect(cornerRadius: Theme.radius, style: .continuous))
+        .background(Brand.holo, in: .rect(cornerRadius: Theme.radius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+        }
+        .shadow(color: Brand.accent.opacity(isEnabled || isLoading ? 0.35 : 0), radius: 14, y: 8)
+        .opacity(isEnabled || isLoading ? 1 : 0.4)
         .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
         .scaleEffect(configuration.isPressed ? 0.97 : 1)
         .animation(Motion.press, value: configuration.isPressed)

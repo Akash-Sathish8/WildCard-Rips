@@ -73,9 +73,8 @@ function Shelf({ audience }: { audience: 'him' | 'her' }) {
 
 function Card() {
   const m = q.get('mock');
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  // A mock capture: the bottle iOS drew for that state and theme, where its sheet put the card.
-  const v = m ? mockItems[`${m}-${dark ? 'dark' : 'light'}`]! : { ...vault[Number(q.get('i') ?? 0)]!, top: 156 };
+  // A mock capture: the bottle iOS drew for that state (the app is dark only), where its sheet put the card.
+  const v = m ? mockItems[`${m}-dark`]! : { ...vault[Number(q.get('i') ?? 0)]!, top: 156 };
   return (
     <Screen>
       <ItemFrontCard item={strip(v.item)} rarity={v.rarity} style={abs(101, Number(q.get('top') ?? v.top ?? 156), 200)} />

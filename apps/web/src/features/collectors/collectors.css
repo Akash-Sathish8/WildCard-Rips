@@ -31,7 +31,7 @@
   caret-color: var(--text-primary);
 }
 .cx-form-input::placeholder {
-  color: rgb(60 60 67 / 0.3);
+  color: var(--text-tertiary);
 }
 .cx-form-footer {
   margin: 0;
@@ -39,15 +39,7 @@
   font-size: var(--text-footnote);
   /* Form footers wrap at 16pt. */
   line-height: 16px;
-  color: rgb(60 60 67 / 0.6);
-}
-@media (prefers-color-scheme: dark) {
-  .cx-form-input::placeholder {
-    color: rgb(235 235 245 / 0.3);
-  }
-  .cx-form-footer {
-    color: rgb(235 235 245 / 0.6);
-  }
+  color: var(--text-secondary);
 }
 .cx-form-error {
   display: inline-flex;

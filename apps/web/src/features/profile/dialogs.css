@@ -5,13 +5,8 @@
   z-index: 60;
   display: flex;
   justify-content: center;
-  background: rgb(0 0 0 / 0.2);
+  background: rgb(0 0 0 / 0.5);
   animation: dlg-fade var(--dur-fade) var(--ease-fade);
-}
-@media (prefers-color-scheme: dark) {
-  .dlg-backdrop {
-    background: rgb(0 0 0 / 0.5);
-  }
 }
 .dlg-bottom {
   align-items: flex-end;
@@ -68,7 +63,7 @@
   font-weight: 600;
 }
 .action-sheet-button.destructive {
-  color: #ff383c;
+  color: #ff4245;
 }
 .action-sheet-button:active,
 .action-sheet-cancel:active,
@@ -107,11 +102,6 @@
 }
 .alert-button.bold {
   font-weight: 600;
-}
-@media (prefers-color-scheme: dark) {
-  .action-sheet-button.destructive {
-    color: #ff4245;
-  }
 }
 /* On the way out: the dim fades as the sheet drops (or the alert fades). */
 .dlg-backdrop.leaving {

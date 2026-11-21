@@ -1,7 +1,10 @@
 import SwiftUI
 
-/// Visual identity for a pack tier. Packs are physical objects (gift boxes), so they look
-/// the same in light and dark mode.
+/// Visual identity for a pack tier. Every pack is the same black box in the brand's colours
+/// (ripwildcard.com): a near-black body with a green edge glow, the W mark and WILDCARD on the
+/// lid in the holo gradient. The tier is the metal, the same finishes its vault opens in
+/// (VaultFinish): Deuce steel, Jack bronze, King gold, Ace obsidian, on the band, the foil seal
+/// and its numeral. Both shelves share it. Web: apps/web/src/art/packTheme.ts.
 struct PackTheme {
     /// The box: its lit face, its colour, and its shadow side.
     let light: Color
@@ -14,62 +17,47 @@ struct PackTheme {
     let ink: Color
     /// Small type stamped on the lid.
     let mark: Color
-    /// The dark panel a pack is shown on, tinted toward its colour.
+    /// The dark panel a pack is shown on.
     let panelTop: Color
     let panelBottom: Color
     /// The card's mark, stamped in the seal: 2, J, K, A.
     let numeral: String
-    /// The satin band round the box. Foil-coloured unless the box itself is foil.
+    /// The satin band round the box, in the tier's metal.
     var ribbon: Color?
     var ribbonLight: Color?
+    /// How strongly the box's edges and the light round it glow green, 0...1: brighter up the tiers.
+    var glowStrength: Double = 0.7
+    /// The page's light round the pack (the shelf glow): the brand green, by tier.
+    var glowLight: Color = Brand.accent
+    var glowBase: Color = Brand.accent
 
     var band: Color { ribbon ?? foil }
     var bandLight: Color { ribbonLight ?? foilLight }
 
     /// The printed plate behind the bottle on the front.
-    var plate: Color { deep.mix(with: .black, by: 0.62) }
+    var plate: Color { deep.mix(with: .black, by: 0.3) }
 
-    /// One saturated colour per pack, so no two on a shelf read alike. The standard palette runs
-    /// copper, cobalt, emerald, gold; rose (For Her) runs lilac, peony, ruby, plum. The palette
-    /// comes from the pack's shelf; names this build doesn't know draw as standard.
+    /// The tier's metal; `palette` (the shelf) no longer changes the box.
     static func forTier(_ tier: String, palette: String? = nil) -> PackTheme {
-        if palette == "rose" {
-            return switch tier.lowercased() {
-            case "minis":
-                PackTheme(light: Color(hex: 0xC3A4F6), base: Color(hex: 0x8F68D8), deep: Color(hex: 0x40247C), foil: Color(hex: 0xEDE3FB), foilLight: .white,
-                          ink: Color(hex: 0xFBF8FF), mark: Color(hex: 0xEDE3FB), panelTop: Color(hex: 0x130E1E), panelBottom: Color(hex: 0x08060D), numeral: "2")
-            case "elite":
-                PackTheme(light: Color(hex: 0x9A4FB0), base: Color(hex: 0x561F68), deep: Color(hex: 0x230A2C), foil: Color(hex: 0xE3BD72), foilLight: Color(hex: 0xFBE8BD),
-                          ink: Color(hex: 0xF6E5C8), mark: Color(hex: 0xE3BD72), panelTop: Color(hex: 0x120916), panelBottom: Color(hex: 0x070309), numeral: "A")
-            case "core":
-                PackTheme(light: Color(hex: 0xE04A5F), base: Color(hex: 0xA5122E), deep: Color(hex: 0x4C0613), foil: Color(hex: 0xE8C582), foilLight: Color(hex: 0xFBEBC4),
-                          ink: Color(hex: 0xFBEFE0), mark: Color(hex: 0xE8C582), panelTop: Color(hex: 0x18070A), panelBottom: Color(hex: 0x0A0304), numeral: "K")
-            default:
-                PackTheme(light: Color(hex: 0xF58FB4), base: Color(hex: 0xDB4C83), deep: Color(hex: 0x7B1B43), foil: Color(hex: 0xFBE1EA), foilLight: .white,
-                          ink: Color(hex: 0xFFF6F9), mark: Color(hex: 0xFBE1EA), panelTop: Color(hex: 0x1C0C13), panelBottom: Color(hex: 0x0C0508), numeral: "J")
+        // foil, foilLight, band, bandLight (VaultFinish bolts and marks), numeral, glow strength, shelf glow.
+        let m: (foil: UInt32, foilLight: UInt32, band: UInt32, bandLight: UInt32, numeral: String, strength: Double, glowLight: UInt32, glowBase: UInt32) =
+            switch tier.lowercased() {
+            case "minis": (0xB7C7BF, 0xF4F7F6, 0x7D8C85, 0xDFE8E3, "2", 0.55, 0x1FA862, 0x0B3F25) // steel
+            case "core": (0xF6E09A, 0xFFF4D6, 0xB89540, 0xFFE39A, "K", 0.85, 0x2ADB7E, 0x105634) // gold
+            case "elite": (0xECCB72, 0xFFF4D6, 0x1B1B22, 0x55556A, "A", 1, 0x2EF08A, 0x13633C) // obsidian
+            default: (0xD2AB7F, 0xF4E3CC, 0x9A7350, 0xF0C99A, "J", 0.7, 0x25C673, 0x0E4C2D) // bronze
             }
-        }
-        return switch tier.lowercased() {
-        case "minis":
-            PackTheme(light: Color(hex: 0xE58A4B), base: Color(hex: 0xB4541E), deep: Color(hex: 0x5B2409), foil: Color(hex: 0xF2D2B0), foilLight: Color(hex: 0xFFF1E2),
-                      ink: Color(hex: 0xFFF4EA), mark: Color(hex: 0xF2D2B0), panelTop: Color(hex: 0x1A100A), panelBottom: Color(hex: 0x0A0604), numeral: "2")
-        case "elite":
-            // The one box with dark type and a dark band: it is gold all over.
-            PackTheme(light: Color(hex: 0xF7DE8E), base: Color(hex: 0xCB9B31), deep: Color(hex: 0x94691A), foil: Color(hex: 0xFFE9A6), foilLight: Color(hex: 0xFFFBEA),
-                      ink: Color(hex: 0x1C1405), mark: Color(hex: 0x2B1E05), panelTop: Color(hex: 0x15110A), panelBottom: Color(hex: 0x070604), numeral: "A",
-                      ribbon: Color(hex: 0x1D1608), ribbonLight: Color(hex: 0x6A5526))
-        case "core":
-            PackTheme(light: Color(hex: 0x35A877), base: Color(hex: 0x0C6B48), deep: Color(hex: 0x04301F), foil: Color(hex: 0xDCC88A), foilLight: Color(hex: 0xFBF0C8),
-                      ink: Color(hex: 0xF3EEDC), mark: Color(hex: 0xDCC88A), panelTop: Color(hex: 0x08160F), panelBottom: Color(hex: 0x030906), numeral: "K")
-        default:
-            PackTheme(light: Color(hex: 0x5B86F2), base: Color(hex: 0x1F49C2), deep: Color(hex: 0x0A1E5E), foil: Color(hex: 0xCBD6EE), foilLight: Color(hex: 0xF4F7FF),
-                      ink: Color(hex: 0xF2F5FF), mark: Color(hex: 0xCBD6EE), panelTop: Color(hex: 0x0B1020), panelBottom: Color(hex: 0x05070F), numeral: "J")
-        }
+        return PackTheme(light: Color(hex: 0x2A3A31), base: Color(hex: 0x121C17), deep: Color(hex: 0x0A110D),
+                         foil: Color(hex: m.foil), foilLight: Color(hex: m.foilLight),
+                         ink: Color(hex: 0xF2F7F3), mark: Brand.accent,
+                         panelTop: Color(hex: 0x0D1511), panelBottom: Color(hex: 0x050806), numeral: m.numeral,
+                         ribbon: Color(hex: m.band), ribbonLight: Color(hex: m.bandLight),
+                         glowStrength: m.strength, glowLight: Color(hex: m.glowLight), glowBase: Color(hex: m.glowBase))
     }
 }
 
-/// The dark panel a pack is displayed on: its own colour in shadow, with a pool of light
-/// behind the pack so the box stands off it.
+/// The brand's dark panel a pack is displayed on, with a pool of green light behind the pack
+/// so the box stands off it.
 struct PackPanel: View {
     let theme: PackTheme
     /// Where the pack sits on the panel.
@@ -79,7 +67,7 @@ struct PackPanel: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [theme.panelTop, theme.panelBottom], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [theme.light.opacity(0.30), theme.base.opacity(0.10), .clear], center: spot, startRadius: 0, endRadius: spotRadius)
+            RadialGradient(colors: [Brand.accent.opacity(0.1 + 0.1 * theme.glowStrength), Brand.accent.opacity(0.04), .clear], center: spot, startRadius: 0, endRadius: spotRadius)
             GuillocheWaves(lines: 22, waves: 2)
                 .stroke(theme.foil.opacity(0.05), lineWidth: 0.5)
         }
@@ -190,7 +178,7 @@ struct BoxSilhouette: Shape {
     }
 }
 
-/// A pack: a cologne gift box in its tier's colour, banded with satin and closed with a
+/// A pack: the brand's black cologne gift box, banded in its tier's metal and closed with a
 /// foil seal. The box is still; light moves over it.
 struct PackArt: View {
     /// How the light on the box behaves.
@@ -290,33 +278,49 @@ private struct PackFace: View {
 
             // Security print pressed into the front, below the lid.
             GuillocheRosette(loops: 11, layers: 6, inner: 0.30, amplitude: 0.16)
-                .stroke(t.foilLight.opacity(0.16), lineWidth: max(f.width / 240, 0.5))
+                .stroke(Brand.accent.opacity(0.07), lineWidth: max(f.width / 240, 0.5))
                 .frame(width: f.width * 1.15, height: f.width * 1.15)
                 .position(x: f.midX, y: f.minY + f.height * 0.5)
-                .blendMode(.overlay)
                 .mask { Rectangle().frame(width: f.width, height: f.height - box.lid).position(x: f.midX, y: (box.seam + f.maxY) / 2) }
 
-            Text("WILDCARD")
-                .font(.system(size: f.width * 0.05, weight: .semibold))
-                .tracking(f.width * 0.02)
-                .foregroundStyle(t.mark.opacity(0.92))
-                .position(x: f.midX, y: f.minY + box.lid * 0.5)
+            // The lid: the W, then WILDCARD, in the holo gradient.
+            HStack(spacing: f.width * 0.05 * 0.7) {
+                WildMark()
+                    .stroke(style: StrokeStyle(lineWidth: f.width * 0.075 * WildMark.stroke, lineCap: .round, lineJoin: .round))
+                    .frame(width: f.width * 0.075, height: f.width * 0.075 * WildMark.aspect)
+                Text("WILDCARD")
+                    .font(.system(size: f.width * 0.05, weight: .bold))
+                    .tracking(f.width * 0.02)
+            }
+            .foregroundStyle(Brand.holo)
+            .fixedSize()
+            .position(x: f.midX, y: f.minY + box.lid * 0.5)
 
             if let hero {
                 HeroPlate(theme: t, image: drawsHero ? hero : nil, front: f, lid: box.lid)
                     .transition(.opacity)
             }
 
-            Text(name)
-                .font(.system(size: f.width * (hero == nil ? 0.112 : 0.102), weight: .regular, design: .serif))
+            Text(name.uppercased())
+                .font(Font(Brand.archivo(f.width * (hero == nil ? 0.1 : 0.088))))
+                .tracking(f.width * 0.004)
                 .foregroundStyle(t.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(width: f.width * 0.88)
                 .position(x: f.midX, y: f.minY + f.height * (hero == nil ? 0.80 : 0.716))
 
+            // A holo ring round the seal, glowing green: the brand's edge light.
+            let sealD = f.width * (hero == nil ? 0.46 : 0.22)
+            Circle()
+                .stroke(AngularGradient(colors: [Brand.holoStops[2], Brand.holoStops[0], Brand.holoStops[1], Brand.holoStops[0], Brand.holoStops[2]], center: .center),
+                        lineWidth: max(sealD * 0.022, 0.75))
+                .frame(width: sealD * 1.08, height: sealD * 1.08)
+                .shadow(color: Brand.accent.opacity(0.6 * t.glowStrength), radius: sealD * 0.06)
+                .opacity(0.55 + 0.4 * t.glowStrength)
+                .position(x: f.midX, y: bandY)
             FoilSeal(numeral: t.numeral, foil: t.foil, foilLight: t.foilLight, stamp: t.deep.mix(with: .black, by: 0.2))
-                .frame(width: f.width * (hero == nil ? 0.46 : 0.22), height: f.width * (hero == nil ? 0.46 : 0.22))
+                .frame(width: sealD, height: sealD)
                 .position(x: f.midX, y: bandY)
         }
         .frame(width: size.width, height: size.height)
@@ -387,10 +391,12 @@ private struct BoxBody: View {
             ctx.fill(under.front, with: .color(.black.opacity(0.28)))
             ctx.fill(under.side, with: .color(.black.opacity(0.28)))
 
-            // Edges: the lid's front edge is brightest, the near corner a touch lit.
-            ctx.fill(Path(CGRect(x: f.minX, y: f.minY - line * 0.5, width: f.width, height: line)), with: .color(.white.opacity(0.55)))
-            ctx.fill(Path(CGRect(x: f.maxX - line * 0.5, y: f.minY, width: line, height: f.height)), with: .linearGradient(Gradient(colors: [.white.opacity(0.32), .white.opacity(0.06)]), startPoint: CGPoint(x: 0, y: f.minY), endPoint: CGPoint(x: 0, y: f.maxY)))
-            ctx.stroke(box.silhouette, with: .color(.black.opacity(0.35)), lineWidth: line * 0.8)
+            // Edges glow the brand green: the lid's front edge brightest, the near corner fading
+            // down, and a fine rim round the whole box.
+            let g = t.glowStrength
+            ctx.fill(Path(CGRect(x: f.minX, y: f.minY - line * 0.5, width: f.width, height: line)), with: .color(Brand.accent.mix(with: .white, by: 0.35).opacity(0.5 + 0.35 * g)))
+            ctx.fill(Path(CGRect(x: f.maxX - line * 0.5, y: f.minY, width: line, height: f.height)), with: .linearGradient(Gradient(colors: [Brand.accent.opacity(0.25 + 0.4 * g), Brand.accent.opacity(0.04)]), startPoint: CGPoint(x: 0, y: f.minY), endPoint: CGPoint(x: 0, y: f.maxY)))
+            ctx.stroke(box.silhouette, with: .color(Brand.accent.opacity(0.12 + 0.2 * g)), lineWidth: line * 0.8)
         }
         .frame(width: box.size.width, height: box.size.height)
     }
@@ -426,7 +432,7 @@ private struct HeroPlate: View {
             arch.fill(Color.white.opacity(0.28)).offset(x: line, y: line)
             arch.fill(Color.black.opacity(0.45)).offset(x: -line * 0.7, y: -line * 0.7)
             arch.fill(LinearGradient(colors: [t.plate, t.plate.mix(with: .black, by: 0.35)], startPoint: .top, endPoint: .bottom))
-            RadialGradient(colors: [t.foilLight.opacity(0.34), t.light.opacity(0.10), .clear], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: plateW * 0.62)
+            RadialGradient(colors: [Brand.accent.opacity(0.1 + 0.12 * t.glowStrength), Brand.accent.opacity(0.04), .clear], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: plateW * 0.62)
                 .clipShape(arch)
             arch.strokeBorder(LinearGradient(colors: [t.foil.opacity(0.9), t.foilLight, t.foil.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: line)
             arch.inset(by: line * 3).strokeBorder(t.foil.opacity(0.35), lineWidth: line * 0.6)

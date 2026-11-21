@@ -39,6 +39,7 @@ export interface PackBoxProps {
 }
 
 const ZERO = { x: 0, y: 0 };
+const ARCHIVO = '900 16px Archivo';
 
 export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rotatesHero = false, className, style }: PackBoxProps) {
   const theme = packTheme(pack.tier, pack.palette);
@@ -73,11 +74,15 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
 
 function PackFace({ theme, name, hero, drawsHero, w, h, fade }: { theme: PackTheme; name: string; hero: HTMLImageElement | null; drawsHero: boolean; w: number; h: number; fade: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [fontsReady, setFontsReady] = useState(() => document.fonts?.status === 'loaded');
+  // The name is set in Archivo, which a canvas only gets once it has loaded: redraw then.
+  const [fontsReady, setFontsReady] = useState(() => document.fonts?.check?.(ARCHIVO) ?? true);
   useEffect(() => {
     if (fontsReady || !document.fonts) return;
     let live = true;
-    void document.fonts.ready.then(() => live && setFontsReady(true));
+    void document.fonts
+      .load(ARCHIVO)
+      .catch(() => undefined)
+      .then(() => live && setFontsReady(true));
     return () => {
       live = false;
     };

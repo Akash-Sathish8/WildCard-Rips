@@ -1,5 +1,5 @@
 /**
- * The well-known bottles first-run art shows (the turntable on the account step, the pack faces
+ * The well-known bottles first-run art shows (the pack faces
  * in How it works). iOS reads them from its bundled photo set by catalog key (MockCatalog.photo);
  * the web finds the same bottles in the live catalog: GET /packs, then the pools of the packs.
  * Public endpoints, so it works signed out.

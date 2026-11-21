@@ -225,8 +225,10 @@ export interface Wallet {
   unplayedCents: CentsString;
   kycStatus: KycStatus;
   withdrawalsEnabled: boolean;
-  /** How withdrawals are checked and paid: 'manual' = we check the ID and send a bank transfer. */
+  /** How withdrawals are paid: 'manual' = we send a bank transfer. */
   payoutMode?: string;
+  /** Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' = we check it by email. Older APIs: use payoutMode. */
+  kycMode?: string;
   withdrawals: Withdrawal[];
 }
 

@@ -2,7 +2,8 @@
  * OWNER: wallet. Port of DepositSheet (apps/ios/Rip/Features/Wallet/WalletView.swift): presets and a
  * custom amount, POST /wallet/deposit, then either the processor's card fields in the sheet (NMI:
  * tokenize, then POST /wallet/deposits/:id/pay) or its hosted checkout as a full-page redirect
- * (Coinflow, back at /wallet/return). The fake provider settles on the spot.
+ * (Coinflow, back at /wallet/return). The fake provider settles on the spot. The first deposit asks
+ * for the legal name, birthday and home address first (IDENTITY_DETAILS_REQUIRED), then carries on.
  */
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
@@ -12,6 +13,8 @@ import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parse
 import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
 import { CardFields, type CardFieldsHandle } from './CardFields';
 import type { CardForm } from '../../api/types';
+import { IdentityDetailsSheet } from './IdentityDetailsSheet';
+import { missingDetails, type IdentityDetail } from './identityDetails';
 import './wallet.css';
 
 export interface DepositSheetProps {
@@ -33,18 +36,41 @@ export interface DepositSheetProps {
 const PRESETS: Cents[] = [2_500n, 5_000n, 10_000n, 25_000n];
 const FAILED = 'That payment didn’t go through. Try again.';
 
+/** The details sheet over this one, and what carries the deposit on once they're saved. */
+type DetailsRequest = { missing: IdentityDetail[]; resume: () => void };
+
 export function DepositSheet(props: DepositSheetProps) {
+  const [details, setDetails] = useState<DetailsRequest | null>(null);
   // A fresh sheet (amount, key, errors) every time it opens, like a SwiftUI sheet's @State.
   return (
-    <Sheet open={props.open} onClose={props.onClose} onExited={props.onExited} label={props.title ?? 'Add funds'} detent="medium">
-      <div className="ios-sheet">
-        <DepositBody {...props} />
-      </div>
-    </Sheet>
+    <>
+      <Sheet open={props.open} onClose={props.onClose} onExited={props.onExited} label={props.title ?? 'Add funds'} detent="medium">
+        <div className="ios-sheet">
+          <DepositBody {...props} askDetails={setDetails} />
+        </div>
+      </Sheet>
+      <IdentityDetailsSheet
+        open={details !== null}
+        missing={details?.missing ?? null}
+        onClose={() => setDetails(null)}
+        onDone={() => {
+          details?.resume();
+          setDetails(null);
+        }}
+      />
+    </>
   );
 }
 
-function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Add funds' }: DepositSheetProps) {
+function DepositBody({
+  onClose,
+  fixedAmount,
+  note,
+  onPaid,
+  resumeTo,
+  title = 'Add funds',
+  askDetails,
+}: DepositSheetProps & { askDetails: (request: DetailsRequest) => void }) {
   const app = useApp();
   const [amount, setAmount] = useState<Cents>(fixedAmount ?? 10_000n);
   const [custom, setCustom] = useState('');
@@ -146,6 +172,12 @@ function DepositBody({ onClose, fixedAmount, note, onPaid, resumeTo, title = 'Ad
           return fail(FAILED);
       }
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'IDENTITY_DETAILS_REQUIRED') {
+        // The first deposit: legal name, birthday and address, then this same deposit carries on.
+        setWorking(false);
+        askDetails({ missing: missingDetails(e.details.missing, app.user), resume: () => void submit() });
+        return;
+      }
       if (e instanceof ApiError && e.isDefiniteRefusal) key.current = newIdempotencyKey('deposit');
       fail(e instanceof Error ? e.message : FAILED);
     }

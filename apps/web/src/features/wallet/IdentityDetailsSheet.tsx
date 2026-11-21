@@ -1,7 +1,7 @@
 /**
  * OWNER: wallet. Port of IdentityDetailsSheet (apps/ios/Rip/Features/Wallet/IdentityDetails.swift):
- * sign-up skips the legal name, birthday and home address, so the ID check asks for whatever is
- * missing (IDENTITY_DETAILS_REQUIRED), then the wallet carries on with the check.
+ * sign-up skips the legal name, birthday and home address, so the first deposit (or, for older
+ * accounts, the ID check) asks for whatever is missing (IDENTITY_DETAILS_REQUIRED), then carries on.
  */
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';

@@ -86,6 +86,8 @@ export default function WalletView() {
   }, [load, holdingsVersion]);
 
   const withdrawable: Cents = wallet ? cents(wallet.withdrawableCents) : 0n;
+  // People check IDs by email (no SSN step). Older APIs only say how payouts work.
+  const manualKyc = (wallet?.kycMode ?? wallet?.payoutMode) === 'manual';
   const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
 
   const withdrawFooter = (() => {
@@ -109,7 +111,7 @@ export default function WalletView() {
         break;
       default:
         if (session.verificationUrl) openHosted(session.verificationUrl);
-        else if (wallet?.payoutMode === 'manual') setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
+        else if (manualKyc) setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
         else setIdMessage('Thanks. We’re checking your ID, which usually takes a few minutes.');
     }
     await load();
@@ -132,9 +134,9 @@ export default function WalletView() {
       switch (wallet?.kycStatus ?? 'none') {
         case 'none':
         case 'rejected':
-          if (wallet?.payoutMode === 'manual') {
+          if (manualKyc) {
             // People check IDs by email: nothing to type here.
-            if (wallet.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
+            if (wallet?.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
             else await checkIdentity(null);
             return;
           }

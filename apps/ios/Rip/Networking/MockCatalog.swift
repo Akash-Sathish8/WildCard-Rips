@@ -72,7 +72,7 @@ enum MockCatalog {
         let slug: String
         let name: String
         let tier: String
-        let audience: PackAudience
+        let audience: String
         let description: String
         let price: Int64
         let pool: [(item: Fragrance, weight: Int)]
@@ -83,7 +83,7 @@ enum MockCatalog {
     private struct File: Decodable {
         struct PackSpec: Decodable {
             let slug, name, tier, pool, description: String
-            let audience: PackAudience
+            let audience: String
             let price: Int64 // whole dollars
         }
         struct ItemSpec: Decodable {
@@ -162,17 +162,58 @@ enum MockCatalog {
         if let launched = f.launched { facts.append(ItemFact(label: "Launched", value: String(launched))) }
         if let gender = f.gender { facts.append(ItemFact(label: "For", value: gender == "unisex" ? "Everyone" : gender.capitalized)) }
         let photo = photo(for: f.key)
+        let subtitle = "\(f.conc.label) · \(f.ml) ml"
+        let highlight: String? = f.discontinued ? (f.year.map { "\($0) batch" } ?? "Discontinued") : (f.condition == .sealed ? nil : f.condition.label)
+        let display = ItemDisplay(
+            brand: f.brand, name: f.name, detail: subtitle, highlight: highlight,
+            scale: bottleScale(ml: f.ml), heightCm: bottleHeightCm(ml: f.ml),
+            art: ItemArt(kind: ItemArt.bottle, hints: [
+                "seed": .string("\(f.brand)|\(f.name)"), "family": .string(f.family.lowercased()),
+                "fill": .number(1), "travel": .flag(f.ml <= 15),
+            ])
+        )
         return ItemCard(
             id: id,
             categoryId: "fragrances",
             title: f.title,
-            subtitle: "\(f.conc.label) · \(f.ml) ml",
+            subtitle: subtitle,
             badges: badges,
             facts: facts,
             imageUrl: photo?.url,
             fmvCents: Cents(f.fmv),
-            imageCredit: photo?.credit
+            imageCredit: photo?.credit,
+            displayInfo: display
         )
+    }
+
+    /// The fragrance plug-in's manifest (packages/categories/fragrances), for the mock's /categories.
+    static let manifest = Category(
+        id: "fragrances", displayName: "Fragrances", noun: Noun(one: "bottle", many: "bottles"),
+        shelves: [Category.Shelf(id: "him", label: "For Him"), Category.Shelf(id: "her", label: "For Her", palette: "rose")],
+        art: ItemArt.bottle
+    )
+
+    /// bottleScale / bottleHeightCm in the fragrance plug-in.
+    static func bottleScale(ml: Int) -> Double {
+        switch ml {
+        case ...15: 0.5
+        case ...35: 0.66
+        case ...60: 0.78
+        case ...110: 0.9
+        case ...150: 1.0
+        default: 1.1
+        }
+    }
+
+    static func bottleHeightCm(ml: Int) -> Double {
+        switch ml {
+        case ...15: 7
+        case ...35: 8.5
+        case ...60: 10.5
+        case ...110: 13
+        case ...150: 14.5
+        default: 16
+        }
     }
 
     // MARK: Photos

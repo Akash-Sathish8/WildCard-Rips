@@ -75,7 +75,7 @@ struct PublicCollectionView: View {
                         Text(collection.totalValueCents.formatted)
                             .font(.ripValue)
                             .foregroundStyle(Theme.textPrimary)
-                        Text(collection.items.count == 1 ? "1 bottle" : "\(collection.items.count) bottles")
+                        Text(app.noun.count(collection.items.count))
                             .font(.ripFootnote)
                             .foregroundStyle(Theme.textTertiary)
                     }
@@ -92,7 +92,7 @@ struct PublicCollectionView: View {
                     }
 
                     if collection.items.isEmpty {
-                        Text("No bottles yet.")
+                        Text("No \(app.noun.many) yet.")
                             .font(.ripSubheadline)
                             .foregroundStyle(Theme.textSecondary)
                             .frame(maxWidth: .infinity)

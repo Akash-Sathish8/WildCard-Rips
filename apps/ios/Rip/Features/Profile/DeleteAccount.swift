@@ -2,10 +2,10 @@ import SwiftUI
 
 /// What deleting the account gives up, in words. The user reads this before confirming.
 enum DeleteAccountCopy {
-    static func message(balance: Cents, bottles: Int) -> String {
+    static func message(balance: Cents, bottles: Int, noun: Noun = Noun(one: "bottle", many: "bottles")) -> String {
         var losses: [String] = []
         if balance > .zero { losses.append("your \(balance.formatted) balance") }
-        if bottles > 0 { losses.append(bottles == 1 ? "1 bottle in your collection" : "\(bottles) bottles in your collection") }
+        if bottles > 0 { losses.append("\(noun.count(bottles)) in your collection") }
         let tail = "This can't be undone."
         guard !losses.isEmpty else { return "Your account and everything in it will be gone for good. \(tail)" }
         return "You'll give up \(losses.joined(separator: " and ")). Your account will be gone for good. \(tail)"
@@ -28,7 +28,7 @@ private struct DeleteAccountConfirmation: ViewModifier {
                 Button("Delete account", role: .destructive) { Task { await delete() } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(DeleteAccountCopy.message(balance: app.balance, bottles: bottles))
+                Text(DeleteAccountCopy.message(balance: app.balance, bottles: bottles, noun: app.noun))
             }
             .alert("Couldn't delete your account", isPresented: .constant(error != nil)) {
                 if needsSignIn {

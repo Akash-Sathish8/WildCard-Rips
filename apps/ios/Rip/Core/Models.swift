@@ -70,8 +70,74 @@ struct ItemCard: Codable, Hashable, Sendable, Identifiable {
     let fmvCents: Cents
     /// Attribution the image's license requires ("Photo: name / source / license"), if any.
     var imageCredit: String? = nil
+    /// How to lay the card out and draw the item (`display` in the JSON). Read it through `display`.
+    var displayInfo: ItemDisplay? = nil
 
-    // Fragrance facts (brand, size, family, ...) are read in BottleArt.swift.
+    enum CodingKeys: String, CodingKey {
+        case id, categoryId, title, subtitle, badges, facts, imageUrl, fmvCents, imageCredit
+        case displayInfo = "display"
+    }
+
+    /// The card's layout, the same for every category. A server from before `display` existed
+    /// sends none: then the title is the name and the subtitle the detail line.
+    var display: ItemDisplay {
+        displayInfo ?? ItemDisplay(brand: nil, name: title, detail: subtitle.isEmpty ? nil : subtitle, highlight: nil,
+                                   scale: 0.85, heightCm: nil, art: ItemArt(kind: ItemArt.object, hints: [:]))
+    }
+}
+
+/// How an item card is laid out, the same for every category (docs/api-contract.md `ItemDisplay`).
+struct ItemDisplay: Codable, Hashable, Sendable {
+    /// Small line above the name ("Creed").
+    var brand: String?
+    /// The big line ("Aventus").
+    var name: String
+    /// One line under the name ("Eau de Parfum · 100 ml").
+    var detail: String?
+    /// The one badge worth putting on the art ("Tester", "2010 batch").
+    var highlight: String?
+    /// How tall it stands next to others of its category: 1 = full size.
+    var scale: Double
+    /// Real height in cm (AR).
+    var heightCm: Double?
+    var art: ItemArt
+}
+
+/// The art kind and its hints. 'object' is any product's photo; 'bottle' adds the drawn bottle,
+/// glass and liquid. Kinds this build doesn't know draw as 'object'.
+struct ItemArt: Codable, Hashable, Sendable {
+    static let object = "object"
+    static let bottle = "bottle"
+
+    var kind: String
+    var hints: [String: ArtHint]
+
+    var isBottle: Bool { kind == Self.bottle }
+}
+
+/// One art hint: a string, number or flag.
+enum ArtHint: Codable, Hashable, Sendable {
+    case string(String), number(Double), flag(Bool)
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let b = try? c.decode(Bool.self) { self = .flag(b) }
+        else if let n = try? c.decode(Double.self) { self = .number(n) }
+        else { self = .string(try c.decode(String.self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let s): try c.encode(s)
+        case .number(let n): try c.encode(n)
+        case .flag(let b): try c.encode(b)
+        }
+    }
+
+    var string: String? { if case .string(let s) = self { s } else { nil } }
+    var number: Double? { if case .number(let n) = self { n } else { nil } }
+    var flag: Bool? { if case .flag(let b) = self { b } else { nil } }
 }
 
 struct BuybackOffer: Codable, Hashable, Sendable {
@@ -131,18 +197,6 @@ struct PullView: Codable, Hashable, Sendable, Identifiable {
 
 enum PackStatus: String, Codable, Sendable { case active, paused }
 
-/// Which shelf a pack sits on: the For Him tab or the For Her tab.
-enum PackAudience: String, Codable, Hashable, Sendable, CaseIterable {
-    case him, her
-
-    var label: String {
-        switch self {
-        case .him: "For Him"
-        case .her: "For Her"
-        }
-    }
-}
-
 struct PackSummary: Codable, Hashable, Sendable, Identifiable {
     let id: String
     let slug: String
@@ -150,7 +204,12 @@ struct PackSummary: Codable, Hashable, Sendable, Identifiable {
     let description: String?
     let categoryId: String
     let tier: String
-    let audience: PackAudience
+    /// The Packs-screen tab: one of its category's shelf ids, or "" for a one-shelf category.
+    var shelf: String? = nil
+    /// That shelf's label ("For Her"), or the category's name.
+    var shelfLabel: String? = nil
+    /// Pack box colours for its shelf ("standard", "rose").
+    var palette: String? = nil
     let priceCents: Cents
     let imageUrl: URL?
     let status: PackStatus
@@ -159,6 +218,9 @@ struct PackSummary: Codable, Hashable, Sendable, Identifiable {
     let poolSize: Int
     let chanceAtLeastPricePpm: Int
     let topItems: [ItemCard]
+
+    /// `categoryId:shelf`, the key the Packs screen stores and links by ("fragrances:her").
+    var shelfKey: String { "\(categoryId):\(shelf ?? "")" }
 }
 
 struct OddsRow: Codable, Hashable, Sendable {
@@ -186,7 +248,9 @@ struct PackDetail: Codable, Hashable, Sendable, Identifiable {
     let description: String?
     let categoryId: String
     let tier: String
-    let audience: PackAudience
+    var shelf: String? = nil
+    var shelfLabel: String? = nil
+    var palette: String? = nil
     let priceCents: Cents
     let imageUrl: URL?
     let status: PackStatus
@@ -202,8 +266,8 @@ struct PackDetail: Codable, Hashable, Sendable, Identifiable {
     let fairness: FairnessState?
 
     var summary: PackSummary {
-        PackSummary(id: id, slug: slug, name: name, description: description, categoryId: categoryId, tier: tier, audience: audience,
-                    priceCents: priceCents, imageUrl: imageUrl, status: status, evCents: evCents, evRatioBps: evRatioBps,
+        PackSummary(id: id, slug: slug, name: name, description: description, categoryId: categoryId, tier: tier,
+                    shelf: shelf, shelfLabel: shelfLabel, palette: palette, priceCents: priceCents, imageUrl: imageUrl, status: status, evCents: evCents, evRatioBps: evRatioBps,
                     poolSize: poolSize, chanceAtLeastPricePpm: chanceAtLeastPricePpm, topItems: topItems)
     }
 }
@@ -216,9 +280,38 @@ struct WalletTransaction: Codable, Hashable, Sendable, Identifiable {
     let createdAt: Date
 }
 
+/// A category as the apps see it (GET /categories, and with GET /packs): what an item is called,
+/// the Packs-screen shelves and how items are drawn. Everything category-specific comes from here.
 struct Category: Codable, Hashable, Sendable, Identifiable {
     let id: String
     let displayName: String
+    var noun: Noun? = nil
+    /// Tabs on the Packs screen. Empty: one tab, labelled with displayName.
+    var shelves: [Shelf]? = nil
+    var art: String? = nil
+
+    struct Shelf: Codable, Hashable, Sendable {
+        let id: String
+        let label: String
+        var palette: String? = nil
+    }
+}
+
+/// What items are called in copy, lower case: one "bottle", many "bottles".
+struct Noun: Codable, Hashable, Sendable {
+    let one: String
+    let many: String
+
+    static let item = Noun(one: "item", many: "items")
+
+    /// "1 bottle", "3 bottles".
+    func count(_ n: Int) -> String { "\(n) \(n == 1 ? one : many)" }
+    /// "a bottle", "an item".
+    var withArticle: String { "\(one.first.map { "aeiou".contains($0.lowercased()) } == true ? "an" : "a") \(one)" }
+    /// The app-wide noun: the category's when there is one, "item" once there are several.
+    static func app(_ categories: [Category]) -> Noun {
+        categories.count == 1 ? (categories[0].noun ?? .item) : .item
+    }
 }
 
 // MARK: - Responses
@@ -292,7 +385,7 @@ struct AddressUpdate: Encodable, Sendable, Hashable {
     var recipientName: String? = nil
 }
 struct CategoriesResponse: Codable, Sendable { let categories: [Category] }
-struct PacksResponse: Codable, Sendable { let packs: [PackSummary] }
+struct PacksResponse: Codable, Sendable { let packs: [PackSummary]; var categories: [Category]? = nil }
 struct PurchaseResponse: Codable, Sendable { let pull: PullView; let balanceCents: Cents; let replayed: Bool }
 struct PullsResponse: Codable, Sendable { let pulls: [PullView] }
 struct SellResponse: Codable, Sendable { let pull: PullView; let balanceCents: Cents; let soldForCents: Cents }
@@ -365,6 +458,10 @@ struct ShipQuote: Codable, Hashable, Sendable {
     let feeCents: Cents
     let address: ShipAddress?
     let blockedReason: Blocked?
+    /// Why the category can't ship to that region ("Fragrance ships by ground only"), when it says.
+    var blockedMessage: String? = nil
+    /// Hazardous goods (fragrance): ground shipping only.
+    var hazmat: Bool? = nil
 }
 struct ShipQuoteResponse: Codable, Sendable { let quote: ShipQuote }
 

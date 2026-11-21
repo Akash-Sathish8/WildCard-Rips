@@ -159,24 +159,43 @@ import Testing
 }
 
 @Suite struct FragranceArtTests {
-    private func card(size: Int, condition: String = "Sealed", family: String = "Woody", brand: String = "Creed", name: String = "Aventus") -> ItemCard {
+    private func card(size: Int, condition: String = "Sealed", family: String = "Woody", brand: String = "Creed", name: String = "Aventus", fill: Double = 1) -> ItemCard {
         ItemCard(
             id: "x", categoryId: "fragrances", title: "\(brand) \(name)", subtitle: "Eau de Parfum · \(size) ml",
             badges: [], facts: [
                 ItemFact(label: "Brand", value: brand), ItemFact(label: "Fragrance", value: name),
                 ItemFact(label: "Concentration", value: "Eau de Parfum"), ItemFact(label: "Size", value: "\(size) ml"),
                 ItemFact(label: "Condition", value: condition), ItemFact(label: "Family", value: family),
-            ], imageUrl: nil, fmvCents: Cents(100)
+            ], imageUrl: nil, fmvCents: Cents(100),
+            displayInfo: ItemDisplay(brand: brand, name: name, detail: nil, highlight: nil, scale: MockCatalog.bottleScale(ml: size), heightCm: nil,
+                                     art: ItemArt(kind: ItemArt.bottle, hints: ["seed": .string("\(brand)|\(name)"), "family": .string(family.lowercased()),
+                                                                               "fill": .number(fill), "travel": .flag(size <= 15)]))
         )
     }
 
-    @Test func readsFactsTheServerSends() {
+    @Test func readsTheDisplayTheServerSends() {
         let c = card(size: 100)
-        #expect(c.brand == "Creed")
-        #expect(c.fragranceName == "Aventus")
-        #expect(c.sizeMl == 100)
-        #expect(c.fillFraction == 1)
-        #expect(card(size: 100, condition: "Partial, 80% full").fillFraction == 0.8)
+        #expect(c.display.brand == "Creed")
+        #expect(c.display.name == "Aventus")
+        #expect(c.isBottle)
+        #expect(c.bottle.fill == 1)
+        #expect(card(size: 100, fill: 0.8).bottle.fill == 0.8)
+    }
+
+    @Test func itemsWithoutDisplayStillLayOut() {
+        let bare = ItemCard(id: "x", categoryId: "watches", title: "Rolex Submariner", subtitle: "41 mm", badges: [], facts: [], imageUrl: nil, fmvCents: Cents(100))
+        #expect(bare.display.name == "Rolex Submariner")
+        #expect(bare.display.detail == "41 mm")
+        #expect(!bare.isBottle)
+    }
+
+    @Test func decodesDisplayAndUnknownArtKinds() throws {
+        let json = #"{"id":"1","categoryId":"watches","title":"T","subtitle":"","badges":[],"facts":[],"imageUrl":null,"fmvCents":"100","display":{"brand":"Rolex","name":"Sub","detail":null,"highlight":null,"scale":0.7,"heightCm":4.1,"art":{"kind":"hologram","hints":{"tint":"steel","n":2,"on":true}}}}"#
+        let c = try JSONDecoder().decode(ItemCard.self, from: Data(json.utf8))
+        #expect(c.display.brand == "Rolex")
+        #expect(c.display.art.hints["n"]?.number == 2)
+        #expect(c.display.art.hints["on"]?.flag == true)
+        #expect(!c.isBottle)
     }
 
     @Test func sameLineSameBottleAcrossSizes() {
@@ -189,7 +208,7 @@ import Testing
         for pack in MockCatalog.packs {
             for entry in pack.pool {
                 let c = MockCatalog.card(for: entry.item, id: entry.item.key)
-                #expect(c.brand != nil && c.fragranceName != nil && c.sizeMl != nil && c.family != nil, "\(c.title)")
+                #expect(c.display.brand != nil && c.display.art.hints["family"]?.string != nil && c.isBottle, "\(c.title)")
             }
         }
     }
@@ -198,9 +217,9 @@ import Testing
 @Suite struct CatalogTests {
     @Test func eachShelfOnlyCarriesItsAudience() {
         let packs = MockCatalog.packs
-        #expect(Set(packs.map(\.audience)) == [.him, .her])
+        #expect(Set(packs.map(\.audience)) == ["him", "her"])
         for pack in packs {
-            let other = pack.audience == .him ? "women" : "men"
+            let other = pack.audience == "him" ? "women" : "men"
             #expect(!pack.pool.contains { $0.item.gender == other }, "\(pack.slug) carries \(other)'s bottles")
         }
     }
@@ -373,6 +392,7 @@ import Testing
         #expect(DeleteAccountCopy.message(balance: .zero, bottles: 0) == "Your account and everything in it will be gone for good. This can't be undone.")
         #expect(DeleteAccountCopy.message(balance: Cents(7_500), bottles: 0).hasPrefix("You'll give up your $75.00 balance. "))
         #expect(DeleteAccountCopy.message(balance: .zero, bottles: 1).hasPrefix("You'll give up 1 bottle in your collection. "))
+        #expect(DeleteAccountCopy.message(balance: .zero, bottles: 2, noun: Noun(one: "watch", many: "watches")).hasPrefix("You'll give up 2 watches in your collection. "))
         #expect(DeleteAccountCopy.message(balance: Cents(1_250), bottles: 3).hasPrefix("You'll give up your $12.50 balance and 3 bottles in your collection. "))
     }
 
@@ -385,13 +405,12 @@ import Testing
 
 @Suite struct ShelfLayoutTests {
     @Test func bottlesStandAsTallAsTheirSize() {
-        #expect(ShelfLayout.scale(sizeMl: 8) < ShelfLayout.scale(sizeMl: 30))
-        #expect(ShelfLayout.scale(sizeMl: 30) < ShelfLayout.scale(sizeMl: 50))
-        #expect(ShelfLayout.scale(sizeMl: 50) < ShelfLayout.scale(sizeMl: 100))
-        #expect(ShelfLayout.scale(sizeMl: 100) < ShelfLayout.scale(sizeMl: 125))
-        #expect(ShelfLayout.scale(sizeMl: 125) < ShelfLayout.scale(sizeMl: 250))
-        #expect(ShelfLayout.scale(sizeMl: 100) == ShelfLayout.scale(sizeMl: 75))
-        #expect(ShelfLayout.scale(sizeMl: nil) < 1)
+        // The category sends the scale (fragrance: from the size); the shelf keeps it in range.
+        #expect(MockCatalog.bottleScale(ml: 8) < MockCatalog.bottleScale(ml: 50))
+        #expect(MockCatalog.bottleScale(ml: 100) == MockCatalog.bottleScale(ml: 75))
+        #expect(ShelfLayout.scale(0.5) == 0.5)
+        #expect(ShelfLayout.scale(3) == ShelfLayout.maxScale)
+        #expect(ShelfLayout.scale(nil) < 1)
     }
 
     @Test func aCollectionFillsShelvesOfFourInOrder() {
@@ -428,7 +447,7 @@ import Testing
             var previousRight = CGFloat(0)
             for place in 0..<ShelfLayout.perShelf {
                 // The largest size, the worst case, in every place.
-                let scale = ShelfLayout.scale(sizeMl: 250)
+                let scale = ShelfLayout.maxScale
                 let c = m.center(place: place, scale: scale)
                 let left = c.x - m.bottleWidth(scale: scale) / 2
                 let right = c.x + m.bottleWidth(scale: scale) / 2

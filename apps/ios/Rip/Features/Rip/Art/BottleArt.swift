@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// How to draw one fragrance. Derived from the item's facts, so the same line
+/// How to draw one fragrance. Derived from the item's art hints, so the same line
 /// (brand + name) always gets the same bottle, the way a house keeps its flacon
 /// across sizes. Silhouettes are plain geometric archetypes, not any house's design.
 struct BottleSpec: Hashable, Sendable {
@@ -40,43 +40,24 @@ struct BottleSpec: Hashable, Sendable {
 }
 
 extension ItemCard {
-    func fact(_ label: String) -> String? {
-        facts.first { $0.label.caseInsensitiveCompare(label) == .orderedSame }?.value
-    }
+    /// Drawn as a bottle (glass, liquid, the drawn fallback); everything else is its photo.
+    var isBottle: Bool { display.art.isBottle }
 
-    var brand: String? { fact("Brand") }
-    var fragranceName: String? { fact("Fragrance") }
-    var concentration: String? { fact("Concentration") }
-    var sizeLabel: String? { fact("Size") }
-    var sizeMl: Int? { sizeLabel.flatMap { Int($0.split(separator: " ").first ?? "") } }
-    var condition: String? { fact("Condition") }
-    var family: String? { fact("Family") }
-
-    /// "Partial, 80% full" -> 0.8; everything else is a full bottle.
-    var fillFraction: Double {
-        guard let c = condition, c.lowercased().hasPrefix("partial"),
-              let pct = c.split(whereSeparator: { !$0.isNumber }).first.flatMap({ Double($0) }) else { return 1 }
-        return min(max(pct / 100, 0.05), 1)
-    }
-
-    /// The one badge worth showing on the art: rarity of the bottle itself, then condition.
-    var highlightBadge: String? {
-        if badges.contains("Discontinued") { return badges.first { $0.hasSuffix(" batch") } ?? "Discontinued" }
-        if let c = condition, c != "Sealed" { return c.split(separator: ",").first.map(String.init) }
-        return nil
-    }
-
+    /// How to draw this item's bottle, from its category's art hints (`seed`, `family`, `fill`,
+    /// `travel`). The same seed always draws the same bottle, on every device.
     var bottle: BottleSpec {
-        let h = BottleSpec.hash("\(brand ?? title)|\(fragranceName ?? "")")
+        let d = display
+        let hints = d.art.hints
+        let h = BottleSpec.hash(hints["seed"]?.string ?? "\(d.brand ?? title)|\(d.name)")
         let shapes: [BottleSpec.Silhouette] = [.tower, .block, .flask, .orb, .faceted]
         let caps = BottleSpec.Cap.allCases
-        let family = family?.lowercased()
+        let family = hints["family"]?.string?.lowercased()
         return BottleSpec(
-            silhouette: (sizeMl ?? 100) <= 15 ? .travel : shapes[Int(h % UInt64(shapes.count))],
+            silhouette: hints["travel"]?.flag == true ? .travel : shapes[Int(h % UInt64(shapes.count))],
             cap: caps[Int((h >> 8) % UInt64(caps.count))],
             juice: BottleSpec.juice(forFamily: family),
             smoked: family == "leather" || (h >> 16) % 7 == 0,
-            fill: fillFraction
+            fill: min(max(hints["fill"]?.number ?? 1, 0.05), 1)
         )
     }
 }
@@ -432,7 +413,7 @@ struct BottleThumb: View {
     var body: some View {
         ZStack {
             Color(hex: 0x16161A)
-            RadialGradient(colors: [item.bottle.juice.opacity(0.22), .clear], center: UnitPoint(x: 0.5, y: 0.6), startRadius: 0, endRadius: 40)
+            RadialGradient(colors: [item.stageTint.opacity(0.22), .clear], center: UnitPoint(x: 0.5, y: 0.6), startRadius: 0, endRadius: 40)
             ItemVisual(item: item).padding(.vertical, 5)
         }
         .aspectRatio(1, contentMode: .fit)

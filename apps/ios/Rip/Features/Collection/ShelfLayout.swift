@@ -8,18 +8,15 @@ nonisolated enum ShelfLayout {
     /// Shelves on the wall however small the collection: an empty wall still reads as shelving.
     static let minimumShelves = 3
 
+    /// The tallest an item stands (the layout below is sized for it).
+    static let maxScale: CGFloat = 1.1
+
     /// Photos are all cut to the same pixel height, so a travel spray and a 200 ml bottle
-    /// would stand equally tall. The real size is what sets height here.
-    static func scale(sizeMl: Int?) -> CGFloat {
-        guard let ml = sizeMl else { return 0.85 }
-        switch ml {
-        case ...15: return 0.50
-        case ...35: return 0.66
-        case ...60: return 0.78
-        case ...110: return 0.90
-        case ...150: return 1.00
-        default: return 1.10
-        }
+    /// would stand equally tall. The category sets each item's real size as `display.scale`
+    /// (1 = full size); this keeps it within what a shelf fits.
+    static func scale(_ scale: Double?) -> CGFloat {
+        guard let scale, scale.isFinite else { return 0.85 }
+        return min(maxScale, max(0.1, CGFloat(scale)))
     }
 
     /// Splits a collection into shelves, in order.

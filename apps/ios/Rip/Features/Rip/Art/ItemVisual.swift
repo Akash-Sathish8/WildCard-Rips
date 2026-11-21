@@ -16,6 +16,18 @@ actor ImagePipeline {
     }()
 
     private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+    private var maps: [URL: Task<SurfaceMaps?, Never>] = [:]
+
+    /// The photo's glass maps (GlassMaps), built once per photo, off the main actor.
+    func surfaceMaps(for url: URL) async -> SurfaceMaps? {
+        if let running = maps[url] { return await running.value }
+        let task = Task<SurfaceMaps?, Never> {
+            guard let image = await self.image(for: url) else { return nil }
+            return await Task.detached(priority: .userInitiated) { GlassMaps.maps(for: image) }.value
+        }
+        maps[url] = task
+        return await task.value
+    }
 
     nonisolated func cached(_ url: URL) -> UIImage? {
         Self.memory.object(forKey: url as NSURL)
@@ -55,19 +67,34 @@ struct ItemVisual: View {
     /// 0...1: a band of light crossing the glass, left to right, once. nil = none. Animate it
     /// for the moment a light finds the bottle.
     var glint: Double? = nil
+    /// Draw the photo as glass (GlassShaders.metal): lens, lit rim, key light, a liquid that
+    /// stays level, the glint bending round the curve. nil = the flat photo.
+    var glass: GlassStyle? = nil
 
     @State private var photo: UIImage?
+    @State private var maps: SurfaceMaps?
     /// The photo was asked for and didn't come.
     @State private var photoMissing = false
+
+    /// Glass and liquid are for bottles; any other product is its flat photo.
+    private var glassStyle: GlassStyle? { item.isBottle ? glass : nil }
 
     var body: some View {
         ZStack(alignment: .bottom) {
             if let photo {
-                PhotoBottle(image: photo, tilt: tilt, reflection: reflection, glint: glint)
+                PhotoBottle(image: photo, tilt: tilt, reflection: reflection, glint: glint, glass: glassStyle.flatMap { style in maps.map { (style, $0) } })
                     .transition(.blurReplace)
             } else if drawnWhileLoading || item.imageUrl == nil || photoMissing {
-                BottleArt(spec: item.bottle, tilt: tilt, slosh: slosh)
-                    .transition(.blurReplace)
+                Group {
+                    if item.isBottle {
+                        BottleArt(spec: item.bottle, tilt: tilt, slosh: slosh)
+                    } else if let kind = item.productKind {
+                        ProductArt(item: item, kind: kind)
+                    } else {
+                        ObjectArt(item: item)
+                    }
+                }
+                .transition(.blurReplace)
             }
         }
         .animation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.28).paced, value: photo != nil)
@@ -78,6 +105,47 @@ struct ItemVisual: View {
             photo = await ImagePipeline.shared.image(for: url)
             photoMissing = photo == nil
         }
+        .task(id: GlassKey(url: item.imageUrl, on: glassStyle != nil)) {
+            maps = nil
+            guard glassStyle != nil, let url = item.imageUrl else { return }
+            maps = await ImagePipeline.shared.surfaceMaps(for: url)
+        }
+    }
+}
+
+/// The stand-in for an item without a photo (or while it loads) in categories whose art is
+/// 'object': a neutral display block with the brand's initial, standing on the bottom edge.
+/// Works for any product, so a new category draws something sensible with no art of its own.
+/// Port: ObjectArt.tsx.
+struct ObjectArt: View {
+    let item: ItemCard
+
+    private var initial: String {
+        let d = item.display
+        return (d.brand ?? d.name).trimmingCharacters(in: .whitespaces).first.map { String($0).uppercased() } ?? "•"
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            let w = side * 0.6
+            let h = side * 0.74
+            RoundedRectangle(cornerRadius: side * 0.11, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x9A9AA3).opacity(0.55), Color(hex: 0x3C3C44).opacity(0.55)],
+                                     startPoint: .top, endPoint: UnitPoint(x: 0.4, y: 1)))
+                .overlay {
+                    RoundedRectangle(cornerRadius: side * 0.11, style: .continuous)
+                        .strokeBorder(.white.opacity(0.22), lineWidth: max(side * 0.008, 0.5))
+                }
+                .overlay {
+                    Text(initial)
+                        .font(.system(size: side * 0.3, design: .serif))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+                .frame(width: w, height: h)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -88,9 +156,86 @@ private struct PhotoBottle: View {
     var tilt: CGSize
     var reflection: Double = 0
     var glint: Double? = nil
+    /// Glass on, with its maps (loaded).
+    var glass: (GlassStyle, SurfaceMaps)? = nil
+
+    /// When the liquid was last kicked, and how hard.
+    @State private var kickAt: Date?
+    @State private var kick: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
+        Group {
+            if let (style, maps) = glass, let normals = maps.normalsImage, let regions = maps.regionsImage {
+                glassy(shape, style: style, maps: maps, normals: normals, regions: regions)
+            } else {
+                flat(shape)
+            }
+        }
+        // The reveal's glint arriving: the bottle has just come forward, the juice swings.
+        .onChange(of: (glint ?? 0) > 0.01) { _, started in
+            if started, glass != nil { kickNow(2.2) }
+        }
+        .onAppear {
+            // In a sheet (no glint): one push as the card lands.
+            if glass != nil, glint == nil { kickNow(1.6, after: 0.38) }
+        }
+    }
+
+    private func kickNow(_ strength: Double, after delay: Double = 0) {
+        guard !reduceMotion else { return }
+        Task { @MainActor in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            kick = strength
+            kickAt = Date()
+        }
+    }
+
+    /// The photo as glass: the shader over the fitted photo, re-drawn only while the juice moves.
+    private func glassy(_ shape: some View, style: GlassStyle, maps: SurfaceMaps, normals: CGImage, regions: CGImage) -> some View {
+        let lean = reduceMotion ? 0 : Double(tilt.width) * 0.32
+        let since = kickAt.map { Date().timeIntervalSince($0) } ?? 99
+        return TimelineView(.animation(paused: reduceMotion || since > 4)) { timeline in
+            let t = kickAt.map { timeline.date.timeIntervalSince($0) } ?? 99
+            let swing = Slosh.afterKick(t, kick: kick)
+            let speed = abs(Slosh.afterKick(t + 0.01, kick: kick) - swing) / 0.01
+            shape
+                .layerEffect(ShaderLibrary.bottleGlass(
+                    .boundingRect,
+                    .image(Image(decorative: normals, scale: 1)),
+                    .image(Image(decorative: regions, scale: 1)),
+                    .float2(Float(reduceMotion ? 0 : tilt.width), Float(reduceMotion ? 0 : tilt.height)),
+                    .float(Float(glint ?? -10)),
+                    .float(Float(-lean + swing)),
+                    .float(Float(min(1, speed / 1.5))),
+                    .color(style.env),
+                    .float(Float(style.envStrength)),
+                    .float(Float(style.dispersion)),
+                    .float(Float(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1000))),
+                    .float2(Float(maps.bodyTop), Float(maps.bodyBottom)),
+                    .color(Color(red: maps.tint.0, green: maps.tint.1, blue: maps.tint.2)),
+                    .float(Float(maps.liquid))
+                ), maxSampleOffset: CGSize(width: 12, height: 12))
+        }
+        .overlay(alignment: .bottom) { mirror(shape) }
+        .rotation3DEffect(.degrees(Double(tilt.width) * 7), axis: (0, 1, 0), anchor: .bottom, perspective: 0.5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private func mirror(_ shape: some View) -> some View {
+        if reflection > 0 {
+            shape
+                .mask(LinearGradient(colors: [.clear, .white], startPoint: UnitPoint(x: 0.5, y: 0.5), endPoint: .bottom))
+                .scaleEffect(x: 1, y: -1, anchor: .bottom)
+                .opacity(reflection)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func flat(_ shape: some View) -> some View {
         shape
             .overlay(alignment: .bottom) {
                 if reflection > 0 {
@@ -136,4 +281,19 @@ private struct PhotoBottle: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .accessibilityHidden(true)
     }
+}
+
+/// How the glass is lit: the environment's colour (the vault's tier light; a soft studio white
+/// in sheets), how strongly it catches the rim, and the colour split for the top tiers.
+struct GlassStyle: Equatable {
+    var env: Color
+    var envStrength: Double
+    var dispersion: Double
+
+    static let studio = GlassStyle(env: Color(red: 0.92, green: 0.94, blue: 0.96), envStrength: 0.55, dispersion: 0)
+}
+
+private struct GlassKey: Equatable {
+    let url: URL?
+    let on: Bool
 }

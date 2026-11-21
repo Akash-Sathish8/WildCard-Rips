@@ -8,7 +8,7 @@ private struct PackHero: View {
     @State private var tilt = TiltMotion()
 
     var body: some View {
-        let theme = PackTheme.forTier(detail.tier, audience: detail.audience)
+        let theme = PackTheme.forTier(detail.tier, palette: detail.palette)
         // The layout size is fixed by the frame alone; decorative layers live in
         // background/overlay so they can never widen the scroll content.
         Color.clear
@@ -16,7 +16,7 @@ private struct PackHero: View {
             .frame(height: 336)
             .background { PackPanel(theme: theme, spotRadius: 260) }
             .overlay {
-                PackArt(name: detail.name, tier: detail.tier, audience: detail.audience, heroURL: detail.topItems.first?.imageUrl,
+                PackArt(name: detail.name, tier: detail.tier, palette: detail.palette, heroURL: detail.topItems.first?.imageUrl,
                         tilt: tilt.tilt, sheen: .idle(delay: 0))
                     .frame(width: 216)
                     .rotation3DEffect(.degrees(Double(tilt.tilt.width) * 8), axis: (0, 1, 0), perspective: 0.6)

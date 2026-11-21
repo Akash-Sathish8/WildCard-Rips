@@ -11,7 +11,7 @@ struct HowItWorksView: View {
     var onFinish: () async -> Void
 
     @Environment(AppModel.self) private var app
-    @State private var page = Demo.explainerPage.map { min(max($0, 0), HowItWorksView.pages.count - 1) } ?? 0
+    @State private var page = Demo.explainerPage.map { min(max($0, 0), HowItWorksView.pageCount - 1) } ?? 0
     @State private var finishing = false
     @State private var showFairness = false
 
@@ -23,19 +23,24 @@ struct HowItWorksView: View {
     }
     enum Art { case packs, rip, verified, choices, fair }
 
-    static let pages: [Page] = [
-        Page(id: 0, title: "Pick a pack", body: "Real bottles, chance to win big on every pull.", art: .packs),
-        Page(id: 1, title: "Rip it open", body: "Each rip pulls one bottle by the pack's odds.", art: .rip),
-        Page(id: 2, title: "Keep, sell, or ship", body: "Keep it, sell it back for instant credit, or ship it home.", art: .choices),
-        Page(id: 3, title: "Verified real", body: "All perfume is real and authenticated.", art: .verified),
-        Page(id: 4, title: "Provable Odds", body: "Every pull is locked before you pay. Check it yourself.", art: .fair),
-    ]
+    /// The explainer's pages, worded for what the packs hold ("bottle", "watch", or "item" across several categories).
+    static func pages(_ noun: Noun) -> [Page] {
+        [
+            Page(id: 0, title: "Pick a pack", body: "Real \(noun.many), chance to win big on every pull.", art: .packs),
+            Page(id: 1, title: "Rip it open", body: "Each rip pulls one \(noun.one) by the pack's odds.", art: .rip),
+            Page(id: 2, title: "Keep, sell, or ship", body: "Keep it, sell it back for instant credit, or ship it home.", art: .choices),
+            Page(id: 3, title: "Verified real", body: "Every \(noun.one) is real and authenticated.", art: .verified),
+            Page(id: 4, title: "Provable Odds", body: "Every pull is locked before you pay. Check it yourself.", art: .fair),
+        ]
+    }
+    static let pageCount = 5
+    private var pages: [Page] { Self.pages(app.noun) }
 
-    private var isLast: Bool { page == Self.pages.count - 1 }
+    private var isLast: Bool { page == Self.pageCount - 1 }
 
     var body: some View {
         TabView(selection: $page) {
-            ForEach(Self.pages) { p in
+            ForEach(pages) { p in
                 PageView(page: p, isCurrent: page == p.id, onFairness: { showFairness = true })
                     .tag(p.id)
             }
@@ -167,7 +172,9 @@ private struct RipArt: View {
             ItemFact(label: "Concentration", value: "Eau de Parfum"), ItemFact(label: "Size", value: "100 ml"),
             ItemFact(label: "Condition", value: "Sealed"), ItemFact(label: "Family", value: "Woody"),
         ],
-        imageUrl: MockCatalog.photo(for: "creed-aventus-edp-100")?.url, fmvCents: Cents(49_500)
+        imageUrl: MockCatalog.photo(for: "creed-aventus-edp-100")?.url, fmvCents: Cents(49_500),
+        displayInfo: ItemDisplay(brand: "Creed", name: "Aventus", detail: "Eau de Parfum · 100 ml", highlight: nil, scale: 0.9, heightCm: 13,
+                                 art: ItemArt(kind: ItemArt.bottle, hints: ["seed": .string("Creed|Aventus"), "family": .string("woody"), "fill": .number(1), "travel": .flag(false)]))
     )
 
     var body: some View {

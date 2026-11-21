@@ -30,9 +30,11 @@ struct ItemFrontCard: View {
     var tilt: CGSize = .zero
     /// Extra liquid lean, -1...1, for the swing after a flip.
     var slosh: CGFloat = 0
+    /// Draw the photo as glass, lit by the rarity's colour (the collection's item sheet).
+    var glass = false
 
     var body: some View {
-        let spec = item.bottle
+        let tint = item.stageTint
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
@@ -41,7 +43,7 @@ struct ItemFrontCard: View {
                 ZStack {
                     LinearGradient(colors: [Color(hex: 0x1C1C20), Color(hex: 0x0C0C0E)], startPoint: .top, endPoint: .bottom)
                     RadialGradient(
-                        colors: [spec.juice.opacity(0.30), spec.juice.opacity(0.06), .clear],
+                        colors: [tint.opacity(0.30), tint.opacity(0.06), .clear],
                         center: UnitPoint(x: 0.5 + tilt.width * 0.06, y: 0.62), startRadius: 0, endRadius: w * 0.62
                     )
                     // Plinth line the bottle stands on
@@ -50,14 +52,16 @@ struct ItemFrontCard: View {
                         .frame(height: max(h / 400, 0.75))
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, h * 0.05)
-                    ItemVisual(item: item, tilt: tilt, slosh: slosh)
+                    ItemVisual(item: item, tilt: tilt, slosh: slosh,
+                               glass: glass ? GlassStyle(env: rarity.highlight, envStrength: 0.7,
+                                                         dispersion: rarity == .legendary ? 1 : rarity == .epic ? 0.6 : 0) : nil)
                         .padding(.top, h * 0.07)
                         .padding(.bottom, h * 0.05)
                         .padding(.horizontal, w * 0.14)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 .overlay(alignment: .topLeading) {
-                    if let badge = item.highlightBadge {
+                    if let badge = item.display.highlight {
                         Text(badge.uppercased())
                             .font(.system(size: w * 0.036, weight: .semibold))
                             .tracking(w * 0.004)
@@ -72,17 +76,17 @@ struct ItemFrontCard: View {
 
                 // Label
                 VStack(alignment: .leading, spacing: h * 0.004) {
-                    Text((item.brand ?? "").uppercased())
+                    Text((item.display.brand ?? "").uppercased())
                         .font(.system(size: w * 0.04, weight: .semibold))
                         .tracking(w * 0.008)
                         .opacity(0.55)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text(item.fragranceName ?? item.title)
+                    Text(item.display.name)
                         .font(.system(size: w * 0.088, weight: .regular, design: .serif))
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
-                    Text([item.concentration, item.sizeLabel].compactMap(\.self).joined(separator: " · "))
+                    Text(item.display.detail ?? "")
                         .font(.system(size: w * 0.038, weight: .medium))
                         .opacity(0.55)
                         .lineLimit(1)

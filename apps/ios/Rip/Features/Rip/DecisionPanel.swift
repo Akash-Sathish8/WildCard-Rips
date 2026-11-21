@@ -111,13 +111,13 @@ struct DecisionPanel: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                if let brand = pull.item.brand {
+                if let brand = pull.item.display.brand {
                     Text(brand.uppercased())
                         .font(.ripCaption)
                         .tracking(1.4)
                         .foregroundStyle(rarity.highlight.opacity(0.85))
                 }
-                Text(pull.item.fragranceName ?? pull.item.title)
+                Text(pull.item.display.name)
                     .font(.system(.largeTitle, design: .serif))
                     .foregroundStyle(Theme.stageText)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
@@ -134,7 +134,8 @@ struct DecisionPanel: View {
     }
 
     private var metaLine: String {
-        [pull.item.concentration, pull.item.sizeLabel, pull.item.condition]
+        // The detail line plus the first badge (fragrance: "Eau de Parfum · 100 ml · Sealed").
+        [pull.item.display.detail, pull.item.badges.first]
             .compactMap(\.self)
             .joined(separator: " · ")
     }

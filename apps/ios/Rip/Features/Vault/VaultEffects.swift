@@ -211,10 +211,14 @@ struct VaultGlow: View, Animatable {
     var tint: RGB
     /// Reduce Motion: the light holds still.
     var still = false
+    /// 0...1 the caustic pool at the bottle's foot, its colour, and where the floor is (in mouth radii).
+    var caustic: Double = 0
+    var juice: Color = .white
+    var floorY: Double = 1.1
 
-    var animatableData: AnimatablePair<Double, RGB> {
-        get { AnimatablePair(light, tint) }
-        set { light = newValue.first; tint = newValue.second }
+    var animatableData: AnimatablePair<Double, AnimatablePair<RGB, Double>> {
+        get { AnimatablePair(light, AnimatablePair(tint, caustic)) }
+        set { light = newValue.first; tint = newValue.second.first; caustic = newValue.second.second }
     }
 
     var body: some View {
@@ -226,7 +230,10 @@ struct VaultGlow: View, Animatable {
                     .float(still ? 12 : atmosphereClock(Demo.clock(timeline.date))),
                     .float(light),
                     .float(1 / atmosphereSpan),
-                    .color(tint.color)
+                    .color(tint.color),
+                    .float(caustic),
+                    .color(juice),
+                    .float(floorY)
                 ))
         }
         .frame(width: d * atmosphereSpan, height: d * atmosphereSpan)

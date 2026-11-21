@@ -3,6 +3,7 @@ import SwiftUI
 /// The shelves: every bottle you own, four to a shelf. The wall gains a shelf as the
 /// collection grows, and scrolls with the page.
 struct CollectionShelves: View {
+    @Environment(AppModel.self) private var app
     let pulls: [PullView]
     /// False until the first load lands; the shelves stand empty meanwhile.
     let loaded: Bool
@@ -37,7 +38,7 @@ struct CollectionShelves: View {
         if !loaded {
             ProgressView().tint(palette.wallText)
         } else if pulls.isEmpty {
-            Text("Bottles you keep stand here.")
+            Text("\(app.noun.many.capitalized) you keep stand here.")
                 .font(.ripSubheadline)
                 .foregroundStyle(palette.wallText)
                 .multilineTextAlignment(.center)
@@ -60,7 +61,7 @@ private struct ShelfRow: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(pulls.enumerated()), id: \.element.id) { place, pull in
-                let scale = ShelfLayout.scale(sizeMl: pull.item.sizeMl)
+                let scale = ShelfLayout.scale(pull.item.display.scale)
                 ShelfBottle(pull: pull, palette: palette) { onSelect(pull) }
                     .frame(width: metrics.bottleWidth(scale: scale), height: metrics.height(scale: scale))
                     .entrance(visible, index: index * ShelfLayout.perShelf + place, reduceMotion: reduceMotion)

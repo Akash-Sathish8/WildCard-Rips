@@ -104,6 +104,71 @@ enum VaultLight {
     }
 }
 
+// MARK: - Finishes
+
+/// The metal a pack's vault is made of: Deuce steel, Jack bronze, King gold, Ace obsidian and
+/// gold. Only the metal changes; the brand's lights, the mines and the explosion are the same on
+/// every finish. Values match apps/web/src/features/vault/metrics.ts (FINISHES).
+struct VaultFinish: Equatable, Sendable {
+    enum ID: String, Sendable { case steel, bronze, gold, obsidian }
+    let id: ID
+    let frameA: UInt32, frameB: UInt32
+    let hingeA: UInt32, hingeB: UInt32
+    let boltA: UInt32, boltB: UInt32
+    let faceA: UInt32, faceB: UInt32
+    let dial: UInt32, hub: UInt32
+    /// The engraving cut into the frame and the door.
+    let engrave: UInt32, engraveAlpha: Double
+    /// A second, finer guilloché band on the door (gold and obsidian).
+    let guilloche: Bool
+    /// The W on the hub.
+    let mark: UInt32
+    /// The thin lines on the frame's and the door's edges (an inlay on the better vaults).
+    let edge: UInt32, edgeBoost: Double
+
+    static let steel = VaultFinish(id: .steel, frameA: 0x1A2620, frameB: 0x0B110D, hingeA: 0x3A4A42, hingeB: 0x141C18,
+                                   boltA: 0xB7C7BF, boltB: 0x56665E, faceA: 0x1A2821, faceB: 0x09100C, dial: 0x060A08, hub: 0x070B09,
+                                   engrave: 0x40DD9E, engraveAlpha: 0.1, guilloche: false, mark: 0xFFFFFF, edge: 0xFFFFFF, edgeBoost: 1)
+    static let bronze = VaultFinish(id: .bronze, frameA: 0x2C2118, frameB: 0x100B07, hingeA: 0x5E4834, hingeB: 0x221911,
+                                    boltA: 0xD2AB7F, boltB: 0x6E5137, faceA: 0x2E2218, faceB: 0x0E0A06, dial: 0x0A0705, hub: 0x0B0806,
+                                    engrave: 0xC98C4C, engraveAlpha: 0.13, guilloche: false, mark: 0xF4E3CC, edge: 0xF0C99A, edgeBoost: 1.4)
+    static let gold = VaultFinish(id: .gold, frameA: 0x7A5F26, frameB: 0x231908, hingeA: 0xA48236, hingeB: 0x3B2C10,
+                                  boltA: 0xF6E09A, boltB: 0x9D7C34, faceA: 0x46361A, faceB: 0x140E05, dial: 0x0D0904, hub: 0x0E0A05,
+                                  engrave: 0xF3D27E, engraveAlpha: 0.2, guilloche: true, mark: 0xFFF4D6, edge: 0xFFE39A, edgeBoost: 2)
+    static let obsidian = VaultFinish(id: .obsidian, frameA: 0x18181F, frameB: 0x040406, hingeA: 0x2E2E37, hingeB: 0x0D0D11,
+                                      boltA: 0xECCB72, boltB: 0x8C6C2A, faceA: 0x14141B, faceB: 0x020203, dial: 0x020203, hub: 0x020203,
+                                      engrave: 0xD9B45A, engraveAlpha: 0.22, guilloche: true, mark: 0xF3D27E, edge: 0xE9C46A, edgeBoost: 3)
+
+    static func named(_ id: String?) -> VaultFinish? {
+        switch id {
+        case "steel": .steel
+        case "bronze": .bronze
+        case "gold": .gold
+        case "obsidian": .obsidian
+        default: nil
+        }
+    }
+
+    /// The vault a pack opens in: by its tier, or by its price when the tier is unknown.
+    static func forPack(tier: String?, price: Cents?) -> VaultFinish {
+        switch tier?.lowercased() {
+        case "minis": return .steel
+        case "starter": return .bronze
+        case "core": return .gold
+        case "elite": return .obsidian
+        default:
+            let p = price?.value ?? 0
+            if p >= 25_000 { return .obsidian }
+            if p >= 10_000 { return .gold }
+            if p >= 2_500 { return .bronze }
+            return .steel
+        }
+    }
+
+    /// The edge lines' colour at a base opacity, boosted on the better vaults.
+    func edgeColor(_ base: Double) -> Color { Color(hex: edge, opacity: min(1, base * edgeBoost)) }
+}
+
 // MARK: - Frame
 
 /// The fixed ring the door sits in: engraved steel and two hinges, which the blast tears off.
@@ -112,6 +177,7 @@ struct VaultFrameBody: View {
     var hingesOff: Bool
     /// 0...1: soot around the mouth once the door has been blown out of it.
     var scorch: Double = 0
+    var finish: VaultFinish = .steel
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -119,15 +185,15 @@ struct VaultFrameBody: View {
         let outer = d * VaultMetrics.frame
         ZStack {
             Circle()
-                .fill(RadialGradient(colors: [Color(hex: 0x1A2620), Color(hex: 0x0B110D)],
+                .fill(RadialGradient(colors: [Color(hex: finish.frameA), Color(hex: finish.frameB)],
                                      center: UnitPoint(x: 0.35, y: 0.22), startRadius: 0, endRadius: outer * 0.75))
             GuillocheRosette(loops: 28, layers: 4, inner: 0.82, amplitude: 0.06)
-                .stroke(Brand.green.opacity(0.10), lineWidth: 0.5)
+                .stroke(Color(hex: finish.engrave, opacity: finish.engraveAlpha), lineWidth: 0.5)
             Circle()
                 .fill(RadialGradient(colors: [.black.opacity(0.85), .black.opacity(0.5), .clear],
                                      center: .center, startRadius: d * 0.5, endRadius: outer * 0.5))
                 .opacity(scorch)
-            Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+            Circle().strokeBorder(finish.edgeColor(0.12), lineWidth: 1)
             Circle().strokeBorder(Brand.edge, lineWidth: max(1, d * 0.005)).opacity(0.35 - 0.2 * scorch)
                 .padding(d * 0.035)
         }
@@ -136,7 +202,7 @@ struct VaultFrameBody: View {
             ForEach([-1.0, 1.0], id: \.self) { side in
                 let flung = hingesOff && !reduceMotion
                 RoundedRectangle(cornerRadius: d * 0.02, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(hex: 0x3A4A42), Color(hex: 0x141C18)], startPoint: .top, endPoint: .bottom))
+                    .fill(LinearGradient(colors: [Color(hex: finish.hingeA), Color(hex: finish.hingeB)], startPoint: .top, endPoint: .bottom))
                     .overlay(RoundedRectangle(cornerRadius: d * 0.02, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
                     .frame(width: d * 0.075, height: d * 0.17)
                     .rotationEffect(.degrees(flung ? side * 160 : 0))
@@ -208,24 +274,42 @@ struct VaultDoor: View {
     let d: CGFloat
     let lit: Int
     var heat: Double = 0
+    var finish: VaultFinish = .steel
+    /// The tell (VaultFlags.tell): 0...1, the door's seams lit in the pull's tier colour.
+    var tell: Double = 0
+    var tellColor: Color = .white
 
     var body: some View {
         ZStack {
             // Bolts sit under the face, reaching into the frame's sockets: locked.
             ForEach(0..<VaultMetrics.bolts, id: \.self) { i in
                 Capsule()
-                    .fill(LinearGradient(colors: [Color(hex: 0xB7C7BF), Color(hex: 0x56665E)], startPoint: .top, endPoint: .bottom))
+                    .fill(LinearGradient(colors: [Color(hex: finish.boltA), Color(hex: finish.boltB)], startPoint: .top, endPoint: .bottom))
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 0.75))
                     .frame(width: d * 0.13, height: d * 0.046)
                     .offset(x: d * 0.5)
                     .rotationEffect(.degrees(VaultMetrics.boltAngle(i)))
             }
 
-            Circle().fill(RadialGradient(colors: [Color(hex: 0x1A2821), Color(hex: 0x09100C)],
+            Circle().fill(RadialGradient(colors: [Color(hex: finish.faceA), Color(hex: finish.faceB)],
                                          center: UnitPoint(x: 0.36, y: 0.28), startRadius: 0, endRadius: d * 0.62))
             GuillocheRosette(loops: 14, layers: 8, inner: 0.5, amplitude: 0.12)
-                .stroke(Brand.green.opacity(0.09), lineWidth: 0.6)
+                .stroke(Color(hex: finish.engrave, opacity: finish.engraveAlpha * 0.9), lineWidth: 0.6)
                 .padding(d * 0.07)
+            if finish.guilloche {
+                // The better vaults are engraved twice: a finer band between the rim and the dial.
+                GuillocheRosette(loops: 36, layers: 3, inner: 0.86, amplitude: 0.035)
+                    .stroke(Color(hex: finish.engrave, opacity: finish.engraveAlpha * 0.8), lineWidth: 0.45)
+                    .padding(d * 0.1)
+            }
+            if tell > 0 {
+                // The tell: light from inside, through the seams between the bolts.
+                VaultTellSeams(d: d)
+                    .stroke(tellColor, style: StrokeStyle(lineWidth: d * 0.012, lineCap: .round))
+                    .blur(radius: d * 0.01)
+                    .blendMode(.plusLighter)
+                    .opacity(tell)
+            }
             // The mines' red, soaking into the steel.
             Circle()
                 .fill(RadialGradient(colors: [Color(hex: 0xFF3B30, opacity: 0.34), Color(hex: 0xFF3B30, opacity: 0.10), .clear],
@@ -233,13 +317,13 @@ struct VaultDoor: View {
                 .blendMode(.plusLighter)
                 .opacity(heat)
 
-            Circle().strokeBorder(Color.white.opacity(0.06), lineWidth: d * 0.045)
+            Circle().strokeBorder(finish.edgeColor(0.06), lineWidth: d * 0.045)
             RimArcs(d: d, lit: lit, heat: heat)
-            Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+            Circle().strokeBorder(finish.edgeColor(0.16), lineWidth: 1)
 
-            Dial(d: d, lit: lit, heat: heat)
+            Dial(d: d, lit: lit, heat: heat, face: Color(hex: finish.dial))
             Handle(d: d)
-            Hub(d: d, lit: lit)
+            Hub(d: d, lit: lit, face: Color(hex: finish.hub), mark: Color(hex: finish.mark))
         }
         .frame(width: d, height: d)
     }
@@ -281,11 +365,12 @@ private struct Dial: View {
     let d: CGFloat
     let lit: Int
     var heat: Double
+    var face: Color = Color(hex: 0x060A08)
 
     var body: some View {
         let s = d * 0.62
         ZStack {
-            Circle().fill(Color(hex: 0x060A08))
+            Circle().fill(face)
             ring(Brand.edge).opacity(1 - 0.9 * heat)
             ring(Brand.danger).opacity(heat)
 
@@ -380,16 +465,18 @@ private struct Handle: View {
 private struct Hub: View {
     let d: CGFloat
     let lit: Int
+    var face: Color = Color(hex: 0x070B09)
+    var mark: Color = .white
 
     var body: some View {
         let s = d * 0.16
         ZStack {
-            Circle().fill(Color(hex: 0x070B09))
+            Circle().fill(face)
             Circle().strokeBorder(Brand.edge, lineWidth: d * 0.03)
                 .blur(radius: d * 0.02).opacity(0.25 + 0.15 * Double(lit)).blendMode(.plusLighter)
             Circle().strokeBorder(Brand.edge, lineWidth: d * 0.011)
             WildMark()
-                .stroke(Color.white, style: StrokeStyle(lineWidth: s * 0.54 * WildMark.stroke, lineCap: .round, lineJoin: .round))
+                .stroke(mark, style: StrokeStyle(lineWidth: s * 0.54 * WildMark.stroke, lineCap: .round, lineJoin: .round))
                 .frame(width: s * 0.54, height: s * 0.54 * WildMark.aspect)
         }
         .frame(width: s, height: s)
@@ -448,5 +535,24 @@ struct LandMine: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// The tell's seams: a short line between each pair of bolts, from the dial out to the rim.
+struct VaultTellSeams: Shape {
+    let d: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        // VaultMetrics is main-actor; Shape.path isn't. Its bolts: 8, at i / 8 * 360 - 67.5 degrees.
+        let bolts = 8
+        for i in 0..<bolts {
+            let boltAngle = Double(i) / Double(bolts) * 360 - 67.5
+            let a = (boltAngle + 360 / Double(bolts) / 2) * .pi / 180
+            p.move(to: CGPoint(x: c.x + d * 0.33 * cos(a), y: c.y + d * 0.33 * sin(a)))
+            p.addLine(to: CGPoint(x: c.x + d * 0.48 * cos(a), y: c.y + d * 0.48 * sin(a)))
+        }
+        return p
     }
 }

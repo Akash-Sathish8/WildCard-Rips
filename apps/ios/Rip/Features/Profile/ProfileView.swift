@@ -51,7 +51,7 @@ struct ProfileView: View {
                     } else if app.user?.username == nil {
                         Text("Choose a username to share your collection.")
                     } else {
-                        Text(app.user?.isCollectionPublic == true ? "Anyone on WildCard can see your bottles at @\(app.user?.username ?? "")." : "Only you can see your bottles.")
+                        Text(app.user?.isCollectionPublic == true ? "Anyone on WildCard can see your \(app.noun.many) at @\(app.user?.username ?? "")." : "Only you can see your \(app.noun.many).")
                     }
                 }
                 .listRowBackground(Theme.surface)

@@ -27,6 +27,53 @@ Engineering, in order:
 
 Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on `feat/onboarding`).
 
+## Plug-and-play categories (built 2026-11-21, uncommitted on `feat/vault-v4`)
+
+Adding a product type = `pnpm new:category <id> "<Name>" <noun> <nouns>`, fill in the new folder,
+`pnpm db:seed`. Guide: `packages/categories/README.md`. Contract: `docs/api-contract.md`
+(ItemDisplay, CategoryManifest, ArtKind).
+
+- [ ] Run migration `0011_pack_shelf` (packs.audience enum -> packs.shelf text, backfilled) on
+      rip_dev, staging and production. Deploy order: API + migration first, then web and iOS.
+      rip_dev was left unmigrated on purpose (another session's API was running on it).
+- [ ] Older iOS builds still read the deprecated `audience` field; drop it from the API once
+      every TestFlight/App Store build reads `shelf`.
+- [ ] Onboarding is still fragrance-only marketing (AccountStep "signature scent" tagline,
+      BottleTurntable, the How it works rip art). Decide what it says once a second category ships.
+- [ ] Web e2e (Playwright) not re-run after this change; unit, API and iOS unit tests pass.
+- [ ] Pick the next category and its art kind (manifest `art`) and tints; photos go in
+      `docs/bottle-images.json` keyed by product key.
+
+## Daily reprice (built 2026-11-20)
+
+Running: staging API cron (every 5 min tick; daily reprice after 13:00 UTC). Production DB repriced by hand; its job starts when the production API deploys. Commands: `ops catalog:link`, `ops reprice --feed <csv> [--dry-run] [--accept-moves]`, `ops rebalance`, `ops price:override <key> <usd> <reason>`. Plan: `~/.claude/plans/harmonic-cuddling-robin.md`.
+
+- [ ] **Dropship account** (FragranceX dropship recommended; Perfumebox as a second source). Then write its feed adapter (emits `FeedRow`s) and set `PRICE_FEED` + credentials on the API Worker. Until then the daily run only rebalances on current prices.
+- [ ] Production: `wrangler secret put JOB_SECRET` (new value, keep it in `~/.config/wildcard/prod.env`) when the production API is deployed.
+- [ ] Price the 29 pulled products: the dropship feed will cover most; vintage Aventus 2010/2014, Dior Homme 2006 (unboxed) and the Le Male tester need `ops price:override`.
+- [ ] Fixed odds with replacement (decision 2026-11-14). Pools still deplete: pulls of top bottles drain a pack between runs (the 5-minute tick re-solves it, but each re-solve leans on fewer chase bottles).
+
+## Vault v4 (built 2026-11-19, branch `feat/vault-v4`, uncommitted)
+
+Web first, then iOS. Plan: `~/.claude/plans/dazzling-tumbling-codd.md`.
+
+Built (web + iOS unless noted):
+- Glass bottle: photo lit as glass (lens, tier-lit rim, key light, bending glint, dispersion on epic/legendary), a liquid surface that stays level and sloshes, caustics on the vault floor. Web WebGL (`apps/web/src/art/glass/`), iOS Metal (`GlassShaders.metal`, `GlassMaps.swift`). Liquid only shows on clear/colored juice (about a third of bottles); opaque and dark bottles stay as they are.
+- A vault per pack: Deuce steel, Jack bronze, King gold, Ace obsidian (`VaultFinish`, from the pack tier). The explosion itself is unchanged (tested).
+- Legendary second vault (flag `secondVault`, ON): an inner gold door unlocks and opens after the tier light has already reached legendary.
+- Tell (flag `tell`, OFF): door seams glow in the pull's tier color before the blast, epic/legendary only. **Akash + counsel decide before turning it on** (pre-reveal hints are the slots question).
+- Sound: new stems (`tools/sounds/stems.py`), mixed through buses, reverb, EQ, limiter; web schedules every cue ahead on the audio clock (`audio/cues.ts`, `audio/engine.ts`); iOS rebuilt on AVAudioEngine. Quality gates: `node tools/sounds/render.mjs <dir>` then `python3 tools/sounds/check.py <dir> --png` (all pass). Brief for a sound designer: `docs/sound-brief.md`.
+- AR: "View in AR" (item sheet) and "Your shelves in AR" (Collection), life-size from the bottle's volume, via AR Quick Look. Web: iPhone/iPad Safari only. iOS: native.
+
+Still open:
+- [x] **Image CDN CORS** (2026-11-20): R2 `wildcard-images` allows any origin (GET/HEAD); glass/AR read pixels from a `?cors=1` copy (`corsUrl` in `art/glass/surfaceCache.ts`) because the edge and browser caches hold no-CORS copies of the plain URL; CSP `connect-src` now allows img.ripwildcard.com (it blocked the read before). Verified from app-staging.
+- [ ] **AR is OFF** behind a flag (2026-11-20): web `VITE_AR=1`, iOS `DEMO_AR=1` (debug). Turn on after a real-iPhone check.
+- [ ] Listen to it: nobody has judged the sound by ear (renders + spectrograms come from `render.mjs` / `check.py`). Taste calls listed in `docs/sound-brief.md`.
+- [ ] Real iPhone: AR placement (simulator has no camera), glass frame rate, the iOS Safari switch haptic (`VITE_IOS_SWITCH_HAPTICS=1`, off until felt).
+- [ ] Android AR (needs generated models hosted on the CDN for Scene Viewer, or WebXR).
+- [ ] Not built: "Replay in AR" (vault on your desk); new frozen states in `apps/web/parity/states-rip.ts`.
+- [ ] Re-shoot the promo videos (the opening changed).
+
 ## Public launch checklist (written 2026-11-12)
 
 Everything between today's internal TestFlight and a public App Store launch, in rough order. Items marked (→ X) are tracked in detail in section X below; the rest are new here.
@@ -49,7 +96,7 @@ Everything between today's internal TestFlight and a public App Store launch, in
 - [ ] Storage: where the vault physically is, who counts it, and what happens if stock and the app disagree.
 - [ ] Shipping ops: the app and API ship now (manual fulfilment, `ops ship:*`), but pick a carrier for flammable liquids (ground only, AK/HI/territories blocked), packaging and insurance before real orders. (→ TestFlight 1.0 feedback)
 - [ ] Final retail and cost prices in the catalog. FragranceNet's data can't supply retail (see Retail prices below). (→ TestFlight 1.0 feedback, Retail prices)
-- [ ] Licensed photos for every bottle: the app, the site (`apps/site/public/img/dev-*`, `media/dev-the-rip.mp4`), the promo videos and the App Store screenshots. The site currently shows unlicensed ones. (→ Marketing site)
+- [ ] Licensed photos for every bottle: the app, the site (`apps/site/public/img/dev-*`, `media/dev-the-rip.mp4`), the promo videos and the App Store screenshots. Production intentionally serves the unlicensed ones for now (Akash, 2026-11-20, after a family lawyer said it's okay for the time being; see docs/decisions.md). (→ Marketing site)
 
 **4. Product features still missing**
 - [ ] Withdrawals are built and switched off (`WITHDRAWALS_ENABLED=false`): play-through rule, Coinflow KYC, bank/debit-card linking on Coinflow's page, `ops wd:send` payout from the Coinflow balance. Turn on only after the lawyer and Coinflow agree; set `PAYOUTS_PROVIDER=coinflow` and subscribe the webhook to the KYC and Withdraw events. (→ Still blocks App Review, TestFlight 1.0 feedback)

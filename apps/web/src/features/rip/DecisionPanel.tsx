@@ -29,6 +29,8 @@ export interface DecisionPanelProps {
   onAgain: () => void;
   onDone: () => void;
   onDismissError: () => void;
+  /** The sell offer's window ran out: the owner fetches the pull so the button shows the new offer. */
+  onOfferExpired?: () => void;
   reduced: boolean;
 }
 
@@ -168,7 +170,13 @@ export function DecisionPanel(p: DecisionPanelProps) {
                 </button>
               </div>
             )}
-            <SellButton pull={pull} loading={decision.kind === 'working' && decision.what === 'sell'} disabled={!pull.buyback.available || working} onSell={p.onSell} />
+            <SellButton
+              pull={pull}
+              loading={decision.kind === 'working' && decision.what === 'sell'}
+              disabled={!pull.buyback.available || working}
+              onSell={p.onSell}
+              onExpired={p.onOfferExpired}
+            />
             <div className="decision-tiles">
               <ActionTile icon={<Cabinet size={23} />} title="Keep" detail="Sell back any time" shortcut="K" loading={decision.kind === 'working' && decision.what === 'vault'} disabled={working} onClick={p.onVault} />
               <ActionTile icon={<ShippingBox size={21} />} title="Ship to me" detail={ships} shortcut="P" disabled={working} onClick={p.onShip} />
@@ -180,7 +188,8 @@ export function DecisionPanel(p: DecisionPanelProps) {
   );
 }
 
-function SellButton({ pull, loading, disabled, onSell }: { pull: PullView; loading: boolean; disabled: boolean; onSell: () => void }) {
+function SellButton(p: { pull: PullView; loading: boolean; disabled: boolean; onSell: () => void; onExpired?: () => void }) {
+  const { pull, loading, disabled, onSell } = p;
   const offer = pull.buyback;
   const [now, setNow] = useState(clockNow);
   useEffect(() => {
@@ -188,6 +197,18 @@ function SellButton({ pull, loading, disabled, onSell }: { pull: PullView; loadi
     const id = setInterval(() => setNow(clockNow()), 1000);
     return () => clearInterval(id);
   }, []);
+  // Once the window runs out, ask for the new offer (and again a few seconds later while it hasn't
+  // arrived), so the button doesn't sit on "Offer updating…" with the old price. A new offer has a
+  // new nextChangeAt, which restarts this.
+  const onExpiredRef = useRef(p.onExpired);
+  onExpiredRef.current = p.onExpired;
+  useEffect(() => {
+    if (FREEZE_AT !== null || !offer.nextChangeAt) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const first = Math.max(0, new Date(offer.nextChangeAt).getTime() - Date.now()) + 1000;
+    for (let i = 0; i < 3; i++) timers.push(setTimeout(() => onExpiredRef.current?.(), first + i * 3000));
+    return () => timers.forEach(clearTimeout);
+  }, [offer.nextChangeAt]);
   const remaining = offer.nextChangeAt ? Math.max(0, (new Date(offer.nextChangeAt).getTime() - now) / 1000) : null;
   const fraction = remaining === null ? 1 : offer.bps === 10_000 ? Math.min(1, remaining / FULL_VALUE_WINDOW_SECONDS) : 0;
   const amount = formatMoney(cents(offer.offerCents));

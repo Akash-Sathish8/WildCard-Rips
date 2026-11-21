@@ -276,6 +276,7 @@ export function RipStage({ pack, volatility = 'classic', onClose, onNeedFunds }:
             onAgain={again}
             onDone={onClose}
             onDismissError={model.clearDecisionError}
+            onOfferExpired={() => void model.refreshOffer()}
             reduced={reduced}
           />
         </div>

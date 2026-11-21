@@ -68,6 +68,7 @@ struct RipView: View {
                             onAgain: { again() },
                             onDone: onClose,
                             onDismissError: { model.clearDecisionError() },
+                            onOfferExpired: { Task { await model.refreshOffer() } },
                             maxHeight: geo.size.height * 0.62
                         )
                         // Big enough to read, small enough that the details and actions fit.

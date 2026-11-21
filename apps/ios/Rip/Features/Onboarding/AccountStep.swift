@@ -2,7 +2,9 @@ import AuthenticationServices
 import SwiftUI
 
 /// Step 1: create an account or sign in. Apple and Google are the main paths; email
-/// (a password, then a 6-digit code) sits underneath for people who use neither.
+/// (a password, then a 6-digit code) sits underneath for people who use neither. A wrong
+/// password is reported only after the code (the server never says up front whether an email
+/// has an account). "Forgot password?" takes an email, then an 8-digit code and a new password.
 struct AccountStep: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -10,6 +12,7 @@ struct AccountStep: View {
     @State private var email = AccountStep.demoMode == .code ? "you@example.com" : ""
     @State private var password = ""
     @State private var code = ""
+    @State private var newPassword = ""
     @State private var working: Method?
     @State private var error: String?
     @State private var appeared = false
@@ -18,9 +21,14 @@ struct AccountStep: View {
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var focus: Field?
 
-    enum Mode { case providers, email, code }
+    enum Mode { case providers, email, code, forgot, reset }
     enum Method { case apple, google, email }
-    enum Field { case email, password, code }
+    enum Field { case email, password, code, newPassword }
+
+    /// Sign-in codes are 6 digits, reset codes 8.
+    private static let signInCodeLength = 6
+    private static let resetCodeLength = 8
+    private static let passwordMin = 8
 
     var body: some View {
         // Scrolls when the keyboard or a large text size leaves too little room, so
@@ -85,6 +93,8 @@ struct AccountStep: View {
                 case .providers: providers
                 case .email: emailForm
                 case .code: codeForm
+                case .forgot: forgotForm
+                case .reset: resetForm
                 }
             }
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
@@ -120,6 +130,8 @@ struct AccountStep: View {
         case .providers: "Pull your next\nsignature scent."
         case .email: "Sign in with email"
         case .code: "Check your email"
+        case .forgot: "Reset your password"
+        case .reset: "Check your email"
         }
     }
 
@@ -127,7 +139,9 @@ struct AccountStep: View {
         switch mode {
         case .providers: "Keep, sell back, or ship."
         case .email: "We'll email you a code to confirm."
-        case .code: "Enter the code sent to \(email)."
+        case .code: "If \(normalizedEmail) can sign in, we sent it a code."
+        case .forgot: "We'll email you a code to set a new password."
+        case .reset: "If \(normalizedEmail) has an account, we sent it a code. Enter it and choose a new password."
         }
     }
 
@@ -206,6 +220,10 @@ struct AccountStep: View {
             Button("Continue") { Task { await sendCode() } }
                 .buttonStyle(.primary(loading: working == .email))
                 .disabled(working != nil || !canSendCode)
+            Button("Forgot password?") { switchTo(.forgot) }
+                .font(.ripSubheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(minHeight: 44)
             Button("Other options") { switchTo(.providers) }
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.textSecondary)
@@ -227,14 +245,14 @@ struct AccountStep: View {
                 .keyboardType(.numberPad)
                 .focused($focus, equals: .code)
                 .onChange(of: code) { _, new in
-                    let digits = String(new.filter(\.isNumber).prefix(6))
+                    let digits = String(new.filter(\.isNumber).prefix(Self.signInCodeLength))
                     if digits != new { code = digits }
-                    if digits.count == 6, working == nil { Task { await verifyCode() } }
+                    if digits.count == Self.signInCodeLength, working == nil { Task { await verifyCode() } }
                 }
                 .ripInput(focused: focus == .code)
             Button("Sign in") { Task { await verifyCode() } }
                 .buttonStyle(.primary(loading: working == .email))
-                .disabled(working != nil || code.count < 6)
+                .disabled(working != nil || code.count < Self.signInCodeLength)
             Button("Change email") { code = ""; password = ""; switchTo(.email) }
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.textSecondary)
@@ -242,12 +260,74 @@ struct AccountStep: View {
         }
     }
 
+    // MARK: Forgot password
+
+    private var forgotForm: some View {
+        VStack(spacing: 12) {
+            TextField("Email", text: $email)
+                .textContentType(.username)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.send)
+                .focused($focus, equals: .email)
+                .onSubmit { Task { await startReset() } }
+                .ripInput(focused: focus == .email)
+            Button("Send code") { Task { await startReset() } }
+                .buttonStyle(.primary(loading: working == .email))
+                .disabled(working != nil || !email.contains("@"))
+            Button("Back to sign in") { switchTo(.email) }
+                .font(.ripSubheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(minHeight: 44)
+        }
+    }
+
+    private var resetForm: some View {
+        VStack(spacing: 12) {
+            TextField("8-digit code", text: $code)
+                .textContentType(.oneTimeCode)
+                .keyboardType(.numberPad)
+                .focused($focus, equals: .code)
+                .onChange(of: code) { _, new in
+                    let digits = String(new.filter(\.isNumber).prefix(Self.resetCodeLength))
+                    if digits != new { code = digits }
+                    if digits.count == Self.resetCodeLength, focus == .code { focus = .newPassword }
+                }
+                .ripInput(focused: focus == .code)
+            // `.newPassword` lets iOS suggest a strong password and save it to the Keychain.
+            SecureField("New password", text: $newPassword)
+                .textContentType(.newPassword)
+                .submitLabel(.go)
+                .focused($focus, equals: .newPassword)
+                .onSubmit { Task { await finishReset() } }
+                .ripInput(focused: focus == .newPassword)
+            Text("At least 8 characters.")
+                .font(.ripFootnote)
+                .foregroundStyle(Theme.textTertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Set password") { Task { await finishReset() } }
+                .buttonStyle(.primary(loading: working == .email))
+                .disabled(working != nil || !canFinishReset)
+            Button("Change email") { code = ""; switchTo(.forgot) }
+                .font(.ripSubheadline)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(minHeight: 44)
+        }
+    }
+
+    private var canFinishReset: Bool { code.count == Self.resetCodeLength && newPassword.count >= Self.passwordMin }
+
     // MARK: Actions
 
     private func switchTo(_ next: Mode) {
         error = nil
         withAnimation(reduceMotion ? Motion.fade : Motion.standard) { mode = next }
-        focus = next == .email ? .email : next == .code ? .code : nil
+        switch next {
+        case .email, .forgot: focus = .email
+        case .code, .reset: focus = .code
+        case .providers: focus = nil
+        }
     }
 
     private func completeApple(_ result: Result<ASAuthorization, Error>) async {
@@ -355,7 +435,7 @@ struct AccountStep: View {
     }
 
     private func verifyCode() async {
-        guard working == nil, code.count == 6 else { return }
+        guard working == nil, code.count == Self.signInCodeLength else { return }
         error = nil
         working = .email
         defer { working = nil }
@@ -363,9 +443,49 @@ struct AccountStep: View {
             let res = try await app.api.verifyEmailAuth(email: normalizedEmail, code: code)
             Haptics.shared.success()
             await app.didSignIn(res.user)
+        } catch let e as APIError where e.code == "WRONG_PASSWORD" {
+            // The code was right, the password wasn't: type it again (that sends a new code).
+            code = ""
+            password = ""
+            switchTo(.email)
+            focus = .password
+            show(e.localizedDescription)
         } catch {
             Haptics.shared.error()
             self.error = error.localizedDescription
+        }
+    }
+
+    private func startReset() async {
+        guard working == nil, email.contains("@") else { return }
+        error = nil
+        working = .email
+        defer { working = nil }
+        do {
+            let res = try await app.api.startPasswordReset(email: normalizedEmail)
+            code = ""
+            newPassword = ""
+            #if DEBUG || DEMO_BUILD
+            // The mock (and the local API) hand back the code; TestFlight demo builds have no inbox.
+            if let dev = res.devCode { code = dev }
+            #endif
+            switchTo(.reset)
+        } catch {
+            show(error.localizedDescription)
+        }
+    }
+
+    private func finishReset() async {
+        guard working == nil, canFinishReset else { return }
+        error = nil
+        working = .email
+        defer { working = nil }
+        do {
+            let res = try await app.api.finishPasswordReset(email: normalizedEmail, code: code, newPassword: newPassword)
+            Haptics.shared.success()
+            await app.didSignIn(res.user)
+        } catch {
+            show(error.localizedDescription)
         }
     }
 

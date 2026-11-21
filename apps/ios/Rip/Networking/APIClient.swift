@@ -38,9 +38,14 @@ enum APIError: Error, Equatable, LocalizedError {
 protocol APIClient: AnyObject {
     var isAuthenticated: Bool { get }
 
-    /// Checks the password (or sets it for a new account), then emails a 6-digit code.
+    /// Emails a 6-digit code if the email can sign in; answers the same for every email.
     func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse
+    /// A wrong password (for an account that has one) is reported here, as `WRONG_PASSWORD`, once the code is right.
     func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse
+    /// Forgot password: emails an 8-digit reset code if the account exists; answers the same either way.
+    func startPasswordReset(email: String) async throws -> AuthStartResponse
+    /// Sets the new password with the emailed code, ends every other session, and signs in.
+    func finishPasswordReset(email: String, code: String, newPassword: String) async throws -> AuthVerifyResponse
     func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse
     func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse
     func logout() async

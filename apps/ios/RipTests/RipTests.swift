@@ -385,19 +385,42 @@ import Testing
         }
     }
 
-    @Test func emailNeedsAPasswordBeforeTheCode() async throws {
+    @Test func emailJudgesThePasswordAfterTheCode() async throws {
         let api = MockAPIClient(start: .signedOut)
         api.latency = .zero
         await #expect(throws: APIError.self) { try await api.startEmailAuth(email: "a@b.co", password: "short") }
-        let started = try await api.startEmailAuth(email: "a@b.co", password: "long enough")
-        #expect(started.newAccount)
+        _ = try await api.startEmailAuth(email: "a@b.co", password: "long enough")
         _ = try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
         await api.logout()
-        await #expect(throws: APIError.server(status: 401, code: "UNAUTHENTICATED", message: "Wrong email or password.")) {
-            try await api.startEmailAuth(email: "a@b.co", password: "wrong password")
+        // Start answers the same; the wrong password shows up once the code is right.
+        let wrong = try await api.startEmailAuth(email: "a@b.co", password: "wrong password")
+        #expect(wrong.ok)
+        await #expect(throws: APIError.server(status: 401, code: "WRONG_PASSWORD", message: "Wrong password. Try again.")) {
+            try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
         }
-        let again = try await api.startEmailAuth(email: "A@b.co", password: "long enough")
-        #expect(!again.newAccount)
+        _ = try await api.startEmailAuth(email: "A@b.co", password: "long enough")
+        _ = try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
+        #expect(api.isAuthenticated)
+    }
+
+    @Test func forgotPasswordSetsANewOneWithAnEightDigitCode() async throws {
+        let api = MockAPIClient(start: .signedOut)
+        api.latency = .zero
+        _ = try await api.startEmailAuth(email: "a@b.co", password: "long enough")
+        _ = try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
+        await api.logout()
+        // An unknown email gets the same answer, and no code.
+        #expect(try await api.startPasswordReset(email: "nobody@b.co").devCode == nil)
+        let started = try await api.startPasswordReset(email: "a@b.co")
+        let code = try #require(started.devCode)
+        #expect(code.count == 8)
+        await #expect(throws: APIError.self) { try await api.finishPasswordReset(email: "a@b.co", code: code, newPassword: "short") }
+        _ = try await api.finishPasswordReset(email: "a@b.co", code: code, newPassword: "a brand new password")
+        #expect(api.isAuthenticated)
+        await api.logout()
+        _ = try await api.startEmailAuth(email: "a@b.co", password: "a brand new password")
+        _ = try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
+        #expect(api.isAuthenticated)
     }
 
     @Test func deletingAnAccountEndsTheSessionAndFreesTheEmail() async throws {
@@ -409,7 +432,9 @@ import Testing
         #expect(!api.isAuthenticated)
         await #expect(throws: APIError.unauthenticated) { try await api.me() }
         // The email signs up again as a new account, with any password.
-        #expect(try await api.startEmailAuth(email: "a@b.co", password: "another password").newAccount)
+        _ = try await api.startEmailAuth(email: "a@b.co", password: "another password")
+        _ = try await api.verifyEmailAuth(email: "a@b.co", code: "424242")
+        #expect(api.isAuthenticated)
     }
 
     @Test func deleteConfirmationSaysExactlyWhatIsGivenUp() {
@@ -493,6 +518,8 @@ import Testing
         private func offline<T>() throws -> T { throw APIError.network("offline") }
         func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse { try offline() }
         func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse { try offline() }
+        func startPasswordReset(email: String) async throws -> AuthStartResponse { try offline() }
+        func finishPasswordReset(email: String, code: String, newPassword: String) async throws -> AuthVerifyResponse { try offline() }
         func signInWithApple(_ request: AppleAuthRequest) async throws -> AuthVerifyResponse { try offline() }
         func signInWithGoogle(idToken: String, rawNonce: String) async throws -> AuthVerifyResponse { try offline() }
         func logout() async {}

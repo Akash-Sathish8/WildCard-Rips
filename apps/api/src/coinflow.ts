@@ -135,8 +135,9 @@ export function coinflowPayments(cfg: CoinflowConfig): PaymentsProvider {
       // No idempotency key on refunds, and webhooks repeat: skip a payment that's already refunded.
       const path = `/merchant/payments/${encodeURIComponent(paymentId)}`;
       const { json } = await call<{ refundInfo?: { count?: number }; cardInfo?: { status?: string } }>('GET', path);
-      if ((json.refundInfo?.count ?? 0) > 0 || json.cardInfo?.status === 'REFUNDED') return;
-      await call('PUT', `${path}/refund`, { body: { refundReason: 'userCancellation' } });
+      if ((json.refundInfo?.count ?? 0) > 0 || json.cardInfo?.status === 'REFUNDED') return null;
+      const { json: done } = await call<{ refundId?: string; id?: string }>('PUT', `${path}/refund`, { body: { refundReason: 'userCancellation' } });
+      return { kind: 'refund', refundId: done?.refundId ?? done?.id ?? `${paymentId}:refund`, amountCents: null };
     },
   };
 }

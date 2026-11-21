@@ -1,8 +1,21 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { ACCOUNT_DELETED_REASON, failDeposit, isDomainError, setKycStatus, settleDeposit, type CoreContext, type PaymentsProvider } from '@rip/core';
+import {
+  ACCOUNT_DELETED_REASON,
+  failDeposit,
+  isDomainError,
+  reverseDeposit,
+  reversePaidWithdrawal,
+  setKycStatus,
+  type CoreContext,
+  type PaymentsProvider,
+} from '@rip/core';
 import type { CoinflowEvent } from './coinflow';
+import { creditDepositPayment, isOwnRefund, refundOrAlert } from './deposit-credit';
+
+export { refundOrAlert };
+const COINFLOW_ACTOR = { type: 'system', name: 'coinflow' } as const;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const uuidOrNull = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null);
@@ -27,9 +40,30 @@ export async function handleCoinflowEvent(ctx: CoreContext, payments: PaymentsPr
     return;
   }
 
-  // Payouts. ops `wd:send` marks the withdrawal paid when Coinflow accepts it; a later failure needs a person.
+  // Payouts. ops `wd:send` marks the withdrawal paid when Coinflow accepts it. A failed or unclaimed
+  // payout comes back: the money returns to the user's balance. One on hold needs a person.
   if (event.category === 'Withdraw' || type.startsWith('Withdraw ')) {
     const withdrawalId = uuidOrNull(d.idempotencyKey?.replace(/^withdrawal:/, ''));
+    if ((type === 'Withdraw Failure' || type === 'Withdraw Unclaimed') && withdrawalId) {
+      const [before] = await ctx.db.select({ status: schema.withdrawals.status }).from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
+      if (before?.status === 'returned') return; // a repeat
+      // Still 'requested' (the failure beat wd:send's commit) throws: Coinflow retries until it's paid.
+      const returned = await reversePaidWithdrawal(ctx, COINFLOW_ACTOR, withdrawalId, `Coinflow: ${type}${d.reason ? ` (${d.reason})` : ''}`).catch(
+        (err: unknown) => {
+          if (isDomainError(err, 'NOT_FOUND')) return null;
+          throw err;
+        },
+      );
+      if (returned) {
+        await ctx.alerts.send({
+          severity: 'warning',
+          code: 'PAYOUT_RETURNED',
+          message: `Coinflow: ${type} for withdrawal ${withdrawalId}. The money is back in the user's balance.`,
+          data: { withdrawalId, userId: returned.userId, signature: d.signature ?? null, reason: d.reason ?? null },
+        });
+        return;
+      }
+    }
     if (type === 'Withdraw Failure' || type === 'Withdraw Unclaimed' || type === 'Withdraw On Hold') {
       await ctx.alerts.send({
         severity: type === 'Withdraw On Hold' ? 'warning' : 'critical',
@@ -49,8 +83,17 @@ export async function handleCoinflowEvent(ctx: CoreContext, payments: PaymentsPr
     : paymentId
       ? await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.providerRef, paymentId))
       : [];
-  if (!dep || dep.provider !== payments.name) {
+  if (!dep) {
     if (type) log.info({ type, paymentId }, 'coinflow webhook for no known deposit');
+    return;
+  }
+  if (dep.provider !== payments.name) {
+    await ctx.alerts.send({
+      severity: 'critical',
+      code: 'DEPOSIT_PROVIDER_MISMATCH',
+      message: `Coinflow: ${type || 'an event'} for a deposit made with ${dep.provider}; nothing done. Check it in both dashboards.`,
+      data: { depositId: dep.id, paymentId, depositProvider: dep.provider, paymentProvider: payments.name },
+    });
     return;
   }
 
@@ -74,53 +117,26 @@ export async function handleCoinflowEvent(ctx: CoreContext, payments: PaymentsPr
 
     case 'Settled': {
       if (!paymentId) return;
-      // Credit exactly what was asked for, in dollars, or nothing. (Fees ride on top in `total`.)
+      // Credit exactly what was asked for, in dollars, or nothing (fees ride on top in `total`). Same
+      // claim, re-read and refund-the-loser path as NMI.
       const cents = d.subtotal?.cents;
       const received = typeof cents === 'number' && Number.isSafeInteger(cents) ? BigInt(cents) : null;
-      if (d.subtotal?.currency !== 'USD' || received !== dep.amountCents) {
-        await ctx.alerts.send({
-          severity: 'critical',
-          code: 'DEPOSIT_AMOUNT_MISMATCH',
-          message: 'Coinflow reported a different amount or currency than the deposit; not credited',
-          data: { depositId: dep.id, paymentId, expectedCents: dep.amountCents.toString(), receivedCents: received?.toString() ?? null, currency: d.subtotal?.currency ?? null },
-        });
-        return;
-      }
-      if (dep.providerRef && dep.providerRef !== paymentId) {
-        // A second payment for one deposit (the idempotency key should prevent this): give it back.
-        await refundOrAlert(ctx, payments, log, { paymentId, depositId: dep.id, code: 'DEPOSIT_PAID_TWICE', message: 'A second payment arrived for one deposit', quietIfRefunded: false });
-        return;
-      }
-      if (!dep.providerRef) {
-        await ctx.db
-          .update(schema.deposits)
-          .set({ providerRef: paymentId, updatedAt: ctx.now() })
-          .where(and(eq(schema.deposits.id, dep.id), isNull(schema.deposits.providerRef)));
-      }
-      const settled = await settleDeposit(ctx, dep.id).catch(async (err: unknown) => {
-        if (!isDomainError(err) || err.code !== 'INVALID_STATE') throw err;
-        const [row] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, dep.id));
-        return row!;
-      });
-      if (settled.status === 'failed') {
-        // Paid after the account was deleted (or after the deposit was closed): give the money back.
-        const forDeleted = settled.failureReason === ACCOUNT_DELETED_REASON;
-        await refundOrAlert(ctx, payments, log, {
-          paymentId,
-          depositId: dep.id,
-          code: forDeleted ? 'DEPOSIT_REFUND_FAILED' : 'DEPOSIT_SUCCEEDED_AFTER_FAILED',
-          message: 'A payment succeeded for a deposit that will not be credited',
-          quietIfRefunded: forDeleted,
-        });
-      }
+      await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId, amountCents: received, currency: d.subtotal?.currency ?? '' });
       return;
     }
 
     case 'Card Payment Declined':
     case 'Card Payment Suspected Fraud':
     case 'ACH Failed': {
-      // Not the end: the user can try another card on a new link for the same deposit.
+      // Not the end: the user can try another card on a new link for the same deposit. If this
+      // payment had claimed the deposit (Authorized first), release it so a new link can be made.
       await recordAttempt(d.declineDescription ?? d.reason ?? type);
+      if (paymentId && dep.status === 'pending' && dep.providerRef === paymentId) {
+        await ctx.db
+          .update(schema.deposits)
+          .set({ providerRef: null, updatedAt: ctx.now() })
+          .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending'), eq(schema.deposits.providerRef, paymentId)));
+      }
       return;
     }
 
@@ -143,10 +159,15 @@ export async function handleCoinflowEvent(ctx: CoreContext, payments: PaymentsPr
     case 'Card Payment Chargeback Opened':
     case 'Card Payment Chargeback Lost':
     case 'ACH Returned': {
+      // The credited payment taken back: reverse the deposit (once) and hold the user.
+      if (dep.status === 'succeeded' && (!paymentId || dep.providerRef === paymentId)) {
+        await reverseDeposit(ctx, COINFLOW_ACTOR, dep.id, `Coinflow: ${type}${d.reasonDescription ? ` (${d.reasonDescription})` : ''}`);
+        return;
+      }
       await ctx.alerts.send({
         severity: 'critical',
         code: type === 'Card Payment Chargeback Lost' ? 'CHARGEBACK_LOST' : type === 'ACH Returned' ? 'DEPOSIT_RETURNED' : 'CHARGEBACK_OPENED',
-        message: `Coinflow: ${type} on a $${(Number(dep.amountCents) / 100).toFixed(2)} deposit. The balance was not clawed back; consider \`ops user:block\`.`,
+        message: `Coinflow: ${type} on a payment that wasn't credited for a $${(Number(dep.amountCents) / 100).toFixed(2)} deposit. Check it in the Coinflow dashboard.`,
         data: { depositId: dep.id, userId: dep.userId, paymentId, chargebackId: d.chargebackId ?? null, reason: d.reasonDescription ?? null, respondBy: d.respondByDate ?? null },
       });
       return;
@@ -159,15 +180,10 @@ export async function handleCoinflowEvent(ctx: CoreContext, payments: PaymentsPr
 
     case 'Refund':
     case 'Refund Complete': {
-      // Our own refunds (deleted account, duplicate) close or skip the deposit first. A refund of a
-      // credited deposit came from the dashboard and the balance still holds the money.
-      if (dep.status === 'succeeded' && dep.providerRef === paymentId) {
-        await ctx.alerts.send({
-          severity: 'critical',
-          code: 'CREDITED_DEPOSIT_REFUNDED',
-          message: 'A credited deposit was refunded in Coinflow; debit the balance by hand',
-          data: { depositId: dep.id, userId: dep.userId, paymentId, refundId: d.refundId ?? null },
-        });
+      // Our own refunds (second payments, deleted accounts) are recorded in deposit_refunds and never
+      // touch the credited payment. A refund of the credited payment came from the dashboard.
+      if (dep.status === 'succeeded' && dep.providerRef === paymentId && !(await isOwnRefund(ctx, 'coinflow', [d.refundId]))) {
+        await reverseDeposit(ctx, COINFLOW_ACTOR, dep.id, 'Coinflow refund');
       }
       return;
     }
@@ -177,35 +193,14 @@ export async function handleCoinflowEvent(ctx: CoreContext, payments: PaymentsPr
   }
 }
 
-/** Refund a payment we won't credit. Alerts unless `quietIfRefunded` and the refund went through. */
-export async function refundOrAlert(
-  ctx: CoreContext,
-  payments: PaymentsProvider,
-  log: FastifyBaseLogger,
-  p: { paymentId: string; depositId: string; code: string; message: string; quietIfRefunded: boolean },
-): Promise<void> {
-  let refunded = false;
-  try {
-    if (!payments.refundPayment) throw new Error(`${payments.name} cannot refund`);
-    await payments.refundPayment(p.paymentId, p.depositId);
-    refunded = true;
-  } catch (err) {
-    log.error({ err, paymentId: p.paymentId, depositId: p.depositId }, 'refund of an uncredited payment failed');
-  }
-  if (refunded && p.quietIfRefunded) return;
-  await ctx.alerts.send({
-    severity: 'critical',
-    code: p.code,
-    message: `${p.message}; ${refunded ? 'refunded' : `REFUND FAILED: refund it in the ${payments.name} dashboard`}`,
-    data: { depositId: p.depositId, paymentId: p.paymentId, refunded },
-  });
-}
-
-/** Account deleted: close its unpaid deposits so a late payment is refunded instead of credited. */
-export async function closeOpenDeposits(ctx: CoreContext, userId: string, provider: string): Promise<void> {
+/**
+ * Account deleted: close its unpaid deposits (with every processor, not just the current one) so a
+ * late payment is refunded instead of credited.
+ */
+export async function closeOpenDeposits(ctx: CoreContext, userId: string): Promise<void> {
   const open = await ctx.db
     .select({ id: schema.deposits.id })
     .from(schema.deposits)
-    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'pending'), eq(schema.deposits.provider, provider)));
+    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'pending')));
   for (const d of open) await failDeposit(ctx, d.id, ACCOUNT_DELETED_REASON);
 }

@@ -7,6 +7,7 @@ import {
   encryptSecret,
   ensureUserCashAccount,
   forfeitHoldings,
+  type DeletionExpectation,
   inTransaction,
   isRegionListed,
   loadComplianceSnapshot,
@@ -466,13 +467,13 @@ export interface DeletedAccount {
  * sessions (IP and device), login codes, and the name, birthday, email and password
  * on the user row. The row itself stays, blank, because the ledger, pulls and audit
  * log point at it and are append-only financial records. The username is freed. Whatever the user still
- * held (cash, bottles in the vault) is given up; the app shows them exactly what
- * before they confirm. The email is free to sign up again afterwards.
+ * held (cash, bottles in the vault or waiting to ship) is given up; the app shows them exactly
+ * what before they confirm, and `expect` makes sure nothing changed since (BALANCE_CHANGED). The email is free to sign up again afterwards.
  */
-export async function deleteAccount(ctx: CoreContext, userId: string): Promise<DeletedAccount> {
+export async function deleteAccount(ctx: CoreContext, userId: string, expect: DeletionExpectation = {}): Promise<DeletedAccount> {
   const now = ctx.now();
   return inTransaction(ctx.db, async (tx) => {
-    const forfeited = await forfeitHoldings(tx, userId, now);
+    const forfeited = await forfeitHoldings(tx, userId, now, expect);
     const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
     if (!user) throw new DomainError('NOT_FOUND', 'Account not found');
     if (user.deletedAt) return { forfeitedCents: 0n, forfeitedItems: 0, appleRefreshTokens: [] };

@@ -35,6 +35,8 @@ import {
   type GeoContext,
   type ShipmentRow,
   type WithdrawalRow,
+  assertNoHold,
+  deletionPreview,
 } from '@rip/core';
 import type { AppDeps } from './app';
 import {
@@ -62,6 +64,7 @@ import { closeOpenDeposits, handleCoinflowEvent } from './coinflow-webhook';
 import { verifyNmiWebhook, type NmiEvent } from './nmi';
 import { handleNmiEvent } from './nmi-webhook';
 import { creditDepositPayment } from './deposit-credit';
+import { assertCardAttemptsLeft, recordDecline } from './card-declines';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
@@ -301,17 +304,38 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { user: await loadUserDto(ctx.db, user), balanceCents: balance.toString(), fairness: fairnessStateDto(seed) };
   });
 
-  app.delete('/me', async (req, reply) => {
+  // What deleting the account would give up, for the confirmation. The app sends balanceCents and
+  // items back with DELETE /me; the server refuses (BALANCE_CHANGED) if either changed meanwhile.
+  app.get('/me/deletion', async (req) => {
+    const user = requireUser(req);
+    const p = await deletionPreview(ctx.db, user.id);
+    return {
+      balanceCents: p.balanceCents.toString(),
+      withdrawableCents: p.withdrawableCents.toString(),
+      items: p.items,
+      shippingItems: p.shippingItems,
+      pendingWithdrawals: p.pendingWithdrawals.map((w) => ({ id: w.id, amountCents: w.amountCents.toString() })),
+      withdrawalsEnabled: deps.withdrawalsEnabled === true,
+    };
+  });
+
+  const DeleteMeBody = z.object({ expectedBalanceCents: CentsString.optional(), expectedItems: z.number().int().min(0).optional() }).nullish();
+  app.delete('/me', { schema: { body: DeleteMeBody } }, async (req, reply) => {
     const user = requireUser(req);
     if (!req.signedInAt || ctx.now().getTime() - req.signedInAt.getTime() > REAUTH_WINDOW_MS) {
       throw new DomainError('REAUTH_REQUIRED', 'For your security, sign in again, then delete your account.', {
         windowSeconds: REAUTH_WINDOW_MS / 1000,
       });
     }
-    const deleted = await deleteAccount(ctx, user.id);
+    // Forfeit exactly what the user confirmed. An app too old to say only deletes an empty account.
+    const deleted = await deleteAccount(ctx, user.id, {
+      expectedBalanceCents: BigInt(req.body?.expectedBalanceCents ?? '0'),
+      expectedItems: req.body?.expectedItems ?? 0,
+      withdrawalsEnabled: deps.withdrawalsEnabled === true,
+    });
     if (isWebClient(req)) clearSessionCookie(reply, web);
     // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.
-    await closeOpenDeposits(ctx, user.id, deps.payments.name);
+    await closeOpenDeposits(ctx, user.id);
     // The account is gone either way; a token Apple wouldn't revoke is an ops follow-up.
     for (const enc of deleted.appleRefreshTokens) {
       try {
@@ -611,6 +635,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
     await requireProfile(ctx.db, user);
+    await assertNoHold(ctx.db, user.id, 'self');
     const address = await addressFor(ctx.db, user.id);
     const res = await startDeposit(ctx, deps.payments, {
       userId: user.id,
@@ -642,6 +667,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     async (req) => {
       const user = requireUser(req);
       await payPerUser(req);
+      await assertNoHold(ctx.db, user.id, 'self');
+      await assertCardAttemptsLeft(ctx, user.id);
       const charge = deps.payments.chargeToken?.bind(deps.payments);
       if (!charge) throw new DomainError('INVALID_STATE', 'This deposit is paid on a hosted checkout');
       const [dep] = await ctx.db
@@ -669,11 +696,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         },
       });
       if (!result.approved) {
+        // The processor's reason stays server-side (it tells a card tester which cards are live).
         await ctx.db
           .update(schema.deposits)
           .set({ failureReason: result.reason.slice(0, 500), updatedAt: ctx.now() })
           .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending')));
-        throw new DomainError('PAYMENT_DECLINED', result.reason || 'Card declined', { depositId: dep.id });
+        throw await recordDecline(ctx, req.log, { userId: user.id, depositId: dep.id, provider: dep.provider, reason: result.reason });
       }
       const row = await creditDepositPayment(ctx, deps.payments, req.log, { depositId: dep.id, paymentId: result.paymentId, amountCents: result.amountCents, currency: 'USD' });
       return { deposit: dto(row ?? dep), balanceCents: await balance() };
@@ -714,13 +742,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Webhooks
   // -------------------------------------------------------------------------
 
+  // Each processor's webhook works with that processor even after PAYMENTS_PROVIDER moved on, so its
+  // late payments are still credited or refunded.
+  const providerNamed = (name: string) => deps.paymentProviders?.find((x) => x.name === name) ?? deps.payments;
+
   app.post('/webhooks/nmi', async (req, reply) => {
     if (!deps.nmiWebhookKey) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'NMI is not configured', details: {} } });
     const raw = req.headers['webhook-signature'];
     if (!verifyNmiWebhook(req.rawBody ?? '', Array.isArray(raw) ? raw[0] : raw, deps.nmiWebhookKey)) {
       return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Bad webhook signature', details: {} } });
     }
-    await handleNmiEvent(ctx, deps.payments, req.body as NmiEvent, req.log);
+    await handleNmiEvent(ctx, providerNamed('nmi'), req.body as NmiEvent, req.log);
     return { received: true };
   });
 
@@ -733,7 +765,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     if (!verifyCoinflowWebhook(req.rawBody ?? '', { signature: h('coinflow-signature'), authorization: h('authorization') }, deps.coinflowWebhookKey)) {
       return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Bad webhook signature', details: {} } });
     }
-    await handleCoinflowEvent(ctx, deps.payments, req.body as CoinflowEvent, req.log);
+    await handleCoinflowEvent(ctx, providerNamed('coinflow'), req.body as CoinflowEvent, req.log);
     return { received: true };
   });
 }

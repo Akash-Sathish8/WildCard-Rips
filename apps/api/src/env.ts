@@ -19,7 +19,11 @@ const EnvSchema = z.object({
   NMI_SECURITY_KEY: optional(z.string().min(8)),
   /** NMI public tokenization key for Collect.js (sent to the browser). */
   NMI_TOKENIZATION_KEY: optional(z.string().min(8)),
-  /** NMI webhook signing key (Settings > Webhooks). Unset: /webhooks/nmi answers 404. */
+  /**
+   * NMI webhook signing key (Settings > Webhooks). Unset: /webhooks/nmi answers 404. Keep it (and the
+   * NMI keys) set after switching PAYMENTS_PROVIDER away while NMI deposits are still pending; the
+   * API alerts at startup (WEBHOOK_KEY_MISSING) if a provider with pending deposits has none.
+   */
   NMI_WEBHOOK_SIGNING_KEY: optional(z.string().min(8)),
   /** `sandbox` (api-sandbox.coinflow.cash) or `production`. The API key and merchant must belong to the same one. */
   COINFLOW_ENV: z.enum(['sandbox', 'production']).default('sandbox'),

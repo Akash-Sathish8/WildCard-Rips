@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Payer } from '@rip/core';
-import { centsFromAmount, nmiAmount, nmiPayments, paidSaleFromQuery, parseNmiResult, verifyNmiWebhook, type NmiConfig } from '../src/nmi';
+import { centsFromAmount, nmiAmount, nmiPayments, paidSaleFromQuery, parseNmiResult, unrefundedSales, verifyNmiWebhook, type NmiConfig } from '../src/nmi';
 
 type Req = { url: string; form: URLSearchParams };
 
@@ -106,6 +106,27 @@ describe('NMI deposits', () => {
   it('counts refunds against sales: a refunded sale no longer stands', () => {
     const xml = querySale('1', '25.00').replace('</nm_response>', `${refundTx('2', '-25.00')}</nm_response>`);
     expect(paidSaleFromQuery(xml)).toBeNull();
+  });
+
+  it('sets a refund against the sale it names, not the first sale on the order (#36)', async () => {
+    // A (credited) then B (refunded by us). The refund names B, so A still stands and B doesn't.
+    const refundOf = (id: string, of: string) => refundTx(id, '-25.00').replace('</transaction_id>', `</transaction_id><original_transaction_id>${of}</original_transaction_id>`);
+    const two = querySale('A', '25.00').replace('</nm_response>', `${querySale('B', '25.00').replace(/<\/?nm_response>/g, '')}${refundOf('R', 'B')}</nm_response>`);
+    expect(unrefundedSales(two).map((s) => s.transactionId)).toEqual(['A']);
+    // A retried refund of B finds nothing standing and sends nothing (no false REFUND FAILED).
+    const retry = fakeFetch(() => two);
+    expect(await nmiPayments(cfg(retry.doFetch)).refundPayment!('B', 'dep-1')).toBeNull();
+    expect(retry.requests).toHaveLength(1);
+    expect(await nmiPayments(cfg(retry.doFetch)).paymentStanding!('A', 'dep-1')).toBe(true);
+    expect(await nmiPayments(cfg(retry.doFetch)).paymentStanding!('B', 'dep-1')).toBe(false);
+  });
+
+  it('returns the refund or void id it sent', async () => {
+    const standing = (r: Req, answer: string) => (r.url.endsWith('/query.php') ? querySale('9876', '25.00') : answer);
+    const refunded = fakeFetch((r) => standing(r, 'response=1&responsetext=SUCCESS&transactionid=77'));
+    expect(await nmiPayments(cfg(refunded.doFetch)).refundPayment!('9876', 'dep-1')).toEqual({ kind: 'refund', refundId: '77', amountCents: 2500n });
+    const voided = fakeFetch((r) => standing(r, r.form.get('type') === 'refund' ? 'response=3&responsetext=No' : 'response=1&responsetext=OK&transactionid=9876'));
+    expect(await nmiPayments(cfg(voided.doFetch)).refundPayment!('9876', 'dep-1')).toEqual({ kind: 'void', refundId: '9876', amountCents: 2500n });
   });
 
   it('reads amounts, answers and query results exactly', () => {

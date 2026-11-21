@@ -15,6 +15,11 @@ export interface AppDeps {
   ctx: CoreContext;
   geo: GeoProvider;
   payments: PaymentsProvider;
+  /**
+   * Every configured processor (current and earlier). Each webhook uses its own, so payments for
+   * deposits made before a PAYMENTS_PROVIDER switch are still credited or refunded.
+   */
+  paymentProviders?: PaymentsProvider[];
   email: EmailSender;
   /** Checks Sign in with Apple / Google ID tokens. */
   identity: IdentityVerifier;

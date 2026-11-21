@@ -55,7 +55,19 @@ import {
   type UserRow,
 } from './auth';
 import { clearSessionCookie, cookieToken, isWebClient, setSessionCookie } from './web-session';
-import { POSTAL_CODE_RE, US_STATES, addressRegionFor, completeOnboarding, requireProfile, saveEligibility, updateAddress, updateProfile } from './profile';
+import {
+  POSTAL_CODE_RE,
+  US_STATES,
+  addressLine,
+  addressRegionFor,
+  completeOnboarding,
+  movesAddress,
+  requireProfile,
+  saveEligibility,
+  updateAddress,
+  updateProfile,
+} from './profile';
+import { rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, verifyCoinflowWebhook, type CoinflowEvent } from './coinflow';
 import { closeOpenDeposits, handleCoinflowEvent } from './coinflow-webhook';
@@ -66,8 +78,19 @@ import { creditDepositPayment } from './deposit-credit';
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
 const IdParams = z.object({ id: Uuid });
-/** Deleting an account needs a sign-in this recent (a stolen session alone can't wipe balance and collection). */
+/**
+ * Deleting the account or moving the shipping address needs a sign-in this recent (a stolen
+ * session alone can't wipe balance and collection, or redirect bottles).
+ */
 export const REAUTH_WINDOW_MS = 10 * 60_000;
+/** Password checks (argon2) per email per 15 minutes, from any IP. */
+const PASSWORD_CHECKS_PER_EMAIL = 20;
+
+function assertRecentSignIn(req: FastifyRequest, now: Date, message: string): void {
+  if (!req.signedInAt || now.getTime() - req.signedInAt.getTime() > REAUTH_WINDOW_MS) {
+    throw new DomainError('REAUTH_REQUIRED', message, { windowSeconds: REAUTH_WINDOW_MS / 1000 });
+  }
+}
 
 function shipmentDto(s: ShipmentRow) {
   return {
@@ -116,12 +139,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     addressRegion: req.user ? await addressRegionFor(ctx.db, req.user.id) : null,
   });
   const clientIp = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
+  // What rate limits count against: the IP, with IPv6 cut to its /64.
+  const limitIp = (req: FastifyRequest) => rateLimitIp(clientIp(req));
   const payouts = deps.payouts ?? fakePayouts;
   // One IP cycling through many addresses: bounds emails sent, argon2 work and code guesses.
   // In-memory, so per instance; move to Redis if the API ever runs more than one.
   const emailAuthPerIp = deps.emailAuthPerIp ?? 30;
   const ipLimit = (name: string) => {
-    const limiter = app.createRateLimit({ max: emailAuthPerIp, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${clientIp(req)}` });
+    const limiter = app.createRateLimit({ max: emailAuthPerIp, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${limitIp(req)}` });
     return async (req: FastifyRequest) => {
       const result = await limiter(req);
       if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
@@ -132,8 +157,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   const resetStartPerIp = ipLimit('reset-start');
   const resetFinishPerIp = ipLimit('reset-finish');
   const socialPerIp = ipLimit('social');
+  // Password checks for one email from many IPs: a cap on the email alone.
+  const passwordLimiter = app.createRateLimit({
+    max: PASSWORD_CHECKS_PER_EMAIL,
+    timeWindow: '15 minutes',
+    keyGenerator: (req) => `password|${normalizeEmail((req.body as { email: string }).email)}`,
+  });
+  const passwordChecksPerEmail = async (req: FastifyRequest) => {
+    const result = await passwordLimiter(req);
+    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
+  };
   // Charging card tokens: a cap per signed-in user, so the card form can't be used to test stolen cards.
-  const payLimiter = app.createRateLimit({ max: 10, timeWindow: '15 minutes', keyGenerator: (req) => `deposit-pay|${req.user?.id ?? clientIp(req)}` });
+  const payLimiter = app.createRateLimit({ max: 10, timeWindow: '15 minutes', keyGenerator: (req) => `deposit-pay|${req.user?.id ?? limitIp(req)}` });
   const payPerUser = async (req: FastifyRequest) => {
     const result = await payLimiter(req);
     if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many card attempts. Try again in a few minutes.');
@@ -183,21 +218,27 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
           max: 10,
           timeWindow: '15 minutes',
           hook: 'preHandler',
-          keyGenerator: (req: FastifyRequest) => `${clientIp(req)}|${normalizeEmail((req.body as { email: string }).email)}`,
+          keyGenerator: (req: FastifyRequest) => `${limitIp(req)}|${normalizeEmail((req.body as { email: string }).email)}`,
         },
       },
     },
     async (req) => {
       await startPerIp(req);
+      await passwordChecksPerEmail(req);
       // App Review's account gets its fixed code and no email; the password check is the same.
       const review = deps.reviewAccount;
       const fixedCode = review && normalizeEmail(req.body.email) === normalizeEmail(review.email) ? review.code : undefined;
-      const { email, code, newAccount } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
+      const { email, code, outcome } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
         fixedCode,
         policy: signup,
       });
-      if (!fixedCode) await deps.email.sendLoginCode(email, code);
-      return deps.exposeDevCodes ? { ok: true, newAccount, devCode: code } : { ok: true, newAccount };
+      // The same answer whatever the email: whether it has an account, needs an invite, or the
+      // password was right is for its inbox (and the verify step) to know.
+      if (!fixedCode) {
+        if (outcome === 'code') await deps.email.sendLoginCode(email, code);
+        else await deps.email.sendNotice?.(email, { kind: outcome === 'invite_only' ? 'invite_only' : 'codes_paused' });
+      }
+      return deps.exposeDevCodes && outcome === 'code' ? { ok: true, devCode: code } : { ok: true };
     },
   );
 
@@ -220,15 +261,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.post('/auth/password/reset/start', { schema: { body: z.object({ email: z.string().email().max(254) }) } }, async (req) => {
     await resetStartPerIp(req);
     const reset = await startPasswordReset(ctx.db, deps.sessionSecret, req.body.email, ctx.now());
-    if (reset) await deps.email.sendPasswordResetCode?.(reset.email, reset.code);
-    return deps.exposeDevCodes && reset ? { ok: true, devCode: reset.code } : { ok: true };
+    if (reset.outcome === 'code') await deps.email.sendPasswordResetCode?.(reset.email, reset.code);
+    else if (reset.outcome === 'locked') await deps.email.sendNotice?.(reset.email, { kind: 'codes_paused' });
+    return deps.exposeDevCodes && reset.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
   });
 
   app.post(
     '/auth/password/reset/finish',
     {
       schema: {
-        body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/), newPassword: z.string().min(1).max(PASSWORD_MAX) }),
+        // Reset codes are 8 digits.
+        body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{8}$/), newPassword: z.string().min(1).max(PASSWORD_MAX) }),
       },
     },
     async (req, reply) => {
@@ -303,11 +346,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.delete('/me', async (req, reply) => {
     const user = requireUser(req);
-    if (!req.signedInAt || ctx.now().getTime() - req.signedInAt.getTime() > REAUTH_WINDOW_MS) {
-      throw new DomainError('REAUTH_REQUIRED', 'For your security, sign in again, then delete your account.', {
-        windowSeconds: REAUTH_WINDOW_MS / 1000,
-      });
-    }
+    assertRecentSignIn(req, ctx.now(), 'For your security, sign in again, then delete your account.');
     const deleted = await deleteAccount(ctx, user.id);
     if (isWebClient(req)) clearSessionCookie(reply, web);
     // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.
@@ -379,7 +418,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     },
     async (req) => {
       const user = requireUser(req);
-      await updateAddress(ctx, user, req.body);
+      // Replacing a saved address with another place needs a recent sign-in, and the account's
+      // inbox hears about it. The first address (sign-up, shipping, withdraw details) doesn't.
+      const moving = movesAddress(await addressFor(ctx.db, user.id), req.body);
+      if (moving) assertRecentSignIn(req, ctx.now(), 'For your security, sign in again, then change your address.');
+      const saved = await updateAddress(ctx, user, req.body);
+      if (moving) {
+        try {
+          await deps.email.sendNotice?.(user.email, { kind: 'address_changed', address: addressLine(saved) });
+        } catch (err) {
+          req.log.error({ err }, 'address change notice failed');
+        }
+      }
       return { user: await loadUserDto(ctx.db, user) };
     },
   );

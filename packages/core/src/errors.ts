@@ -29,7 +29,8 @@ export type DomainErrorCode =
   | 'INVITE_REQUIRED'
   | 'REAUTH_REQUIRED'
   | 'PAYMENT_DECLINED'
-  | 'INTERNAL';
+  | 'INTERNAL'
+  | 'WRONG_PASSWORD';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
   INTERNAL: 500,
@@ -63,6 +64,8 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   INVITE_REQUIRED: 403,
   REAUTH_REQUIRED: 403,
   PAYMENT_DECLINED: 402,
+  // Email sign-in: reported only after the emailed code proved the inbox.
+  WRONG_PASSWORD: 401,
 };
 
 export class DomainError extends Error {

@@ -33,6 +33,8 @@ const PASSWORD = 'correct horse battery';
 
 const signup = { inviteOnly: false };
 const resetCodes: string[] = [];
+const loginCodesTo: string[] = [];
+const notices: Array<{ to: string; kind: string }> = [];
 const paymentClients: (ClientKind | undefined)[] = [];
 const recordingPayments: PaymentsProvider = {
   name: 'fake',
@@ -55,9 +57,14 @@ beforeAll(async () => {
     payments: recordingPayments,
     email: {
       name: 'test',
-      async sendLoginCode() {},
+      async sendLoginCode(to) {
+        loginCodesTo.push(to);
+      },
       async sendPasswordResetCode(_to, code) {
         resetCodes.push(code);
+      },
+      async sendNotice(to, notice) {
+        notices.push({ to, kind: notice.kind });
       },
     },
     identity: ids.verifier,
@@ -172,13 +179,16 @@ describe('Cookie sessions', () => {
 });
 
 describe('Invite-only sign-up', () => {
-  it('turns away new emails without an invite, before sending a code', async () => {
+  it('emails new addresses without an invite how to get one, and sends no code', async () => {
     signup.inviteOnly = true;
     try {
       const email = `${randomUUID()}@test.local`;
       const start = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: PASSWORD } });
-      expect(start.statusCode).toBe(403);
-      expect(start.json().error.code).toBe('INVITE_REQUIRED');
+      // The same answer as any other email; the inbox gets the invite-only note.
+      expect(start.statusCode).toBe(200);
+      expect(start.json()).toEqual({ ok: true });
+      expect(notices).toContainEqual({ to: email, kind: 'invite_only' });
+      expect(loginCodesTo).not.toContain(email);
 
       const google = await app.inject({
         method: 'POST',
@@ -190,6 +200,7 @@ describe('Invite-only sign-up', () => {
 
       // Invited (in any case): the account is created and the invite marked accepted.
       await handle.db.insert(schema.invites).values({ email, invitedBy: 'test' });
+      clock.now = new Date(clock.now.getTime() + 1000); // the new code is the newest
       const again = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email: email.toUpperCase(), password: PASSWORD } });
       expect(again.statusCode).toBe(200);
       const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', headers: WEB, payload: { email, code: again.json().devCode } });
@@ -210,7 +221,8 @@ describe('Invite-only sign-up', () => {
       const revoked = `${randomUUID()}@test.local`;
       await handle.db.insert(schema.invites).values({ email: revoked, invitedBy: 'test', revokedAt: clock.now });
       const res = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email: revoked, password: PASSWORD } });
-      expect(res.json().error.code).toBe('INVITE_REQUIRED');
+      expect(res.json()).toEqual({ ok: true });
+      expect(notices).toContainEqual({ to: revoked, kind: 'invite_only' });
     } finally {
       signup.inviteOnly = false;
     }
@@ -236,11 +248,13 @@ describe('Forgot password', () => {
     const start = await app.inject({ method: 'POST', url: '/auth/password/reset/start', headers: WEB, payload: { email } });
     expect(start.statusCode).toBe(200);
     const code = start.json().devCode as string;
+    expect(code).toMatch(/^\d{8}$/);
     expect(resetCodes.at(-1)).toBe(code);
 
     // A reset code can't sign in, and a wrong code can't reset.
-    expect((await app.inject({ method: 'POST', url: '/auth/email/verify', headers: WEB, payload: { email, code } })).statusCode).toBe(401);
-    const wrong = code === '000000' ? '111111' : '000000';
+    expect((await app.inject({ method: 'POST', url: '/auth/email/verify', headers: WEB, payload: { email, code } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code: '123456', newPassword: 'a brand new password' } })).statusCode).toBe(400);
+    const wrong = code === '00000000' ? '11111111' : '00000000';
     const bad = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code: wrong, newPassword: 'a brand new password' } });
     expect(bad.statusCode).toBe(401);
     const short = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code, newPassword: 'short' } });
@@ -254,9 +268,13 @@ describe('Forgot password', () => {
     // The code is spent.
     const replay = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code, newPassword: 'another new password' } });
     expect(replay.statusCode).toBe(401);
-    // Old password out, new one in.
-    expect((await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: PASSWORD } })).statusCode).toBe(401);
-    expect((await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: 'a brand new password' } })).statusCode).toBe(200);
+    // Old password out, new one in (judged once the code is entered).
+    const signInWith = async (password: string) => {
+      const started = await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password } });
+      return app.inject({ method: 'POST', url: '/auth/email/verify', headers: WEB, payload: { email, code: started.json().devCode } });
+    };
+    expect((await signInWith(PASSWORD)).json().error.code).toBe('WRONG_PASSWORD');
+    expect((await signInWith('a brand new password')).statusCode).toBe(200);
   });
 
   it('answers the same for an unknown email and sends nothing', async () => {

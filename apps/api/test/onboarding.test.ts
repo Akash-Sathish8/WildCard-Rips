@@ -59,10 +59,15 @@ const PASSWORD = 'correct horse battery';
 const start = (email: string, password = PASSWORD) =>
   app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password }, headers: REGION });
 
-async function emailSignIn(email: string, password = PASSWORD) {
+/** Start, then enter the code it sent: the verify answer (the password is judged there). */
+async function startAndVerify(email: string, password = PASSWORD) {
   const started = await start(email, password);
   expect(started.statusCode).toBe(200);
-  const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: started.json().devCode }, headers: REGION });
+  return app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: started.json().devCode }, headers: REGION });
+}
+
+async function emailSignIn(email: string, password = PASSWORD) {
+  const verify = await startAndVerify(email, password);
   expect(verify.statusCode).toBe(200);
   return verify.json() as { token: string; user: { id: string } };
 }
@@ -73,14 +78,14 @@ async function appleSignIn(claims: Record<string, unknown>, extra: Record<string
 }
 
 describe('Email and password', () => {
-  it('signs up with a password, then needs that password to get a code', async () => {
+  it('signs up with a password, then needs that password (judged after the code)', async () => {
     const email = `${randomUUID()}@test.local`;
     const short = await start(email, 'short');
     expect(short.statusCode).toBe(400);
     expect(short.json().error.code).toBe('VALIDATION');
 
     const first = await start(email);
-    expect(first.json()).toMatchObject({ ok: true, newAccount: true });
+    expect(first.json()).toEqual({ ok: true, devCode: expect.stringMatching(/^\d{6}$/) });
     // Nothing is created until the code proves the inbox.
     expect(await handle.db.select().from(schema.users).where(eqEmail(email))).toHaveLength(0);
     const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: first.json().devCode }, headers: REGION });
@@ -88,13 +93,11 @@ describe('Email and password', () => {
     const [row] = await handle.db.select().from(schema.users).where(eqEmail(email));
     expect(row!.passwordHash).toMatch(/^\$argon2id\$/);
 
-    const wrong = await start(email, 'not the password');
+    const wrong = await startAndVerify(email, 'not the password');
     expect(wrong.statusCode).toBe(401);
-    expect(wrong.json().error.code).toBe('UNAUTHENTICATED');
-    expect(wrong.json().devCode).toBeUndefined();
+    expect(wrong.json().error.code).toBe('WRONG_PASSWORD');
 
-    const again = await start(email);
-    expect(again.json()).toMatchObject({ ok: true, newAccount: false });
+    expect((await startAndVerify(email)).statusCode).toBe(200);
   });
 
   it('lets an Apple account add a password once the code proves the inbox', async () => {
@@ -102,8 +105,9 @@ describe('Email and password', () => {
     const apple = await appleSignIn({ sub: `apple-${randomUUID()}`, email, email_verified: 'true' });
     const viaEmail = await emailSignIn(email, 'a brand new password');
     expect(viaEmail.user.id).toBe(apple.json().user.id);
-    expect((await start(email, PASSWORD)).statusCode).toBe(401); // the new password is now the password
-    expect((await start(email, 'a brand new password')).statusCode).toBe(200);
+    // The new password is now the password.
+    expect((await startAndVerify(email, PASSWORD)).json().error.code).toBe('WRONG_PASSWORD');
+    expect((await startAndVerify(email, 'a brand new password')).statusCode).toBe(200);
   });
 
   it('counts every code guess, even when they arrive at once', async () => {
@@ -122,7 +126,8 @@ describe('Email and password', () => {
   it('limits password guesses per address', async () => {
     const email = `${randomUUID()}@test.local`;
     await emailSignIn(email);
-    for (let i = 0; i < 9; i++) expect((await start(email, `guess-${i}-wrong`)).statusCode).toBe(401);
+    // Every start issues a code (right password or not), so the per-email code budget caps guesses.
+    for (let i = 0; i < 4; i++) expect((await start(email, `guess-${i}-wrong`)).statusCode).toBe(200);
     const limited = await start(email);
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error.code).toBe('RATE_LIMITED');
@@ -603,11 +608,12 @@ describe('Production wiring', () => {
       prod.inject({ method: 'POST', url: '/auth/email/verify', headers: viaCloudflare(), payload: { email, code } });
 
     const first = await start('Review@WildCard.test', PASSWORD);
-    expect(first.json()).toEqual({ ok: true, newAccount: true }); // no devCode in production
+    expect(first.json()).toEqual({ ok: true }); // no devCode in production
     expect(sent).not.toContain(REVIEW.email);
     expect((await verify(REVIEW.email, '000000')).statusCode).toBe(401);
     expect((await verify(REVIEW.email, REVIEW.code)).statusCode).toBe(200);
-    expect((await start(REVIEW.email, 'not the password')).statusCode).toBe(401);
+    expect((await start(REVIEW.email, 'not the password')).json()).toEqual({ ok: true });
+    expect((await verify(REVIEW.email, REVIEW.code)).json().error.code).toBe('WRONG_PASSWORD');
 
     // Everyone else gets a random code by email.
     const other = `${randomUUID()}@test.local`;
@@ -625,7 +631,7 @@ describe('Production wiring', () => {
     await resendEmailSender('re_key', 'WildCard <login@wildcard.test>', fake).sendLoginCode('a@b.co', '123456');
     expect(requests[0]!.url).toBe('https://api.resend.com/emails');
     expect((requests[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer re_key');
-    expect(JSON.parse(requests[0]!.init.body as string)).toMatchObject({ from: 'WildCard <login@wildcard.test>', to: ['a@b.co'], subject: '123456 is your WildCard code' });
+    expect(JSON.parse(requests[0]!.init.body as string)).toMatchObject({ from: 'WildCard <login@wildcard.test>', to: ['a@b.co'], subject: '123456 is your Wildcard code' });
 
     const failing = (async () => new Response('nope', { status: 422 })) as typeof fetch;
     await expect(resendEmailSender('re_key', 'x@y.z', failing).sendLoginCode('a@b.co', '123456')).rejects.toThrow(/Resend error 422/);

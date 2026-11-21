@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import type { FastifyRequest } from 'fastify';
 import { consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
 
@@ -58,15 +59,85 @@ export function cloudflareClientIp(req: FastifyRequest): string {
   return header(req, 'cf-connecting-ip') ?? req.ip;
 }
 
+/**
+ * The address a rate limit counts against. IPv4 as is; IPv6 cut to its /64, since one
+ * subscriber (any VPS or home line) holds a whole /64 and can use a new address per request.
+ * IPv4-mapped IPv6 (::ffff:1.2.3.4) counts as the IPv4 address.
+ */
+export function rateLimitIp(ip: string): string {
+  const addr = ip.trim().replace(/^\[(.*)\]$/, '$1').split('%')[0]!;
+  if (!isIPv6(addr)) return addr;
+  const groups = ipv6Groups(addr);
+  if (!groups) return addr;
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    const [hi, lo] = [groups[6]!, groups[7]!];
+    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  }
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.toString(16))
+    .join(':')}::/64`;
+}
+
+/** The eight 16-bit groups of a valid IPv6 address (`::` expanded, a dotted IPv4 tail split in two). */
+function ipv6Groups(addr: string): number[] | null {
+  let s = addr.toLowerCase();
+  const tail = /^(.*:)(\d+\.\d+\.\d+\.\d+)$/.exec(s);
+  if (tail) {
+    const [a, b, c, d] = tail[2]!.split('.').map(Number) as [number, number, number, number];
+    s = `${tail[1]}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - head.length - rest.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+  const groups = [...head, ...Array<string>(missing).fill('0'), ...rest].map((h) => parseInt(h, 16));
+  return groups.some((g) => Number.isNaN(g)) ? null : groups;
+}
+
 // ---------------------------------------------------------------------------
 // Email
 // ---------------------------------------------------------------------------
+
+/** Account emails that carry no code. */
+export type AccountNotice =
+  /** Email sign-in for an address with no account and no invite. */
+  | { kind: 'invite_only' }
+  /** Sign-in or reset asked for while codes for the address are paused (too many wrong guesses). */
+  | { kind: 'codes_paused' }
+  /** A saved shipping address was replaced; `address` is the new one, on one line. */
+  | { kind: 'address_changed'; address: string };
 
 export interface EmailSender {
   readonly name: string;
   sendLoginCode(to: string, code: string): Promise<void>;
   /** Forgot password. Optional so test doubles can leave it out; then nothing is sent. */
   sendPasswordResetCode?(to: string, code: string): Promise<void>;
+  /** Optional so test doubles can leave it out; then nothing is sent. */
+  sendNotice?(to: string, notice: AccountNotice): Promise<void>;
+}
+
+/** Subject and text of each notice. */
+export function noticeEmail(notice: AccountNotice): { subject: string; text: string } {
+  switch (notice.kind) {
+    case 'invite_only':
+      return {
+        subject: 'Wildcard is invite-only for now',
+        text: "Wildcard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.\n\nIf you didn't try to sign up, you can ignore this email.",
+      };
+    case 'codes_paused':
+      return {
+        subject: 'Wildcard sign-in codes are paused',
+        text: "Too many wrong codes were entered for this email, so sign-in and password reset codes are paused for 24 hours.\n\nIf this wasn't you, write to support@ripwildcard.com.",
+      };
+    case 'address_changed':
+      return {
+        subject: 'Your shipping address was changed',
+        text: `The shipping address on your Wildcard account is now:\n\n${notice.address}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
+      };
+  }
 }
 
 export function consoleEmailSender(log: (msg: string) => void): EmailSender {
@@ -77,6 +148,9 @@ export function consoleEmailSender(log: (msg: string) => void): EmailSender {
     },
     async sendPasswordResetCode(to, code) {
       log(`[email] password reset code for ${to}: ${code}`);
+    },
+    async sendNotice(to, notice) {
+      log(`[email] ${notice.kind} notice for ${to}: ${noticeEmail(notice).subject}`);
     },
   };
 }
@@ -96,16 +170,20 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
     async sendLoginCode(to, code) {
       await send(
         to,
-        `${code} is your WildCard code`,
-        `Your WildCard sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
+        `${code} is your Wildcard code`,
+        `Your Wildcard sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
       );
     },
     async sendPasswordResetCode(to, code) {
       await send(
         to,
-        `${code} resets your WildCard password`,
-        `Your WildCard password reset code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask to reset your password, ignore this email: your password stays the same.`,
+        `${code} resets your Wildcard password`,
+        `Your Wildcard password reset code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask to reset your password, ignore this email. Your password stays the same.`,
       );
+    },
+    async sendNotice(to, notice) {
+      const { subject, text } = noticeEmail(notice);
+      await send(to, subject, text);
     },
   };
 }

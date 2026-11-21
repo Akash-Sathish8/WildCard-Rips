@@ -213,7 +213,8 @@ export interface WalletTransaction {
 export interface Withdrawal {
   id: string;
   amountCents: CentsString;
-  status: 'requested' | 'paid' | 'rejected';
+  /** returned: paid, then the payout came back and the money is in the balance again. */
+  status: 'requested' | 'paid' | 'rejected' | 'returned';
   createdAt: IsoDate;
   decidedAt: IsoDate | null;
 }
@@ -288,4 +289,17 @@ export interface CardForm {
   provider: string;
   tokenizationKey: string;
   scriptUrl: string;
+}
+
+/** GET /me/deletion: what deleting the account gives up. DELETE /me sends balanceCents and items back. */
+export interface DeletionPreview {
+  balanceCents: CentsString;
+  withdrawableCents: CentsString;
+  /** Bottles in the collection plus bottles waiting to ship. */
+  items: number;
+  /** Of those, bottles waiting to ship (their shipment is canceled). */
+  shippingItems: number;
+  /** Withdrawals not paid yet: deleting waits for them. */
+  pendingWithdrawals: { id: string; amountCents: CentsString }[];
+  withdrawalsEnabled: boolean;
 }

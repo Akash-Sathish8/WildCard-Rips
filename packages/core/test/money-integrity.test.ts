@@ -1,0 +1,254 @@
+/**
+ * Review 2026-11-21 #11 #15 #22 #26 #38 #39 #42: deposit reversals, payments holds and blocks,
+ * returned withdrawals, deleted owners, and what account deletion forfeits.
+ */
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import {
+  blockUser,
+  cancelShipment,
+  checkLedgerInvariants,
+  collectReceivable,
+  deletionPreview,
+  forfeitHoldings,
+  getUserCashBalance,
+  getUserReceivable,
+  holdUser,
+  inTransaction,
+  isDomainError,
+  markShipmentShipped,
+  markWithdrawalPaid,
+  postWithdrawalRequested,
+  purchasePack,
+  rejectWithdrawal,
+  releaseHold,
+  requestShipment,
+  requestWithdrawal,
+  reverseDeposit,
+  reversePaidWithdrawal,
+  setKycStatus,
+  type DomainErrorCode,
+} from '../src/index';
+import { GEO_NC, createActivePack, createItems, createUser, fund, idem, makeEnv, resetData } from './helpers';
+
+const env = makeEnv();
+afterAll(() => env.handle.close());
+beforeEach(() => resetData(env));
+
+async function expectInvariants() {
+  const report = await checkLedgerInvariants(env.ctx.db);
+  expect(report).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+}
+
+async function expectCode(p: Promise<unknown>, code: DomainErrorCode) {
+  const err = await p.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(isDomainError(err) ? err.code : err).toBe(code);
+}
+
+async function depositOf(userId: string): Promise<string> {
+  const [d] = await env.ctx.db.select({ id: schema.deposits.id }).from(schema.deposits).where(eq(schema.deposits.userId, userId));
+  return d!.id;
+}
+
+async function unplayed(userId: string): Promise<bigint> {
+  const [u] = await env.ctx.db.select({ v: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
+  return u!.v;
+}
+
+/** A verified user with `cash` to withdraw (deposited, then counted as played). */
+async function verifiedUser(cash: bigint): Promise<string> {
+  const user = await createUser(env, cash);
+  await setKycStatus(env.ctx, user, 'verified', 'test');
+  return user;
+}
+
+/** A user holding one pulled bottle, with an address on file. */
+async function userWithBottle(deposit = 5_000n): Promise<{ user: string; pullId: string }> {
+  const user = await createUser(env, deposit);
+  await env.ctx.db.insert(schema.addresses).values({ userId: user, recipientName: 'Pat Doe', line1: '1 Main St', city: 'Durham', region: 'NC', postalCode: '27701' });
+  const items = await createItems(env, [500n]);
+  const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })));
+  const { pullId } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+  return { user, pullId };
+}
+
+describe('deposit reversal (#11, #15)', () => {
+  it('takes a refunded deposit back out of the balance, lowers unplayed money and holds the user', async () => {
+    const user = await createUser(env, 2_500n);
+    const depositId = await depositOf(user);
+
+    const r = await reverseDeposit(env.ctx, env.admin, depositId, 'refund in the portal');
+    expect(r).toMatchObject({ amountCents: 2_500n, fromCashCents: 2_500n, owedCents: 0n, replayed: false });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
+    const [u] = await env.ctx.db.select().from(schema.users).where(eq(schema.users.id, user));
+    expect(u!.paymentsHoldAt).not.toBeNull();
+    expect(u!.holdReason).toContain('refund in the portal');
+    expect(env.alerts.map((a) => a.code)).toContain('DEPOSIT_REVERSED');
+
+    // A webhook retry or a second event for the same deposit changes nothing.
+    env.alerts.length = 0;
+    expect((await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback')).replayed).toBe(true);
+    expect(env.alerts).toEqual([]);
+    await expectInvariants();
+  });
+
+  it('puts what the balance cannot cover on the user receivable (cash never overdrawn)', async () => {
+    const user = await createUser(env, 2_500n);
+    const depositId = await depositOf(user);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 2_500n }).where(eq(schema.users.id, user));
+    // Spend most of it on a $20 pack.
+    const items = await createItems(env, [500n]);
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 2_000n });
+    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(500n);
+    expect(await unplayed(user)).toBe(500n);
+
+    const r = await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback');
+    expect(r).toMatchObject({ fromCashCents: 500n, owedCents: 2_000n });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(2_000n);
+    expect(await unplayed(user)).toBe(0n);
+    await expectInvariants();
+
+    // Later cash (a new deposit) pays it down when ops collect.
+    await fund(env, user, 3_000n);
+    expect(await collectReceivable(env.ctx, env.admin, user)).toBe(2_000n);
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(1_000n);
+    expect(await collectReceivable(env.ctx, env.admin, user)).toBe(0n);
+    await expectInvariants();
+  });
+
+  it('only reverses credited deposits, and at most their amount', async () => {
+    const user = await createUser(env, 1_000n);
+    const depositId = await depositOf(user);
+    const [pending] = await env.ctx.db
+      .insert(schema.deposits)
+      .values({ userId: user, provider: 'test', amountCents: 1_000n, idempotencyKey: idem() })
+      .returning();
+    await expectCode(reverseDeposit(env.ctx, env.admin, pending!.id, 'x'), 'INVALID_STATE');
+    const r = await reverseDeposit(env.ctx, env.admin, depositId, 'partial refund', { amountCents: 99_999n });
+    expect(r.amountCents).toBe(1_000n);
+    await expectInvariants();
+  });
+});
+
+describe('payments holds and blocks (#22)', () => {
+  it('a held user cannot withdraw or ship, and ops cannot pay or dispatch for them', async () => {
+    const user = await verifiedUser(5_000n);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    const { withdrawal } = await requestWithdrawal(env.ctx, { userId: user, amountCents: 1_000n, idempotencyKey: idem(), geo: GEO_NC });
+    const { user: shipper, pullId } = await userWithBottle();
+    const { shipment } = await requestShipment(env.ctx, { userId: shipper, pullId, idempotencyKey: idem(), geo: GEO_NC });
+
+    await holdUser(env.ctx, env.admin, user, 'looks odd');
+    await holdUser(env.ctx, env.admin, shipper, 'looks odd');
+    await expectCode(requestWithdrawal(env.ctx, { userId: user, amountCents: 1_000n, idempotencyKey: idem(), geo: GEO_NC }), 'PAYMENTS_HOLD');
+    await expectCode(markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'ref'), 'PAYMENTS_HOLD');
+    await expectCode(markShipmentShipped(env.ctx, env.admin, shipment.id, 'UPS', '1Z'), 'PAYMENTS_HOLD');
+
+    const second = await userWithBottle();
+    await holdUser(env.ctx, env.admin, second.user, 'x');
+    await expectCode(requestShipment(env.ctx, { userId: second.user, pullId: second.pullId, idempotencyKey: idem(), geo: GEO_NC }), 'PAYMENTS_HOLD');
+
+    expect(await releaseHold(env.ctx, env.admin, user)).toBe(true);
+    expect(await releaseHold(env.ctx, env.admin, user)).toBe(false);
+    expect((await markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'ref')).status).toBe('paid');
+    await expectInvariants();
+  });
+
+  it('blocking holds the user and leaves their queue entries held in place', async () => {
+    const user = await verifiedUser(5_000n);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    const { withdrawal } = await requestWithdrawal(env.ctx, { userId: user, amountCents: 2_000n, idempotencyKey: idem(), geo: GEO_NC });
+
+    expect(await blockUser(env.ctx, env.admin, user, 'chargeback fraud')).toEqual({ heldWithdrawals: 1, heldShipments: 0 });
+    const [u] = await env.ctx.db.select().from(schema.users).where(eq(schema.users.id, user));
+    expect(u!.blockedAt).not.toBeNull();
+    expect(u!.paymentsHoldAt).not.toBeNull();
+    await expectCode(markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'ref'), 'ACCOUNT_BLOCKED');
+    // Ops can still give the money back to the balance.
+    expect((await rejectWithdrawal(env.ctx, env.admin, withdrawal.id, 'blocked')).status).toBe('rejected');
+    await expectInvariants();
+  });
+});
+
+describe('returned withdrawals (#39) and deleted owners (#42)', () => {
+  it('a paid withdrawal that bounced goes back to the balance once', async () => {
+    const user = await verifiedUser(5_000n);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    const { withdrawal } = await requestWithdrawal(env.ctx, { userId: user, amountCents: 3_000n, idempotencyKey: idem(), geo: GEO_NC });
+    await expectCode(reversePaidWithdrawal(env.ctx, env.admin, withdrawal.id, 'bounced'), 'INVALID_STATE');
+    await markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'ref');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(2_000n);
+
+    expect((await reversePaidWithdrawal(env.ctx, env.admin, withdrawal.id, 'bounced')).status).toBe('returned');
+    expect((await reversePaidWithdrawal(env.ctx, env.admin, withdrawal.id, 'bounced')).status).toBe('returned');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);
+    await expectInvariants();
+  });
+
+  it('cancel and reject for a deleted owner forfeit to revenue and put the bottle back in inventory', async () => {
+    const { user, pullId } = await userWithBottle();
+    const { shipment } = await requestShipment(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC });
+    const [w] = await inTransaction(env.ctx.db, async (tx) => {
+      // A withdrawal left over from before deletion refused withdrawals with one pending.
+      const rows = await tx.insert(schema.withdrawals).values({ userId: user, amountCents: 1_000n, idempotencyKey: idem() }).returning();
+      await postWithdrawalRequested(tx, { withdrawalId: rows[0]!.id, userId: user, amount: 1_000n });
+      return rows;
+    });
+    await env.ctx.db.update(schema.users).set({ deletedAt: env.ctx.now() }).where(eq(schema.users.id, user));
+    const balanceBefore = await getUserCashBalance(env.ctx.db, user);
+
+    await cancelShipment(env.ctx, env.admin, shipment.id, 'account deleted');
+    await rejectWithdrawal(env.ctx, env.admin, w!.id, 'account deleted');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(balanceBefore);
+    const [item] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, shipment.itemId));
+    expect(item).toMatchObject({ status: 'available', ownerUserId: null, costBasisCents: 0n });
+    const [pull] = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    expect(pull).toMatchObject({ status: 'sold', soldForCents: 0n });
+    const [forfeit] = await env.ctx.db
+      .select()
+      .from(schema.ledgerTransactions)
+      .where(eq(schema.ledgerTransactions.idempotencyKey, `account_closed:${user}:${w!.id}`));
+    expect(forfeit?.kind).toBe('balance_forfeited');
+    await expectInvariants();
+  });
+});
+
+describe('account deletion forfeits exactly what was shown (#26, #38)', () => {
+  it('refuses on a changed balance or count, while a withdrawal is pending, and while money is withdrawable', async () => {
+    const { user, pullId } = await userWithBottle(5_000n);
+    await requestShipment(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC });
+    const preview = await deletionPreview(env.ctx.db, user);
+    expect(preview).toMatchObject({ items: 1, shippingItems: 1, pendingWithdrawals: [] });
+
+    const del = (expect: Parameters<typeof forfeitHoldings>[3]) => inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), expect));
+    await expectCode(del({ expectedBalanceCents: preview.balanceCents + 1n, expectedItems: 1 }), 'BALANCE_CHANGED');
+    await expectCode(del({ expectedBalanceCents: preview.balanceCents, expectedItems: 0 }), 'BALANCE_CHANGED');
+
+    // With withdrawals on and played money in the balance: withdraw first.
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    await expectCode(del({ expectedBalanceCents: preview.balanceCents, expectedItems: 1, withdrawalsEnabled: true }), 'WITHDRAW_FIRST');
+
+    await setKycStatus(env.ctx, user, 'verified', 'test');
+    const { withdrawal } = await requestWithdrawal(env.ctx, { userId: user, amountCents: 1_000n, idempotencyKey: idem(), geo: GEO_NC });
+    await expectCode(del({}), 'WITHDRAW_FIRST');
+    await rejectWithdrawal(env.ctx, env.admin, withdrawal.id, 'test');
+
+    // Unplayed money only (nothing withdrawable): the confirmed amounts are forfeited, the shipment canceled.
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 1_000_000n }).where(eq(schema.users.id, user));
+    const done = await del({ expectedBalanceCents: preview.balanceCents, expectedItems: 1, withdrawalsEnabled: true });
+    expect(done).toEqual({ cents: preview.balanceCents, items: 1, shipmentsCanceled: 1 });
+    const [s] = await env.ctx.db.select().from(schema.shipments).where(eq(schema.shipments.pullId, pullId));
+    expect(s!.status).toBe('canceled');
+    const [count] = await env.ctx.db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM items WHERE owner_user_id = ${user}`);
+    expect(count!.n).toBe(0);
+    await expectInvariants();
+  });
+});

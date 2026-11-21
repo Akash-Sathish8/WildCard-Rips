@@ -29,11 +29,13 @@ export * from './buyback/actions';
 
 export * from './inventory/items';
 export * from './accounts/closure';
+export * from './accounts/holds';
 export * from './pricing/pricing';
 export * from './pricing/feed';
 export * from './pricing/rebalance';
 export * from './payments/deposits';
 export * from './payments/withdrawals';
+export * from './payments/reversals';
 export * from './shipping/shipments';
 export * from './compliance/regions';
 export * from './views/views';

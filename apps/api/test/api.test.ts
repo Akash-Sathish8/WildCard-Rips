@@ -323,8 +323,18 @@ describe('Deleting an account with money and bottles in it', () => {
     const pull = buy.json().pull;
     expect((await app.inject({ method: 'POST', url: `/pulls/${pull.id}/vault`, headers: auth(token) })).statusCode).toBe(200);
 
+    // The dialog shows what will be given up; the delete sends it back.
+    const preview = (await app.inject({ method: 'GET', url: '/me/deletion', headers: auth(token) })).json();
+    expect(preview).toMatchObject({ balanceCents: '7500', items: 1, shippingItems: 0, pendingWithdrawals: [], withdrawalsEnabled: false });
+    // An app that doesn't say what it showed only deletes an empty account; a stale amount is refused.
+    const bare = await app.inject({ method: 'DELETE', url: '/me', headers: auth(token) });
+    expect(bare.statusCode).toBe(409);
+    expect(bare.json().error).toMatchObject({ code: 'BALANCE_CHANGED', details: { balanceCents: '7500', items: 1 } });
+    const stale = await app.inject({ method: 'DELETE', url: '/me', headers: auth(token), payload: { expectedBalanceCents: '7400', expectedItems: 1 } });
+    expect(stale.json().error.code).toBe('BALANCE_CHANGED');
+
     const revenueBefore = await balanceOf('system:platform_revenue');
-    const res = await app.inject({ method: 'DELETE', url: '/me', headers: auth(token) });
+    const res = await app.inject({ method: 'DELETE', url: '/me', headers: auth(token), payload: { expectedBalanceCents: preview.balanceCents, expectedItems: preview.items } });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ ok: true, forfeitedCents: '7500', forfeitedItems: 1 });
 

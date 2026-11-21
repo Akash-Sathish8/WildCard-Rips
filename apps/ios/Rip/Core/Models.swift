@@ -472,7 +472,8 @@ struct WalletResponse: Codable, Sendable {
 }
 
 struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
-    enum Status: String, Codable, Sendable { case requested, paid, rejected }
+    /// `returned`: paid, then the payout came back and the money is in the balance again.
+    enum Status: String, Codable, Sendable { case requested, paid, rejected, returned }
     let id: String
     let amountCents: Cents
     let status: Status
@@ -565,3 +566,19 @@ struct APIErrorBody: Codable, Sendable {
     }
     let error: Inner
 }
+
+/// GET /me/deletion: what deleting the account gives up. DELETE /me sends balance and items back,
+/// and the server refuses (BALANCE_CHANGED) if either changed since.
+struct DeletionPreview: Codable, Hashable, Sendable {
+    struct PendingWithdrawal: Codable, Hashable, Sendable { let id: String; let amountCents: Cents }
+    let balanceCents: Cents
+    let withdrawableCents: Cents
+    /// Bottles in the collection plus bottles waiting to ship.
+    let items: Int
+    /// Of those, bottles waiting to ship (their shipment is canceled).
+    let shippingItems: Int
+    /// Withdrawals not paid yet: deleting waits for them.
+    let pendingWithdrawals: [PendingWithdrawal]
+    let withdrawalsEnabled: Bool
+}
+struct DeleteAccountRequest: Codable, Sendable { let expectedBalanceCents: Cents; let expectedItems: Int }

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { ACCOUNT_DELETED_REASON, checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { ACCOUNT_DELETED_REASON, checkLedgerInvariants, ensureSystemAccounts, releaseHold, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { isPrivateIp, verifyCoinflowWebhook } from '../src/coinflow';
@@ -37,6 +37,7 @@ const coinflowLike: PaymentsProvider = {
   },
   async refundPayment(paymentId) {
     refunded.push(paymentId);
+    return { kind: 'refund', refundId: `rf_${paymentId}`, amountCents: null };
   },
 };
 
@@ -223,17 +224,19 @@ describe('Coinflow deposits', () => {
     expect(alerts.map((a) => a.code)).toEqual(['DEPOSIT_PAID_TWICE']);
   });
 
-  it('raises critical alerts for chargebacks and dashboard refunds of credited deposits', async () => {
+  it('reverses a charged-back or dashboard-refunded credited deposit once, and holds the user', async () => {
     const { row } = await deposit('2500');
     const event = settled(row.id, 2500);
     await webhook('Settled', event);
+    const before = BigInt(await balance());
     alerts.length = 0;
     await webhook('Card Payment Chargeback Opened', { id: event.id, webhookInfo: { depositId: row.id }, chargebackId: 'cb_1', reasonDescription: 'Fraud' });
     await webhook('Refund', { paymentId: event.id, refundId: 'rf_1', totals: { subtotal: { cents: 2500, currency: 'USD' } } });
-    expect(alerts.map((a) => [a.severity, a.code])).toEqual([
-      ['critical', 'CHARGEBACK_OPENED'],
-      ['critical', 'CREDITED_DEPOSIT_REFUNDED'],
-    ]);
+    expect(alerts.map((a) => [a.severity, a.code])).toEqual([['critical', 'DEPOSIT_REVERSED']]);
+    expect(BigInt(await balance())).toBe(before - 2500n);
+    const [u] = await handle.db.select().from(schema.users).where(eq(schema.users.id, row.userId));
+    expect(u!.paymentsHoldAt).not.toBeNull();
+    await releaseHold(ctx, { type: 'system', name: 'test' }, row.userId);
   });
 
   it('ignores events for payments it did not start', async () => {

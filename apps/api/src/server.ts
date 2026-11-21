@@ -17,6 +17,7 @@ import { nmiConfigFromEnv, nmiPayments } from './nmi';
 import { manualPayouts } from './manual-payouts';
 import { buildRegistry } from './registry';
 import { runTick } from './jobs';
+import { checkWebhookCoverage } from './deposit-credit';
 
 const env = loadEnv();
 const coinflow = coinflowConfigFromEnv(env);
@@ -32,6 +33,11 @@ const ctx: CoreContext = {
   now: () => new Date(),
 };
 
+// Every processor with keys set, so webhooks for an earlier provider's deposits still work after a switch.
+const paymentProviders = [...(nmi ? [nmiPayments(nmi)] : []), ...(coinflow ? [coinflowPayments(coinflow)] : [])];
+const activePayments =
+  env.PAYMENTS_PROVIDER === 'fake' ? fakePayments : paymentProviders.find((p) => p.name === env.PAYMENTS_PROVIDER)!;
+
 const app = await buildApp({
   ctx,
   geo: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareGeoProvider(env.ORIGIN_SECRET!) : headerGeoProvider,
@@ -41,7 +47,8 @@ const app = await buildApp({
   web: { origins: list(env.WEB_ORIGINS), secure: env.NODE_ENV === 'production' },
   signup: { inviteOnly: env.INVITE_ONLY },
   devRegionHeader: env.GEOIP_PROVIDER === 'header',
-  payments: env.PAYMENTS_PROVIDER === 'coinflow' ? coinflowPayments(coinflow!) : env.PAYMENTS_PROVIDER === 'nmi' ? nmiPayments(nmi!) : fakePayments,
+  payments: activePayments,
+  paymentProviders,
   email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!) : consoleEmailSender((m) => app.log.info(m)),
   identity: jwtIdentityVerifier({ appleAudience: env.APPLE_BUNDLE_ID, googleAudiences: googleAudiences(env) }),
   appleTokens:
@@ -73,5 +80,10 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 if (env.NODE_ENV === 'production' && coinflow?.env === 'sandbox') app.log.warn('Coinflow is in SANDBOX: no real cards are charged');
+
+// Pending deposits with a processor whose webhook is off would never be credited: tell ops.
+void checkWebhookCoverage(ctx, { nmi: Boolean(env.NMI_WEBHOOK_SIGNING_KEY), coinflow: Boolean(env.COINFLOW_WEBHOOK_KEY) }).catch((err: unknown) =>
+  app.log.error({ err }, 'webhook coverage check failed'),
+);
 
 await app.listen({ port: env.API_PORT, host: env.API_HOST });

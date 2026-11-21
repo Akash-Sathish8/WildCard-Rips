@@ -2,33 +2,70 @@ import SwiftUI
 
 /// What deleting the account gives up, in words. The user reads this before confirming.
 enum DeleteAccountCopy {
-    static func message(balance: Cents, bottles: Int, noun: Noun = Noun(one: "bottle", many: "bottles")) -> String {
+    /// `shipping` of the `bottles` are waiting to ship: their shipment is canceled too.
+    static func message(balance: Cents, bottles: Int, noun: Noun = Noun(one: "bottle", many: "bottles"), shipping: Int = 0) -> String {
         var losses: [String] = []
         if balance > .zero { losses.append("your \(balance.formatted) balance") }
-        if bottles > 0 { losses.append("\(noun.count(bottles)) in your collection") }
+        if bottles > 0 { losses.append("\(noun.count(bottles)) in your collection\(shipping > 0 ? " (\(shipping) waiting to ship)" : "")") }
         let tail = "This can't be undone."
         guard !losses.isEmpty else { return "Your account and everything in it will be gone for good. \(tail)" }
         return "You'll give up \(losses.joined(separator: " and ")). Your account will be gone for good. \(tail)"
     }
+
+    static func message(_ preview: DeletionPreview, noun: Noun) -> String {
+        message(balance: preview.balanceCents, bottles: preview.items, noun: noun, shipping: preview.shippingItems)
+    }
+
+    /// Why the account can't be deleted yet, or nil. The server refuses the same cases (WITHDRAW_FIRST).
+    static func blocker(_ preview: DeletionPreview) -> String? {
+        let pending = preview.pendingWithdrawals.reduce(Cents.zero) { $0 + $1.amountCents }
+        if pending > .zero { return "Your \(pending.formatted) withdrawal is on its way. Delete your account once it arrives." }
+        if preview.withdrawalsEnabled && preview.withdrawableCents > .zero {
+            return "Withdraw your \(preview.withdrawableCents.formatted) first, then delete your account."
+        }
+        return nil
+    }
+
+    static let loading = "Checking your balance…"
+    static let loadFailed = "Couldn't load your balance. Try again."
 }
 
 private struct DeleteAccountConfirmation: ViewModifier {
     @Environment(AppModel.self) private var app
     @Binding var isPresented: Bool
-    /// Bottles still in the collection, counted when the dialog opens.
-    @State private var bottles = 0
+    /// Balance, bottles and pending withdrawals, fetched fresh when the dialog opens and sent back with the delete.
+    @State private var preview: DeletionPreview?
+    @State private var loadFailed = false
+    /// The numbers changed between showing and deleting: the fresh ones, to confirm again.
+    @State private var changed: DeletionPreview?
     @State private var deleting = false
     @State private var error: String?
     /// The server wants a fresh sign-in before deleting (the session is older than 10 minutes).
     @State private var needsSignIn = false
 
+    private var message: String {
+        if loadFailed { return DeleteAccountCopy.loadFailed }
+        guard let preview else { return DeleteAccountCopy.loading }
+        return DeleteAccountCopy.blocker(preview) ?? DeleteAccountCopy.message(preview, noun: app.noun)
+    }
+
     func body(content: Content) -> some View {
         content
             .confirmationDialog("Delete your account?", isPresented: $isPresented, titleVisibility: .visible) {
-                Button("Delete account", role: .destructive) { Task { await delete() } }
+                if let preview, DeleteAccountCopy.blocker(preview) == nil {
+                    Button("Delete account", role: .destructive) { Task { await delete(preview) } }
+                }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(DeleteAccountCopy.message(balance: app.balance, bottles: bottles, noun: app.noun))
+                Text(message)
+            }
+            .alert("Your balance changed", isPresented: .constant(changed != nil), presenting: changed) { fresh in
+                if DeleteAccountCopy.blocker(fresh) == nil {
+                    Button("Delete account", role: .destructive) { Task { await delete(fresh) } }
+                }
+                Button("Cancel", role: .cancel) { changed = nil }
+            } message: { fresh in
+                Text(DeleteAccountCopy.blocker(fresh) ?? DeleteAccountCopy.message(fresh, noun: app.noun))
             }
             .alert("Couldn't delete your account", isPresented: .constant(error != nil)) {
                 if needsSignIn {
@@ -46,18 +83,37 @@ private struct DeleteAccountConfirmation: ViewModifier {
             }
             .task(id: isPresented) {
                 guard isPresented else { return }
-                bottles = (try? await app.api.vault())?.items.count ?? 0
+                preview = nil
+                await loadPreview()
             }
             .disabled(deleting)
     }
 
-    private func delete() async {
+    @discardableResult
+    private func loadPreview() async -> DeletionPreview? {
+        loadFailed = false
+        do {
+            let fresh = try await app.api.deletionPreview()
+            preview = fresh
+            return fresh
+        } catch {
+            loadFailed = true
+            return nil
+        }
+    }
+
+    private func delete(_ shown: DeletionPreview) async {
+        changed = nil
         deleting = true
         defer { deleting = false }
         do {
-            try await app.deleteAccount()
+            try await app.deleteAccount(expecting: shown)
             Haptics.shared.success()
         } catch {
+            if (error as? APIError)?.code == "BALANCE_CHANGED", let fresh = await loadPreview() {
+                changed = fresh
+                return
+            }
             Haptics.shared.error()
             needsSignIn = (error as? APIError)?.code == "REAUTH_REQUIRED"
             self.error = error.localizedDescription

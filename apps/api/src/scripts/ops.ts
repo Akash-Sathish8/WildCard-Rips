@@ -6,7 +6,8 @@
  *   reports [days=30]                         recent user reports
  *   user:rename <username|email> <new>        rename a username (e.g. after a report)
  *   user:clear-username <username|email>      remove a username and make the collection private
- *   user:block <username|email> <reason...>   block sign-in and hide the collection; ends sessions
+ *   user:block <username|email> <reason...>   block sign-in, hide the collection, end sessions and hold payments
+ *                                             (their requested withdrawals and shipments stay queued, held)
  *   user:unblock <username|email>
  *   user:identity <username|email>           legal name, birthday, address and ID-check status (for a manual ID check)
  *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (PAYOUTS_PROVIDER=manual); also revokes one; errors if nothing changed
@@ -24,6 +25,12 @@
  *                                             `wrangler kv key list` JSON)
  *   invite:list [pending|accepted|revoked|all=all]
  *   invite:revoke <email>                     take an invite back (an account already made stays)
+ *   user:hold <username|email> <reason...>   payments hold: no withdrawal, payout, shipment or card charge
+ *   user:release <username|email>            lift a payments hold (a blocked user stays blocked)
+ *   user:collect <username|email>            let the balance pay down what a reversed deposit left owed
+ *   deposit:reverse <depositId> <reason...>  take a credited deposit back (refund/chargeback found by hand):
+ *                                            out of the balance, the rest owed; holds the user
+ *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
  *   reprice --feed <csv> [--dry-run] [--accept-moves]
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
@@ -41,8 +48,16 @@
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { createDb, schema } from '@rip/db';
 import {
+  assertNoHold,
+  blockUser,
   cancelShipment,
+  collectReceivable,
   consoleAlerts,
+  holdLabel,
+  holdUser,
+  releaseHold,
+  reverseDeposit,
+  reversePaidWithdrawal,
   markShipmentDelivered,
   markShipmentShipped,
   markWithdrawalPaid,
@@ -87,6 +102,12 @@ async function adminActor(): Promise<Actor> {
   if (!u || u.role !== 'admin') throw new Error(`OPS_ACTOR_EMAIL ${email} is not an admin user (set users.role = 'admin')`);
   return { type: 'admin', userId: u.id };
 }
+
+/** A HOLD or BLOCKED marker for listings. */
+const marker = (u: { blockedAt: Date | null; paymentsHoldAt: Date | null }) => {
+  const label = holdLabel(u);
+  return label ? `  ${label}` : '';
+};
 
 async function findUser(handle: string) {
   const h = handle.replace(/^@/, '').toLowerCase();
@@ -199,17 +220,10 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     need(args, 2, 'user:block <username|email> <reason...>');
     const u = await findUser(args[0]!);
     const reason = args.slice(1).join(' ');
-    const actor = await adminActor();
-    await db.transaction(async (tx) => {
-      const now = new Date();
-      await tx.update(schema.users).set({ blockedAt: now, collectionPublic: false }).where(eq(schema.users.id, u.id));
-      await tx
-        .update(schema.sessions)
-        .set({ revokedAt: now })
-        .where(and(eq(schema.sessions.userId, u.id), isNull(schema.sessions.revokedAt)));
-      await writeAudit(tx, { actor, action: 'ops.user_blocked', entityType: 'user', entityId: u.id, reason });
-    });
-    console.log(`Blocked ${u.email}. Sessions ended. Balance and bottles are untouched.`);
+    const held = await blockUser(ctx, await adminActor(), u.id, reason);
+    console.log(
+      `Blocked ${u.email}. Sessions ended, payments on hold. ${held.heldWithdrawals} withdrawal(s) and ${held.heldShipments} shipment(s) stay queued, held (wd:reject / ship:cancel to close them).`,
+    );
   },
 
   async 'user:unblock'(args) {
@@ -220,20 +234,20 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
       await tx.update(schema.users).set({ blockedAt: null }).where(eq(schema.users.id, u.id));
       await writeAudit(tx, { actor, action: 'ops.user_unblocked', entityType: 'user', entityId: u.id });
     });
-    console.log(`Unblocked ${u.email}.`);
+    console.log(`Unblocked ${u.email}.${u.paymentsHoldAt ? ' The payments hold stays; user:release lifts it.' : ''}`);
   },
 
   async 'ship:list'([status = 'requested']) {
     const rows = await db
-      .select({ s: schema.shipments, email: schema.users.email, title: schema.items.title })
+      .select({ s: schema.shipments, email: schema.users.email, title: schema.items.title, blockedAt: schema.users.blockedAt, paymentsHoldAt: schema.users.paymentsHoldAt })
       .from(schema.shipments)
       .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
       .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
       .where(status === 'all' ? undefined : eq(schema.shipments.status, status as 'requested'))
       .orderBy(schema.shipments.createdAt);
     if (!rows.length) return console.log(`No ${status} shipments.`);
-    for (const { s, email, title } of rows) {
-      console.log(`${s.id}  ${s.status}  ${day(s.createdAt)}  fee ${usd(s.feeCents)}  ${title}`);
+    for (const { s, email, title, ...u } of rows) {
+      console.log(`${s.id}  ${s.status}  ${day(s.createdAt)}  fee ${usd(s.feeCents)}  ${title}${marker(u)}`);
       console.log(`    ${s.recipientName}, ${s.line1}${s.line2 ? `, ${s.line2}` : ''}, ${s.city}, ${s.region} ${s.postalCode}  <${email}>`);
       if (s.trackingNumber) console.log(`    ${s.carrier} ${s.trackingNumber}`);
     }
@@ -254,19 +268,24 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   async 'ship:cancel'(args) {
     need(args, 2, 'ship:cancel <id> <reason...>');
     const s = await cancelShipment(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
-    console.log(`Shipment ${s.id} canceled; ${usd(s.feeCents)} refunded, bottle back in the collection.`);
+    const [owner] = await db.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, s.userId));
+    console.log(
+      owner?.deletedAt
+        ? `Shipment ${s.id} canceled; the account was deleted, so the fee stays forfeited and the bottle is back in inventory.`
+        : `Shipment ${s.id} canceled; ${usd(s.feeCents)} refunded, bottle back in the collection.`,
+    );
   },
 
   async 'wd:list'([status = 'requested']) {
     const rows = await db
-      .select({ w: schema.withdrawals, email: schema.users.email, kyc: schema.users.kycStatus })
+      .select({ w: schema.withdrawals, email: schema.users.email, kyc: schema.users.kycStatus, blockedAt: schema.users.blockedAt, paymentsHoldAt: schema.users.paymentsHoldAt })
       .from(schema.withdrawals)
       .innerJoin(schema.users, eq(schema.users.id, schema.withdrawals.userId))
       .where(status === 'all' ? undefined : eq(schema.withdrawals.status, status as 'requested'))
       .orderBy(schema.withdrawals.createdAt);
     if (!rows.length) return console.log(`No ${status} withdrawals.`);
-    for (const { w, email, kyc } of rows) {
-      console.log(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}  ${email}  kyc=${kyc}${w.reference ? `  ref ${w.reference}` : ''}`);
+    for (const { w, email, kyc, ...u } of rows) {
+      console.log(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}  ${email}  kyc=${kyc}${w.reference ? `  ref ${w.reference}` : ''}${marker(u)}`);
     }
   },
 
@@ -281,6 +300,8 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
     if (!w) throw new Error('No such withdrawal');
     if (w.status !== 'requested') throw new Error(`Withdrawal is ${w.status}`);
+    // Before any money moves: markWithdrawalPaid checks again, but the payout would already be sent.
+    await assertNoHold(db, w.userId, 'ops');
     const account = await payouts.payoutAccount(w.userId);
     if (!account) throw new Error('The user has no linked bank account or debit card');
     // Idempotent on Coinflow's side (key = withdrawal id), so re-running after a crash can't pay twice.
@@ -351,7 +372,43 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   async 'wd:reject'(args) {
     need(args, 2, 'wd:reject <id> <reason...>');
     const w = await rejectWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
-    console.log(`Withdrawal ${w.id} rejected; ${usd(w.amountCents)} back in the balance.`);
+    console.log(`Withdrawal ${w.id} rejected; ${usd(w.amountCents)} back in the balance (forfeited to revenue if the account was deleted).`);
+  },
+
+  async 'wd:return'(args) {
+    need(args, 2, 'wd:return <id> <reason...>');
+    const w = await reversePaidWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+    console.log(`Withdrawal ${w.id} returned; ${usd(w.amountCents)} back in the balance (forfeited to revenue if the account was deleted).`);
+  },
+
+  async 'user:hold'(args) {
+    need(args, 2, 'user:hold <username|email> <reason...>');
+    const u = await findUser(args[0]!);
+    const placed = await holdUser(ctx, await adminActor(), u.id, args.slice(1).join(' '));
+    console.log(placed ? `${u.email} is on a payments hold.` : `${u.email} was already on hold (${u.holdReason ?? 'no reason'}).`);
+  },
+
+  async 'user:release'(args) {
+    need(args, 1, 'user:release <username|email>');
+    const u = await findUser(args[0]!);
+    const released = await releaseHold(ctx, await adminActor(), u.id);
+    console.log(released ? `Released ${u.email}.${u.blockedAt ? ' Still blocked; user:unblock to lift that.' : ''}` : `${u.email} had no payments hold.`);
+  },
+
+  async 'user:collect'(args) {
+    need(args, 1, 'user:collect <username|email>');
+    const u = await findUser(args[0]!);
+    const amount = await collectReceivable(ctx, await adminActor(), u.id);
+    console.log(`Collected ${usd(amount)} of what ${u.email} owed from their balance.`);
+  },
+
+  async 'deposit:reverse'(args) {
+    need(args, 2, 'deposit:reverse <depositId> <reason...>');
+    const r = await reverseDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+    if (r.replayed) return console.log(`Deposit ${r.depositId} was already reversed (${usd(r.amountCents)}).`);
+    console.log(
+      `Deposit ${r.depositId} reversed: ${usd(r.fromCashCents)} from the balance${r.owedCents > 0n ? `, ${usd(r.owedCents)} owed` : ''}. User on payments hold.`,
+    );
   },
 
   async 'pools:restore'(args) {

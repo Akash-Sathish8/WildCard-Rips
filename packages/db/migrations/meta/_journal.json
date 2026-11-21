@@ -92,6 +92,13 @@
       "when": 1795292913271,
       "tag": "0012_volatility",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795300159779,
+      "tag": "0013_money_integrity",
+      "breakpoints": true
     }
   ]
 }

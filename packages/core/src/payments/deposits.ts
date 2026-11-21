@@ -39,8 +39,22 @@ export interface PaymentsProvider {
    * that the processor already holds a successful payment for (it returns that payment instead).
    */
   chargeToken?(p: { depositId: string; userId: string; amount: Cents; token: string; payer: Payer }): Promise<TokenCharge>;
-  /** Give back a captured payment in full. Throws if it can't. */
-  refundPayment?(providerRef: string, depositId: string): Promise<void>;
+  /**
+   * Give back a captured payment in full. Throws if it can't. Returns the processor's id for the
+   * refund (or void) it sent, or null when the payment was already refunded and nothing was sent.
+   */
+  refundPayment?(providerRef: string, depositId: string): Promise<RefundOutcome | null>;
+  /** Whether a captured payment still stands (not refunded or voided). For telling whose refund a webhook reports. */
+  paymentStanding?(providerRef: string, depositId: string): Promise<boolean>;
+}
+
+/** A refund or void sent to the processor. */
+export interface RefundOutcome {
+  kind: 'refund' | 'void';
+  /** The processor's id for the refund or void itself. */
+  refundId: string;
+  /** What was refunded, when the processor says. */
+  amountCents: Cents | null;
 }
 
 /** What the client needs to show a processor's card fields. Public values only. */

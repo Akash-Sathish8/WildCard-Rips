@@ -134,8 +134,8 @@ final class AppModel {
 
     /// Delete the account for good, then withdraw what the user granted at Google and
     /// forget the Apple ID on this device (the server revokes the Apple token itself).
-    func deleteAccount() async throws {
-        try await api.deleteAccount()
+    func deleteAccount(expecting preview: DeletionPreview) async throws {
+        try await api.deleteAccount(expecting: preview)
         if !usesMockAPI {
             await GoogleSignInFlow.disconnect()
             AppleAccount.forget()

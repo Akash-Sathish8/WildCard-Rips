@@ -79,8 +79,11 @@ final class LiveAPIClient: APIClient {
         keychain.delete("token")
     }
 
-    func deleteAccount() async throws {
-        let _: EmptyOK = try await send("DELETE", "/me")
+    func deletionPreview() async throws -> DeletionPreview { try await send("GET", "/me/deletion") }
+
+    func deleteAccount(expecting preview: DeletionPreview) async throws {
+        let body = DeleteAccountRequest(expectedBalanceCents: preview.balanceCents, expectedItems: preview.items)
+        let _: EmptyOK = try await send("DELETE", "/me", body: body)
         token = nil
         keychain.delete("token")
     }

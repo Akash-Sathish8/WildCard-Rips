@@ -120,7 +120,27 @@ final class MockAPIClient: APIClient {
 
     func logout() async { account = nil }
 
-    func deleteAccount() async throws {
+    func deletionPreview() async throws -> DeletionPreview {
+        try await pause(short: true)
+        _ = try current()
+        let held = order.compactMap { refreshed($0) }
+        let shipping = held.filter { $0.status == .shipRequested }.count
+        let items = held.filter { $0.status == .revealed || $0.status == .vaulted }.count + shipping
+        let pending = withdrawalList.filter { $0.status == .requested }.map { DeletionPreview.PendingWithdrawal(id: $0.id, amountCents: $0.amountCents) }
+        return DeletionPreview(
+            balanceCents: balance, withdrawableCents: withdrawable, items: items, shippingItems: shipping,
+            pendingWithdrawals: pending, withdrawalsEnabled: withdrawalsEnabled
+        )
+    }
+
+    func deleteAccount(expecting preview: DeletionPreview) async throws {
+        let now = try await deletionPreview()
+        if !now.pendingWithdrawals.isEmpty {
+            throw APIError.server(status: 409, code: "WITHDRAW_FIRST", message: "Your withdrawal is still on its way. Delete your account once it arrives.")
+        }
+        guard now.balanceCents == preview.balanceCents, now.items == preview.items else {
+            throw APIError.server(status: 409, code: "BALANCE_CHANGED", message: "Your balance or collection just changed. Check it and try again.")
+        }
         try await pause()
         let user = try current()
         passwords[user.email] = nil

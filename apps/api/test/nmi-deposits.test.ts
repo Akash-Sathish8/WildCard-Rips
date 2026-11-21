@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { checkLedgerInvariants, ensureSystemAccounts, setKycStatus, type Alert, type CoreContext, type Payer, type PaymentsProvider, type TokenCharge } from '@rip/core';
+import { checkLedgerInvariants, ensureSystemAccounts, releaseHold, setKycStatus, type Alert, type CoreContext, type Payer, type PaymentsProvider, type TokenCharge } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
@@ -44,6 +44,7 @@ const nmiLike: PaymentsProvider = {
   },
   async refundPayment(id) {
     refunded.push(id);
+    return { kind: 'refund', refundId: `r-${id}`, amountCents: null };
   },
 };
 
@@ -128,7 +129,8 @@ describe('NMI card deposits', () => {
     const d = await deposit('5000');
     const declined = await pay(d.deposit.id, 'bad-card-token');
     expect(declined.statusCode).toBe(402);
-    expect(declined.json().error).toMatchObject({ code: 'PAYMENT_DECLINED', message: 'DECLINE' });
+    // The processor's reason ('DECLINE') stays on the server.
+    expect(declined.json().error).toMatchObject({ code: 'PAYMENT_DECLINED', message: 'Card declined.', details: { depositId: d.deposit.id, depositClosed: false } });
     expect(await row(d.deposit.id)).toMatchObject({ status: 'pending', failureReason: 'DECLINE', providerRef: null });
     expect((await pay(d.deposit.id, 'ok-token-2001')).json()).toMatchObject({ deposit: { status: 'succeeded' } });
     expect(await balance()).toBe(before + 5000n);
@@ -166,16 +168,21 @@ describe('NMI card deposits', () => {
     expect(await balance()).toBe(before + 2500n);
   });
 
-  it('alerts on refunds of credited deposits and on chargebacks', async () => {
+  it('reverses a refunded or charged-back credited deposit once, and holds the user', async () => {
     const d = await deposit('2500');
     await pay(d.deposit.id, 'ok-token-6001');
+    const open = await deposit('2500');
+    const before = await balance();
     alerts.length = 0;
     await webhook({ event_type: 'transaction.refund.success', event_body: { transaction_id: '6002', order_id: d.deposit.id } });
     await webhook({ event_type: 'chargeback.batch.complete', event_body: { count: 1, chargebacks: [{ transaction_id: '6001', reason: 'Fraud' }] } });
-    expect(alerts.map((a) => [a.severity, a.code])).toEqual([
-      ['critical', 'CREDITED_DEPOSIT_REFUNDED'],
-      ['critical', 'CHARGEBACK_OPENED'],
-    ]);
+    expect(alerts.map((a) => [a.severity, a.code])).toEqual([['critical', 'DEPOSIT_REVERSED']]);
+    expect(await balance()).toBe(before - 2500n);
+    // On hold: no card charges and no new deposits until ops release.
+    expect((await pay(open.deposit.id, 'ok-token-6003')).json().error.code).toBe('PAYMENTS_HOLD');
+    const fresh = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth({ 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '2500' } });
+    expect(fresh.json().error.code).toBe('PAYMENTS_HOLD');
+    await releaseHold(ctx, { type: 'system', name: 'test' }, userId);
   });
 
   it('rejects unsigned webhooks', async () => {

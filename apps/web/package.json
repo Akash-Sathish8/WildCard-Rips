@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --exclude \"e2e/**\"",
-    "e2e": "tsc -p e2e/tsconfig.json && playwright test"
+    "e2e": "tsc -p e2e/tsconfig.json && playwright test",
+    "tour": "tsc -p e2e/tsconfig.json && playwright test -c playwright.tour.config.ts"
   },
   "dependencies": {
     "@rip/fairness": "workspace:*",
@@ -20,6 +21,7 @@
     "three": "0.186.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "1.65.0",
     "@types/pngjs": "^6.0.5",
     "@types/react": "19.3.0",

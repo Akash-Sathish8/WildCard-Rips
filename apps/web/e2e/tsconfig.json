@@ -12,6 +12,7 @@
   },
   "include": [
     ".",
-    "../playwright.config.ts"
+    "../playwright.config.ts",
+    "../playwright.tour.config.ts"
   ]
 }

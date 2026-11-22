@@ -4,7 +4,7 @@
  * is whatever GET /me says.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ApiError, api, setUnauthenticatedHandler } from '../api/client';
+import { ApiError, api, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
 
@@ -73,6 +73,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // A signed-in request came back 401 partway through: the session expired or was revoked.
     setUnauthenticatedHandler(() => setPhase((p) => (p === 'signedIn' || p === 'onboarding' || p === 'unreachable' ? 'signedOut' : p)));
+    // The Terms changed under an open app: refresh the user, and App shows the update screen.
+    setTermsRequiredHandler(() => void refresh());
     void refresh();
     // Back in the foreground: the balance may have moved (a deposit credited late).
     const onVisible = () => {
@@ -81,6 +83,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       setUnauthenticatedHandler(null);
+      setTermsRequiredHandler(null);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refresh]);

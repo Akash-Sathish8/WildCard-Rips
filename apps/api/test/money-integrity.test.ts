@@ -112,6 +112,7 @@ async function newUser() {
   const h = (extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...extra });
   await app.inject({ method: 'PUT', url: '/me/profile', headers: h(), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } });
   await app.inject({ method: 'PUT', url: '/me/address', headers: h(), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+  await app.inject({ method: 'POST', url: '/me/terms', headers: h() });
   const id: string = (await app.inject({ method: 'GET', url: '/me', headers: h() })).json().user.id;
   return { h, id };
 }

@@ -56,6 +56,12 @@ export function setUnauthenticatedHandler(fn: (() => void) | null): void {
   onUnauthenticated = fn;
 }
 
+/** Called when the server refuses because the Terms changed since the user accepted them. */
+let onTermsRequired: (() => void) | null = null;
+export function setTermsRequiredHandler(fn: (() => void) | null): void {
+  onTermsRequired = fn;
+}
+
 /** "scope-uuid", the shape RipModel uses. Reuse a key across retries until the server refuses. */
 export function newIdempotencyKey(scope: string): string {
   return `${scope}-${crypto.randomUUID()}`;
@@ -99,6 +105,7 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
   if (!res.ok) {
     const e = (json as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | undefined)?.error;
     if (res.status === 401 && opts.authed !== false) onUnauthenticated?.();
+    if (e?.code === 'TERMS_REQUIRED') onTermsRequired?.();
     throw new ApiError(res.status, e?.code ?? 'INTERNAL', e?.message ?? 'Something went wrong. Try again.', e?.details ?? {});
   }
   return json as T;
@@ -126,6 +133,7 @@ export const api = {
     send<{ user: User }>('PUT', '/me/address', { body: a }),
   /** Legal name and birthday (YYYY-MM-DD), asked before the first ID check. Locked once verified. */
   updateProfile: (p: { legalFirstName: string; legalLastName: string; dateOfBirth: string }) => send<{ user: User }>('PUT', '/me/profile', { body: p }),
+  acceptTerms: () => send<{ user: User }>('POST', '/me/terms', { body: {} }),
   completeOnboarding: () => send<{ user: User }>('POST', '/me/onboarding/complete', { body: {} }),
   setUsername: (username: string) => send<{ user: User }>('PUT', '/me/username', { body: { username } }),
   setCollectionPublic: (isPublic: boolean) => send<{ user: User }>('PUT', '/me/collection/visibility', { body: { public: isPublic } }),

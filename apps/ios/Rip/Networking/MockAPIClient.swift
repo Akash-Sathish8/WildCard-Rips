@@ -169,6 +169,7 @@ final class MockAPIClient: APIClient {
         }
         user.homeRegion = region
         user.termsAcceptedAt = now()
+        user.termsCurrent = true
         account = user
         return user
     }
@@ -216,6 +217,15 @@ final class MockAPIClient: APIClient {
             throw APIError.server(status: 403, code: "ONBOARDING_REQUIRED", message: "Choose your state and accept the Terms first.")
         }
         if user.onboardedAt == nil { user.onboardedAt = now() }
+        account = user
+        return user
+    }
+
+    func acceptTerms() async throws -> User {
+        try await pause(short: true)
+        var user = try current()
+        user.termsAcceptedAt = now()
+        user.termsCurrent = true
         account = user
         return user
     }
@@ -655,6 +665,8 @@ final class MockAPIClient: APIClient {
         if start != .fresh {
             user.homeRegion = "NC"
             user.termsAcceptedAt = Date().addingTimeInterval(-86_400 * 3)
+            // DEMO_TERMS=outdated: the Terms changed since (TermsUpdateView).
+            user.termsCurrent = Demo.value("DEMO_TERMS") != "outdated"
         }
         if start == .onboarded {
             user.address = Address(recipientName: Demo.address == "named" ? "Jordan Ellis" : nil, line1: "100 E Franklin St", line2: "Apt 4", city: "Chapel Hill", region: "NC", postalCode: "27514")

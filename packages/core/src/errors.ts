@@ -36,7 +36,8 @@ export type DomainErrorCode =
   | 'WRONG_PASSWORD'
   | 'PAYMENTS_HOLD'
   | 'BALANCE_CHANGED'
-  | 'WITHDRAW_FIRST';
+  | 'WITHDRAW_FIRST'
+  | 'TERMS_REQUIRED';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
   INTERNAL: 500,
@@ -78,6 +79,8 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   PAYMENTS_HOLD: 403,
   BALANCE_CHANGED: 409,
   WITHDRAW_FIRST: 409,
+  // The Terms changed since the user accepted them: POST /me/terms, then retry.
+  TERMS_REQUIRED: 403,
 };
 
 export class DomainError extends Error {

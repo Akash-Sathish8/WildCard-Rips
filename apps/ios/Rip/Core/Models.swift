@@ -20,6 +20,8 @@ struct User: Codable, Hashable, Sendable, Identifiable {
     var homeRegion: String? = nil
     /// When they confirmed 18+ and accepted the Terms.
     var termsAcceptedAt: Date? = nil
+    /// False once the Terms changed after they accepted them: the app asks again. Nil from older servers.
+    var termsCurrent: Bool? = nil
     /// Public handle, lower-case. Nil until chosen.
     var username: String? = nil
     /// Whether others can open their collection by username. Nil from older servers means private.
@@ -29,6 +31,8 @@ struct User: Codable, Hashable, Sendable, Identifiable {
     let createdAt: Date
 
     var isOnboarded: Bool { onboardedAt != nil }
+    /// The Terms changed since they accepted them (TermsUpdateView).
+    var needsTermsUpdate: Bool { termsCurrent == false }
     var isCollectionPublic: Bool { collectionPublic ?? false }
     /// Sign-up's one required step is done: a state on file and the Terms accepted (or the older name + birthday + address).
     var isEligible: Bool {

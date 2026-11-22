@@ -8,6 +8,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy } from './recovery';
 
 const OnboardingFlow = lazy(() => import('../features/onboarding/OnboardingFlow'));
+const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
 const PackDetailView = lazy(() => import('../features/packs/PackDetailView'));
 const CollectionView = lazy(() => import('../features/collection/CollectionView'));
@@ -18,7 +19,7 @@ const GoogleCallback = lazy(() => import('../features/auth/GoogleCallback'));
 
 /** RipApp.swift RootView: one screen per session phase. */
 export function App() {
-  const { phase, retryLaunch } = useApp();
+  const { phase, user, retryLaunch } = useApp();
   // Google's sign-in popup returns here; it only talks to the window that opened it.
   if (location.pathname === '/auth/google/callback') {
     return (
@@ -49,6 +50,14 @@ export function App() {
         </div>
       );
     case 'signedIn':
+      // The Terms changed since this user accepted them: ask again before anything else.
+      if (user?.termsCurrent === false) {
+        return (
+          <Lazy>
+            <TermsUpdate />
+          </Lazy>
+        );
+      }
       return <MainTabs />;
   }
 }

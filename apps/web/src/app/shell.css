@@ -214,3 +214,22 @@
   margin: 0 0 12px;
   color: var(--text-secondary);
 }
+
+/* TermsUpdate: the Terms changed since the user accepted them. */
+.terms-update {
+  gap: 12px;
+}
+.terms-update img {
+  margin-bottom: 4px;
+}
+.terms-update a {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+.terms-update .btn {
+  width: 100%;
+}
+.terms-update .negative {
+  color: var(--negative);
+  margin: 0;
+}

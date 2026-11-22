@@ -76,6 +76,7 @@ beforeAll(async () => {
   token = verify.json().token;
   await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } });
   await app.inject({ method: 'PUT', url: '/me/address', headers: auth(), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+  await app.inject({ method: 'POST', url: '/me/terms', headers: auth() });
   userId = (await app.inject({ method: 'GET', url: '/me', headers: auth() })).json().user.id;
 });
 
@@ -273,6 +274,7 @@ describe('Manual withdrawals', () => {
     await app.inject({ method: 'PUT', url: '/me/profile', headers: as, payload: { legalFirstName: 'New', legalLastName: 'Player', dateOfBirth: '1995-02-03' } });
     expect((await session()).json().error).toMatchObject({ code: 'IDENTITY_DETAILS_REQUIRED', details: { missing: ['address'] } });
     await app.inject({ method: 'PUT', url: '/me/address', headers: as, payload: { line1: '2 Main St', city: 'Durham', region: 'NC', postalCode: '27701' } });
+    await app.inject({ method: 'POST', url: '/me/terms', headers: as });
     expect((await session()).json()).toEqual({ status: 'pending', verificationUrl: null });
   });
 });

@@ -36,6 +36,11 @@ struct RipApp: App {
                         model.sessionExpired()
                     }
                 }
+                .task {
+                    for await _ in NotificationCenter.default.notifications(named: .ripTermsRequired).map({ _ in () }) {
+                        await model.refresh()
+                    }
+                }
         }
     }
 }
@@ -70,8 +75,14 @@ struct RootView: View {
                     OnboardingFlow()
                         .transition(.opacity)
                 case .signedIn:
-                    MainTabs()
-                        .transition(.opacity)
+                    // The Terms changed since this user accepted them: ask again before anything else.
+                    if model.user?.needsTermsUpdate == true {
+                        TermsUpdateView()
+                            .transition(.opacity)
+                    } else {
+                        MainTabs()
+                            .transition(.opacity)
+                    }
                 case .unreachable:
                     ContentUnavailableView {
                         Label("Can't connect", systemImage: "wifi.exclamationmark")
@@ -86,6 +97,7 @@ struct RootView: View {
             }
         }
         .animation(Motion.fade, value: model.phase)
+        .animation(Motion.fade, value: model.user?.needsTermsUpdate)
         .tint(Theme.textPrimary)
     }
 }

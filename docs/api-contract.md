@@ -247,6 +247,7 @@ interface User {
   homeRegion: string | null;
   /** When they confirmed 18+ and accepted the Terms and Privacy Policy. */
   termsAcceptedAt: string | null;
+  termsCurrent: boolean; // false once the Terms changed after they were accepted: the apps ask again
   /** Public handle, lower-case. Null until chosen. */
   username: string | null;
   /** Whether other users can open their collection by username. Default false. */
@@ -303,6 +304,7 @@ interface Address {
 
 - Order in the app: account, **Before you play** (home state + "I'm 18 or older and agree to the Terms and Privacy Policy"), how it works. `onboardedAt` marks the end.
 - `PUT /me/eligibility` stores the state, `terms_accepted_at` and `terms_version` (the "Last updated" date of the live Terms page, `TERMS_VERSION` in `apps/api/src/profile.ts`) and writes a `terms.accepted` audit row. Age is self-attested here; ID verification checks it before the first withdrawal.
+- `POST /me/terms` accepts the current Terms again after `TERMS_VERSION` (`apps/api/src/terms.ts`) is bumped. Until then `user.termsCurrent` is false, both apps show the update screen, and buying packs and adding funds return 403 `TERMS_REQUIRED`. Selling, shipping and withdrawing stay open.
 - `POST /packs/:id/purchase` and `POST /wallet/deposit` return `403 ONBOARDING_REQUIRED` until that's saved. Accounts from the earlier sign-up (legal name, birthday, address) qualify too; migration 0005 backfilled them.
 - Region gate: the IP region and the user's state both have to be allowed (purchase, sell-back, deposit). The state is the saved address's when there is one, else the declared home state.
 - Not collected at sign-up any more: the legal name and birthday (ID verification, at the first withdrawal) and the street address (asked the first time the user ships; `PUT /me/address`, also editable in Profile). `PUT /me/profile` stays for that.

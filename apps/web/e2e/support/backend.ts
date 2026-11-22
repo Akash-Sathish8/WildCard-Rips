@@ -3,6 +3,7 @@
  * calls (Bearer token, like the iOS app) for setup that isn't the journey under test.
  */
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,9 @@ const webDir = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export function sql(statement: string): string {
   return execFileSync('psql', [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-Atqc', statement], { encoding: 'utf8' }).trim();
 }
+
+/** The API's current Terms version (apps/api/src/terms.ts), so seeded users have accepted it. */
+export const TERMS_VERSION = /TERMS_VERSION = '([^']+)'/.exec(readFileSync(resolve(webDir, '../api/src/terms.ts'), 'utf8'))![1]!;
 
 const literal = (v: string | null) => (v === null ? 'null' : `'${v.replace(/'/g, "''")}'`);
 
@@ -57,7 +61,7 @@ export function createUser(opts: { tag: string; onboarded?: boolean; password?: 
   const onboarded = opts.onboarded ?? true;
   const id = sql(
     `insert into users (email, password_hash, home_region, terms_accepted_at, terms_version, onboarded_at, signup_region)
-     values (${literal(email)}, ${literal(opts.password ? OLD_PASSWORD_HASH : null)}, ${onboarded ? `'NC', now(), '2026-11-09', now()` : 'null, null, null, null'}, '${DEV_REGION}')
+     values (${literal(email)}, ${literal(opts.password ? OLD_PASSWORD_HASH : null)}, ${onboarded ? `'NC', now(), ${literal(TERMS_VERSION)}, now()` : 'null, null, null, null'}, '${DEV_REGION}')
      returning id`,
   );
   return { id, email, token: createSession(id) };

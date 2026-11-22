@@ -366,6 +366,31 @@ describe('Sign-up: home state and 18+ / Terms', () => {
     expect(done.json().user.onboardedAt).toBe(clock.now.toISOString());
   });
 
+  it('asks again when the Terms change: no buying or adding funds until accepted', async () => {
+    const { token, user } = await emailSignIn(`${randomUUID()}@test.local`);
+    await eligibility(token, { region: 'NC', acceptTerms: true });
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.termsCurrent).toBe(true);
+
+    // Accepted an older version (or none, for the oldest accounts).
+    await handle.db.update(schema.users).set({ termsVersion: '2026-01-01' }).where(eq(schema.users.id, user.id));
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.termsCurrent).toBe(false);
+    const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-terms-0001' }, payload: { amountCents: '1000' } });
+    expect(dep.statusCode).toBe(403);
+    expect(dep.json().error).toMatchObject({ code: 'TERMS_REQUIRED', details: { termsVersion: TERMS_VERSION } });
+    const buy = await app.inject({ method: 'POST', url: `/packs/${randomUUID()}/purchase`, headers: { ...auth(token), 'idempotency-key': 'buy-terms-0001' }, payload: {} });
+    expect(buy.json().error.code).toBe('TERMS_REQUIRED');
+
+    const accept = await app.inject({ method: 'POST', url: '/me/terms', headers: auth(token) });
+    expect(accept.statusCode).toBe(200);
+    expect(accept.json().user).toMatchObject({ termsCurrent: true, termsAcceptedAt: clock.now.toISOString() });
+    const [row] = await handle.db.select().from(schema.users).where(eq(schema.users.id, user.id));
+    expect(row!.termsVersion).toBe(TERMS_VERSION);
+    const audits = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, user.id));
+    expect(audits.some((a) => a.action === 'terms.accepted' && (a.before as { termsVersion?: string } | null)?.termsVersion === '2026-01-01')).toBe(true);
+    const after = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-terms-0002' }, payload: { amountCents: '1000' } });
+    expect(after.json().error?.code).not.toBe('TERMS_REQUIRED');
+  });
+
   it('refuses blocked states, and the declared state joins the region gate', async () => {
     const { token } = await emailSignIn(`${randomUUID()}@test.local`);
     const wa = await eligibility(token, { region: 'WA', acceptTerms: true });
@@ -381,10 +406,13 @@ describe('Sign-up: home state and 18+ / Terms', () => {
     expect(dep.json().error.details.region).toBe('US-WA');
   });
 
-  it('still lets accounts from the old sign-up (name, birthday, address) use money routes', async () => {
+  it('still lets accounts from the old sign-up (name, birthday, address) use money routes once they accept the Terms', async () => {
     const { token } = await emailSignIn(`${randomUUID()}@test.local`);
     await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Old', legalLastName: 'Flow', dateOfBirth: '1990-04-12' } });
     await app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+    const asked = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-elig-0003a' }, payload: { amountCents: '1000' } });
+    expect(asked.json().error.code).toBe('TERMS_REQUIRED');
+    await app.inject({ method: 'POST', url: '/me/terms', headers: auth(token) });
     const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: { ...auth(token), 'idempotency-key': 'dep-elig-0003' }, payload: { amountCents: '1000' } });
     expect(dep.statusCode).toBe(200);
   });

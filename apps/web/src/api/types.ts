@@ -32,6 +32,8 @@ export interface User {
   address: Address | null;
   homeRegion: string | null;
   termsAcceptedAt: IsoDate | null;
+  /** False once the Terms changed after the user accepted them: the app asks again. Absent from older servers. */
+  termsCurrent?: boolean;
   username: string | null;
   collectionPublic: boolean;
   onboardedAt: IsoDate | null;

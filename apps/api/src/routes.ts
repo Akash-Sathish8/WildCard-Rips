@@ -68,6 +68,8 @@ import {
   missingIdentityDetails,
   movesAddress,
   requireProfile,
+  requireCurrentTerms,
+  acceptCurrentTerms,
   saveEligibility,
   updateAddress,
   updateProfile,
@@ -479,6 +481,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     },
   );
 
+  // The Terms changed since the user last accepted them (user.termsCurrent false): accept again.
+  app.post('/me/terms', async (req) => {
+    const user = await acceptCurrentTerms(ctx, requireUser(req));
+    return { user: await loadUserDto(ctx.db, user) };
+  });
+
   app.post('/me/onboarding/complete', async (req) => {
     const user = await completeOnboarding(ctx, requireUser(req));
     return { user: await loadUserDto(ctx.db, user) };
@@ -537,6 +545,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     async (req) => {
       const user = requireUser(req);
       await requireProfile(ctx.db, user);
+      requireCurrentTerms(user);
       const { pullId, replayed } = await purchasePack(ctx, {
         userId: user.id,
         packId: req.params.id,
@@ -717,6 +726,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
     await requireProfile(ctx.db, user);
+    requireCurrentTerms(user);
     // Card-field processors (NMI) need a client that can show the card fields. Older app builds
     // can't, and would wait on a deposit nobody can pay, so they are told to use the web.
     if (deps.payments.chargeToken && clientKind(req) === 'app' && req.headers['x-rip-card-form'] !== '1') {

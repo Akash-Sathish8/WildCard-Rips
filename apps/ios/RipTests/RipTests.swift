@@ -626,6 +626,7 @@ import Testing
         func updateProfile(_ profile: ProfileUpdate) async throws -> User { try offline() }
         func updateAddress(_ address: AddressUpdate) async throws -> User { try offline() }
         func completeOnboarding() async throws -> User { try offline() }
+        func acceptTerms() async throws -> User { try offline() }
         func setUsername(_ username: String) async throws -> User { try offline() }
         func setCollectionPublic(_ isPublic: Bool) async throws -> User { try offline() }
         func publicCollection(username: String) async throws -> PublicCollection { try offline() }

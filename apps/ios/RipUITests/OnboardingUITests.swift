@@ -156,3 +156,20 @@ final class ShelfUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Jack"].waitForExistence(timeout: 5))
     }
 }
+
+/// The Terms changed since the player accepted them: asked again, then the app opens.
+final class TermsUpdateUITests: XCTestCase {
+    func testOutdatedTermsAskAgainThenOpen() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["RIP_API_MODE"] = "mock"
+        app.launchEnvironment["DEMO_SCREEN"] = "packs"
+        app.launchEnvironment["DEMO_TERMS"] = "outdated"
+        app.launch()
+
+        XCTAssertTrue(app.staticTexts["We updated our Terms"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.tabBars.buttons["Packs"].exists)
+        app.buttons["I'm 18 or older and accept"].waitAndTap()
+        XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
+    }
+}

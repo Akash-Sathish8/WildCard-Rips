@@ -63,6 +63,8 @@ protocol APIClient: AnyObject {
     /// Street address, asked the first time something ships (and editable in Profile).
     func updateAddress(_ address: AddressUpdate) async throws -> User
     func completeOnboarding() async throws -> User
+    /// Accept the current Terms after they changed (`User.termsCurrent` false).
+    func acceptTerms() async throws -> User
 
     // Usernames and public collections
     func setUsername(_ username: String) async throws -> User

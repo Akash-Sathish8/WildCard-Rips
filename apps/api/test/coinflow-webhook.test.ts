@@ -65,6 +65,7 @@ beforeAll(async () => {
   token = verify.json().token;
   await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } });
   await app.inject({ method: 'PUT', url: '/me/address', headers: auth(), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+  await app.inject({ method: 'POST', url: '/me/terms', headers: auth() });
 });
 
 afterAll(async () => {
@@ -278,6 +279,7 @@ describe('Deleting an account with a deposit open', () => {
     const h = (extra: Record<string, string> = {}) => ({ authorization: `Bearer ${t}`, ...REGION, ...extra });
     await app.inject({ method: 'PUT', url: '/me/profile', headers: h(), payload: { legalFirstName: 'Del', legalLastName: 'User', dateOfBirth: '1990-04-12' } });
     await app.inject({ method: 'PUT', url: '/me/address', headers: h(), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } });
+    await app.inject({ method: 'POST', url: '/me/terms', headers: h() });
     const dep = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: h({ 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '2500' } });
     const row = await status(dep.json().deposit.id);
     return { h, row };

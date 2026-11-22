@@ -106,6 +106,10 @@ final class LiveAPIClient: APIClient {
         (try await send("POST", "/me/onboarding/complete") as UserResponse).user
     }
 
+    func acceptTerms() async throws -> User {
+        (try await send("POST", "/me/terms") as UserResponse).user
+    }
+
     // MARK: Usernames and public collections
 
     func setUsername(_ username: String) async throws -> User {
@@ -260,6 +264,8 @@ final class LiveAPIClient: APIClient {
                 throw APIError.unauthenticated
             }
             if let env = try? Self.decoder.decode(APIErrorBody.self, from: data) {
+                // The Terms changed under an open app: AppModel refreshes and RootView asks again.
+                if env.error.code == "TERMS_REQUIRED" { NotificationCenter.default.post(name: .ripTermsRequired, object: nil) }
                 throw APIError.server(status: status, code: env.error.code, message: env.error.message)
             }
             throw APIError.server(status: status, code: "HTTP_\(status)", message: "Request failed (\(status)).")
@@ -284,4 +290,5 @@ enum ISO8601 {
 extension Notification.Name {
     /// Posted when an authed request comes back 401: the saved session is gone.
     static let ripSessionExpired = Notification.Name("ripSessionExpired")
+    static let ripTermsRequired = Notification.Name("ripTermsRequired")
 }

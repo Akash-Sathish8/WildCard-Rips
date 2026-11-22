@@ -7,7 +7,9 @@ import { addressFor, type AddressRow, type UserRow } from './auth';
 export const MINIMUM_AGE = 18;
 
 /** The "Last updated" date on the live Terms page (apps/site/terms.html). Bump it with every Terms change. */
-export const TERMS_VERSION = '2026-11-21';
+import { TERMS_VERSION } from './terms';
+
+export { TERMS_VERSION };
 
 /** The 50 states plus DC. Territories are out of scope for now. */
 export const US_STATES = [
@@ -168,6 +170,33 @@ export async function saveEligibility(ctx: CoreContext, user: UserRow, input: El
     after: { termsVersion: TERMS_VERSION, homeRegion: region, adult: true, at: now.toISOString() },
   });
   return row!;
+}
+
+/** Accept the current Terms again after they changed (the update screen's Accept button). */
+export async function acceptCurrentTerms(ctx: CoreContext, user: UserRow): Promise<UserRow> {
+  if (user.termsVersion === TERMS_VERSION) return user;
+  const now = ctx.now();
+  const [row] = await ctx.db
+    .update(schema.users)
+    .set({ termsAcceptedAt: now, termsVersion: TERMS_VERSION })
+    .where(eq(schema.users.id, user.id))
+    .returning();
+  await writeAudit(ctx.db, {
+    actor: { type: 'user', userId: user.id },
+    action: 'terms.accepted',
+    entityType: 'user',
+    entityId: user.id,
+    before: { termsVersion: user.termsVersion },
+    after: { termsVersion: TERMS_VERSION, at: now.toISOString() },
+  });
+  return row!;
+}
+
+/** Buying packs and adding funds need the current Terms; an older acceptance is asked again. */
+export function requireCurrentTerms(user: UserRow): void {
+  if (user.termsVersion !== TERMS_VERSION) {
+    throw new DomainError('TERMS_REQUIRED', 'We updated our Terms. Accept them to continue.', { termsVersion: TERMS_VERSION });
+  }
 }
 
 /** Mark onboarding finished. Needs the state and the Terms (or, for older accounts, name, birthday and address). */

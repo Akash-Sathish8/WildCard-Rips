@@ -27,6 +27,19 @@ Engineering, in order:
 
 Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on `feat/onboarding`).
 
+## Review fixes + Robby's feedback (2026-11-21, branch `fix/review-robby`)
+
+All 49 non-pricing findings of [docs/reviews/2026-11-21-local-ultra-review.md](docs/reviews/2026-11-21-local-ultra-review.md), Robby's web + TestFlight feedback, and Akash's calls (details at the first deposit, `KYC_PROVIDER` pluggable). Pricing findings (#4, 5, 10, 14, 27, 28, 29, 44, 45) are on `fix/pricing-margin`, not merged: Akash decides.
+
+- [x] Staging: DB migrated to 0013, `ops pools:restore` + `ops rebalance` run, API + web deployed (2026-11-21).
+- [x] Site redeployed (dark brand, "Wildcard", `data-phase="waitlist"` launch switch).
+- [x] TestFlight build 1.0 (6) uploaded; ASC app renamed "Wildcard Rips"; SIWA S2S endpoint set to https://api.ripwildcard.com/auth/apple/notifications.
+- [ ] Staging money smoke by a person: NMI sandbox deposit, 30+ minis rips, sell, withdraw (details step → `ops user:kyc`), then refund the deposit in the NMI sandbox and check the reversal + hold.
+- [ ] Production DB: still at 0010 with no pulled entries; run migrations + `pools:restore --dry-run` with the production API deploy.
+- [ ] Robby's favicon file (the site's icon stands in).
+- [ ] Before April 2027: build with Xcode 27 / iOS 27 SDK (Apple warning ITMS-90725 on build 6).
+- [ ] Open notes: shipped bottles still leave Collection; a `TERMS_VERSION` bump doesn't prompt re-accept; invite-only email mentions the waitlist; 390px web pack page tab bar overlaps the price bar; iOS xxxLarge Ace panel scrolls; NMI card iframe is white inside the dark sheet.
+
 ## Volatility: Steady / Classic / Wild (built 2026-11-21, uncommitted)
 
 Players pick the odds on the pack page: Steady 88% / Classic 90% / Wild 92% average return, same
@@ -144,8 +157,8 @@ Everything between today's internal TestFlight and a public App Store launch, in
 
 ## TestFlight (demo build)
 
-App Store Connect app **"WildCard Rips"** (id 6833111378; "WildCard" was taken), bundle `dev.akash.Rip`, SKU `wildcard-ios`.
-Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10.
+App Store Connect app **"Wildcard Rips"** (id 6833111378; renamed from "WildCard Rips" 2026-11-21), bundle `dev.akash.Rip`, SKU `wildcard-ios`.
+Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10; latest 1.0 (6) on 2026-11-21.
 
 The **Beta** configuration (what Archive builds) runs the in-app mock server: fake money, $1,000 start, email code
 autofills, placeholder photos included, everything resets on a cold launch. Release stays live-only.

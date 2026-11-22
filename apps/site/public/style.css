@@ -128,8 +128,6 @@ button { font: inherit; color: inherit; }
 /* The headline is sized from its own column (container units), so "EVERYTHING." always fits on one line:
    that word is 7.25em wide in Russo One at 0.04em tracking. */
 .hero-copy { display: grid; justify-items: center; width: 100%; container-type: inline-size; }
-.badge { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; border-radius: 999px; background: var(--card-2); box-shadow: inset 0 0 0 1px var(--line-2); font-size: 13px; color: var(--tx-2); }
-.badge b { background: var(--g); color: var(--on-g); border-radius: 999px; padding: 4px 8px 4px calc(8px + 0.2em); font: 400 10px/1 var(--disp); letter-spacing: 0.2em; }
 .hero h1 { font-size: calc((100vw - 2 * var(--gutter)) / 7.4); font-size: min(64px, 100cqi / 7.4); margin: 20px 0 0; text-wrap: wrap; }
 .hero .lede { margin: 16px 0 0; max-width: 34ch; }
 .hero .waitlist { margin-top: 26px; }
@@ -165,7 +163,6 @@ button { font: inherit; color: inherit; }
   .hero { text-align: left; padding: calc(var(--nav-h) + 16px) 0 16px; }
   .hero .wrap { grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); column-gap: 16px; align-items: center; justify-items: stretch; }
   .hero-copy { justify-items: start; }
-  .badge { display: none; }
   .hero h1 { font-size: min(52px, 100cqi / 7.4); margin-top: 0; }
   .hero .lede { font-size: 15px; margin-top: 10px; }
   .hero .waitlist { margin-top: 16px; }

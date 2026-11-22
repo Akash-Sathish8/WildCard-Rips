@@ -71,7 +71,7 @@ export default function ShipmentsView() {
       </div>
     ) : (
       <div className="ig-loading shipments-list">
-        <span className="spinner" aria-label="Loading" />
+        <span className="spinner" role="status" aria-label="Loading" />
       </div>
     );
   }

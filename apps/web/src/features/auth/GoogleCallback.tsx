@@ -93,7 +93,7 @@ export default function GoogleCallback() {
   return (
     <main className="center-screen">
       {view === 'working' ? (
-        <span className="spinner tertiary" aria-label="Signing in" />
+        <span className="spinner tertiary" role="status" aria-label="Signing in" />
       ) : (
         <div className="unavailable">
           <h1>{view === 'done' ? 'You can close this window' : 'Nothing to finish here'}</h1>

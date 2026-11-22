@@ -92,7 +92,7 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   const third = await openAndSkip(page, isPhone, purchase);
   await stage.getByRole('button', { name: /^Ship it/ }).click();
   const ship = page.getByRole('dialog', { name: 'Ship to me' });
-  await expect(ship.getByRole('heading', { name: 'Where should we ship?' })).toBeVisible();
+  await expect(ship.getByRole('heading', { name: 'Ship to' })).toBeVisible();
   await ship.getByRole('textbox', { name: 'Full name' }).fill('Avery Tester');
   await ship.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
   await ship.getByRole('textbox', { name: 'Apt or suite (optional)' }).fill('Apt 2');

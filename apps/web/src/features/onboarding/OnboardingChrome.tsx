@@ -184,7 +184,7 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
         <div className="ob-dialog-actions">
           {preview && !blocker ? (
             <button type="button" className="ob-dialog-btn destructive" disabled={deleting} aria-busy={deleting || undefined} onClick={() => void remove(preview)}>
-              {deleting ? <span className="spinner" aria-label="Deleting" /> : 'Delete account'}
+              {deleting ? <span className="spinner" role="status" aria-label="Deleting" /> : 'Delete account'}
             </button>
           ) : null}
           <button type="button" className="ob-dialog-btn cancel" disabled={deleting} onClick={onClose}>

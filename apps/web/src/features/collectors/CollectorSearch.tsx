@@ -229,7 +229,7 @@ function PublicCollectionView({
         </div>
       ) : (
         <div className="public-loading">
-          <span className="spinner tertiary" aria-label="Loading" />
+          <span className="spinner tertiary" role="status" aria-label="Loading" />
         </div>
       )}
 

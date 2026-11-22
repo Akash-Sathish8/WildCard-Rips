@@ -154,7 +154,9 @@ xcodebuild -project Rip.xcodeproj -scheme Rip -destination 'platform=iOS Simulat
   rules as the API: real HMAC draws, integer cents, buyback decay, idempotent purchases.
 - Point it at the real server with `RIP_API_MODE=live` (and optionally `RIP_API_BASE_URL`), after
   `pnpm --filter @rip/api dev`. Sign in as `demo@rip.local`; the dev code comes back in the response.
-- Screenshot/QA launch flags (Debug + mock only): `DEMO_SCREEN=packs|pack|rip|collection|wallet|fairness`,
-  `DEMO_PACK=<slug>`, `DEMO_RARITY=common|uncommon|rare|epic|legendary`, `DEMO_AUTOPLAY=1`.
-  Pass them with `SIMCTL_CHILD_` prefixes to `xcrun simctl launch`.
+- Screenshot/QA launch flags (Debug + mock only): `DEMO_SCREEN=packs|pack|rip|collection|wallet|profile|fairness|…`,
+  `DEMO_PACK=<slug>`, `DEMO_RARITY=common|uncommon|rare|epic|legendary`, `DEMO_SHEET=…`; the full list
+  is at the top of `apps/ios/Rip/App/Demo.swift`. Pass them with `SIMCTL_CHILD_` prefixes to
+  `xcrun simctl launch`. Every screen at once: `apps/ios/scripts/sweep.sh`, or the screen tour
+  (see [docs/qa/2026-11-21-ui-polish.md](docs/qa/2026-11-21-ui-polish.md)).
 - `FairnessVerifier.swift` re-runs the server's draw with CryptoKit; tests pin it to vectors from node:crypto.

@@ -143,23 +143,24 @@ export function DecisionPanel(p: DecisionPanelProps) {
             </div>
             {hitStamp && <KitBadge name={hitStamp} size={72} className={`decision-stamp${landed ? ' landed' : ''}${reduced ? ' still' : ''}`} />}
           </div>
-          <div className="decision-value">
-            <div className="decision-value-main">
-              <div className="decision-caption">Market value</div>
-              <div className="decision-amount" aria-label={formatMoney(fmv)}>
-                <span className="decision-amount-hold" aria-hidden="true">
-                  {formatMoney(fmv)}
-                </span>
-                <span ref={runRef} className="decision-amount-run" aria-hidden="true">
-                  {formatMoney(shownCents)}
-                </span>
-              </div>
-            </div>
-            <div className={`decision-verdict${landed ? ' landed' : ''}${reduced ? ' still' : ''}`}>
-              <span className={`decision-delta${won ? ' won' : ''}`}>{deltaText}</span>
-              <span className="decision-caption tabular">vs {formatMoney(price)} pack</span>
-            </div>
+        </div>
+      </div>
+      {/* Pinned with the actions, as on iOS: on a short screen the details scroll, the value stays. */}
+      <div className="decision-value">
+        <div className="decision-value-main">
+          <div className="decision-caption">Market value</div>
+          <div className="decision-amount" aria-label={formatMoney(fmv)}>
+            <span className="decision-amount-hold" aria-hidden="true">
+              {formatMoney(fmv)}
+            </span>
+            <span ref={runRef} className="decision-amount-run" aria-hidden="true">
+              {formatMoney(shownCents)}
+            </span>
           </div>
+        </div>
+        <div className={`decision-verdict${landed ? ' landed' : ''}${reduced ? ' still' : ''}`}>
+          <span className={`decision-delta${won ? ' won' : ''}`}>{deltaText}</span>
+          <span className="decision-caption tabular">vs {formatMoney(price)} pack</span>
         </div>
       </div>
       <div className="decision-actions">
@@ -229,7 +230,7 @@ function SellButton(p: { pull: PullView; loading: boolean; disabled: boolean; on
         <span className="sell-title">Sell back {amount}</span>
         <span className="sell-caption">{sellOfferCaption(offer.bps, offer.nextBps, remaining)}</span>
       </span>
-      {loading && <span className="spinner sell-spinner" aria-label="Loading" />}
+      {loading && <span className="spinner sell-spinner" role="status" aria-label="Loading" />}
     </button>
   );
 }
@@ -244,7 +245,7 @@ function ActionTile(p: { icon: React.ReactNode; title: string; detail: string; s
           <span className="tile-detail">{p.detail}</span>
         </span>
       </span>
-      {p.loading && <span className="spinner tile-spinner" aria-label="Loading" />}
+      {p.loading && <span className="spinner tile-spinner" role="status" aria-label="Loading" />}
     </button>
   );
 }

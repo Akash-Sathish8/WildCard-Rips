@@ -642,3 +642,8 @@
     transform: none;
   }
 }
+/* The value sits outside the scrolling details (pinned with the actions). */
+.decision > .decision-value {
+  flex: none;
+  margin-top: -2px;
+}

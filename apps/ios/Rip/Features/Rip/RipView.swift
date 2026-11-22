@@ -233,14 +233,20 @@ private struct PurchaseErrorView: View {
     var onRetry: () -> Void
     var onAddFunds: (() -> Void)?
     var onClose: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Caps button labels wrap in a half-width button at the largest sizes: stack them there.
+        let stacked = typeSize >= .xxLarge
+        let buttons = stacked
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
         VStack(spacing: 14) {
             Text(error.localizedDescription)
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.stageText)
                 .multilineTextAlignment(.center)
-            AdaptiveStack(horizontalAlignment: .leading, spacing: 10) {
+            buttons {
                 if error.code == "INSUFFICIENT_FUNDS", let onAddFunds {
                     Button("Add funds", action: onAddFunds).buttonStyle(.primary)
                 } else if error.code == nil || error.code == "BUSY" {

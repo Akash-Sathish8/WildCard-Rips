@@ -674,3 +674,13 @@
     outline-offset: -2px;
   }
 }
+/* The page's own scroll takes keyboard focus (when it scrolls, as in landscape); no ring on tap. */
+.hiw-page-scroll:focus:not(:focus-visible) {
+  outline: none;
+}
+/* Phones on their side (390pt tall): smaller art, so the words clear the page dots. */
+@media (max-height: 500px) {
+  .hiw-art {
+    --side: min(100cqw - 48px, 30cqh);
+  }
+}

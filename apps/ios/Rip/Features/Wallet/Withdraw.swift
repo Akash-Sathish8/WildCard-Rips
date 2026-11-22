@@ -38,7 +38,7 @@ struct IdentitySheet: View {
             } footer: {
                 Text("Checked by Coinflow, our payments partner. You may be asked for a photo ID.")
                     .font(.ripFootnote)
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(Theme.textSecondary)
                 Button("Continue") { Task { await submit() } }
                     .buttonStyle(.primary(loading: working))
                     .disabled(working || !valid)

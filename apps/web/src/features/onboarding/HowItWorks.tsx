@@ -156,7 +156,7 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
         <div ref={pager} className="hiw-pager" tabIndex={0} aria-roledescription="carousel" aria-label="How it works" onScroll={onScroll} onKeyDown={onKey} onPointerDown={release} onTouchStart={release} onWheel={release}>
           {PAGES.map((p, i) => (
             <section key={p.art} className="hiw-page" aria-roledescription="slide" aria-label={`${i + 1} of ${PAGE_COUNT}`} aria-hidden={i !== page || undefined}>
-              <div className="hiw-page-scroll">
+              <div className="hiw-page-scroll" tabIndex={i === page ? 0 : -1}>
                 {/* An illustration, hidden from screen readers; the page text carries the words. */}
                 <div className="hiw-art" aria-hidden="true">
                   <PageArt art={p.art} current={i === settled} />

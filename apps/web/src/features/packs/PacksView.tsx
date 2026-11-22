@@ -143,7 +143,7 @@ export default function PacksView() {
         </div>
       ) : packs.isPending ? (
         <div className="pk-loading" aria-busy="true">
-          <span className="spinner tertiary" aria-label="Loading" />
+          <span className="spinner tertiary" role="status" aria-label="Loading" />
         </div>
       ) : packs.isSuccess && all.length === 0 ? (
         <NoPacks />

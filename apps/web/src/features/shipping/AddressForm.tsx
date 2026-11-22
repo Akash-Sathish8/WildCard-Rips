@@ -182,7 +182,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
                   <span className="t-body">{s.title}</span>
                   <span className="t-subheadline secondary">{s.subtitle}</span>
                 </span>
-                {resolving === s.id && <span className="spinner" aria-label="Loading" />}
+                {resolving === s.id && <span className="spinner" role="status" aria-label="Loading" />}
               </button>
             ))}
           </div>

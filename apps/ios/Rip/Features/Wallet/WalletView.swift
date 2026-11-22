@@ -334,11 +334,11 @@ struct DepositSheet: View {
                     #if DEBUG
                     Text("Test mode. No real card is charged.")
                         .font(.ripFootnote)
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(Theme.textSecondary)
                     #elseif DEMO_BUILD
                     Text("Demo mode. No real card is charged.")
                         .font(.ripFootnote)
-                        .foregroundStyle(Theme.textTertiary)
+                        .foregroundStyle(Theme.textSecondary)
                     #endif
                     Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await submit() } }
                         .buttonStyle(.primary(loading: working))

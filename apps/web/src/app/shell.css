@@ -176,7 +176,8 @@
   .tab {
     flex-direction: row;
     gap: 8px;
-    height: 40px;
+    /* 44: touch laptops and iPads get this bar too. */
+    height: 44px;
     padding: 0 14px;
     font-size: var(--text-subheadline);
     line-height: var(--lh-subheadline);

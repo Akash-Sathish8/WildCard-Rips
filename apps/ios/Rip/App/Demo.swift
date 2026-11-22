@@ -4,13 +4,15 @@ import Foundation
 /// accessor returns nil in Release, so none of this can affect a shipped app.
 ///
 ///   DEMO_SCREEN       onboarding | signin | packs | pack | rip | collection | wallet | profile | fairness
+///                     | username | shipments (pushed from Profile)
 ///                     | vault-open (the vault sequence on its own; DEMO_ITEM picks the bottle inside,
 ///                       DEMO_RARITY overrides its tier)
 ///                     | how-it-works (the explainer as the Profile sheet)
-///   DEMO_ONBOARDING_STEP  account | email | code | about | address | explainer (with onboarding;
+///   DEMO_ONBOARDING_STEP  account | email | code | eligibility | explainer (with onboarding;
 ///                     signin is the same as onboarding at the account step)
-///   DEMO_EXPLAINER_PAGE   0-3: which explainer page to open on
-///   DEMO_ADDRESS      search | manual: open the address step searching or with fields filled
+///   DEMO_EXPLAINER_PAGE   0-4: which explainer page to open on
+///   DEMO_ADDRESS      search | manual: open the address step searching or with fields filled;
+///                     named: the mock address has a recipient, so Ship goes straight to confirm
 ///   DEMO_PACK         pack slug for pack/rip (her-daily-wear etc. switch to the For Her shelf)
 ///   DEMO_SHELF        categoryId:shelf, e.g. fragrances:her: which shelf the Packs tab shows
 ///   DEMO_AUDIENCE     him | her (legacy alias for DEMO_SHELF=fragrances:<value>)
@@ -22,7 +24,11 @@ import Foundation
 ///   DEMO_RARITY       steer the mock draw (proof stays valid for the nonce used)
 ///   DEMO_ITEM         steer the mock draw to one fragrance key, e.g. versace-eros-edt-100;
 ///                     with vault-open, the bottle the vault reveals
-///   DEMO_SHEET        item | ship (collection) | deposit | pay (pack page) | proof | odds (pack page) | fairness (pack page, via odds)
+///   DEMO_SHEET        item | ship | collector (collection) | deposit (wallet) | pay | odds |
+///                     fairness (pack page; pay starts with a $20 balance) | proof (Provable Odds)
+///   DEMO_COLLECTOR    a username (scent.hunter, oud_queen): with DEMO_SHEET=collector, open it
+///   DEMO_TERMS        outdated: the Terms changed since the user accepted them
+///   DEMO_BALANCE      cents, e.g. 9999999: start with that balance (stress-test money layouts)
 ///   DEMO_NO_DEV_PHOTOS 1 = hide the dev placeholder photos, to see what a Release build shows
 ///   DEMO_SEED_PULLS   1 = pre-fill the mock collection (five bottles, one per tier) and reveal
 ///                     the seed; a larger number = that many bottles, for a full wall of shelves

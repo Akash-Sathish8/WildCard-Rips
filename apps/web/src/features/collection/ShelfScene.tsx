@@ -50,7 +50,7 @@ export function CollectionShelves({
           {index === 0 && (
             <div className="shelves-status" style={{ height: metrics.bay }}>
               {!loaded ? (
-                <span className="spinner shelves-spinner" aria-label="Loading" />
+                <span className="spinner shelves-spinner" role="status" aria-label="Loading" />
               ) : pulls.length === 0 ? (
                 <p className="t-subheadline">Bottles you keep stand here.</p>
               ) : null}

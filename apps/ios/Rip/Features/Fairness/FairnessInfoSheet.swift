@@ -14,6 +14,7 @@ struct FairnessInfoSheet: View {
                         Image(systemName: "checkmark.shield")
                             .font(.system(size: 28, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
+                            .accessibilityHidden(true)
                         Text("Provable Odds")
                             .brandDisplay(30, relativeTo: .largeTitle)
                             .accessibilityAddTraits(.isHeader)

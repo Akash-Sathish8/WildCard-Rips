@@ -207,7 +207,7 @@ export default function WalletView() {
             <p className="ig-message" style={{ margin: 0 }}>{error}</p>
           ) : (
             <div className="ig-loading">
-              <span className="spinner" aria-label="Loading" />
+              <span className="spinner" role="status" aria-label="Loading" />
             </div>
           )}
         </div>
@@ -220,7 +220,7 @@ export default function WalletView() {
             <button type="button" className="ig-row" disabled={checkingId} onClick={() => void startWithdraw()}>
               <ArrowUpForwardIcon size={20} />
               <span className="label">Withdraw</span>
-              {checkingId ? <span className="spinner" aria-label="Loading" /> : <span className="value">{formatMoney(withdrawable)}</span>}
+              {checkingId ? <span className="spinner" role="status" aria-label="Loading" /> : <span className="value">{formatMoney(withdrawable)}</span>}
             </button>
           ) : (
             <div className="ig-row tertiary" aria-disabled="true">

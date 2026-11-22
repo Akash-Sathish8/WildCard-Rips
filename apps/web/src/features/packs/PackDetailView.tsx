@@ -185,7 +185,7 @@ export default function PackDetailView() {
         <ErrorState message={loadMessage(error)} retry={() => void (summary ? detailQuery.refetch() : packs.refetch())} />
       ) : (
         <div className="pk-loading pk-detail-loading" aria-busy="true">
-          <span className="spinner tertiary" aria-label="Loading" />
+          <span className="spinner tertiary" role="status" aria-label="Loading" />
         </div>
       )}
 

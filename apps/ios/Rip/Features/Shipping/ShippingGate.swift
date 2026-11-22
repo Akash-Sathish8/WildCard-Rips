@@ -119,7 +119,7 @@ struct ShipSheet: View {
                     Text((quote.feeCents == .zero ? "" : "Paid from your balance. ")
                          + "Free on \(app.noun.many) worth \(Shipping.freeFrom.formattedCompact) or more."
                          + (quote.hazmat == true ? " Ground shipping." : ""))
-                        .font(.ripFootnote).foregroundStyle(Theme.textTertiary).multilineTextAlignment(.center)
+                        .font(.ripFootnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
 
                     if quote.blockedReason == .regionBlocked {
                         Label(Shipping.blockedLine(quote.blockedMessage, region: USState.named(quote.address?.region ?? "")),

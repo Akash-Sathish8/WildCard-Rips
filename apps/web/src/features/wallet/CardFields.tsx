@@ -182,7 +182,7 @@ export const CardFields = forwardRef<CardFieldsHandle, CardFieldsProps>(function
           onChange={(e) => setZip(e.target.value.replace(/\D/g, '').slice(0, 5))}
         />
       </div>
-      {!ready && !error && <span className="spinner card-fields-spinner" aria-label="Loading card form" />}
+      {!ready && !error && <span className="spinner card-fields-spinner" role="status" aria-label="Loading card form" />}
       {error && (
         <p className="ios-sheet-error" role="alert">
           {error}

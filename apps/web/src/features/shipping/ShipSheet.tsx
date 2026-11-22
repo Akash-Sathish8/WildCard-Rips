@@ -132,7 +132,7 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
         </div>
       ) : (
         <div className="ship-loading">
-          <span className="spinner" aria-label="Loading" />
+          <span className="spinner" role="status" aria-label="Loading" />
         </div>
       )}
     </>

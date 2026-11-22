@@ -334,7 +334,11 @@
     --sheet-scale: tan(atan2(100vw - 16px, 100vw));
     flex: none;
     width: 100vw;
-    height: calc((50dvh + 14px) / var(--sheet-scale));
+    /*
+     * Half the screen, but never less than the 440pt a medium sheet's content needs (Add funds:
+     * amount, presets, field, note, button), so on short phones (568pt) the action isn't cut off.
+     */
+    height: calc(max(50dvh + 14px, min(440px, 100dvh - var(--safe-top) - 18px)) / var(--sheet-scale));
     max-height: none;
     padding-bottom: 0;
     border-radius: calc(38px / var(--sheet-scale)) calc(38px / var(--sheet-scale)) calc(55px / var(--sheet-scale)) calc(55px / var(--sheet-scale));
@@ -343,7 +347,7 @@
     transform-origin: 50% 100%;
   }
   .nested > .sheet.detent-medium {
-    height: calc((50dvh + 14px - 5.4px) / var(--sheet-scale));
+    height: calc((max(50dvh + 14px, min(440px, 100dvh - var(--safe-top) - 18px)) - 5.4px) / var(--sheet-scale));
   }
   /* A medium sheet with another over it drops out of sight behind it, once that one is up. */
   .sheet.detent-medium.covered {

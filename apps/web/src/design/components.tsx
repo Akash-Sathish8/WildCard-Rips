@@ -12,7 +12,7 @@ export function PrimaryButton({ loading, children, className, disabled, ...rest 
   return (
     <button {...rest} className={`btn btn-primary ${className ?? ''}`} disabled={disabled || loading} aria-busy={loading || undefined}>
       <span>{children}</span>
-      {loading && <span className="spinner" aria-label="Loading" />}
+      {loading && <span className="spinner" role="status" aria-label="Loading" />}
     </button>
   );
 }
@@ -26,7 +26,7 @@ export function SecondaryButton({ loading, compact, children, className, disable
       aria-busy={loading || undefined}
     >
       <span>{children}</span>
-      {loading && <span className="spinner" aria-label="Loading" />}
+      {loading && <span className="spinner" role="status" aria-label="Loading" />}
     </button>
   );
 }

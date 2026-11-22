@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ItemCard, PackSummary } from '../api/types';
 import { alpha, css, WHITE } from './color';
-import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, PACK_ASPECT } from './drawPack';
+import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, PACK_ASPECT, packArtIsReady, packArtReady } from './drawPack';
 import { cachedImage, cx, loadImage, useImage, useReducedMotion, useSize } from './images';
 import { prepare, SvgPath } from './paths';
 import { packTheme, type PackTheme } from './packTheme';
@@ -39,7 +39,6 @@ export interface PackBoxProps {
 }
 
 const ZERO = { x: 0, y: 0 };
-const ARCHIVO = '900 16px Archivo';
 
 export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rotatesHero = false, className, style }: PackBoxProps) {
   const theme = packTheme(pack.tier, pack.palette);
@@ -74,25 +73,23 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
 
 function PackFace({ theme, name, hero, drawsHero, w, h, fade }: { theme: PackTheme; name: string; hero: HTMLImageElement | null; drawsHero: boolean; w: number; h: number; fade: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  // The name is set in Archivo, which a canvas only gets once it has loaded: redraw then.
-  const [fontsReady, setFontsReady] = useState(() => document.fonts?.check?.(ARCHIVO) ?? true);
+  // The type is the kit's (Russo One, Black Ops One, the wordmark), which a canvas only gets once
+  // they have loaded: the box is drawn then, never with a stand-in face baked into it.
+  const [artReady, setArtReady] = useState(packArtIsReady);
   useEffect(() => {
-    if (fontsReady || !document.fonts) return;
+    if (artReady) return;
     let live = true;
-    void document.fonts
-      .load(ARCHIVO)
-      .catch(() => undefined)
-      .then(() => live && setFontsReady(true));
+    void packArtReady().then(() => live && setArtReady(true));
     return () => {
       live = false;
     };
-  }, [fontsReady]);
+  }, [artReady]);
   useLayoutEffect(() => {
     const el = canvas.current;
-    if (!el) return;
+    if (!el || !artReady) return;
     const ctx = prepare(el, w, h);
     if (ctx) drawPackFace(ctx, w, h, { theme, name, hero, drawsHero });
-  }, [theme, name, hero, drawsHero, w, h, fontsReady]);
+  }, [theme, name, hero, drawsHero, w, h, artReady]);
   return <canvas ref={canvas} className={fade ? 'art-fade-in' : undefined} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h }} aria-hidden="true" />;
 }
 

@@ -1,11 +1,14 @@
 /**
  * Port of DecisionPanel.swift: what to do with the pull. Reads like the label on the bottle
  * (house, name, details); the value is the hero (it counts up once the panel lands, longer for a
- * better pull) and the win sits beside it as a chip; the Sell button carries its own deadline as
- * a band of light draining over the full-value window. Then the outcome, and Done or Open another.
+ * better pull) and the difference sits beside it as a chip; a hit (rare or better) gets the kit's
+ * stamp by its name as the value lands (BIG W, BIG W in holo, KING PULL). The Sell back button
+ * carries its own deadline as a band of Ice draining over the full-value window. Then the outcome
+ * with its status badge, and Done or Rip another.
  */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { PullView } from '../../api/types';
+import { HIT_STAMP, KitBadge, type KitBadgeName } from '../../design/badges';
 import { PrimaryButton, RarityChip, SecondaryButton } from '../../design/components';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { isHit, rarityRank } from '../../lib/rarity';
@@ -16,7 +19,7 @@ import { Haptics } from '../vault/haptics';
 import { rarityCore, rarityHighlight, rgba } from '../vault/metrics';
 import { Sounds, type Sound } from '../vault/sounds';
 import { brandOf, metaOf, nameOf } from '../vault/VaultOpening';
-import { Cabinet, CabinetFill, CheckShield, Checkmark, ExclamationCircle, ShippingBox, ShippingBoxFill } from './icons';
+import { Cabinet, CheckShield, ExclamationCircle, ShippingBox } from './icons';
 import type { Decision } from './useRipModel';
 
 export interface DecisionPanelProps {
@@ -109,7 +112,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
 
   const surface = {
     '--rc': rgba(rarityCore(rarity)),
-    '--glow': rgba(rarityCore(rarity), isHit(rarity) ? 0.2 : 0.08),
+    '--rc-glow': rgba(rarityCore(rarity), isHit(rarity) ? 0.2 : 0.08),
     '--edge-mid': rgba(rarityHighlight(rarity), isHit(rarity) ? 0.55 : 0.2),
     '--edge-end': rgba(rarityCore(rarity), 0.05),
     '--hl': rgba(rarityHighlight(rarity), 0.85),
@@ -117,6 +120,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
   } as CSSProperties;
 
   const brand = brandOf(pull.item);
+  const hitStamp = HIT_STAMP[rarity];
   const ships = cents(pull.item.fmvCents) >= FREE_SHIPPING_FROM_CENTS ? 'Free shipping' : `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
 
   return (
@@ -125,16 +129,19 @@ export function DecisionPanel(p: DecisionPanelProps) {
         <div className="decision-header">
           {p.context && <div className="decision-context">{p.context}</div>}
           <div className="decision-row">
-            <RarityChip rarity={rarity} onStage />
+            <RarityChip rarity={rarity} onStage stamp />
             <button type="button" className="decision-verify pressable" onClick={p.onVerify}>
               <CheckShield size={14} />
               <span>Provable Odds</span>
             </button>
           </div>
-          <div className="decision-name">
-            {brand && <div className="decision-brand">{brand.toUpperCase()}</div>}
-            <h2 className="decision-title">{nameOf(pull.item)}</h2>
-            <div className="decision-meta">{metaOf(pull.item)}</div>
+          <div className="decision-name-row">
+            <div className="decision-name">
+              {brand && <div className="decision-brand">{brand.toUpperCase()}</div>}
+              <h2 className="decision-title">{nameOf(pull.item)}</h2>
+              <div className="decision-meta">{metaOf(pull.item)}</div>
+            </div>
+            {hitStamp && <KitBadge name={hitStamp} size={72} className={`decision-stamp${landed ? ' landed' : ''}${reduced ? ' still' : ''}`} />}
           </div>
           <div className="decision-value">
             <div className="decision-value-main">
@@ -157,11 +164,11 @@ export function DecisionPanel(p: DecisionPanelProps) {
       </div>
       <div className="decision-actions">
         {decision.kind === 'sold' ? (
-          <Outcome icon={<Checkmark size={22} />} tint="var(--positive-stage)" title={`Sold for ${formatMoney(decision.amount)}`} detail="Added to your balance." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome badge="SoldBack_Ring" title={`Sold back for ${formatMoney(decision.amount)}`} detail="Added to your balance." onDone={p.onDone} onAgain={p.onAgain} price={price} />
         ) : decision.kind === 'vaulted' ? (
-          <Outcome icon={<CabinetFill size={20} />} tint="var(--hl-solid)" title="In your collection" detail="Sell it back any time." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome badge="Vaulted_Tile" title="In your collection" detail="Sell it back any time." onDone={p.onDone} onAgain={p.onAgain} price={price} />
         ) : decision.kind === 'shipped' ? (
-          <Outcome icon={<ShippingBoxFill size={20} />} tint="var(--positive-stage)" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} />
         ) : (
           <div className="decision-choices">
             {decision.kind === 'failed' && (
@@ -182,7 +189,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
             />
             <div className="decision-tiles">
               <ActionTile icon={<Cabinet size={23} />} title="Keep" detail="Sell back any time" shortcut="K" loading={decision.kind === 'working' && decision.what === 'vault'} disabled={working} onClick={p.onVault} />
-              <ActionTile icon={<ShippingBox size={21} />} title="Ship to me" detail={ships} shortcut="P" disabled={working} onClick={p.onShip} />
+              <ActionTile icon={<ShippingBox size={21} />} title="Ship it" detail={ships} shortcut="P" disabled={working} onClick={p.onShip} />
             </div>
           </div>
         )}
@@ -216,10 +223,10 @@ function SellButton(p: { pull: PullView; loading: boolean; disabled: boolean; on
   const fraction = remaining === null ? 1 : offer.bps === 10_000 ? Math.min(1, remaining / FULL_VALUE_WINDOW_SECONDS) : 0;
   const amount = formatMoney(cents(offer.offerCents));
   return (
-    <button type="button" className="sell pressable" onClick={onSell} disabled={disabled} aria-label={`Sell for ${amount}`} aria-keyshortcuts="S" aria-busy={loading || undefined}>
+    <button type="button" className="sell pressable" onClick={onSell} disabled={disabled} aria-label={`Sell back for ${amount}`} aria-keyshortcuts="S" aria-busy={loading || undefined}>
       <span className="sell-band" style={{ transform: `scaleX(${fraction})` }} aria-hidden="true" />
       <span className="sell-text" style={loading ? { opacity: 0 } : undefined}>
-        <span className="sell-title">Sell for {amount}</span>
+        <span className="sell-title">Sell back {amount}</span>
         <span className="sell-caption">{sellOfferCaption(offer.bps, offer.nextBps, remaining)}</span>
       </span>
       {loading && <span className="spinner sell-spinner" aria-label="Loading" />}
@@ -242,13 +249,12 @@ function ActionTile(p: { icon: React.ReactNode; title: string; detail: string; s
   );
 }
 
-function Outcome(p: { icon: React.ReactNode; tint: string; title: string; detail: string; price: bigint; onDone: () => void; onAgain: () => void }) {
+/** The decision made: its kit status badge (Vaulted, Shipped, Sold Back) by what it means. */
+function Outcome(p: { badge: KitBadgeName; title: string; detail: string; price: bigint; onDone: () => void; onAgain: () => void }) {
   return (
     <div className="outcome">
       <div className="outcome-card">
-        <span className="outcome-icon" style={{ '--tint': p.tint } as CSSProperties}>
-          {p.icon}
-        </span>
+        <KitBadge name={p.badge} size={64} className="outcome-badge" />
         <span className="outcome-text">
           <span className="outcome-title">{p.title}</span>
           <span className="outcome-detail">{p.detail}</span>
@@ -258,7 +264,7 @@ function Outcome(p: { icon: React.ReactNode; tint: string; title: string; detail
         <SecondaryButton className="outcome-done" onClick={p.onDone}>
           Done
         </SecondaryButton>
-        <PrimaryButton onClick={p.onAgain}>Open another · {formatMoneyCompact(p.price)}</PrimaryButton>
+        <PrimaryButton onClick={p.onAgain}>Rip another · {formatMoneyCompact(p.price)}</PrimaryButton>
       </div>
     </div>
   );

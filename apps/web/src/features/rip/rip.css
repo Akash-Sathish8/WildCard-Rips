@@ -62,11 +62,14 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* The pack's name in the kit's display face, in its tier's colour (.tier-*). */
 .rip-pack {
+  font-family: var(--font-display);
   font-size: var(--text-subheadline);
   line-height: normal;
-  font-weight: 600;
-  color: var(--stage-text);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: var(--track-pack);
 }
 .rip-sub {
   font-size: var(--text-caption);
@@ -177,7 +180,7 @@
   border-bottom: 0;
   border-radius: 32px 32px 0 0;
   background:
-    radial-gradient(circle 320px at 50% 0, var(--glow), transparent) padding-box,
+    radial-gradient(circle 320px at 50% 0, var(--rc-glow), transparent) padding-box,
     linear-gradient(var(--panel-bg), var(--panel-bg)) padding-box,
     linear-gradient(90deg, var(--edge-end), var(--edge-mid), var(--edge-end)) border-box;
 }
@@ -213,10 +216,37 @@
   font-weight: 500;
   color: var(--stage-secondary);
 }
+/* The name, and on a hit the kit's stamp beside it. */
+.decision-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .decision-name {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+/* The hit stamp pops in as the value lands (the verdict's timing): a short scale and fade. */
+.decision-stamp {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  margin: -8px -6px -8px 0;
+  opacity: 0;
+  transform: scale(0.5);
+}
+.decision-stamp.landed {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 200ms var(--ease-fade),
+    transform 520ms linear(0, 0.3 9%, 0.66 19%, 0.93 29%, 1.07 38%, 1.1 45%, 1.07 54%, 1.02 64%, 0.99 74%, 1);
+}
+.decision-stamp.still {
+  transform: none;
 }
 .decision-brand {
   font-size: var(--text-caption);
@@ -357,8 +387,8 @@
   min-height: 60px;
   border-radius: var(--radius);
   overflow: hidden;
-  /* The brand's holo, muted where the full-value window has drained away. */
-  background: linear-gradient(100deg, #93d9b4 0%, #9dd6d1 48%, #d7e5ab 100%);
+  /* Ice, the kit's sold-back colour, muted where the full-value window has drained away. */
+  background: color-mix(in oklab, var(--ice) 55%, var(--muted));
   color: var(--on-ink);
 }
 .sell:disabled {
@@ -367,7 +397,7 @@
 .sell-band {
   position: absolute;
   inset: 0;
-  background: var(--holo);
+  background: var(--ice);
   transform-origin: left center;
   transition: transform 1s linear;
 }
@@ -379,11 +409,14 @@
   gap: 2px;
   padding: 8px 12px;
 }
+/* The kit's button type: Russo One in caps. */
 .sell-title {
-  font-size: var(--text-headline);
+  font-family: var(--font-display);
+  font-size: var(--text-callout);
   line-height: normal;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: var(--track-button);
   white-space: nowrap;
 }
 .sell-caption {
@@ -396,7 +429,7 @@
 }
 .sell-spinner {
   position: absolute;
-  color: #0c0c0d;
+  color: var(--on-ink);
 }
 
 .decision-tiles {
@@ -470,16 +503,12 @@
   background: rgb(255 255 255 / 0.04);
   box-shadow: inset 0 0 0 1px var(--stage-hairline);
 }
-.outcome-icon {
+/* The outcome's kit status badge (Vaulted, Shipped, Sold Back), decorative beside its text. */
+.outcome-badge {
   flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  color: var(--tint);
-  background: color-mix(in srgb, var(--tint) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 30%, transparent);
+  width: 64px;
+  height: 64px;
+  margin: -12px -6px -12px -10px;
 }
 .outcome-text {
   display: flex;
@@ -535,7 +564,7 @@
   border-left: 1px solid transparent;
   padding: calc(64px + var(--safe-top)) 28px calc(24px + var(--safe-bottom));
   background:
-    radial-gradient(circle 420px at 50% 100%, var(--glow), transparent) padding-box,
+    radial-gradient(circle 420px at 50% 100%, var(--rc-glow), transparent) padding-box,
     linear-gradient(var(--panel-bg), var(--panel-bg)) padding-box,
     linear-gradient(180deg, var(--edge-end), var(--edge-mid), var(--edge-end)) border-box;
 }
@@ -559,14 +588,13 @@
   border-bottom: 1px solid var(--stage-hairline);
 }
 .decision-context-pack {
+  align-self: flex-start;
   font-family: var(--font-display);
   font-size: var(--text-title2);
   line-height: var(--lh-title2);
-  font-weight: 900;
-  font-stretch: 112%;
+  font-weight: 400;
   text-transform: uppercase;
-  letter-spacing: -0.01em;
-  color: var(--stage-text);
+  letter-spacing: var(--track-pack);
 }
 .decision-context-sub {
   font-size: var(--text-footnote);
@@ -597,7 +625,11 @@
   .sell-band {
     transition: none;
   }
-  .decision-verdict.landed {
+  .decision-verdict.landed,
+  .decision-stamp.landed {
     transition: opacity var(--dur-fade) var(--ease-fade);
+  }
+  .decision-stamp {
+    transform: none;
   }
 }

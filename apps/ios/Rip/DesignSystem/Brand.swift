@@ -1,28 +1,39 @@
 import SwiftUI
 import UIKit
 
-/// Wildcard's palette: the green, cyan and lime of the card logo, as on ripwildcard.com.
-/// `mint`/`green`/`cyan`/`lime` are the app icon's light sources (the vault's edge light);
-/// `accent` and `holo` are the site's green and gradient, for chrome (the primary button,
-/// the packs' glow, selection).
+/// Wildcard Brand Kit v1 (brand/wildcard-kit-v1/IMPLEMENTATION.md). `accent` is Signal Green, the
+/// light of the brand (buttons, links, active states); `holo` is the foil, kept for the logo,
+/// the reveal, the Ace tier and the stamps. `mint`/`green`/`ice`/`volt` are the vault's rim
+/// lights. Values match apps/web/src/design/tokens.css and features/vault/metrics.ts (Brand).
 enum Brand {
-    static let mint = Color(hex: 0x72FFB8)
-    static let green = Color(hex: 0x40DD9E)
-    static let cyan = Color(hex: 0x5FE2E4)
-    static let lime = Color(hex: 0xE1FD90)
+    static let mint = Theme.mint
+    static let green = Theme.positive
+    static let ice = Theme.ice
+    static let volt = Theme.volt
 
-    /// The site's green (--g).
-    static let accent = Color(hex: 0x2EF08A)
-    /// The site's holo gradient stops (--holo: green, cyan, lime).
-    static let holoStops = [Color(hex: 0x2EF08A), Color(hex: 0x4FE3D6), Color(hex: 0xE9FF7A)]
-    /// The holo gradient, run across at the site's 100°.
+    /// Signal Green (kit signal-green).
+    static let accent = Theme.positive
+    /// The kit's holo foil: mint, green, volt, ice, deep green.
+    static let holoStops: [Gradient.Stop] = [
+        .init(color: mint, location: 0),
+        .init(color: green, location: 0.28),
+        .init(color: volt, location: 0.52),
+        .init(color: ice, location: 0.76),
+        .init(color: Color(hex: 0x2BD96B), location: 1),
+    ]
+    /// The holo foil, run across at the kit's 120° (CSS angle: start and end placed so the
+    /// corners of a square land on 0 and 1, as `linear-gradient(120deg, …)` does).
     static var holo: LinearGradient {
-        LinearGradient(colors: holoStops, startPoint: UnitPoint(x: 0, y: 0.41), endPoint: UnitPoint(x: 1, y: 0.59))
+        LinearGradient(stops: holoStops, startPoint: UnitPoint(x: -0.0915, y: 0.1585), endPoint: UnitPoint(x: 1.0915, y: 0.8415))
+    }
+    /// The holo foil round a circle (Ace's seal), closing back on mint so there is no seam.
+    static var holoRing: AngularGradient {
+        AngularGradient(colors: [mint, green, volt, ice, Color(hex: 0x2BD96B), mint], center: .center)
     }
 
-    /// The icon's edge light, run around a circle.
+    /// The vault's edge light, run around a circle.
     static var edge: AngularGradient {
-        AngularGradient(colors: [lime, mint, cyan, green, lime], center: .center)
+        AngularGradient(colors: [volt, mint, ice, green, volt], center: .center)
     }
 
     /// The same edge once the mines are counting down: the door running hot.
@@ -31,46 +42,107 @@ enum Brand {
                         center: .center)
     }
 
-    /// Archivo, the site's display face (.disp): black weight at 112% width, scaled with Dynamic
-    /// Type from `style`. Used upper-cased for large titles and pack names.
-    static func display(_ size: CGFloat, relativeTo style: UIFont.TextStyle = .largeTitle, dynamicTypeSize: DynamicTypeSize? = nil) -> Font {
-        let base = archivo(size)
-        guard let dynamicTypeSize else { return Font(UIFontMetrics(forTextStyle: style).scaledFont(for: base)) }
-        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-        return Font(UIFontMetrics(forTextStyle: style).scaledFont(for: base, compatibleWith: traits))
+    /// The kit's spotlight background (`radial-gradient(ellipse at 50% 0%, …)`).
+    static let spotlight: [Gradient.Stop] = [
+        .init(color: Color(hex: 0x1D5C36), location: 0),
+        .init(color: Color(hex: 0x0A1F13), location: 0.45),
+        .init(color: Color(hex: 0x030504), location: 1),
+    ]
+
+    /// Kit glow (`0 0 24px rgba(57,255,122,.35)`) and strong glow (`0 0 48px …,.55`), as shadow
+    /// colour and radius (a CSS blur is about twice a SwiftUI shadow radius).
+    static let glow = (color: Color(hex: 0x39FF7A, opacity: 0.35), radius: CGFloat(12))
+    static let glowStrong = (color: Color(hex: 0x39FF7A, opacity: 0.55), radius: CGFloat(24))
+
+    // MARK: Type
+
+    /// Russo One: titles, pack names, static prices, buttons, nav. Always caps.
+    static let displayFace = "RussoOne-Regular"
+    /// Black Ops One: stamps and hit moments only.
+    static let stampFace = "BlackOpsOne-Regular"
+
+    /// The kit's tracking, in em.
+    enum Tracking {
+        static let h1: CGFloat = 0.04
+        static let packName: CGFloat = 0.06
+        static let price: CGFloat = 0.02
+        static let button: CGFloat = 0.12
+        static let label: CGFloat = 0.3
     }
 
-    /// Archivo at a fixed size (drawn art: the pack's name on the box).
-    static func archivo(_ size: CGFloat, weight: CGFloat = 900, width: CGFloat = 112) -> UIFont {
-        let wght = 0x7767_6874 // 'wght'
-        let wdth = 0x7764_7468 // 'wdth'
-        let descriptor = UIFontDescriptor(fontAttributes: [
-            .family: "Archivo",
-            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: weight, wdth: width],
-        ])
-        let font = UIFont(descriptor: descriptor, size: size)
-        return font.familyName == "Archivo" ? font : .systemFont(ofSize: size, weight: .black, width: .expanded)
+    /// Russo One at a fixed size (drawn art and UIKit chrome). Falls back to the system's
+    /// heaviest expanded face if the font failed to register.
+    static func russoOne(_ size: CGFloat) -> UIFont {
+        UIFont(name: displayFace, size: size) ?? .systemFont(ofSize: size, weight: .heavy, width: .expanded)
+    }
+
+    /// Black Ops One at a fixed size, with a system fallback.
+    static func blackOpsOne(_ size: CGFloat) -> UIFont {
+        UIFont(name: stampFace, size: size) ?? .systemFont(ofSize: size, weight: .black, width: .condensed)
+    }
+
+    /// True when both brand faces registered (UIAppFonts in project.yml).
+    static var fontsLoaded: Bool {
+        UIFont(name: displayFace, size: 12) != nil && UIFont(name: stampFace, size: 12) != nil
+    }
+
+    /// Russo One at `size`, scaled with Dynamic Type from `style`. Pass the view's
+    /// `dynamicTypeSize` so the app's cap (xxxLarge) holds.
+    static func display(_ size: CGFloat, relativeTo style: UIFont.TextStyle = .largeTitle, dynamicTypeSize: DynamicTypeSize? = nil) -> Font {
+        Font(scaled(russoOne(size), style: style, dynamicTypeSize: dynamicTypeSize))
+    }
+
+    /// Black Ops One at `size`, scaled with Dynamic Type from `style`.
+    static func stamp(_ size: CGFloat, relativeTo style: UIFont.TextStyle = .caption1, dynamicTypeSize: DynamicTypeSize? = nil) -> Font {
+        Font(scaled(blackOpsOne(size), style: style, dynamicTypeSize: dynamicTypeSize))
+    }
+
+    /// `base` scaled with Dynamic Type from `style`, never past `maxSize` when one is given.
+    static func scaled(_ base: UIFont, style: UIFont.TextStyle, dynamicTypeSize: DynamicTypeSize?, maxSize: CGFloat? = nil) -> UIFont {
+        let metrics = UIFontMetrics(forTextStyle: style)
+        let traits = dynamicTypeSize.map { UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory($0)) }
+        if let maxSize { return metrics.scaledFont(for: base, maximumPointSize: maxSize, compatibleWith: traits) }
+        return metrics.scaledFont(for: base, compatibleWith: traits)
     }
 }
 
-/// The brand's display type on any text: Archivo, upper case, scaled with Dynamic Type (within
-/// the app's cap). Large titles and pack names.
-struct BrandDisplay: ViewModifier {
+/// Brand type on any text: Russo One (display) or Black Ops One (stamp), upper case, the kit's
+/// tracking, scaled with Dynamic Type within the app's cap.
+struct BrandType: ViewModifier {
+    enum Face { case display, stamp }
+    var face: Face = .display
     var size: CGFloat = 34
     var style: UIFont.TextStyle = .largeTitle
+    /// In em.
+    var tracking: CGFloat = Brand.Tracking.h1
+    /// The largest it grows with Dynamic Type (nil: as far as the style goes, within the app's cap).
+    var maxSize: CGFloat? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func body(content: Content) -> some View {
+        let base = face == .display ? Brand.russoOne(size) : Brand.blackOpsOne(size)
+        let font = Brand.scaled(base, style: style, dynamicTypeSize: dynamicTypeSize, maxSize: maxSize)
         content
-            .font(Brand.display(size, relativeTo: style, dynamicTypeSize: dynamicTypeSize))
+            .font(Font(font))
             .textCase(.uppercase)
-            .tracking(-size * 0.01)
+            .tracking(font.pointSize * tracking)
     }
 }
 
 extension View {
-    /// Archivo, upper case: the brand's large titles and pack names.
-    func brandDisplay(_ size: CGFloat = 34, relativeTo style: UIFont.TextStyle = .largeTitle) -> some View {
-        modifier(BrandDisplay(size: size, style: style))
+    /// Russo One, upper case: titles, pack names, static prices, buttons.
+    func brandDisplay(_ size: CGFloat = 34, relativeTo style: UIFont.TextStyle = .largeTitle, tracking: CGFloat = Brand.Tracking.h1, maxSize: CGFloat? = nil) -> some View {
+        modifier(BrandType(face: .display, size: size, style: style, tracking: tracking, maxSize: maxSize))
+    }
+
+    /// Black Ops One, upper case: stamps and hit moments only.
+    func brandStamp(_ size: CGFloat = 12, relativeTo style: UIFont.TextStyle = .caption1, tracking: CGFloat = 0.06) -> some View {
+        modifier(BrandType(face: .stamp, size: size, style: style, tracking: tracking))
+    }
+
+    /// A navigation title in the brand's caps. UIKit's bar can't change case, so the string is
+    /// upper-cased here (as the tab titles always were); Russo One comes from RipApp's appearance.
+    func brandNavigationTitle(_ title: String) -> some View {
+        navigationTitle(title.uppercased())
     }
 }

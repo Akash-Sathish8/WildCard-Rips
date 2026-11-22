@@ -96,9 +96,14 @@ function MainTabs() {
         </Routes>
       </Lazy>
       <nav className="tabbar" aria-label="Main">
-        <span className="tabbar-brand" aria-hidden="true">
-          <img src="/img/card.webp" alt="" width={22} height={27} />
-          Wildcard
+        <span className="tabbar-brand">
+          <img
+            src="/img/brand/lockup-compact-holo.png"
+            srcSet="/img/brand/lockup-compact-holo.png 1x, /img/brand/lockup-compact-holo@2x.png 2x, /img/brand/lockup-compact-holo@3x.png 3x"
+            alt="Wildcard"
+            width={133}
+            height={36}
+          />
         </span>
         {TABS.map(({ to, label, Icon }) => (
           <NavLink key={to} to={to} className="tab">

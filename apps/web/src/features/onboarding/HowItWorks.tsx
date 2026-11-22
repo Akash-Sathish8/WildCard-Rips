@@ -1,5 +1,5 @@
 /**
- * Port of apps/ios/Rip/Features/Onboarding/HowItWorksView.swift: what WildCard is, in five
+ * Port of apps/ios/Rip/Features/Onboarding/HowItWorksView.swift: what Wildcard is, in five
  * swipeable pages (Pick a pack, Rip it open with the small looping vault, Keep/sell/ship,
  * Verified real, Provable Odds). The last onboarding step ends with "Start ripping"; from Profile
  * it's a sheet with Done. The art is the app's own pieces: pack faces, the rip stage, the proof row.
@@ -31,7 +31,7 @@ type Art = 'packs' | 'rip' | 'choices' | 'verified' | 'fair';
 
 /** The explainer's pages, worded for what the packs hold ("bottle", "watch", or "item" across several categories). */
 const pagesFor = (noun: Noun): { title: string; body: string; art: Art }[] => [
-  { title: 'Pick a pack', body: `Real ${noun.many}, chance to win big on every pull.`, art: 'packs' },
+  { title: 'Pick a pack', body: 'Rip a pack. Keep the hit. Ship it home.', art: 'packs' },
   { title: 'Rip it open', body: `Each rip pulls one ${noun.one} by the pack's odds.`, art: 'rip' },
   { title: 'Keep, sell, or ship', body: 'Keep it, sell it back for instant credit, or ship it home.', art: 'choices' },
   { title: 'Verified real', body: `Every ${noun.one} is real and authenticated.`, art: 'verified' },
@@ -316,9 +316,10 @@ function ReceiptArt() {
 /** The three things you can do with a pull. */
 function ChoicesArt() {
   const choices: { title: string; detail: string; Icon: typeof CabinetFill; tint: string }[] = [
-    { title: 'Keep', detail: 'Stored in your collection', Icon: CabinetFill, tint: 'var(--rarity-epic)' },
-    { title: 'Sell back', detail: 'Instant credit', Icon: UturnCircleFill, tint: 'var(--positive)' },
-    { title: 'Ship', detail: 'Sent to your door', Icon: ShippingBoxFill, tint: 'var(--gold)' },
+    // The kit's colours for each outcome's badge: Vaulted green, Sold Back ice, Shipped volt.
+    { title: 'Keep', detail: 'Stored in your collection', Icon: CabinetFill, tint: 'var(--accent)' },
+    { title: 'Sell back', detail: 'Instant credit', Icon: UturnCircleFill, tint: 'var(--ice)' },
+    { title: 'Ship it', detail: 'Sent to your door', Icon: ShippingBoxFill, tint: 'var(--volt)' },
   ];
   return (
     <div className="hiw-card-wrap">

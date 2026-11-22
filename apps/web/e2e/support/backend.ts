@@ -54,7 +54,7 @@ export interface TestUser {
  * since every browser here is 127.0.0.1.
  *
  * `onboarded` (default): the state and the Terms on file and onboarding finished, as after
- * sign-up. Otherwise the account is at "Before you play".
+ * sign-up. Otherwise the account is at "Before you rip".
  */
 export function createUser(opts: { tag: string; onboarded?: boolean; password?: boolean }): TestUser {
   const email = uniqueEmail(opts.tag);

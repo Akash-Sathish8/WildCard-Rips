@@ -129,7 +129,7 @@
         const r = hero.getBoundingClientRect();
         const x = (e.clientX - r.left) / r.width - 0.5;
         const y = (e.clientY - r.top) / r.height - 0.5;
-        card.style.transform = `translate(-50%, -50%) rotate(-3deg) rotateY(${x * 22}deg) rotateX(${-y * 16}deg)`;
+        card.style.transform = `translate(-50%, -50%) rotateY(${x * 18}deg) rotateX(${-y * 12}deg)`;
       });
       hero.addEventListener('pointerleave', () => { card.style.transform = ''; });
     }

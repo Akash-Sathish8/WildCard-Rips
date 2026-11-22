@@ -1,6 +1,6 @@
 /**
  * Port of Sounds.swift: the opening's sound effects through Web Audio. Each file is fetched and
- * decoded once; the context is unlocked by the first tap or key press (the "Open pack" tap), as
+ * decoded once; the context is unlocked by the first tap or key press (the "Rip pack" tap), as
  * browsers require. The Sound switch lives in localStorage `rip.sound` (on unless set off).
  */
 
@@ -199,7 +199,7 @@ class SoundBank {
 
 export const Sounds = new SoundBank();
 
-/** Taps and key presses unlock audio (until it's running), so the "Open pack" tap does it. */
+/** Taps and key presses unlock audio (until it's running), so the "Rip pack" tap does it. */
 if (typeof window !== 'undefined') {
   const unlock = () => Sounds.unlockIfNeeded();
   for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) window.addEventListener(type, unlock, true);

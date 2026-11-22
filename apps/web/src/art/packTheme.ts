@@ -1,10 +1,10 @@
 /**
- * PackTheme from PackArt.swift: the visual identity of a pack tier. Every pack is the same black
- * box in the brand's colours (ripwildcard.com): a near-black body with a green edge glow, the W
- * mark and WILDCARD on the lid in the holo gradient. The tier is the metal, the same finishes its
- * vault opens in (features/vault/metrics.ts FINISHES): Deuce steel, Jack bronze, King gold, Ace
- * obsidian, on the band, the foil seal and its numeral. Both shelves (For Him, For Her) share it;
- * `palette` is accepted and ignored.
+ * PackTheme from PackArt.swift: the visual identity of a pack tier, from the Wildcard Brand Kit v1
+ * (brand/wildcard-kit-v1/IMPLEMENTATION.md, Tiers; iOS PackTheme.forTier mirrors these values).
+ * Every pack is the same black box; its edge, seal, band and glow are in the tier's colour, more
+ * glow and more foil up the tiers: Deuce #8FA89A, Jack #5CE1E6, King #E9FF8A, and Ace in holo foil
+ * (the only holo pack). The lid carries the W and the kit's WILDCARD wordmark. Both shelves
+ * (For Him, For Her) share it; `palette` is accepted and ignored.
  */
 import type { PackPalette } from '../api/types';
 import { BLACK, hex, mix, type RGBA } from './color';
@@ -14,10 +14,10 @@ export interface PackTheme {
   light: RGBA;
   base: RGBA;
   deep: RGBA;
-  /** Stamped metal: the seal, rules and small type. */
+  /** Stamped foil: the seal, rules and small type. */
   foil: RGBA;
   foilLight: RGBA;
-  /** The pack's name. */
+  /** The pack's name, in the tier's colour (Ace: `holo`). */
   ink: RGBA;
   /** Small type stamped on the lid. */
   mark: RGBA;
@@ -26,43 +26,55 @@ export interface PackTheme {
   panelBottom: RGBA;
   /** The card's mark, stamped in the seal: 2, J, K, A. */
   numeral: string;
-  /** The satin band round the box, in the tier's metal. */
+  /** The satin band round the box, in the tier's colour. */
   band: RGBA;
   bandLight: RGBA;
   /** The printed plate behind the bottle on the front. */
   plate: RGBA;
-  /** The brand green the box's edges and the seal's ring glow in. */
+  /** The light the box's edges and the seal's ring glow in: the tier's colour. */
   glow: RGBA;
   /** How strongly it glows, 0…1: brighter up the tiers. */
   glowStrength: number;
+  /** The top tier (Ace): its seal, ring and name are drawn in the holo foil. */
+  holo: boolean;
 }
 
-/** The brand: the site's green and the holo gradient's stops (green, cyan, lime). */
-export const BRAND_GREEN = hex(0x2ef08a);
-export const HOLO: RGBA[] = [hex(0x2ef08a), hex(0x4fe3d6), hex(0xe9ff7a)];
+/** The kit's colours: Signal Green, and the holo foil's stops (mint, green, volt, ice, deep green). */
+export const BRAND_GREEN = hex(0x39ff7a);
+export const HOLO_STOPS: [RGBA, number][] = [
+  [hex(0x7cffc4), 0],
+  [hex(0x39ff7a), 0.28],
+  [hex(0xe9ff8a), 0.52],
+  [hex(0x5ce1e6), 0.76],
+  [hex(0x2bd96b), 1],
+];
+/** The holo stops' colours in order. */
+export const HOLO: RGBA[] = HOLO_STOPS.map(([c]) => c);
 
 /** The black box, the same for every pack. */
 const BODY = { light: hex(0x2a3a31), base: hex(0x121c17), deep: hex(0x0a110d) };
 
-interface Metal {
+interface Tier {
   foil: number;
   foilLight: number;
   band: number;
   bandLight: number;
+  /** The light round the box (and the shelf's, features/packs/theme.ts). */
+  glowLight: number;
   numeral: string;
   glowStrength: number;
 }
 
-/** The vault finishes' metals (FINISHES: boltA/boltB for the foil and band, mark for its light). */
-const METALS: Record<string, Metal> = {
-  // Steel (Deuce)
-  minis: { foil: 0xb7c7bf, foilLight: 0xf4f7f6, band: 0x7d8c85, bandLight: 0xdfe8e3, numeral: '2', glowStrength: 0.55 },
-  // Bronze (Jack, the default)
-  starter: { foil: 0xd2ab7f, foilLight: 0xf4e3cc, band: 0x9a7350, bandLight: 0xf0c99a, numeral: 'J', glowStrength: 0.7 },
-  // Gold (King)
-  core: { foil: 0xf6e09a, foilLight: 0xfff4d6, band: 0xb89540, bandLight: 0xffe39a, numeral: 'K', glowStrength: 0.85 },
-  // Obsidian (Ace): black lacquer banded in black, a gold seal.
-  elite: { foil: 0xeccb72, foilLight: 0xfff4d6, band: 0x1b1b22, bandLight: 0x55556a, numeral: 'A', glowStrength: 1 },
+/** The kit's tier table, value for value. */
+const METALS: Record<string, Tier> = {
+  // Deuce
+  minis: { foil: 0x8fa89a, foilLight: 0xdce8e1, band: 0x5e6f66, bandLight: 0xb9cbc1, glowLight: 0x8fa89a, numeral: '2', glowStrength: 0.55 },
+  // Jack (the default)
+  starter: { foil: 0x5ce1e6, foilLight: 0xc9f7f8, band: 0x2e8e93, bandLight: 0x9beef1, glowLight: 0x5ce1e6, numeral: 'J', glowStrength: 0.7 },
+  // King
+  core: { foil: 0xe9ff8a, foilLight: 0xf7ffd0, band: 0x9db44a, bandLight: 0xf2ffb8, glowLight: 0xe9ff8a, numeral: 'K', glowStrength: 0.85 },
+  // Ace: holo foil, a Deep Vault band with a green crown, the green glow at full strength.
+  elite: { foil: 0x7cffc4, foilLight: 0xe9ff8a, band: 0x0b2216, bandLight: 0x39ff7a, glowLight: 0x39ff7a, numeral: 'A', glowStrength: 1 },
 };
 
 const cache = new Map<string, PackTheme>();
@@ -77,16 +89,17 @@ export function packTheme(tier: string, _palette: PackPalette = 'standard'): Pac
     ...BODY,
     foil: hex(m.foil),
     foilLight: hex(m.foilLight),
-    ink: hex(0xf2f7f3),
-    mark: BRAND_GREEN,
-    panelTop: hex(0x0d1511),
+    ink: hex(m.glowLight),
+    mark: hex(m.glowLight),
+    panelTop: hex(0x0b2216),
     panelBottom: hex(0x050806),
     numeral: m.numeral,
     band: hex(m.band),
     bandLight: hex(m.bandLight),
     plate: mix(BODY.deep, BLACK, 0.3),
-    glow: BRAND_GREEN,
+    glow: hex(m.glowLight),
     glowStrength: m.glowStrength,
+    holo: key === 'elite',
   };
   cache.set(key, t);
   return t;

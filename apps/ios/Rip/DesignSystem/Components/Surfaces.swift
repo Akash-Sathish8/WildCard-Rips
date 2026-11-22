@@ -53,9 +53,13 @@ struct RarityChip: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(rarity.color).frame(width: 6, height: 6)
-            Text(rarity.label).lineLimit(1).fixedSize()
+            // A hit on the reveal is a moment: the kit's stamp face. Everywhere else, plain.
+            if onStage && rarity.isHit {
+                Text(rarity.label).lineLimit(1).fixedSize().brandStamp(12, relativeTo: .caption1)
+            } else {
+                Text(rarity.label).lineLimit(1).fixedSize().font(.ripCaption)
+            }
         }
-        .font(.ripCaption)
         .foregroundStyle(onStage ? rarity.highlight : rarity.color)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)

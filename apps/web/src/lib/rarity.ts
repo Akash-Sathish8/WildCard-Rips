@@ -26,5 +26,6 @@ export const RARITY_HEX: Record<Rarity, { core: string; highlight: string }> = {
   uncommon: { core: '#3CCB85', highlight: '#A7F3CF' },
   rare: { core: '#4D8DFF', highlight: '#B4D0FF' },
   epic: { core: '#A874FF', highlight: '#DCC6FF' },
-  legendary: { core: '#F0BF4C', highlight: '#FFE7A8' },
+  // No gold in the kit: legendary is Volt.
+  legendary: { core: '#E9FF8A', highlight: '#F7FFD0' },
 };

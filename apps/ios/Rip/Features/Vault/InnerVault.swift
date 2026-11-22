@@ -18,9 +18,9 @@ enum VaultFlags {
     static var ar: Bool { Demo.value("DEMO_AR") == "1" }
 }
 
-/// The legendary second vault: smaller than the mouth, gold, hinged on the left. Drawn over the
-/// bottle (it hides it until it swings) and under the outer door. Port of drawInnerDoor
-/// (apps/web/src/features/vault/draw.ts).
+/// The legendary second vault: smaller than the mouth, in the King finish (volt), hinged on the
+/// left. Drawn over the bottle (it hides it until it swings) and under the outer door. Port of
+/// drawInnerDoor (apps/web/src/features/vault/draw.ts).
 struct InnerVaultDoor: View, Animatable {
     let d: CGFloat
     /// 0...1 there at all.

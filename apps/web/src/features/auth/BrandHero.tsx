@@ -1,6 +1,7 @@
 /**
- * First-run hero (BrandHero.swift): the Wildcard card on black, glowing in the brand green, as on
- * ripwildcard.com's hero. It floats a few points up and down, and on a mouse it tilts toward the
+ * First-run hero (BrandHero.swift): the kit's Holo logo (brand/wildcard-kit-v1/01_Logo) on black
+ * in a pool of the brand green, as on ripwildcard.com's hero. The logo is shown as drawn (no added
+ * turn, shadow or glow). It floats a few points up and down, and on a mouse it leans toward the
  * pointer. Two ghost cards (K, A) stand behind it. Reduced motion holds it still.
  */
 import { useEffect, useRef } from 'react';
@@ -41,7 +42,16 @@ export function BrandHero({ className }: { className?: string }) {
       <div className="brand-hero-glow" />
       <div className="brand-hero-ghost l">K</div>
       <div className="brand-hero-ghost r">A</div>
-      <img ref={card} className="brand-hero-card" src="/img/card.webp" alt="" width={345} height={431} draggable={false} />
+      <img
+        ref={card}
+        className="brand-hero-card"
+        src="/img/brand/logo-holo-512.png"
+        srcSet="/img/brand/logo-holo-512.png 1x, /img/brand/logo-holo-1024.png 2x"
+        alt=""
+        width={512}
+        height={512}
+        draggable={false}
+      />
     </div>
   );
 }

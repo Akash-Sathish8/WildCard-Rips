@@ -1,0 +1,16 @@
+WILDCARD FAVICON + APP ICONS
+
+website/  -> drop every file into the site's public root folder, then add to <head>:
+
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <meta name="theme-color" content="#050806">
+
+  Next.js (app router): put favicon.ico, icon.svg (rename favicon.svg) and
+  apple-icon.png (rename apple-touch-icon.png) in /app and Next wires it up.
+
+app_icons/ -> for a future native app
+  ios_app_icon_1024.png                 App Store / Xcode (no transparency, iOS rounds corners)
+  android_adaptive_foreground_1024.png  Android adaptive icon foreground, use #050806 as background layer

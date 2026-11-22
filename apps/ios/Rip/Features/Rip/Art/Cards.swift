@@ -16,7 +16,7 @@ struct Monogram: View {
             Circle().strokeBorder(color.opacity(0.6), lineWidth: max(size * 0.03, 0.75))
             Circle().strokeBorder(color.opacity(0.25), lineWidth: max(size * 0.015, 0.5)).padding(size * 0.1)
             Text("R")
-                .font(.system(size: size * 0.46, weight: .semibold, design: .serif))
+                .font(Font(Brand.blackOpsOne(size * 0.46)))
                 .foregroundStyle(color.opacity(0.85))
         }
         .frame(width: size, height: size)

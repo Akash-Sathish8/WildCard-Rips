@@ -50,7 +50,7 @@ struct EligibilityStep: View {
             }
         }
         .themedForm()
-        .navigationTitle("Before you play")
+        .brandNavigationTitle("Before you rip")
         .animation(Motion.snappy, value: regionError)
         .onboardingFooter {
             Button("Continue") { Task { await save() } }

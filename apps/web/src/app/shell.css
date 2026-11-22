@@ -21,10 +21,9 @@
   font-family: var(--font-display);
   font-size: var(--text-large-title);
   line-height: var(--lh-large-title);
-  font-weight: 900;
-  font-stretch: 112%;
+  font-weight: 400;
   text-transform: uppercase;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-h1);
 }
 .page-toolbar {
   position: fixed;
@@ -59,7 +58,7 @@
 
 /* Floating tab bar (phones): iOS 26's Liquid Glass bar, measured from the simulator. */
 .tabbar {
-  --tabbar-glass: rgb(13 21 17 / 0.9);
+  --tabbar-glass: rgb(17 26 21 / 0.9);
   --tabbar-selected: rgb(210 255 230 / 0.12);
   position: fixed;
   left: 21px;
@@ -133,23 +132,14 @@
     background: color-mix(in srgb, var(--background) 82%, transparent);
     box-shadow: 0 0.5px 0 var(--hairline);
   }
-  /* The site's wordmark (apps/site/public/style.css .wordmark): the card logo, then WILDCARD. */
+  /* The kit's Compact lockup (the nav bar's): the card logo, then WILDCARD. As drawn: no glow, no turn. */
   .tabbar-brand {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
+    display: block;
     margin-right: auto;
-    font: 900 16px/1 var(--font-display);
-    font-stretch: 112%;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--text-primary);
   }
   .tabbar-brand img {
-    width: 22px;
-    height: auto;
-    transform: rotate(-4deg);
-    filter: drop-shadow(0 0 8px rgb(46 240 138 / 0.45));
+    width: auto;
+    height: 36px;
   }
   .tab {
     flex-direction: row;

@@ -84,7 +84,7 @@ struct WalletView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle("WALLET")
+            .brandNavigationTitle("Wallet")
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
             .task { if Demo.sheet == "deposit" { depositing = true } }
@@ -149,7 +149,7 @@ struct WalletView: View {
         guard let wallet else { return "" }
         guard wallet.withdrawalsEnabled == true else { return "Withdrawals are paused right now." }
         var parts: [String] = []
-        if unplayed > .zero { parts.append("\(unplayed.formatted) from deposits is still to play.") }
+        if unplayed > .zero { parts.append("\(unplayed.formatted) from deposits is still to rip.") }
         if wallet.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
         if wallet.kycStatus == .pending { parts.append("Tap Withdraw to finish it.") }
         if parts.isEmpty { return manualPayouts ? "Sent by bank transfer once we confirm your details by email." : "Sent to you within a few business days." }
@@ -212,7 +212,7 @@ struct WalletView: View {
         }
         guard withdrawable >= Cents(1_000) else {
             idMessage = unplayed > .zero
-                ? "Deposits have to be played before they can be withdrawn. Sell-backs can be withdrawn right away."
+                ? "Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away."
                 : "The minimum withdrawal is $10."
             return
         }
@@ -345,7 +345,7 @@ struct DepositSheet: View {
             }
             .padding(20)
             .background(Theme.background)
-            .navigationTitle(title)
+            .brandNavigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
         }

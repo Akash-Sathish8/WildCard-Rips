@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Step 4: what WildCard is, in five swipeable pages (system page view and dots).
-/// The last onboarding step; the same view opens from Profile ("How WildCard works").
+/// Step 4: what Wildcard is, in five swipeable pages (system page view and dots).
+/// The last onboarding step; the same view opens from Profile ("How Wildcard works").
 /// The art is the app's own pieces: pack faces, the rip stage, the proof row.
 struct HowItWorksView: View {
     enum Presentation { case onboarding, sheet }
@@ -26,7 +26,7 @@ struct HowItWorksView: View {
     /// The explainer's pages, worded for what the packs hold ("bottle", "watch", or "item" across several categories).
     static func pages(_ noun: Noun) -> [Page] {
         [
-            Page(id: 0, title: "Pick a pack", body: "Real \(noun.many), chance to win big on every pull.", art: .packs),
+            Page(id: 0, title: "Pick a pack", body: "Rip a pack. Keep the hit. Ship it home.", art: .packs),
             Page(id: 1, title: "Rip it open", body: "Each rip pulls one \(noun.one) by the pack's odds.", art: .rip),
             Page(id: 2, title: "Keep, sell, or ship", body: "Keep it, sell it back for instant credit, or ship it home.", art: .choices),
             Page(id: 3, title: "Verified real", body: "Every \(noun.one) is real and authenticated.", art: .verified),
@@ -48,7 +48,7 @@ struct HowItWorksView: View {
         .tabViewStyle(.page(indexDisplayMode: .always))
         .indexViewStyle(.page(backgroundDisplayMode: .never))
         .background(Theme.background)
-        .navigationTitle("How it works")
+        .brandNavigationTitle("How it works")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if presentation == .sheet {
@@ -231,9 +231,9 @@ private struct ChoicesArt: View {
         VStack(alignment: .leading, spacing: 16) {
             choice("Keep", "Stored in your collection", "cabinet.fill", Rarity.epic.color)
             Hairline()
-            choice("Sell back", "Instant credit", "arrow.uturn.backward.circle.fill", Theme.positive)
+            choice("Sell back", "Instant credit", "arrow.uturn.backward.circle.fill", Theme.ice)
             Hairline()
-            choice("Ship", "Sent to your door", "shippingbox.fill", Theme.gold)
+            choice("Ship it", "Sent to your door", "shippingbox.fill", Theme.volt)
         }
         .padding(20)
         .background(Theme.surface, in: .rect(cornerRadius: Theme.radiusLarge, style: .continuous))

@@ -27,7 +27,7 @@ struct CoinflowCheckoutSheet: View {
                     if loading { ProgressView().controlSize(.large) }
                 }
                 .background(Theme.background)
-                .navigationTitle(title)
+                .brandNavigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { finish(.closed) } } }
         }

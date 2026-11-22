@@ -105,8 +105,8 @@ describe('Google sign-in (OpenID Connect implicit flow)', () => {
 
   it('hands a redirect sign-in outcome to the account step once', () => {
     const store = memoryStorage();
-    leaveOutcome(store, { kind: 'invite', message: 'WildCard is invite-only for now.' });
-    expect(takeOutcome(store)).toEqual({ kind: 'invite', message: 'WildCard is invite-only for now.' });
+    leaveOutcome(store, { kind: 'invite', message: 'Wildcard is invite-only for now.' });
+    expect(takeOutcome(store)).toEqual({ kind: 'invite', message: 'Wildcard is invite-only for now.' });
     expect(takeOutcome(store)).toBeNull();
   });
 });

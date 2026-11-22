@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// SF Pro throughout: it ships optical sizes and tracking tables, and it reads
+/// SF Pro for body text and numbers: it ships optical sizes and tracking tables, and it reads
 /// as native and trustworthy. Hierarchy comes from weight + size + tracking together.
-/// Every style scales with Dynamic Type.
+/// Every style scales with Dynamic Type. Titles, pack names, prices, buttons and labels are the
+/// brand's Russo One (`brandDisplay`, Brand.swift); counting money stays here, in tabular figures.
 extension Font {
     static let ripDisplay = Font.system(.largeTitle, design: .default).weight(.semibold)
     static let ripTitle = Font.system(.title2, design: .default).weight(.semibold)
@@ -27,8 +28,12 @@ extension Font {
 extension View {
     /// Tight tracking for large display text.
     func displayTracking() -> some View { tracking(-0.6) }
-    /// Small caps-style labels above values.
+    /// Small-caps labels above values: Russo One in sage, tracked wide (kit label, .3em).
     func eyebrow() -> some View {
-        font(.ripCaption).textCase(.uppercase).tracking(0.6).foregroundStyle(Theme.textTertiary)
+        // Capped: at its wide tracking a label past 14 pt crowds the value beside it.
+        brandDisplay(11, relativeTo: .caption1, tracking: Brand.Tracking.label, maxSize: 14)
+            .foregroundStyle(Theme.sage)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
     }
 }

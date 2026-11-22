@@ -217,10 +217,12 @@
 .ob-large-title {
   margin: 2.67px 0 0;
   padding: 0;
+  font-family: var(--font-display);
   font-size: var(--text-large-title);
   line-height: 41px;
-  font-weight: 700;
-  letter-spacing: 0;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: var(--track-h1);
   color: var(--sys-label);
 }
 .ob-form-section + .ob-form-section {

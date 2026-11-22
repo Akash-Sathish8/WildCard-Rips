@@ -1,7 +1,7 @@
 /**
  * Journey 3: rip three packs. Each time: open, skip the vault once the pull is in (tap on a
  * phone, Space on desktop), then the decision panel. Keep → the bottle is in the collection.
- * Open another → Sell → the balance goes up by the offer. Open another → Ship to me → the
+ * Rip another → Sell back → the balance goes up by the offer. Rip another → Ship it → the
  * address (first shipment), the fee, Ship it → Profile > Shipments lists it.
  */
 import { expect, test, type Page, type Response } from '@playwright/test';
@@ -37,7 +37,7 @@ async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Respo
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
   const vault = stage.getByRole('img', { name: /^Vault open\./ });
   await expect(vault).toBeVisible();
-  const sell = stage.getByRole('button', { name: `Sell for ${formatUsd(BigInt(body.pull.buyback.offerCents))}` });
+  const sell = stage.getByRole('button', { name: `Sell back for ${formatUsd(BigInt(body.pull.buyback.offerCents))}` });
   // Skip. The tap goes to the upper part of the vault, which the panel (at most 62% of the
   // height, from the bottom) never covers: on a slow machine the opening may already have ended
   // by now, and the tap is then a no-op instead of landing on the panel.
@@ -60,9 +60,9 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await page.goto(`/packs/${PACK.slug}`);
   await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
 
-  // 1. Open pack → Keep.
+  // 1. Rip pack → Keep.
   let purchase = purchased(page);
-  await page.getByRole('button', { name: 'Open pack' }).click();
+  await page.getByRole('button', { name: 'Rip pack' }).click();
   const first = await openAndSkip(page, isPhone, purchase);
   expect(first.balance).toBe(100_000 - PACK.price);
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
@@ -70,27 +70,27 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await expect(stage.getByText('In your collection')).toBeVisible();
   await expect(stage.getByText('Sell it back any time.')).toBeVisible();
 
-  // 2. Open another → Sell: the balance goes up by exactly the offer.
+  // 2. Rip another → Sell back: the balance goes up by exactly the offer.
   purchase = purchased(page);
-  await stage.getByRole('button', { name: `Open another · ${formatUsd(BigInt(PACK.price), true)}` }).click();
+  await stage.getByRole('button', { name: `Rip another · ${formatUsd(BigInt(PACK.price), true)}` }).click();
   const second = await openAndSkip(page, isPhone, purchase);
   expect(second.balance).toBe(first.balance - PACK.price);
   const pill = stage.getByLabel(/^Balance \$/);
   await expect(pill).toHaveAccessibleName(`Balance ${formatUsd(BigInt(second.balance))}`);
   const offer = Number(second.pull.buyback.offerCents);
   const sold = page.waitForResponse((r) => r.url().endsWith(`/pulls/${second.pull.id}/sell`));
-  await stage.getByRole('button', { name: /^Sell for / }).click();
+  await stage.getByRole('button', { name: /^Sell back for / }).click();
   expect((await sold).status()).toBe(200);
-  await expect(stage.getByText(`Sold for ${formatUsd(BigInt(offer))}`)).toBeVisible();
+  await expect(stage.getByText(`Sold back for ${formatUsd(BigInt(offer))}`)).toBeVisible();
   await expect(stage.getByText('Added to your balance.')).toBeVisible();
   const afterSale = second.balance + offer;
   await expect(pill).toHaveAccessibleName(`Balance ${formatUsd(BigInt(afterSale))}`);
 
-  // 3. Open another → Ship to me: the address the first time, then the fee, then Ship it.
+  // 3. Rip another → Ship it: the address the first time, then the fee, then Ship it.
   purchase = purchased(page);
-  await stage.getByRole('button', { name: /^Open another/ }).click();
+  await stage.getByRole('button', { name: /^Rip another/ }).click();
   const third = await openAndSkip(page, isPhone, purchase);
-  await stage.getByRole('button', { name: /^Ship to me/ }).click();
+  await stage.getByRole('button', { name: /^Ship it/ }).click();
   const ship = page.getByRole('dialog', { name: 'Ship to me' });
   await expect(ship.getByRole('heading', { name: 'Where should we ship?' })).toBeVisible();
   await ship.getByRole('textbox', { name: 'Full name' }).fill('Avery Tester');

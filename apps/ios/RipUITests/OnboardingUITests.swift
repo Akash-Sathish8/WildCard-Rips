@@ -15,44 +15,44 @@ final class OnboardingUITests: XCTestCase {
         // 1. Account
         app.buttons["Continue with Apple"].waitAndTap()
 
-        // 2. Before you play: your state and one switch for 18+ and the Terms. No name, birthday or address.
-        XCTAssertTrue(app.navigationBars["Before you play"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Continue"].isEnabled)
+        // 2. Before you rip: your state and one switch for 18+ and the Terms. No name, birthday or address.
+        XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.named("Continue").isEnabled)
         app.buttons["State, Choose"].waitAndTap()
         app.pickState("Washington")
         app.switches["I'm 18 or older and agree to the Terms and Privacy Policy"].turnOn()
-        app.buttons["Continue"].waitAndTap()
+        app.buttons.named("Continue").waitAndTap()
         XCTAssertTrue(app.staticTexts["Not available in Washington yet."].waitForExistence(timeout: 5))
         // The menu reopens at the current choice, so pick a neighbour.
         app.buttons["State, Washington"].tap()
         app.pickState("Virginia")
-        app.buttons["Continue"].waitAndTap()
+        app.buttons.named("Continue").waitAndTap()
 
         // 4. How it works: five pages, including the authenticity receipt.
         XCTAssertTrue(app.staticTexts["Pick a pack"].waitForExistence(timeout: 5))
-        for _ in 0..<3 { app.buttons["Next"].waitAndTap() }
+        for _ in 0..<3 { app.buttons.named("Next").waitAndTap() }
         XCTAssertTrue(app.staticTexts["Verified real"].waitForExistence(timeout: 3))
-        app.buttons["Next"].waitAndTap()
+        app.buttons.named("Next").waitAndTap()
         XCTAssertTrue(app.staticTexts["Provable Odds"].waitForExistence(timeout: 3))
-        app.buttons["Start ripping"].waitAndTap()
+        app.buttons.named("Start ripping").waitAndTap()
 
         // 5. Packs
         XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
     }
 
-    func testEmailSignUpLandsOnBeforeYouPlay() {
+    func testEmailSignUpLandsOnBeforeYouRip() {
         app.buttons["Continue with email"].waitAndTap()
         app.textFields["Email"].fill("new@example.com\n") // return moves on to the password
         XCTAssertTrue(app.secureTextFields["Password"].hasFocus)
         app.typeText("short")
-        app.buttons["Continue"].tap()
+        app.buttons.named("Continue").tap()
         XCTAssertTrue(app.staticTexts["Password needs at least 8 characters."].waitForExistence(timeout: 5))
         app.secureTextFields["Password"].fill("-and-now-long-enough")
-        app.buttons["Continue"].tap()
+        app.buttons.named("Continue").tap()
         XCTAssertTrue(app.staticTexts["Check your email"].waitForExistence(timeout: 5))
         // Debug builds fill the dev code in.
-        app.buttons["Sign in"].waitAndTap()
-        XCTAssertTrue(app.navigationBars["Before you play"].waitForExistence(timeout: 5))
+        app.buttons.named("Sign in").waitAndTap()
+        XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
     }
 
     /// Debug shortcut: "user" / "pwd" goes straight to the app, no code, no onboarding.
@@ -60,14 +60,14 @@ final class OnboardingUITests: XCTestCase {
         app.buttons["Continue with email"].waitAndTap()
         app.textFields["Email"].fill("user\n")
         app.typeText("pwd")
-        app.buttons["Continue"].waitAndTap()
+        app.buttons.named("Continue").waitAndTap()
         XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Check your email"].exists)
     }
 
     func testSignOutMidFlowReturnsToAccount() {
         app.buttons["Continue with Google"].waitAndTap()
-        XCTAssertTrue(app.navigationBars["Before you play"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
         settle()
         app.buttons["More"].tap()
         app.buttons["Sign out"].waitAndTap()
@@ -76,7 +76,7 @@ final class OnboardingUITests: XCTestCase {
 
     func testDeleteAccountMidFlowAsksFirstThenReturnsToAccount() {
         app.buttons["Continue with Google"].waitAndTap()
-        XCTAssertTrue(app.navigationBars["Before you play"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
         settle()
         app.buttons["More"].tap()
         app.buttons["Delete account"].waitAndTap()
@@ -105,6 +105,14 @@ private extension XCUIApplication {
             swipes += 1
         }
         row.tap()
+    }
+}
+
+private extension XCUIElementQuery {
+    /// An element by its label, ignoring case: the brand's buttons set their titles in caps
+    /// (Russo One, `.textCase(.uppercase)`), and SwiftUI reports the label as drawn.
+    func named(_ label: String) -> XCUIElement {
+        matching(NSPredicate(format: "label ==[c] %@", label)).firstMatch
     }
 }
 
@@ -153,7 +161,7 @@ final class ShelfUITests: XCTestCase {
         while app.buttons.matching(identifier: "Jack, $25.00").count < 2, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
         XCTAssertEqual(app.buttons.matching(identifier: "Jack, $25.00").count, 2)
         app.buttons["Jack, $25.00"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Jack"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["JACK"].waitForExistence(timeout: 5))
     }
 }
 

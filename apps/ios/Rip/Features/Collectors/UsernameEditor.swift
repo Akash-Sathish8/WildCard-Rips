@@ -42,7 +42,7 @@ struct UsernameEditor: View {
             .listRowBackground(Theme.surface)
         }
         .themedForm()
-        .navigationTitle("Username")
+        .brandNavigationTitle("Username")
         .navigationBarTitleDisplayMode(.inline)
         .animation(Motion.snappy, value: error)
         .onboardingFooter {

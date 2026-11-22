@@ -74,7 +74,7 @@ private struct ShelfRow: View {
                 .offset(y: metrics.bay)
         }
         .background(alignment: .bottom) {
-            // Display light: the wall behind the bottles glows, warmest at the board.
+            // Display light: the wall behind the bottles glows, brightest at the board.
             RadialGradient(colors: [palette.wallLight.opacity(0.13), palette.wallLight.opacity(0.04), .clear],
                            center: .bottom, startRadius: 0, endRadius: metrics.shelfWidth * 0.62)
                 .frame(width: metrics.shelfWidth, height: metrics.bay)
@@ -96,7 +96,7 @@ private struct ShelfBottle: View {
         Button(action: action) {
             ItemVisual(item: pull.item, reflection: palette.reflection, drawnWhileLoading: false)
                 .background(alignment: .bottom) {
-                    // Where the glass meets the wood.
+                    // Where the glass meets the board.
                     GeometryReader { geo in
                         let d = geo.size.width * 0.72
                         Circle()

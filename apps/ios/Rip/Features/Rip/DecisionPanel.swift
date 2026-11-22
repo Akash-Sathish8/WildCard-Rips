@@ -3,15 +3,16 @@ import SwiftUI
 /// What to do with the pull: sell back, keep in the vault, or ship.
 ///
 /// Reads like the label on the bottle: house, name, then the details. The value
-/// is the hero (it flies in from the stage count-up), the win sits beside it as a
-/// chip, and the sell button carries its own deadline as a draining band of light.
+/// is the hero (it flies in from the stage count-up), the gain sits beside it as a
+/// chip, a hit gets the kit's stamp beside its name, and the sell-back button carries its own
+/// deadline as a draining band of ice.
 struct DecisionPanel: View {
     let pull: PullView
     let decision: RipModel.Decision
     var onSell: () -> Void
     var onVault: () -> Void
     var onVerify: () -> Void
-    /// Ship to me: opens the ship sheet.
+    /// Ship it: opens the ship sheet.
     var onShip: () -> Void = {}
     var onAgain: () -> Void
     var onDone: () -> Void
@@ -91,11 +92,11 @@ struct DecisionPanel: View {
     private var actions: some View {
         switch decision {
         case let .sold(amount):
-            outcome(icon: "checkmark", tint: Theme.positive, title: "Sold for \(amount.formatted)", detail: "Added to your balance.")
+            outcome(badge: .soldBack, title: "Sold back for \(amount.formatted)", detail: "Added to your balance.")
         case .vaulted:
-            outcome(icon: "cabinet.fill", tint: rarity.highlight, title: "In your collection", detail: "Sell it back any time.")
+            outcome(badge: .vaulted, title: "In your collection", detail: "Sell it back any time.")
         case .shipped:
-            outcome(icon: "shippingbox.fill", tint: Theme.positive, title: "On its way soon", detail: "We'll add tracking when it ships.")
+            outcome(badge: .shipped, title: "On its way soon", detail: "We'll add tracking when it ships.")
         default:
             choices.transition(.blurReplace)
         }
@@ -121,23 +122,34 @@ struct DecisionPanel: View {
                 .buttonStyle(.pressable)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                if let brand = pull.item.display.brand {
-                    Text(brand.uppercased())
-                        .font(.ripCaption)
-                        .tracking(1.4)
-                        .foregroundStyle(rarity.highlight.opacity(0.85))
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let brand = pull.item.display.brand {
+                        Text(brand.uppercased())
+                            .font(.ripCaption)
+                            .tracking(1.4)
+                            .foregroundStyle(rarity.highlight.opacity(0.85))
+                    }
+                    Text(pull.item.display.name)
+                        .font(.system(.largeTitle, design: .serif))
+                        .foregroundStyle(Theme.stageText)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(metaLine)
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.stageSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(pull.item.display.name)
-                    .font(.system(.largeTitle, design: .serif))
-                    .foregroundStyle(Theme.stageText)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                    .minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(metaLine)
-                    .font(.ripFootnote)
-                    .foregroundStyle(Theme.stageSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let stamp = HitStamp(rarity: rarity) {
+                    stamp
+                        .frame(width: 72, height: 72)
+                        // Slammed down as the value lands (the hit's beat), or simply there with Reduce Motion.
+                        .scaleEffect(landed || reduceMotion ? 1 : 1.6)
+                        .rotationEffect(.degrees(landed || reduceMotion ? -8 : -24))
+                        .opacity(landed ? 1 : 0)
+                }
             }
         }
     }
@@ -231,7 +243,7 @@ struct DecisionPanel: View {
                 ActionTile(icon: "cabinet", title: "Keep", detail: "Sell back any time",
                            loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
-                ActionTile(icon: "shippingbox", title: "Ship to me",
+                ActionTile(icon: "shippingbox", title: "Ship it",
                            detail: pull.item.fmvCents >= Shipping.freeFrom ? "Free shipping" : "\(Cents(999).formatted) shipping",
                            action: onShip)
                     .disabled(isWorking)
@@ -242,15 +254,10 @@ struct DecisionPanel: View {
 
     // MARK: Outcome
 
-    private func outcome(icon: String, tint: Color, title: String, detail: String) -> some View {
+    private func outcome(badge: StatusBadge, title: String, detail: String) -> some View {
         VStack(spacing: 12) {
             AdaptiveStack(horizontalAlignment: .leading, spacing: 14) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(tint)
-                    .frame(width: 40, height: 40)
-                    .background(tint.opacity(0.14), in: .circle)
-                    .overlay { Circle().strokeBorder(tint.opacity(0.3)) }
+                badge.frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.ripHeadline).foregroundStyle(Theme.stageText).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
@@ -284,7 +291,7 @@ struct DecisionPanel: View {
 
     private var againButton: some View {
         Button(action: onAgain) {
-            Text("Open another · \(pull.priceCents.formattedCompact)").monospacedDigit().numberFit(0.75)
+            Text("Rip another · \(pull.priceCents.formattedCompact)").numberFit(0.75)
         }
         .buttonStyle(.primary)
     }
@@ -297,14 +304,14 @@ struct DecisionPanel: View {
 
 // MARK: - Pieces
 
-/// The panel's surface: near-black, lit from the top edge in the rarity color.
+/// The panel's surface: the kit's raised surface, lit from the top edge in the rarity color.
 private struct PanelSurface: View {
     let rarity: Rarity
 
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
         shape
-            .fill(Color(hex: 0x0A110D))
+            .fill(Theme.surfaceRaised)
             .overlay {
                 // Glow spilling down from the reveal above.
                 shape.fill(RadialGradient(
@@ -349,8 +356,8 @@ private struct MatchedValue: ViewModifier {
     }
 }
 
-/// Primary sell action that carries its own deadline: a bright band drains across
-/// the button while the full-value window runs, and the time sits inside it.
+/// Primary sell-back action that carries its own deadline: a band of Ice (the kit's sold-back
+/// colour) drains across the button while the full-value window runs, and the time sits inside it.
 private struct SellButton: View {
     let offer: BuybackOffer
     var loading = false
@@ -368,9 +375,8 @@ private struct SellButton: View {
                 let remaining = offer.nextChangeAt.map { max(0, $0.timeIntervalSince(Demo.clock(context.date))) }
                 let fraction = remaining.map { offer.bps == 10_000 ? min(1, $0 / window) : 0 } ?? 1
                 VStack(spacing: 2) {
-                    Text("Sell for \(offer.offerCents.formatted)")
-                        .font(.ripHeadline)
-                        .monospacedDigit()
+                    Text("Sell back \(offer.offerCents.formatted)")
+                        .brandDisplay(16, relativeTo: .headline, tracking: Brand.Tracking.button)
                         .numberFit(0.7)
                     Text(caption(remaining: remaining))
                         .font(.ripCaption)
@@ -383,11 +389,11 @@ private struct SellButton: View {
                 .foregroundStyle(Theme.onInk)
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .background {
-                    // The brand's holo, muted where the full-value window has drained away.
+                    // Ice, muted where the full-value window has drained away.
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            LinearGradient(colors: [Color(hex: 0x93D9B4), Color(hex: 0x9DD6D1), Color(hex: 0xD7E5AB)], startPoint: .leading, endPoint: .trailing)
-                            Brand.holo
+                            Theme.ice.mix(with: Theme.textSecondary, by: 0.5)
+                            Theme.ice
                                 .frame(width: geo.size.width * fraction)
                                 .animation(Animation.linear(duration: 1).paced, value: fraction)
                         }
@@ -399,7 +405,7 @@ private struct SellButton: View {
             }
         }
         .buttonStyle(.pressable)
-        .accessibilityLabel("Sell for \(offer.offerCents.formatted)")
+        .accessibilityLabel("Sell back for \(offer.offerCents.formatted)")
         .task(id: offer.nextChangeAt) {
             // A new offer has a new nextChangeAt, which cancels this and starts the next wait.
             guard let at = offer.nextChangeAt, Demo.freezeAt == nil else { return }
@@ -471,5 +477,53 @@ private struct ActionTile: View {
             .opacity(isEnabled ? 1 : (badge != nil ? 0.72 : 0.5))
         }
         .buttonStyle(.pressable)
+    }
+}
+
+// MARK: - Badges
+
+/// The kit's hit stamp for a pull (06_Stamps_Submarks/Hits): BIG W in volt on a rare, BIG W in
+/// holo on an epic, KING PULL on a legendary. None below rare. Decorative: the rarity chip and
+/// the value already say it.
+struct HitStamp: View {
+    let asset: String
+
+    init?(rarity: Rarity) {
+        switch rarity {
+        case .rare: asset = "BigW_Volt"
+        case .epic: asset = "BigW_Holo"
+        case .legendary: asset = "KingPull_Burst"
+        default: return nil
+        }
+    }
+
+    var body: some View {
+        Image(asset)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .accessibilityHidden(true)
+    }
+}
+
+/// The kit's status badge for where a pull went (06_Stamps_Submarks/Status). Decorative, next to
+/// the text that says the same.
+enum StatusBadge: View {
+    case vaulted, shipped, soldBack
+
+    var body: some View {
+        Image(asset)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .accessibilityHidden(true)
+    }
+
+    private var asset: String {
+        switch self {
+        case .vaulted: "Vaulted_Tile"
+        case .shipped: "Shipped_Tile"
+        case .soldBack: "SoldBack_Ring"
+        }
     }
 }

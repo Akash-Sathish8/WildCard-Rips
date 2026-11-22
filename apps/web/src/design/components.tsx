@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type RefObject, type CSSProperties, type ReactNode } from 'react';
 import type { Rarity } from '../api/types';
 import { formatMoney, type Cents } from '../lib/money';
-import { RARITY_LABEL } from '../lib/rarity';
+import { isHit, RARITY_LABEL } from '../lib/rarity';
 import { Motion } from '../features/vault/curves';
 import { cssLinear } from './motion';
 import { WalletIcon } from './icons';
@@ -50,10 +50,11 @@ export function Badge({ text, tint }: { text: string; tint?: string }) {
   );
 }
 
-export function RarityChip({ rarity, onStage }: { rarity: Rarity; onStage?: boolean }) {
+/** `stamp`: a reveal moment, where a hit (rare or better) is set in the kit's stamp face. */
+export function RarityChip({ rarity, onStage, stamp }: { rarity: Rarity; onStage?: boolean; stamp?: boolean }) {
   return (
     <span
-      className={`rarity-chip ${onStage ? 'on-stage' : ''}`}
+      className={`rarity-chip ${onStage ? 'on-stage' : ''} ${stamp && isHit(rarity) ? 'hit' : ''}`}
       style={{ '--rc': `var(--rarity-${rarity})`, '--rc-hi': `var(--rarity-${rarity}-hi)` } as CSSProperties}
     >
       {RARITY_LABEL[rarity]}

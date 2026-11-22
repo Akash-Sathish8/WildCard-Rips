@@ -4,8 +4,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
-import type { PullView } from '../../api/types';
+import type { PullStatus, PullView } from '../../api/types';
 import { useApp } from '../../app/model';
+import { KitBadge, statusBadge } from '../../design/badges';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar, StatView } from '../../design/components';
 import { cents, formatMoney, formatMoneyCompact, percentFromBps } from '../../lib/money';
 import { FREE_SHIPPING_FROM_CENTS, SHIPPING_FEE_CENTS } from '../../lib/rules';
@@ -16,6 +17,15 @@ import { ItemFrontCard } from '../../art/Cards';
 import { canQuickLook, viewBottleInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import { useNoun } from '../../lib/categories';
+
+/** Where the pull is, beside its kit status badge (Vaulted, Shipped, Sold Back). */
+const STATUS_TEXT: Record<PullStatus, string> = {
+  revealed: 'In your vault',
+  vaulted: 'In your vault',
+  ship_requested: 'Shipping soon',
+  shipped: 'Shipped',
+  sold: 'Sold back',
+};
 
 export function CollectionItemSheet({
   initial,
@@ -107,6 +117,10 @@ export function CollectionItemSheet({
             <div className="item-sheet-heading">
               <h2 className="t-product-headline">{pull.item.title}</h2>
               <p className="t-footnote secondary">{pull.item.subtitle}</p>
+              <p className="item-sheet-status">
+                <KitBadge name={statusBadge(pull.status)} size={56} />
+                <span className="t-subheadline">{STATUS_TEXT[pull.status]}</span>
+              </p>
             </div>
             <div className="card item-sheet-stats">
               <StatView label="Market value" value={formatMoney(cents(pull.item.fmvCents))} />
@@ -128,11 +142,11 @@ export function CollectionItemSheet({
             )}
             <div className="item-sheet-actions">
               <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()}>
-                Sell for {formatMoney(offer)}
+                Sell back {formatMoney(offer)}
               </PrimaryButton>
               <p className="t-footnote tertiary">{percentFromBps(pull.buyback.bps, 0)} of the value when you pulled it.</p>
               <SecondaryButton disabled={!canShip} onClick={() => setShipping(true)}>
-                Ship to me
+                Ship it
               </SecondaryButton>
               <p className="t-footnote tertiary">
                 Free on {noun.many} worth {formatMoneyCompact(FREE_SHIPPING_FROM_CENTS)}+, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.

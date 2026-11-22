@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  WildCard's own privacy manifest. Google Sign-In ships its own; Coinflow's checkout is a web page, not an SDK.
+  Wildcard's own privacy manifest. Google Sign-In ships its own; Coinflow's checkout is a web page, not an SDK.
   Keep in step with the App Store Connect privacy labels and apps/site/privacy.html.
 -->
 <plist version="1.0">

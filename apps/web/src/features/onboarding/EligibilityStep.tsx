@@ -43,7 +43,7 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
   return (
     <>
       <main className="ob-form">
-        <h1 className="ob-large-title">Before you play</h1>
+        <h1 className="ob-large-title">Before you rip</h1>
 
         <section className="ob-form-section">
           <h2 className="ob-form-header" id={`${stateId}-h`}>

@@ -1,12 +1,15 @@
 /**
- * The gift box from PackArt.swift, drawn on a canvas: its three faces, the lid with the W mark,
- * the satin band, the security print, the stamped type, the arched plate with the pack's best
- * bottle, and the foil seal. Everything follows from the W×H frame (aspect 0.80), in points.
+ * The gift box from PackArt.swift, drawn on a canvas: its three faces, the lid with the W mark and
+ * the kit's WILDCARD wordmark, the satin band, the security print, the stamped type, the arched
+ * plate with the pack's best bottle, and the foil seal. Everything follows from the W×H frame
+ * (aspect 0.80), in points. The type is the kit's (Russo One, Black Ops One): wait for
+ * packArtReady() before drawing, or the canvas keeps the fallback face.
  */
-import { alpha, BLACK, css, mix, WHITE, type RGBA } from './color';
+import { alpha, BLACK, css, hex, mix, WHITE, type RGBA } from './color';
 import { guillocheRosette } from './Guilloche';
 import { even, linear, polygon, radial, rectPath, roundedRect, type PathSink, type Rect } from './paths';
-import { HOLO, type PackTheme } from './packTheme';
+import { HOLO, HOLO_STOPS, type PackTheme } from './packTheme';
+import { strokeWildMark } from './wildMark';
 
 export const PACK_ASPECT = 0.8;
 
@@ -114,8 +117,22 @@ export function heroImageRect(plate: Rect, iw: number, ih: number): Rect {
 
 const TEXT_NUDGE = 1 / 3;
 
-/** Draws text the way a SwiftUI `Text` sits when `.position`ed: its line box centred on (cx, cy). */
-function centredText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy: number, font: string, size: number, tracking: number, maxWidth?: number, minScale = 1) {
+/**
+ * Draws text the way a SwiftUI `Text` sits when `.position`ed: its line box centred on (cx, cy).
+ * `paint`, if given, makes the fill from the run's left and right edges (a gradient across it).
+ */
+function centredText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+  font: string,
+  size: number,
+  tracking: number,
+  maxWidth?: number,
+  minScale = 1,
+  paint?: (x0: number, x1: number) => string | CanvasGradient,
+) {
   let s = size;
   let track = tracking;
   const chars = Array.from(text);
@@ -136,6 +153,7 @@ function centredText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy
   // Core Text sets the line a device pixel higher than the font box centring gives (measured
   // on the iOS references at 3x, the same for every size): one pixel up.
   const y = cy - (ascent + descent) / 2 + ascent - TEXT_NUDGE;
+  if (paint) ctx.fillStyle = paint(x0, x0 + width());
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   if (track === 0) {
@@ -150,14 +168,60 @@ function centredText(ctx: CanvasRenderingContext2D, text: string, cx: number, cy
   });
 }
 
-const SANS_FAMILY = 'system-ui, -apple-system, "SF Pro Text", Inter, sans-serif';
-export const SANS = `{size} ${SANS_FAMILY}`;
-export const SERIF = '{size} ui-serif, "New York", "Source Serif 4", Georgia, serif';
-/** The brand's display face (site .disp), self-hosted in public/fonts. */
-export const DISPLAY = '{size} Archivo, "Arial Black", system-ui, sans-serif';
+/** The kit's display face (Russo One, one weight, caps), self-hosted in public/fonts. */
+export const DISPLAY = '{size} "Russo One", system-ui, sans-serif';
+/** The kit's stamp face (Black Ops One): the seal's numeral. */
+export const STAMP = '{size} "Black Ops One", system-ui, sans-serif';
 
-/** A stamped foil medallion: scalloped edge, raised rim, serif tier numeral pressed into it. */
-export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foil: RGBA, foilLight: RGBA, stamp: RGBA, cx: number, cy: number, d: number) {
+const FONTS = ['16px "Russo One"', '16px "Black Ops One"'];
+const WORDMARK_SRC = '/img/brand/wordmark-holo@2x.png';
+/** The wordmark's ink inside its image (the PNG is padded): x, y, w, h in its pixels. */
+const WORDMARK_INK = { x: 36, y: 106, w: 1810, h: 228 };
+let wordmark: HTMLImageElement | null = null;
+let ready: Promise<void> | null = null;
+let isReady = false;
+
+/** True once the kit's faces and wordmark are in (or have failed): the box can be drawn for good. */
+export const packArtIsReady = () => isReady;
+
+/**
+ * Loads what the box's type needs (Russo One, Black Ops One, the WILDCARD wordmark), once. Resolves
+ * when they're in, or after 2.5 s whatever happened, so a failed font never leaves a blank box.
+ */
+export function packArtReady(): Promise<void> {
+  if (ready) return ready;
+  const fonts = typeof document !== 'undefined' && document.fonts ? Promise.all(FONTS.map((f) => document.fonts.load(f).catch(() => undefined))) : Promise.resolve();
+  const image =
+    typeof Image === 'undefined'
+      ? Promise.resolve()
+      : new Promise<void>((done) => {
+          const img = new Image();
+          img.decoding = 'async';
+          img.onload = () => {
+            wordmark = img;
+            done();
+          };
+          img.onerror = () => done();
+          img.src = WORDMARK_SRC;
+        });
+  const timeout = new Promise<void>((done) => setTimeout(done, 2500));
+  ready = Promise.race([Promise.all([fonts, image]).then(() => undefined), timeout]).then(() => {
+    isReady = true;
+  });
+  return ready;
+}
+
+/** The kit's Bone: the WILD of the wordmark. */
+const BONE = hex(0xf2f5f3);
+
+/** The holo foil's stops, repeated round a circle for a conic gradient. */
+const HOLO_RING: RGBA[] = [...HOLO, HOLO[0]!];
+
+/**
+ * A stamped foil medallion: scalloped edge, raised rim, the tier numeral pressed into it in the
+ * kit's stamp face. `holo`: the Ace's, its metal the holo foil.
+ */
+export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foil: RGBA, foilLight: RGBA, stamp: RGBA, cx: number, cy: number, d: number, holoFoil = false) {
   const lift = Math.max(d / 90, 0.5);
   const box: Rect = { x: cx - d / 2, y: cy - d / 2, w: d, h: d };
   const disc = guillocheRosette(box, { loops: 22, layers: 1, inner: 0.9, amplitude: 0.1 });
@@ -173,7 +237,8 @@ export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foi
   ctx.fill(disc);
   ctx.restore();
   const metal = ctx.createConicGradient((-35 * Math.PI) / 180, cx, cy);
-  [foil, foilLight, foil, alpha(foilLight, 0.9), foil, foilLight, foil].forEach((c, i) => metal.addColorStop(i / 6, css(c)));
+  const stops = holoFoil ? HOLO_RING : [foil, foilLight, foil, alpha(foilLight, 0.9), foil, foilLight, foil];
+  stops.forEach((c, i) => metal.addColorStop(i / (stops.length - 1), css(c)));
   ctx.fillStyle = metal;
   ctx.fill(disc);
 
@@ -191,7 +256,7 @@ export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foi
   ring(d * 0.19, Math.max(d / 260, 0.35), alpha(stamp, 0.35));
 
   // Pressed in: a sliver of light shows under the numeral's lower edge.
-  const font = `600 ${SERIF}`;
+  const font = `400 ${STAMP}`;
   ctx.fillStyle = css(alpha(WHITE, 0.45));
   centredText(ctx, numeral, cx, cy + lift * 0.9, font, d * 0.3, d * 0.01);
   ctx.fillStyle = css(alpha(stamp, 0.88));
@@ -262,7 +327,7 @@ function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeomet
   fill(under.front, css(alpha(BLACK, 0.28)));
   fill(under.side, css(alpha(BLACK, 0.28)));
 
-  // Edges glow the brand green: the lid's front edge brightest, the near corner fading down,
+  // Edges glow the tier's colour: the lid's front edge brightest, the near corner fading down,
   // and a fine rim round the whole box.
   const g = t.glowStrength;
   fill(rectPath({ x: f.x, y: f.y - line * 0.5, w: f.w, h: line }), css(alpha(mix(t.glow, WHITE, 0.35), 0.5 + 0.35 * g)));
@@ -272,49 +337,44 @@ function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeomet
   ctx.stroke(box.silhouette);
 }
 
-/** The W from the app icon (VaultArt.swift WildMark): one stroke, round caps and joins, centred on (cx, cy). */
+/** The kit's W (art/wildMark.ts): one stroke, round caps and joins, centred on (cx, cy). */
 export function drawWildMark(ctx: CanvasRenderingContext2D, cx: number, cy: number, width: number, style: string | CanvasGradient) {
-  const pts: [number, number][] = [
-    [0.075, 0.079],
-    [0.237, 0.568],
-    [0.5, 0.22],
-    [0.763, 0.568],
-    [0.925, 0.079],
-  ];
-  const h = width * 0.647;
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => {
-    const px = cx - width / 2 + x * width;
-    const py = cy - h / 2 + y * width;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  });
-  ctx.lineWidth = width * 0.158;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = style;
-  ctx.stroke();
+  strokeWildMark(ctx, cx, cy, width, style);
 }
 
-/** The holo gradient (green, cyan, lime) across a span, as the site's .holo-tx. */
+/** The holo foil (mint, green, volt, ice) across a span, at the kit's stops. */
 function holo(ctx: CanvasRenderingContext2D, x0: number, x1: number, a = 1): CanvasGradient {
-  return linear(ctx, x0, 0, x1, 0, even(HOLO.map((c) => alpha(c, a))));
+  return linear(ctx, x0, 0, x1, 0, HOLO_STOPS.map(([c, at]) => [alpha(c, a), at]));
 }
 
-/** The lid's mark: the W, then WILDCARD, in the holo gradient. */
-function drawLidMark(ctx: CanvasRenderingContext2D, f: Rect, cy: number) {
+/**
+ * The lid's mark: the W in the tier's colour (the Ace's in holo), then the kit's WILDCARD
+ * wordmark as drawn (WILD in Bone, CARD in holo). Until the image is in, or if it fails, the
+ * same in Russo One.
+ */
+function drawLidMark(ctx: CanvasRenderingContext2D, t: PackTheme, f: Rect, cy: number) {
   const size = f.w * 0.05;
-  const tracking = f.w * 0.02;
-  const text = 'WILDCARD';
-  ctx.font = `700 ${size}px ${SANS_FAMILY}`;
-  const textW = ctx.measureText(text).width + tracking * text.length;
   const markW = size * 1.5;
   const gap = size * 0.7;
+  const capH = size * 0.78;
+  const image = wordmark && wordmark.complete && wordmark.naturalWidth > 0 ? wordmark : null;
+  const tracking = size * 0.04;
+  // The fallback's two halves, measured as centredText sets them (tracking after every glyph).
+  ctx.font = `400 ${DISPLAY.replace('{size}', `${size}px`)}`;
+  const wildW = ctx.measureText('WILD').width + tracking * 4;
+  const cardW = ctx.measureText('CARD').width + tracking * 4;
+  const textW = image ? capH * (WORDMARK_INK.w / WORDMARK_INK.h) : wildW + cardW;
   const x0 = f.x + f.w / 2 - (markW + gap + textW) / 2;
-  const fill = holo(ctx, x0, x0 + markW + gap + textW);
-  drawWildMark(ctx, x0 + markW / 2, cy, markW, fill);
-  ctx.fillStyle = fill;
-  centredText(ctx, text, x0 + markW + gap + textW / 2, cy, `700 ${SANS}`, size, tracking);
+  drawWildMark(ctx, x0 + markW / 2, cy, markW, t.holo ? holo(ctx, x0, x0 + markW) : css(t.mark));
+  const tx = x0 + markW + gap;
+  if (image) {
+    const i = WORDMARK_INK;
+    ctx.drawImage(image, i.x, i.y, i.w, i.h, tx, cy - capH / 2, textW, capH);
+    return;
+  }
+  ctx.fillStyle = css(BONE);
+  centredText(ctx, 'WILD', tx + wildW / 2, cy, `400 ${DISPLAY}`, size, tracking);
+  centredText(ctx, 'CARD', tx + wildW + cardW / 2, cy, `400 ${DISPLAY}`, size, tracking, undefined, 1, (a, b) => holo(ctx, a, b));
 }
 
 /** The pack's best bottle, printed on the front in an arched plate. `image` null keeps the empty plate. */
@@ -384,27 +444,29 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
     ctx.restore();
   }
 
-  drawLidMark(ctx, f, f.y + box.lid * 0.5);
+  drawLidMark(ctx, t, f, f.y + box.lid * 0.5);
 
   if (hero) drawHeroPlate(ctx, t, drawsHero ? hero : null, hero.naturalWidth, hero.naturalHeight, box);
 
+  // The name in the kit's display face and pack-name tracking, in the tier's colour (Ace: holo).
   ctx.fillStyle = css(t.ink);
-  withStretch(ctx, 'semi-expanded', () =>
-    centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (hero ? 0.716 : 0.8), `900 ${DISPLAY}`, f.w * (hero ? 0.088 : 0.1), f.w * 0.004, f.w * 0.88, 0.6),
-  );
+  const nameSize = f.w * (hero ? 0.088 : 0.1);
+  centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (hero ? 0.716 : 0.8), `400 ${DISPLAY}`, nameSize, nameSize * 0.06, f.w * 0.88, 0.6, t.holo ? (a, b) => holo(ctx, a, b) : undefined);
 
   const d = f.w * (hero ? 0.22 : 0.46);
-  drawSealRing(ctx, midX, bandY, d, t.glowStrength);
-  drawFoilSeal(ctx, t.numeral, t.foil, t.foilLight, mix(t.deep, BLACK, 0.2), midX, bandY, d);
+  drawSealRing(ctx, t, midX, bandY, d);
+  drawFoilSeal(ctx, t.numeral, t.foil, t.foilLight, mix(t.deep, BLACK, 0.2), midX, bandY, d, t.holo);
 }
 
-/** A holo ring round the seal, glowing green: the brand's edge light. */
-function drawSealRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, d: number, strength: number) {
+/** A ring round the seal in the tier's foil, glowing its colour: the Ace's in holo. */
+function drawSealRing(ctx: CanvasRenderingContext2D, t: PackTheme, cx: number, cy: number, d: number) {
+  const strength = t.glowStrength;
   const r = d * 0.54;
   const ring = ctx.createConicGradient(0, cx, cy);
-  [HOLO[2]!, HOLO[0]!, HOLO[1]!, HOLO[0]!, HOLO[2]!].forEach((c, i) => ring.addColorStop(i / 4, css(c)));
+  const stops = t.holo ? HOLO_RING : [t.foilLight, t.foil, t.foilLight, t.foil, t.foilLight];
+  stops.forEach((c, i) => ring.addColorStop(i / (stops.length - 1), css(c)));
   ctx.save();
-  ctx.shadowColor = css(alpha(HOLO[0]!, 0.6 * strength));
+  ctx.shadowColor = css(alpha(t.glow, 0.6 * strength));
   ctx.shadowBlur = d * 0.12;
   ctx.globalAlpha = 0.55 + 0.4 * strength;
   ctx.beginPath();
@@ -413,12 +475,4 @@ function drawSealRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, d: 
   ctx.strokeStyle = ring;
   ctx.stroke();
   ctx.restore();
-}
-
-/** Canvas font-stretch where the browser has it (the brand's type is Archivo at 112%). */
-function withStretch(ctx: CanvasRenderingContext2D, stretch: CanvasFontStretch, draw: () => void) {
-  const had = 'fontStretch' in ctx ? ctx.fontStretch : null;
-  if (had !== null) ctx.fontStretch = stretch;
-  draw();
-  if (had !== null) ctx.fontStretch = had;
 }

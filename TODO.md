@@ -1,4 +1,4 @@
-# WildCard to-do
+# Wildcard to-do
 
 ## Web launch (decided 2026-11-12: web first, invite-only, real money)
 
@@ -169,8 +169,8 @@ To upload a new build: bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`,
 ```
 cd apps/ios && xcodegen generate
 xcodebuild -project Rip.xcodeproj -scheme Rip -configuration Beta -destination 'generic/platform=iOS' \
-  -derivedDataPath build-archive -archivePath build/WildCard-Beta-<n>.xcarchive -allowProvisioningUpdates archive
-xcodebuild -exportArchive -archivePath build/WildCard-Beta-<n>.xcarchive -exportPath build/export \
+  -derivedDataPath build-archive -archivePath build/Wildcard-Beta-<n>.xcarchive -allowProvisioningUpdates archive
+xcodebuild -exportArchive -archivePath build/Wildcard-Beta-<n>.xcarchive -exportPath build/export \
   -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates
 ```
 ExportOptions.plist: `method app-store-connect`, `destination upload`, `teamID 6LUH3937N2`, `signingStyle automatic`.

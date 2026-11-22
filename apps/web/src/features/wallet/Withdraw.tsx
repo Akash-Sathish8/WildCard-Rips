@@ -83,7 +83,7 @@ interface WithdrawSheetProps {
   destination: string;
 }
 
-/** How much to cash out. Only money that has been played (and sell-backs) can go. */
+/** How much to withdraw. Only deposits used on rips (and sell-backs) can go. */
 export function WithdrawSheet(props: WithdrawSheetProps) {
   // A fresh sheet (amount, key, Requested state) every time it opens, like a SwiftUI sheet's @State.
   return (

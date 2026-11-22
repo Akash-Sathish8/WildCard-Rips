@@ -54,7 +54,7 @@ struct PullFairnessSheet: View {
                     Text("How it works")
                 }
             }
-            .navigationTitle("Provable Odds")
+            .brandNavigationTitle("Provable Odds")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }

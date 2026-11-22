@@ -112,7 +112,7 @@ struct AddressStep: View {
             }
         }
         .themedForm()
-        .navigationTitle(title)
+        .brandNavigationTitle(title)
         .animation(Motion.snappy, value: search.suggestions)
         .onboardingFooter {
             Button(saveTitle) { Task { await save() } }

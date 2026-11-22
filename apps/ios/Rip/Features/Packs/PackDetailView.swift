@@ -58,7 +58,7 @@ struct PackDetailView: View {
         }
         .background(Theme.background)
         .demoScrollAnchor()
-        .navigationTitle(detail?.name ?? "")
+        .brandNavigationTitle(detail?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { depositing = true } } }
         .safeAreaInset(edge: .bottom) { if let detail { buyBar(detail) } }
@@ -121,7 +121,9 @@ struct PackDetailView: View {
             PackHero(detail: d)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(d.name).brandDisplay().foregroundStyle(Theme.textPrimary)
+                Text(d.name)
+                    .brandDisplay(34, relativeTo: .largeTitle, tracking: Brand.Tracking.packName)
+                    .foregroundStyle(PackTheme.forTier(d.tier, palette: d.palette).tierStyle)
                 if let desc = d.description {
                     Text(desc).font(.ripBody).foregroundStyle(Theme.textSecondary)
                 }
@@ -203,19 +205,22 @@ struct PackDetailView: View {
             Hairline()
             AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(d.priceCents.formatted).font(.ripHeadline.monospacedDigit()).foregroundStyle(Theme.textPrimary).numberFit()
+                    Text(d.priceCents.formatted)
+                        .brandDisplay(18, relativeTo: .headline, tracking: Brand.Tracking.price)
+                        .foregroundStyle(Theme.textPrimary)
+                        .numberFit()
                     Text(affordable ? "Balance \(app.balance.formatted)" : "Balance too low").font(.ripFootnote).foregroundStyle(affordable ? Theme.textTertiary : Theme.caution).monospacedDigit().numberFit()
                 }
                 .fixedSize(horizontal: true, vertical: false)
                 if d.status == .paused {
                     Button("Restocking") {}.buttonStyle(.primary).disabled(true)
                 } else if affordable {
-                    Button("Open pack") {
+                    Button("Rip pack") {
                         ripping = true
                     }
                     .buttonStyle(.primary)
                 } else {
-                    Button("Pay \(payAmount(d).formatted) and open") { paying = true }.buttonStyle(.primary)
+                    Button("Pay \(payAmount(d).formatted) and rip") { paying = true }.buttonStyle(.primary)
                 }
             }
             .padding(.horizontal, 16)
@@ -345,7 +350,7 @@ private struct PackOddsSheet: View {
                 .padding(16)
             }
             .background(Theme.background)
-            .navigationTitle("Odds by tier")
+            .brandNavigationTitle("Odds by tier")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showFairness) { FairnessInfoSheet(fairness: fairness) }

@@ -97,7 +97,7 @@ export default function WalletView() {
     if (!wallet) return '';
     if (!wallet.withdrawalsEnabled) return 'Withdrawals are paused right now.';
     const parts: string[] = [];
-    if (unplayed > 0n) parts.push(`${formatMoney(unplayed)} from deposits is still to play.`);
+    if (unplayed > 0n) parts.push(`${formatMoney(unplayed)} in deposits still has to be used on rips.`);
     if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
     if (wallet.kycStatus === 'pending') parts.push('Tap Withdraw to finish it.');
     if (parts.length === 0) return wallet.payoutMode === 'manual' ? 'Sent by bank transfer once we confirm your details by email.' : 'Sent to you within a few business days.';
@@ -168,7 +168,7 @@ export default function WalletView() {
     if (withdrawable < 1_000n) {
       setIdMessage(
         unplayed > 0n
-          ? 'Deposits have to be played before they can be withdrawn. Sell-backs can be withdrawn right away.'
+          ? 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away.'
           : 'The minimum withdrawal is $10.',
       );
       return;

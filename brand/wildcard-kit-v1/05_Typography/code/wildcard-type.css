@@ -1,0 +1,22 @@
+/* Google Fonts (easiest) */
+@import url('https://fonts.googleapis.com/css2?family=Russo+One&family=Black+Ops+One&family=Inter:wght@400;600&display=swap');
+
+:root {
+  --wc-font-display: 'Russo One', system-ui, sans-serif;   /* headlines, pack names, prices, buttons, nav. ALWAYS CAPS */
+  --wc-font-stamp:   'Black Ops One', system-ui, sans-serif; /* badges + hit moments ONLY */
+  --wc-font-body:    'Inter', system-ui, sans-serif;        /* everything else, 400 + 600 */
+}
+
+body          { font-family: var(--wc-font-body); color: var(--wc-bone, #F2F5F3); background: var(--wc-vault-black, #050806); }
+.wc-h1        { font-family: var(--wc-font-display); font-size: 72px; letter-spacing: .04em; text-transform: uppercase; }
+.wc-pack-name { font-family: var(--wc-font-display); font-size: 96px; letter-spacing: .06em; text-transform: uppercase; }
+.wc-pack-name.deuce { color: var(--wc-tier-deuce, #8FA89A); }
+.wc-pack-name.jack  { color: var(--wc-tier-jack,  #5CE1E6); }
+.wc-pack-name.king  { color: var(--wc-tier-king,  #E9FF8A); }
+.wc-price     { font-family: var(--wc-font-display); font-size: 56px; letter-spacing: .02em; }
+.wc-label     { font-family: var(--wc-font-display); font-size: 14px; letter-spacing: .3em; text-transform: uppercase; color: var(--wc-sage, #9FE8BC); }
+.wc-button    { font-family: var(--wc-font-display); font-size: 18px; letter-spacing: .12em; text-transform: uppercase; }
+.wc-body      { font-size: 17px; line-height: 1.5; }
+.wc-secondary { font-size: 15px; color: var(--wc-muted, #A7B3AC); }
+.wc-stamp     { font-family: var(--wc-font-stamp); text-transform: uppercase; }
+/* Mobile: scale H1 to 44px, pack name to 56px, price to 36px */

@@ -1,6 +1,6 @@
 import Foundation
 
-/// WildCard's public pages. App Review needs the privacy policy reachable in the app.
+/// Wildcard's public pages. App Review needs the privacy policy reachable in the app.
 enum Links {
     static let site = URL(string: "https://ripwildcard.com")!
     static let terms = site.appending(path: "terms")

@@ -504,7 +504,8 @@
 
 .pk-detail-page {
   min-height: 100dvh;
-  padding: calc(var(--safe-top) + 54px) 16px calc(var(--safe-bottom) + 49px + 79px + 24px);
+  /* Room for the buy bar (79px) above the floating tab bar (shell.css .tabbar: 61px, floated 21px). */
+  padding: calc(var(--safe-top) + 54px) 16px calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 8px + 79px + 24px);
 }
 
 /* Inline navigation bar: back, the pack's name, the balance. */
@@ -704,12 +705,12 @@
   display: none;
 }
 
-/* The buy bar sits on top of the tab bar (safeAreaInset(edge: .bottom)). */
+/* The buy bar sits just above the floating tab bar (safeAreaInset(edge: .bottom)). */
 .pk-buybar {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--safe-bottom) + 49px);
+  bottom: calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 8px);
   /* Over the scroll-edge fade (it's a safe-area inset on iOS, not scrolling content), under the tab bar. */
   z-index: 30;
   background: var(--background);
@@ -721,7 +722,7 @@
   top: 100%;
   left: 0;
   right: 0;
-  height: calc(var(--safe-bottom) + 49px);
+  height: calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 8px);
   background: var(--background);
 }
 .pk-buybar-row {

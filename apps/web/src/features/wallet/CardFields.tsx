@@ -64,9 +64,9 @@ function loadCollectJs(form: CardForm): Promise<CollectJs> {
   return promise;
 }
 
-/** The frames are white pages whatever our theme (see .card-field), so the text is always dark. */
+/** Inside NMI's frames, which are transparent on our dark .card-field (see wallet.css). */
 const css = {
-  color: '#111111',
+  color: '#f2f7f3',
   'background-color': 'transparent',
   'font-size': '17px',
   'font-family': '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
@@ -101,8 +101,8 @@ export const CardFields = forwardRef<CardFieldsHandle, CardFieldsProps>(function
           // Our own button calls startPaymentRequest(); no element of Collect's own is wired up.
           paymentSelector: '#collectjs-unused-pay-button',
           customCss: css,
-          invalidCss: { color: '#e5484d' },
-          placeholderCss: { color: '#8a8a8a' },
+          invalidCss: { color: '#ff6b6b' },
+          placeholderCss: { color: '#727673' },
           fields: {
             ccnumber: { selector: '#card-number', title: 'Card number', placeholder: 'Card number' },
             ccexp: { selector: '#card-exp', title: 'Expiry', placeholder: 'MM / YY' },

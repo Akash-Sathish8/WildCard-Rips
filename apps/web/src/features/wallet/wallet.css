@@ -257,22 +257,29 @@ button.ig-row:active:not(:disabled) {
   height: 48px;
   padding: 0 14px;
   border-radius: var(--radius);
-  /* NMI's frames paint their own white page, so the fields are light in both themes. */
-  background: #ffffff;
+  /* Like the sheet's other fields (iOS surfaceCard). */
+  background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--hairline);
   display: flex;
   align-items: center;
 }
+.card-field:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
+}
 .card-field iframe {
   width: 100% !important;
   height: 28px !important;
+  /* NMI's frame documents are light-scheme. Matching that on the frame keeps the browser from
+     painting an opaque white backdrop behind them (it does when the schemes differ), so the
+     frames are transparent on our dark field and their text (CardFields.tsx css) is light. */
+  color-scheme: light;
 }
-/* Name and ZIP: our own inputs, drawn like the frames beside them (light in both themes). */
+/* Name and ZIP: our own inputs, drawn like the frames beside them. */
 .card-input {
   width: 100%;
   min-width: 0;
   border: 0;
-  color: #111111;
+  color: var(--text-primary);
   font-size: 17px;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   outline: none;
@@ -280,10 +287,10 @@ button.ig-row:active:not(:disabled) {
   appearance: none;
 }
 .card-input::placeholder {
-  color: #8a8a8a;
+  color: var(--text-tertiary);
 }
 .card-input:focus-visible {
-  box-shadow: inset 0 0 0 1.5px #8a8a8a;
+  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
 }
 .card-fields-spinner {
   position: absolute;

@@ -244,9 +244,9 @@ private struct CardFieldsWebView: UIViewRepresentable {
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
         <style>
-        html,body{margin:0;padding:0;background:transparent;-webkit-text-size-adjust:100%}
-        .f{box-sizing:border-box;height:48px;padding:0 14px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.12);display:flex;align-items:center}
-        .f iframe{width:100%!important;height:28px!important}
+        html,body{margin:0;padding:0;background:transparent;-webkit-text-size-adjust:100%;color-scheme:light}
+        .f{box-sizing:border-box;height:48px;padding:0 14px;border-radius:14px;background:#0d1511;box-shadow:inset 0 0 0 1px rgba(210,255,230,.09);display:flex;align-items:center}
+        .f iframe{width:100%!important;height:28px!important;color-scheme:light}
         .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
         </style>
         </head><body>
@@ -269,13 +269,13 @@ private struct CardFieldsWebView: UIViewRepresentable {
           s.onerror = function () { post({ type: 'loadError' }); };
           s.onload = function () {
             if (!window.CollectJS) { post({ type: 'loadError' }); return; }
-            var css = { color: '#111111', 'background-color': 'transparent', 'font-size': '17px', 'font-family': '-apple-system, sans-serif', border: 'none', outline: 'none', padding: '0' };
+            var css = { color: '#f2f7f3', 'background-color': 'transparent', 'font-size': '17px', 'font-family': '-apple-system, sans-serif', border: 'none', outline: 'none', padding: '0' };
             window.CollectJS.configure({
               variant: 'inline',
               paymentSelector: '#collectjs-unused-pay-button',
               customCss: css,
-              invalidCss: { color: '#e5484d' },
-              placeholderCss: { color: '#8a8a8a' },
+              invalidCss: { color: '#ff6b6b' },
+              placeholderCss: { color: '#727673' },
               fields: {
                 ccnumber: { selector: '#card-number', title: 'Card number', placeholder: 'Card number' },
                 ccexp: { selector: '#card-exp', title: 'Expiry', placeholder: 'MM / YY' },

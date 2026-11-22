@@ -32,13 +32,21 @@ struct DecisionPanel: View {
     private var rarity: Rarity { pull.rarity }
 
     var body: some View {
-        // Actions stay pinned; at large text sizes the item details scroll above them.
+        // Actions stay pinned; at large text sizes the item details scroll above them, and the
+        // market value stays pinned with the actions, so the number is always on screen.
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .vertical) {
-                header
-                ScrollView { header }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollIndicators(.visible)
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    valueBlock
+                }
+                VStack(alignment: .leading, spacing: 16) {
+                    ScrollView { header }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .scrollIndicators(.visible)
+                    valueBlock
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             actions
                 .fixedSize(horizontal: false, vertical: true)
@@ -95,6 +103,7 @@ struct DecisionPanel: View {
 
     // MARK: Header
 
+    /// Rarity, Provable Odds, and the label (house, name, details). The value block goes under it.
     private var header: some View {
         VStack(alignment: .leading, spacing: 16) {
             AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .center, spacing: 10) {
@@ -130,9 +139,17 @@ struct DecisionPanel: View {
                     .foregroundStyle(Theme.stageSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            valueBlock
         }
+    }
+
+    private func deltaChip(won: Bool, text: String) -> some View {
+        Text(text)
+            .font(.ripSubheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(won ? Theme.positive : Theme.stageSecondary)
+            .numberFit(0.75)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background((won ? Theme.positive : Color.white).opacity(won ? 0.13 : 0.06), in: .capsule)
     }
 
     private var metaLine: String {
@@ -165,13 +182,11 @@ struct DecisionPanel: View {
             }
             AdaptiveSpacer()
             VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                Text((won ? "+" : "") + delta.formatted + (multiple.map { " · \($0)" } ?? ""))
-                    .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(won ? Theme.positive : Theme.stageSecondary)
-                    .numberFit(0.75)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background((won ? Theme.positive : Color.white).opacity(won ? 0.13 : 0.06), in: .capsule)
+                // Large text: the multiple goes before the amount is cut short.
+                ViewThatFits(in: .horizontal) {
+                    deltaChip(won: won, text: (won ? "+" : "") + delta.formatted + (multiple.map { " · \($0)" } ?? ""))
+                    deltaChip(won: won, text: (won ? "+" : "") + delta.formatted)
+                }
                 Text("vs \(pull.priceCents.formatted) pack")
                     .font(.ripCaption)
                     .foregroundStyle(Theme.stageSecondary)

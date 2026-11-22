@@ -9,11 +9,22 @@ struct RipApp: App {
         // The system page dots (How it works) in the app's ink, in both themes.
         UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Theme.textPrimary)
         UIPageControl.appearance().pageIndicatorTintColor = UIColor(Theme.hairlineStrong)
-        // Large titles in the brand's display type (Archivo, as ripwildcard.com's headings).
-        let large = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: Brand.archivo(32), maximumPointSize: 46)
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: large, .foregroundColor: UIColor(Theme.textPrimary)]
-        UINavigationBar.appearance().titleTextAttributes = [.font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: Brand.archivo(15), maximumPointSize: 22),
+        // Titles in the brand's display type: Russo One, caps (brandNavigationTitle), kit h1
+        // tracking. Capped at the sizes the xxxLarge text cap would reach.
+        let large = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: Brand.russoOne(30), maximumPointSize: 44)
+        let inline = UIFontMetrics(forTextStyle: .headline).scaledFont(for: Brand.russoOne(15), maximumPointSize: 22)
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: large, .kern: large.pointSize * Brand.Tracking.h1,
+                                                                 .foregroundColor: UIColor(Theme.textPrimary)]
+        UINavigationBar.appearance().titleTextAttributes = [.font: inline, .kern: inline.pointSize * Brand.Tracking.h1,
                                                             .foregroundColor: UIColor(Theme.textPrimary)]
+        #if DEBUG
+        // The brand faces come from UIAppFonts; a missing one silently falls back to the system font.
+        if Brand.fontsLoaded {
+            print("[brand] fonts loaded: \(Brand.displayFace), \(Brand.stampFace)")
+        } else {
+            assertionFailure("Brand fonts did not register: check UIAppFonts in project.yml and Rip/Resources/Fonts")
+        }
+        #endif
     }
 
     var body: some Scene {

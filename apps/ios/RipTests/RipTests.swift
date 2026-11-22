@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Rip
 
 @Suite struct MoneyTests {
@@ -716,5 +717,40 @@ import Testing
         try await api.report(username: "scent.hunter", reason: .offensiveUsername)
         #expect(api.reports.count == 1)
         await #expect(throws: APIError.self) { try await api.report(username: "jordan.e", reason: .spam) }
+    }
+}
+
+/// Wildcard Brand Kit v1 (brand/wildcard-kit-v1/IMPLEMENTATION.md): the fonts are bundled and
+/// register, and the values the web mirrors stay exact.
+@Suite struct BrandKitTests {
+    @Test func brandFontsRegister() throws {
+        let display = try #require(UIFont(name: Brand.displayFace, size: 17))
+        #expect(display.familyName == "Russo One")
+        let stamp = try #require(UIFont(name: Brand.stampFace, size: 17))
+        #expect(stamp.familyName == "Black Ops One")
+        #expect(Brand.fontsLoaded)
+        // The helpers hand back the real faces, not the system fallback.
+        #expect(Brand.russoOne(20).fontName == "RussoOne-Regular")
+        #expect(Brand.blackOpsOne(20).fontName == "BlackOpsOne-Regular")
+    }
+
+    @Test func vaultFinishesShareTheKitBody() {
+        for finish in [VaultFinish.steel, .bronze, .gold, .obsidian] {
+            #expect(finish.frameA == 0x14201A && finish.frameB == 0x070C09)
+            #expect(finish.faceA == 0x111A15 && finish.faceB == 0x050806)
+        }
+        #expect(VaultFinish.forPack(tier: "minis", price: nil).edge == 0x8FA89A)
+        #expect(VaultFinish.forPack(tier: "starter", price: nil).edge == 0x5CE1E6)
+        #expect(VaultFinish.forPack(tier: "core", price: nil).edge == 0xE9FF8A)
+        #expect(VaultFinish.forPack(tier: "elite", price: nil).edge == 0x7CFFC4)
+    }
+
+    @Test func packTiersTakeKitColours() {
+        #expect(PackTheme.forTier("minis").numeral == "2")
+        #expect(PackTheme.forTier("starter").numeral == "J")
+        #expect(PackTheme.forTier("unknown").numeral == "J")
+        #expect(PackTheme.forTier("core").numeral == "K")
+        #expect(PackTheme.forTier("elite").holo)
+        #expect(!PackTheme.forTier("core").holo)
     }
 }

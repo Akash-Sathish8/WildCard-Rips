@@ -50,7 +50,8 @@
 	<string>$(RIP_API_MODE)</string>
 	<key>UIAppFonts</key>
 	<array>
-		<string>Archivo.ttf</string>
+		<string>RussoOne-Regular.ttf</string>
+		<string>BlackOpsOne-Regular.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
@@ -58,7 +59,10 @@
 		<false/>
 	</dict>
 	<key>UILaunchScreen</key>
-	<dict/>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
 </dict>

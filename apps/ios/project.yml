@@ -69,7 +69,7 @@ targets:
         # Dark only, like ripwildcard.com: the brand's near-black and green.
         INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        # UILaunchScreen comes from info.properties below (Vault Black), not generated empty.
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_NSMotionUsageDescription: Tilting your phone moves the light across packs and cards.
@@ -107,13 +107,17 @@ targets:
           - CFBundleURLName: coinflow-return
             CFBundleURLSchemes:
               - wildcardrips
-        UILaunchScreen: {}
+        # Vault Black behind the launch, so the app opens without a flash.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UIUserInterfaceStyle: Dark
-        # The brand's display face (ripwildcard.com), variable weight and width.
+        # Brand Kit v1 type: Russo One (display: titles, pack names, prices, buttons) and
+        # Black Ops One (stamps and hit moments). Body text stays the system font.
         UIAppFonts:
-          - Archivo.ttf
+          - RussoOne-Regular.ttf
+          - BlackOpsOne-Regular.ttf
   RipTests:
     type: bundle.unit-test
     platform: iOS

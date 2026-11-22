@@ -1,14 +1,20 @@
 import SwiftUI
 
-/// The brand's holo button (the site's .btn): the one primary action on a screen.
+/// The primary button (kit: solid Signal Green, Vault Black label in Russo One caps): the one
+/// primary action on a screen. Holo stays off buttons; it belongs to the reveal.
 struct PrimaryButtonStyle: ButtonStyle {
     var isLoading = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
+        let live = isEnabled || isLoading
+        let glow = configuration.isPressed ? Brand.glowStrong : Brand.glow
         ZStack {
             configuration.label
-                .font(.ripHeadline)
+                .brandDisplay(16, relativeTo: .headline, tracking: Brand.Tracking.button)
+                // A margin inside the fill, so a label that has to shrink (large text) never
+                // runs to the button's edges.
+                .padding(.horizontal, 14)
                 .opacity(isLoading ? 0 : 1)
             if isLoading {
                 ProgressView().tint(Theme.onInk)
@@ -16,13 +22,9 @@ struct PrimaryButtonStyle: ButtonStyle {
         }
         .frame(maxWidth: .infinity, minHeight: 54)
         .foregroundStyle(Theme.onInk)
-        .background(Brand.holo, in: .rect(cornerRadius: Theme.radius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
-        }
-        .shadow(color: Brand.accent.opacity(isEnabled || isLoading ? 0.35 : 0), radius: 14, y: 8)
-        .opacity(isEnabled || isLoading ? 1 : 0.4)
+        .background(Brand.accent, in: .rect(cornerRadius: Theme.radius, style: .continuous))
+        .shadow(color: live ? glow.color : .clear, radius: glow.radius)
+        .opacity(live ? 1 : 0.4)
         .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
         .scaleEffect(configuration.isPressed ? 0.97 : 1)
         .animation(Motion.press, value: configuration.isPressed)
@@ -34,6 +36,8 @@ struct PrimaryButtonStyle: ButtonStyle {
 struct SecondaryButtonStyle: ButtonStyle {
     var compact = false
     var isLoading = false
+    /// Keep the system type: a sign-in provider's button, set like Sign in with Apple beside it.
+    var systemType = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -41,7 +45,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             configuration.label.opacity(isLoading ? 0 : 1)
             if isLoading { ProgressView().tint(Theme.textSecondary) }
         }
-            .font(compact ? .ripSubheadline.weight(.semibold) : .ripHeadline)
+            .modifier(SecondaryType(compact: compact, systemType: systemType))
             .foregroundStyle(Theme.textPrimary.opacity(isEnabled || isLoading ? 1 : 0.35))
             .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? 40 : 54)
             .padding(.horizontal, compact ? 14 : 0)
@@ -54,6 +58,20 @@ struct SecondaryButtonStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(Motion.press, value: configuration.isPressed)
             .pressFeedback(.impact(weight: .light, intensity: 0.7), pressed: configuration.isPressed)
+    }
+}
+
+/// The secondary button's type: the brand's Russo One caps, or the system's for provider buttons.
+private struct SecondaryType: ViewModifier {
+    let compact: Bool
+    let systemType: Bool
+
+    func body(content: Content) -> some View {
+        if systemType {
+            content.font(compact ? .ripSubheadline.weight(.semibold) : .ripHeadline)
+        } else {
+            content.brandDisplay(compact ? 13 : 16, relativeTo: compact ? .subheadline : .headline, tracking: Brand.Tracking.button)
+        }
     }
 }
 

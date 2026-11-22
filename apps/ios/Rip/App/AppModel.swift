@@ -145,7 +145,7 @@ final class AppModel {
         phase = .signedOut
     }
 
-    /// Sign out if the user stopped sharing their Apple ID with WildCard in Settings.
+    /// Sign out if the user stopped sharing their Apple ID with Wildcard in Settings.
     /// Checked at launch and when Apple posts its revoked notification.
     @discardableResult
     func endSessionIfAppleRevoked() async -> Bool {

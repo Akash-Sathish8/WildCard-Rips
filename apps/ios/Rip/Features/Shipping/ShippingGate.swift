@@ -214,7 +214,7 @@ struct ShipmentsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle("Shipments")
+        .brandNavigationTitle("Shipments")
         .refreshable { await load() }
         .task { await load() }
     }

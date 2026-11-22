@@ -63,7 +63,7 @@ struct PacksView: View {
                 .animation(Motion.standard, value: tab?.key)
             }
             .background { background }
-            .navigationTitle("PACKS")
+            .brandNavigationTitle("Packs")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { addingFunds = true } }
             }
@@ -212,9 +212,8 @@ private struct PackShelfInfo: View {
     let index: Int
     let count: Int
     var open: () -> Void
-    @ScaledMetric(relativeTo: .largeTitle) private var nameSize: CGFloat = 44
-
     var body: some View {
+        let theme = PackTheme.forTier(pack.tier, palette: pack.palette)
         VStack(spacing: 0) {
             Button(action: open) {
                 VStack(spacing: 4) {
@@ -226,14 +225,14 @@ private struct PackShelfInfo: View {
                             .padding(.vertical, 3)
                             .overlay { Capsule().strokeBorder(Theme.hairlineStrong) }
                     }
-                    Text(pack.name.uppercased())
-                        .font(Font(Brand.archivo(nameSize)))
-                        .tracking(-nameSize * 0.01)
-                        .foregroundStyle(Theme.textPrimary)
+                    // The pack's name in its tier's colour (Ace: the holo foil), as on the kit's type sheet.
+                    Text(pack.name)
+                        .brandDisplay(40, relativeTo: .largeTitle, tracking: Brand.Tracking.packName)
+                        .foregroundStyle(theme.tierStyle)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Text(pack.priceCents.formattedCompact)
-                        .font(.ripTitle.monospacedDigit())
+                        .brandDisplay(24, relativeTo: .title2, tracking: Brand.Tracking.price)
                         .foregroundStyle(Theme.textPrimary)
                 }
                 .frame(maxWidth: .infinity)

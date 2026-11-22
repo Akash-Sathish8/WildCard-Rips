@@ -112,7 +112,9 @@ struct RipView: View {
             .accessibilityLabel("Close")
             Spacer()
             VStack(spacing: 2) {
-                Text(pack.name).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.stageText)
+                Text(pack.name)
+                    .brandDisplay(15, relativeTo: .subheadline, tracking: Brand.Tracking.packName)
+                    .foregroundStyle(PackTheme.forTier(pack.tier, palette: pack.palette).tierStyle)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)\(volatility == .classic ? "" : " · \(volatility.label)")")
                     .font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()

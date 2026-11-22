@@ -36,7 +36,7 @@ struct CollectionView: View {
             }
             .demoScrollAnchor()
             .background { ShelfWall(palette: palette).ignoresSafeArea() }
-            .navigationTitle("COLLECTION")
+            .brandNavigationTitle("Collection")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Find a collector", systemImage: "person.2") { findingCollector = true }
@@ -131,6 +131,7 @@ struct CollectionItemSheet: View {
                         Text(pull.item.title).font(.ripProductHeadline).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.center)
                         Text(pull.item.subtitle).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                     }
+                    statusRow
                     HStack {
                         StatView(label: "Market value", value: pull.item.fmvCents.formatted)
                         StatView(label: "Value at pull", value: pull.fmvAtRevealCents.formatted)
@@ -156,12 +157,12 @@ struct CollectionItemSheet: View {
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 
                     VStack(spacing: 10) {
-                        Button("Sell for \(pull.buyback.offerCents.formatted)") { Task { await sell() } }
+                        Button("Sell back \(pull.buyback.offerCents.formatted)") { Task { await sell() } }
                             .buttonStyle(.primary(loading: selling))
                             .disabled(!pull.buyback.available || selling)
                         Text("\(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it.")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
-                        Button("Ship to me") { shipping = true }
+                        Button("Ship it") { shipping = true }
                             .buttonStyle(.secondary)
                             .disabled(pull.status != .vaulted && pull.status != .revealed)
                         Text("Free on \(app.noun.many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
@@ -202,6 +203,20 @@ struct CollectionItemSheet: View {
                     app.holdingsChanged()
                 }
             }
+        }
+    }
+
+    /// Where the bottle is, with the kit's status badge beside it.
+    private var statusRow: some View {
+        let (badge, text): (StatusBadge, String) = switch pull.status {
+        case .revealed, .vaulted: (.vaulted, "In your vault")
+        case .shipRequested: (.shipped, "Shipping soon")
+        case .shipped: (.shipped, "Shipped")
+        case .sold: (.soldBack, "Sold back")
+        }
+        return HStack(spacing: 10) {
+            badge.frame(width: 56, height: 56)
+            Text(text).font(.ripSubheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
         }
     }
 

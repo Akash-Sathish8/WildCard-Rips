@@ -271,7 +271,7 @@ struct VaultOpeningView: View {
                     .frame(width: d * 3, height: d * 3)
             }
             if ringOn {
-                FlashRing(color: Brand.lime, progress: ring)
+                FlashRing(color: Brand.volt, progress: ring)
                     .frame(width: d * 1.4, height: d * 1.4)
             }
 
@@ -333,8 +333,9 @@ struct VaultOpeningView: View {
         GeometryReader { geo in
             ZStack {
                 Color(hex: 0x030504)
-                // The brand's green before the blast; after it, the tier's light takes the stage.
-                RadialGradient(colors: [Color(hex: 0x14402A), Color(hex: 0x07140D), Color(hex: 0x030705)],
+                // The kit's spotlight (Brand.spotlight) before the blast; after it, the tier's light
+                // takes the stage.
+                RadialGradient(stops: Brand.spotlight,
                                center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: max(geo.size.width, geo.size.height) * 0.85)
                     .opacity(ambient)
                 Color.black.opacity(dim)

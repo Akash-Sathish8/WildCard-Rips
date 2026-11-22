@@ -2,25 +2,27 @@ import SwiftUI
 
 // Brand (the palette) lives in DesignSystem/Brand.swift.
 
-/// The W from the middle of the app icon's dial: one stroke with round caps and joins, the
-/// middle peak lower than the outer arms. Traced from the icon with the card's tilt taken out.
-/// Stroke it at `stroke` times the frame's width and size the frame at `aspect`.
+/// The kit's W (brand/wildcard-kit-v1/06_Stamps_Submarks/W_Glyph): one polyline with round caps
+/// and joins, through (48, 76.8) (76.8, 166.8) (120, 112.8) (163.2, 166.8) (192, 76.8) in a
+/// 240 box at stroke 30. Here it is cropped to the stroke's own extent (x 33...207, y 61.8...181.8,
+/// so 174 wide), so the round caps reach the frame's edges. Stroke it at `stroke` times the
+/// frame's width and size the frame at `aspect`. Every code-drawn W uses this shape.
 struct WildMark: Shape {
-    /// Stroke width as a fraction of the mark's width.
-    static let stroke: CGFloat = 0.158
-    /// Height over width, caps included.
-    static let aspect: CGFloat = 0.647
+    /// Stroke width as a fraction of the mark's width (30 / 174).
+    static let stroke: CGFloat = 30.0 / 174.0
+    /// Height over width, caps included (120 / 174).
+    static let aspect: CGFloat = 120.0 / 174.0
+
+    /// The kit's centerline points in its 240 box.
+    private static let kit: [CGPoint] = [
+        CGPoint(x: 48, y: 76.8), CGPoint(x: 76.8, y: 166.8), CGPoint(x: 120, y: 112.8),
+        CGPoint(x: 163.2, y: 166.8), CGPoint(x: 192, y: 76.8),
+    ]
 
     func path(in rect: CGRect) -> Path {
-        // Centerline points in a unit-wide box whose height is `aspect`; the stroke's round
-        // caps reach the box's edges.
-        let points: [CGPoint] = [
-            CGPoint(x: 0.075, y: 0.079), CGPoint(x: 0.237, y: 0.568), CGPoint(x: 0.5, y: 0.22),
-            CGPoint(x: 0.763, y: 0.568), CGPoint(x: 0.925, y: 0.079),
-        ]
         let w = rect.width
         var path = Path()
-        path.addLines(points.map { CGPoint(x: rect.minX + $0.x * w, y: rect.minY + $0.y * w) })
+        path.addLines(Self.kit.map { CGPoint(x: rect.minX + ($0.x - 33) / 174 * w, y: rect.minY + ($0.y - 61.8) / 174 * w) })
         return path
     }
 }
@@ -88,9 +90,11 @@ enum VaultLight {
 
 // MARK: - Finishes
 
-/// The metal a pack's vault is made of: Deuce steel, Jack bronze, King gold, Ace obsidian and
-/// gold. Only the metal changes; the brand's lights, the mines and the explosion are the same on
-/// every finish. Values match apps/web/src/features/vault/metrics.ts (FINISHES).
+/// The vault a pack opens in: the same black body on every finish, with bolts, engraving, edge
+/// inlay and the W in the pack's tier colour (Deuce steel, Jack bronze, King gold, Ace obsidian,
+/// by id; the ids stay because sounds and cache keys use them). Only these accents change; the
+/// brand's lights, the mines and the explosion are the same on every finish. Values match
+/// apps/web/src/features/vault/metrics.ts (FINISHES) and brand/wildcard-kit-v1/IMPLEMENTATION.md.
 struct VaultFinish: Equatable, Sendable {
     enum ID: String, Sendable { case steel, bronze, gold, obsidian }
     let id: ID
@@ -101,25 +105,39 @@ struct VaultFinish: Equatable, Sendable {
     let dial: UInt32, hub: UInt32
     /// The engraving cut into the frame and the door.
     let engrave: UInt32, engraveAlpha: Double
-    /// A second, finer guilloché band on the door (gold and obsidian).
+    /// A second, finer guilloché band on the door (King and Ace).
     let guilloche: Bool
     /// The W on the hub.
     let mark: UInt32
     /// The thin lines on the frame's and the door's edges (an inlay on the better vaults).
     let edge: UInt32, edgeBoost: Double
 
-    static let steel = VaultFinish(id: .steel, frameA: 0x1A2620, frameB: 0x0B110D, hingeA: 0x3A4A42, hingeB: 0x141C18,
-                                   boltA: 0xB7C7BF, boltB: 0x56665E, faceA: 0x1A2821, faceB: 0x09100C, dial: 0x060A08, hub: 0x070B09,
-                                   engrave: 0x40DD9E, engraveAlpha: 0.1, guilloche: false, mark: 0xFFFFFF, edge: 0xFFFFFF, edgeBoost: 1)
-    static let bronze = VaultFinish(id: .bronze, frameA: 0x2C2118, frameB: 0x100B07, hingeA: 0x5E4834, hingeB: 0x221911,
-                                    boltA: 0xD2AB7F, boltB: 0x6E5137, faceA: 0x2E2218, faceB: 0x0E0A06, dial: 0x0A0705, hub: 0x0B0806,
-                                    engrave: 0xC98C4C, engraveAlpha: 0.13, guilloche: false, mark: 0xF4E3CC, edge: 0xF0C99A, edgeBoost: 1.4)
-    static let gold = VaultFinish(id: .gold, frameA: 0x7A5F26, frameB: 0x231908, hingeA: 0xA48236, hingeB: 0x3B2C10,
-                                  boltA: 0xF6E09A, boltB: 0x9D7C34, faceA: 0x46361A, faceB: 0x140E05, dial: 0x0D0904, hub: 0x0E0A05,
-                                  engrave: 0xF3D27E, engraveAlpha: 0.2, guilloche: true, mark: 0xFFF4D6, edge: 0xFFE39A, edgeBoost: 2)
-    static let obsidian = VaultFinish(id: .obsidian, frameA: 0x18181F, frameB: 0x040406, hingeA: 0x2E2E37, hingeB: 0x0D0D11,
-                                      boltA: 0xECCB72, boltB: 0x8C6C2A, faceA: 0x14141B, faceB: 0x020203, dial: 0x020203, hub: 0x020203,
-                                      engrave: 0xD9B45A, engraveAlpha: 0.22, guilloche: true, mark: 0xF3D27E, edge: 0xE9C46A, edgeBoost: 3)
+    /// The kit's black body, shared by every finish; only the accents differ.
+    private init(id: ID, boltA: UInt32, boltB: UInt32, engrave: UInt32, engraveAlpha: Double, guilloche: Bool, mark: UInt32, edge: UInt32, edgeBoost: Double) {
+        self.id = id
+        frameA = 0x14201A; frameB = 0x070C09
+        hingeA = 0x2A3A31; hingeB = 0x111A15
+        faceA = 0x111A15; faceB = 0x050806
+        dial = 0x050806; hub = 0x060A08
+        self.boltA = boltA; self.boltB = boltB
+        self.engrave = engrave; self.engraveAlpha = engraveAlpha
+        self.guilloche = guilloche
+        self.mark = mark
+        self.edge = edge; self.edgeBoost = edgeBoost
+    }
+
+    /// Deuce.
+    static let steel = VaultFinish(id: .steel, boltA: 0x8FA89A, boltB: 0x4A5A52, engrave: 0x8FA89A, engraveAlpha: 0.10,
+                                   guilloche: false, mark: 0xF2F5F3, edge: 0x8FA89A, edgeBoost: 1)
+    /// Jack.
+    static let bronze = VaultFinish(id: .bronze, boltA: 0x5CE1E6, boltB: 0x2A7F84, engrave: 0x5CE1E6, engraveAlpha: 0.13,
+                                    guilloche: false, mark: 0xC9F7F8, edge: 0x5CE1E6, edgeBoost: 1.4)
+    /// King.
+    static let gold = VaultFinish(id: .gold, boltA: 0xE9FF8A, boltB: 0x8A9A3E, engrave: 0xE9FF8A, engraveAlpha: 0.20,
+                                  guilloche: true, mark: 0xF7FFD0, edge: 0xE9FF8A, edgeBoost: 2)
+    /// Ace.
+    static let obsidian = VaultFinish(id: .obsidian, boltA: 0x7CFFC4, boltB: 0x2BD96B, engrave: 0x39FF7A, engraveAlpha: 0.22,
+                                      guilloche: true, mark: 0xE9FF8A, edge: 0x7CFFC4, edgeBoost: 3)
 
     static func named(_ id: String?) -> VaultFinish? {
         switch id {
@@ -362,7 +380,7 @@ private struct Dial: View {
 
             // Fixed index at twelve o'clock. Pops each time a mine clamps on.
             Triangle()
-                .fill(Brand.lime)
+                .fill(Brand.volt)
                 .frame(width: d * 0.045, height: d * 0.035)
                 .keyframeAnimator(initialValue: 1.0, trigger: lit) { view, scale in
                     view.scaleEffect(scale, anchor: .top)
@@ -422,15 +440,15 @@ private struct Handle: View {
             ForEach(VaultMetrics.knobAngles, id: \.self) { a in
                 ZStack {
                     Capsule()
-                        .fill(LinearGradient(colors: [Brand.mint, Brand.lime], startPoint: .leading, endPoint: .trailing))
+                        .fill(LinearGradient(colors: [Brand.mint, Brand.volt], startPoint: .leading, endPoint: .trailing))
                         .frame(width: reach, height: d * 0.026)
                         .offset(x: reach / 2)
                     Circle()
-                        .fill(RadialGradient(colors: [Color.white, Brand.lime, Brand.mint], center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: d * 0.04))
+                        .fill(RadialGradient(colors: [Color.white, Brand.volt, Brand.mint], center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: d * 0.04))
                         .frame(width: d * 0.064, height: d * 0.064)
                         .offset(x: reach)
                     Circle()
-                        .fill(Brand.lime.opacity(0.6))
+                        .fill(Brand.volt.opacity(0.6))
                         .frame(width: d * 0.08, height: d * 0.08)
                         .blur(radius: d * 0.028)
                         .blendMode(.plusLighter)

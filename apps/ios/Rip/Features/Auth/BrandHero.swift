@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// First-run hero: the Wildcard card on black, glowing in the brand green, as on
-/// ripwildcard.com's hero. Two ghost cards (K, A) stand behind it; the card floats a few points
-/// and turns slightly as it does. Reduce Motion holds it still. Web: features/auth/BrandHero.tsx.
+/// First-run hero: the kit's Holo logo (the tilted Vault Card) on black, in a pool of the brand
+/// green, as on ripwildcard.com's hero. Two ghost cards (K, A) stand behind it; the logo floats a
+/// few points. Reduce Motion holds it still. The logo is used as the kit asks: its own tilt, no
+/// added shadow, glow or turn. Web: features/auth/BrandHero.tsx.
 struct BrandHero: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
             let h = geo.size.height
-            let cardH = h * 0.64
+            // The logo file is square with the card filling about 89% of its height.
+            let logoH = h * 0.64 / 0.89
             let ghostH = h * 0.48
             ZStack {
                 // A pool of green light behind the card.
@@ -25,17 +27,14 @@ struct BrandHero: View {
                     .offset(x: ghostH * 0.79 * 0.78, y: -ghostH * 0.04)
 
                 TimelineView(.animation(paused: reduceMotion)) { context in
-                    // The site's float: 6 s ease-in-out, 10 px up and back; a slight turn with it.
+                    // The site's float: 6 s ease-in-out, 10 px up and back.
                     let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
                     let phase = (1 - cos(t / 6 * 2 * .pi)) / 2
                     Image("BrandCard")
                         .resizable()
+                        .interpolation(.high)
                         .scaledToFit()
-                        .frame(height: cardH)
-                        .rotationEffect(.degrees(-3))
-                        .rotation3DEffect(.degrees(sin(t / 6 * 2 * .pi) * 6), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
-                        .shadow(color: .black.opacity(0.7), radius: 20, y: 13)
-                        .shadow(color: Brand.accent.opacity(0.32), radius: 18)
+                        .frame(height: logoH)
                         .offset(y: -10 * phase)
                 }
             }
@@ -53,7 +52,7 @@ struct BrandHero: View {
             }
             .overlay {
                 Text(letter)
-                    .font(Font(Brand.archivo(height * 0.3)))
+                    .font(Font(Brand.russoOne(height * 0.3)))
                     .foregroundStyle(Brand.accent.opacity(0.26))
             }
             .frame(width: height * 5 / 6.3, height: height)

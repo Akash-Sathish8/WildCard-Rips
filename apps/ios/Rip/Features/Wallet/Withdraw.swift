@@ -44,7 +44,7 @@ struct IdentitySheet: View {
             }
             .padding(20)
             .background(Theme.background)
-            .navigationTitle("Verify your ID")
+            .brandNavigationTitle("Verify your ID")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
         }
@@ -59,7 +59,7 @@ struct IdentitySheet: View {
     }
 }
 
-/// How much to cash out. Only money that has been played (and sell-backs) can go.
+/// How much to withdraw. Only money that has been used on rips (and sell-backs) can go.
 struct WithdrawSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -118,7 +118,7 @@ struct WithdrawSheet: View {
             }
             .padding(20)
             .background(Theme.background)
-            .navigationTitle("Withdraw")
+            .brandNavigationTitle("Withdraw")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
         }

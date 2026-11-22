@@ -182,7 +182,7 @@ struct AccountStep: View {
             Button { Task { await google() } } label: {
                 Label { Text("Continue with Google") } icon: { Image("GoogleG").resizable().frame(width: 18, height: 18) }
             }
-            .buttonStyle(SecondaryButtonStyle(isLoading: working == .google))
+            .buttonStyle(SecondaryButtonStyle(isLoading: working == .google, systemType: true))
 
             Button("Continue with email") { switchTo(.email) }
                 .font(.ripSubheadline.weight(.semibold))
@@ -371,7 +371,7 @@ struct AccountStep: View {
         }
     }
 
-    /// Trade the provider's token for a WildCard session.
+    /// Trade the provider's token for a Wildcard session.
     private func signIn(with credential: SocialCredential) async {
         error = nil
         working = credential.provider == .apple ? .apple : .google

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The shelves' materials: dark walnut under a warm lamp, on the brand's near-black wall
-/// (the app is dark only).
+/// The shelves' materials: boards in the kit's Deep Vault, Surface and Line tones under a mint
+/// lamp, on the brand's near-black wall (the app is dark only; the kit bans brown and gold).
 struct ShelfPalette {
     let wallTop: Color
     let wallBottom: Color
@@ -20,7 +20,7 @@ struct ShelfPalette {
     let grainLight: Color
     /// The line where a board meets the wall.
     let seam: Color
-    /// Shade where a bottle meets the wood.
+    /// Shade where a bottle meets the board.
     let contact: Color
     /// How strongly the polished board mirrors a bottle.
     let reflection: Double
@@ -28,13 +28,14 @@ struct ShelfPalette {
     let wallText: Color
 
     static let dark = ShelfPalette(
-        wallTop: Color(hex: 0x0A110D), wallBottom: Color(hex: 0x050806), wallLight: Theme.warmLight,
-        topBack: Color(hex: 0x2A1B12), topFront: Color(hex: 0x4A3020), gloss: Color(hex: 0x8A6240, opacity: 0.35),
-        edgeTop: Color(hex: 0x3A2518), edgeBottom: Color(hex: 0x24160D), edgeHighlight: Color(hex: 0xB98A5C, opacity: 0.55),
+        wallTop: Color(hex: 0x0A110D), wallBottom: Color(hex: 0x050806), wallLight: Theme.mint,
+        // Deep Vault at the wall, rising to Line toward you; the front edge Line into Surface.
+        topBack: Color(hex: 0x0B2216), topFront: Color(hex: 0x1E2E25), gloss: Theme.mint.opacity(0.10),
+        edgeTop: Color(hex: 0x1E2E25), edgeBottom: Color(hex: 0x111A15), edgeHighlight: Theme.mint.opacity(0.35),
         underShelf: Color.black.opacity(0.6),
-        grainDark: Color(hex: 0x120A06, opacity: 0.26), grainLight: Color(hex: 0x7A5234, opacity: 0.08),
-        seam: Color(hex: 0x070403, opacity: 0.6),
-        contact: Color.black.opacity(0.55), reflection: 0.24, wallText: Color(hex: 0xA1978A)
+        grainDark: Color(hex: 0x050806, opacity: 0.30), grainLight: Theme.mint.opacity(0.04),
+        seam: Color(hex: 0x050806, opacity: 0.6),
+        contact: Color.black.opacity(0.55), reflection: 0.24, wallText: Theme.textSecondary
     )
 
 }
@@ -46,7 +47,7 @@ struct ShelfWall: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [palette.wallTop, palette.wallBottom], startPoint: .top, endPoint: .bottom)
-            // A lamp above: a warm pool on the wall that fades into the room.
+            // A lamp above: a mint pool on the wall that fades into the room.
             GeometryReader { geo in
                 RadialGradient(
                     colors: [palette.wallLight.opacity(0.14), palette.wallLight.opacity(0.04), .clear],
@@ -63,7 +64,7 @@ struct ShelfWall: View {
 struct ShelfBoard: View {
     let metrics: ShelfMetrics
     let palette: ShelfPalette
-    /// Varies the wood's figure from one shelf to the next.
+    /// Varies the board's figure from one shelf to the next.
     var seed: UInt64 = 0
 
     /// How far below the board its shade reaches.
@@ -110,7 +111,7 @@ struct ShelfBoard: View {
         .accessibilityHidden(true)
     }
 
-    /// Wood figure: long, barely wavy streaks. Quiet on purpose, so the bottles carry the wall.
+    /// The board's figure: long, barely wavy streaks. Quiet on purpose, so the bottles carry the wall.
     private static func grain(_ ctx: inout GraphicsContext, in rect: CGRect, clip: Path, lines: Int, seed: UInt64, palette p: ShelfPalette) {
         var rng = SeededRandom(seed: seed)
         ctx.drawLayer { layer in

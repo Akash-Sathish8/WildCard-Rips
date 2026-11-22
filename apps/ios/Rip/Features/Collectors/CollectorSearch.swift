@@ -26,7 +26,7 @@ struct CollectorSearch: View {
                 .listRowBackground(Theme.surface)
             }
             .themedForm()
-            .navigationTitle("Find a collector")
+            .brandNavigationTitle("Find a collector")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }

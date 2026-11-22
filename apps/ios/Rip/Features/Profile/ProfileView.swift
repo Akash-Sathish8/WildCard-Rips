@@ -119,7 +119,7 @@ struct ProfileView: View {
             .hapticFeedback(.warning, trigger: confirmingDelete) { _, now in now }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle("PROFILE")
+            .brandNavigationTitle("Profile")
             .navigationDestination(for: ProfileRoute.self) { route in
                 switch route {
                 case .fairness: FairnessView()
@@ -260,7 +260,7 @@ struct FairnessView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .navigationTitle("Provable Odds")
+        .brandNavigationTitle("Provable Odds")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             clientSeed = app.fairness?.clientSeed ?? ""

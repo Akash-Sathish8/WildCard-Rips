@@ -74,7 +74,7 @@ struct AboutYouStep: View {
             }
         }
         .themedForm()
-        .navigationTitle("About you")
+        .brandNavigationTitle("About you")
         .onboardingFooter {
             Button("Continue") { Task { await save() } }
                 .buttonStyle(.primary(loading: working))

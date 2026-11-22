@@ -134,7 +134,7 @@ enum GoogleSignInFlow {
         GIDSignIn.sharedInstance.signOut()
     }
 
-    /// Account deletion: also withdraw the access the user granted WildCard at Google.
+    /// Account deletion: also withdraw the access the user granted Wildcard at Google.
     static func disconnect() async {
         guard isConfigured, GIDSignIn.sharedInstance.currentUser != nil else { return }
         try? await GIDSignIn.sharedInstance.disconnect()

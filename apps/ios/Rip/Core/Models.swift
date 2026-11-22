@@ -459,7 +459,7 @@ struct PublicCollection: Codable, Hashable, Sendable {
 struct WalletResponse: Codable, Sendable {
     let balanceCents: Cents
     let transactions: [WalletTransaction]
-    /// Money that can be cashed out now: the balance minus deposits not yet played.
+    /// Money that can be withdrawn now: the balance minus deposits not yet used on rips.
     var withdrawableCents: Cents? = nil
     /// Deposited money that still has to be spent on boxes before it can be withdrawn.
     var unplayedCents: Cents? = nil

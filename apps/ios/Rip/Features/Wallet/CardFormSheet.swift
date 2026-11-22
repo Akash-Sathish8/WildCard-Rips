@@ -77,7 +77,7 @@ struct CardFormSheet: View {
                     .padding(.bottom, 8)
                     .background(Theme.background)
             }
-            .navigationTitle("Pay by card")
+            .brandNavigationTitle("Pay by card")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

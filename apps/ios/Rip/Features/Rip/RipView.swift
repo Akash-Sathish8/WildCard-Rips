@@ -101,20 +101,28 @@ struct RipView: View {
 
     private var pull: PullView? { model?.pull }
 
+    private var titleStack: some View {
+        VStack(spacing: 2) {
+            Text(pack.name)
+                .brandDisplay(15, relativeTo: .subheadline, tracking: Brand.Tracking.packName)
+                .foregroundStyle(PackTheme.forTier(pack.tier, palette: pack.palette).tierStyle)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)\(volatility == .classic ? "" : " · \(volatility.label)")")
+                .font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.8)
+        }
+    }
+
     private var topBar: some View {
         // Centred on the screen, as a navigation title is, clear of the wider side (the balance).
         // A ZStack, not an overlay, so a title that grows with the text size grows the bar too.
         ZStack {
-            VStack(spacing: 2) {
-                Text(pack.name)
-                    .brandDisplay(15, relativeTo: .subheadline, tracking: Brand.Tracking.packName)
-                    .foregroundStyle(PackTheme.forTier(pack.tier, palette: pack.palette).tierStyle)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)\(volatility == .classic ? "" : " · \(volatility.label)")")
-                    .font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.8)
+            // Centred on the screen when it fits; at the largest text sizes, centred in the space
+            // between the close button and the balance rather than cut short.
+            ViewThatFits(in: .horizontal) {
+                titleStack.fixedSize().padding(.horizontal, max(56, pillWidth + 16) + 8)
+                titleStack.padding(.leading, 56 + 8).padding(.trailing, pillWidth + 16 + 8)
             }
-            .padding(.horizontal, max(56, pillWidth + 16) + 8)
             HStack {
                 Button(action: onClose) {
                     Image(systemName: "xmark")

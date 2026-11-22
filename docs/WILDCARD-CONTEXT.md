@@ -193,9 +193,15 @@ processor limit.)
 - Copy rule: shortest sentence that keeps the meaning, on every screen. Use real bottle cutouts, never
   drawn bottles, as heroes (drawn ones "look cheap").
 - Native first: system controls, official SDK buttons, libraries over hand-rolled code.
-- Logo: tilted glowing green card with a dial and "W" on a dark-green glow
-  (`tools/promo/assets/logo.png`; site source `apps/site/brand/wildcard-card-source.png`). The vault
-  door's W (`WildMark`) is traced from it.
+- Brand: Robby's **Wildcard Brand Kit v1** (Nov 2026) is the source of truth, committed in
+  `brand/wildcard-kit-v1/` (Dropbox original: "Wildcard Brand Kit"). `IMPLEMENTATION.md` there has the
+  exact values the iOS app, web app and site use: Vault Black #050806, Signal Green #39FF7A, Bone text,
+  holo only for the logo/CARD/reveals/Ace; tiers Deuce #8FA89A, Jack #5CE1E6, King #E9FF8A, Ace holo;
+  no brown or gold; Russo One (display, caps) + Black Ops One (stamps, hits), body stays system in the
+  apps and Inter on the site. Name: "Wildcard" in sentences, WILDCARD in the logo, never "WildCard".
+  Tagline RIP EVERYTHING. Avoid casino words (bet, gamble, jackpot, cash out, payout, win money).
+- Logo: the tilted Vault Card (`brand/wildcard-kit-v1/01_Logo`; Holo default, White on photos, Black on
+  green). The code-drawn W (`WildMark`, `drawWildMark`) uses the kit's W glyph polyline.
 - Promo videos: `tools/promo/` (shoot.sh, cut.py, score.py), shot slowed (`SLOW=5`) and retimed to
   60 fps; they show unlicensed bottle photos, so not publishable yet.
 
@@ -668,8 +674,8 @@ Gotchas:
 - Apple Pay / Google Pay in Collect.js; 3-D Secure; move iOS off Coinflow to the live processor.
 - Launch-day site copy: "Join the waitlist" → "Request an invite" / "Enter the vault", "Sign in" link to the
   app, drop "on iPhone", operator name in the footer.
-- Web polish from Robby's desktop feedback: smoother box swiping on desktop, logo top-left (lowercase c),
-  neon green/black branding, dead space top-right, favicon (Robby has one).
+- Web polish from Robby's desktop feedback: smoother box swiping on desktop, dead space top-right.
+  (Logo, green/black branding and favicon: done with the brand kit, `feat/brand-kit`.)
 - Retail prices for the catalog; licensed bottle photos (soona or lightbox).
 - Authenticity receipt (promised in the explainer).
 - Product backlog from the 11/10 once-over: show sell-back rule + EV on the pack page, share card, recent

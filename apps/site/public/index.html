@@ -4,36 +4,38 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wildcard · Rip packs of real fragrance</title>
-<meta name="description" content="Open packs and pull authentic designer and niche fragrances. See every bottle and the odds of each tier first, then keep, sell back or ship what you pull.">
+<meta name="description" content="Wildcard is a digital pack-ripping platform for real-world collectibles. Rip a pack, vault your pull, then ship it home or sell it back. First drop: fragrance.">
 <meta name="theme-color" content="#050806">
 <link rel="canonical" href="https://ripwildcard.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Wildcard">
 <meta property="og:title" content="Wildcard · Rip packs of real fragrance">
-<meta property="og:description" content="Open packs and pull authentic designer and niche bottles. Keep, sell back or ship every one.">
+<meta property="og:description" content="Wildcard is a digital pack-ripping platform for real-world collectibles. Rip a pack, vault your pull, then ship it home or sell it back. First drop: fragrance.">
 <meta property="og:url" content="https://ripwildcard.com/">
 <meta property="og:image" content="https://ripwildcard.com/img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" type="image/png" href="/img/favicon.png">
-<link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
-<link rel="preload" href="/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/img/card.webp" as="image" type="image/webp" fetchpriority="high">
-<link rel="stylesheet" href="/style.css?v=20261121">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/russo-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/img/brand/logo-holo-512.png" as="image" imagesrcset="/img/brand/logo-holo-512.png 512w, /img/brand/logo-holo-1024.png 1024w" imagesizes="(min-width: 1180px) 430px, (min-width: 960px) 360px, (min-width: 700px) 330px, 250px" fetchpriority="high">
+<link rel="stylesheet" href="/style.css?v=20261121b">
 <script>document.documentElement.classList.add('js')</script>
 </head>
 <body class="home">
 
 <header class="nav" id="nav">
   <div class="wrap">
-    <a class="wordmark" href="/" aria-label="Wildcard home"><img src="/img/card.webp" alt="" width="22" height="27">Wildcard</a>
+    <a class="wordmark" href="/" aria-label="Wildcard home"><img src="/img/brand/lockup-compact-holo.png" srcset="/img/brand/lockup-compact-holo.png 1x, /img/brand/lockup-compact-holo@2x.png 2x, /img/brand/lockup-compact-holo@3x.png 3x" alt="Wildcard" width="516" height="140"></a>
     <nav class="nav-links" aria-label="Main">
       <a href="#packs">Packs</a>
       <a href="#how">How it works</a>
       <a href="#fair">Fair play</a>
       <a href="#faq">FAQ</a>
-      <a class="btn small" href="#join">Join the waitlist</a>
+      <a class="btn small" href="#join">Join waitlist</a>
     </nav>
   </div>
 </header>
@@ -43,27 +45,24 @@
 <!-- ============ Hero ============ -->
 <section class="hero">
   <div class="wall" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <div class="flare" aria-hidden="true"></div>
   <div class="wrap">
     <div class="hero-copy">
       <p class="badge reveal"><b>EARLY ACCESS</b>Real designer and niche bottles</p>
-      <h1 class="disp reveal" style="--d:60ms">Rip packs. Pull <span class="holo-tx">real fragrance.</span></h1>
-      <p class="lede reveal" style="--d:120ms">Open a pack and pull an authentic bottle. <b>Keep it, ship it home, or sell it back</b> in a tap.</p>
+      <h1 class="disp reveal" style="--d:60ms">Rip <span class="holo-tx">everything.</span></h1>
+      <p class="lede reveal" style="--d:120ms">Rip packs of real stuff. Cologne first. Everything next. <b>Keep the hit, ship it home or sell it back.</b></p>
       <form class="waitlist reveal" style="--d:180ms" id="heroForm" action="/api/waitlist" method="post" novalidate>
         <div class="field">
           <label class="sr-only" for="email-hero">Email</label>
           <input id="email-hero" type="email" name="email" placeholder="you@email.com" autocomplete="email" inputmode="email" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" required>
           <input class="hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
-          <button class="btn" type="submit">Join the waitlist</button>
+          <button class="btn" type="submit">Join waitlist</button>
         </div>
         <p class="thanks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-7"/></svg>You're on the list.</p>
         <p class="note" aria-live="polite">18+. Availability varies by state.</p>
       </form>
     </div>
     <div class="stage reveal" style="--d:120ms" id="stage" aria-hidden="true">
-      <div class="gc l">K</div>
-      <div class="gc r">A</div>
-      <img class="hc" id="heroCard" src="/img/card.webp" alt="" width="345" height="431" fetchpriority="high">
+      <img class="hc" id="heroCard" src="/img/brand/logo-holo-512.png" srcset="/img/brand/logo-holo-512.png 512w, /img/brand/logo-holo-1024.png 1024w" sizes="(min-width: 1180px) 430px, (min-width: 960px) 360px, (min-width: 700px) 330px, 250px" alt="" width="512" height="512" fetchpriority="high">
     </div>
   </div>
 </section>
@@ -101,29 +100,29 @@
 
     <div class="packs" id="packs-row">
       <article class="pack reveal" data-pack="deuce">
-        <div class="art" style="--glow:rgba(200,215,205,.22)"><div class="foil" style="--foil:linear-gradient(140deg,#d5dcd8,#8f9a94 50%,#eaf0ec)"><small>2</small><b>2</b></div></div>
-        <h3>Deuce <span class="price">$15</span></h3>
+        <div class="art"><div class="foil"><small>2</small><b>2</b></div></div>
+        <h3><span class="pname">Deuce</span> <span class="price">$15</span></h3>
         <p class="desc">Travel sprays and minis from the houses everyone knows.</p>
         <p class="top">Top bottle<b class="tb">Nishane Wulong Cha Extrait 15 ml</b><span class="val">$91 value</span></p>
         <a class="btn ghost" href="#join" data-join>Rip Deuce</a>
       </article>
       <article class="pack reveal" style="--d:60ms" data-pack="jack">
-        <div class="art" style="--glow:rgba(46,240,138,.28)"><div class="foil" style="--foil:linear-gradient(140deg,#2ef08a,#0f8a52 60%,#7dffc0)"><small>J</small><b>J</b></div></div>
-        <h3>Jack <span class="price">$25</span></h3>
+        <div class="art"><div class="foil"><small>J</small><b>J</b></div></div>
+        <h3><span class="pname">Jack</span> <span class="price">$25</span></h3>
         <p class="desc">Everyday colognes and travel sprays, with a shot at niche.</p>
         <p class="top">Top bottle<b class="tb">Tom Ford Eau de Soleil Blanc 100 ml</b><span class="val">$244 value</span></p>
         <a class="btn ghost" href="#join" data-join>Rip Jack</a>
       </article>
       <article class="pack reveal" style="--d:120ms" data-pack="king">
-        <div class="art" style="--glow:rgba(79,227,214,.28)"><span class="tag">POPULAR</span><div class="foil" style="--foil:linear-gradient(140deg,#4fe3d6,#1a8f86 55%,#b6fff4)"><small>K</small><b>K</b></div></div>
-        <h3>King <span class="price">$100</span></h3>
+        <div class="art"><span class="tag">POPULAR</span><div class="foil"><small>K</small><b>K</b></div></div>
+        <h3><span class="pname">King</span> <span class="price">$100</span></h3>
         <p class="desc">Full-size designer bottles, with niche houses at the top.</p>
         <p class="top">Top bottle<b class="tb">Roja Haute Luxe 100 ml</b><span class="val">$900 value</span></p>
         <a class="btn ghost" href="#join" data-join>Rip King</a>
       </article>
       <article class="pack reveal" style="--d:180ms" data-pack="ace">
-        <div class="art" style="--glow:rgba(233,255,122,.26)"><span class="tag">CHASE</span><div class="foil" style="--foil:linear-gradient(120deg,#2ef08a,#4fe3d6 40%,#e9ff7a 75%,#2ef08a)"><small>A</small><b>A</b></div></div>
-        <h3>Ace <span class="price">$500</span></h3>
+        <div class="art"><span class="tag">CHASE</span><div class="foil"><small>A</small><b>A</b></div></div>
+        <h3><span class="pname">Ace</span> <span class="price">$500</span></h3>
         <p class="desc">Niche and luxury houses, up to a 2010 Aventus flacon.</p>
         <p class="top">Top bottle<b class="tb">Creed Aventus 2010, 250 ml</b><span class="val">$2,800 value</span></p>
         <a class="btn ghost" href="#join" data-join>Rip Ace</a>
@@ -222,16 +221,17 @@
 </section>
 
 <!-- ============ Closing ============ -->
+<div class="wrap" aria-hidden="true"><div class="hazard"></div></div>
 <section class="closing" id="join">
   <div class="wrap">
-    <h2 class="disp reveal">Get in <span class="holo-tx">first.</span></h2>
-    <p class="lede reveal" style="--d:60ms" data-live="Wildcard is open.">We'll email you when Wildcard opens.</p>
+    <h2 class="disp reveal">Get in <span class="g-tx">first.</span></h2>
+    <p class="lede reveal" style="--d:60ms" data-live="Wildcard is open.">First rips go to the waitlist. We'll email you when the vault opens.</p>
     <form class="waitlist reveal" style="--d:120ms" id="closeForm" action="/api/waitlist" method="post" novalidate>
       <div class="field">
         <label class="sr-only" for="email-close">Email</label>
         <input id="email-close" type="email" name="email" placeholder="you@email.com" autocomplete="email" inputmode="email" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" required>
         <input class="hp" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
-        <button class="btn" type="submit">Join the waitlist</button>
+        <button class="btn" type="submit">Join waitlist</button>
       </div>
       <p class="thanks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7.5 12.5 3 3 6-7"/></svg>You're on the list.</p>
       <p class="note" aria-live="polite">18+. Availability varies by state.</p>
@@ -243,7 +243,8 @@
 
 <footer class="footer">
   <div class="wrap">
-    <a class="wordmark" href="/"><img src="/img/card.webp" alt="" width="22" height="27">Wildcard</a>
+    <a class="wordmark" href="/"><img src="/img/brand/lockup-compact-holo.png" srcset="/img/brand/lockup-compact-holo.png 1x, /img/brand/lockup-compact-holo@2x.png 2x, /img/brand/lockup-compact-holo@3x.png 3x" alt="Wildcard" width="516" height="140" loading="lazy"></a>
+    <p class="label">Rip everything.</p>
     <nav aria-label="Legal">
       <a href="/privacy">Privacy</a>
       <a href="/terms">Terms</a>
@@ -258,11 +259,11 @@
 </footer>
 
 <div class="dock" id="dock">
-  <img src="/img/card.webp" alt="" width="26" height="32">
+  <img src="/img/brand/logo-holo-512.png" alt="" width="512" height="512" loading="lazy">
   <span><b>Early access</b>Packs from $15</span>
-  <a class="btn" href="#join" data-join>Join the waitlist</a>
+  <a class="btn" href="#join" data-join>Join waitlist</a>
 </div>
 
-<script src="/site.js?v=20261121" defer></script>
+<script src="/site.js?v=20261121b" defer></script>
 </body>
 </html>

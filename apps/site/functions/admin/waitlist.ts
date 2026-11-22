@@ -302,7 +302,8 @@ function renderPage({ signups, undated, incomplete }: SignupList, now: Date, non
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#050706">
 <title>Waitlist · Wildcard admin</title>
-<link rel="icon" type="image/png" href="/img/favicon.png">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style nonce="${nonce}">
 @font-face { font-family: "Inter"; src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Cormorant"; src: url("/fonts/cormorant-garamond-latin-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }

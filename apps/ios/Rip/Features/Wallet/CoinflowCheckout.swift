@@ -27,9 +27,7 @@ struct CoinflowCheckoutSheet: View {
                     if loading { ProgressView().controlSize(.large) }
                 }
                 .background(Theme.background)
-                .brandNavigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { finish(.closed) } } }
+                .sheetChrome(title, role: .task) { finish(.closed) }
         }
         // A swipe shouldn't throw away a half-typed card; Cancel is right there.
         .interactiveDismissDisabled()

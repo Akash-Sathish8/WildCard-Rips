@@ -66,7 +66,7 @@ struct CardFormSheet: View {
                     }
                 }
                 .disabled(working)
-                .padding(20)
+                .padding(.horizontal, Theme.margin).padding(.vertical, 20)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.background)
@@ -74,18 +74,12 @@ struct CardFormSheet: View {
                 Button("Pay \(amount.formatted)") { Task { await pay() } }
                     .buttonStyle(.primary(loading: working))
                     .disabled(working || !bridge.ready || !detailsValid)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, Theme.margin)
                     .padding(.top, 10)
                     .padding(.bottom, 8)
                     .background(Theme.background)
             }
-            .brandNavigationTitle("Pay by card")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel") { dismiss() }.disabled(working)
-                }
-            }
+            .sheetChrome("Pay by card", role: .task, dismissDisabled: working) { dismiss() }
         }
         // Not while a card is being charged: the answer has to land here.
         .interactiveDismissDisabled(working)

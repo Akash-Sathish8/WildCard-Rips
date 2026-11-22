@@ -71,15 +71,10 @@ struct OnboardingFlow: View {
 }
 
 private extension View {
-    /// System toolbar for a step: a progress bar in the middle, Sign out in the menu.
+    /// System toolbar for a step: Sign out in the menu. No progress bar: there are only two
+    /// steps, and How it works has its own page dots (two indicators disagreed).
     func onboardingChrome(_ step: OnboardingStep, onSignOut: @escaping () -> Void, onDelete: @escaping () -> Void) -> some View {
         toolbar {
-            ToolbarItem(placement: .principal) {
-                ProgressView(value: Double((step.progressIndex ?? 0) + 1), total: Double(OnboardingStep.progressCount))
-                    .tint(Theme.textPrimary)
-                    .frame(width: 120)
-                    .accessibilityLabel("Step \((step.progressIndex ?? 0) + 1) of \(OnboardingStep.progressCount)")
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", action: onSignOut)
@@ -105,7 +100,7 @@ extension View {
     func onboardingFooter<Footer: View>(@ViewBuilder _ footer: () -> Footer) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             footer()
-                .padding(.horizontal, 20)
+                .padding(.horizontal, Theme.margin)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
                 .background(Theme.background)

@@ -10,15 +10,12 @@ struct FairnessInfoSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    // The title is the sheet's own (the one sheet header); this is the one-line why.
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Image(systemName: "checkmark.shield")
-                            .font(.system(size: 28, weight: .medium))
-                            .foregroundStyle(Theme.textPrimary)
+                            .font(.title3.weight(.medium))
+                            .foregroundStyle(Theme.positive)
                             .accessibilityHidden(true)
-                        Text("Provable Odds")
-                            .brandDisplay(30, relativeTo: .largeTitle)
-                            .accessibilityAddTraits(.isHeader)
-                            .foregroundStyle(Theme.textPrimary)
                         Text("Odds and seed are locked before you pay. Check it yourself.")
                             .font(.ripBody)
                             .foregroundStyle(Theme.textSecondary)
@@ -26,9 +23,9 @@ struct FairnessInfoSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 16) {
-                        step(1, "Locked before you pay", "The odds you see and a secret seed are fixed before you pay. You get the seed's hash first.")
-                        step(2, "Your seed counts too", "Your seed is mixed in. Each pull keeps the odds it used, so you can check them.")
-                        step(3, "Check it any time", "Rotate to reveal the old seed and re-check every past pull.")
+                        step(1, "Locked before you pay", "The odds and a secret seed are fixed before you pay. You see the seed's hash first.")
+                        step(2, "Your seed counts too", "Your seed is mixed in. Each pull keeps the odds it used.")
+                        step(3, "Check it any time", "Reveal the old seed and re-check past pulls.")
                     }
 
                     if let f = fairness {
@@ -38,7 +35,7 @@ struct FairnessInfoSheet: View {
                             AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .top, spacing: 12) {
                                 ProofRow(label: "Client seed", value: f.clientSeed)
                                 AdaptiveSpacer()
-                                ProofRow(label: "Next nonce", value: "\(f.nextNonce)")
+                                ProofRow(label: "Next pull number", value: "\(f.nextNonce)")
                             }
                         }
                         .padding(16)
@@ -52,11 +49,11 @@ struct FairnessInfoSheet: View {
                     }
                     .buttonStyle(.secondary)
                 }
-                .padding(20)
+                .padding(.horizontal, Theme.margin)
+                .padding(.vertical, 12)
             }
             .background(Theme.background)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .sheetChrome("Provable Odds", role: .info) { dismiss() }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

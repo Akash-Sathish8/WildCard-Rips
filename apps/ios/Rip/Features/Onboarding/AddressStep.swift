@@ -90,7 +90,7 @@ struct AddressStep: View {
                         if digits != new { postalCode = digits }
                     }
             } header: {
-                Text("Address")
+                Text("Address").eyebrow()
             } footer: {
                 if let regionError {
                     Label(regionError, systemImage: "exclamationmark.circle.fill").foregroundStyle(Theme.negative)
@@ -107,6 +107,8 @@ struct AddressStep: View {
         }
         .themedForm()
         .brandNavigationTitle(title)
+        // Always in a sheet: the one sheet header (inline), never a large title.
+        .navigationBarTitleDisplayMode(.inline)
         .animation(Motion.snappy, value: search.suggestions)
         .onboardingFooter {
             Button(saveTitle) { Task { await save() } }

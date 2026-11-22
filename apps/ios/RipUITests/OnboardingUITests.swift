@@ -161,7 +161,9 @@ final class ShelfUITests: XCTestCase {
         while app.buttons.matching(identifier: "Jack, $25.00").count < 2, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
         XCTAssertEqual(app.buttons.matching(identifier: "Jack, $25.00").count, 2)
         app.buttons["Jack, $25.00"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["JACK"].waitForExistence(timeout: 5))
+        // The pack page is open (its bar title stays empty until the big name scrolls away).
+        let packPage = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Rip pack' OR label CONTAINS[c] 'and rip'")).firstMatch
+        XCTAssertTrue(packPage.waitForExistence(timeout: 5), app.debugDescription)
     }
 }
 

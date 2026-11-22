@@ -230,9 +230,13 @@ struct VaultOpeningView: View {
     // MARK: - The vault
 
     private func vault(d: CGFloat) -> some View {
-        let tint = VaultLight.color(tier: tier)
+        // The stage's light (wash, interior, glow, smoke, the bottle's light) is the kit's: mint,
+        // then volt for the top tiers. The rarity hue stays on the climbing rim pings, the chip
+        // and the stamp (design review 8). The detonation's own fire is drawn elsewhere, unchanged.
+        let glow = VaultLight.glow(tier: tier)
+        let tint = glow
         return ZStack {
-            TintWash(d: d, amount: wash, tint: tint)
+            TintWash(d: d, amount: wash, tint: glow)
             VaultFrameBody(d: d, hingesOff: hingesOff, scorch: scorch, finish: vaultFinish)
             VaultInterior(d: d, light: light, tint: tint)
             VaultFrameLip(d: d)
@@ -240,7 +244,7 @@ struct VaultOpeningView: View {
             if atmosphere {
                 // The caustic pool comes up with the reveal, where the bottle's foot stands, and
                 // leaves with the bottle.
-                VaultGlow(d: d, light: light * (1 + 0.55 * surge), tint: tint, still: reduceMotion,
+                VaultGlow(d: d, light: light * (1 + 0.55 * surge), tint: glow, still: reduceMotion,
                           caustic: reduceMotion || !revealed || exit != nil ? 0 : 0.3 + 0.12 * Double(rank),
                           // The light through a bottle's juice, or off a product's colour; anything else throws plain light.
                           juice: pulled.flatMap { $0.display.art.kind == ItemArt.object ? nil : $0.stageTint } ?? .white,

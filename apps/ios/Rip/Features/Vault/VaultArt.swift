@@ -86,6 +86,14 @@ enum VaultLight {
         }
         return RGB(all[min(tier, all.count - 1)].color)
     }
+
+    /// The light the stage throws around the vault (the wash and the glow): the kit's own,
+    /// mint up to rare and volt for epic and legendary, so the big areas never flood purple or
+    /// blue. The rarity colour itself stays in the vault, on the chip and on the stamp.
+    static func glow(tier: Int) -> RGB {
+        guard tier > 0 else { return color(tier: 0) }
+        return tier >= Rarity.epic.rank ? RGB(Color(hex: 0xE9FF8A)) : RGB(Color(hex: 0x7CFFC4))
+    }
 }
 
 // MARK: - Finishes

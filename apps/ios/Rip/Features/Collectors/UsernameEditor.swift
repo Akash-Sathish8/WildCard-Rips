@@ -13,8 +13,8 @@ struct UsernameEditor: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 2) {
                     Text("@").foregroundStyle(Theme.textTertiary)
                     TextField("username", text: $name)
@@ -30,20 +30,26 @@ struct UsernameEditor: View {
                             if clean != new && !new.hasPrefix("@") { name = clean }
                         }
                 }
-            } footer: {
-                if let error {
-                    Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(Theme.negative)
-                } else if !name.isEmpty, let problem = Username.formatProblem(name) {
-                    Text(problem)
-                } else {
-                    Text("Letters, numbers, _ and . Others see it if you share your collection.")
+                .ripInput(focused: focused, invalid: error != nil)
+                Group {
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.circle.fill").foregroundStyle(Theme.negative)
+                    } else if !name.isEmpty, let problem = Username.formatProblem(name) {
+                        Text(problem).foregroundStyle(Theme.textSecondary)
+                    } else {
+                        Text("Use letters, numbers, underscores and periods.").foregroundStyle(Theme.textTertiary)
+                    }
                 }
+                .font(.ripFootnote)
             }
-            .listRowBackground(Theme.surface)
+            .padding(.horizontal, Theme.margin)
+            .padding(.top, 8)
         }
         .themedForm()
         .brandNavigationTitle("Username")
         .navigationBarTitleDisplayMode(.inline)
+        // Pushed from Profile: Save is the bottom bar, not stacked on the tab bar.
+        .toolbar(.hidden, for: .tabBar)
         .animation(Motion.snappy, value: error)
         .onboardingFooter {
             Button("Save") { Task { await save() } }

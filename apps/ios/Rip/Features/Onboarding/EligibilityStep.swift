@@ -22,7 +22,7 @@ struct EligibilityStep: View {
                 }
                 .onChange(of: region) { regionError = nil }
             } header: {
-                Text("Where do you live?")
+                Text("Where do you live?").eyebrow()
             } footer: {
                 if let regionError {
                     Label(regionError, systemImage: "exclamationmark.circle.fill").foregroundStyle(Theme.negative)
@@ -34,11 +34,11 @@ struct EligibilityStep: View {
 
             Section {
                 Toggle("I'm 18 or older and agree to the Terms and Privacy Policy", isOn: $accepted)
-                    .tint(Theme.positive)
+                    .toggleStyle(.checkbox)
             } footer: {
                 // Markdown links: the system opens them in the browser.
                 Text("Read the [Terms](\(Links.terms.absoluteString)) and [Privacy Policy](\(Links.privacy.absoluteString)).")
-                    .tint(Theme.textSecondary)
+                    .tint(Theme.positive)
             }
             .listRowBackground(Theme.surface)
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WalletView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var wallet: WalletResponse?
     @State private var error: String?
     @State private var depositing = false
@@ -17,15 +18,32 @@ struct WalletView: View {
                             .foregroundStyle(Theme.textPrimary)
                             .contentTransition(.numericText(value: Double(app.balance.value)))
                             .animation(Motion.standard, value: app.balance)
-                        Button("Add funds") { depositing = true }
-                            .buttonStyle(.primary)
-                            .padding(.top, 10)
+                        // Money in and money out side by side, where people look for them.
+                        // Caps labels wrap in half-width buttons at the largest sizes: stack them there.
+                        let stacked = typeSize >= .xxLarge
+                        (stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
+                            Button("Add funds") { depositing = true }
+                                .buttonStyle(.primary)
+                            Button { Task { await startWithdraw() } } label: {
+                                if checkingId { ProgressView().tint(Theme.textPrimary) } else { Text("Withdraw") }
+                            }
+                            .buttonStyle(.secondary)
+                            .disabled(wallet?.withdrawalsEnabled != true || checkingId)
+                        }
+                        .padding(.top, 10)
+                        if !withdrawFooter.isEmpty {
+                            Text(withdrawFooter)
+                                .font(.ripFootnote)
+                                .foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 4)
+                        }
                     }
                     .padding(.vertical, 8)
                     .listRowBackground(Theme.surface)
                 }
 
-                Section("Activity") {
+                Section {
                     if let wallet {
                         if wallet.transactions.isEmpty {
                             Text("No activity yet").foregroundStyle(Theme.textTertiary)
@@ -53,37 +71,13 @@ struct WalletView: View {
                     } else {
                         ProgressView()
                     }
+                } header: {
+                    Text("Activity").eyebrow()
                 }
-
-                // Out of the way on purpose: cashing out sits at the bottom, not next to Add funds.
-                Section {
-                    if wallet?.withdrawalsEnabled == true {
-                        Button { Task { await startWithdraw() } } label: {
-                            HStack {
-                                Label("Withdraw", systemImage: "arrow.up.forward")
-                                Spacer()
-                                if checkingId {
-                                    ProgressView()
-                                } else {
-                                    Text(withdrawable.formatted)
-                                        .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(Theme.textSecondary)
-                                }
-                            }
-                        }
-                        .foregroundStyle(Theme.textPrimary)
-                        .disabled(checkingId)
-                    } else {
-                        Label("Withdraw", systemImage: "arrow.up.forward")
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                } footer: {
-                    if !withdrawFooter.isEmpty { Text(withdrawFooter) }
-                }
-                .listRowBackground(Theme.surface)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
+            .brandScreen()
             .brandNavigationTitle("Wallet")
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
@@ -149,7 +143,7 @@ struct WalletView: View {
         guard let wallet else { return "" }
         guard wallet.withdrawalsEnabled == true else { return "Withdrawals are paused right now." }
         var parts: [String] = []
-        if unplayed > .zero { parts.append("\(unplayed.formatted) from deposits is still to rip.") }
+        if unplayed > .zero { parts.append("Deposits go to packs first. \(unplayed.formatted) to go before you can withdraw.") }
         if wallet.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
         if wallet.kycStatus == .pending { parts.append("Tap Withdraw to finish it.") }
         if parts.isEmpty { return manualPayouts ? "Sent by bank transfer once we confirm your details by email." : "Sent to you within a few business days." }
@@ -267,6 +261,13 @@ struct WalletView: View {
 /// (NMI, CardFormSheet), or through Coinflow's hosted checkout (card and Apple Pay), after which it
 /// waits for the server to credit the deposit (Coinflow's webhook). The first deposit asks for the
 /// legal name, birthday and home address first (IDENTITY_DETAILS_REQUIRED), then carries on.
+/// One line of a pay-and-open breakdown ("Jack pack  $25.00").
+struct PayLine: Hashable {
+    let label: String
+    let value: String
+    var emphasized = false
+}
+
 struct DepositSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -274,12 +275,15 @@ struct DepositSheet: View {
     private let fixedAmount: Cents?
     private let title: String
     private let note: String?
+    /// Pay-and-open: what the pack costs and where the money comes from, one line each.
+    private let breakdown: [PayLine]
     /// Called once the money is in the balance, just before the sheet closes.
     private let onPaid: (() -> Void)?
     @State private var amount: Cents
     @State private var custom = ""
     @FocusState private var customFocused: Bool
     @State private var detent: PresentationDetent = .medium
+    @State private var fittedHeight: CGFloat = 360
     @State private var working = false
     @State private var error: String?
     @State private var key = IdempotencyKey.make("deposit")
@@ -297,9 +301,10 @@ struct DepositSheet: View {
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
     private var amountAllowed: Bool { (Cents.minDeposit...Cents.maxDeposit).contains(amount) }
 
-    init(fixedAmount: Cents? = nil, title: String = "Add funds", note: String? = nil, onPaid: (() -> Void)? = nil) {
+    init(fixedAmount: Cents? = nil, title: String = "Add funds", breakdown: [PayLine] = [], note: String? = nil, onPaid: (() -> Void)? = nil) {
         self.fixedAmount = fixedAmount
         self.title = title
+        self.breakdown = breakdown
         self.note = note
         self.onPaid = onPaid
         _amount = State(initialValue: fixedAmount ?? Cents(10_000))
@@ -307,14 +312,36 @@ struct DepositSheet: View {
 
     var body: some View {
         NavigationStack {
-            SheetScaffold {
+            SheetScaffold(onHeight: { fittedHeight = $0 }) {
+                // A static amount (picked, not counted): the kit's price face.
                 Text(amount.formatted)
-                    .font(.ripValue)
+                    .brandPrice(34, relativeTo: .largeTitle)
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText(value: Double(amount.value)))
                     .animation(Motion.snappy, value: amount)
+                    .numberFit()
+                if !breakdown.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(Array(breakdown.enumerated()), id: \.offset) { i, line in
+                            LabeledContent {
+                                Text(line.value)
+                                    .font(.ripSubheadline.weight(line.emphasized ? .semibold : .regular).monospacedDigit())
+                                    .foregroundStyle(Theme.textPrimary)
+                            } label: {
+                                Text(line.label).font(.ripSubheadline).foregroundStyle(line.emphasized ? Theme.textPrimary : Theme.textSecondary)
+                            }
+                            .padding(.vertical, 12)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("\(line.label), \(line.value.replacingOccurrences(of: "−", with: "minus "))")
+                            if i < breakdown.count - 1 { Hairline() }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .surfaceCard()
+                }
                 if let note {
-                    Text(note).font(.ripSubheadline).foregroundStyle(Theme.textSecondary)
+                    Text(note).font(breakdown.isEmpty ? .ripSubheadline : .ripFootnote).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if fixedAmount == nil { picker }
                 if let error {
@@ -345,12 +372,10 @@ struct DepositSheet: View {
                         .disabled(working || !amountAllowed)
                 }
             }
-            .brandNavigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+            .sheetChrome(title, role: .task) { dismiss() }
             .growsWhileEditing(customFocused, detent: $detent) { customFocused = false }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
+        .fittedDetent(fittedHeight, selection: $detent)
         .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
         .sheet(item: $checkout) { c in
             CoinflowCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { onCheckout($0, depositId: c.depositId) }
@@ -380,7 +405,7 @@ struct DepositSheet: View {
                         .buttonStyle(SecondaryButtonStyle(compact: true))
                         .overlay {
                             if amount.value == p && custom.isEmpty {
-                                RoundedRectangle(cornerRadius: Theme.radiusSmall + 2, style: .continuous).strokeBorder(Theme.textPrimary, lineWidth: 1.5)
+                                RoundedRectangle(cornerRadius: Theme.radiusSmall + 2, style: .continuous).strokeBorder(Theme.positive, lineWidth: 1.5)
                             }
                         }
                     }

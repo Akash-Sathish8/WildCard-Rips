@@ -241,8 +241,8 @@ struct OddsRow: Codable, Hashable, Sendable {
     var probabilityPpmBy: [String: Int?]? = nil
 }
 
-/// The odds a player picks before a rip: same pack and price, different spread. Wild pays back a
-/// little more (docs/api-contract.md `Volatility`). Unknown values decode as Classic.
+/// The odds a player picks before a rip: same pack and price, different spread of item value
+/// across the tiers (docs/api-contract.md `Volatility`). Unknown values decode as Classic.
 enum Volatility: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
     case steady, classic, wild
 

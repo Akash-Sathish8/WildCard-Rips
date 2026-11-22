@@ -9,8 +9,8 @@ struct CollectorSearch: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 2) {
                         Text("@").foregroundStyle(Theme.textTertiary)
                         TextField("username", text: $query)
@@ -20,19 +20,26 @@ struct CollectorSearch: View {
                             .focused($focused)
                             .onSubmit(open)
                     }
-                } footer: {
-                    Text("Only collections their owners made public show up.")
+                    .ripInput(focused: focused)
+                    Text("Only public collections show up.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textTertiary)
+                    // Not a blank sheet under the field: what it's for.
+                    ContentUnavailableView {
+                        Label("Find a collector", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("Type a username to see their shelves.")
+                    }
+                    .padding(.top, 24)
                 }
-                .listRowBackground(Theme.surface)
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, 8)
             }
-            .themedForm()
-            .brandNavigationTitle("Find a collector")
-            .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.background)
+            .sheetChrome("Find a collector", role: .task, dismissLabel: "Close") { dismiss() }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Open", action: open).disabled(Username.formatProblem(query) != nil)
-                }
+                BarButtonItem(placement: .topBarTrailing, title: "View", prominent: true, disabled: Username.formatProblem(query) != nil, action: open)
             }
             .navigationDestination(item: $opened) { PublicCollectionView(username: $0.username) }
             .onAppear {
@@ -66,10 +73,13 @@ struct PublicCollectionView: View {
     @State private var reported = false
     @State private var reportError: String?
 
+    @State private var width: CGFloat = 0
+
     var body: some View {
+        let palette = ShelfPalette.dark
         ScrollView {
             if let collection {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Value").eyebrow()
                         Text(collection.totalValueCents.formatted)
@@ -78,44 +88,31 @@ struct PublicCollectionView: View {
                         Text(app.noun.count(collection.items.count))
                             .font(.ripFootnote)
                             .foregroundStyle(Theme.textTertiary)
-                    }
-                    .accessibilityElement(children: .combine)
-
-                    if reported {
-                        Label("Thanks. We'll take a look.", systemImage: "checkmark.circle.fill")
-                            .font(.ripFootnote)
-                            .foregroundStyle(Theme.textSecondary)
-                    } else if let reportError {
-                        Label(reportError, systemImage: "exclamationmark.circle.fill")
-                            .font(.ripFootnote)
-                            .foregroundStyle(Theme.negative)
-                    }
-
-                    if collection.items.isEmpty {
-                        Text("No \(app.noun.many) yet.")
-                            .font(.ripSubheadline)
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 40)
-                    } else {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 16) {
-                            ForEach(collection.items) { entry in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    ItemFrontCard(item: entry.item, rarity: entry.rarity)
-                                    Text(entry.item.title)
-                                        .font(.ripFootnote.weight(.semibold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                        .lineLimit(2)
-                                    Text(entry.packName)
-                                        .font(.ripCaption)
-                                        .foregroundStyle(Theme.textTertiary)
-                                }
-                                .accessibilityElement(children: .combine)
-                            }
+                        if reported {
+                            Label("Thanks. We'll take a look.", systemImage: "checkmark.circle.fill")
+                                .font(.ripFootnote)
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.top, 8)
+                        } else if let reportError {
+                            Label(reportError, systemImage: "exclamationmark.circle.fill")
+                                .font(.ripFootnote)
+                                .foregroundStyle(Theme.negative)
+                                .padding(.top, 8)
                         }
                     }
+                    .accessibilityElement(children: .combine)
+                    .padding(.horizontal, Theme.margin)
+                    .padding(.top, 4)
+
+                    // The same shelves as your own collection, read-only.
+                    if width > 0 {
+                        CollectionShelves(pulls: collection.items, loaded: true, metrics: ShelfMetrics(width: width),
+                                          palette: palette, isOwn: false) { _ in }
+                    }
                 }
-                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .padding(.bottom, 24)
             } else if let error {
                 ContentUnavailableView(error, systemImage: "person.crop.circle.badge.questionmark")
                     .padding(.top, 60)
@@ -123,10 +120,14 @@ struct PublicCollectionView: View {
                 ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
             }
         }
-        .background(Theme.background)
-        .navigationTitle("@\(username)")
+        .hardTopScrollEdge()
+        .background { ShelfWall(palette: palette).ignoresSafeArea() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // A handle in the system face: Russo One is caps-only, and @names are lower case.
+            ToolbarItem(placement: .principal) {
+                Text("@\(username)").font(.ripHeadline).foregroundStyle(Theme.textPrimary).lineLimit(1)
+            }
             if collection != nil, username != app.user?.username {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

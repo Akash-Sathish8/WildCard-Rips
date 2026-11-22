@@ -68,18 +68,19 @@ struct RarityChip: View {
     }
 }
 
-/// Balance pill shown in nav bars; counts smoothly when the balance changes.
-/// With an action (Add funds), it's a button.
+/// The balance pill: one look everywhere (nav bars, the rip stage). Counts smoothly when the
+/// balance changes. With an action (Add funds), it's a button. In a navigation bar, place it with
+/// `BalanceToolbarItem` so iOS doesn't wrap it in a second, grey glass capsule.
 struct BalancePill: View {
     let balance: Cents
-    /// Draw our own capsule. Off inside navigation toolbars, where iOS supplies the glass container.
+    /// Kept for call sites; the pill always draws its own capsule now.
     var framed = true
     var action: (() -> Void)? = nil
 
     var body: some View {
         if let action {
             Button(action: action) { pill }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
                 .accessibilityHint("Add funds")
         } else {
             pill
@@ -98,10 +99,10 @@ struct BalancePill: View {
                 .lineLimit(1)
                 .fixedSize()
         }
-        .padding(.horizontal, framed ? 12 : 4)
-        .frame(height: 34)
-        .background { if framed { Capsule().fill(Theme.surfaceRaised) } }
-        .overlay { if framed { Capsule().strokeBorder(Theme.hairline) } }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .background(Theme.surfaceRaised, in: .capsule)
+        .overlay { Capsule().strokeBorder(Theme.line) }
         .animation(Motion.standard, value: balance)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Balance \(balance.formatted)")
@@ -114,7 +115,8 @@ struct SectionHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title).font(.ripHeadline).foregroundStyle(Theme.textPrimary)
+            // The kit's one section label: sage small caps.
+            Text(title).eyebrow().accessibilityAddTraits(.isHeader)
             Spacer()
             if let trailing { Text(trailing).font(.ripFootnote).foregroundStyle(Theme.textTertiary) }
         }

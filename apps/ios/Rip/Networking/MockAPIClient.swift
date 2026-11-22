@@ -59,7 +59,7 @@ final class MockAPIClient: APIClient {
     init(start: Start) {
         account = Self.account(start)
         passwords[Self.demoEmail] = "wildcard-demo"
-        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: balance, createdAt: Date().addingTimeInterval(-86_400)))
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Added funds", amountCents: balance, createdAt: Date().addingTimeInterval(-86_400)))
     }
 
     var isAuthenticated: Bool { signedIn }
@@ -487,7 +487,7 @@ final class MockAPIClient: APIClient {
         let fragrance = itemFor(itemId: draw.selectedItemId, pack: pack)
         balance = balance - price
         unplayed = unplayed > price ? unplayed - price : .zero
-        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "pack_purchase", description: pack.name, amountCents: Cents(-price.value), createdAt: now()))
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "pack_purchase", description: "\(pack.name) pack", amountCents: Cents(-price.value), createdAt: now()))
 
         let pullId = UUID().uuidString.lowercased()
         let card = MockCatalog.card(for: fragrance, id: "\(draw.selectedItemId)")
@@ -551,7 +551,7 @@ final class MockAPIClient: APIClient {
         hasDeposited = true
         balance = balance + amount
         unplayed = unplayed + amount
-        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Deposit", amountCents: amount, createdAt: now()))
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Added funds", amountCents: amount, createdAt: now()))
         let info = DepositInfo(id: UUID().uuidString, status: "succeeded", amountCents: amount)
         deposits[info.id] = info
         return DepositResponse(deposit: info, checkoutUrl: nil, balanceCents: balance)
@@ -710,6 +710,17 @@ final class MockAPIClient: APIClient {
         MockCatalog.rarity(fmv: Cents(itemFor(itemId: itemId, pack: pack).fmv), price: Cents(pack.price))
     }
 
+    /// Top pulls as the server picks them (core `showcase`): one per product, most valuable first,
+    /// led by the bottles only this shelf has, so For Him and For Her don't show the same three.
+    private func showcase(pack: MockCatalog.Pack, odds: [OddsRow]) -> [ItemCard] {
+        let elsewhere = Set(catalog.filter { $0.audience != pack.audience }.flatMap { $0.pool.map { $0.item.title } })
+        var seen = Set<String>()
+        let distinct = odds.sorted { $0.item.fmvCents > $1.item.fmvCents }.filter { seen.insert($0.item.title).inserted }
+        let own = distinct.filter { !elsewhere.contains($0.item.title) }
+        let shared = distinct.filter { elsewhere.contains($0.item.title) }
+        return Array((own + shared).prefix(3).map(\.item))
+    }
+
     private func detail(for pack: MockCatalog.Pack) -> PackDetail {
         let price = Cents(pack.price)
         let total = pack.pool.reduce(0) { $0 + $1.weight }
@@ -757,7 +768,7 @@ final class MockAPIClient: APIClient {
             id: pack.id, slug: pack.slug, name: pack.name, description: pack.description, categoryId: "fragrances", tier: pack.tier,
             shelf: pack.audience, shelfLabel: pack.audience == "her" ? "For Her" : "For Him", palette: pack.audience == "her" ? "rose" : "standard",
             priceCents: price, imageUrl: nil, status: .active, evCents: ev, evRatioBps: evBps, poolSize: pack.pool.count,
-            chanceAtLeastPricePpm: atLeast * 1_000_000 / total, topItems: Array(odds.prefix(3).map(\.item)),
+            chanceAtLeastPricePpm: atLeast * 1_000_000 / total, topItems: showcase(pack: pack, odds: odds),
             totalWeight: String(total), evBand: EvBand(targetBps: 9_000, lowBps: 8_500, highBps: 9_500),
             odds: leveledOdds, rarityOdds: rarityOdds, fairness: signedIn ? fairness : nil,
             volatilities: options, rarityOddsBy: rarityBy

@@ -28,7 +28,10 @@ struct ProfileView: View {
                             if displayName != app.user?.email {
                                 Text(app.user?.email ?? "").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                             }
-                            Text(kycLabel).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                            // Only a status worth knowing; "not verified" before any withdrawal is just noise.
+                            if let kycLabel {
+                                Text(kycLabel).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                            }
                         }
                     }
                     .listRowBackground(Theme.surface)
@@ -39,12 +42,13 @@ struct ProfileView: View {
                         LabeledContent {
                             Text(app.user?.username.map { "@\($0)" } ?? "Choose").lineLimit(1)
                         } label: {
-                            Label("Username", systemImage: "at")
+                            Label("Username", systemImage: "at").labelStyle(.fixedIcon)
                         }
                     }
                     Toggle(isOn: Binding(get: { app.user?.isCollectionPublic ?? false }, set: { new in Task { await setPublic(new) } })) {
-                        Label("Public collection", systemImage: "person.2")
+                        Label("Public collection", systemImage: "person.2").labelStyle(.fixedIcon)
                     }
+                    .tint(Theme.positive)
                     .disabled(app.user?.username == nil || savingVisibility)
                 } footer: {
                     if let visibilityError {
@@ -59,13 +63,13 @@ struct ProfileView: View {
 
                 Section {
                     Toggle(isOn: Binding(get: { !soundOff }, set: { Sounds.shared.isOn = $0; soundOff = !$0 })) {
-                        Label("Sound", systemImage: "speaker.wave.2")
+                        Label("Sound", systemImage: "speaker.wave.2").labelStyle(.fixedIcon)
                     }
                     Toggle(isOn: Binding(get: { !hapticsOff }, set: { on in
                         hapticsOff = !on
                         if on { Haptics.shared.select() }
                     })) {
-                        Label("Haptics", systemImage: "iphone.radiowaves.left.and.right")
+                        Label("Haptics", systemImage: "iphone.radiowaves.left.and.right").labelStyle(.fixedIcon)
                     }
                 }
                 .tint(Theme.positive)
@@ -73,11 +77,11 @@ struct ProfileView: View {
 
                 Section {
                     Button { showHowItWorks = true } label: {
-                        DisclosureLabel("How Wildcard works", systemImage: "sparkles.rectangle.stack")
+                        DisclosureLabel("How it works", systemImage: "sparkles.rectangle.stack")
                     }
                     .foregroundStyle(Theme.textPrimary)
                     NavigationLink(value: ProfileRoute.fairness) {
-                        Label("Provable Odds", systemImage: "checkmark.shield")
+                        Label("Provable Odds", systemImage: "checkmark.shield").labelStyle(.fixedIcon)
                     }
                     Button { editingAddress = true } label: {
                         Label {
@@ -96,7 +100,7 @@ struct ProfileView: View {
                     }
                     .foregroundStyle(Theme.textPrimary)
                     NavigationLink(value: ProfileRoute.shipments) {
-                        Label("Shipments", systemImage: "shippingbox")
+                        Label("Shipments", systemImage: "shippingbox").labelStyle(.fixedIcon)
                     }
                 }
                 .listRowBackground(Theme.surface)
@@ -116,10 +120,13 @@ struct ProfileView: View {
                 }
                 .listRowBackground(Theme.surface)
             }
+            // Every row's icon in one column, so the titles line up (Haptics is wider than Sound).
+            .labelStyle(.fixedIcon)
             .deleteAccountConfirmation(isPresented: $confirmingDelete)
             .hapticFeedback(.warning, trigger: confirmingDelete) { _, now in now }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
+            .brandScreen()
             .brandNavigationTitle("Profile")
             .navigationDestination(for: ProfileRoute.self) { route in
                 switch route {
@@ -144,7 +151,7 @@ struct ProfileView: View {
                         app.update(user: user)
                         editingAddress = false
                     }
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editingAddress = false } } }
+                    .toolbar { SheetDismissItem(role: .task) { editingAddress = false } }
                 }
             }
         }
@@ -163,12 +170,12 @@ struct ProfileView: View {
         return "\(a.city), \(a.region)"
     }
 
-    private var kycLabel: String {
+    private var kycLabel: String? {
         switch app.user?.kycStatus {
         case .verified: "Identity verified"
         case .pending: "Verification in review"
         case .rejected: "Verification needs attention"
-        default: "Identity not verified yet"
+        default: nil
         }
     }
 
@@ -194,49 +201,58 @@ struct FairnessView: View {
     @State private var working = false
     @State private var error: String?
     @State private var proof: PullView?
+    @FocusState private var seedFocused: Bool
 
     var body: some View {
         List {
             Section {
                 if let f = app.fairness {
-                    ProofRow(label: "Active server seed hash", value: f.serverSeedHash)
-                    ProofRow(label: "Next nonce", value: "\(f.nextNonce)")
+                    ProofRow(label: "Locked seed (hash)", value: f.serverSeedHash)
+                    ProofRow(label: "Next pull number", value: "\(f.nextNonce)")
                 }
-                HStack {
-                    TextField("Client seed", text: $clientSeed)
-                        .font(.ripMono)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .onSubmit { if clientSeed != app.fairness?.clientSeed, !clientSeed.isEmpty { Task { await saveSeed() } } }
-                        .frame(minHeight: 44)
-                        // The row's separator starts under the field, not under Save.
-                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                    Button("Save") { Task { await saveSeed() } }
-                        .buttonStyle(.textAction)
-                        .frame(minWidth: 44)
-                        .disabled(clientSeed.isEmpty || clientSeed == app.fairness?.clientSeed || working)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Client seed").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                    HStack(spacing: 10) {
+                        TextField("Client seed", text: $clientSeed)
+                            .font(.ripMono)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .focused($seedFocused)
+                            .onSubmit { if clientSeed != app.fairness?.clientSeed, !clientSeed.isEmpty { Task { await saveSeed() } } }
+                            .ripInput(focused: seedFocused)
+                        Button("Save") { Task { await saveSeed() } }
+                            .buttonStyle(.secondaryCompact)
+                            .disabled(clientSeed.isEmpty || clientSeed == app.fairness?.clientSeed || working)
+                    }
                 }
-                Button("Rotate and reveal server seed") { Task { await rotate() } }
-                    .disabled(working)
+                .padding(.vertical, 6)
+                Button { Task { await rotate() } } label: {
+                    Label("Reveal seed and start a new one", systemImage: "arrow.triangle.2.circlepath")
+                        .foregroundStyle(Theme.positive)
+                        .frame(minHeight: 44, alignment: .leading)
+                }
+                .disabled(working)
                 if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
             } header: {
-                Text("Your seeds")
+                Text("Your seeds").eyebrow()
             } footer: {
-                Text("Rotating reveals your current seed so you can check past pulls, then starts a new one.")
+                Text("Reveals the seed behind your past pulls so you can check them, then starts a new one.")
             }
             .listRowBackground(Theme.surface)
 
             if let revealed {
-                Section("Just revealed") {
+                Section {
                     ProofRow(label: "Server seed", value: revealed.serverSeed)
                     VerifyRow(ok: FairnessVerifier.sha256Hex(revealed.serverSeed) == revealed.serverSeedHash,
                               text: "sha256 matches the hash you were shown (\(revealed.noncesUsed) pulls)")
+                } header: {
+                    Text("Just revealed").eyebrow()
                 }
                 .listRowBackground(Theme.surface)
             }
 
-            Section("Recent pulls") {
+            Section {
                 if pulls.isEmpty { Text("No pulls yet").foregroundStyle(Theme.textTertiary) }
                 ForEach(pulls) { pull in
                     Button { proof = pull } label: {
@@ -245,7 +261,7 @@ struct FairnessView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 // Two lines: the size is at the end of the name and matters.
                                 Text(pull.item.title).font(.ripSubheadline).foregroundStyle(Theme.textPrimary).lineLimit(2)
-                                Text("Nonce \(pull.fairness.nonce)").font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                                Text("Pull number \(pull.fairness.nonce)").font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             }
                             // The separator starts under the name (not under the status at the end).
                             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
@@ -253,10 +269,14 @@ struct FairnessView: View {
                             if let seed = pull.fairness.serverSeed {
                                 let report = FairnessVerifier.verify(pull.fairness, serverSeed: seed)
                                 if report.isValid || report.isFailed {
-                                    let ok = report.isValid
-                                    Label(ok ? "Verified" : "Mismatch", systemImage: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                                        .font(.ripCaption)
-                                        .foregroundStyle(ok ? Theme.positive : Theme.negative)
+                                    // One signal: the word in green. A mismatch keeps its icon, as a warning should.
+                                    if report.isValid {
+                                        Text("Verified").font(.ripCaption).foregroundStyle(Theme.positive)
+                                    } else {
+                                        Label("Mismatch", systemImage: "xmark.octagon.fill")
+                                            .font(.ripCaption)
+                                            .foregroundStyle(Theme.negative)
+                                    }
                                 } else {
                                     Text("Not checked").font(.ripCaption).foregroundStyle(Theme.textTertiary)
                                 }
@@ -266,11 +286,16 @@ struct FairnessView: View {
                         }
                     }
                 }
+            } header: {
+                Text("Recent pulls").eyebrow()
             }
             .listRowBackground(Theme.surface)
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+        .brandScreen()
+        // A pushed page: no tab bar under it.
+        .toolbar(.hidden, for: .tabBar)
         .brandNavigationTitle("Provable Odds")
         .navigationBarTitleDisplayMode(.inline)
         .task {

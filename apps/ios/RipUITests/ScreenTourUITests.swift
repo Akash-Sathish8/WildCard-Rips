@@ -21,6 +21,8 @@ final class ScreenTourUITests: XCTestCase {
         var wait: TimeInterval = 2.5
         /// Skip the audit (the vault stage is a canvas that animates).
         var audit = true
+        /// Wait for this accessibility identifier (then settle) instead of trusting the fixed wait.
+        var waitFor: String? = nil
     }
 
     private static let screens: [Screen] = {
@@ -46,10 +48,12 @@ final class ScreenTourUITests: XCTestCase {
             Screen(name: "pack-odds", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": "niche-reserve", "DEMO_SHEET": "odds"], wait: 3.5),
             Screen(name: "pack-fairness", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": "niche-reserve", "DEMO_SHEET": "fairness"], wait: 4.5),
             Screen(name: "pack-pay", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": "daily-wear", "DEMO_SHEET": "pay"], wait: 3.5),
-            Screen(name: "rip-decision", env: ["DEMO_SCREEN": "rip", "DEMO_PACK": "niche-reserve", "DEMO_RARITY": "legendary", "DEMO_TIME_SCALE": "0.25"], wait: 8, audit: false),
-            Screen(name: "rip-decision-common", env: ["DEMO_SCREEN": "rip", "DEMO_PACK": "daily-wear", "DEMO_RARITY": "common", "DEMO_TIME_SCALE": "0.25"], wait: 7, audit: false),
-            Screen(name: "rip-sold", env: ["DEMO_SCREEN": "rip", "DEMO_RIP_STAGE": "sold", "DEMO_RARITY": "epic", "DEMO_PACK": "niche-reserve", "DEMO_TIME_SCALE": "0.25"], wait: 10, audit: false),
-            Screen(name: "rip-vaulted", env: ["DEMO_SCREEN": "rip", "DEMO_RIP_STAGE": "vaulted", "DEMO_RARITY": "rare", "DEMO_TIME_SCALE": "0.25"], wait: 10, audit: false),
+            // The opening plays for 10 to 14 s before the panel: wait for the panel itself, then let the value land.
+            Screen(name: "rip-decision", env: ["DEMO_SCREEN": "rip", "DEMO_PACK": "niche-reserve", "DEMO_RARITY": "legendary"], wait: 2.5, audit: false, waitFor: "decision-panel"),
+            Screen(name: "rip-decision-common", env: ["DEMO_SCREEN": "rip", "DEMO_PACK": "daily-wear", "DEMO_RARITY": "common"], wait: 2.5, audit: false, waitFor: "decision-panel"),
+            Screen(name: "rip-decision-epic", env: ["DEMO_SCREEN": "rip", "DEMO_PACK": "designer-edit", "DEMO_RARITY": "epic"], wait: 2.5, audit: false, waitFor: "decision-panel"),
+            Screen(name: "rip-sold", env: ["DEMO_SCREEN": "rip", "DEMO_RIP_STAGE": "sold", "DEMO_RARITY": "epic", "DEMO_PACK": "niche-reserve"], wait: 2, audit: false, waitFor: "text:Sold back for"),
+            Screen(name: "rip-vaulted", env: ["DEMO_SCREEN": "rip", "DEMO_RIP_STAGE": "vaulted", "DEMO_RARITY": "rare"], wait: 2, audit: false, waitFor: "text:In your collection"),
             Screen(name: "rip-error", env: ["DEMO_SCREEN": "rip", "DEMO_RIP_STAGE": "error"], wait: 4, audit: false),
             Screen(name: "collection-empty", env: ["DEMO_SCREEN": "collection"]),
             Screen(name: "collection", env: ["DEMO_SCREEN": "collection", "DEMO_SEED_PULLS": "1"], wait: 3),
@@ -128,7 +132,16 @@ final class ScreenTourUITests: XCTestCase {
                 case "pseudo": app.launchArguments += ["-NSDoubleLocalizedStrings", "YES"]
                 default: break
                 }
+                // The volatility choice is remembered; every capture starts from the default (Classic).
+                app.launchArguments += ["-packs.volatility", "classic"]
                 app.launch()
+                if let id = screen.waitFor {
+                    let target = id.hasPrefix("text:")
+                        ? app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", String(id.dropFirst(5)))).firstMatch
+                        : app.descendants(matching: .any)[id].firstMatch
+                    let found = target.waitForExistence(timeout: 45)
+                    if !found { report.append("\(screen.name): never showed '\(id)'") }
+                }
                 Thread.sleep(forTimeInterval: screen.wait)
                 attach(app.screenshot(), "\(pass)-\(screen.name)")
 
@@ -137,8 +150,13 @@ final class ScreenTourUITests: XCTestCase {
                     findings += audit(app)
                 }
                 // Scrolling under the tab bar only matters on tab pages, not in sheets over them.
-                if screen.env["DEMO_SHEET"] == nil && !screen.name.hasPrefix("how-it-works") { findings += scrollAudit(app) }
-                if !findings.isEmpty { attach(app.screenshot(), "\(pass)-\(screen.name)~end") }
+                // Every scrolled tab page gets an end shot (content under the bars shows only there).
+                if screen.env["DEMO_SHEET"] == nil && !screen.name.hasPrefix("how-it-works") && !screen.name.hasPrefix("rip-") {
+                    findings += scrollAudit(app)
+                    attach(app.screenshot(), "\(pass)-\(screen.name)~end")
+                } else if !findings.isEmpty {
+                    attach(app.screenshot(), "\(pass)-\(screen.name)~end")
+                }
                 report += findings.map { "\(screen.name): \($0)" }
                 app.terminate()
             }
@@ -190,7 +208,8 @@ final class ScreenTourUITests: XCTestCase {
         var last = ""
         for _ in 0..<12 {
             scroller.swipeUp(velocity: .fast)
-            let now = scroller.debugDescription.count.description + "\(scroller.frame)"
+            // Cheap: a full debugDescription snapshot times out on busy screens (the Ace's foil animates).
+            let now = "\(scroller.frame)"
             let visible = app.staticTexts.allElementsBoundByIndex.last { $0.exists && $0.isHittable }?.label ?? ""
             if visible + now == last { break }
             last = visible + now

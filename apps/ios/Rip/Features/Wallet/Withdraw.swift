@@ -43,9 +43,7 @@ struct IdentitySheet: View {
                     .buttonStyle(.primary(loading: working))
                     .disabled(working || !valid)
             }
-            .brandNavigationTitle("Verify your ID")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+            .sheetChrome("Verify your ID", role: .task) { dismiss() }
             .growsWhileEditing(focused, detent: $detent) { focused = false }
         }
         .presentationDetents([.medium, .large], selection: $detent)
@@ -117,9 +115,7 @@ struct WithdrawSheet: View {
                         .disabled(working || !allowed)
                 }
             }
-            .brandNavigationTitle("Withdraw")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+            .sheetChrome("Withdraw", role: .task) { dismiss() }
             .growsWhileEditing(focused, detent: $detent) { focused = false }
         }
         .presentationDetents([.medium, .large], selection: $detent)

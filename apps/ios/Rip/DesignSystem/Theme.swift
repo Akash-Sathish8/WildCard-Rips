@@ -15,6 +15,11 @@ enum Theme {
         Color(dualColor(dark, light, darkAlpha, lightAlpha))
     }
 
+    /// The same dynamic colour for UIKit appearance proxies.
+    nonisolated static func dualUI(_ dark: UInt32, _ light: UInt32) -> UIColor {
+        dualColor(dark, light, 1, 1)
+    }
+
     // Surfaces (kit vault-black, deep-vault, surface, line | ivory, white card, champagne)
     static let background = dual(0x050806, 0xF5EEE0)
     static let surface = dual(0x0B2216, 0xFFFBF3)
@@ -64,6 +69,10 @@ enum Theme {
     static let stageText = Color(hex: 0xF2F5F3)
     static let stageSecondary = Color(hex: 0xA7B3AC)
     static let stageHairline = Color.white.opacity(0.10)
+
+    /// The one side margin: tab pages, sheets, onboarding, footers (system grouped rows inset by
+    /// the same 16 on iPhone, so buttons line up with the fields above them).
+    static let margin: CGFloat = 16
 
     static let radiusSmall: CGFloat = 8
     static let radius: CGFloat = 14

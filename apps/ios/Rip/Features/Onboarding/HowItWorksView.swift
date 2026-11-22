@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Step 4: what Wildcard is, in five swipeable pages (system page view and dots).
-/// The last onboarding step; the same view opens from Profile ("How Wildcard works").
+/// The last onboarding step; the same view opens from Profile ("How it works").
 /// The art is the app's own pieces: pack faces, the rip stage, the proof row.
 struct HowItWorksView: View {
     enum Presentation { case onboarding, sheet }
@@ -28,7 +28,7 @@ struct HowItWorksView: View {
         [
             Page(id: 0, title: "Pick a pack", body: "Rip a pack. Keep the hit. Ship it home.", art: .packs),
             Page(id: 1, title: "Rip it open", body: "Each rip pulls one \(noun.one) by the pack's odds.", art: .rip),
-            Page(id: 2, title: "Keep, sell, or ship", body: "Keep it, sell it back for instant credit, or ship it home.", art: .choices),
+            Page(id: 2, title: "Keep, sell back, or ship", body: "Keep it, sell it back for instant credit, or ship it home.", art: .choices),
             Page(id: 3, title: "Verified real", body: "Every \(noun.one) is real and authenticated.", art: .verified),
             Page(id: 4, title: "Provable Odds", body: "Every pull is locked before you pay. Check it yourself.", art: .fair),
         ]
@@ -52,7 +52,7 @@ struct HowItWorksView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if presentation == .sheet {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { Task { await onFinish() } } }
+                SheetDismissItem(role: .info) { Task { await onFinish() } }
             }
         }
         .onboardingFooter {
@@ -118,7 +118,7 @@ private struct PageView: View {
                             .padding(.top, 14)
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, Theme.margin)
                 .padding(.top, 8)
                 .padding(.bottom, 56) // room for the page dots
             }
@@ -232,7 +232,7 @@ private struct ChoicesArt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            choice("Keep", "Stored in your collection", "cabinet.fill", Rarity.epic.color)
+            choice("Keep", "Stored in your collection", "cabinet.fill", Theme.positive)
             Hairline()
             choice("Sell back", "Instant credit", "arrow.uturn.backward.circle.fill", Theme.ice)
             Hairline()

@@ -39,7 +39,7 @@ struct AboutYouStep: View {
                     .focused($focus, equals: .last)
                 }
             } header: {
-                Text("Legal name")
+                Text("Legal name").eyebrow()
             } footer: {
                 Text("Must match ID, verified before withdrawal.")
             }
@@ -59,7 +59,7 @@ struct AboutYouStep: View {
                     }
                 }
             } header: {
-                Text("Birthday")
+                Text("Birthday").eyebrow()
             } footer: {
                 Text("You must be 18 or older.")
             }

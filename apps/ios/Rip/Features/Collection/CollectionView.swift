@@ -21,7 +21,7 @@ struct CollectionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Theme.margin)
                         .padding(.top, 4)
                     if let error, holdings == nil {
                         ErrorState(message: error) { Task { await load() } }
@@ -40,7 +40,7 @@ struct CollectionView: View {
             .brandNavigationTitle("Collection")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Find a collector", systemImage: "person.2") { findingCollector = true }
+                    Button("Find a collector", systemImage: "magnifyingglass") { findingCollector = true }
                 }
                 if VaultFlags.ar, let items = holdings?.items, items.contains(where: { $0.item.imageUrl != nil }) {
                     ToolbarItem(placement: .topBarLeading) {
@@ -55,7 +55,7 @@ struct CollectionView: View {
                         .disabled(buildingShelf)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { addingFunds = true } }
+                BalanceToolbarItem(balance: app.balance) { addingFunds = true }
             }
             .sheet(isPresented: $findingCollector) { CollectorSearch() }
             .fullScreenCover(item: $shelfAR) { file in ARQuickLookView(url: file.url).ignoresSafeArea() }
@@ -63,7 +63,7 @@ struct CollectionView: View {
             .sheet(isPresented: $choosingUsername) {
                 NavigationStack {
                     UsernameEditor { choosingUsername = false }
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosingUsername = false } } }
+                        .toolbar { SheetDismissItem(role: .task) { choosingUsername = false } }
                 }
             }
             .refreshable { await load() }
@@ -89,7 +89,7 @@ struct CollectionView: View {
             // The optional nudge: a username lets others find these shelves.
             if app.user?.username == nil, count > 0 {
                 Button { choosingUsername = true } label: {
-                    Label("Share your shelves", systemImage: "person.2")
+                    Label("Share your shelves", systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(.secondaryCompact)
                 .fixedSize()
@@ -114,6 +114,7 @@ struct CollectionView: View {
 /// One bottle from the collection: what it is, what it's worth, and what you can do with it.
 struct CollectionItemSheet: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @State var pull: PullView
     @State private var selling = false
@@ -128,13 +129,12 @@ struct CollectionItemSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
+                    // The card's label already reads brand, name and details: no title repeating it.
                     ItemFrontCard(item: pull.item, rarity: pull.rarity, glass: true).frame(width: 200)
-                        .accessibilityHidden(true)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(pull.item.title)
+                        .accessibilityAddTraits(.isHeader)
                         .padding(.top, 8)
-                    VStack(spacing: 4) {
-                        Text(pull.item.title).font(.ripProductHeadline).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.center)
-                        Text(pull.item.subtitle).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
-                    }
                     statusRow
                     HStack {
                         StatView(label: "Market value", value: pull.item.fmvCents.formatted)
@@ -144,7 +144,7 @@ struct CollectionItemSheet: View {
                     .surfaceCard()
 
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(pull.item.facts, id: \.label) { fact in
+                        ForEach(extraFacts, id: \.label) { fact in
                             HStack {
                                 Text(fact.label).font(.ripSubheadline).foregroundStyle(Theme.textSecondary)
                                 Spacer()
@@ -161,16 +161,10 @@ struct CollectionItemSheet: View {
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 
                     VStack(spacing: 10) {
-                        Button("Sell back \(pull.buyback.offerCents.formatted)") { Task { await sell() } }
-                            .buttonStyle(.primary(loading: selling))
-                            .disabled(!pull.buyback.available || selling)
-                        Text("\(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it.")
+                        Text("Sell back pays \(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it. Shipping is free on \(app.noun.many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
-                        Button("Ship it") { shipping = true }
-                            .buttonStyle(.secondary)
-                            .disabled(pull.status != .vaulted && pull.status != .revealed)
-                        Text("Free on \(app.noun.many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
-                            .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                         if VaultFlags.ar, let url = pull.item.imageUrl {
                             // Life-size in AR Quick Look; the model is made on the phone from the photo.
                             Button("View in AR") {
@@ -193,11 +187,27 @@ struct CollectionItemSheet: View {
                             .padding(.top, 4)
                     }
                 }
-                .padding(16)
+                .padding(Theme.margin)
             }
             .background(Theme.background)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            // The two things to do with it, pinned where every sheet's action sits.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                (typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
+                    // The money button gets the room; Ship it takes what its label needs.
+                    Button("Sell back \(pull.buyback.offerCents.formatted)") { Task { await sell() } }
+                        .buttonStyle(.primary(loading: selling))
+                        .disabled(!pull.buyback.available || selling)
+                    Button("Ship it") { shipping = true }
+                        .buttonStyle(.secondary)
+                        .disabled(pull.status != .vaulted && pull.status != .revealed)
+                        .fixedSize(horizontal: typeSize < .xxLarge, vertical: false)
+                }
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .background(Theme.background)
+            }
+            .sheetChrome("Your \(app.noun.one)", role: .info) { dismiss() }
             .sheet(isPresented: $showProof) { PullFairnessSheet(pull: pull) }
             .fullScreenCover(item: $bottleAR) { file in ARQuickLookView(url: file.url).ignoresSafeArea() }
             .task { if Demo.sheet == "ship", Demo.once("ship-sheet") { try? await Task.sleep(for: .milliseconds(500)); shipping = true } }
@@ -207,6 +217,16 @@ struct CollectionItemSheet: View {
                     app.holdingsChanged()
                 }
             }
+        }
+    }
+
+    /// Facts the card's label doesn't already show (brand, name, concentration, size are on it).
+    private var extraFacts: [ItemFact] {
+        let d = pull.item.display
+        let onLabel = [d.brand, d.name, d.detail].compactMap { $0?.lowercased() }
+        return pull.item.facts.filter { fact in
+            let v = fact.value.lowercased()
+            return !onLabel.contains { $0 == v || $0.contains(v) }
         }
     }
 

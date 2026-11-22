@@ -38,9 +38,7 @@ struct IdentityDetailsSheet: View {
                 }
             }
             .navigationDestination(for: Step.self) { _ in address }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            }
+            .toolbar { SheetDismissItem(role: .task) { dismiss() } }
         }
     }
 

@@ -37,7 +37,7 @@ struct PacksView: View {
                         }
                         .pickerStyle(.segmented)
                         .hapticFeedback(.selection, trigger: shelfKey)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, Theme.margin)
                         .padding(.top, 4)
                     }
 
@@ -64,9 +64,10 @@ struct PacksView: View {
             }
             .demoScrollAnchor()
             .background { background }
+            .brandScreen()
             .brandNavigationTitle("Packs")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { addingFunds = true } }
+                BalanceToolbarItem(balance: app.balance) { addingFunds = true }
             }
             .sheet(isPresented: $addingFunds) { DepositSheet() }
             .navigationDestination(for: String.self) { id in
@@ -236,8 +237,8 @@ private struct PackShelfInfo: View {
                         .foregroundStyle(theme.tierStyle)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text(pack.priceCents.formattedCompact)
-                        .brandDisplay(24, relativeTo: .title2, tracking: Brand.Tracking.price)
+                    Text(pack.priceCents.formatted)
+                        .brandPrice(24, relativeTo: .title2)
                         .foregroundStyle(Theme.textPrimary)
                 }
                 .frame(maxWidth: .infinity)
@@ -248,6 +249,13 @@ private struct PackShelfInfo: View {
             .buttonStyle(.pressable)
             .accessibilityLabel("\(pack.name), \(pack.priceCents.formatted)")
             .accessibilityHint("Opens the pack")
+
+            // The visible way in (tapping the box or the name works too).
+            Button("View pack", action: open)
+                .buttonStyle(.secondaryCompact)
+                .fixedSize()
+                .padding(.top, 12)
+                .accessibilityHidden(true)
 
             PageDots(count: count, index: index)
                 .padding(.top, 16)
@@ -290,16 +298,17 @@ private struct TopPulls: View {
                 ForEach(pack.topItems.prefix(3)) { item in
                     HStack(spacing: 9) {
                         BottleThumb(item: item, corner: 8).frame(width: 40)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(item.fmvCents.formattedCompact)
-                                .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(Theme.textPrimary)
-                                .numberFit()
+                        // The item first, then what it's worth.
+                        VStack(alignment: .leading, spacing: 3) {
                             Text(item.display.name)
                                 .font(.ripCaption)
-                                .foregroundStyle(Theme.textSecondary)
+                                .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Text(item.fmvCents.formatted)
+                                .brandPrice(13, relativeTo: .footnote)
+                                .foregroundStyle(Theme.textSecondary)
+                                .numberFit()
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

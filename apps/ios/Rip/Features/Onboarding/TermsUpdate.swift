@@ -38,7 +38,7 @@ struct TermsUpdateView: View {
                 }
             }
             .frame(maxWidth: 440)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Theme.margin)
             .padding(.vertical, 32)
             .frame(maxWidth: .infinity)
         }
@@ -57,7 +57,7 @@ struct TermsUpdateView: View {
                     .buttonStyle(.secondary)
             }
             .frame(maxWidth: 440)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Theme.margin)
             .padding(.top, 12)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity)

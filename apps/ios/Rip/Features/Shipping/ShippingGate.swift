@@ -52,13 +52,10 @@ struct ShipSheet: View {
             }
             .background(Theme.background)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    if editingAddress, quote?.blockedReason != .addressRequired {
-                        Button("Back") { editingAddress = false }
-                    } else {
-                        Button(shipped == nil ? "Cancel" : "Done") { dismiss() }
-                            .disabled(working)
-                    }
+                if editingAddress, quote?.blockedReason != .addressRequired {
+                    BarButtonItem(placement: .topBarLeading, title: "Back") { editingAddress = false }
+                } else if shipped == nil {
+                    SheetDismissItem(role: .task, disabled: working) { dismiss() }
                 }
             }
         }
@@ -68,7 +65,7 @@ struct ShipSheet: View {
     }
 
     private func confirm(_ quote: ShipQuote) -> some View {
-        ScrollView {
+        SheetScaffold {
             VStack(spacing: 20) {
                 ItemFrontCard(item: pull.item, rarity: pull.rarity).frame(width: 140).padding(.top, 8)
                     .accessibilityHidden(true)
@@ -85,7 +82,6 @@ struct ShipSheet: View {
                     .padding(16)
                     .frame(maxWidth: .infinity)
                     .surfaceCard()
-                    Button("Done") { dismiss() }.buttonStyle(.primary)
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(alignment: .top) {
@@ -127,14 +123,21 @@ struct ShipSheet: View {
                             .font(.ripFootnote).foregroundStyle(Theme.negative)
                     }
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative).multilineTextAlignment(.center) }
-
-                    Button("Ship it") { Task { await ship(quote) } }
-                        .buttonStyle(.primary(loading: working))
-                        .disabled(working || quote.blockedReason != nil)
                 }
             }
-            .padding(16)
+            .frame(maxWidth: .infinity)
+        } footer: {
+            // Pinned at the bottom, where every sheet's action sits.
+            if shipped != nil {
+                Button("Done") { dismiss() }.buttonStyle(.primary)
+            } else {
+                Button("Ship it") { Task { await ship(quote) } }
+                    .buttonStyle(.primary(loading: working))
+                    .disabled(working || quote.blockedReason != nil)
+            }
         }
+        .brandNavigationTitle("Ship to me")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func load() async {
@@ -176,6 +179,7 @@ struct ShipSheet: View {
 /// Every bottle the user asked us to ship, with tracking once it's on its way.
 struct ShipmentsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.selectTab) private var selectTab
     @State private var shipments: [Shipment]?
     @State private var error: String?
 
@@ -183,8 +187,17 @@ struct ShipmentsView: View {
         List {
             if let shipments {
                 if shipments.isEmpty {
-                    ContentUnavailableView("No shipments yet", systemImage: "shippingbox", description: Text("Ship \(app.noun.withArticle) from your collection."))
-                        .listRowBackground(Color.clear)
+                    ContentUnavailableView {
+                        Label("No shipments yet", systemImage: "shippingbox")
+                    } description: {
+                        Text("Ship \(app.noun.withArticle) from your collection.")
+                    } actions: {
+                        // The next step, not a dead end.
+                        Button("Go to collection") { selectTab(.collection) }
+                            .buttonStyle(.secondaryCompact)
+                            .fixedSize()
+                    }
+                    .listRowBackground(Color.clear)
                 }
                 ForEach(shipments) { s in
                     VStack(alignment: .leading, spacing: 4) {
@@ -220,6 +233,8 @@ struct ShipmentsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+        .brandScreen()
+        .toolbar(.hidden, for: .tabBar)
         .brandNavigationTitle("Shipments")
         .refreshable { await load() }
         .task { await load() }

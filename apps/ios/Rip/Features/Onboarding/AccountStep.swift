@@ -113,14 +113,14 @@ struct AccountStep: View {
             Text("18+. Availability varies by state.\n[Terms](\(Links.terms.absoluteString)) · [Privacy Policy](\(Links.privacy.absoluteString))")
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textTertiary)
-                .tint(Theme.textSecondary)
+                .tint(Theme.positive)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 16)
                 .padding(.bottom, 8)
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Theme.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
@@ -137,8 +137,8 @@ struct AccountStep: View {
     private var subtitle: String {
         switch mode {
         case .providers: "Keep, sell back, or ship."
-        case .email: "We'll email you a code to confirm."
-        case .code: "If \(normalizedEmail) can sign in, we sent it a code."
+        case .email: "Sign in or create an account."
+        case .code: "Check \(normalizedEmail) for a 6-digit code."
         case .forgot: "We'll email you a code to set a new password."
         case .reset: "If \(normalizedEmail) has an account, we sent it a code. Enter it and choose a new password."
         }
@@ -180,7 +180,9 @@ struct AccountStep: View {
             // Google's SwiftUI button has a fixed light/blue look with a drop shadow, so this is the
             // app's own secondary button carrying Google's official G (from the Google Sign-In SDK).
             Button { Task { await google() } } label: {
-                Label { Text("Continue with Google") } icon: { Image("GoogleG").resizable().frame(width: 18, height: 18) }
+                // Apple's button sets its own label (about 21 pt medium at this height, and it doesn't
+                // scale): Google's matches it, so the pair reads as one size.
+                Label { Text("Continue with Google").font(.system(size: 21, weight: .medium)) } icon: { Image("GoogleG").resizable().frame(width: 20, height: 20) }
             }
             .buttonStyle(SecondaryButtonStyle(isLoading: working == .google, systemType: true))
 
@@ -213,7 +215,7 @@ struct AccountStep: View {
                 .focused($focus, equals: .password)
                 .onSubmit { Task { await sendCode() } }
                 .ripInput(focused: focus == .password)
-            Text("New here? Choose at least 8 characters.")
+            Text("New here? Pick a password with 8+ characters.")
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textTertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)

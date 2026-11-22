@@ -30,41 +30,47 @@ struct PullFairnessSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                // Which pull this proves.
+                Section {
+                    Text(pull.item.title)
+                        .font(.ripHeadline)
+                        .foregroundStyle(Theme.textPrimary)
+                }
+                .listRowBackground(Theme.surface)
+
                 Section {
                     verification
                 } header: {
-                    Text("Verification")
-                }
-                .listRowBackground(Theme.surface)
-
-                Section("Proof") {
-                    ProofRow(label: "Server seed hash", value: pull.fairness.serverSeedHash)
-                    if let seed = pull.fairness.serverSeed { ProofRow(label: "Server seed", value: seed) }
-                    ProofRow(label: "Client seed", value: pull.fairness.clientSeed)
-                    ProofRow(label: "Nonce", value: String(pull.fairness.nonce))
-                    ProofRow(label: "HMAC-SHA256", value: pull.fairness.hmacHex)
-                    ProofRow(label: "Roll", value: "\(pull.fairness.roll) mod \(pull.fairness.totalWeight)")
-                    ProofRow(label: "Odds", value: (pull.volatility ?? .classic).label)
+                    Text("Verification").eyebrow()
                 }
                 .listRowBackground(Theme.surface)
 
                 Section {
-                    Text("We publish the server seed's hash before you buy. Your roll is HMAC-SHA256(server seed, \"client seed:nonce\") mod the pool's total weight, which picks the item. Rotating reveals the seed so you can confirm the result.")
+                    ProofRow(label: "Locked seed (hash)", value: pull.fairness.serverSeedHash)
+                    if let seed = pull.fairness.serverSeed { ProofRow(label: "Server seed", value: seed) }
+                    ProofRow(label: "Client seed", value: pull.fairness.clientSeed)
+                    ProofRow(label: "Pull number (nonce)", value: String(pull.fairness.nonce))
+                    ProofRow(label: "HMAC-SHA256", value: pull.fairness.hmacHex)
+                    ProofRow(label: "Draw", value: "\(pull.fairness.roll) mod \(pull.fairness.totalWeight)")
+                    ProofRow(label: "Odds", value: (pull.volatility ?? .classic).label)
+                } header: {
+                    Text("Proof").eyebrow()
+                }
+                .listRowBackground(Theme.surface)
+
+                Section {
+                    Text("We publish the seed's hash before you buy. Your draw is HMAC-SHA256(server seed, \"client seed:pull number\") mod the pool's total weight, which picks the item. Revealing the seed lets you confirm the result.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                 } header: {
-                    Text("How it works")
+                    Text("How it works").eyebrow()
                 }
                 .listRowBackground(Theme.surface)
             }
             // Themed like every other list (Provable Odds in Profile): no system grey.
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .brandNavigationTitle("Provable Odds")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
-            }
+            .sheetChrome("Pull proof", role: .info) { dismiss() }
         }
         .presentationDetents([.medium, .large])
         .task { await load() }
@@ -81,17 +87,17 @@ struct PullFairnessSheet: View {
             let report = FairnessVerifier.verify(pull.fairness, serverSeed: seed)
             let rolled: Bool? = report.hmacMatches.flatMap { h in report.rollMatches.map { h && $0 } }
             VerifyRow(ok: report.commitmentMatches, text: "Seed matches the hash shown before purchase")
-            VerifyRow(ok: rolled, text: "Roll recomputed: \(pull.fairness.roll) of \(pull.fairness.totalWeight)")
-            VerifyRow(ok: report.winnerMatches, text: "Roll picks this item from \(pull.fairness.poolSize) in the pool")
+            VerifyRow(ok: rolled, text: "Draw recomputed: \(pull.fairness.roll) of \(pull.fairness.totalWeight)")
+            VerifyRow(ok: report.winnerMatches, text: "This draw picks this item from \(pull.fairness.poolSize) in the pool")
             if report.isIncomplete {
-                retryRow(loadFailed ? "Couldn’t load this pull to re-run the roll." : "Pool not loaded, so the roll wasn’t re-run.")
+                retryRow(loadFailed ? "Couldn’t load this pull to re-run the draw." : "Pool not loaded, so the draw wasn’t re-run.")
             }
         } else if loadFailed {
             // The pull in hand may predate a rotate: don't claim the seed is still active.
             retryRow("Couldn’t load this pull to check it.")
         } else {
             Label {
-                Text("Rotate your seed in Profile > Provable Odds to check this pull.")
+                Text("Start a new seed in Profile > Provable Odds to check this pull.")
                     .font(.ripFootnote)
             } icon: {
                 Image(systemName: "lock").foregroundStyle(Theme.textTertiary)

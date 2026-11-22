@@ -52,7 +52,7 @@ struct DecisionPanel: View {
             actions
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, Theme.margin)
         .padding(.top, 22)
         .padding(.bottom, 12)
         .frame(maxHeight: maxHeight, alignment: .bottom)
@@ -314,8 +314,9 @@ private struct PanelSurface: View {
             .fill(Theme.surfaceRaised)
             .overlay {
                 // Glow spilling down from the reveal above.
+                // The kit's light (volt for the top tiers, mint below), not a rarity flood.
                 shape.fill(RadialGradient(
-                    colors: [rarity.color.opacity(rarity.isHit ? 0.20 : 0.08), .clear],
+                    colors: [(rarity >= .epic ? Color(hex: 0xE9FF8A) : Color(hex: 0x7CFFC4)).opacity(rarity.isHit ? 0.14 : 0.06), .clear],
                     center: UnitPoint(x: 0.5, y: 0), startRadius: 0, endRadius: 320
                 ))
             }

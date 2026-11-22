@@ -9,6 +9,15 @@ struct RipApp: App {
         // The system page dots (How it works) in the app's ink, in both themes.
         UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Theme.textPrimary)
         UIPageControl.appearance().pageIndicatorTintColor = UIColor(Theme.hairlineStrong)
+        // Segmented controls (For Him / For Her) on the kit's surface and line, not iOS grey:
+        // the track is surface, the selected segment the line colour, both with bone labels.
+        let segments = UISegmentedControl.appearance()
+        segments.backgroundColor = Theme.dualUI(0x111A15, 0xEFE5D1)
+        segments.selectedSegmentTintColor = Theme.dualUI(0x1E2E25, 0xFFFBF3)
+        let bone = Theme.dualUI(0xF2F5F3, 0x0E2A1D)
+        let muted = Theme.dualUI(0xA7B3AC, 0x44584C)
+        segments.setTitleTextAttributes([.foregroundColor: muted, .font: UIFont.systemFont(ofSize: 13, weight: .medium)], for: .normal)
+        segments.setTitleTextAttributes([.foregroundColor: bone, .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .selected)
         // Titles in the brand's display type: Russo One, caps (brandNavigationTitle), kit h1
         // tracking. Capped at the sizes the xxxLarge text cap would reach.
         let large = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: Brand.russoOne(30), maximumPointSize: 44)
@@ -134,6 +143,8 @@ struct MainTabs: View {
             }
         }
         .hapticFeedback(.selection, trigger: selection)
+        // The selected tab in Signal Green, the kit's active state.
+        .tint(Theme.positive)
         // For Her turns the Packs tab ivory, tab bar included; every other tab stays dark.
         .preferredColorScheme(selection == .packs ? app.packsLook : .dark)
         .environment(\.selectTab, SelectTabAction { selection = $0 })

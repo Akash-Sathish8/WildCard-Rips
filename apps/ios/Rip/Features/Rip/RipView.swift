@@ -57,7 +57,7 @@ struct RipView: View {
                     Spacer(minLength: 0)
                     if let error = model?.purchaseError {
                         PurchaseErrorView(error: error, onRetry: { retry() }, onAddFunds: onAddFunds, onClose: onClose)
-                            .padding(.horizontal, 24)
+                            .padding(.horizontal, Theme.margin)
                             .padding(.bottom, 24)
                             .transition(.opacity)
                     }
@@ -75,6 +75,7 @@ struct RipView: View {
                             onOfferExpired: { Task { await model.refreshOffer() } },
                             maxHeight: geo.size.height * 0.62
                         )
+                        .accessibilityIdentifier("decision-panel")
                         // Big enough to read, small enough that the details and actions fit.
                         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
@@ -121,21 +122,14 @@ struct RipView: View {
             // between the close button and the balance rather than cut short.
             ViewThatFits(in: .horizontal) {
                 titleStack.fixedSize().padding(.horizontal, max(56, pillWidth + 16) + 8)
-                titleStack.padding(.leading, 56 + 8).padding(.trailing, pillWidth + 16 + 8)
+                titleStack.padding(.leading, 12 + 44 + 8).padding(.trailing, pillWidth + 16 + 8)
             }
             HStack {
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(Theme.stageText)
-                        .frame(width: 36, height: 36)
-                        .background(Color.white.opacity(0.08), in: .circle)
-                        .overlay { Circle().strokeBorder(Theme.stageHairline) }
-                        // Drawn at 36, tappable at 44.
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
                 }
-                .buttonStyle(.pressable)
+                // Drawn at the full 44 pt, the same height as the balance pill across from it.
+                .buttonStyle(.stageIcon)
                 .accessibilityLabel("Close")
                 Spacer(minLength: 8)
                 // Money never truncates; the pack name gives way first.
@@ -270,9 +264,8 @@ private struct PurchaseErrorView: View {
                 if error.code == "PRICE_CHANGED" || error.code == "ODDS_CHANGED" {
                     // Never a blind retry at the old price or odds: back to the pack, which reloads them.
                     Button("Back to pack", action: onClose).buttonStyle(.primary)
-                } else {
-                    Button("Close", action: onClose).buttonStyle(.secondary)
                 }
+                // No Close here: the X in the top bar already closes.
             }
         }
         .padding(18)

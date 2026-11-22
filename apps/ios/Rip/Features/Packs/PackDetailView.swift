@@ -41,11 +41,15 @@ struct PackDetailView: View {
     @State private var showAllOdds = false
     @State private var showVolatility = false
     @State private var showFairness = false
+    /// The big pack name is on screen: the bar's title stays empty until it scrolls away.
+    @State private var headingVisible = true
     /// Steady / Classic / Wild, remembered for every pack.
     @AppStorage("packs.volatility") private var chosen: Volatility = .classic
+    /// DEMO_VOLATILITY: shown for this launch only, never written to the remembered choice.
+    @State private var demoLevel: Volatility?
 
     /// The level a rip uses here: the choice when this pack offers it, else Classic.
-    private func level(_ d: PackDetail) -> Volatility { d.effectiveLevel(chosen) }
+    private func level(_ d: PackDetail) -> Volatility { d.effectiveLevel(demoLevel ?? chosen) }
 
     var body: some View {
         ScrollView {
@@ -60,14 +64,18 @@ struct PackDetailView: View {
         .background(Theme.background)
         .demoScrollAnchor()
         .hardTopScrollEdge()
-        .brandNavigationTitle(detail?.name ?? "")
+        .brandNavigationTitle(headingVisible ? "" : detail?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { depositing = true } } }
+        // A pushed page with its own bottom bar: the tab bar would stack under the buy bar.
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar { BalanceToolbarItem(balance: app.balance) { depositing = true } }
         .safeAreaInset(edge: .bottom) { if let detail { buyBar(detail) } }
         .task { await load() }
+        // A balance that went stale (a rip or deposit elsewhere) must not send a short balance into the rip.
+        .task { await app.refresh() }
         .task {
             #if DEBUG
-            if let v = Demo.value("DEMO_VOLATILITY").flatMap(Volatility.init(rawValue:)), Demo.once("volatility") { chosen = v }
+            if let v = Demo.value("DEMO_VOLATILITY").flatMap(Volatility.init(rawValue:)) { demoLevel = v }
             if Demo.sheet == "odds" || Demo.sheet == "fairness", Demo.once("odds-sheet") {
                 while detail == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
                 try? await Task.sleep(for: .milliseconds(600))
@@ -110,12 +118,12 @@ struct PackDetailView: View {
             }
         }) {
             if let detail {
-                DepositSheet(fixedAmount: payAmount(detail), title: detail.name, note: payNote(detail)) { openAfterPay = true }
+                DepositSheet(fixedAmount: payAmount(detail), title: detail.name, breakdown: payLines(detail), note: payNote(detail)) { openAfterPay = true }
             }
         }
         .sheet(isPresented: $showVolatility) {
             if let detail {
-                VolatilitySheet(detail: detail, current: level(detail)) { chosen = $0 }
+                VolatilitySheet(detail: detail, current: level(detail)) { chosen = $0; demoLevel = nil }
             }
         }
         .sheet(isPresented: $showFairness) { FairnessInfoSheet(fairness: detail?.fairness ?? app.fairness) }
@@ -130,6 +138,12 @@ struct PackDetailView: View {
                 Text(d.name)
                     .brandDisplay(34, relativeTo: .largeTitle, tracking: Brand.Tracking.packName)
                     .foregroundStyle(PackTheme.forTier(d.tier, palette: d.palette).tierStyle)
+                    .accessibilityAddTraits(.isHeader)
+                    // With a dead band, so a title that changes the bar can never flip it back and forth.
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).maxY } action: { maxY in
+                        let visible = headingVisible ? maxY > -8 : maxY > 24
+                        if visible != headingVisible { withAnimation(Motion.fade) { headingVisible = visible } }
+                    }
                 if let desc = d.description {
                     Text(desc).font(.ripBody).foregroundStyle(Theme.textSecondary)
                 }
@@ -142,11 +156,14 @@ struct PackDetailView: View {
                 SectionHeader(title: "Every item", trailing: "\(d.poolSize) in pool")
                 // Lazy: big pools run to hundreds of bottles, each with a photo.
                 let groups = OddsGroup.of(d.odds)
-                LazyVStack(spacing: 0) {
-                    let rows = showAllOdds ? groups : Array(groups.prefix(6))
-                    ForEach(Array(rows.enumerated()), id: \.element.row.item.id) { i, group in
-                        OddsRowView(row: group.row, count: group.count)
-                        if i < rows.count - 1 { Hairline().padding(.leading, 60) }
+                let rows = showAllOdds ? groups : Array(groups.prefix(6))
+                Group {
+                    if showAllOdds {
+                        LazyVStack(spacing: 0) { oddsRows(rows) }
+                    } else {
+                        // The first six, plain: a lazy stack here re-placed its rows forever at the
+                        // largest text size once the page lost its tab bar (main thread pinned).
+                        VStack(spacing: 0) { oddsRows(rows) }
                     }
                 }
                 .surfaceCard()
@@ -158,22 +175,33 @@ struct PackDetailView: View {
                 }
             }
 
-            // How the odds on the board are locked and checked.
+            // How the odds on the board are locked and checked: a link, so it looks like one.
             Button { showFairness = true } label: {
-                HStack(spacing: 4) {
-                    Text("Provable Odds")
-                    Image(systemName: "info.circle")
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.shield")
+                    Text("Provable Odds").font(.ripSubheadline.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
                 }
-                .font(.ripFootnote.weight(.medium))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(Theme.positive)
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .surfaceCard()
                 .contentShape(.rect)
             }
             .buttonStyle(.pressable)
             .accessibilityHint("How pulls are verified")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Theme.margin)
         .padding(.bottom, 24)
+    }
+
+    @ViewBuilder
+    private func oddsRows(_ rows: [OddsGroup]) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.row.item.id) { i, group in
+            OddsRowView(row: group.row, count: group.count)
+            if i < rows.count - 1 { Hairline().padding(.leading, 60) }
+        }
     }
 
     private func buyBar(_ d: PackDetail) -> some View {
@@ -186,7 +214,10 @@ struct PackDetailView: View {
                         .brandDisplay(18, relativeTo: .headline, tracking: Brand.Tracking.price)
                         .foregroundStyle(Theme.textPrimary)
                         .numberFit()
-                    Text(affordable ? "Balance \(app.balance.formatted)" : "Balance too low").font(.ripFootnote).foregroundStyle(affordable ? Theme.textTertiary : Theme.caution).monospacedDigit().numberFit()
+                    // The balance itself is in the pill up top; say something here only when it falls short.
+                    if !affordable {
+                        Text("Balance too low").font(.ripFootnote).foregroundStyle(Theme.caution).numberFit()
+                    }
                 }
                 .fixedSize(horizontal: true, vertical: false)
                 if d.status == .paused {
@@ -212,13 +243,22 @@ struct PackDetailView: View {
         return short > Cents.minDeposit ? short : Cents.minDeposit
     }
 
-    private func payNote(_ d: PackDetail) -> String {
+    /// The pack's price and where the money comes from: "Jack pack $25.00 / From balance −$15.00 / Card $10.00".
+    private func payLines(_ d: PackDetail) -> [PayLine] {
         let pay = payAmount(d)
-        // What the balance puts in (the rest of the price), and what's left over afterwards.
         let fromBalance = d.priceCents > pay ? d.priceCents - pay : .zero
+        var lines = [PayLine(label: "\(d.name.capitalized) pack", value: d.priceCents.formatted)]
+        if fromBalance > .zero { lines.append(PayLine(label: "From balance", value: "−\(fromBalance.formatted)")) }
+        lines.append(PayLine(label: "Card", value: pay.formatted, emphasized: true))
+        return lines
+    }
+
+    /// Only when the card minimum pays more than the pack needs: why, and where the rest goes.
+    private func payNote(_ d: PackDetail) -> String? {
+        let pay = payAmount(d)
         let left = app.balance + pay - d.priceCents
-        let base = fromBalance > .zero ? "Covers the \(d.priceCents.formatted) pack with \(fromBalance.formatted) from your balance." : "Covers the \(d.priceCents.formatted) pack."
-        return left > .zero ? "\(base) \(left.formatted) stays in your balance." : base
+        guard left > .zero else { return nil }
+        return "Card minimum is \(Cents.minDeposit.formatted). \(left.formatted) stays in your balance."
     }
 
     private func load() async {

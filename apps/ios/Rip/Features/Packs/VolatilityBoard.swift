@@ -175,9 +175,7 @@ struct VolatilityPanel: View {
         let choosable = detail.volatilityOptions.filter(\.available).count > 1
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                Text("Volatility")
-                    .brandDisplay(15, relativeTo: .headline, tracking: Brand.Tracking.label * 0.5)
-                    .foregroundStyle(Theme.textPrimary)
+                Text("Volatility").eyebrow().accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if choosable {
                     Button(action: onChange) {
@@ -226,63 +224,46 @@ struct VolatilitySheet: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .center) {
-                    Text("Choose your volatility")
-                        .brandDisplay(22, relativeTo: .title2)
-                        .foregroundStyle(Theme.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 12)
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .frame(width: 36, height: 36)
-                            .background(Theme.surfaceRaised, in: .circle)
-                            .overlay { Circle().strokeBorder(Theme.hairlineStrong) }
-                            .frame(width: 44, height: 44)
-                            .contentShape(.circle)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    segments
+
+                    HStack(spacing: 10) {
+                        VolatilityMeter(level: preview)
+                        Text(preview.caption)
+                            .font(.ripBody)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.pressable)
-                    .accessibilityLabel("Close")
-                }
+                    .animation(Motion.fade, value: preview)
 
-                segments
+                    VolatilityBoard(detail: detail, level: preview)
 
-                HStack(spacing: 10) {
-                    VolatilityMeter(level: preview)
-                    Text(preview.caption)
-                        .font(.ripBody)
-                        .foregroundStyle(Theme.textSecondary)
+                    Text("Each tier's value range stays the same. Only the odds change. Odds update with inventory.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .animation(Motion.fade, value: preview)
-
-                VolatilityBoard(detail: detail, level: preview)
-
-                Text("Each tier's value range stays the same. Only the odds change. Odds update with inventory.")
-                    .font(.ripFootnote)
-                    .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-            .padding(.bottom, 12)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaInset(edge: .bottom) {
-            Button(preview == current ? "Keep \(preview.label)" : "Apply \(preview.label)") {
-                onApply(preview)
-                dismiss()
+            .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom) {
+                Button(preview == current ? "Keep \(preview.label)" : "Apply \(preview.label)") {
+                    onApply(preview)
+                    dismiss()
+                }
+                .buttonStyle(.primary)
+                .padding(.horizontal, Theme.margin)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+                .background(Theme.background)
             }
-            .buttonStyle(.primary)
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 8)
             .background(Theme.background)
+            .sheetChrome("Volatility", role: .task) { dismiss() }
         }
-        .background(Theme.background)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.background)

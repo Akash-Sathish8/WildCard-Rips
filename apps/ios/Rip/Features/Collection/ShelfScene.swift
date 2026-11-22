@@ -1,15 +1,27 @@
 import SwiftUI
 
+/// Anything that stands on a shelf: your pulls, or the items of someone's public collection.
+nonisolated protocol ShelfEntry: Identifiable where ID == String {
+    var item: ItemCard { get }
+    var rarity: Rarity { get }
+}
+
+extension PullView: ShelfEntry {}
+extension PublicCollectionItem: ShelfEntry {}
+
 /// The shelves: every bottle you own, four to a shelf. The wall gains a shelf as the
-/// collection grows, and scrolls with the page.
-struct CollectionShelves: View {
+/// collection grows, and scrolls with the page. Someone else's public collection stands on the
+/// same shelves (read-only: `isOwn` false), so the two look like the same thing.
+struct CollectionShelves<Entry: ShelfEntry>: View {
     @Environment(AppModel.self) private var app
-    let pulls: [PullView]
+    let pulls: [Entry]
     /// False until the first load lands; the shelves stand empty meanwhile.
     let loaded: Bool
     let metrics: ShelfMetrics
     let palette: ShelfPalette
-    var onSelect: (PullView) -> Void
+    /// Your own shelves (empty: the way to fill them); false for someone else's.
+    var isOwn = true
+    var onSelect: (Entry) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.selectTab) private var selectTab
@@ -39,14 +51,16 @@ struct CollectionShelves: View {
             ProgressView().tint(palette.wallText)
         } else if pulls.isEmpty {
             VStack(spacing: 12) {
-                Text("\(app.noun.many.capitalized) you keep stand here.")
+                Text(isOwn ? "Your \(app.noun.many) live here." : "No \(app.noun.many) yet.")
                     .font(.ripSubheadline)
                     .foregroundStyle(palette.wallText)
                     .multilineTextAlignment(.center)
                 // The next step, not a dead end.
-                Button("Rip a pack") { selectTab(.packs) }
-                    .buttonStyle(.secondaryCompact)
-                    .fixedSize()
+                if isOwn {
+                    Button("Rip a pack") { selectTab(.packs) }
+                        .buttonStyle(.secondaryCompact)
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, 32)
         }
@@ -54,14 +68,14 @@ struct CollectionShelves: View {
 }
 
 /// One shelf, the wall above it, and the bottles standing on it.
-private struct ShelfRow: View {
-    let pulls: [PullView]
+private struct ShelfRow<Entry: ShelfEntry>: View {
+    let pulls: [Entry]
     let index: Int
     let metrics: ShelfMetrics
     let palette: ShelfPalette
     let visible: Bool
     let reduceMotion: Bool
-    var onSelect: (PullView) -> Void
+    var onSelect: (Entry) -> Void
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -94,8 +108,8 @@ private struct ShelfRow: View {
 }
 
 /// A bottle standing on a shelf. Tap it for its page.
-private struct ShelfBottle: View {
-    let pull: PullView
+private struct ShelfBottle<Entry: ShelfEntry>: View {
+    let pull: Entry
     let palette: ShelfPalette
     var action: () -> Void
 

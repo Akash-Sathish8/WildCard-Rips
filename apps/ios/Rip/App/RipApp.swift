@@ -115,6 +115,7 @@ struct RootView: View {
 
 struct MainTabs: View {
     enum TabID: Hashable { case packs, collection, wallet, profile }
+    @Environment(AppModel.self) private var app
     @State private var selection: TabID = MainTabs.initialTab
 
     var body: some View {
@@ -133,6 +134,8 @@ struct MainTabs: View {
             }
         }
         .hapticFeedback(.selection, trigger: selection)
+        // For Her turns the Packs tab ivory, tab bar included; every other tab stays dark.
+        .preferredColorScheme(selection == .packs ? app.packsLook : .dark)
     }
 
     private static var initialTab: TabID {

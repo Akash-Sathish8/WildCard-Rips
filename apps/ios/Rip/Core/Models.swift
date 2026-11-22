@@ -261,7 +261,7 @@ enum Volatility: String, Codable, Hashable, Sendable, CaseIterable, Identifiable
         switch self {
         case .steady: "Most pulls land near the price."
         case .classic: "The standard odds."
-        case .wild: "Long shots at the top items. Pays back a bit more."
+        case .wild: "More weight on the top tiers."
         }
     }
 

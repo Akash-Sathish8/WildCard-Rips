@@ -404,21 +404,21 @@ private struct CapView: View {
 
 // MARK: - Thumbnail
 
-/// Small product tile for lists and odds: a bottle on a dark plate, the same in
-/// light and dark mode (like a product photo).
+/// Small product tile for lists and odds: a bottle on a dark plate (like a product photo); on the
+/// ivory look the plate is the box window's forest green, rimmed in gold.
 struct BottleThumb: View {
     let item: ItemCard
     var corner: CGFloat = 8
 
     var body: some View {
         ZStack {
-            Color(hex: 0x16161A)
+            Theme.dual(0x16161A, 0x0F3D2B)
             RadialGradient(colors: [item.stageTint.opacity(0.22), .clear], center: UnitPoint(x: 0.5, y: 0.6), startRadius: 0, endRadius: 40)
             ItemVisual(item: item).padding(.vertical, 5)
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(.rect(cornerRadius: corner, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Color.white.opacity(0.08)) }
+        .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Theme.dual(0xFFFFFF, 0xC9A24E, dark: 0.08, light: 0.6)) }
         .accessibilityHidden(true)
     }
 }

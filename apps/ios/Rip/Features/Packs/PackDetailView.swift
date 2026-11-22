@@ -39,7 +39,8 @@ struct PackDetailView: View {
     @State private var paying = false
     @State private var openAfterPay = false
     @State private var showAllOdds = false
-    @State private var showOdds = false
+    @State private var showVolatility = false
+    @State private var showFairness = false
     /// Steady / Classic / Wild, remembered for every pack.
     @AppStorage("packs.volatility") private var chosen: Volatility = .classic
 
@@ -68,8 +69,9 @@ struct PackDetailView: View {
             #if DEBUG
             if let v = Demo.value("DEMO_VOLATILITY").flatMap(Volatility.init(rawValue:)), Demo.once("volatility") { chosen = v }
             if Demo.sheet == "odds" || Demo.sheet == "fairness", Demo.once("odds-sheet") {
+                while detail == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
                 try? await Task.sleep(for: .milliseconds(600))
-                showOdds = true
+                if Demo.sheet == "fairness" { showFairness = true } else { showVolatility = true }
             }
             if Demo.sheet == "pay", Demo.once("pay-sheet") {
                 while detail == nil, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
@@ -111,9 +113,12 @@ struct PackDetailView: View {
                 DepositSheet(fixedAmount: payAmount(detail), title: detail.name, note: payNote(detail)) { openAfterPay = true }
             }
         }
-        .sheet(isPresented: $showOdds) {
-            if let detail { PackOddsSheet(detail: detail, level: level(detail), fairness: detail.fairness ?? app.fairness) }
+        .sheet(isPresented: $showVolatility) {
+            if let detail {
+                VolatilitySheet(detail: detail, current: level(detail)) { chosen = $0 }
+            }
         }
+        .sheet(isPresented: $showFairness) { FairnessInfoSheet(fairness: detail?.fairness ?? app.fairness) }
     }
 
     @ViewBuilder
@@ -130,7 +135,7 @@ struct PackDetailView: View {
                 }
             }
 
-            volatilityPicker(d)
+            VolatilityPanel(detail: d, level: level(d)) { showVolatility = true }
 
             // Every bottle in the pack
             VStack(alignment: .leading, spacing: 12) {
@@ -153,10 +158,10 @@ struct PackDetailView: View {
                 }
             }
 
-            // The odds, one tap away.
-            Button { showOdds = true } label: {
+            // How the odds on the board are locked and checked.
+            Button { showFairness = true } label: {
                 HStack(spacing: 4) {
-                    Text("Odds by tier")
+                    Text("Provable Odds")
                     Image(systemName: "info.circle")
                 }
                 .font(.ripFootnote.weight(.medium))
@@ -165,40 +170,10 @@ struct PackDetailView: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.pressable)
-            .accessibilityHint("Chance of each tier, and how pulls are verified")
+            .accessibilityHint("How pulls are verified")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
-    }
-
-    /// Steady / Classic / Wild. Same pack and price; the odds follow the choice and the rip draws
-    /// with it. A level the pack doesn't offer yet can't be picked.
-    @ViewBuilder
-    private func volatilityPicker(_ d: PackDetail) -> some View {
-        let options = d.volatilityOptions
-        if options.count > 1 {
-            let current = options.first { $0.id == level(d) } ?? options[0]
-            VStack(spacing: 8) {
-                Picker("Odds", selection: Binding(get: { level(d) }, set: { chosen = $0 })) {
-                    ForEach(options) { o in
-                        Text(o.label).tag(o.id).selectionDisabled(!o.available)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .hapticFeedback(.selection, trigger: chosen)
-                VStack(spacing: 2) {
-                    Text(level(d).caption)
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.textSecondary)
-                    Text("\(current.evRatioBps / 100)% average return · \(Int((Double(current.chanceAtLeastPricePpm) / 10_000).rounded()))% beat the price")
-                        .font(.ripCaption.monospacedDigit())
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .animation(Motion.standard, value: chosen)
-            }
-        }
     }
 
     private func buyBar(_ d: PackDetail) -> some View {
@@ -253,25 +228,6 @@ struct PackDetailView: View {
         } catch {
             self.error = error.localizedDescription
         }
-    }
-}
-
-struct RarityBar: View {
-    let rows: [RarityOdds]
-
-    var body: some View {
-        GeometryReader { geo in
-            HStack(spacing: 2) {
-                ForEach(rows.filter { $0.probabilityPpm > 0 }, id: \.rarity) { row in
-                    Rectangle()
-                        .fill(row.rarity.color)
-                        .frame(width: max(3, (geo.size.width - 8) * CGFloat(row.probabilityPpm) / 1_000_000))
-                }
-            }
-        }
-        .frame(height: 8)
-        .clipShape(.capsule)
-        .accessibilityHidden(true)
     }
 }
 
@@ -338,62 +294,5 @@ struct OddsRowView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The pack's odds by tier, opened from the (i) at the foot of the pack page.
-private struct PackOddsSheet: View {
-    let detail: PackDetail
-    var level: Volatility = .classic
-    let fairness: FairnessState?
-    @Environment(\.dismiss) private var dismiss
-    @State private var showFairness = Demo.sheet == "fairness"
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    RarityBar(rows: detail.rarityOdds(at: level))
-                    VStack(spacing: 8) {
-                        ForEach(detail.rarityOdds(at: level).reversed(), id: \.rarity) { row in
-                            AdaptiveStack(horizontalAlignment: .leading, spacing: 6) {
-                                RarityChip(rarity: row.rarity)
-                                AdaptiveSpacer()
-                                HStack(spacing: 10) {
-                                    Text(Ratio.oneIn(ppm: row.probabilityPpm)).font(.ripFootnote).foregroundStyle(Theme.textTertiary).monospacedDigit().numberFit()
-                                    Text(Ratio.percent(ppm: row.probabilityPpm))
-                                        .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(Theme.textPrimary)
-                                        .numberFit()
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    Text("Tier = value vs pack price. Legendary 5x+, Epic 2x to 5x, Rare 1x to 2x.")
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.textTertiary)
-                    Button { showFairness = true } label: {
-                        HStack(spacing: 4) {
-                            Text("Provable Odds")
-                            Image(systemName: "info.circle")
-                        }
-                        .font(.ripFootnote.weight(.medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(minHeight: 44)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.pressable)
-                    .accessibilityHint("How pulls are verified")
-                }
-                .padding(16)
-            }
-            .background(Theme.background)
-            .brandNavigationTitle("Odds by tier")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $showFairness) { FairnessInfoSheet(fairness: fairness) }
-        }
-        .presentationDetents([.medium, .large])
     }
 }

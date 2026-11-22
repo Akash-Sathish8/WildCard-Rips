@@ -336,7 +336,7 @@ struct DepositSheet: View {
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     #elseif DEMO_BUILD
-                    Text("Demo mode. No real card is charged.")
+                    Text("Test mode. Use card 4111 1111 1111 1111. No real card is charged.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     #endif

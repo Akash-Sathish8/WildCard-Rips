@@ -159,10 +159,11 @@ Everything between today's internal TestFlight and a public App Store launch, in
 ## TestFlight (demo build)
 
 App Store Connect app **"Wildcard Rips"** (id 6833111378; renamed from "WildCard Rips" 2026-11-21), bundle `dev.akash.Rip`, SKU `wildcard-ios`.
-Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10; latest 1.0 (7) on 2026-11-22.
+Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10; latest 1.0 (8) on 2026-11-22.
 
-The **Beta** configuration (what Archive builds) runs the in-app mock server: fake money, $1,000 start, email code
-autofills, placeholder photos included, everything resets on a cold launch. Release stays live-only.
+The **Beta** configuration (what Archive builds) runs LIVE against staging (api-staging.ripwildcard.com) since build 8:
+real Apple, Google and email sign-in, invite-only (`ops invite:add <email>` with staging.env; `ops invite:requests` lists
+who tried), NMI sandbox money (test card 4111 1111 1111 1111). Builds 1-7 ran the in-app mock server. Release stays prod.
 Internal testers only: the photos are unlicensed, and external testing needs Beta App Review.
 
 To upload a new build: bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`, then

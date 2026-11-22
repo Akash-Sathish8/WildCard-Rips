@@ -628,7 +628,7 @@ final class MockAPIClient: APIClient {
         // "Pay and rip" is only offered when the balance falls short: leave a little, as a player would.
         if Demo.sheet == "pay" { balance = Cents(2_000); unplayed = balance }
         // Stress: any balance, in cents (e.g. 9999999 for $99,999.99), to check every pill and figure.
-        if let raw = Demo.value("DEMO_BALANCE"), let cents = Int(raw) { balance = Cents(cents); unplayed = balance }
+        if let raw = Demo.value("DEMO_BALANCE"), let cents = Int64(raw) { balance = Cents(cents); unplayed = balance }
         forcedRarity = savedRarity
         latency = savedLatency
     }

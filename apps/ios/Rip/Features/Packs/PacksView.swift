@@ -97,6 +97,10 @@ struct PacksView: View {
                 // A new shelf starts at its first pack (unless a pack on it was just picked).
                 if !shelf.contains(where: { $0.id == focused }) { focused = shelf.first?.id }
             }
+            // The shelf sets the tab's look: For Her is ivory, For Him the brand's dark.
+            .onChange(of: shelf.first?.palette, initial: true) { _, palette in
+                app.packsLook = PackLook.scheme(palette)
+            }
         }
     }
 

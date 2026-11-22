@@ -1,6 +1,6 @@
 /**
  * Steady / Classic / Wild: the odds a player picks on a pack's page before ripping. Same pack and
- * price; only the spread changes (and Wild pays back a little more). The choice is remembered
+ * price; only the spread changes. The choice is remembered
  * for every pack, like @AppStorage("packs.volatility") on iOS.
  */
 import { useCallback, useState } from 'react';
@@ -15,7 +15,7 @@ export const VOLATILITY_LABEL: Record<Volatility, string> = { steady: 'Steady', 
 export const VOLATILITY_CAPTION: Record<Volatility, string> = {
   steady: 'Most pulls land near the price.',
   classic: 'The standard odds.',
-  wild: 'Long shots at the top items. Pays back a bit more.',
+  wild: 'More weight on the top tiers.',
 };
 
 const KEY = 'packs.volatility';

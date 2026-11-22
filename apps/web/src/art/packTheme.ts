@@ -3,8 +3,9 @@
  * (brand/wildcard-kit-v1/IMPLEMENTATION.md, Tiers; iOS PackTheme.forTier mirrors these values).
  * Every pack is the same black box; its edge, seal, band and glow are in the tier's colour, more
  * glow and more foil up the tiers: Deuce #8FA89A, Jack #5CE1E6, King #E9FF8A, and Ace in holo foil
- * (the only holo pack). The lid carries the W and the kit's WILDCARD wordmark. Both shelves
- * (For Him, For Her) share it; `palette` is accepted and ignored.
+ * (the only holo pack). The lid carries the W and the kit's WILDCARD wordmark. For Her (palette
+ * "rose") is the ivory look instead: a cartoon ivory gift box banded in forest and gold
+ * (PackTheme.ivory on iOS).
  */
 import type { PackPalette } from '../api/types';
 import { BLACK, hex, mix, type RGBA } from './color';
@@ -37,7 +38,26 @@ export interface PackTheme {
   glowStrength: number;
   /** The top tier (Ace): its seal, ring and name are drawn in the holo foil. */
   holo: boolean;
+  /**
+   * The ivory look (For Her): an ink line round every edge, flat cel shading and a hard offset
+   * shadow, like a sticker. Absent on the brand's black box.
+   */
+  cartoonInk?: RGBA;
+  /** Brushed gold foil (the ivory Ace) for the name, the seal ring and CARD. */
+  goldFoil?: boolean;
 }
+
+/** Brushed gold, run across like the holo (the ivory look's foil). */
+export const GOLD_STOPS: [RGBA, number][] = [
+  [hex(0x8c6a2a), 0],
+  [hex(0xc9a24e), 0.3],
+  [hex(0xf3e2b0), 0.5],
+  [hex(0xc9a24e), 0.7],
+  [hex(0x8c6a2a), 1],
+];
+
+/** Which look a shelf's palette asks for: "rose" (For Her) is ivory; everything else the brand's dark. */
+export const isIvory = (palette: PackPalette | null | undefined): boolean => palette === 'rose';
 
 /** The kit's colours: Signal Green, and the holo foil's stops (mint, green, volt, ice, deep green). */
 export const BRAND_GREEN = hex(0x39ff7a);
@@ -80,7 +100,8 @@ const METALS: Record<string, Tier> = {
 const cache = new Map<string, PackTheme>();
 
 /** `PackTheme.forTier(tier, palette:)`. Tiers: minis (2), starter (J, the default), core (K), elite (A). */
-export function packTheme(tier: string, _palette: PackPalette = 'standard'): PackTheme {
+export function packTheme(tier: string, palette: PackPalette = 'standard'): PackTheme {
+  if (isIvory(palette)) return ivoryTheme(tier);
   const key = tier.toLowerCase();
   const hit = cache.get(key);
   if (hit) return hit;
@@ -102,5 +123,53 @@ export function packTheme(tier: string, _palette: PackPalette = 'standard'): Pac
     holo: key === 'elite',
   };
   cache.set(key, t);
+  return t;
+}
+
+interface IvoryTier {
+  ink: number;
+  band: number;
+  bandLight: number;
+  numeral: string;
+  gold: boolean;
+}
+
+/** PackTheme.ivory: tier colour, band, numeral; Ace in gold foil with a gold band. */
+const IVORY: Record<string, IvoryTier> = {
+  minis: { ink: 0x5e7f69, band: 0x7e9a86, bandLight: 0xb9cdbe, numeral: '2', gold: false },
+  starter: { ink: 0x1f5c40, band: 0x1f5c40, bandLight: 0x4f8a6c, numeral: 'J', gold: false },
+  core: { ink: 0xa27c2e, band: 0x0f4a31, bandLight: 0x2f7353, numeral: 'K', gold: false },
+  elite: { ink: 0x0f4a31, band: 0xa27c2e, bandLight: 0xe6cf97, numeral: 'A', gold: true },
+};
+
+const ivoryCache = new Map<string, PackTheme>();
+
+/** For Her: the ivory gift box, drawn like a cartoon (ink outlines, forest window, gold foil). */
+function ivoryTheme(tier: string): PackTheme {
+  const key = tier.toLowerCase();
+  const hit = ivoryCache.get(key);
+  if (hit) return hit;
+  const m = IVORY[key] ?? IVORY.starter!;
+  const t: PackTheme = {
+    light: hex(0xfffdf7),
+    base: hex(0xf6eedd),
+    deep: hex(0xe3d3b2),
+    foil: hex(0xc9a24e),
+    foilLight: hex(0xf3e2b0),
+    ink: hex(m.ink),
+    mark: hex(m.ink),
+    panelTop: hex(0xfbf6ea),
+    panelBottom: hex(0xebddc1),
+    numeral: m.numeral,
+    band: hex(m.band),
+    bandLight: hex(m.bandLight),
+    plate: hex(0x0f3d2b),
+    glow: hex(0xc9a24e),
+    glowStrength: m.gold ? 0.9 : 0.6,
+    holo: false,
+    cartoonInk: hex(0x0e2a1d),
+    goldFoil: m.gold,
+  };
+  ivoryCache.set(key, t);
   return t;
 }

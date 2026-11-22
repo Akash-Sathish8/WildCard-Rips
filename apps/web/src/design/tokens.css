@@ -196,3 +196,119 @@
   color-scheme: dark;
   color: var(--text-primary);
 }
+
+/*
+ * The ivory look (For Her; PackLook on iOS): while a For Her shelf or pack is on screen, the
+ * root carries data-look="ivory" and every token turns to the "grand reveal" moodboard: ivory,
+ * champagne, brushed gold and forest. Values match Theme.dual's light side in Theme.swift. The
+ * rip stage keeps its own always-dark tokens (--stage*).
+ */
+:root[data-look='ivory'] {
+  color-scheme: light;
+  --background: #f5eee0;
+  --surface: #fffbf3;
+  --surface-raised: #efe5d1;
+  --surface-pressed: #e5d8bd;
+  --hairline: rgb(15 61 43 / 0.13);
+  --hairline-strong: rgb(15 61 43 / 0.24);
+  --text-primary: #0e2a1d;
+  --text-secondary: #44584c;
+  --text-tertiary: #66726a;
+  --on-ink: #fbf6ea;
+  --signal-green: #0f4a31;
+  --mint: #e6cf97;
+  --volt: #b08a3e;
+  --ice: #2f7f7a;
+  --sage: #5e7f69;
+  --deep-vault: #fffbf3;
+  --line: #e2d4b8;
+  --tier-deuce: #6e8577;
+  --tier-jack: #2f7f7a;
+  --tier-king: #b08a3e;
+  --holo: linear-gradient(120deg, #8c6a2a 0%, #c9a24e 30%, #f3e2b0 50%, #c9a24e 70%, #8c6a2a 100%);
+  --glow: 0 0 24px rgb(201 162 78 / 0.3);
+  --glow-strong: 0 0 48px rgb(201 162 78 / 0.45);
+  --accent-soft: rgb(15 74 49 / 0.1);
+  --accent-glow: rgb(201 162 78 / 0.4);
+  --focus-ring: rgb(15 74 49 / 0.6);
+  --negative: #b3261e;
+  --caution: #93640f;
+  --rarity-legendary: #b08a3e;
+  --rarity-legendary-hi: #e6cf97;
+  --sheet-dim: rgb(14 42 29 / 0.28);
+  --sheet-glass: #fbf6ec;
+  --sheet-card: rgb(15 61 43 / 0.045);
+  --sheet-rim: rgb(15 61 43 / 0.12);
+  --sheet-grabber: rgb(14 42 29 / 0.25);
+  --glass-fill: #fffbf3;
+  --glass-shadow: inset 0 0 0 1px rgb(15 61 43 / 0.14);
+  --glass-flat: rgb(15 61 43 / 0.06);
+  --sys-label: #0e2a1d;
+}
+:root[data-look='ivory'] body {
+  background: var(--background);
+}
+:root[data-look='ivory'] .tabbar {
+  --tabbar-glass: rgb(255 251 243 / 0.9);
+  --tabbar-selected: rgb(15 61 43 / 0.1);
+  box-shadow:
+    0 0 0 0.5px rgb(15 61 43 / 0.16),
+    0 8px 30px rgb(110 90 50 / 0.18);
+}
+:root[data-look='ivory'] .pk-toolbar .balance-pill,
+:root[data-look='ivory'] .pk-glass {
+  background: rgb(255 251 243 / 0.94);
+  box-shadow:
+    inset 0 0.5px 0 rgb(255 255 255 / 0.8),
+    inset 0 0 0 1px rgb(15 61 43 / 0.14),
+    0 4px 14px rgb(110 90 50 / 0.12);
+}
+:root[data-look='ivory'] .pk-segmented-thumb {
+  background: #fffbf3;
+  box-shadow:
+    inset 0 0 0 1px rgb(201 162 78 / 0.55),
+    0 2px 8px rgb(110 90 50 / 0.14);
+}
+/* Bottle tiles on ivory: the box window's forest, rimmed in gold (BottleThumb on iOS). */
+:root[data-look='ivory'] .pk-thumb {
+  background: radial-gradient(circle 40px at 50% 60%, var(--juice, transparent), rgb(0 0 0 / 0)) #0f3d2b;
+}
+:root[data-look='ivory'] .pk-thumb::after {
+  box-shadow: inset 0 0 0 1px rgb(201 162 78 / 0.6);
+}
+.tabbar-brand-ivory {
+  display: none;
+}
+@media (min-width: 768px) {
+  :root[data-look='ivory'] .tabbar-brand img {
+    display: none;
+  }
+  :root[data-look='ivory'] .tabbar-brand-ivory {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    font-family: var(--font-display);
+    font-size: 17px;
+    letter-spacing: 0.04em;
+    color: var(--text-primary);
+  }
+  :root[data-look='ivory'] .tabbar-brand-ivory .gold {
+    background: var(--holo);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  :root[data-look='ivory'] .tabbar-brand-card {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 30px;
+    margin-right: 10px;
+    border-radius: 5px;
+    background: #0f3d2b;
+    box-shadow: inset 0 0 0 1.5px #c9a24e, 2px 2px 0 #0e2a1d;
+    color: #e6cf97;
+    font-size: 13px;
+    transform: rotate(-8deg);
+  }
+}

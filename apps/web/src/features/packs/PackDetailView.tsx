@@ -3,7 +3,7 @@
  * the pointer), what's in it, the odds a tap away, and the buy bar: Rip pack, or Pay $X and rip
  * when the balance is short.
  *
- * Deep links: `?sheet=odds` opens the odds, `?sheet=fairness` the odds and then how pulls are
+ * Deep links: `?sheet=odds` opens Choose your volatility, `?sheet=fairness` how pulls are
  * verified, `?sheet=pay` the payment. `?resume=open` (where Coinflow's checkout comes back to)
  * opens the pack once the balance covers it, but only for a "Pay and rip" this tab paid for
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
@@ -12,14 +12,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { FairnessState, OddsRow, PackDetail, Rarity, Volatility } from '../../api/types';
+import type { FairnessState, OddsRow, PackDetail, Volatility } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
-import { BalancePill, GlassButton, Hairline, PrimaryButton, RarityChip, SecondaryButton, SectionHeader, Sheet, SheetBar } from '../../design/components';
-import { cents, formatMoney, MIN_DEPOSIT, oneIn, percentFromPpm, type Cents } from '../../lib/money';
+import { BalancePill, Hairline, PrimaryButton, SecondaryButton, SectionHeader } from '../../design/components';
+import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { usePacks } from '../../lib/categories';
-import { effectiveLevel, optionsOf, rarityOddsAt, useVolatility, VOLATILITY_CAPTION } from '../../lib/volatility';
-import { Segmented } from './Segmented';
+import { effectiveLevel, useVolatility } from '../../lib/volatility';
+import { usePackLook } from '../../lib/look';
+import { VolatilityPanel, VolatilitySheet } from './VolatilityBoard';
 import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
@@ -51,10 +52,12 @@ export default function PackDetailView() {
   const [chosen, setChosen] = useVolatility();
   const level: Volatility = detail ? effectiveLevel(detail, chosen) : 'classic';
   const missing = packs.isSuccess && !summary;
+  // A For Her pack is ivory, like its shelf.
+  usePackLook(detail?.palette ?? summary?.palette);
   const error = packs.error ?? detailQuery.error;
 
   const linked = params.get('sheet') as SheetName | null;
-  const [showOdds, setShowOdds] = useState(linked === 'odds' || linked === 'fairness');
+  const [showOdds, setShowOdds] = useState(linked === 'odds');
   const [showFairness, setShowFairness] = useState(linked === 'fairness');
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
@@ -166,7 +169,7 @@ export default function PackDetailView() {
           level={level}
           onLevel={setChosen}
           paused={ripping}
-          onOdds={() => setShowOdds(true)}
+          onVolatility={() => setShowOdds(true)}
           onFairness={() => setShowFairness(true)}
           buyBar={
             <BuyBar
@@ -189,16 +192,7 @@ export default function PackDetailView() {
         </div>
       )}
 
-      {detail && (
-        <Sheet open={showOdds} onClose={() => !showFairness && closeOdds()} label="Odds by tier" detent="medium" grabber>
-          <div className="pk-odds">
-            <SheetBar title="Odds by tier" trailing={<GlassButton onClick={closeOdds}>Done</GlassButton>} />
-            <div className="pk-odds-body">
-              <OddsByTier rows={rarityOddsAt(detail, level)} onFairness={() => setShowFairness(true)} />
-            </div>
-          </div>
-        </Sheet>
-      )}
+      {detail && <VolatilitySheet open={showOdds} onClose={closeOdds} detail={detail} current={level} onApply={setChosen} />}
       <FairnessInfoSheet
         open={showFairness}
         onClose={() => {
@@ -249,7 +243,7 @@ function PackContent({
   detail,
   level,
   onLevel,
-  onOdds,
+  onVolatility,
   onFairness,
   buyBar,
   paused,
@@ -257,7 +251,7 @@ function PackContent({
   detail: PackDetail;
   level: Volatility;
   onLevel: (v: Volatility) => void;
-  onOdds: () => void;
+  onVolatility: () => void;
   onFairness: () => void;
   buyBar: ReactNode;
   /** The rip covers the page: the box stops following the tilt. */
@@ -274,11 +268,12 @@ function PackContent({
           <h2 className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
           {detail.description && <p>{detail.description}</p>}
         </div>
-        <VolatilityPicker detail={detail} level={level} onChange={onLevel} />
         {buyBar}
       </div>
 
       <div className="pk-col pk-col-pool">
+        <VolatilityPanel detail={detail} level={level} onChange={onLevel} onOpen={onVolatility} />
+
         {/* Every bottle in the pack */}
         <section className="pk-pool" aria-label="Every item">
           <SectionHeader title="Every item" trailing={`${detail.poolSize} in pool`} />
@@ -301,50 +296,13 @@ function PackContent({
           )}
         </section>
 
-        {/* The odds, one tap away (shown in place on wide screens). */}
-        <button
-          type="button"
-          className="pk-odds-link pressable"
-          onClick={onOdds}
-          aria-description="Chance of each tier, and how pulls are verified"
-        >
-          <span>Odds by tier</span>
+        {/* How the odds on the board are locked and checked. */}
+        <button type="button" className="pk-odds-link pressable" onClick={onFairness} aria-description="How pulls are verified">
+          <span>Provable Odds</span>
           <InfoIcon />
         </button>
-        <section className="pk-odds-inline card" aria-label="Odds by tier">
-          <h2 className="t-headline">Odds by tier</h2>
-          <OddsByTier rows={rarityOddsAt(detail, level)} onFairness={onFairness} />
-        </section>
       </div>
     </div>
-  );
-}
-
-/**
- * Steady / Classic / Wild, above the buy bar. Same pack and price; the odds below follow the
- * choice, and the rip draws with it. A level the pack doesn't offer yet is greyed out.
- */
-function VolatilityPicker({ detail, level, onChange }: { detail: PackDetail; level: Volatility; onChange: (v: Volatility) => void }) {
-  const options = optionsOf(detail);
-  if (options.length < 2) return null;
-  const current = options.find((o) => o.id === level) ?? options[0]!;
-  const beat = Math.round(current.chanceAtLeastPricePpm / 10_000);
-  return (
-    <section className="pk-vol" aria-label="Odds">
-      <Segmented
-        label="Odds"
-        className="pk-vol-picker"
-        tabs={options.map((o) => ({ key: o.id, label: o.label, disabled: !o.available }))}
-        value={level}
-        onChange={(k) => onChange(k as Volatility)}
-      />
-      <p className="pk-vol-caption" aria-live="polite">
-        {VOLATILITY_CAPTION[level]}
-        <span className="pk-vol-stats">
-          {(current.evRatioBps / 100).toFixed(0)}% average return · {beat}% beat the price
-        </span>
-      </p>
-    </section>
   );
 }
 
@@ -442,49 +400,6 @@ function OddsRowView({ row, count }: { row: OddsRow; count: number }) {
         </div>
         <span className="pk-row-value">{formatMoney(cents(row.item.fmvCents))}</span>
       </div>
-    </div>
-  );
-}
-
-/** RarityBar: each tier's share, in its colour. */
-function RarityBar({ rows }: { rows: { rarity: Rarity; probabilityPpm: number }[] }) {
-  const shown = rows.filter((r) => r.probabilityPpm > 0);
-  return (
-    <div className="pk-rarity-bar" aria-hidden="true" style={{ '--gaps': `${(shown.length - 1) * 2}px` } as CSSProperties}>
-      {shown.map((r) => (
-        <span
-          key={r.rarity}
-          style={{
-            background: rarityColor(r.rarity),
-            width: `max(3px, calc((100% - 8px) * ${r.probabilityPpm / 1_000_000}))`,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** PackOddsSheet's body: the bar, a row per tier (best first), the rule, and Provable Odds. */
-function OddsByTier({ rows, onFairness }: { rows: { rarity: Rarity; probabilityPpm: number }[]; onFairness: () => void }) {
-  return (
-    <div className="pk-tiers">
-      <RarityBar rows={rows} />
-      <ul className="pk-tier-rows">
-        {[...rows].reverse().map((r) => (
-          <li key={r.rarity}>
-            <RarityChip rarity={r.rarity} />
-            <span className="pk-tier-nums">
-              <span className="pk-tier-one-in">{oneIn(r.probabilityPpm)}</span>
-              <span className="pk-tier-pct">{percentFromPpm(r.probabilityPpm)}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="pk-tier-note">Tier = value vs pack price. Legendary 5x+, Epic 2x to 5x, Rare 1x to 2x.</p>
-      <button type="button" className="pk-provable pressable" onClick={onFairness} aria-description="How pulls are verified">
-        <span>Provable Odds</span>
-        <InfoIcon />
-      </button>
     </div>
   );
 }

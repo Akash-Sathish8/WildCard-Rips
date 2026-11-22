@@ -29,8 +29,12 @@ const TIERS: Record<string, PackColors> = {
   elite: { light: '#39FF7A', base: '#0B2216', foil: '#7CFFC4', ...PANEL },
 };
 
-/** PackTheme.forTier: the same for both shelves. An unknown tier is Jack, as on iOS. */
-export function packColors(tier: string, _palette: PackPalette): PackColors {
+/** The ivory look (For Her): a cream panel, lit in brushed gold. */
+const IVORY: PackColors = { light: '#C9A24E', base: '#E6CF97', foil: '#C9A24E', panelTop: '#FBF6EA', panelBottom: '#EBDDC1' };
+
+/** PackTheme.forTier: For Him by tier; For Her (palette "rose") the ivory panel. An unknown tier is Jack, as on iOS. */
+export function packColors(tier: string, palette: PackPalette): PackColors {
+  if (palette === 'rose') return IVORY;
   return TIERS[tier.toLowerCase()] ?? TIERS.starter!;
 }
 

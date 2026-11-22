@@ -20,6 +20,7 @@ import {
 import { useNavigate, useSearchParams } from 'react-router';
 import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfKey, shelvesFor, usePacks } from '../../lib/categories';
+import { usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
 import { DeskCarousel } from './DeskCarousel';
 import { useApp } from '../../app/model';
@@ -115,6 +116,8 @@ export default function PacksView() {
   const shelf = useMemo(() => (tab ? all.filter((p) => shelfKey(p) === tab.key) : []), [all, tab]);
   const current = shelf.find((p) => p.id === focused) ?? shelf[0] ?? null;
   const index = current ? shelf.indexOf(current) : 0;
+  // For Her turns the tab ivory; For Him stays the brand's dark.
+  usePackLook(shelf[0]?.palette);
 
   const pickShelf = (key: string) => {
     if (key === tab?.key) return;

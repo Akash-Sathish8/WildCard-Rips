@@ -104,6 +104,12 @@ function MainTabs() {
             width={133}
             height={36}
           />
+          {/* The ivory look (For Her): the lockup set in ink and gold, since the holo one is drawn for black. */}
+          <span className="tabbar-brand-ivory" aria-hidden="true">
+            <span className="tabbar-brand-card">W</span>
+            <span>WILD</span>
+            <span className="gold">CARD</span>
+          </span>
         </span>
         {TABS.map(({ to, label, Icon }) => (
           <NavLink key={to} to={to} className="tab">

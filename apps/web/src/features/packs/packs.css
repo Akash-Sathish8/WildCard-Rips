@@ -887,13 +887,14 @@
   /*
    * The lead column is sticky, so all of it (art, name, odds picker, Rip pack) must fit the
    * window: the art gives way on short laptop screens (1280×720, 1366×768) so Rip pack stays in view.
-   * About 470px of the height goes to the top bar, the name, the picker and the buy row.
+   * About 400px of the height goes to the top bar, the name and the buy row (the volatility
+   * board sits in the right column).
    */
   .pk-hero {
-    height: clamp(220px, calc(100dvh - 470px), 420px);
+    height: clamp(240px, calc(100dvh - 400px), 460px);
   }
   .pk-hero-box {
-    width: clamp(132px, calc((100dvh - 470px) * 0.6), 250px);
+    width: clamp(140px, calc((100dvh - 400px) * 0.6), 270px);
   }
   .pk-buybar {
     position: static;
@@ -909,16 +910,9 @@
     padding: 0;
   }
   .pk-odds-link {
-    display: none;
-  }
-  .pk-odds-inline {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    padding: 16px;
-  }
-  .pk-odds-inline h2 {
-    margin: 0;
+    justify-content: flex-start;
+    width: auto;
+    align-self: flex-start;
   }
 }
 .pk-buybar-rule .hairline {

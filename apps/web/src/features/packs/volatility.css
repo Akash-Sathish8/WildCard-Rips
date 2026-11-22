@@ -1,0 +1,286 @@
+/* The volatility board, panel and sheet (VolatilityBoard.swift). Tokens only: it follows the look. */
+
+.vb-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.vb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.vb-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.2;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.vb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  color: var(--text-primary);
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+}
+.vb-chip svg {
+  color: var(--text-secondary);
+}
+
+/* Three rising bars, lit in the accent up to the level. */
+.vb-meter {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2.5px;
+  height: 13px;
+  flex: none;
+}
+.vb-meter span {
+  width: 4px;
+  border-radius: 1.5px;
+  background: var(--hairline-strong);
+  transition: background var(--dur-snappy) var(--ease-press);
+}
+.vb-meter span:nth-child(1) {
+  height: 45%;
+}
+.vb-meter span:nth-child(2) {
+  height: 72%;
+}
+.vb-meter span:nth-child(3) {
+  height: 100%;
+}
+.vb-meter span.on {
+  background: var(--accent);
+}
+
+/* The board */
+.vb-board {
+  margin: 0;
+  padding: 0 16px;
+  list-style: none;
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.vb-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0;
+}
+.vb-row + .vb-row {
+  border-top: 1px solid var(--hairline);
+}
+.vb-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vb-row-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+/* The tier's stamp: solid tier colour, pressed dark, in the kit's stamp face. */
+.vb-stamp {
+  padding: 4px 8px 3px;
+  border-radius: 5px;
+  background: var(--tier);
+  color: #07120c;
+  font-family: var(--font-stamp);
+  font-size: 12px;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.vb-range {
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vb-pct {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vb-pct.top {
+  color: var(--tier);
+}
+.vb-pct.none {
+  color: var(--text-tertiary);
+}
+.vb-bar {
+  position: relative;
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+.vb-bar span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  border-radius: inherit;
+  background: var(--tier);
+  transform-origin: left;
+  transform: scaleX(var(--fill));
+  transition: transform var(--dur-standard) var(--spring-standard);
+}
+.vb-board-tap {
+  cursor: pointer;
+}
+
+.vb-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-tertiary);
+}
+.vb-caption .vb-meter {
+  height: 11px;
+}
+
+/* The switch: Steady / Classic / Wild on a track; the accent thumb slides to the pick. */
+.vb-seg.pk-segmented {
+  width: 100%;
+  max-width: none;
+  height: 52px;
+  margin: 0;
+  padding: 4px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+.vb-seg .pk-segmented-thumb,
+:root[data-look='ivory'] .vb-seg .pk-segmented-thumb {
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--seg-n, 3));
+  transform: translateX(calc(var(--seg-at) * 100%));
+  background: var(--accent);
+  box-shadow: var(--glow);
+}
+.vb-seg button {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  transition: color var(--dur-snappy) var(--ease-press);
+}
+.vb-seg button[aria-checked='true'] {
+  color: var(--on-ink);
+}
+
+/* Phones: the chip opens the sheet; the inline switch is for wide screens. */
+.vb-inline-switch {
+  display: none;
+}
+
+/* The sheet */
+.vb-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 20px calc(16px + var(--safe-bottom));
+}
+.vb-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.vb-sheet-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: var(--track-h1);
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+.vb-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--text-primary);
+  background: radial-gradient(circle 18px, var(--surface-raised) 17px, var(--hairline-strong) 17.5px, var(--hairline-strong) 18px, transparent 18.5px);
+}
+.vb-sheet-caption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: var(--lh-body);
+  color: var(--text-secondary);
+}
+.vb-note {
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-tertiary);
+}
+.vb-apply {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: linear-gradient(to bottom, transparent, var(--sheet-glass) 10px);
+}
+.vb-apply .btn {
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .vb-head .vb-chip {
+    display: none;
+  }
+  .vb-inline-switch {
+    display: block;
+  }
+  .vb-board-tap {
+    cursor: default;
+  }
+  .vb-sheet {
+    padding-bottom: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vb-bar span,
+  .vb-seg .pk-segmented-thumb {
+    transition: none;
+  }
+}

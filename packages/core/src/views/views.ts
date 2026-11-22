@@ -230,13 +230,31 @@ function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): { rarity: Rarity
   return RARITIES.map((rarity) => ({ rarity, probabilityPpm: total === 0n ? 0 : Number((byRarity.get(rarity)! * 1_000_000n) / total) }));
 }
 
-function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[]): PackSummaryDto {
+/**
+ * The pack's showcase ("Top pulls" and the bottle on the box): its most valuable items, one per
+ * product (a pool holds several copies of a bottle), led by the items only this shelf has, so
+ * For Him and For Her don't show the same unisex bottles side by side.
+ * `elsewhere` holds the titles found on the category's other shelves.
+ */
+export function showcase(pool: PoolRow[], elsewhere: ReadonlySet<string> = new Set(), count = 3): PoolRow[] {
+  const byValue = [...pool].sort((a, b) => ((b.fmvCents ?? 0n) > (a.fmvCents ?? 0n) ? 1 : (b.fmvCents ?? 0n) < (a.fmvCents ?? 0n) ? -1 : 0));
+  const distinct: PoolRow[] = [];
+  const seen = new Set<string>();
+  for (const row of byValue) {
+    if (seen.has(row.title)) continue;
+    seen.add(row.title);
+    distinct.push(row);
+  }
+  const own = distinct.filter((r) => !elsewhere.has(r.title));
+  const shared = distinct.filter((r) => elsewhere.has(r.title));
+  return [...own, ...shared].slice(0, count);
+}
+
+function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[], elsewhere?: ReadonlySet<string>): PackSummaryDto {
   const entries: EvEntry[] = pool.map((p) => ({ itemId: p.itemId, weight: p.weight, fmvCents: p.fmvCents }));
   const ev = expectedValue(entries);
   const evRatioBps = ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0;
-  const top = [...pool]
-    .sort((a, b) => ((b.fmvCents ?? 0n) > (a.fmvCents ?? 0n) ? 1 : (b.fmvCents ?? 0n) < (a.fmvCents ?? 0n) ? -1 : 0))
-    .slice(0, 3);
+  const top = showcase(pool, elsewhere);
   return {
     id: pack.id,
     slug: pack.slug,
@@ -307,7 +325,21 @@ export async function listPacks(
       .orderBy(schema.packs.priceCents)
   ).filter((p) => enabled.has(p.categoryId) && (!opts.categoryId || p.categoryId === opts.categoryId));
   const pools = await loadPools(ctx.db, packs.map((p) => p.id));
-  return packs.map((p) => summarize(ctx, p, pools.get(p.id) ?? []));
+  // Titles per category shelf, so each pack's showcase can lead with what only its shelf has.
+  const titlesByShelf = new Map<string, Set<string>>();
+  for (const p of packs) {
+    const key = `${p.categoryId}:${p.shelf}`;
+    const set = titlesByShelf.get(key) ?? new Set<string>();
+    for (const row of pools.get(p.id) ?? []) set.add(row.title);
+    titlesByShelf.set(key, set);
+  }
+  return packs.map((p) => {
+    const elsewhere = new Set<string>();
+    for (const [key, titles] of titlesByShelf) {
+      if (key.startsWith(`${p.categoryId}:`) && key !== `${p.categoryId}:${p.shelf}`) for (const t of titles) elsewhere.add(t);
+    }
+    return summarize(ctx, p, pools.get(p.id) ?? [], elsewhere);
+  });
 }
 
 export async function getPackDetail(ctx: CoreContext, packId: string, userId: string | null): Promise<PackDetailDto> {
@@ -433,14 +465,27 @@ export async function getVault(
   return { items, totalValueCents: total.toString() };
 }
 
+/** What a wallet row says: the pack by name ("Jack pack"), and "Added funds" as the button says. */
+export function walletRowTitle(kind: string, description: string | null, packName: string | undefined): string | null {
+  if (kind === 'pack_purchase' && packName) return `${packName} pack`;
+  if (kind === 'deposit') return 'Added funds';
+  return description;
+}
+
 export async function getWallet(ctx: CoreContext, userId: string, limit = 50) {
   const [balance, history] = await Promise.all([getUserCashBalance(ctx.db, userId), getUserCashHistory(ctx.db, userId, limit)]);
+  const packIds = [...new Set(history.map((h) => h.metadata?.packId).filter((id): id is string => typeof id === 'string'))];
+  const names = new Map(
+    packIds.length
+      ? (await ctx.db.select({ id: schema.packs.id, name: schema.packs.name }).from(schema.packs).where(inArray(schema.packs.id, packIds))).map((p) => [p.id, p.name])
+      : [],
+  );
   return {
     balanceCents: balance.toString(),
     transactions: history.map((h) => ({
       id: h.transactionId,
       kind: h.kind,
-      description: h.description,
+      description: walletRowTitle(h.kind, h.description, typeof h.metadata?.packId === 'string' ? names.get(h.metadata.packId) : undefined),
       amountCents: h.amount.toString(),
       createdAt: h.createdAt.toISOString(),
     })),

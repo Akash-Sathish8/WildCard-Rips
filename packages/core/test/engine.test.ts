@@ -419,6 +419,9 @@ describe('sell-back and vault', () => {
       ['pack_purchase', '-1000'],
       ['deposit', '5000'],
     ]);
+    // Rows say what the buttons say: the pack by name, and "Added funds".
+    expect(wallet.transactions[0]!.description).toMatch(/ pack$/);
+    expect(wallet.transactions[1]!.description).toBe('Added funds');
   });
 
   it('a sold copy goes back to inventory; the pool keeps every unit', async () => {

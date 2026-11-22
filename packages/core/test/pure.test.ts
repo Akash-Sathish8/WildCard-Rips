@@ -16,7 +16,9 @@ import {
   parseUsd,
   ratioBps,
   rarityFor,
+  showcase,
   validateBuybackPolicy,
+  walletRowTitle,
   verifyPull,
   type PoolSnapshotEntry,
 } from '../src/index';
@@ -191,5 +193,31 @@ describe('provably fair draw', () => {
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('pack showcase', () => {
+  const row = (title: string, fmv: bigint) =>
+    ({ entryId: title + fmv, itemId: title + fmv, weight: 1, weightSteady: null, weightWild: null, title, categoryId: 'fragrances',
+      itemStatus: 'available', fmvCents: fmv, fmvSource: null, costBasisCents: 0n, attributes: {}, photos: [], photoCredit: null }) as const;
+
+  it('lists each product once, most valuable first', () => {
+    const pool = [row('Aventus', 50000n), row('Aventus', 50000n), row('BR540', 40000n), row('Sauvage', 9000n), row('Eros', 8000n)];
+    expect(showcase(pool as never).map((r) => r.title)).toEqual(['Aventus', 'BR540', 'Sauvage']);
+  });
+
+  it("leads with what only this shelf has, then fills with shared items", () => {
+    const pool = [row('Wulong Cha', 9099n), row('Mojave Ghost', 8000n), row('Libre', 7000n), row('Mon Paris', 6000n)];
+    const elsewhere = new Set(['Wulong Cha', 'Mojave Ghost']);
+    expect(showcase(pool as never, elsewhere).map((r) => r.title)).toEqual(['Libre', 'Mon Paris', 'Wulong Cha']);
+  });
+});
+
+describe('wallet rows', () => {
+  it('name the pack and say Added funds', () => {
+    expect(walletRowTitle('pack_purchase', 'Pack purchase', 'Jack')).toBe('Jack pack');
+    expect(walletRowTitle('pack_purchase', 'Pack purchase', undefined)).toBe('Pack purchase');
+    expect(walletRowTitle('deposit', 'Deposit', undefined)).toBe('Added funds');
+    expect(walletRowTitle('buyback', 'Sell-back', undefined)).toBe('Sell-back');
   });
 });

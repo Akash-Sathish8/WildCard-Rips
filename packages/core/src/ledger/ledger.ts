@@ -189,6 +189,7 @@ export interface LedgerHistoryRow {
   transactionId: string;
   kind: string;
   description: string | null;
+  metadata: Record<string, unknown>;
   /** Signed from the user's point of view: positive = money in. */
   amount: Cents;
   createdAt: Date;
@@ -200,6 +201,7 @@ export async function getUserCashHistory(db: DbOrTx, userId: string, limit = 50)
       transactionId: schema.ledgerTransactions.id,
       kind: schema.ledgerTransactions.kind,
       description: schema.ledgerTransactions.description,
+      metadata: schema.ledgerTransactions.metadata,
       amount: schema.ledgerEntries.amount,
       createdAt: schema.ledgerEntries.createdAt,
     })

@@ -341,7 +341,7 @@ function VolatilityPicker({ detail, level, onChange }: { detail: PackDetail; lev
       <p className="pk-vol-caption" aria-live="polite">
         {VOLATILITY_CAPTION[level]}
         <span className="pk-vol-stats">
-          {(current.evRatioBps / 100).toFixed(0)}% average return · {beat}% beat the price
+          {beat}% beat the price
         </span>
       </p>
     </section>

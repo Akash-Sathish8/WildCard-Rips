@@ -99,7 +99,7 @@ export function UsernameEditor({ onDone }: UsernameEditorProps) {
               {error}
             </span>
           ) : (
-            (problem ?? 'Letters, numbers, _ and . Others see it if you share your collection.')
+            (problem ?? 'Use letters, numbers, underscores and periods.')
           )}
         </p>
       </div>

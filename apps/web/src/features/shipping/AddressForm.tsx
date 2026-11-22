@@ -191,7 +191,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
       )}
 
       <div className="addr-group">
-        <h2 className="ig-header addr-header">Address</h2>
+        <h2 className="eyebrow ig-header addr-header">Address</h2>
         <div className="ig-section">
           {askRecipient && (
             <div className="ig-row ig-field">

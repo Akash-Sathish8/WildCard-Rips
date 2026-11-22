@@ -1,20 +1,20 @@
 /**
- * Port of WalletView (apps/ios/Rip/Features/Wallet/WalletView.swift): the balance with Add funds,
- * the activity list, and Withdraw tucked at the bottom (closed until ID verification opens it).
- * `?sheet=deposit` opens Add funds, as iOS's DEMO_SHEET does.
+ * Port of WalletView (apps/ios/Rip/Features/Wallet/WalletView.swift): the balance card with Add
+ * funds and Withdraw side by side (why Withdraw isn't open yet, under them), then the activity list.
+ * `?sheet=deposit` opens Add funds, as iOS's DEMO_SHEET does; `?sheet=verify` starts the ID check
+ * (Profile's identity row).
  */
-import { useCallback, useEffect, useLayoutEffect, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
 import type { Wallet, WalletTransaction } from '../../api/types';
-import { PrimaryButton } from '../../design/components';
+import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { relativeTime } from '../../lib/rules';
 import { DepositSheet } from './DepositSheet';
 import {
   ArrowDownIcon,
-  ArrowUpForwardIcon,
   ArrowUpIcon,
   ArrowUturnDownIcon,
   ArrowUturnLeftIcon,
@@ -64,6 +64,8 @@ export default function WalletView() {
   // `?sheet=deposit` opens Add funds once (a deep link, or Try again after a failed payment);
   // the sheet's own history entry makes Back close it.
   const [depositing, setDepositing] = useState(() => params.get('sheet') === 'deposit');
+  // `?sheet=verify` (Profile's identity row): start the ID check once the wallet is in.
+  const verifyLink = useRef(params.get('sheet') === 'verify');
   // Before the sheet adds its history entry (a passive effect), so Back lands on a clean URL.
   useLayoutEffect(() => {
     if (!params.has('sheet')) return;
@@ -101,7 +103,7 @@ export default function WalletView() {
     if (!wallet) return '';
     if (!wallet.withdrawalsEnabled) return 'Withdrawals are paused right now.';
     const parts: string[] = [];
-    if (unplayed > 0n) parts.push(`${formatMoney(unplayed)} in deposits still has to be used on rips.`);
+    if (unplayed > 0n) parts.push(`Deposits go to packs first. ${formatMoney(unplayed)} to go before you can withdraw.`);
     if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
     if (wallet.kycStatus === 'pending') parts.push('Tap Withdraw to finish it.');
     if (parts.length === 0) return wallet.payoutMode === 'manual' ? 'Sent by bank transfer once we confirm your details by email.' : 'Sent to you within a few business days.';
@@ -180,6 +182,13 @@ export default function WalletView() {
     setWithdrawing(true);
   };
 
+  useEffect(() => {
+    if (!verifyLink.current || !wallet) return;
+    verifyLink.current = false;
+    if (wallet.withdrawalsEnabled && wallet.kycStatus !== 'verified') void startWithdraw();
+    // Once, when the wallet first arrives.
+  }, [wallet]);
+
   const closeAndReload = (close: () => void) => () => {
     close();
     void load();
@@ -192,11 +201,17 @@ export default function WalletView() {
       <section className="ig-section wallet-balance" aria-label="Balance">
         <span className="eyebrow">Balance</span>
         <span className="t-value">{formatMoney(balance)}</span>
-        <PrimaryButton onClick={() => setDepositing(true)}>Add funds</PrimaryButton>
+        <div className="wallet-actions">
+          <PrimaryButton onClick={() => setDepositing(true)}>Add funds</PrimaryButton>
+          <SecondaryButton loading={checkingId} disabled={wallet?.withdrawalsEnabled !== true} onClick={() => void startWithdraw()}>
+            Withdraw
+          </SecondaryButton>
+        </div>
+        {withdrawFooter && <p className="wallet-balance-note">{withdrawFooter}</p>}
       </section>
 
       <section className="wallet-activity" aria-labelledby="wallet-activity">
-        <h2 className="ig-header" id="wallet-activity">
+        <h2 className="eyebrow ig-header" id="wallet-activity">
           Activity
         </h2>
         <div className="ig-section" style={{ marginTop: 9.33 }}>
@@ -215,25 +230,6 @@ export default function WalletView() {
             </div>
           )}
         </div>
-      </section>
-
-      {/* Out of the way on purpose: cashing out sits at the bottom, not next to Add funds. */}
-      <section className="wallet-withdraw" aria-label="Withdraw">
-        <div className="ig-section">
-          {wallet?.withdrawalsEnabled === true ? (
-            <button type="button" className="ig-row" disabled={checkingId} onClick={() => void startWithdraw()}>
-              <ArrowUpForwardIcon size={20} />
-              <span className="label">Withdraw</span>
-              {checkingId ? <span className="spinner" role="status" aria-label="Loading" /> : <span className="value">{formatMoney(withdrawable)}</span>}
-            </button>
-          ) : (
-            <div className="ig-row tertiary" aria-disabled="true">
-              <ArrowUpForwardIcon size={20} />
-              <span className="label">Withdraw</span>
-            </div>
-          )}
-        </div>
-        {withdrawFooter && <p className="ig-footer">{withdrawFooter}</p>}
       </section>
 
       <DepositSheet
@@ -283,6 +279,16 @@ export default function WalletView() {
   );
 }
 
+/** Activity row titles, item first: "Added funds", "<Pack> pack" (when the data names the pack). */
+function txTitle(tx: WalletTransaction): string {
+  if (tx.kind === 'deposit') return 'Added funds';
+  if (tx.kind === 'pack_purchase') {
+    const pack = (tx as WalletTransaction & { packName?: string | null }).packName;
+    if (pack) return `${pack} pack`;
+  }
+  return tx.description ?? tx.kind;
+}
+
 function TransactionRow({ tx }: { tx: WalletTransaction }) {
   const Icon = ICONS[tx.kind] ?? CircleIcon;
   const amount = cents(tx.amountCents);
@@ -292,7 +298,7 @@ function TransactionRow({ tx }: { tx: WalletTransaction }) {
         <Icon size={18} strokeWidth={2} />
       </span>
       <span className="ig-row-text">
-        <span className="t-subheadline">{tx.description ?? tx.kind}</span>
+        <span className="t-subheadline">{txTitle(tx)}</span>
         <time className="t-footnote tertiary" dateTime={tx.createdAt}>
           {relativeTime(tx.createdAt)}
         </time>

@@ -105,10 +105,9 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
 
   return (
     <>
-      <SheetBar className="wallet-bar" leading={<GlassButton onClick={leading.action}>{leading.label}</GlassButton>} />
+      <SheetBar className="wallet-bar" title={showingForm ? 'Ship to' : 'Ship to me'} leading={<GlassButton onClick={leading.action}>{leading.label}</GlassButton>} />
       {showingForm ? (
         <div className="ship-address">
-          <h1 className="ship-address-title t-brand">Ship to</h1>
           <AddressForm
             askRecipient
             onSaved={(user) => {
@@ -175,7 +174,9 @@ function Confirm({
             <p className="t-footnote secondary">We’ll add tracking when it ships. Find it under Profile, Shipments.</p>
             <p className="t-footnote tertiary">{addressOneLine(shipped.address)}</p>
           </div>
-          <PrimaryButton onClick={onDone}>Done</PrimaryButton>
+          <div className="sheet-cta ship-cta">
+            <PrimaryButton onClick={onDone}>Done</PrimaryButton>
+          </div>
         </>
       ) : (
         <>
@@ -224,9 +225,12 @@ function Confirm({
             </p>
           )}
 
-          <PrimaryButton loading={working} disabled={quote.blockedReason !== null} onClick={onShip}>
-            Ship it
-          </PrimaryButton>
+          {/* Pinned at the bottom of the sheet, like every other sheet's action. */}
+          <div className="sheet-cta ship-cta">
+            <PrimaryButton loading={working} disabled={quote.blockedReason !== null} onClick={onShip}>
+              Ship it
+            </PrimaryButton>
+          </div>
         </>
       )}
     </div>

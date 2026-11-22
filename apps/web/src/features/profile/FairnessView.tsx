@@ -13,8 +13,8 @@ import { rarityColor } from '../../lib/rarity';
 import { ProofRow, VerifyRow, useVerification } from '../fairness/ProofRow';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import '../fairness/fairness.css';
-import { CheckCircleFillIcon, MinusCircleFillIcon, XOctagonFillIcon } from './icons';
-import { ListSection, NavBar } from './ui';
+import { MinusCircleFillIcon, RotateSeedIcon, XOctagonFillIcon } from './icons';
+import { ListSection, NavBar, RowLabel } from './ui';
 
 interface Revealed {
   serverSeed: string;
@@ -136,7 +136,7 @@ export default function FairnessView() {
     <>
       <NavBar title="Provable Odds" inline />
       <main className="page pushed profile-column">
-        <ListSection header="Your seeds" footer="Rotating reveals your current seed so you can check past pulls, then starts a new one.">
+        <ListSection header="Your seeds" footer="Reveals the seed behind your past pulls so you can check them.">
           {fairness && (
             <>
               <ProofRow label="Active server seed hash" value={fairness.serverSeedHash} />
@@ -150,25 +150,30 @@ export default function FairnessView() {
               void saveSeed();
             }}
           >
-            <input
-              className="seed-input"
-              value={clientSeed}
-              onChange={(e) => setClientSeed(e.target.value)}
-              placeholder="Client seed"
-              aria-label="Client seed"
-              aria-invalid={clientSeed !== '' && !seedValid}
-              autoCapitalize="none"
-              autoCorrect="off"
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={64}
-            />
-            <button type="submit" className="seed-save" disabled={clientSeed === '' || clientSeed === fairness?.clientSeed || working}>
-              Save
-            </button>
+            <label className="prf-label seed-label" htmlFor="client-seed">
+              Client seed
+            </label>
+            <div className="seed-field">
+              <input
+                id="client-seed"
+                className="input seed-input"
+                value={clientSeed}
+                onChange={(e) => setClientSeed(e.target.value)}
+                placeholder="Your seed"
+                aria-invalid={clientSeed !== '' && !seedValid}
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={64}
+              />
+              <button type="submit" className="seed-save" disabled={clientSeed === '' || clientSeed === fairness?.clientSeed || working}>
+                Save
+              </button>
+            </div>
           </form>
-          <button type="button" className="ls-row no-icon tinted" disabled={working} onClick={() => void rotate()}>
-            <span className="ls-title">Rotate and reveal server seed</span>
+          <button type="button" className="ls-row seed-rotate" disabled={working} onClick={() => void rotate()}>
+            <RowLabel icon={<RotateSeedIcon />}>Reveal seed and start a new one</RowLabel>
           </button>
           {error && (
             <p className="ls-row no-icon fair-error" role="alert">
@@ -234,13 +239,16 @@ function PullRow({ pull, onOpen }: { pull: PullView; onOpen: () => void }) {
       </span>
     );
   } else {
-    const ok = report.status === 'verified';
-    status = (
-      <span className={`pull-status ${ok ? 'ok' : 'bad'}`}>
-        {ok ? <CheckCircleFillIcon size={13} /> : <XOctagonFillIcon size={13} />}
-        {ok ? 'Verified' : 'Mismatch'}
-      </span>
-    );
+    // Verified: the word, in green. A mismatch keeps its icon as well.
+    status =
+      report.status === 'verified' ? (
+        <span className="pull-status ok">Verified</span>
+      ) : (
+        <span className="pull-status bad">
+          <XOctagonFillIcon size={13} />
+          Mismatch
+        </span>
+      );
   }
   return (
     <button type="button" className="ls-row pull-row" onClick={onOpen}>

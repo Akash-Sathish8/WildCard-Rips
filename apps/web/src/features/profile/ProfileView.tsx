@@ -5,6 +5,7 @@
  */
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
@@ -82,6 +83,9 @@ function ProfileHome() {
   // A mouse and keyboard can't buzz: the switch is only offered on touch screens.
   const [touch] = useState(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
 
+  // Withdrawals on or off (the wallet says); the identity row only shows while they're on.
+  const walletFlags = useQuery({ queryKey: ['wallet-flags'], queryFn: () => api.wallet(), staleTime: 60_000 });
+  const withdrawals = walletFlags.data?.withdrawalsEnabled === true;
   const name = displayName(user);
   // The initial of the name shown beside it (not of the email under it).
   const initial = name.replace(/^@/, '').slice(0, 1).toUpperCase() || '?';
@@ -132,9 +136,17 @@ function ProfileHome() {
           <div className="profile-who">
             <span className="profile-name">{name}</span>
             {name !== user?.email && <span className="profile-email">{user?.email ?? ''}</span>}
-            <span className="profile-kyc">{kycLabel(user)}</span>
+            {/* Identity only matters for withdrawals: shown while they're on. */}
+            {withdrawals && user?.kycStatus === 'verified' && <span className="profile-kyc">{kycLabel(user)}</span>}
           </div>
         </div>
+        {withdrawals && user && user.kycStatus !== 'verified' && (
+          <Link to="/wallet?sheet=verify" className="ls-row">
+            <RowLabel icon={<ShieldCheckIcon />}>Verify your ID</RowLabel>
+            {user.kycStatus !== 'none' && <span className="ls-value tertiary">{user.kycStatus === 'pending' ? 'In review' : 'Needs attention'}</span>}
+            <Disclosure />
+          </Link>
+        )}
       </ListSection>
 
       <ListSection footer={visibilityFooter}>
@@ -188,7 +200,7 @@ function ProfileHome() {
           className="ls-row tinted"
           onClick={() => setShowHowItWorks(true)}
         >
-          <RowLabel icon={<SparklesStackIcon />}>How Wildcard works</RowLabel>
+          <RowLabel icon={<SparklesStackIcon />}>How it works</RowLabel>
           <Disclosure />
         </button>
         <Link to="fairness" className="ls-row">

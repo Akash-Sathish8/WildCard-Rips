@@ -108,22 +108,6 @@
 .ob-bar-side.end {
   justify-content: flex-end;
 }
-.ob-progress {
-  position: relative;
-  width: 120px;
-  height: 4px;
-  margin-top: 20px;
-  border-radius: 2px;
-  background: var(--sys-progress-track);
-  overflow: hidden;
-}
-.ob-progress > span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 2px;
-  background: var(--text-primary);
-  transition: width var(--dur-standard) var(--spring-standard);
-}
 .ob-bar-title {
   margin: 0;
   align-self: center;
@@ -207,7 +191,8 @@
   flex: none;
   display: flex;
   gap: 12px;
-  padding: 10px 20px calc(8px + var(--safe-bottom));
+  /* The page margin (16), so the button lines up with the form's cards above it. */
+  padding: 10px 16px calc(8px + var(--safe-bottom));
   background: var(--background);
 }
 
@@ -236,10 +221,6 @@
 .ob-form-header {
   margin: 18.33px 0 0;
   padding: 0 16px;
-  font-size: var(--text-headline);
-  line-height: var(--lh-tight);
-  font-weight: 600;
-  color: var(--sys-secondary-label);
 }
 .ob-form-group {
   margin-top: 10px;
@@ -281,8 +262,10 @@
   color: var(--negative);
   animation: ob-fade var(--dur-snappy) var(--ease-fade);
 }
+/* Links are Signal Green (the kit's link colour). */
 .ob-form-footer a {
-  color: var(--text-secondary);
+  color: var(--accent);
+  font-weight: 600;
 }
 @media (hover: hover) {
   .ob-form-footer a:hover {
@@ -326,6 +309,47 @@
 }
 .ob-form-toggle > span {
   max-width: 270px;
+}
+
+/* The agreement: a checkbox row (box first), the box in the kit's Line, Signal Green once ticked. */
+.ob-form-row.ob-form-check {
+  justify-content: flex-start;
+  gap: 14px;
+}
+.ob-check {
+  flex: none;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border-radius: 7px;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1.5px var(--text-tertiary);
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-snappy) var(--ease-fade),
+    box-shadow var(--dur-snappy) var(--ease-fade);
+}
+.ob-check:checked {
+  background: var(--accent);
+  box-shadow: none;
+}
+.ob-check:checked::after {
+  content: '';
+  position: absolute;
+  left: 8.5px;
+  top: 4px;
+  width: 6px;
+  height: 12px;
+  border: solid var(--on-ink);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+.ob-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Toggle, iOS 26: a 63×28 track, a 37×24 capsule knob. */
@@ -581,8 +605,10 @@
   align-items: center;
   gap: 14px;
 }
-.hiw-choice svg {
+/* One icon column: every symbol centred in the same 30pt box, so the labels start at one x. */
+.hiw-choice > svg {
   flex: none;
+  width: 30px;
 }
 .hiw-choice-title {
   font-size: var(--text-subheadline);
@@ -604,7 +630,7 @@
 
 /* MARK: Delete account confirmation (an action sheet on iOS). */
 .ob-dialog {
-  padding: 24px 20px 20px;
+  padding: 24px 16px 16px;
   text-align: center;
 }
 .ob-dialog-title {

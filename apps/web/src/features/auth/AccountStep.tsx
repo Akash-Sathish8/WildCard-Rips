@@ -307,8 +307,8 @@ export function AccountStep() {
 
   const subtitle = {
     providers: 'Keep, sell back, or ship.',
-    email: "We'll email you a code to confirm.",
-    code: `If ${normalizedEmail} can sign in, we sent it a code.`,
+    email: 'Sign in or create an account.',
+    code: `Check ${normalizedEmail} for a 6-digit code.`,
     forgot: "We'll email you a code to set a new password.",
     reset: `If ${normalizedEmail} has an account, we sent it a code. Enter it and choose a new password.`,
     invite: invite || "Wildcard is invite-only for now. You're on the list, and we'll email you when it's your turn.",
@@ -403,7 +403,7 @@ export function AccountStep() {
                   Forgot?
                 </button>
               </div>
-              <p className="acct-hint">New here? Choose at least 8 characters.</p>
+              <p className="acct-hint">New here? Pick a password with 8+ characters.</p>
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canSendCode}>
                 Continue
               </PrimaryButton>

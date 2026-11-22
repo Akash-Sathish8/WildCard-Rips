@@ -136,7 +136,10 @@ test('a session revoked mid-use: the next request returns to sign-in', async ({ 
   await signIn(context, user);
   await page.goto('/');
   await expectPacks(page);
+  // Profile asks the wallet whether withdrawals are on: let that answer land before the revoke.
+  const flags = page.waitForResponse((r) => r.url().endsWith('/wallet'));
   await openTab(page, 'Profile');
+  await flags;
 
   revokeSession(user.token);
 

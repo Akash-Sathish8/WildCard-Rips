@@ -24,9 +24,10 @@ import { VolatilityPanel, VolatilitySheet } from './VolatilityBoard';
 import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
-import { DepositSheet } from '../wallet/DepositSheet';
+import { DepositSheet, type PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
-import { BackChevron, BottleThumb, ErrorState, InfoIcon, loadMessage } from './shared';
+import { BackChevron, BottleThumb, ErrorState, loadMessage } from './shared';
+import { ChevronRight } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import './packs.css';
@@ -62,6 +63,8 @@ export default function PackDetailView() {
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
   const [ripping, setRipping] = useState(false);
+  // The bar's title stays hidden while the big pack-name heading is on screen.
+  const [headOnScreen, setHeadOnScreen] = useState(true);
   // Only a "Pay and rip" this tab started, and /wallet/return saw credited, opens the box by itself.
   const [resume, setResume] = useState(() => params.get('resume') === 'open' && resumeAllowed(`/packs/${slug}`));
 
@@ -115,13 +118,22 @@ export default function PackDetailView() {
     const short = price - app.balance;
     return short > MIN_DEPOSIT ? short : MIN_DEPOSIT;
   })();
-  const payNote = (() => {
-    // What the balance puts in (the rest of the price), and what's left over afterwards.
-    const fromBalance = price > payAmount ? price - payAmount : 0n;
-    const left = app.balance + payAmount - price;
-    const base = fromBalance > 0n ? `Covers the ${formatMoney(price)} pack with ${formatMoney(fromBalance)} from your balance.` : `Covers the ${formatMoney(price)} pack.`;
-    return left > 0n ? `${base} ${formatMoney(left)} stays in your balance.` : base;
-  })();
+  /** How "Pay $X and rip" splits: the pack, what the balance puts in, the card; and what's left over. */
+  const payBreakdown: PayBreakdown | undefined = detail
+    ? (() => {
+        const fromBalance = price > payAmount ? price - payAmount : 0n;
+        const left = app.balance + payAmount - price;
+        return {
+          rows: [
+            { label: `${detail.name} pack`, value: formatMoney(price) },
+            ...(fromBalance > 0n ? [{ label: 'From balance', value: `−${formatMoney(fromBalance)}` }] : []),
+            { label: 'Card', value: formatMoney(payAmount) },
+          ],
+          // Only when the $10 card minimum is more than the shortfall.
+          footnote: left > 0n ? `Card minimum is ${formatMoney(MIN_DEPOSIT)}. ${formatMoney(left)} stays in your balance.` : undefined,
+        };
+      })()
+    : undefined;
 
   const paidRef = useRef(false);
   const onPaid = (balance: Cents) => {
@@ -157,7 +169,7 @@ export default function PackDetailView() {
         <button type="button" className="pk-glass pk-back pressable" onClick={back} aria-label="Back to packs">
           <BackChevron />
         </button>
-        <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}`}>{detail?.name ?? summary?.name ?? ''}</h1>
+        <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}${detail && headOnScreen ? ' away' : ''}`}>{detail?.name ?? summary?.name ?? ''}</h1>
         <div className="pk-toolbar">
           <BalancePill balance={app.balance} onClick={() => setDepositing(true)} />
         </div>
@@ -171,10 +183,10 @@ export default function PackDetailView() {
           paused={ripping}
           onVolatility={() => setShowOdds(true)}
           onFairness={() => setShowFairness(true)}
+          onHeadOnScreen={setHeadOnScreen}
           buyBar={
             <BuyBar
               detail={detail}
-              balance={app.balance}
               affordable={affordable}
               payAmount={payAmount}
               onOpen={openRip}
@@ -208,7 +220,7 @@ export default function PackDetailView() {
           open={paying}
           onClose={closePay}
           fixedAmount={payAmount}
-          note={payNote}
+          breakdown={payBreakdown}
           onPaid={onPaid}
           onExited={payExited}
           resumeTo={`/packs/${detail.slug}?resume=open`}
@@ -247,6 +259,7 @@ function PackContent({
   onFairness,
   buyBar,
   paused,
+  onHeadOnScreen,
 }: {
   detail: PackDetail;
   level: Volatility;
@@ -256,8 +269,20 @@ function PackContent({
   buyBar: ReactNode;
   /** The rip covers the page: the box stops following the tilt. */
   paused: boolean;
+  /** Whether the big pack-name heading is on screen (under the top bar counts as off). */
+  onHeadOnScreen: (on: boolean) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
+  const headRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const el = headRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    // The top bar's 44px plus the status bar: a heading behind it has scrolled away.
+    const top = 44 + (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0);
+    const io = new IntersectionObserver(([e]) => onHeadOnScreen(e!.isIntersecting), { rootMargin: `-${top}px 0px 0px 0px` });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [onHeadOnScreen]);
   const groups = groupOdds(detail.odds);
   const rows = showAll ? groups : groups.slice(0, 6);
   return (
@@ -265,7 +290,7 @@ function PackContent({
       <div className="pk-col pk-col-lead">
         <PackHero detail={detail} paused={paused} />
         <div className="pk-detail-head">
-          <h2 className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
+          <h2 ref={headRef} className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
           {detail.description && <p>{detail.description}</p>}
         </div>
         {buyBar}
@@ -297,9 +322,9 @@ function PackContent({
         </section>
 
         {/* How the odds on the board are locked and checked. */}
-        <button type="button" className="pk-odds-link pressable" onClick={onFairness} aria-description="How pulls are verified">
+        <button type="button" className="pk-odds-link" onClick={onFairness} aria-description="How pulls are verified">
           <span>Provable Odds</span>
-          <InfoIcon />
+          <ChevronRight size={14} />
         </button>
       </div>
     </div>
@@ -407,14 +432,12 @@ function OddsRowView({ row, count }: { row: OddsRow; count: number }) {
 /** The bar under the page: price and balance, and the one action. */
 function BuyBar({
   detail,
-  balance,
   affordable,
   payAmount,
   onOpen,
   onPay,
 }: {
   detail: PackDetail;
-  balance: Cents;
   affordable: boolean;
   payAmount: Cents;
   onOpen: () => void;
@@ -428,9 +451,7 @@ function BuyBar({
       <div className="pk-buybar-row">
         <div className="pk-buybar-price">
           <span className="pk-buybar-amount">{formatMoney(cents(detail.priceCents))}</span>
-          <span className={`pk-buybar-balance ${affordable ? '' : 'short'}`}>
-            {affordable ? `Balance ${formatMoney(balance)}` : 'Balance too low'}
-          </span>
+          {!affordable && <span className="pk-buybar-balance short">Balance too low</span>}
         </div>
         {detail.status === 'paused' ? (
           <PrimaryButton disabled>Restocking</PrimaryButton>

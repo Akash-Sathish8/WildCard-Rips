@@ -17,21 +17,22 @@ test.beforeEach(async ({ page, context }) => {
   await expectPacks(page);
 });
 
-test('Back closes the odds sheet, then the fairness sheet over it, and the page stays', async ({ page }) => {
-  // Phones: on wide screens the odds sit on the page, not in a sheet.
-  test.skip(!test.info().project.name.endsWith('phone'), 'odds are a sheet on phones only');
+test('Back closes the volatility sheet, then the Provable Odds sheet, and the page stays', async ({ page }) => {
+  // Phones: on wide screens the volatility switch sits on the page, not in a sheet.
+  test.skip(!test.info().project.name.endsWith('phone'), 'volatility is a sheet on phones only');
   await page.goto('/packs/designer-edit');
-  await page.getByRole('button', { name: /^Odds/i }).first().click();
-  const odds = page.getByRole('dialog', { name: 'Odds by tier' });
-  await expect(odds).toBeVisible();
-  await odds.getByRole('button', { name: /Provable Odds/i }).click();
-  await expect(page.getByRole('dialog', { name: 'Provable Odds' })).toBeVisible();
-
-  await page.goBack();
-  await expect(page.getByRole('dialog', { name: 'Provable Odds' })).toBeHidden();
+  await page.getByRole('button', { name: /^Volatility, /i }).first().click();
+  const odds = page.getByRole('dialog', { name: 'Choose your volatility' });
   await expect(odds).toBeVisible();
   await page.goBack();
   await expect(odds).toBeHidden();
+  expect(path(page)).toBe('/packs/designer-edit');
+
+  await page.getByRole('button', { name: 'Provable Odds' }).first().click();
+  const fair = page.getByRole('dialog', { name: 'Provable Odds' });
+  await expect(fair).toBeVisible();
+  await page.goBack();
+  await expect(fair).toBeHidden();
   expect(path(page)).toBe('/packs/designer-edit');
 });
 

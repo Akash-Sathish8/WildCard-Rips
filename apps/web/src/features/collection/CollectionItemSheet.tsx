@@ -27,6 +27,9 @@ const STATUS_TEXT: Record<PullStatus, string> = {
   sold: 'Sold back',
 };
 
+/** Facts the card's label already shows (brand, name, concentration, size): not repeated in the table. */
+const CARD_FACTS = new Set(['Brand', 'Fragrance', 'Concentration', 'Size']);
+
 export function CollectionItemSheet({
   initial,
   open = true,
@@ -105,18 +108,18 @@ export function CollectionItemSheet({
   };
 
   const offer = cents(pull.buyback.offerCents);
+  const facts = pull.item.facts.filter((f) => !CARD_FACTS.has(f.label));
   const canShip = pull.status === 'vaulted' || pull.status === 'revealed';
 
   return (
     <>
       <Sheet open={open} onClose={close} onExited={onExited} label={pull.item.title} detent="large">
         <div className="item-sheet cx-full-sheet">
-          <SheetBar className="cx-bar" trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
+          <SheetBar className="cx-bar" title={`Your ${noun.one}`} trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
           <div className="item-sheet-body">
+            {/* The card's label already says the house, name, concentration and size. */}
             <ItemFrontCard item={pull.item} rarity={pull.rarity} glass className="item-sheet-card" style={{ width: 200 }} />
             <div className="item-sheet-heading">
-              <h2 className="t-product-headline">{pull.item.title}</h2>
-              <p className="t-footnote secondary">{pull.item.subtitle}</p>
               <p className="item-sheet-status">
                 <KitBadge name={statusBadge(pull.status)} size={56} />
                 <span className="t-subheadline">{STATUS_TEXT[pull.status]}</span>
@@ -126,14 +129,16 @@ export function CollectionItemSheet({
               <StatView label="Market value" value={formatMoney(cents(pull.item.fmvCents))} />
               <StatView label="Value at pull" value={formatMoney(cents(pull.fmvAtRevealCents))} />
             </div>
-            <dl className="card item-sheet-facts">
-              {pull.item.facts.map((f) => (
-                <div key={f.label} className="item-sheet-fact">
-                  <dt>{f.label}</dt>
-                  <dd>{f.value}</dd>
-                </div>
-              ))}
-            </dl>
+            {facts.length > 0 && (
+              <dl className="card item-sheet-facts">
+                {facts.map((f) => (
+                  <div key={f.label} className="item-sheet-fact">
+                    <dt>{f.label}</dt>
+                    <dd>{f.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             {/* No caption under the bottle (Akash, 2026-11-20): imageCredit stays in the data, unshown. */}
             {error && (
               <p className="t-footnote item-sheet-error" role="alert">
@@ -141,25 +146,28 @@ export function CollectionItemSheet({
               </p>
             )}
             <div className="item-sheet-actions">
-              <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()}>
-                Sell back {formatMoney(offer)}
-              </PrimaryButton>
-              <p className="t-footnote tertiary">{percentFromBps(pull.buyback.bps, 0)} of the value when you pulled it.</p>
-              <SecondaryButton disabled={!canShip} onClick={() => setShipping(true)}>
-                Ship it
-              </SecondaryButton>
               <p className="t-footnote tertiary">
-                Free on {noun.many} worth {formatMoneyCompact(FREE_SHIPPING_FROM_CENTS)}+, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.
+                Sell back for {percentFromBps(pull.buyback.bps, 0)} of the value when you pulled it. Shipping is free on {noun.many} worth{' '}
+                {formatMoneyCompact(FREE_SHIPPING_FROM_CENTS)}+, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.
               </p>
               {canAR && (
                 <SecondaryButton loading={arBusy} onClick={() => void viewInAR()}>
                   View in AR
                 </SecondaryButton>
               )}
-              <button type="button" className="t-subheadline secondary item-sheet-proof" onClick={() => setShowProof(true)}>
+              <button type="button" className="t-subheadline item-sheet-proof" onClick={() => setShowProof(true)}>
                 View fairness proof
               </button>
             </div>
+          </div>
+          {/* The two actions, pinned at the bottom of the sheet. */}
+          <div className="sheet-cta item-sheet-cta">
+            <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()}>
+              Sell back {formatMoney(offer)}
+            </PrimaryButton>
+            <SecondaryButton disabled={!canShip} onClick={() => setShipping(true)}>
+              Ship it
+            </SecondaryButton>
           </div>
         </div>
       </Sheet>

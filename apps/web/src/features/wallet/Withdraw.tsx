@@ -31,7 +31,7 @@ export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onCl
   };
 
   return (
-    <Sheet open={open} onClose={onClose} label="Verify your ID" detent="medium">
+    <Sheet open={open} onClose={onClose} label="Verify your ID">
       <div className="ios-sheet">
         <SheetBar className="wallet-bar" title="Verify your ID" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
         <form
@@ -45,7 +45,7 @@ export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onCl
             We check your ID once, before your first withdrawal.
           </p>
           <input
-            className="field-card"
+            className="input"
             type="password"
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -63,13 +63,14 @@ export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onCl
               {error}
             </p>
           )}
-          <div className="spacer" />
           <p className="t-footnote tertiary" style={{ margin: 0 }}>
             Checked by Coinflow, our payments partner. You may be asked for a photo ID.
           </p>
-          <PrimaryButton type="submit" loading={working} disabled={!valid}>
-            Continue
-          </PrimaryButton>
+          <div className="sheet-cta">
+            <PrimaryButton type="submit" loading={working} disabled={!valid}>
+              Continue
+            </PrimaryButton>
+          </div>
         </form>
       </div>
     </Sheet>
@@ -87,7 +88,7 @@ interface WithdrawSheetProps {
 export function WithdrawSheet(props: WithdrawSheetProps) {
   // A fresh sheet (amount, key, Requested state) every time it opens, like a SwiftUI sheet's @State.
   return (
-    <Sheet open={props.open} onClose={props.onClose} label="Withdraw" detent="medium">
+    <Sheet open={props.open} onClose={props.onClose} label="Withdraw">
       <div className="ios-sheet">
         <WithdrawBody {...props} />
       </div>
@@ -159,7 +160,7 @@ function WithdrawBody({ onClose, withdrawable, destination }: WithdrawSheetProps
           </button>
         </div>
         <input
-          className="field-card"
+          className="input"
           inputMode="decimal"
           placeholder="Amount"
           aria-label="Amount"
@@ -178,19 +179,20 @@ function WithdrawBody({ onClose, withdrawable, destination }: WithdrawSheetProps
         ) : text !== '' && amount < MIN_WITHDRAWAL ? (
           <p className="ios-sheet-note">Minimum $10.00</p>
         ) : null}
-        <div className="spacer" />
-        {done ? (
-          <>
-            <p className="ios-sheet-note">Requested. We’ll send it within a few business days.</p>
-            <PrimaryButton type="button" onClick={onClose}>
-              Done
+        <div className="sheet-cta">
+          {done ? (
+            <>
+              <p className="ios-sheet-note">Requested. We’ll send it within a few business days.</p>
+              <PrimaryButton type="button" onClick={onClose}>
+                Done
+              </PrimaryButton>
+            </>
+          ) : (
+            <PrimaryButton type="submit" loading={working} disabled={!allowed}>
+              Withdraw {formatMoney(amount)}
             </PrimaryButton>
-          </>
-        ) : (
-          <PrimaryButton type="submit" loading={working} disabled={!allowed}>
-            Withdraw {formatMoney(amount)}
-          </PrimaryButton>
-        )}
+          )}
+        </div>
       </form>
     </>
   );

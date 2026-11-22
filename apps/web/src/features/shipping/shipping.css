@@ -3,11 +3,16 @@
 /* ---------------------------------------------------------------- Ship sheet */
 
 .ship-confirm {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 20px;
-  padding: 18.67px 16px calc(16px + var(--safe-bottom));
+  padding: 18.67px 16px 0;
+}
+.ship-cta {
+  margin-left: -16px;
+  margin-right: -16px;
 }
 /* SwiftUI Text takes the font's natural height (about 1.19em), not Dynamic Type's leading. */
 .ship-confirm .ship-title,
@@ -118,14 +123,22 @@
   color: var(--text-primary);
   font-weight: 600;
 }
+/* In a sheet the form fills it, so its button sits at the bottom like every task sheet's action. */
 .ship-address {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   padding: 0 16px calc(8px + var(--safe-bottom));
 }
-.ship-address-title {
-  margin: 0 0 16px;
-  font-size: var(--text-large-title);
-  line-height: var(--lh-large-title);
+.ship-address > .addr-form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
 }
+.ship-address .addr-footer {
+  margin-top: auto;
+}
+
 
 /* ---------------------------------------------------------------- ContentUnavailableView */
 
@@ -308,10 +321,13 @@
   background: var(--background);
 }
 @media (max-width: 767px) {
-  /* On a tab page the floating tab bar covers the bottom 83pt. */
+  /* Profile > Shipping address is a pushed screen: no tab bar, so Save sits at the bottom. */
   .page .addr-footer {
-    bottom: 83px;
-    /* Over the scroll-edge fade (z 29), under the tab bar (z 31). */
+    bottom: 0;
+    padding-bottom: max(8px, var(--safe-bottom));
     z-index: 30;
   }
+}
+.unavailable-view .shipments-empty-cta {
+  margin-top: 16px;
 }

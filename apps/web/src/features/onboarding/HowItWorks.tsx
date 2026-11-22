@@ -33,7 +33,7 @@ type Art = 'packs' | 'rip' | 'choices' | 'verified' | 'fair';
 const pagesFor = (noun: Noun): { title: string; body: string; art: Art }[] => [
   { title: 'Pick a pack', body: 'Rip a pack. Keep the hit. Ship it home.', art: 'packs' },
   { title: 'Rip it open', body: `Each rip pulls one ${noun.one} by the pack's odds.`, art: 'rip' },
-  { title: 'Keep, sell, or ship', body: 'Keep it, sell it back for instant credit, or ship it home.', art: 'choices' },
+  { title: 'Keep, sell back, or ship', body: 'Keep it, sell it back for instant credit, or ship it home.', art: 'choices' },
   { title: 'Verified real', body: `Every ${noun.one} is real and authenticated.`, art: 'verified' },
   { title: 'Provable Odds', body: 'Every pull is locked before you pay. Check it yourself.', art: 'fair' },
 ];

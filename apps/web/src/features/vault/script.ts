@@ -17,7 +17,7 @@ import {
   timing,
   type Curve,
 } from './curves';
-import { glowFor, holdFor, spillFor, vaultLight, type RGB } from './metrics';
+import { glowFor, holdFor, kitGlow, spillFor, vaultLight, type RGB } from './metrics';
 import { Track } from './track';
 
 /** One beat of the opening, as the hand and the ear get it (VaultBeat.swift). */
@@ -306,7 +306,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
       pause(0.8);
       beat({ kind: 'reveal', rank });
       const c = easeOut(T(0.6));
-      tint(c, vaultLight(rank));
+      tint(c, kitGlow(rank));
       anim(c, { revealed: 1, light: glowFor(rank), wash: spillFor(rank), smoke: 0.16, ambient: 0 });
       pause(0.5);
       tl.labelAt = now;
@@ -410,7 +410,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
       tl.pings.set(now, [...pings]);
       beat({ kind: 'tier', step });
       const c = easeOut(T(0.14));
-      tint(c, vaultLight(step));
+      tint(c, kitGlow(step));
       anim(c, { surge: 1, smoke: 0.62 - 0.07 * step });
       pause(0.14);
       anim(easeOut(T(0.5)), { surge: 0 });
@@ -489,7 +489,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     tl.particles.set(now, true);
     tl.revealAt.set(now, now);
     const c = input.reduced ? Motion.fade() : Motion.standard();
-    tint(c, vaultLight(rank));
+    tint(c, kitGlow(rank));
     anim(c, {
       shown: 1, throw0: 1, throw1: 1, throw2: 1, mines: 0, led0: 0, led1: 0, led2: 0, hot: 0, charge: 0,
       heat: 0, dim: 0, ambient: 0, rattle: 0, push: input.reduced ? 1 : 0.96,

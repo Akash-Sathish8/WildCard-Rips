@@ -56,7 +56,7 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   await expect(balance).toContainText('$100.00');
   const activity = page.getByRole('region', { name: 'Activity' });
   await expect(activity.getByRole('listitem')).toHaveCount(1);
-  await expect(activity.getByRole('listitem').first()).toContainText('Deposit');
+  await expect(activity.getByRole('listitem').first()).toContainText('Added funds');
   await expect(activity.getByRole('listitem').first()).toContainText('+$100.00');
 
   // Still there after a reload (it's the server's balance, not local state).

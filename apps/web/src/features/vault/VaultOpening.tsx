@@ -42,7 +42,7 @@ import {
   drawWash,
   type DoorState,
 } from './draw';
-import { Brand, FINISHES, rarityHighlight, rgba, vaultLight, VaultMetrics, type RGB, type VaultFinish } from './metrics';
+import { Brand, FINISHES, kitGlow, rgba, vaultLight, VaultMetrics, type RGB, type VaultFinish } from './metrics';
 import { VaultFlags } from './flags';
 import { buildTimeline, CHAIN_STAGGER, lastHit, type TrackName, type VaultExit, type VaultTimeline } from './script';
 import { AirLayer } from './shaders';
@@ -859,7 +859,8 @@ export function VaultOpening(props: VaultOpeningProps) {
         hitAges: hits.map((h) => (h === null ? null : t - h)),
         pings: tl.pings.value(t).map((p) => ({ age: t - p.at, color: p.color })),
         revealAge: revealAt === null ? null : t - revealAt,
-        revealColor: rarity ? rarityHighlight(rarity) : [1, 1, 1],
+        // The reveal's flare in the kit's glow; the tier rings (pings) keep each rarity's colour.
+        revealColor: rarity ? kitGlow(rarityRank(rarity)) : [1, 1, 1],
         rank: rank ?? 0,
         wall,
       });
@@ -908,7 +909,8 @@ export function VaultOpening(props: VaultOpeningProps) {
 
   const R = Math.max(size.w, size.h) * 0.85;
   const brand = item ? brandOf(item) : null;
-  const highlight = rarity ? rarityHighlight(rarity) : ([1, 1, 1] as RGB);
+  // The name's brand line in the kit's glow, not the rarity hue (that stays on the chip).
+  const highlight = rarity ? kitGlow(rarityRank(rarity)) : ([1, 1, 1] as RGB);
 
   return (
     <div

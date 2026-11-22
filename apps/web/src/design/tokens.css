@@ -182,8 +182,9 @@
   --sheet-rim: rgb(210 255 230 / 0.09);
   --sheet-grabber: rgb(255 255 255 / 0.3);
   --glass-fill: #111a15;
-  --glass-shadow: inset 0 0 0 1px rgb(210 255 230 / 0.12);
-  --glass-flat: rgb(210 255 230 / 0.065);
+  --glass-shadow: inset 0 0 0 1px var(--line);
+  /* Inside a medium sheet too: the kit's surface on its line, never a neutral grey. */
+  --glass-flat: #111a15;
   /* UIColor.label: system text (navigation titles). */
   --sys-label: #fff;
 
@@ -219,7 +220,8 @@
   --mint: #e6cf97;
   --volt: #b08a3e;
   --ice: #2f7f7a;
-  --sage: #5e7f69;
+  /* Darker than the moodboard's sage so small-caps labels read on ivory (4.5:1). */
+  --sage: #4a6854;
   --deep-vault: #fffbf3;
   --line: #e2d4b8;
   --tier-deuce: #6e8577;

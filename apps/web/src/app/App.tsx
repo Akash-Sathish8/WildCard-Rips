@@ -79,11 +79,19 @@ const TABS = [
   { to: '/profile', label: 'Profile', Icon: ProfileTabIcon },
 ] as const;
 
+/**
+ * Pushed detail screens (a pack, Username, Provable Odds, Shipments, Shipping address): on phones
+ * the floating tab bar steps aside, as a pushed screen hides it on iOS, so their own bottom bar
+ * (Rip pack, Save) sits at the bottom instead of stacked on the tabs.
+ */
+const PUSHED = /^\/(packs\/[^/]+|profile\/(username|fairness|shipments|address))\/?$/;
+
 /** MainTabs: Packs, Collection, Wallet, Profile. A floating tab bar on phones, a top bar on wide screens. */
 function MainTabs() {
   useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView]), []);
+  const { pathname } = useLocation();
   return (
-    <div className="app">
+    <div className={PUSHED.test(pathname) ? 'app pushed-route' : 'app'}>
       <Lazy>
         <Routes>
           <Route path="/" element={<Navigate to="/packs" replace />} />

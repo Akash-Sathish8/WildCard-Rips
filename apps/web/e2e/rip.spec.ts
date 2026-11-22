@@ -143,7 +143,8 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await openTab(page, 'Wallet');
   await expect(page.getByRole('region', { name: 'Balance' })).toContainText(formatUsd(BigInt(third.balance - fee)));
   const activity = page.getByRole('region', { name: 'Activity' });
-  await expect(activity.getByText('Pack purchase')).toHaveCount(3);
+  // Pack purchases lead with the pack: "<Pack> pack".
+  await expect(activity.getByText(/^\S.* pack$/)).toHaveCount(3);
   await expect(activity.getByText('Sell-back')).toHaveCount(1);
   await expect(activity.getByText('Shipping', { exact: true })).toHaveCount(free ? 0 : 1);
 });

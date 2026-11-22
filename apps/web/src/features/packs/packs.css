@@ -3,16 +3,13 @@
 /* ---------- Shared ---------- */
 
 /* Toolbar glass (iOS 26 nav bar items): the balance pill and the back button. */
+/* The same Surface-on-Line capsule as every other bar button and balance pill. */
 .pk-toolbar .balance-pill,
 .pk-glass {
   height: 44px;
   border-radius: 999px;
-  background: rgb(17 27 22 / 0.94);
-  -webkit-backdrop-filter: saturate(1.8) blur(12px);
-  backdrop-filter: saturate(1.8) blur(12px);
-  box-shadow:
-    inset 0 0.5px 0 rgb(210 255 230 / 0.14),
-    inset 0 0 0 1px rgb(210 255 230 / 0.1);
+  background: var(--glass-fill);
+  box-shadow: var(--glass-shadow);
 }
 .pk-toolbar .balance-pill {
   gap: 9px;
@@ -148,8 +145,9 @@
   padding: 2px;
   border-radius: 999px;
   background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
+/* The selected segment: the kit's Line on its Surface track, bone text. No neutral grey, no fill of green. */
 .pk-segmented-thumb {
   position: absolute;
   top: 2px;
@@ -157,8 +155,7 @@
   left: 2px;
   width: calc(100% / var(--seg-n, 2) - 4px);
   border-radius: 999px;
-  background: rgb(57 255 122 / 0.16);
-  box-shadow: inset 0 0 0 1px rgb(57 255 122 / 0.45);
+  background: var(--line);
   transform: translateX(calc(var(--seg-at) * (100% + 4px)));
   transition: transform var(--dur-spring-snappy) var(--spring-snappy);
 }
@@ -381,6 +378,15 @@
   letter-spacing: var(--track-price);
 }
 
+.pk-view-pack {
+  margin: 10px auto 0;
+}
+.pk-xfade-head .pk-xfade-in,
+.pk-xfade-head .pk-xfade-out {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 .pk-dots {
   display: flex;
   gap: 7px;
@@ -439,18 +445,20 @@
   }
 }
 .pk-top-value {
+  margin-top: 2px;
   font-family: var(--font-display);
-  font-size: var(--text-subheadline);
+  font-size: var(--text-footnote);
   line-height: var(--lh-tight);
   font-weight: 400;
   letter-spacing: var(--track-price);
   white-space: nowrap;
 }
+/* The item first (two lines), its price under it. */
 .pk-top-name {
   font-size: var(--text-caption);
   line-height: var(--lh-tight);
   font-weight: 500;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   /* Two lines, as iOS: one line cut most names to a word. */
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -516,8 +524,8 @@
 
 .pk-detail-page {
   min-height: 100dvh;
-  /* Room for the buy bar (79px) above the floating tab bar (shell.css .tabbar: 61px, floated 21px). */
-  padding: calc(var(--safe-top) + 54px) 16px calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 8px + 79px + 24px);
+  /* Room for the buy bar (79px) at the bottom: a pushed screen, the tab bar steps aside (App.tsx). */
+  padding: calc(var(--safe-top) + 54px) 16px calc(max(8px, var(--safe-bottom)) + 79px + 24px);
 }
 
 /* Inline navigation bar: back, the pack's name, the balance. */
@@ -570,6 +578,11 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   pointer-events: none;
+  transition: opacity var(--dur-fade) var(--ease-fade);
+}
+/* While the big heading is on screen the bar has no title of its own (inline title on scroll). */
+.pk-navbar-title.away {
+  opacity: 0;
 }
 
 .pk-detail-loading {
@@ -722,8 +735,20 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
+/* A link row: Signal Green and a chevron, the whole row the target. */
 .pk-odds-link {
+  justify-content: space-between;
   width: 100%;
+  padding: 0 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--accent);
+}
+.pk-odds-link:active {
+  background: var(--surface-pressed);
 }
 .pk-provable {
   align-self: flex-start;
@@ -732,24 +757,14 @@
   display: none;
 }
 
-/* The buy bar sits just above the floating tab bar (safeAreaInset(edge: .bottom)). */
+/* The buy bar at the bottom of the screen (safeAreaInset(edge: .bottom)); no tab bar under it here. */
 .pk-buybar {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 8px);
-  /* Over the scroll-edge fade (it's a safe-area inset on iOS, not scrolling content), under the tab bar. */
+  bottom: 0;
+  padding-bottom: max(8px, var(--safe-bottom));
   z-index: 30;
-  background: var(--background);
-}
-/* The page stops at the bar: nothing scrolls by under the tab bar beneath it. */
-.pk-buybar::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  height: calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 8px);
   background: var(--background);
 }
 .pk-buybar-row {
@@ -898,10 +913,8 @@
   }
   .pk-buybar {
     position: static;
+    padding-bottom: 0;
     background: none;
-  }
-  .pk-buybar::after {
-    display: none;
   }
   .pk-buybar-rule {
     display: none;
@@ -909,11 +922,7 @@
   .pk-buybar-row {
     padding: 0;
   }
-  .pk-odds-link {
-    justify-content: flex-start;
-    width: auto;
-    align-self: flex-start;
-  }
+
 }
 .pk-buybar-rule .hairline {
   transform-origin: bottom;

@@ -139,7 +139,7 @@ const STATES: State[] = [
   })),
   { name: 'pack-wild', open: async (c) => { await player(c); await go(c, '/packs/designer-edit?volatility=wild', (p) => expect(p.getByRole('button', { name: /^Rip pack/i }).first()).toBeVisible()); } },
   { name: 'pack-broke', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/daily-wear', (p) => expect(p.getByRole('button', { name: /pay .* and rip/i }).first()).toBeVisible()); } },
-  { name: 'pack-odds', open: async (c) => { await player(c); await go(c, '/packs/niche-reserve?sheet=odds', dialog(/odds/i)); } },
+  { name: 'pack-odds', open: async (c) => { await player(c); await go(c, '/packs/niche-reserve?sheet=odds', dialog(/volatility/i)); } },
   { name: 'pack-fairness', open: async (c) => { await player(c); await go(c, '/packs/niche-reserve?sheet=fairness', dialog(/provabl|fair/i)); } },
   { name: 'pack-pay', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/daily-wear?sheet=pay', dialog(/./)); } },
 
@@ -215,6 +215,10 @@ for (const state of STATES) {
     await page.screenshot({ path: resolve(dir, `${state.name}.png`) });
     findings.push(...(await layoutAudit(page, touch)));
     await page.screenshot({ path: resolve(dir, `${state.name}~end.png`) });
+    // Back to the top for axe: content scrolled under a bar's soft edge isn't what contrast is about.
+    await page.evaluate(() => {
+      for (const el of [document.scrollingElement, ...document.querySelectorAll('.sheet, .sheet-body, [data-scroll]')]) if (el) el.scrollTop = 0;
+    });
     if (!state.noAxe) findings.push(...(await axeAudit(page)));
 
     writeFileSync(resolve(dir, `${state.name}.json`), JSON.stringify(findings, null, 2));

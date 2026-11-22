@@ -22,7 +22,7 @@ test('invite gate, then sign-up, eligibility and How it works land on Packs', as
   expect(uninvited.status()).toBe(200);
   expect(await uninvited.json()).toEqual({ ok: true });
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await expect(page.getByText(`If ${email} can sign in, we sent it a code.`)).toBeVisible();
+  await expect(page.getByText(`Check ${email} for a 6-digit code.`)).toBeVisible();
 
   // Ops invites the address.
   expect(ops('invite:add', email)).toContain('Invited 1 new');
@@ -35,16 +35,14 @@ test('invite gate, then sign-up, eligibility and How it works land on Packs', as
 
   // Before you rip: the state and the one switch for 18+ and the Terms.
   await expect(page.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
-  await expect(page.getByRole('progressbar', { name: 'Step 1 of 2' })).toBeVisible();
   const cont = page.getByRole('button', { name: 'Continue', exact: true });
   await expect(cont).toBeDisabled();
   await page.getByRole('combobox', { name: /State/ }).selectOption({ label: 'North Carolina' });
-  await page.getByRole('switch', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
+  await page.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
   await cont.click();
 
   // How it works: five pages, Next through them, then Start ripping.
-  await expect(page.getByRole('progressbar', { name: 'Step 2 of 2' })).toBeVisible();
-  const titles = ['Pick a pack', 'Rip it open', 'Keep, sell, or ship', 'Verified real', 'Provable Odds'];
+  const titles = ['Pick a pack', 'Rip it open', 'Keep, sell back, or ship', 'Verified real', 'Provable Odds'];
   for (const [i, title] of titles.entries()) {
     await expect(page.getByRole('button', { name: `Page ${i + 1} of 5: ${title}` })).toHaveAttribute('aria-current', 'true');
     await expect(page.getByRole('heading', { name: title })).toBeVisible();
@@ -65,7 +63,7 @@ test('a blocked state is refused at Before you rip (REGION_BLOCKED)', async ({ p
 
   await expect(page.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
   await page.getByRole('combobox', { name: /State/ }).selectOption({ label: 'Washington' });
-  await page.getByRole('switch', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
+  await page.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
   const saved = page.waitForResponse((r) => r.url().endsWith('/me/eligibility'));
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   expect((await saved).status()).toBe(451);
@@ -75,7 +73,7 @@ test('a blocked state is refused at Before you rip (REGION_BLOCKED)', async ({ p
   await page.getByRole('combobox', { name: /State/ }).selectOption({ label: 'North Carolina' });
   await expect(page.getByText('Not available in Washington yet.')).toBeHidden();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(page.getByRole('progressbar', { name: 'Step 2 of 2' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pick a pack' })).toBeVisible();
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await expectPacks(page);
 });

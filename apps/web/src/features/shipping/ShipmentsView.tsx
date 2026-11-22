@@ -5,7 +5,9 @@
  * /profile/shipments under its own nav bar and large title.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
+import { SecondaryButton } from '../../design/components';
 import type { Shipment } from '../../api/types';
 import { ShippingBoxIcon } from '../wallet/icons';
 import { addressOneLine } from './address';
@@ -40,6 +42,7 @@ const monthDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { mo
 
 export default function ShipmentsView() {
   const noun = useNoun();
+  const navigate = useNavigate();
   const [shipments, setShipments] = useState<Shipment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,6 +85,10 @@ export default function ShipmentsView() {
         <ShippingBoxIcon size={62} strokeWidth={1.3} />
         <h2>No shipments yet</h2>
         <p>Ship {aNoun(noun)} from your collection.</p>
+        {/* The next step, not a dead end. */}
+        <SecondaryButton compact className="shipments-empty-cta" onClick={() => navigate('/collection')}>
+          Go to collection
+        </SecondaryButton>
       </div>
     );
   }

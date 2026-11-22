@@ -39,7 +39,7 @@ test('rotate and reveal the server seed: recent pulls verify', async ({ page, co
   await expect(recent.filter({ hasText: 'Seed active' })).toHaveCount(2);
 
   const rotated = page.waitForResponse((r) => r.url().endsWith('/fairness/rotate'));
-  await seeds.getByRole('button', { name: 'Rotate and reveal server seed' }).click();
+  await seeds.getByRole('button', { name: 'Reveal seed and start a new one' }).click();
   const revealed = ((await (await rotated).json()) as { revealed: { serverSeed: string; serverSeedHash: string } }).revealed;
   expect(revealed.serverSeedHash).toBe(hashBefore);
 
@@ -78,7 +78,7 @@ test('after a rotate, the proof opened from the Collection is all green', async 
   await page.getByRole('link', { name: 'Provable Odds' }).click();
   await expect(page.getByRole('heading', { name: 'Provable Odds' })).toBeVisible();
   const rotated = page.waitForResponse((r) => r.url().endsWith('/fairness/rotate'));
-  await page.getByRole('button', { name: 'Rotate and reveal server seed' }).click();
+  await page.getByRole('button', { name: 'Reveal seed and start a new one' }).click();
   const revealed = ((await (await rotated).json()) as { revealed: { serverSeed: string } }).revealed;
 
   // Back to the Collection: the list it shows has no pool on its pulls.
@@ -94,13 +94,13 @@ test('after a rotate, the proof opened from the Collection is all green', async 
   await item.getByRole('button', { name: 'View fairness proof' }).click();
   expect((await single).status()).toBe(200);
 
-  const proof = page.getByRole('dialog', { name: 'Provable Odds' });
+  const proof = page.getByRole('dialog', { name: 'Pull proof' });
   await expect(proof).toBeVisible();
   // Every check passed, none failed or left unchecked.
   await expect(proof.getByText(/^Passed: \S/)).toHaveCount(3);
   await expect(proof.getByText(/^Passed: Seed matches the hash shown before purchase$/)).toBeVisible();
-  await expect(proof.getByText(/^Passed: Roll recomputed: \d+ of \d+$/)).toBeVisible();
-  await expect(proof.getByText(/^Passed: Roll picks this item from \d+ in the pool$/)).toBeVisible();
+  await expect(proof.getByText(/^Passed: Draw recomputed: \d+ of \d+$/)).toBeVisible();
+  await expect(proof.getByText(/^Passed: This draw picks this item from \d+ in the pool$/)).toBeVisible();
   await expect(proof.getByText(/^(Failed|Not checked):/)).toHaveCount(0);
   await expect(proof.getByText('Checking…')).toHaveCount(0);
   // The seed it was checked against is the one just revealed.

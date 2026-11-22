@@ -212,3 +212,16 @@ export const DisclosureIcon = make(8, 13, <path d="m1.5 1.6 5.1 4.9-5.1 4.9" />,
 
 /** chevron.backward in the navigation bar's back button. */
 export const BackIcon = make(12, 21, <path d="M10.4 1.4 1.6 10.5l8.8 9.1" />, 2.4);
+
+/** arrow.triangle.2.circlepath: reveal the seed and start a new one. */
+export const RotateSeedIcon = make(
+  22,
+  20,
+  <>
+    <path d="M3.2 8.4A8 8 0 0 1 17.4 5.2" />
+    <path d="m17.9 1.6-.4 3.8-3.8-.4" />
+    <path d="M18.8 11.6A8 8 0 0 1 4.6 14.8" />
+    <path d="m4.1 18.4.4-3.8 3.8.4" />
+  </>,
+  1.7,
+);

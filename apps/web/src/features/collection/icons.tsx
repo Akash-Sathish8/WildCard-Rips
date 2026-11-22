@@ -91,3 +91,19 @@ export const ARIcon = (p: P) => (
     <path d="M6.3 8.3 11 11l4.7-2.7M11 11v5.4" />
   </svg>
 );
+
+/** magnifyingglass: Find a collector. */
+export const SearchIcon = (p: P) => (
+  <svg width={21} height={21} viewBox="0 0 21 21" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" {...p}>
+    <circle cx="8.8" cy="8.8" r="6.9" />
+    <path d="m13.9 13.9 5.4 5.4" />
+  </svg>
+);
+
+/** square.and.arrow.up: Share your shelves. */
+export const ShareIcon = (p: P) => (
+  <svg width={15} height={19} viewBox="0 0 15 19" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" {...p}>
+    <path d="M7.5 11.6V1.3M4.2 4.4l3.3-3.2 3.3 3.2" />
+    <path d="M5 7.2H3a1.9 1.9 0 0 0-1.9 1.9v6.8A1.9 1.9 0 0 0 3 17.8h9a1.9 1.9 0 0 0 1.9-1.9V9.1A1.9 1.9 0 0 0 12 7.2h-2" />
+  </svg>
+);

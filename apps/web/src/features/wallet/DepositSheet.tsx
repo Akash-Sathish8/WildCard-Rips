@@ -22,15 +22,21 @@ export interface DepositSheetProps {
   onClose: () => void;
   /** Once it has finished animating away. */
   onExited?: () => void;
-  /** "Pay $X and rip": a fixed amount (no presets), with a note on how it's split. */
+  /** "Pay $X and rip": a fixed amount (no presets), with how it's split. */
   fixedAmount?: Cents;
-  note?: string;
+  breakdown?: PayBreakdown;
   /** The deposit settled here (fake provider) with this new balance. */
   onPaid?: (balance: Cents) => void;
   /** Where /wallet/return should send the user after a hosted checkout, e.g. the pack page to resume "Pay and rip". */
   resumeTo?: string;
   /** The sheet's title. Default "Add funds" (PackDetailView passes the pack's name with fixedAmount). */
   title?: string;
+}
+
+/** How a "Pay and rip" splits: the pack, from the balance, the card; a footnote when the card minimum leaves change. */
+export interface PayBreakdown {
+  rows: { label: string; value: string }[];
+  footnote?: string;
 }
 
 const PRESETS: Cents[] = [2_500n, 5_000n, 10_000n, 25_000n];
@@ -44,7 +50,7 @@ export function DepositSheet(props: DepositSheetProps) {
   // A fresh sheet (amount, key, errors) every time it opens, like a SwiftUI sheet's @State.
   return (
     <>
-      <Sheet open={props.open} onClose={props.onClose} onExited={props.onExited} label={props.title ?? 'Add funds'} detent="medium">
+      <Sheet open={props.open} onClose={props.onClose} onExited={props.onExited} label={props.title ?? 'Add funds'}>
         <div className="ios-sheet">
           <DepositBody {...props} askDetails={setDetails} />
         </div>
@@ -65,7 +71,7 @@ export function DepositSheet(props: DepositSheetProps) {
 function DepositBody({
   onClose,
   fixedAmount,
-  note,
+  breakdown,
   onPaid,
   resumeTo,
   title = 'Add funds',
@@ -195,10 +201,23 @@ function DepositBody({
           if (!working && amountAllowed && !paidAwaitingCredit) void submit();
         }}
       >
-        <p className="t-value deposit-amount" aria-live="polite">
+        {/* A fixed payment is a static price (the kit's display face); a chosen amount stays system type. */}
+        <p className={`t-value deposit-amount${fixedAmount !== undefined ? ' fixed' : ''}`} aria-live="polite">
           {formatMoney(amount)}
         </p>
-        {note && <p className="t-subheadline secondary" style={{ margin: 0 }}>{note}</p>}
+        {breakdown && (
+          <div className="pay-breakdown">
+            <dl className="card pay-breakdown-rows">
+              {breakdown.rows.map((r) => (
+                <div key={r.label} className="pay-breakdown-row">
+                  <dt>{r.label}</dt>
+                  <dd>{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {breakdown.footnote && <p className="ios-sheet-note">{breakdown.footnote}</p>}
+          </div>
+        )}
         {fixedAmount === undefined && !card && (
           <>
             <div className="deposit-presets" role="group" aria-label="Amount">
@@ -219,7 +238,7 @@ function DepositBody({
               ))}
             </div>
             <input
-              className="field-card"
+              className="input"
               inputMode="decimal"
               placeholder="Other amount"
               aria-label="Other amount"
@@ -251,22 +270,23 @@ function DepositBody({
         ) : amount > MAX_DEPOSIT ? (
           <p className="ios-sheet-note">Up to {formatMoneyCompact(MAX_DEPOSIT)} at a time</p>
         ) : null}
-        <div className="spacer" />
-        {paidAwaitingCredit ? (
-          <>
-            <p className="ios-sheet-note">Paid. Your balance will update shortly.</p>
-            <PrimaryButton type="button" onClick={onClose}>
-              Done
-            </PrimaryButton>
-          </>
-        ) : (
-          <>
-            {import.meta.env.DEV && <p className="t-footnote tertiary" style={{ margin: 0 }}>Test mode. No real card is charged.</p>}
-            <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
-              {fixedAmount === undefined && !card ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
-            </PrimaryButton>
-          </>
-        )}
+        <div className="sheet-cta">
+          {paidAwaitingCredit ? (
+            <>
+              <p className="ios-sheet-note">Paid. Your balance will update shortly.</p>
+              <PrimaryButton type="button" onClick={onClose}>
+                Done
+              </PrimaryButton>
+            </>
+          ) : (
+            <>
+              {import.meta.env.DEV && <p className="t-footnote tertiary" style={{ margin: 0 }}>Test mode. No real card is charged.</p>}
+              <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
+                {fixedAmount === undefined && !card ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
+              </PrimaryButton>
+            </>
+          )}
+        </div>
       </form>
     </>
   );

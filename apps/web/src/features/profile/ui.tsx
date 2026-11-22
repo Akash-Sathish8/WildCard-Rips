@@ -12,7 +12,7 @@ import './list.css';
 export function ListSection({ header, footer, children, className }: { header?: ReactNode; footer?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`ls ${header ? 'has-header' : ''} ${footer ? 'has-footer' : ''} ${className ?? ''}`}>
-      {header && <h2 className="ls-header">{header}</h2>}
+      {header && <h2 className="eyebrow ls-header">{header}</h2>}
       <div className="ls-card">{children}</div>
       {footer && <div className="ls-footer">{footer}</div>}
     </section>

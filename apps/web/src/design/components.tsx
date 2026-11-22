@@ -85,7 +85,7 @@ export function BalancePill({ balance, onClick }: { balance: Cents; onClick?: ()
 export function SectionHeader({ title, trailing }: { title: string; trailing?: string }) {
   return (
     <div className="section-header">
-      <h2>{title}</h2>
+      <h2 className="eyebrow">{title}</h2>
       {trailing && <span className="t-footnote tertiary">{trailing}</span>}
     </div>
   );

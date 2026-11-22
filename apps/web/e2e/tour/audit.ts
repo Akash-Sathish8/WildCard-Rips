@@ -98,8 +98,10 @@ export async function layoutAudit(page: Page, touch: boolean): Promise<Finding[]
         const r = el.getBoundingClientRect();
         // Only things that end inside the bar's band and can't scroll out from under it.
         if (r.bottom > br.top + 2 && r.top < br.bottom && r.right > br.left && r.left < br.right) {
-          const inSheet = el.closest('.sheet');
-          if (inSheet && !bar.closest('.sheet')) continue;
+          // A bar only covers what's in its own layer: the page, one sheet, or the rip stage. A
+          // sheet's pinned action over the page behind it (or the page's bar under a modal) isn't.
+          const layer = (n: Element) => n.closest('.sheet, .rip');
+          if (layer(el) !== layer(bar)) continue;
           out.push({ check: 'covered', detail: `${describe(el)} under ${describe(bar)}` });
           break;
         }

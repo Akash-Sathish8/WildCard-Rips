@@ -10,25 +10,39 @@ import { ItemVisual } from '../../art/ItemVisual';
 import { cents, formatMoney } from '../../lib/money';
 import { RARITY_LABEL } from '../../lib/rarity';
 import { ShelfBoard, type ShelfPalette } from './ShelfArt';
+import { useNoun } from '../../lib/categories';
 import { itemScale, shelfCount, shelves, type ShelfMetrics } from './shelfLayout';
 
 const FILL: CSSProperties = { width: '100%', height: '100%' };
 
-export function CollectionShelves({
+/** What a shelf needs of a bottle: yours (a pull) or someone else's (a public collection's entry). */
+export type ShelfEntry = Pick<PullView, 'id' | 'item' | 'rarity'>;
+
+/**
+ * The shelves. With `onSelect` each bottle is a button that opens it; without (someone else's
+ * public collection) they're read-only, `describe` adding to what a screen reader hears of each.
+ */
+export function CollectionShelves<T extends ShelfEntry>({
   pulls,
   loaded,
   metrics,
   palette,
   onSelect,
+  describe,
+  empty,
 }: {
-  pulls: PullView[];
+  pulls: T[];
   /** False until the first load lands; the shelves stand empty meanwhile. */
   loaded: boolean;
   metrics: ShelfMetrics;
   palette: ShelfPalette;
-  onSelect: (pull: PullView) => void;
+  onSelect?: (pull: T) => void;
+  describe?: (pull: T) => string;
+  /** What an empty first shelf says (default: your own collection's line and Rip a pack). */
+  empty?: ReactNode;
 }) {
   const navigate = useNavigate();
+  const noun = useNoun();
   // Bottles on the first shelves rise into place once, the first time they show.
   const [appeared, setAppeared] = useState(false);
   useEffect(() => {
@@ -49,14 +63,15 @@ export function CollectionShelves({
           palette={palette}
           visible={index > 1 || appeared}
           onSelect={onSelect}
+          describe={describe}
         >
           {index === 0 && (
             <div className="shelves-status" style={{ height: metrics.bay }}>
               {!loaded ? (
                 <span className="spinner shelves-spinner" role="status" aria-label="Loading" />
               ) : pulls.length === 0 ? (
-                <div className="shelves-empty">
-                  <p className="t-subheadline">Bottles you keep stand here.</p>
+                empty ?? <div className="shelves-empty">
+                  <p className="t-subheadline">Your {noun.many} live here.</p>
                   {/* The next step, not a dead end. */}
                   <SecondaryButton compact onClick={() => navigate('/packs')}>
                     Rip a pack
@@ -72,21 +87,23 @@ export function CollectionShelves({
 }
 
 /** One shelf, the wall above it, and the bottles standing on it. */
-function ShelfRow({
+function ShelfRow<T extends ShelfEntry>({
   pulls,
   index,
   metrics: m,
   palette,
   visible,
   onSelect,
+  describe,
   children,
 }: {
-  pulls: PullView[];
+  pulls: T[];
   index: number;
   metrics: ShelfMetrics;
   palette: ShelfPalette;
   visible: boolean;
-  onSelect: (pull: PullView) => void;
+  onSelect?: (pull: T) => void;
+  describe?: (pull: T) => string;
   children?: ReactNode;
 }) {
   return (
@@ -113,7 +130,8 @@ function ShelfRow({
               visible={visible}
               order={index * m.perShelf + place}
               style={{ left: c.x - w / 2, top: c.y - h / 2, width: w, height: h }}
-              onSelect={onSelect}
+              onSelect={onSelect && (() => onSelect(pull))}
+              extra={describe?.(pull)}
             />
           );
         })}
@@ -123,7 +141,7 @@ function ShelfRow({
   );
 }
 
-/** A bottle standing on a shelf. Tap it for its page. */
+/** A bottle standing on a shelf. Tap it for its page (read-only without `onSelect`). */
 function ShelfBottle({
   pull,
   palette,
@@ -131,27 +149,35 @@ function ShelfBottle({
   order,
   style,
   onSelect,
+  extra,
 }: {
-  pull: PullView;
+  pull: ShelfEntry;
   palette: ShelfPalette;
   visible: boolean;
   order: number;
   style: CSSProperties;
-  onSelect: (pull: PullView) => void;
+  onSelect?: () => void;
+  extra?: string;
 }) {
-  return (
-    <button
-      type="button"
-      className={`shelf-bottle ${visible ? 'is-visible' : ''}`}
-      style={{ ...style, '--contact': palette.contact, '--enter-delay': `${order * 50}ms` } as CSSProperties}
-      onClick={() => onSelect(pull)}
-      aria-label={`${pull.item.title}, ${formatMoney(cents(pull.item.fmvCents))}, ${RARITY_LABEL[pull.rarity]}`}
-    >
+  const label = [pull.item.title, formatMoney(cents(pull.item.fmvCents)), RARITY_LABEL[pull.rarity], extra].filter(Boolean).join(', ');
+  const body = (
+    <>
       {/* Where the glass meets the wood. */}
       <span className="shelf-contact" aria-hidden="true" />
       <span className="shelf-visual">
         <ItemVisual item={pull.item} reflection={palette.reflection} drawnWhileLoading={false} style={FILL} />
       </span>
+    </>
+  );
+  const cls = `shelf-bottle ${visible ? 'is-visible' : ''}${onSelect ? '' : ' read-only'}`;
+  const st = { ...style, '--contact': palette.contact, '--enter-delay': `${order * 50}ms` } as CSSProperties;
+  return onSelect ? (
+    <button type="button" className={cls} style={st} onClick={onSelect} aria-label={label}>
+      {body}
     </button>
+  ) : (
+    <span className={cls} style={st} role="img" aria-label={label}>
+      {body}
+    </span>
   );
 }

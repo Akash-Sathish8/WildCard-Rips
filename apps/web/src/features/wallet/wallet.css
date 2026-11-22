@@ -18,13 +18,10 @@
   border-radius: 26px;
   overflow: hidden;
 }
+/* Section headers: the kit's eyebrow (base.css .eyebrow). */
 .ig-header {
   margin: 0;
   padding: 0 16px;
-  font-size: var(--text-headline);
-  line-height: var(--lh-headline);
-  font-weight: 600;
-  color: var(--ios-secondary-label);
 }
 .ig-footer {
   margin: 0;
@@ -96,8 +93,18 @@ button.ig-row:active:not(:disabled) {
   flex-direction: column;
   gap: 4.67px;
 }
-.wallet-balance .btn {
+/* Add funds and Withdraw: two equal buttons; why Withdraw isn't open yet, under them. */
+.wallet-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
   margin-top: 12px;
+}
+.wallet-balance-note {
+  margin: 4px 0 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-secondary);
 }
 .wallet-activity {
   margin-top: 27px;
@@ -125,31 +132,6 @@ button.ig-row:active:not(:disabled) {
 .wallet-tx-amount.positive {
   color: var(--positive);
 }
-.wallet-withdraw {
-  margin-top: 36px;
-}
-.wallet-withdraw .ig-row {
-  gap: 16px;
-  font-size: var(--text-body);
-  line-height: var(--lh-body);
-}
-.wallet-withdraw .ig-row:disabled {
-  cursor: default;
-}
-.wallet-withdraw .label {
-  flex: 1;
-}
-.wallet-withdraw svg {
-  color: currentColor;
-}
-.wallet-withdraw .value {
-  font-size: var(--text-subheadline);
-  line-height: var(--lh-subheadline);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-
 /* ---------------------------------------------------------------- Sheets */
 
 /* The sheets' inline navigation bar: content starts 68.4pt down (67.4pt at the large detent). */
@@ -165,12 +147,13 @@ button.ig-row:active:not(:disabled) {
   flex-direction: column;
   min-height: 100%;
 }
+/* The page margin (16) on every sheet; the action is pinned at the bottom (.sheet-cta). */
 .ios-sheet-body {
   flex: 1;
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 20px 20px calc(20px + var(--safe-bottom));
+  padding: 20px 16px 0;
 }
 .ios-sheet-body .spacer {
   flex: 1;
@@ -228,13 +211,50 @@ button.ig-row:active:not(:disabled) {
 }
 .deposit-presets .btn {
   width: 100%;
-  /* 44pt once the medium sheet's scale is applied. */
-  min-height: 47px;
+  min-height: 44px;
   padding: 0 4px;
   font-weight: 600;
 }
+/* The picked amount: Signal Green marks it (the kit's active state). */
 .deposit-presets .btn[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 1.5px var(--text-primary);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+/* "Pay $X and rip": a static price, in the kit's display face. */
+.deposit-amount.fixed {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: var(--track-price);
+}
+.pay-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pay-breakdown-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 4px 16px;
+}
+.pay-breakdown-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+}
+.pay-breakdown-row + .pay-breakdown-row {
+  border-top: 1px solid var(--line);
+}
+.pay-breakdown-row dt {
+  color: var(--text-secondary);
+}
+.pay-breakdown-row dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* NMI's card fields (Collect.js frames) styled like the sheet's other fields. */
@@ -379,16 +399,13 @@ button.ig-row:active:not(:disabled) {
   }
   .wallet-page > .wallet-balance {
     grid-column: 1;
-    grid-row: 2 / span 2;
+    grid-row: 2;
     position: sticky;
     top: 88px;
   }
   .wallet-page > .wallet-activity {
     grid-column: 2;
     margin-top: 0;
-  }
-  .wallet-page > .wallet-withdraw {
-    grid-column: 2;
   }
   @media (hover: hover) {
     button.ig-row:hover:not(:disabled) {
@@ -402,11 +419,4 @@ button.ig-row:active:not(:disabled) {
   height: calc(194px / 3);
   padding-top: calc(2px / 3);
   padding-bottom: 0;
-}
-
-/* Withdraw while withdrawals are paused: drawn as disabled, so it doesn't read as tappable. */
-.wallet-withdraw .ig-row[aria-disabled='true'],
-.wallet-withdraw .ig-row[aria-disabled='true'] .label {
-  color: var(--text-tertiary);
-  cursor: default;
 }

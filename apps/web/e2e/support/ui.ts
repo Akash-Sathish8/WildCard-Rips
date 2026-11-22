@@ -9,7 +9,14 @@ export async function expectSignedOut(page: Page): Promise<void> {
 
 /** A tab in the main navigation (the floating tab bar on phones, the top bar on desktop). */
 export async function openTab(page: Page, name: 'Packs' | 'Collection' | 'Wallet' | 'Profile'): Promise<void> {
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
+  const tabs = page.getByRole('navigation', { name: 'Main' });
+  // A pushed screen (a pack, Provable Odds, Shipments) hides the tab bar on phones, as iOS does:
+  // go back to the tab's root first, the way a person would.
+  if (!(await tabs.isVisible())) {
+    await page.getByRole('button', { name: /^Back/ }).first().click();
+    await expect(tabs).toBeVisible();
+  }
+  await tabs.getByRole('link', { name }).click();
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 
@@ -28,7 +35,7 @@ export async function submitEmailAndPassword(page: Page, email: string, password
  */
 export async function enterCode(page: Page, email: string, started: Response): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await expect(page.getByText(`If ${email} can sign in, we sent it a code.`)).toBeVisible();
+  await expect(page.getByText(`Check ${email} for a 6-digit code.`)).toBeVisible();
   const field = page.getByRole('textbox', { name: '6-digit code' });
   const { devCode } = (await started.json()) as { devCode?: string };
   expect(devCode, 'EMAIL_PROVIDER=console returns the code').toMatch(/^\d{6}$/);

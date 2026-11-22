@@ -1,7 +1,7 @@
 /**
  * The onboarding steps' navigation bar (OnboardingFlow.swift `onboardingChrome`): a back button
- * when there's a step behind, a progress bar in the middle, and a menu with Sign out and Delete
- * account. Plus the delete confirmation (Profile/DeleteAccount.swift), which says what is given up.
+ * when there's a step behind, and a menu with Sign out and Delete account. No progress bar: the
+ * explainer's page dots are the one indicator. Plus the delete confirmation (Profile/DeleteAccount.swift), which says what is given up.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
@@ -13,7 +13,6 @@ import { deletionBlocker, deletionExpectation, deletionMessage } from '../profil
 import { PREVIEW_FAILED, PREVIEW_LOADING, useDeletionPreview } from '../profile/deletion';
 import type { DeletionPreview } from '../../api/types';
 
-export const PROGRESS_COUNT = 2;
 
 export function OnboardingBar({
   step,
@@ -22,7 +21,7 @@ export function OnboardingBar({
   onSignOut,
   onDelete,
 }: {
-  /** Position in the progress bar (0-based); null shows `title` instead. */
+  /** A step of sign-up (no title in the bar); null shows `title` instead. */
   step: number | null;
   title?: string;
   onBack?: () => void;
@@ -38,20 +37,7 @@ export function OnboardingBar({
           </GlassButton>
         )}
       </div>
-      {step !== null ? (
-        <div
-          className="ob-progress"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={PROGRESS_COUNT}
-          aria-valuenow={step + 1}
-          aria-label={`Step ${step + 1} of ${PROGRESS_COUNT}`}
-        >
-          <span style={{ width: `${((step + 1) / PROGRESS_COUNT) * 100}%` }} />
-        </div>
-      ) : (
-        <h1 className="ob-bar-title">{title}</h1>
-      )}
+      {step === null && title ? <h1 className="ob-bar-title">{title}</h1> : <span />}
       <div className="ob-bar-side end">{onSignOut && onDelete && <MoreMenu onSignOut={onSignOut} onDelete={onDelete} />}</div>
     </header>
   );

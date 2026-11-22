@@ -56,6 +56,15 @@ export function vaultLight(tier: number): RGB {
   return rgbOf(RARITY_HEX[RARITIES[Math.min(tier, RARITIES.length - 1)]!].core);
 }
 
+/**
+ * The reveal's light on the stage (the wash, the vault's glow and smoke, the bottle's shadow,
+ * the panel's glow): the kit's glow, never the rarity's hue. Mint for common, uncommon and rare;
+ * Volt for epic and legendary. Rarity colour stays on the chip, the rim's tier climb and the stamp.
+ */
+export function kitGlow(rank: number): RGB {
+  return rgbOf(rank >= 3 ? '#E9FF8A' : '#7CFFC4');
+}
+
 export const rarityCore = (r: Rarity): RGB => rgbOf(RARITY_HEX[r].core);
 export const rarityHighlight = (r: Rarity): RGB => rgbOf(RARITY_HEX[r].highlight);
 

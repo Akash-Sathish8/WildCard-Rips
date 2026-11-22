@@ -29,8 +29,8 @@ export interface PullFairnessSheetProps {
 
 export function PullFairnessSheet({ pull, open, onClose, onExited, onStage }: PullFairnessSheetProps) {
   return (
-    <Sheet open={open} onClose={onClose} onExited={onExited} label="Provable Odds" detent="medium" glass grabber dark={onStage} className="pf-sheet">
-      <SheetBar title="Provable Odds" trailing={<GlassButton onClick={onClose}>Done</GlassButton>} />
+    <Sheet open={open} onClose={onClose} onExited={onExited} label="Pull proof" detent="medium" glass grabber dark={onStage} className="pf-sheet">
+      <SheetBar title="Pull proof" trailing={<GlassButton onClick={onClose}>Done</GlassButton>} />
       <PullProof pull={pull} />
     </Sheet>
   );
@@ -103,7 +103,7 @@ function PullProof({ pull: given }: { pull: PullView }) {
         <span className="ls-icon pf-lock">
           <LockIcon size={20} strokeWidth={1.3} />
         </span>
-        <span className="verify-text">Rotate your seed in Profile &gt; Provable Odds to check this pull.</span>
+        <span className="verify-text">Start a new seed in Profile &gt; Provable Odds to check this pull.</span>
       </div>
     );
   else if (!report) verification = <CheckingRow />;
@@ -111,11 +111,11 @@ function PullProof({ pull: given }: { pull: PullView }) {
     verification = (
       <>
         <VerifyRow ok={report.commitmentMatches} text="Seed matches the hash shown before purchase" />
-        <VerifyRow ok={report.hmacMatches === null ? null : report.hmacMatches && report.rollMatches} text={`Roll recomputed: ${f.roll} of ${f.totalWeight}`} />
-        <VerifyRow ok={report.winnerMatches} text={`Roll picks this item from ${f.poolSize} in the pool`} />
+        <VerifyRow ok={report.hmacMatches === null ? null : report.hmacMatches && report.rollMatches} text={`Draw recomputed: ${f.roll} of ${f.totalWeight}`} />
+        <VerifyRow ok={report.winnerMatches} text={`This draw picks this item from ${f.poolSize} in the pool`} />
         {report.status === 'incomplete' && (
           <div className="ls-row no-icon verify-row pf-incomplete" role="status">
-            <span className="verify-text">{failed ? "Couldn't load this pull to re-run the roll." : "This pull's pool isn't loaded, so the roll wasn't re-run."}</span>
+            <span className="verify-text">{failed ? "Couldn't load this pull to re-run the draw." : "This pull's pool isn't loaded, so the draw wasn't re-run."}</span>
             <button type="button" className="pf-retry" onClick={retry}>
               Try again
             </button>
@@ -128,19 +128,19 @@ function PullProof({ pull: given }: { pull: PullView }) {
       <ListSection header="Verification">{verification}</ListSection>
 
       <ListSection header="Proof">
-        <ProofRow label="Server seed hash" value={f.serverSeedHash} />
+        <ProofRow label="Locked seed (hash)" value={f.serverSeedHash} />
         {f.serverSeed && <ProofRow label="Server seed" value={f.serverSeed} />}
         <ProofRow label="Client seed" value={f.clientSeed} />
-        <ProofRow label="Nonce" value={String(f.nonce)} />
+        <ProofRow label="Pull number (nonce)" value={String(f.nonce)} />
         <ProofRow label="HMAC-SHA256" value={f.hmacHex} />
-        <ProofRow label="Roll" value={`${f.roll} mod ${f.totalWeight}`} />
+        <ProofRow label="Draw" value={`${f.roll} mod ${f.totalWeight}`} />
         <ProofRow label="Odds" value={VOLATILITY_LABEL[pull.volatility ?? 'classic']} />
       </ListSection>
 
       <ListSection header="How it works">
         <p className="ls-row no-icon pf-explainer">
-          We publish the server seed&apos;s hash before you buy. Your roll is HMAC-SHA256(server seed, &quot;client seed:nonce&quot;) mod the pool&apos;s total
-          weight, which picks the item. The weights are the odds you picked (Steady, Classic or Wild). Rotating reveals the seed so you can confirm the result.
+          We publish the server seed&apos;s hash before you buy. Your draw is HMAC-SHA256(server seed, &quot;client seed:nonce&quot;) mod the pool&apos;s total
+          weight, which picks the item. The weights are the odds you picked (Steady, Classic or Wild). Starting a new seed reveals this one so you can confirm the result.
         </p>
       </ListSection>
     </div>

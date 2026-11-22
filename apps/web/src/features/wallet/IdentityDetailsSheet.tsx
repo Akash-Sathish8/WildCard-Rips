@@ -108,7 +108,7 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
     >
       <p className="addr-intro">We check these against your ID before your first withdrawal.</p>
       <div className="addr-group">
-        <h2 className="ig-header addr-header">Legal name</h2>
+        <h2 className="eyebrow ig-header addr-header">Legal name</h2>
         <div className="ig-section">
           <div className="ig-row ig-field">
             <input
@@ -154,7 +154,7 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
         <p className="ig-footer">Must match your ID.</p>
       </div>
       <div className="addr-group">
-        <h2 className="ig-header addr-header">Birthday</h2>
+        <h2 className="eyebrow ig-header addr-header">Birthday</h2>
         <div className="ig-section">
           <label className="ig-row ig-field">
             <input

@@ -14,7 +14,7 @@ import type { ApiError } from '../../api/client';
 import type { PackSummary, Volatility } from '../../api/types';
 import { VOLATILITY_LABEL } from '../../lib/volatility';
 import { useApp } from '../../app/model';
-import { PrimaryButton, SecondaryButton, trapTab } from '../../design/components';
+import { PrimaryButton, trapTab } from '../../design/components';
 import { useBackDismiss } from '../../design/backDismiss';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
@@ -269,19 +269,15 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
         <div className="rip-error-wrap">
           <div className="rip-error" role="alert">
             <p>{error.message}</p>
-            <div className="rip-error-buttons">
-              {error.code === 'INSUFFICIENT_FUNDS' && onNeedFunds ? (
-                <PrimaryButton onClick={() => onNeedFunds(error)}>Add funds</PrimaryButton>
-              ) : error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
-                <PrimaryButton onClick={retry}>Try again</PrimaryButton>
-              ) : null}
-              {error.code === 'PRICE_CHANGED' || error.code === 'ODDS_CHANGED' ? (
-                // Never a blind retry at the old price or odds: back to the pack, which reloads them.
-                <PrimaryButton onClick={onClose}>Back to pack</PrimaryButton>
-              ) : (
-                <SecondaryButton onClick={onClose}>Close</SecondaryButton>
-              )}
-            </div>
+            {/* The one way on; closing is the close button at the top left. */}
+            {error.code === 'INSUFFICIENT_FUNDS' && onNeedFunds ? (
+              <PrimaryButton onClick={() => onNeedFunds(error)}>Add funds</PrimaryButton>
+            ) : error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
+              <PrimaryButton onClick={retry}>Try again</PrimaryButton>
+            ) : error.code === 'PRICE_CHANGED' || error.code === 'ODDS_CHANGED' ? (
+              // Never a blind retry at the old price or odds: back to the pack, which reloads them.
+              <PrimaryButton onClick={onClose}>Back to pack</PrimaryButton>
+            ) : null}
           </div>
         </div>
       )}

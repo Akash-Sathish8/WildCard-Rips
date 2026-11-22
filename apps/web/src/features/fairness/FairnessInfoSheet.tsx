@@ -20,9 +20,9 @@ export interface FairnessInfoSheetProps {
 }
 
 const STEPS = [
-  ['Locked before you pay', "The odds you see and a secret seed are fixed before you pay. You get the seed's hash first."],
-  ['Your seed counts too', 'Your seed is mixed in. Each pull keeps the odds it used, so you can check them.'],
-  ['Check it any time', 'Rotate to reveal the old seed and re-check every past pull.'],
+  ['Locked before you pay', "The odds and a secret seed are fixed before you pay. You see the seed's hash first."],
+  ['Your seed counts too', 'Your seed is mixed in. Each pull keeps the odds it used.'],
+  ['Check it any time', 'Reveal the old seed and re-check past pulls.'],
 ] as const;
 
 export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheetProps) {
@@ -36,11 +36,10 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
   }, [open, signedIn, refresh]);
   return (
     <Sheet open={open} onClose={onClose} label="Provable Odds" detent="medium" grabber className="fi-sheet">
-      <SheetBar trailing={<GlassButton onClick={onClose}>Done</GlassButton>} />
+      <SheetBar title="Provable Odds" trailing={<GlassButton onClick={onClose}>Done</GlassButton>} />
       <div className="fi-body">
         <div className="fi-intro">
           <ShieldCheckIcon size={28} className="fi-shield" />
-          <h2 className="t-brand fi-title">Provable Odds</h2>
           <p className="fi-lede">Odds and seed are locked before you pay. Check it yourself.</p>
         </div>
 

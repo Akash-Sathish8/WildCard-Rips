@@ -31,7 +31,7 @@
   grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
   gap: 8px;
-  padding: 8px 16px 0;
+  padding: 4px 16px 0;
   pointer-events: none;
 }
 .rip-top > :last-child {
@@ -44,12 +44,12 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   color: var(--stage-text);
-  background: rgb(255 255 255 / 0.08);
-  box-shadow: inset 0 0 0 1px var(--stage-hairline);
+  background: var(--glass-fill);
+  box-shadow: var(--glass-shadow);
 }
 .rip-title {
   min-width: 0;
@@ -87,11 +87,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
-  padding: 0 12px;
+  height: 44px;
+  padding: 0 14px 0 12px;
   border-radius: 999px;
   background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
+  box-shadow: inset 0 0 0 1px var(--line);
   font-size: var(--text-subheadline);
   line-height: normal;
   font-weight: 600;
@@ -110,7 +110,7 @@
   right: 0;
   bottom: var(--safe-bottom);
   z-index: 3;
-  padding: 0 24px 24px;
+  padding: 0 16px 16px;
   animation: rip-fade var(--dur-fade) var(--ease-fade);
 }
 .rip-error {

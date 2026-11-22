@@ -1,6 +1,6 @@
 /**
  * Port of apps/ios/Rip/Features/Onboarding/EligibilityStep.swift, the only form in sign-up: the
- * state you live in (availability varies by state) and one switch for 18+ and the Terms. Name,
+ * state you live in (availability varies by state) and one checkbox for 18+ and the Terms. Name,
  * birthday and street address wait until they're needed.
  */
 import { useId, useState } from 'react';
@@ -46,7 +46,7 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
         <h1 className="ob-large-title">Before you rip</h1>
 
         <section className="ob-form-section">
-          <h2 className="ob-form-header" id={`${stateId}-h`}>
+          <h2 className="eyebrow ob-form-header" id={`${stateId}-h`}>
             Where do you live?
           </h2>
           <div className="ob-form-group">
@@ -89,9 +89,10 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
 
         <section className="ob-form-section">
           <div className="ob-form-group">
-            <label className="ob-form-row ob-form-toggle" htmlFor={termsId}>
+            <label className="ob-form-row ob-form-toggle ob-form-check" htmlFor={termsId}>
+              {/* A real checkbox, drawn as one: the box leads, the agreement follows. */}
+              <input id={termsId} type="checkbox" className="ob-check" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
               <span>I'm 18 or older and agree to the Terms and Privacy Policy</span>
-              <input id={termsId} type="checkbox" role="switch" className="ob-switch" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
             </label>
           </div>
           <p className="ob-form-footer">

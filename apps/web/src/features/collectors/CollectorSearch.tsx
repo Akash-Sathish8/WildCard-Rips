@@ -3,18 +3,21 @@
  * Port of apps/ios/Rip/Features/Collectors/CollectorSearch.swift (CollectorSearch and
  * PublicCollectionView), presented as a sheet with its own navigation.
  */
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
 import type { PublicCollection, ReportReason } from '../../api/types';
 import { useApp } from '../../app/model';
-import { GlassButton, Sheet, SheetBar, usePresence } from '../../design/components';
+import { GlassButton, PrimaryButton, Sheet, SheetBar, usePresence } from '../../design/components';
 import { cents, formatMoney } from '../../lib/money';
 import { normalizeUsername, usernameProblem } from '../../lib/rules';
 import { useStableCallback } from '../collection/chrome';
 import { AlertCircleIcon, BackIcon, CheckCircleIcon, FlagIcon, MoreIcon, UnknownPersonIcon } from '../collection/icons';
-import { ItemFrontCard } from '../../art/Cards';
+import { CollectionShelves } from '../collection/ShelfScene';
+import { SHELF_DARK } from '../collection/ShelfArt';
+import { perShelfFor, ShelfMetrics } from '../collection/shelfLayout';
+import { tierClass } from '../packs/theme';
 import './collectors.css';
-import { countOf, useNoun } from '../../lib/categories';
+import { countOf, useNoun, usePacks } from '../../lib/categories';
 
 export const REPORT_REASONS: { reason: ReportReason; label: string }[] = [
   { reason: 'offensive_username', label: 'Offensive username' },
@@ -56,16 +59,7 @@ export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () 
         <PublicCollectionView username={opened} onBack={() => setOpened(null)} reporting={reporting} setReporting={setReporting} />
       ) : (
         <form className="collector-search cx-full-sheet" onSubmit={submit} noValidate>
-          <SheetBar
-            className="cx-bar"
-            title="Find a collector"
-            leading={<GlassButton onClick={onClose}>Close</GlassButton>}
-            trailing={
-              <GlassButton type="submit" prominent disabled={!canOpen}>
-                Open
-              </GlassButton>
-            }
-          />
+          <SheetBar className="cx-bar" title="Find a collector" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
           <div className="cx-form-body">
             <label className="cx-form-row">
               <span className="cx-form-at" aria-hidden="true">
@@ -84,7 +78,15 @@ export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () 
                 enterKeyHint="search"
               />
             </label>
-            <p className="cx-form-footer">Only collections their owners made public show up.</p>
+            <p className="cx-form-footer">
+              {query.trim() === '' && <span className="cx-form-hint">Type a username to see their shelves.</span>}
+              Only public collections show up.
+            </p>
+          </div>
+          <div className="sheet-cta">
+            <PrimaryButton type="submit" disabled={!canOpen}>
+              View
+            </PrimaryButton>
           </div>
         </form>
       )}
@@ -144,6 +146,25 @@ function PublicCollectionView({
 
   const canReport = collection !== null && username !== app.user?.username;
   const count = collection?.items.length ?? 0;
+  // The packs these came from, each in its tier's colour (looked up on the shelf's list).
+  const packs = usePacks();
+  const tierOf = (name: string) => packs.data?.packs.find((p) => p.name === name)?.tier ?? '';
+  const packNames = [...new Set(collection?.items.map((e) => e.packName) ?? [])];
+
+  // The shelves size everything from the sheet's width, as on your own collection.
+  const shelvesRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = shelvesRef.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // A sheet is phone-width (480 at most on wide screens): four to a shelf.
+  const metrics = useMemo(() => (width > 0 ? new ShelfMetrics(width, perShelfFor(Math.min(width, 430))) : null), [width]);
 
   return (
     <div className="public-collection cx-full-sheet">
@@ -208,21 +229,32 @@ function PublicCollectionView({
               <AlertCircleIcon /> {reportError}
             </p>
           ) : null}
-          {count === 0 ? (
-            <p className="public-empty t-subheadline secondary">No {noun.many} yet.</p>
-          ) : (
-            <ul className="public-grid">
-              {collection.items.map((entry) => (
-                <li key={entry.id} className="public-entry">
-                  <ItemFrontCard item={entry.item} rarity={entry.rarity} />
-                  <span className="public-entry-title">{entry.item.title}</span>
-                  <span className="t-caption tertiary">{entry.packName}</span>
-                </li>
+          {packNames.length > 0 && (
+            <p className="public-packs">
+              <span className="eyebrow">Pulled from</span>
+              {packNames.map((name) => (
+                <span key={name} className={`public-pack ${tierClass(tierOf(name))}`}>
+                  {name}
+                </span>
               ))}
-            </ul>
+            </p>
           )}
         </div>
-      ) : error ? (
+      ) : null}
+      {/* Their shelves: the same scene as your own collection, read-only. */}
+      <div ref={shelvesRef} className="public-shelves" hidden={!collection}>
+        {collection && metrics && (
+          <CollectionShelves
+            pulls={collection.items}
+            loaded
+            metrics={metrics}
+            palette={SHELF_DARK}
+            describe={(e) => `${e.packName} pack`}
+            empty={<p className="t-subheadline secondary">No {noun.many} yet.</p>}
+          />
+        )}
+      </div>
+      {collection ? null : error ? (
         <div className="public-unavailable">
           <UnknownPersonIcon />
           <h3>{error}</h3>

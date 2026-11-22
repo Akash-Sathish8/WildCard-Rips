@@ -1,7 +1,7 @@
 /**
  * The volatility board (VolatilityBoard.swift): each tier's value range and its chance at the
  * chosen level, as bars. The ranges come from the pool and never move between levels; only the
- * odds do. No average return anywhere: tiers, ranges and chances are what the draw really uses.
+ * odds do. No expected value anywhere: tiers, ranges and chances are what the draw really uses.
  *
  * - `VolatilityBoard`: the rows.
  * - `VolatilityPanel`: the pack page's block. Phones: a header chip that opens the sheet. Wide
@@ -10,7 +10,7 @@
  */
 import { useState, type CSSProperties } from 'react';
 import type { PackDetail, Rarity, Volatility } from '../../api/types';
-import { PrimaryButton, Sheet } from '../../design/components';
+import { GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { cents, formatMoneyCompact, type Cents } from '../../lib/money';
 import { RARITIES, RARITY_LABEL, rarityColor, rarityRank } from '../../lib/rarity';
 import { optionsOf, rarityOddsAt, VOLATILITY_CAPTION, VOLATILITY_LABEL } from '../../lib/volatility';
@@ -126,7 +126,7 @@ export function VolatilityPanel({ detail, level, onChange, onOpen }: { detail: P
   return (
     <section className="vb-panel" aria-label="Volatility">
       <div className="vb-head">
-        <h2 className="vb-title">Volatility</h2>
+        <h2 className="eyebrow vb-title">Volatility</h2>
         {choosable ? (
           <button type="button" className="vb-chip pressable" onClick={onOpen} aria-label={`Volatility, ${VOLATILITY_LABEL[level]}`} aria-description="Choose Steady, Classic or Wild">
             <VolatilityMeter level={level} />
@@ -167,15 +167,8 @@ export function VolatilitySheet({ open, onClose, detail, current, onApply }: { o
   }
   return (
     <Sheet open={open} onClose={onClose} label="Choose your volatility" detent="large" grabber>
+      <SheetBar title="Volatility" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
       <div className="vb-sheet">
-        <div className="vb-sheet-head">
-          <h2>Choose your volatility</h2>
-          <button type="button" className="vb-close pressable" onClick={onClose} aria-label="Close">
-            <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
-              <path d="M2 2l10 10M12 2 2 12" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
         <LevelSwitch detail={detail} level={preview} onChange={setPreview} />
         <p className="vb-sheet-caption" aria-live="polite">
           <VolatilityMeter level={preview} />
@@ -183,7 +176,7 @@ export function VolatilitySheet({ open, onClose, detail, current, onApply }: { o
         </p>
         <VolatilityBoard detail={detail} level={preview} />
         <p className="vb-note">Each tier’s value range stays the same. Only the odds change. Odds update with inventory.</p>
-        <div className="vb-apply">
+        <div className="sheet-cta vb-apply">
           <PrimaryButton
             onClick={() => {
               onApply(preview);

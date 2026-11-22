@@ -18,7 +18,7 @@ import { CollectionItemSheet } from './CollectionItemSheet';
 import { SHELF_DARK, ShelfWall } from './ShelfArt';
 import { CollectionShelves } from './ShelfScene';
 import { perShelfFor, ShelfMetrics } from './shelfLayout';
-import { ARIcon, PeopleIcon, WalletBifoldIcon } from './icons';
+import { ARIcon, SearchIcon, ShareIcon, WalletBifoldIcon } from './icons';
 import { canQuickLook, viewShelfInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import './collection.css';
@@ -131,8 +131,8 @@ export default function CollectionView() {
     <>
       <ShelfWall />
       <div className="collection-toolbar">
-        <GlassButton icon className="cx-glass-wide" aria-label="Find a collector" onClick={() => setFindingCollector(true)}>
-          <PeopleIcon />
+        <GlassButton icon aria-label="Find a collector" onClick={() => setFindingCollector(true)}>
+          <SearchIcon />
         </GlassButton>
         {canAR && (
           <GlassButton icon aria-label="Your shelves in AR" aria-busy={arBusy || undefined} disabled={arBusy} onClick={() => void shelfInAR()}>
@@ -154,6 +154,7 @@ export default function CollectionView() {
           {/* The optional nudge: a username lets others find these shelves. */}
           {!app.user?.username && count > 0 && (
             <SecondaryButton compact type="button" className="collection-username-nudge" onClick={() => setChoosingUsername(true)}>
+              <ShareIcon />
               Share your shelves
             </SecondaryButton>
           )}

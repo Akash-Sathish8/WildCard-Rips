@@ -1,0 +1,8 @@
+WILDCARD COLOR RULES
+
+1. Mostly black. Pages are Vault Black (#050806). Cards and panels are Deep Vault / Surface.
+2. Green is the light. Signal Green (#39FF7A) = buttons, links, active states. Don't use it for big filled areas.
+3. Holo Foil is special. Only on the logo, the CARD half of the wordmark, rip/reveal moments and top tier hits.
+4. Text: Bone for main text, Muted for secondary, Sage for small caps labels.
+5. Tiers keep their names (Deuce, Jack, King). Each pack = black box + edge/seal/glow in its tier color.
+6. No brown, no gold, no white backgrounds.

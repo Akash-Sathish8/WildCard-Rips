@@ -1,0 +1,79 @@
+{
+  "colors": {
+    "vault-black": {
+      "name": "Vault Black",
+      "hex": "#050806",
+      "use": "Page background"
+    },
+    "deep-vault": {
+      "name": "Deep Vault",
+      "hex": "#0B2216",
+      "use": "Cards, surfaces, glow falloff"
+    },
+    "surface": {
+      "name": "Surface",
+      "hex": "#111A15",
+      "use": "Raised panels, inputs"
+    },
+    "line": {
+      "name": "Line",
+      "hex": "#1E2E25",
+      "use": "Borders, dividers, progress tracks"
+    },
+    "signal-green": {
+      "name": "Signal Green",
+      "hex": "#39FF7A",
+      "use": "Primary accent, buttons, links"
+    },
+    "mint": {
+      "name": "Mint",
+      "hex": "#7CFFC4",
+      "use": "Foil highlight, hover"
+    },
+    "volt": {
+      "name": "Volt",
+      "hex": "#E9FF8A",
+      "use": "Big hits, reveal light"
+    },
+    "ice": {
+      "name": "Ice",
+      "hex": "#5CE1E6",
+      "use": "Foil shift, sold back"
+    },
+    "bone": {
+      "name": "Bone",
+      "hex": "#F2F5F3",
+      "use": "Main text"
+    },
+    "sage": {
+      "name": "Sage",
+      "hex": "#9FE8BC",
+      "use": "Tagline, labels"
+    },
+    "muted": {
+      "name": "Muted",
+      "hex": "#A7B3AC",
+      "use": "Secondary text"
+    }
+  },
+  "tiers": {
+    "tier-deuce": {
+      "name": "Deuce",
+      "hex": "#8FA89A",
+      "use": "Deuce pack edge, seal, glow"
+    },
+    "tier-jack": {
+      "name": "Jack",
+      "hex": "#5CE1E6",
+      "use": "Jack pack edge, seal, glow"
+    },
+    "tier-king": {
+      "name": "King",
+      "hex": "#E9FF8A",
+      "use": "King pack edge, seal, glow"
+    }
+  },
+  "gradients": {
+    "holo": "linear-gradient(120deg, #7CFFC4 0%, #39FF7A 28%, #E9FF8A 52%, #5CE1E6 76%, #2BD96B 100%)"
+  }
+}

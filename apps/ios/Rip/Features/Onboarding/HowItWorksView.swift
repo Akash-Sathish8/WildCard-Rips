@@ -227,6 +227,9 @@ private struct ReceiptArt: View {
 
 /// The three things you can do with a pull.
 private struct ChoicesArt: View {
+    /// One icon column for all three rows (the symbols differ in width), scaling with the text.
+    @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 28
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             choice("Keep", "Stored in your collection", "cabinet.fill", Rarity.epic.color)
@@ -249,6 +252,7 @@ private struct ChoicesArt: View {
             }
         } icon: {
             Image(systemName: icon).font(.system(size: 22)).foregroundStyle(tint)
+                .frame(width: iconWidth)
         }
     }
 }

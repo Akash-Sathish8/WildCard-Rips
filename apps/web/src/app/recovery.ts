@@ -53,8 +53,28 @@ export async function retryOnce<T>(load: () => Promise<T>, waitMs = 400): Promis
   }
 }
 
-/** React.lazy whose import gets one retry (a dropped chunk request on a flaky network). */
+/**
+ * React.lazy whose import gets one retry (a dropped chunk request on a flaky network), plus
+ * `preload()` to fetch the chunk ahead of the first visit.
+ */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- React.lazy's own constraint
 export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
-  return lazy(() => retryOnce(load));
+  return Object.assign(lazy(() => retryOnce(load)), { preload: () => load().then(() => undefined, () => undefined) });
+}
+
+/**
+ * Fetch the other screens' chunks once the page is idle, as an installed app has all its screens:
+ * a tab first opened on a train with no signal then shows its own offline state (its data can't
+ * load) instead of failing to exist.
+ */
+export function preloadWhenIdle(screens: { preload: () => Promise<void> }[]): () => void {
+  const run = () => {
+    for (const s of screens) void s.preload();
+  };
+  if ('requestIdleCallback' in window) {
+    const id = window.requestIdleCallback(run, { timeout: 4_000 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = setTimeout(run, 1_500);
+  return () => clearTimeout(id);
 }

@@ -5,6 +5,7 @@ import { isHit, RARITY_LABEL } from '../lib/rarity';
 import { Motion } from '../features/vault/curves';
 import { cssLinear } from './motion';
 import { WalletIcon } from './icons';
+import { useBackDismiss } from './backDismiss';
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { loading?: boolean };
 
@@ -272,6 +273,8 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
   }, [open]);
   // Before the first frame, so the page can't shift under a sheet already on its way in.
   useLayoutEffect(() => (open ? lockScroll() : undefined), [open]);
+  // Back (browser, Android, Safari's edge swipe) closes the sheet, not the page under it.
+  useBackDismiss(open, () => closeRef.current());
 
   // In and out, on the compositor; each start reads where the sheet is now, so a turnaround
   // carries on from there instead of jumping to an end.

@@ -62,9 +62,11 @@ struct ItemFrontCard: View {
                 }
                 .overlay(alignment: .topLeading) {
                     if let badge = item.display.highlight {
+                        // Scales with the card, but never below a legible 9pt on a grid-sized card.
                         Text(badge.uppercased())
-                            .font(.system(size: w * 0.036, weight: .semibold))
-                            .tracking(w * 0.004)
+                            .font(.system(size: max(w * 0.036, 9), weight: .semibold))
+                            .tracking(max(w * 0.004, 0.6))
+                            .lineLimit(1)
                             .foregroundStyle(rarity.highlight)
                             .padding(.horizontal, w * 0.03)
                             .padding(.vertical, w * 0.014)

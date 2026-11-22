@@ -116,7 +116,7 @@ export default function PackDetailView() {
     // What the balance puts in (the rest of the price), and what's left over afterwards.
     const fromBalance = price > payAmount ? price - payAmount : 0n;
     const left = app.balance + payAmount - price;
-    const base = fromBalance > 0n ? `Plus ${formatMoney(fromBalance)} from your balance.` : `Covers the ${formatMoney(price)} pack.`;
+    const base = fromBalance > 0n ? `Covers the ${formatMoney(price)} pack with ${formatMoney(fromBalance)} from your balance.` : `Covers the ${formatMoney(price)} pack.`;
     return left > 0n ? `${base} ${formatMoney(left)} stays in your balance.` : base;
   })();
 
@@ -296,7 +296,7 @@ function PackContent({
           </ul>
           {groups.length > 6 && (
             <SecondaryButton compact className="pk-show-all" onClick={() => setShowAll((s) => !s)}>
-              {showAll ? 'Show less' : `Show all ${groups.length} items`}
+              {showAll ? 'Show less' : 'Show all'}
             </SecondaryButton>
           )}
         </section>

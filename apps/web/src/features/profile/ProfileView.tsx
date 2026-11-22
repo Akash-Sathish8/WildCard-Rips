@@ -3,7 +3,7 @@
  * sub-routes the way the iOS NavigationStack pushes them: fairness, username, shipments and
  * address (a sheet on iOS; a pushed page here).
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
@@ -72,19 +72,25 @@ function ProfileHome() {
   const app = useApp();
   const user = app.user;
   const [params, setParams] = useSearchParams();
-  const showHowItWorks = params.get('sheet') === 'how-it-works';
+  // `?sheet=how-it-works` opens it once (a deep link); the sheet's own history entry does the rest.
+  const [showHowItWorks, setShowHowItWorks] = useState(() => params.get('sheet') === 'how-it-works');
   const [savingVisibility, setSavingVisibility] = useState(false);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [sound, setSound] = useFeedbackSetting('rip.sound');
   const [haptics, setHaptics] = useFeedbackSetting('rip.haptics');
+  // A mouse and keyboard can't buzz: the switch is only offered on touch screens.
+  const [touch] = useState(() => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
 
   const name = displayName(user);
-  const initial = (user?.username ?? user?.email)?.slice(0, 1).toUpperCase() ?? '?';
+  // The initial of the name shown beside it (not of the email under it).
+  const initial = name.replace(/^@/, '').slice(0, 1).toUpperCase() || '?';
   const address = user?.address ? `${user.address.city}, ${user.address.region}` : 'Add';
   const isPublic = user?.collectionPublic ?? false;
 
-  const closeHowItWorks = useCallback(() => {
+  // Before the sheet adds its history entry (a passive effect), so Back lands on a clean URL.
+  useLayoutEffect(() => {
+    if (!params.has('sheet')) return;
     setParams(
       (p) => {
         p.delete('sheet');
@@ -92,7 +98,9 @@ function ProfileHome() {
       },
       { replace: true },
     );
-  }, [setParams]);
+    // Mount only: the link has been read.
+  }, []);
+  const closeHowItWorks = useCallback(() => setShowHowItWorks(false), []);
 
   async function setPublic(next: boolean) {
     setSavingVisibility(true);
@@ -156,32 +164,29 @@ function ProfileHome() {
           </RowLabel>
           <Switch id="profile-sound" label="Sound" checked={sound} onChange={setSound} />
         </div>
-        <div className="ls-row">
-          <RowLabel icon={<HapticsIcon />}>
-            <label htmlFor="profile-haptics">Haptics</label>
-          </RowLabel>
-          <Switch
-            id="profile-haptics"
-            label="Haptics"
-            checked={haptics}
-            onChange={(on) => {
-              setHaptics(on);
-              if (on) navigator.vibrate?.(10);
-            }}
-          />
-        </div>
+        {touch && (
+          <div className="ls-row">
+            <RowLabel icon={<HapticsIcon />}>
+              <label htmlFor="profile-haptics">Haptics</label>
+            </RowLabel>
+            <Switch
+              id="profile-haptics"
+              label="Haptics"
+              checked={haptics}
+              onChange={(on) => {
+                setHaptics(on);
+                if (on) navigator.vibrate?.(10);
+              }}
+            />
+          </div>
+        )}
       </ListSection>
 
       <ListSection>
         <button
           type="button"
           className="ls-row tinted"
-          onClick={() =>
-            setParams((p) => {
-              p.set('sheet', 'how-it-works');
-              return p;
-            })
-          }
+          onClick={() => setShowHowItWorks(true)}
         >
           <RowLabel icon={<SparklesStackIcon />}>How Wildcard works</RowLabel>
           <Disclosure />

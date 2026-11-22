@@ -78,8 +78,16 @@
       animation-range: 0 48px;
     }
   }
+  /*
+   * The collection's wall isn't the plain background, so its edge is iOS 26's soft one: what
+   * scrolls under the top buttons blurs out, whatever colour the wall is there.
+   */
   .app:has(.shelf-wall)::before {
-    display: none;
+    background: none;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+    mask-image: linear-gradient(to bottom, #000 45%, transparent);
   }
 }
 @keyframes scroll-edge-in {

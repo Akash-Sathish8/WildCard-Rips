@@ -303,7 +303,8 @@
   bottom: 0;
   z-index: 1;
   margin-top: 24px;
-  padding: 10px 20px 8px;
+  /* As wide as the form's cards above it, edge for edge. */
+  padding: 10px 0 8px;
   background: var(--background);
 }
 @media (max-width: 767px) {

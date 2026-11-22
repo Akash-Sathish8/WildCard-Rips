@@ -133,6 +133,7 @@ struct MainTabs: View {
             }
         }
         .hapticFeedback(.selection, trigger: selection)
+        .environment(\.selectTab, SelectTabAction { selection = $0 })
     }
 
     private static var initialTab: TabID {
@@ -143,4 +144,15 @@ struct MainTabs: View {
         default: .packs
         }
     }
+}
+
+/// Switch the main tab from inside a screen (an empty state's next step), as a tap on the bar would.
+struct SelectTabAction {
+    let action: (MainTabs.TabID) -> Void
+    init(_ action: @escaping (MainTabs.TabID) -> Void) { self.action = action }
+    func callAsFunction(_ tab: MainTabs.TabID) { action(tab) }
+}
+
+extension EnvironmentValues {
+    @Entry var selectTab = SelectTabAction { _ in }
 }

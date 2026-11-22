@@ -159,7 +159,7 @@ Everything between today's internal TestFlight and a public App Store launch, in
 ## TestFlight (demo build)
 
 App Store Connect app **"Wildcard Rips"** (id 6833111378; renamed from "WildCard Rips" 2026-11-21), bundle `dev.akash.Rip`, SKU `wildcard-ios`.
-Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10; latest 1.0 (8) on 2026-11-22.
+Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10; latest 1.0 (9) on 2026-11-22 (design review round 4, branch polish/round-4).
 
 The **Beta** configuration (what Archive builds) runs LIVE against staging (api-staging.ripwildcard.com) since build 8:
 real Apple, Google and email sign-in, invite-only (`ops invite:add <email>` with staging.env; `ops invite:requests` lists

@@ -76,6 +76,24 @@ export async function revokeInvite(ctx: CoreContext, actor: Actor, rawEmail: str
   });
 }
 
+/** Uninvited emails that tried to sign up (auth.ts `recordInviteRequest`), oldest first, without a live invite yet. */
+export async function listInviteRequests(db: DbOrTx): Promise<{ email: string; source: string; requestedAt: Date }[]> {
+  const rows = await db
+    .select({ email: schema.auditLog.entityId, after: schema.auditLog.after, createdAt: schema.auditLog.createdAt })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.action, 'invite.requested'), eq(schema.auditLog.entityType, 'invite')))
+    .orderBy(schema.auditLog.createdAt);
+  if (rows.length === 0) return [];
+  const invited = await db
+    .select({ email: schema.invites.email })
+    .from(schema.invites)
+    .where(and(inArray(schema.invites.email, rows.map((r) => r.email)), isNull(schema.invites.revokedAt)));
+  const live = new Set(invited.map((r) => r.email));
+  return rows
+    .filter((r) => !live.has(r.email))
+    .map((r) => ({ email: r.email, source: (r.after as { source?: string } | null)?.source ?? 'email', requestedAt: r.createdAt }));
+}
+
 export async function listInvites(db: DbOrTx, filter: 'pending' | 'accepted' | 'revoked' | 'all' = 'all') {
   const rows = await db.select().from(schema.invites).orderBy(desc(schema.invites.createdAt));
   return rows.filter((r) => {

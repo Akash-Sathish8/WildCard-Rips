@@ -310,7 +310,7 @@ export function AccountStep() {
     code: `If ${normalizedEmail} can sign in, we sent it a code.`,
     forgot: "We'll email you a code to set a new password.",
     reset: `If ${normalizedEmail} has an account, we sent it a code. Enter it and choose a new password.`,
-    invite: invite || "Wildcard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.",
+    invite: invite || "Wildcard is invite-only for now. You're on the list, and we'll email you when it's your turn.",
   }[mode];
 
   return (
@@ -508,11 +508,9 @@ export function AccountStep() {
 
           {mode === 'invite' && (
             <div className="acct-stack">
-              <a className="btn btn-primary" href={LINKS.site} target="_blank" rel="noopener noreferrer">
-                <span>Request an invite</span>
-              </a>
-              <button type="button" className="acct-text-btn" onClick={() => switchTo('providers')}>
-                Other options
+              {/* The sign-up attempt was the request (ops invite:requests): nothing else to fill in. */}
+              <button type="button" className="btn btn-primary" onClick={() => switchTo('providers')}>
+                <span>Back to sign in</span>
               </button>
             </div>
           )}

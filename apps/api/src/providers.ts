@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { isIPv6 } from 'node:net';
 import type { FastifyRequest } from 'fastify';
 import { consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
+import { INVITE_ONLY_MESSAGE } from './auth';
 
 // ---------------------------------------------------------------------------
 // Geolocation
@@ -125,7 +126,7 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
     case 'invite_only':
       return {
         subject: 'Wildcard is invite-only for now',
-        text: "Wildcard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.\n\nIf you didn't try to sign up, you can ignore this email.",
+        text: `${INVITE_ONLY_MESSAGE}\n\nIf you didn't try to sign up, you can ignore this email.`,
       };
     case 'codes_paused':
       return {

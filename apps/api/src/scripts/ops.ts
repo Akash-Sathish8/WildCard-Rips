@@ -25,6 +25,7 @@
  *                                             `wrangler kv key list` JSON)
  *   invite:list [pending|accepted|revoked|all=all]
  *   invite:revoke <email>                     take an invite back (an account already made stays)
+ *   invite:requests                           uninvited emails that tried to sign up, oldest first (invite with invite:add)
  *   user:hold <username|email> <reason...>   payments hold: no withdrawal, payout, shipment or card charge
  *   user:release <username|email>            lift a payments hold (a blocked user stays blocked)
  *   user:collect <username|email>            let the balance pay down what a reversed deposit left owed
@@ -76,7 +77,7 @@ import { manualPayouts } from '../manual-payouts';
 import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysByTitle } from '../catalog';
 import { summarize } from '../jobs';
-import { addInvites, listInvites, parseEmails, revokeInvite, type InviteResult } from '../invites';
+import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
@@ -149,6 +150,12 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
       console.log(`${r.email.padEnd(40)} ${state.padEnd(24)} by ${r.invitedBy} ${day(r.createdAt)}`);
     }
     console.log(`${rows.length} invite(s).`);
+  },
+
+  async 'invite:requests'() {
+    const rows = await listInviteRequests(db);
+    for (const r of rows) console.log(`${r.email.padEnd(40)} ${r.source.padEnd(8)} ${day(r.requestedAt)}`);
+    console.log(`${rows.length} waiting. Let them in with: invite:add <email...>`);
   },
 
   async 'invite:revoke'(args) {

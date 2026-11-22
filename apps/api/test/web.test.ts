@@ -14,7 +14,7 @@ import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { REAUTH_WINDOW_MS } from '../src/routes';
-import { addInvites, listInvites, parseEmails, revokeInvite } from '../src/invites';
+import { addInvites, listInviteRequests, listInvites, parseEmails, revokeInvite } from '../src/invites';
 import { GOOGLE_WEB_AUD, testIdentity } from './identity-keys';
 
 const handle = createTestDb();
@@ -197,6 +197,13 @@ describe('Invite-only sign-up', () => {
         payload: await ids.google({ sub: `g-${randomUUID()}`, email: `${randomUUID()}@gmail.com`, email_verified: true }),
       });
       expect(google.json().error.code).toBe('INVITE_REQUIRED');
+      expect(google.json().error.message).not.toContain('ripwildcard.com');
+
+      // Both attempts are on the waiting list once (a second try doesn't add a row), for ops to invite.
+      await app.inject({ method: 'POST', url: '/auth/email/start', headers: WEB, payload: { email, password: PASSWORD } });
+      const waiting = await listInviteRequests(handle.db);
+      expect(waiting.filter((r) => r.email === email)).toEqual([expect.objectContaining({ email, source: 'email' })]);
+      expect(waiting.some((r) => r.source === 'google')).toBe(true);
 
       // Invited (in any case): the account is created and the invite marked accepted.
       await handle.db.insert(schema.invites).values({ email, invitedBy: 'test' });
@@ -207,6 +214,8 @@ describe('Invite-only sign-up', () => {
       expect(verify.statusCode).toBe(200);
       const [invite] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, email));
       expect(invite!.acceptedAt).not.toBeNull();
+      // Invited: off the waiting list.
+      expect((await listInviteRequests(handle.db)).some((r) => r.email === email)).toBe(false);
     } finally {
       signup.inviteOnly = false;
     }

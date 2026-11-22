@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import { schema, type Db, type DbOrTx } from '@rip/db';
 import {
   DomainError,
+  isDomainError,
   encryptSecret,
   ensureUserCashAccount,
   forfeitHoldings,
@@ -17,6 +18,7 @@ import {
 } from '@rip/core';
 import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
 import type { VerifiedIdentity } from './identity';
+import { TERMS_VERSION } from './terms';
 
 export type UserRow = typeof schema.users.$inferSelect;
 export type AddressRow = typeof schema.addresses.$inferSelect;
@@ -78,6 +80,8 @@ export function userDto(u: UserRow, address: AddressRow | null) {
     address: address ? addressDto(address) : null,
     homeRegion: u.homeRegion,
     termsAcceptedAt: u.termsAcceptedAt?.toISOString() ?? null,
+    // False once the Terms change after the user accepted them: the apps ask again.
+    termsCurrent: u.termsVersion === TERMS_VERSION,
     username: u.username,
     collectionPublic: u.collectionPublic,
     onboardedAt: u.onboardedAt?.toISOString() ?? null,
@@ -109,8 +113,24 @@ export interface SignupPolicy {
 
 const OPEN_SIGNUP: SignupPolicy = { inviteOnly: false };
 
-const inviteRequired = () =>
-  new DomainError('INVITE_REQUIRED', "Wildcard is invite-only for now. Request an invite at ripwildcard.com and we'll email you when it's your turn.");
+/** Said (and emailed) to an uninvited sign-up. Needs no website form: the attempt itself is the request. */
+export const INVITE_ONLY_MESSAGE = "Wildcard is invite-only for now. You're on the list, and we'll email you when it's your turn.";
+
+const inviteRequired = () => new DomainError('INVITE_REQUIRED', INVITE_ONLY_MESSAGE);
+
+/**
+ * An uninvited email tried to sign up while invite-only: note it once (audit `invite.requested`),
+ * so `ops invite:requests` lists who is waiting and `ops invite:add` lets them in.
+ */
+export async function recordInviteRequest(db: DbOrTx, email: string, source: 'email' | 'apple' | 'google'): Promise<void> {
+  const [seen] = await db
+    .select({ id: schema.auditLog.id })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.action, 'invite.requested'), eq(schema.auditLog.entityType, 'invite'), eq(schema.auditLog.entityId, email)))
+    .limit(1);
+  if (seen) return;
+  await writeAudit(db, { actor: { type: 'system', name: 'signup' }, action: 'invite.requested', entityType: 'invite', entityId: email, after: { source } });
+}
 
 /** Whether this (normalized) email holds a live invite. */
 export async function hasInvite(db: DbOrTx, email: string): Promise<boolean> {
@@ -240,7 +260,10 @@ export async function startEmailLogin(
     pendingPasswordHash = await hashPassword(password);
     // No account and no invite: the email says how to get one. The code row is still written
     // (and never sent), so the per-email budget counts this email like any other.
-    if (!user && (opts.policy ?? OPEN_SIGNUP).inviteOnly && !(await hasInvite(db, email))) outcome = 'invite_only';
+    if (!user && (opts.policy ?? OPEN_SIGNUP).inviteOnly && !(await hasInvite(db, email))) {
+      outcome = 'invite_only';
+      await recordInviteRequest(db, email, 'email');
+    }
   }
   if (outcome === 'code' && (await codesLocked(db, email, now))) outcome = 'locked';
 
@@ -425,6 +448,23 @@ export async function signInWithIdentity(
 ): Promise<{ token: string; user: UserRow }> {
   const now = ctx.now();
   const region = normalizeRegion(input.region);
+  try {
+    return await signInWithIdentityTx(ctx, identity, input, policy, now, region);
+  } catch (err) {
+    // Outside the rolled-back transaction: an uninvited Apple/Google sign-up is a request too.
+    if (isDomainError(err, 'INVITE_REQUIRED') && identity.email) await recordInviteRequest(ctx.db, normalizeEmail(identity.email), identity.provider);
+    throw err;
+  }
+}
+
+function signInWithIdentityTx(
+  ctx: CoreContext,
+  identity: VerifiedIdentity,
+  input: SessionMeta & { displayName?: string | null },
+  policy: SignupPolicy,
+  now: Date,
+  region: string | null,
+): Promise<{ token: string; user: UserRow }> {
   return inTransaction(ctx.db, async (tx) => {
     const [linked] = await tx
       .select({ user: schema.users })

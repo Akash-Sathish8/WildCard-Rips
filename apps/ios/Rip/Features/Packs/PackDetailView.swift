@@ -58,6 +58,7 @@ struct PackDetailView: View {
         }
         .background(Theme.background)
         .demoScrollAnchor()
+        .hardTopScrollEdge()
         .brandNavigationTitle(detail?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: app.balance, framed: false) { depositing = true } } }
@@ -135,16 +136,17 @@ struct PackDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeader(title: "Every item", trailing: "\(d.poolSize) in pool")
                 // Lazy: big pools run to hundreds of bottles, each with a photo.
+                let groups = OddsGroup.of(d.odds)
                 LazyVStack(spacing: 0) {
-                    let rows = showAllOdds ? d.odds : Array(d.odds.prefix(6))
-                    ForEach(Array(rows.enumerated()), id: \.element.item.id) { i, row in
-                        OddsRowView(row: row)
+                    let rows = showAllOdds ? groups : Array(groups.prefix(6))
+                    ForEach(Array(rows.enumerated()), id: \.element.row.item.id) { i, group in
+                        OddsRowView(row: group.row, count: group.count)
                         if i < rows.count - 1 { Hairline().padding(.leading, 60) }
                     }
                 }
                 .surfaceCard()
-                if d.odds.count > 6 {
-                    Button(showAllOdds ? "Show less" : "Show all \(d.odds.count) items") {
+                if groups.count > 6 {
+                    Button(showAllOdds ? "Show less" : "Show all \(groups.count) items") {
                         withAnimation(Motion.standard) { showAllOdds.toggle() }
                     }
                     .buttonStyle(.secondaryCompact)
@@ -237,8 +239,10 @@ struct PackDetailView: View {
 
     private func payNote(_ d: PackDetail) -> String {
         let pay = payAmount(d)
+        // What the balance puts in (the rest of the price), and what's left over afterwards.
+        let fromBalance = d.priceCents > pay ? d.priceCents - pay : .zero
         let left = app.balance + pay - d.priceCents
-        let base = app.balance > .zero ? "\(d.priceCents.formatted) box, \(app.balance.formatted) from your balance." : "\(d.priceCents.formatted) box."
+        let base = fromBalance > .zero ? "Plus \(fromBalance.formatted) from your balance." : "Covers the \(d.priceCents.formatted) pack."
         return left > .zero ? "\(base) \(left.formatted) stays in your balance." : base
     }
 
@@ -271,23 +275,58 @@ struct RarityBar: View {
     }
 }
 
+/// A pool holds several of the same bottle (same item, condition and value): one row each, with
+/// the count, instead of the same row four times. Order is kept (most valuable first).
+struct OddsGroup {
+    let row: OddsRow
+    var count: Int
+
+    static func of(_ odds: [OddsRow]) -> [OddsGroup] {
+        var out: [OddsGroup] = []
+        var at: [String: Int] = [:]
+        for row in odds {
+            let key = [row.item.title, row.item.subtitle, String(row.item.fmvCents.value), row.item.badges.joined(separator: ",")].joined(separator: "|")
+            if let i = at[key] {
+                out[i].count += 1
+            } else {
+                at[key] = out.count
+                out.append(OddsGroup(row: row, count: 1))
+            }
+        }
+        return out
+    }
+}
+
 struct OddsRowView: View {
     let row: OddsRow
+    var count = 1
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// "House Name"; the size and concentration go on the line under it.
+    private var title: String {
+        let d = row.item.display
+        return d.brand.map { "\($0) \(d.name)" } ?? d.name
+    }
+
+    private var subtitle: String {
+        let d = row.item.display
+        return [d.detail ?? row.item.subtitle, d.highlight, count > 1 ? "\(count) in pool" : nil]
+            .compactMap(\.self).joined(separator: " · ")
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             BottleThumb(item: row.item).frame(width: 40)
             AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .top, spacing: 6) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.item.title)
+                    Text(title)
                         .font(.ripSubheadline.weight(.medium))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Circle().fill(row.rarity.color).frame(width: 6, height: 6)
-                        Text(row.item.subtitle).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                        Text(subtitle).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

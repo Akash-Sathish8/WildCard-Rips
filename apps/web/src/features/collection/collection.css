@@ -70,11 +70,9 @@
   letter-spacing: 0;
 }
 .collection-username-nudge {
-  margin-top: 6px;
-  font-size: var(--text-footnote);
-  line-height: normal;
-  font-weight: 600;
-  color: var(--text-secondary);
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: 10px;
 }
 
 .collection-shelves {
@@ -286,7 +284,8 @@
   margin: 0;
 }
 .item-sheet-proof {
-  margin-top: 4px;
+  min-height: 44px;
+  margin-top: -6px;
 }
 
 @media (prefers-reduced-motion: reduce) {

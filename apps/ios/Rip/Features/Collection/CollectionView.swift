@@ -35,6 +35,7 @@ struct CollectionView: View {
                 .padding(.bottom, 24)
             }
             .demoScrollAnchor()
+            .hardTopScrollEdge()
             .background { ShelfWall(palette: palette).ignoresSafeArea() }
             .brandNavigationTitle("Collection")
             .toolbar {
@@ -87,10 +88,12 @@ struct CollectionView: View {
                 .foregroundStyle(Theme.textTertiary)
             // The optional nudge: a username lets others find these shelves.
             if app.user?.username == nil, count > 0 {
-                Button("Choose a username to share your shelves") { choosingUsername = true }
-                    .font(.ripFootnote.weight(.semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.top, 6)
+                Button { choosingUsername = true } label: {
+                    Label("Share your shelves", systemImage: "person.2")
+                }
+                .buttonStyle(.secondaryCompact)
+                .fixedSize()
+                .padding(.top, 10)
             }
         }
         .opacity(holdings == nil ? 0 : 1)
@@ -100,7 +103,7 @@ struct CollectionView: View {
         do {
             let fresh = try await app.api.vault()
             withAnimation(Motion.standard) { holdings = fresh }
-            if Demo.sheet == "item" || Demo.sheet == "ship", selected == nil, let first = fresh.items.first { selected = first }
+            if Demo.sheet == "item" || Demo.sheet == "ship", selected == nil, let first = fresh.items.first, Demo.once("collection-sheet") { selected = first }
             error = nil
         } catch {
             self.error = error.localizedDescription
@@ -126,6 +129,7 @@ struct CollectionItemSheet: View {
             ScrollView {
                 VStack(spacing: 20) {
                     ItemFrontCard(item: pull.item, rarity: pull.rarity, glass: true).frame(width: 200)
+                        .accessibilityHidden(true)
                         .padding(.top, 8)
                     VStack(spacing: 4) {
                         Text(pull.item.title).font(.ripProductHeadline).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.center)

@@ -196,7 +196,7 @@ button.ig-row:active:not(:disabled) {
   padding: 0 14px;
   border: 0;
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-raised);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-primary);
   font-size: var(--text-body);
@@ -209,7 +209,7 @@ button.ig-row:active:not(:disabled) {
   color: var(--text-tertiary);
 }
 .field-card:focus-visible {
-  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
+  box-shadow: inset 0 0 0 1.5px var(--focus-ring);
 }
 .field-card:disabled {
   opacity: 0.6;
@@ -228,6 +228,8 @@ button.ig-row:active:not(:disabled) {
 }
 .deposit-presets .btn {
   width: 100%;
+  /* 44pt once the medium sheet's scale is applied. */
+  min-height: 47px;
   padding: 0 4px;
   font-weight: 600;
 }
@@ -258,13 +260,13 @@ button.ig-row:active:not(:disabled) {
   padding: 0 14px;
   border-radius: var(--radius);
   /* Like the sheet's other fields (iOS surfaceCard). */
-  background: var(--surface);
+  background: var(--surface-raised);
   box-shadow: inset 0 0 0 1px var(--hairline);
   display: flex;
   align-items: center;
 }
 .card-field:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
+  box-shadow: inset 0 0 0 1.5px var(--focus-ring);
 }
 .card-field iframe {
   width: 100% !important;
@@ -388,8 +390,10 @@ button.ig-row:active:not(:disabled) {
   .wallet-page > .wallet-withdraw {
     grid-column: 2;
   }
-  button.ig-row:hover:not(:disabled) {
-    background: var(--surface-raised);
+  @media (hover: hover) {
+    button.ig-row:hover:not(:disabled) {
+      background: var(--surface-raised);
+    }
   }
 }
 
@@ -398,4 +402,11 @@ button.ig-row:active:not(:disabled) {
   height: calc(194px / 3);
   padding-top: calc(2px / 3);
   padding-bottom: 0;
+}
+
+/* Withdraw while withdrawals are paused: drawn as disabled, so it doesn't read as tappable. */
+.wallet-withdraw .ig-row[aria-disabled='true'],
+.wallet-withdraw .ig-row[aria-disabled='true'] .label {
+  color: var(--text-tertiary);
+  cursor: default;
 }

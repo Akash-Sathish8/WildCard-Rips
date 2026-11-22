@@ -131,7 +131,7 @@ struct DecisionPanel: View {
                             .foregroundStyle(rarity.highlight.opacity(0.85))
                     }
                     Text(pull.item.display.name)
-                        .font(.system(.largeTitle, design: .serif))
+                        .font(.ripProductDisplay)
                         .foregroundStyle(Theme.stageText)
                         .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .minimumScaleFactor(0.8)

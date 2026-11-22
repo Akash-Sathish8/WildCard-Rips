@@ -185,6 +185,7 @@ struct AccountStep: View {
             .buttonStyle(SecondaryButtonStyle(isLoading: working == .google, systemType: true))
 
             Button("Continue with email") { switchTo(.email) }
+                .buttonStyle(.textAction)
                 .font(.ripSubheadline.weight(.semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -220,10 +221,12 @@ struct AccountStep: View {
                 .buttonStyle(.primary(loading: working == .email))
                 .disabled(working != nil || !canSendCode)
             Button("Forgot password?") { switchTo(.forgot) }
+                .buttonStyle(.textAction)
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(minHeight: 44)
             Button("Other options") { switchTo(.providers) }
+                .buttonStyle(.textAction)
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(minHeight: 44)
@@ -253,6 +256,7 @@ struct AccountStep: View {
                 .buttonStyle(.primary(loading: working == .email))
                 .disabled(working != nil || code.count < Self.signInCodeLength)
             Button("Change email") { code = ""; password = ""; switchTo(.email) }
+                .buttonStyle(.textAction)
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(minHeight: 44)
@@ -276,6 +280,7 @@ struct AccountStep: View {
                 .buttonStyle(.primary(loading: working == .email))
                 .disabled(working != nil || !email.contains("@"))
             Button("Back to sign in") { switchTo(.email) }
+                .buttonStyle(.textAction)
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(minHeight: 44)
@@ -309,6 +314,7 @@ struct AccountStep: View {
                 .buttonStyle(.primary(loading: working == .email))
                 .disabled(working != nil || !canFinishReset)
             Button("Change email") { code = ""; switchTo(.forgot) }
+                .buttonStyle(.textAction)
                 .font(.ripSubheadline)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(minHeight: 44)

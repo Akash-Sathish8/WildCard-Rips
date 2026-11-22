@@ -102,7 +102,7 @@ private struct PageView: View {
                         .frame(maxWidth: .infinity)
                         .accessibilityHidden(true)
                     Text(page.title)
-                        .font(.ripProductDisplay)
+                        .brandDisplay(30, relativeTo: .largeTitle)
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 24)

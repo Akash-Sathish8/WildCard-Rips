@@ -206,7 +206,12 @@ struct FairnessView: View {
                         .font(.ripMono)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit { if clientSeed != app.fairness?.clientSeed, !clientSeed.isEmpty { Task { await saveSeed() } } }
+                        .frame(minHeight: 44)
                     Button("Save") { Task { await saveSeed() } }
+                        .buttonStyle(.textAction)
+                        .frame(minWidth: 44)
                         .disabled(clientSeed.isEmpty || clientSeed == app.fairness?.clientSeed || working)
                 }
                 Button("Rotate and reveal server seed") { Task { await rotate() } }

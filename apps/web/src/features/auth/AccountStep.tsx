@@ -15,6 +15,7 @@ import { Motion } from '../vault/curves';
 import { BrandHero } from './BrandHero';
 import { takeOutcome } from './google';
 import { GoogleButton } from './GoogleButton';
+import { GOOGLE_CLIENT_ID } from './google';
 import { ExclamationCircleFill } from './icons';
 import { LINKS } from './links';
 import './auth.css';
@@ -348,9 +349,16 @@ export function AccountStep() {
                 onCredential={(token, nonce) => void google(token, nonce)}
                 onError={(m) => setError(m)}
               />
-              <button type="button" className="acct-text-btn strong" disabled={working !== null} onClick={() => switchTo('email')}>
-                Continue with email
-              </button>
+              {GOOGLE_CLIENT_ID ? (
+                <button type="button" className="acct-text-btn strong" disabled={working !== null} onClick={() => switchTo('email')}>
+                  Continue with email
+                </button>
+              ) : (
+                // Email is the only way in (no Google client here): it is the main action, not a link.
+                <PrimaryButton disabled={working !== null} onClick={() => switchTo('email')}>
+                  Continue with email
+                </PrimaryButton>
+              )}
             </div>
           )}
 

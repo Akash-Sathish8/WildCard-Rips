@@ -72,8 +72,9 @@
   position: fixed;
   left: 0;
   right: 0;
-  /* Above the floating tab bar, where iOS's safe area ends. */
+  /* Above the floating tab bar, where iOS's safe area ends; over the scroll-edge fade (z 29). */
   bottom: calc(max(21px, var(--safe-bottom) - 13px) + 62px);
+  z-index: 30;
 }
 @media (min-width: 768px) {
   .username-editor.as-page .cx-form-cta {
@@ -203,9 +204,14 @@
   font-size: var(--text-body);
   text-align: left;
 }
-.cx-menu-item:hover,
-.cx-menu-item:focus-visible {
+.cx-menu-item:focus-visible,
+.cx-menu-item:active {
   background: var(--surface-pressed);
+}
+@media (hover: hover) {
+  .cx-menu-item:hover {
+    background: var(--surface-pressed);
+  }
 }
 .cx-menu.leaving {
   pointer-events: none;

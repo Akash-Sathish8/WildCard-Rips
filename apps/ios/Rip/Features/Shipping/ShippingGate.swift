@@ -31,7 +31,7 @@ struct ShipSheet: View {
         NavigationStack {
             Group {
                 if editingAddress || quote?.blockedReason == .addressRequired {
-                    AddressStep(title: "Where should we ship?") { user in
+                    AddressStep(title: "Ship to") { user in
                         app.update(user: user)
                         editingAddress = false
                         Task { await load() }
@@ -71,6 +71,7 @@ struct ShipSheet: View {
         ScrollView {
             VStack(spacing: 20) {
                 ItemFrontCard(item: pull.item, rarity: pull.rarity).frame(width: 140).padding(.top, 8)
+                    .accessibilityHidden(true)
                 Text(pull.item.title).font(.ripProductHeadline).foregroundStyle(Theme.textPrimary).multilineTextAlignment(.center)
 
                 if let shipped {
@@ -96,7 +97,12 @@ struct ShipSheet: View {
                                 }
                             }
                             Spacer()
-                            Button("Change") { editingAddress = true }.font(.ripSubheadline)
+                            Button("Change") { editingAddress = true }
+                                .font(.ripSubheadline)
+                                .buttonStyle(.textAction)
+                                .frame(minWidth: 44)
+                                // A 44pt target whose words still line up with "Ship to".
+                                .padding(.top, -13)
                         }
                         Hairline()
                         HStack {

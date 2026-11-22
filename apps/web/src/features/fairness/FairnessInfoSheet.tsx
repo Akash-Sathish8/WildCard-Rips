@@ -40,7 +40,7 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
       <div className="fi-body">
         <div className="fi-intro">
           <ShieldCheckIcon size={28} className="fi-shield" />
-          <h2 className="t-product-display fi-title">Provable Odds</h2>
+          <h2 className="t-brand fi-title">Provable Odds</h2>
           <p className="fi-lede">Odds and seed are locked before you pay. Check it yourself.</p>
         </div>
 

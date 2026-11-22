@@ -31,3 +31,15 @@ struct AdaptiveSpacer: View {
         if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
     }
 }
+
+extension View {
+    /// iOS 26: a hard edge under the navigation bar for image-heavy scroll content (shelves of
+    /// bottles, the pack's art), so photos don't show through the title as they scroll under it.
+    @ViewBuilder func hardTopScrollEdge() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            self
+        }
+    }
+}

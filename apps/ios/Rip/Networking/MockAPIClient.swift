@@ -625,6 +625,8 @@ final class MockAPIClient: APIClient {
             _ = try? await rotateSeed()
         }
         if Demo.ripStage == "error" { balance = .zero; unplayed = .zero }
+        // "Pay and rip" is only offered when the balance falls short: leave a little, as a player would.
+        if Demo.sheet == "pay" { balance = Cents(2_000); unplayed = balance }
         forcedRarity = savedRarity
         latency = savedLatency
     }

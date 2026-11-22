@@ -29,8 +29,8 @@ struct RipView: View {
     /// Shipped while the ship sheet was up: the bottle leaves the stage once the sheet closes.
     @State private var exitAfterShipping = false
 
-    /// Height of the top bar, kept clear above the vault.
-    private static let topBarHeight: CGFloat = 52
+    /// Height of the top bar, kept clear above the vault: measured, since it grows with the text size.
+    @State private var topBarHeight: CGFloat = 52
 
     var body: some View {
         GeometryReader { geo in
@@ -40,7 +40,7 @@ struct RipView: View {
                     rarity: pull?.rarity,
                     failed: model?.purchaseError != nil,
                     standalone: false,
-                    reserved: EdgeInsets(top: Self.topBarHeight, leading: 0, bottom: showPanel ? panelHeight : 0, trailing: 0),
+                    reserved: EdgeInsets(top: topBarHeight, leading: 0, bottom: showPanel ? panelHeight : 0, trailing: 0),
                     exit: exit,
                     onOpened: { opened() },
                     panelUp: showPanel,
@@ -51,6 +51,7 @@ struct RipView: View {
 
                 VStack(spacing: 0) {
                     topBar
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarHeight = $0 }
                     Spacer(minLength: 0)
                     if let error = model?.purchaseError {
                         PurchaseErrorView(error: error, onRetry: { retry() }, onAddFunds: onAddFunds, onClose: onClose)
@@ -102,11 +103,14 @@ struct RipView: View {
         HStack {
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(Theme.stageText)
                     .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.08), in: .circle)
                     .overlay { Circle().strokeBorder(Theme.stageHairline) }
+                    // Drawn at 36, tappable at 44.
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.pressable)
             .accessibilityLabel("Close")
@@ -131,8 +135,9 @@ struct RipView: View {
                 }
                 .layoutPriority(1)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
+        .padding(.leading, 12)
+        .padding(.trailing, 16)
+        .padding(.top, 4)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 

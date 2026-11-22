@@ -20,9 +20,9 @@ extension Font {
 
     /// Product names (packs and bottles) set in New York, the way fragrance houses
     /// set a name on a label. Chrome, numbers and controls stay in SF Pro.
-    static let ripProductDisplay = Font.system(.largeTitle, design: .serif).weight(.regular)
-    static let ripProductTitle = Font.system(.title2, design: .serif).weight(.regular)
-    static let ripProductHeadline = Font.system(.title3, design: .serif).weight(.regular)
+    static let ripProductDisplay = Font.system(.largeTitle).weight(.bold)
+    static let ripProductTitle = Font.system(.title2).weight(.semibold)
+    static let ripProductHeadline = Font.system(.title3).weight(.semibold)
 }
 
 extension View {

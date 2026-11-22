@@ -9,29 +9,42 @@ struct TermsUpdateView: View {
     @State private var error: String?
 
     var body: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image("BrandCard")
-                .resizable()
-                .scaledToFit()
-                .frame(height: 72)
-                .shadow(color: Brand.accent.opacity(0.32), radius: 14)
-                .accessibilityHidden(true)
-            Text("We updated our Terms")
-                .font(.title2.bold())
-                .multilineTextAlignment(.center)
-            Text("Read the new [Terms of Service](https://ripwildcard.com/terms) and accept them to keep playing.")
-                .font(.body)
-                .foregroundStyle(Theme.textSecondary)
-                .tint(Theme.textPrimary)
-                .multilineTextAlignment(.center)
-            if let error {
-                Text(error)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.negative)
+        // Scrolls when the text is large; the actions stay pinned at the bottom.
+        ScrollView {
+            VStack(spacing: 16) {
+                // The kit's logo as-is: no added glow or shadow.
+                Image("BrandCard")
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(height: 96)
+                    .accessibilityHidden(true)
+                Text("We updated our Terms")
+                    .brandDisplay(26, relativeTo: .title2)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Read the new [Terms of Service](\(Links.terms.absoluteString)) and accept them to keep ripping.")
+                    .font(.ripBody)
+                    .foregroundStyle(Theme.textSecondary)
+                    .tint(Theme.positive)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let error {
+                    Text(error)
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.negative)
+                        .multilineTextAlignment(.center)
+                }
             }
-            Spacer()
+            .frame(maxWidth: 440)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 32)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center)
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
                 Button {
                     Task { await accept() }
@@ -43,10 +56,14 @@ struct TermsUpdateView: View {
                 Button("Sign out") { Task { await app.signOut() } }
                     .buttonStyle(.secondary)
             }
+            .frame(maxWidth: 440)
+            .padding(.horizontal, 24)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity)
+            .background(Theme.background)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 16)
-        .frame(maxWidth: 440)
+        .background(Theme.background.ignoresSafeArea())
     }
 
     private func accept() async {

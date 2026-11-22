@@ -61,7 +61,8 @@
 }
 .btn-compact {
   width: auto;
-  min-height: 40px;
+  /* 44: the smallest comfortable tap (HIG), as on iOS. */
+  min-height: 44px;
   padding: 0 14px;
   border-radius: calc(var(--radius-small) + 2px);
   font-size: var(--text-footnote);
@@ -119,7 +120,7 @@
   color: var(--text-tertiary);
 }
 .input:focus {
-  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
+  box-shadow: inset 0 0 0 1.5px var(--focus-ring);
 }
 .input[aria-invalid='true'] {
   box-shadow: inset 0 0 0 1.5px var(--negative);

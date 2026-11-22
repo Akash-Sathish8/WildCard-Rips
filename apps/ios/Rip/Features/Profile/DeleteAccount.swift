@@ -60,7 +60,7 @@ private struct DeleteAccountConfirmation: ViewModifier {
             } message: {
                 Text(message)
             }
-            .alert("Your balance changed", isPresented: .constant(changed != nil), presenting: changed) { fresh in
+            .alert("Your balance changed", isPresented: Binding(get: { changed != nil }, set: { if !$0 { changed = nil } }), presenting: changed) { fresh in
                 if DeleteAccountCopy.blocker(fresh) == nil {
                     Button("Delete account", role: .destructive) { Task { await delete(fresh) } }
                 }
@@ -68,7 +68,7 @@ private struct DeleteAccountConfirmation: ViewModifier {
             } message: { fresh in
                 Text(DeleteAccountCopy.blocker(fresh) ?? DeleteAccountCopy.message(fresh, noun: app.noun))
             }
-            .alert("Couldn't delete your account", isPresented: .constant(error != nil)) {
+            .alert("Couldn't delete your account", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 if needsSignIn {
                     Button("Sign in again") {
                         error = nil

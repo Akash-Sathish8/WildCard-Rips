@@ -159,7 +159,7 @@ struct ObjectArt: View {
                 }
                 .overlay {
                     Text(initial)
-                        .font(.system(size: side * 0.3, design: .serif))
+                        .font(.system(size: side * 0.3, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 .frame(width: w, height: h)

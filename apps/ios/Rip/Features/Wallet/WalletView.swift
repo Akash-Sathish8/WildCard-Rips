@@ -87,7 +87,7 @@ struct WalletView: View {
             .brandNavigationTitle("Wallet")
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
-            .task { if Demo.sheet == "deposit" { depositing = true } }
+            .task { if Demo.sheet == "deposit", Demo.once("wallet-deposit") { depositing = true } }
             .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) { DepositSheet() }
             .sheet(isPresented: $withdrawing, onDismiss: { Task { await load() } }) { WithdrawSheet(withdrawable: withdrawable, destination: payoutLabel ?? "") }
             .sheet(isPresented: $askingSSN, onDismiss: {
@@ -278,6 +278,8 @@ struct DepositSheet: View {
     private let onPaid: (() -> Void)?
     @State private var amount: Cents
     @State private var custom = ""
+    @FocusState private var customFocused: Bool
+    @State private var detent: PresentationDetent = .medium
     @State private var working = false
     @State private var error: String?
     @State private var key = IdempotencyKey.make("deposit")
@@ -305,7 +307,7 @@ struct DepositSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 20) {
+            SheetScaffold {
                 Text(amount.formatted)
                     .font(.ripValue)
                     .foregroundStyle(Theme.textPrimary)
@@ -322,7 +324,7 @@ struct DepositSheet: View {
                 } else if amount > Cents.maxDeposit {
                     Text("Up to \(Cents.maxDeposit.formattedCompact) at a time").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                 }
-                Spacer()
+            } footer: {
                 if paidAwaitingCredit {
                     Text("Paid. Your balance will update shortly.")
                         .font(.ripFootnote)
@@ -343,13 +345,12 @@ struct DepositSheet: View {
                         .disabled(working || !amountAllowed)
                 }
             }
-            .padding(20)
-            .background(Theme.background)
             .brandNavigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+            .growsWhileEditing(customFocused, detent: $detent) { customFocused = false }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large], selection: $detent)
         .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
         .sheet(item: $checkout) { c in
             CoinflowCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { onCheckout($0, depositId: c.depositId) }
@@ -387,9 +388,8 @@ struct DepositSheet: View {
                 .disabled(working || paidAwaitingCredit)
                 TextField("Other amount", text: $custom)
                     .keyboardType(.decimalPad)
-                    .padding(.horizontal, 14)
-                    .frame(height: 48)
-                    .surfaceCard()
+                    .focused($customFocused)
+                    .ripInput(focused: customFocused)
                     .disabled(working || paidAwaitingCredit)
                     .onChange(of: custom) { _, new in if let c = Cents.parse(new) { amount = c } }
     }

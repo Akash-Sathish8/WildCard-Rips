@@ -152,9 +152,9 @@ export default function CollectionView() {
           <span className="t-footnote tertiary">{countOf(count, noun)}</span>
           {/* The optional nudge: a username lets others find these shelves. */}
           {!app.user?.username && count > 0 && (
-            <button type="button" className="collection-username-nudge" onClick={() => setChoosingUsername(true)}>
-              Choose a username to share your shelves
-            </button>
+            <SecondaryButton compact type="button" className="collection-username-nudge" onClick={() => setChoosingUsername(true)}>
+              Share your shelves
+            </SecondaryButton>
           )}
         </header>
         <div ref={shelvesRef} className="collection-shelves">

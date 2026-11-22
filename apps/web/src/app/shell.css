@@ -54,6 +54,38 @@
   .app:has(.shelf-wall)::after {
     display: none;
   }
+  /*
+   * The top edge, as iOS 26 draws it: once the page has scrolled, content fades out under the
+   * status bar and the floating back button instead of running through them. Where scroll-driven
+   * animations aren't supported it simply never shows.
+   */
+  .app::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(var(--safe-top) + 60px);
+    z-index: 19;
+    pointer-events: none;
+    background: linear-gradient(to bottom, var(--background) 35%, color-mix(in srgb, var(--background) 0%, transparent));
+    opacity: 0;
+  }
+  @supports (animation-timeline: scroll()) {
+    .app::before {
+      animation: scroll-edge-in linear both;
+      animation-timeline: scroll(root);
+      animation-range: 0 48px;
+    }
+  }
+  .app:has(.shelf-wall)::before {
+    display: none;
+  }
+}
+@keyframes scroll-edge-in {
+  to {
+    opacity: 1;
+  }
 }
 
 /* Floating tab bar (phones): iOS 26's Liquid Glass bar, measured from the simulator. */
@@ -212,8 +244,18 @@
 .terms-update img {
   margin-bottom: 4px;
 }
+.terms-update h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: var(--track-h1);
+  text-align: center;
+}
+.terms-update p {
+  text-align: center;
+}
 .terms-update a {
-  color: var(--text-primary);
+  color: var(--accent);
   text-decoration: underline;
 }
 .terms-update .btn {

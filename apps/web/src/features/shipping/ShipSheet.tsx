@@ -108,7 +108,7 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
       <SheetBar className="wallet-bar" leading={<GlassButton onClick={leading.action}>{leading.label}</GlassButton>} />
       {showingForm ? (
         <div className="ship-address">
-          <h1 className="ship-address-title">Where should we ship?</h1>
+          <h1 className="ship-address-title t-brand">Ship to</h1>
           <AddressForm
             askRecipient
             onSaved={(user) => {

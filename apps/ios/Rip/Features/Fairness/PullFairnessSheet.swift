@@ -35,6 +35,7 @@ struct PullFairnessSheet: View {
                 } header: {
                     Text("Verification")
                 }
+                .listRowBackground(Theme.surface)
 
                 Section("Proof") {
                     ProofRow(label: "Server seed hash", value: pull.fairness.serverSeedHash)
@@ -45,6 +46,7 @@ struct PullFairnessSheet: View {
                     ProofRow(label: "Roll", value: "\(pull.fairness.roll) mod \(pull.fairness.totalWeight)")
                     ProofRow(label: "Odds", value: (pull.volatility ?? .classic).label)
                 }
+                .listRowBackground(Theme.surface)
 
                 Section {
                     Text("We publish the server seed's hash before you buy. Your roll is HMAC-SHA256(server seed, \"client seed:nonce\") mod the pool's total weight, which picks the item. Rotating reveals the seed so you can confirm the result.")
@@ -53,7 +55,11 @@ struct PullFairnessSheet: View {
                 } header: {
                     Text("How it works")
                 }
+                .listRowBackground(Theme.surface)
             }
+            // Themed like every other list (Provable Odds in Profile): no system grey.
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .brandNavigationTitle("Provable Odds")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

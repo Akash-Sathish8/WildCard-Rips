@@ -22,7 +22,7 @@ enum Theme {
     // Text (kit bone, muted)
     static let textPrimary = Color(hex: 0xF2F5F3)
     static let textSecondary = Color(hex: 0xA7B3AC)
-    static let textTertiary = Color(hex: 0x727673)
+    static let textTertiary = Color(hex: 0x8A948E)
 
     /// A light fill (the white Sign in with Apple button's loading state).
     static let ink = textPrimary

@@ -42,7 +42,7 @@
   /* Text: Bone, Muted, and a dimmer step for footnotes. */
   --text-primary: #f2f5f3;
   --text-secondary: #a7b3ac;
-  --text-tertiary: #727673;
+  --text-tertiary: #8a948e;
   --ink: var(--text-primary);
   /* Text on Signal Green. */
   --on-ink: #050806;
@@ -71,6 +71,8 @@
   --accent: var(--signal-green);
   --accent-soft: rgb(57 255 122 / 0.12);
   --accent-glow: rgb(57 255 122 / 0.45);
+  /* Focused inputs: Signal Green marks the active field (kit: green = active states). */
+  --focus-ring: rgb(57 255 122 / 0.7);
   /* Signals */
   --positive: var(--signal-green);
   --negative: #ff6b6b;
@@ -108,7 +110,6 @@
    * the default (Large) size.
    */
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', Roboto, sans-serif;
-  --font-serif: ui-serif, 'New York', 'Source Serif 4', Georgia, serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
   /* The kit's display face, self-hosted (public/fonts): one weight, always caps. */
   --font-display: 'Russo One', system-ui, sans-serif;
@@ -150,7 +151,6 @@
    */
   --lh-tight: 1.1934;
   /* New York's own height (measured: a 34pt title's box is 42.8pt). */
-  --lh-tight-serif: 1.258;
 
   /*
    * Motion (Motion.swift). The springs are SwiftUI's response/damping sampled into linear() over

@@ -17,10 +17,10 @@ private struct RipInputChrome: ViewModifier {
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 16)
             .frame(minHeight: 54)
-            .background(Theme.surface, in: .rect(cornerRadius: Theme.radius, style: .continuous))
+            .background(Theme.surfaceRaised, in: .rect(cornerRadius: Theme.radius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
-                    .strokeBorder(invalid ? Theme.negative : focused ? Theme.hairlineStrong : Theme.hairline, lineWidth: invalid || focused ? 1.5 : 1)
+                    .strokeBorder(invalid ? Theme.negative : focused ? Theme.positive.opacity(0.7) : Theme.hairline, lineWidth: invalid || focused ? 1.5 : 1)
             }
             .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
             .animation(Motion.snappy, value: focused)

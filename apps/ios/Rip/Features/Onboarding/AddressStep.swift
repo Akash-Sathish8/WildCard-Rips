@@ -46,12 +46,6 @@ struct AddressStep: View {
                     .foregroundStyle(Theme.textPrimary)
                     .disabled(resolving != nil)
                 }
-            } header: {
-                Text("Where we send \(app.noun.many) you ship.")
-                    .textCase(nil)
-                    .font(.ripSubheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.bottom, 8)
             } footer: {
                 if search.failed { Text("Search unavailable. Enter it below.") }
             }
@@ -124,7 +118,7 @@ struct AddressStep: View {
             try? await Task.sleep(for: .milliseconds(250))
             if line1.isEmpty { focus = .search }
         }
-        .alert("Couldn't change your address", isPresented: .constant(reauth != nil)) {
+        .alert("Couldn't change your address", isPresented: Binding(get: { reauth != nil }, set: { if !$0 { reauth = nil } })) {
             Button("Sign in again") {
                 reauth = nil
                 Task { await app.signOut() }

@@ -94,6 +94,8 @@
   font-size: var(--text-body);
   line-height: var(--lh-1-body);
   color: var(--text-secondary);
+  /* A long email address breaks rather than running past the edge. */
+  overflow-wrap: anywhere;
 }
 
 .acct-spacer {

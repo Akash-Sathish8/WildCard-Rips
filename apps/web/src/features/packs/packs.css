@@ -430,6 +430,14 @@
   gap: 1px;
   min-width: 0;
 }
+/* 320pt phones: a third of the row can't hold a photo and a price side by side; stack them. */
+@media (max-width: 359px) {
+  .pk-top li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+}
 .pk-top-value {
   font-family: var(--font-display);
   font-size: var(--text-subheadline);
@@ -443,9 +451,12 @@
   line-height: var(--lh-tight);
   font-weight: 500;
   color: var(--text-secondary);
-  white-space: nowrap;
+  /* Two lines, as iOS: one line cut most names to a word. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 @media (min-width: 768px) {
@@ -516,12 +527,24 @@
   left: 0;
   right: 0;
   z-index: 20;
-  display: flex;
+  /*
+   * Back | title | balance: the title is centred on the screen when there's room, and moves
+   * over (rather than clipping) when a wide balance leaves less room on one side.
+   */
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
   align-items: center;
-  justify-content: space-between;
+  column-gap: 8px;
   height: 44px;
   padding: 0 16px;
   pointer-events: none;
+}
+.pk-navbar > :first-child {
+  justify-self: start;
+}
+.pk-navbar > :last-child {
+  grid-column: 3;
+  justify-self: end;
 }
 .pk-navbar > * {
   pointer-events: auto;
@@ -534,11 +557,9 @@
   color: var(--text-primary);
 }
 .pk-navbar-title {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - 260px);
+  min-width: 0;
   margin: 0;
+  text-align: center;
   overflow: hidden;
   font-family: var(--font-display);
   font-size: var(--text-headline);
@@ -863,11 +884,16 @@
     position: sticky;
     top: 88px;
   }
+  /*
+   * The lead column is sticky, so all of it (art, name, odds picker, Rip pack) must fit the
+   * window: the art gives way on short laptop screens (1280×720, 1366×768) so Rip pack stays in view.
+   * About 400px of the height goes to the top bar, the name, the picker and the buy row.
+   */
   .pk-hero {
-    height: 420px;
+    height: clamp(240px, calc(100dvh - 400px), 420px);
   }
   .pk-hero-box {
-    width: 250px;
+    width: clamp(144px, calc((100dvh - 400px) * 0.6), 250px);
   }
   .pk-buybar {
     position: static;

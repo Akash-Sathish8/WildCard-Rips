@@ -30,14 +30,20 @@ export default function TermsUpdate() {
   return (
     <div className="center-screen">
       <main className="unavailable terms-update">
-        <img src="/img/card.webp" alt="" width={44} height={54} />
-        <h1>We updated our Terms</h1>
+        <img
+          src="/img/brand/logo-holo-512.png"
+          srcSet="/img/brand/logo-holo-512.png 1x, /img/brand/logo-holo-1024.png 2x"
+          alt=""
+          width={96}
+          height={96}
+        />
+        <h1 className="t-brand">We updated our Terms</h1>
         <p>
           Read the new{' '}
           <a href={LINKS.terms} target="_blank" rel="noopener noreferrer">
             Terms of Service
           </a>{' '}
-          and accept them to keep playing.
+          and accept them to keep ripping.
         </p>
         {error && (
           <p className="negative" role="alert">

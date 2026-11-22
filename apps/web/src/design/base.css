@@ -92,12 +92,12 @@ img {
 .t-value { font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 600; font-variant-numeric: tabular-nums; }
 .t-value-small { font-size: var(--text-headline); line-height: var(--lh-headline); font-weight: 600; font-variant-numeric: tabular-nums; }
 .t-mono { font-family: var(--font-mono); font-size: var(--text-footnote); line-height: var(--lh-footnote); }
-.t-product-display { font-family: var(--font-serif); font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 400; }
-.t-product-title { font-family: var(--font-serif); font-size: var(--text-title2); line-height: var(--lh-title2); font-weight: 400; }
+.t-product-display { font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 700; letter-spacing: -0.4px; }
+.t-product-title { font-size: var(--text-title2); line-height: var(--lh-title2); font-weight: 600; }
 /* The kit's display type: Russo One (one weight), always caps. Page titles and pack names. */
 .t-brand { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; letter-spacing: var(--track-h1); }
 .t-pack-name { font-family: var(--font-display); font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 400; text-transform: uppercase; letter-spacing: var(--track-pack); }
-.t-product-headline { font-family: var(--font-serif); font-size: var(--text-title3); line-height: var(--lh-title3); font-weight: 400; }
+.t-product-headline { font-size: var(--text-title3); line-height: var(--lh-title3); font-weight: 600; }
 /* Small-caps label: Russo One in Sage, the kit's widest tracking. */
 .eyebrow {
   font-family: var(--font-display);
@@ -133,4 +133,40 @@ img {
 }
 .t-wrapped {
   text-box: trim-both text;
+}
+
+/*
+ * Touch targets: controls drawn smaller than 44×44 (iOS-sized switches, segmented controls,
+ * copy buttons) get an invisible hit area that reaches 44×44, centred, without changing their look.
+ */
+.pk-segmented button::after,
+.ls-switch::after,
+.prf-copy::after,
+.rip-close::after,
+.decision-verify::after,
+.hit-44::after {
+  content: '';
+  position: absolute;
+  top: min(0px, calc(50% - 22px));
+  bottom: min(0px, calc(50% - 22px));
+  left: min(0px, calc(50% - 22px));
+  right: min(0px, calc(50% - 22px));
+}
+.prf-copy,
+.rip-close,
+.decision-verify,
+.hit-44 {
+  position: relative;
+}
+/* Page dots: each is a 44pt-tall target (the row is the control, as UIPageControl). */
+.hiw-dot {
+  position: relative;
+}
+.hiw-dot::after {
+  content: '';
+  position: absolute;
+  top: -18px;
+  bottom: -18px;
+  left: 0;
+  right: 0;
 }

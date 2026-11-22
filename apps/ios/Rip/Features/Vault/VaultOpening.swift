@@ -350,7 +350,7 @@ struct VaultOpeningView: View {
     private var captionBlock: some View {
         VStack(spacing: 8) {
             Text("W").font(.ripCaption)
-            Text("W\nW").font(.system(.largeTitle, design: .serif)).lineLimit(2)
+            Text("W\nW").font(.ripProductDisplay).lineLimit(2)
             RarityChip(rarity: .common, onStage: true)
         }
         .hidden()
@@ -377,7 +377,7 @@ struct VaultOpeningView: View {
                     .animation(rising(reduceMotion ? Motion.fade : rise.paced, up), value: up)
             }
             Text(item.display.name)
-                .font(.system(.largeTitle, design: .serif))
+                .font(.ripProductDisplay)
                 .foregroundStyle(Theme.stageText)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)

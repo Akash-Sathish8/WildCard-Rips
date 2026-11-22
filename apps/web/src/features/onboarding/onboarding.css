@@ -167,10 +167,15 @@
   color: var(--sys-label);
   text-align: left;
 }
-.ob-menu-panel button:hover,
-.ob-menu-panel button:focus-visible {
+.ob-menu-panel button:focus-visible,
+.ob-menu-panel button:active {
   background: var(--surface-pressed);
   outline: none;
+}
+@media (hover: hover) {
+  .ob-menu-panel button:hover {
+    background: var(--surface-pressed);
+  }
 }
 .ob-menu-panel button.destructive {
   color: var(--negative);
@@ -279,8 +284,10 @@
 .ob-form-footer a {
   color: var(--text-secondary);
 }
-.ob-form-footer a:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .ob-form-footer a:hover {
+    text-decoration: underline;
+  }
 }
 .ob-form-error {
   justify-content: flex-start;
@@ -412,10 +419,12 @@
 }
 .hiw-title {
   margin: 23.33px 0 0;
-  font-family: var(--font-serif);
-  font-size: var(--text-large-title);
-  line-height: 41.67px;
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 36px;
   font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: var(--track-h1);
   color: var(--text-primary);
 }
 .hiw-text {

@@ -22,7 +22,7 @@ export function ObjectArt({ item, style }: { item: Pick<ItemCard, 'display' | 't
         </linearGradient>
       </defs>
       <rect x="20" y="24" width="60" height="74" rx="11" fill={`url(#${id})`} stroke="#ffffff" strokeOpacity={0.22} strokeWidth={0.8} />
-      <text x="50" y="62" textAnchor="middle" dominantBaseline="central" fill="#ffffff" fillOpacity={0.7} style={{ font: '400 30px var(--font-serif)' }}>
+      <text x="50" y="62" textAnchor="middle" dominantBaseline="central" fill="#ffffff" fillOpacity={0.7} style={{ font: '600 30px var(--font-sans)' }}>
         {initialOf(item)}
       </text>
     </svg>

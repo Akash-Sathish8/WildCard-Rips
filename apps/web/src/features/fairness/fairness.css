@@ -136,11 +136,17 @@
   font-size: var(--text-footnote);
   color: var(--text-primary);
 }
+/* iOS zooms the page into any field under 16px: full size on touch screens. */
+@media (pointer: coarse) {
+  .seed-input {
+    font-size: 16px;
+  }
+}
 .seed-input::placeholder {
   color: var(--ls-tertiary);
 }
 .seed-row:focus-within {
-  box-shadow: inset 0 0 0 2px var(--hairline-strong);
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
   border-radius: 26px;
 }
 .seed-save {
@@ -148,6 +154,8 @@
   align-self: stretch;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  min-width: 44px;
   font-size: var(--text-body);
   color: var(--text-primary);
 }
@@ -277,7 +285,8 @@ button.ls-row:disabled {
 }
 .fi-title {
   margin: 0;
-  line-height: var(--lh-tight-serif);
+  font-size: 30px;
+  line-height: 36px;
   color: var(--text-primary);
 }
 .fi-lede {

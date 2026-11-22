@@ -88,7 +88,7 @@ export function Monogram({ size, color = '#ffffff' }: { size: number; color?: st
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" style={{ display: 'block' }}>
       <circle cx={size / 2} cy={size / 2} r={size / 2 - outer / 2} fill="none" stroke={color} strokeOpacity={0.6} strokeWidth={outer} />
       <circle cx={size / 2} cy={size / 2} r={size / 2 - size * 0.1 - inner / 2} fill="none" stroke={color} strokeOpacity={0.25} strokeWidth={inner} />
-      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" fill={color} fillOpacity={0.85} style={{ font: `600 ${size * 0.46}px var(--font-serif)` }}>
+      <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" fill={color} fillOpacity={0.85} style={{ font: `600 ${size * 0.46}px var(--font-sans)` }}>
         R
       </text>
     </svg>
@@ -207,7 +207,7 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
               <FitText size={w * 0.04} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600, letterSpacing: w * 0.008, opacity: 0.55, lineHeight: 'normal' }}>
                 {(brand ?? '').toUpperCase()}
               </FitText>
-              <FitText size={w * 0.088} minScale={0.55} style={{ fontFamily: 'var(--font-serif)', fontWeight: 400, lineHeight: 'normal' }}>
+              <FitText size={w * 0.088} minScale={0.55} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600, lineHeight: 'normal' }}>
                 {item.display.name}
               </FitText>
               <FitText size={w * 0.038} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 500, opacity: 0.55, lineHeight: 'normal' }}>

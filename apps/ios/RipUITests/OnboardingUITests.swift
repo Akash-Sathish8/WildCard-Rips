@@ -175,9 +175,9 @@ final class TermsUpdateUITests: XCTestCase {
         app.launchEnvironment["DEMO_TERMS"] = "outdated"
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["We updated our Terms"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.named("We updated our Terms").waitForExistence(timeout: 5))
         XCTAssertFalse(app.tabBars.buttons["Packs"].exists)
-        app.buttons["I'm 18 or older and accept"].waitAndTap()
+        app.buttons.named("I'm 18 or older and accept").waitAndTap()
         XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
     }
 }

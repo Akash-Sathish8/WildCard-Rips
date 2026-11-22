@@ -62,6 +62,7 @@ struct PacksView: View {
                 .padding(.bottom, 24)
                 .animation(Motion.standard, value: tab?.key)
             }
+            .demoScrollAnchor()
             .background { background }
             .brandNavigationTitle("Packs")
             .toolbar {
@@ -293,7 +294,8 @@ private struct TopPulls: View {
                             Text(item.display.name)
                                 .font(.ripCaption)
                                 .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(1)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

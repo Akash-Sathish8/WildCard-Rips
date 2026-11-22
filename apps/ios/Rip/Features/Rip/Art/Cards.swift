@@ -83,7 +83,7 @@ struct ItemFrontCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Text(item.display.name)
-                        .font(.system(size: w * 0.088, weight: .regular, design: .serif))
+                        .font(.system(size: w * 0.088, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
                     Text(item.display.detail ?? "")

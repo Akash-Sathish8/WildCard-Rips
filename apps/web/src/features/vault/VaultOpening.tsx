@@ -986,7 +986,7 @@ export function VaultOpening(props: VaultOpeningProps) {
   );
 }
 
-/** The name in the serif, two lines at most, shrinking to 70% before it gives up (minimumScaleFactor). */
+/** The name in bold system type, two lines at most, shrinking to 70% before it gives up (minimumScaleFactor). */
 function FitName({ text, ref }: { text: string; ref: Ref<HTMLDivElement> }) {
   const inner = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);

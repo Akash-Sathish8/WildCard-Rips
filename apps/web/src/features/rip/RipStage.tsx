@@ -14,7 +14,7 @@ import type { ApiError } from '../../api/client';
 import type { PackSummary, Volatility } from '../../api/types';
 import { VOLATILITY_LABEL } from '../../lib/volatility';
 import { useApp } from '../../app/model';
-import { PrimaryButton, SecondaryButton } from '../../design/components';
+import { PrimaryButton, SecondaryButton, trapTab } from '../../design/components';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
@@ -197,6 +197,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (verifying || shipping || e.metaKey || e.ctrlKey || e.altKey) return;
+      trapTab(e, rootRef.current);
+      if (e.key === 'Tab') return;
       const target = e.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       if ((e.key === ' ' || e.key === 'Enter') && !showPanel) {

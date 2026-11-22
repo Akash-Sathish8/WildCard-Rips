@@ -257,10 +257,10 @@
 }
 .decision-title {
   margin: 0;
-  font-family: var(--font-serif);
   font-size: var(--text-large-title);
   line-height: normal;
-  font-weight: 400;
+  font-weight: 700;
+  letter-spacing: -0.4px;
   color: var(--stage-text);
   overflow: hidden;
   display: -webkit-box;
@@ -530,6 +530,15 @@
 .outcome-buttons {
   display: flex;
   gap: 10px;
+  container-type: inline-size;
+}
+/* Narrow phones (320–375pt): the caps labels tighten rather than run out of the row. */
+@container (max-width: 340px) {
+  .outcome-buttons .btn {
+    padding: 0 12px;
+    font-size: 14px;
+    letter-spacing: 0.06em;
+  }
 }
 .outcome-buttons .btn {
   white-space: nowrap;

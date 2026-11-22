@@ -64,9 +64,20 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
   const isLast = page === PAGE_COUNT - 1;
 
   // Open on the requested page without animating there (before the first paint).
+  // Also whenever the pager changes size (the sheet still settling in, a rotation, a resized
+  // window): scroll snapping keeps the old offset, which would leave it between two pages.
   useLayoutEffect(() => {
     const el = pager.current;
-    if (el && target.current) el.scrollLeft = target.current * el.clientWidth;
+    if (!el) return;
+    const snap = () => {
+      if (el.clientWidth === 0) return;
+      const left = target.current * el.clientWidth;
+      if (Math.abs(el.scrollLeft - left) > 1) el.scrollTo({ left, behavior: 'instant' });
+    };
+    snap();
+    const observer = new ResizeObserver(snap);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, []);
   useEffect(() => () => clearTimeout(settleTimer.current), []);
 

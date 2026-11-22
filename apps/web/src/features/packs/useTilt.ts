@@ -117,18 +117,20 @@ export function useTilt(target: RefObject<HTMLElement | null>, paused = false): 
       };
       const DOE = DeviceOrientationEvent as PermissionedOrientation;
       if (typeof DOE.requestPermission === 'function') {
-        // iOS Safari: ask on the first tap (a user gesture is required). If it was granted
-        // before, the call resolves at once without a prompt.
+        // iOS Safari: motion access needs a user gesture, so ask when the pack itself is tapped
+        // (never on a tap elsewhere, such as Rip pack, where a system prompt would be a surprise).
+        // If it was granted before, the call resolves at once without a prompt.
+        const host = target.current;
         const ask = () => {
-          window.removeEventListener('pointerup', ask);
+          host?.removeEventListener('pointerup', ask);
           DOE.requestPermission!()
             .then((state) => {
               if (state === 'granted' && !disposed) listen();
             })
             .catch(() => undefined);
         };
-        window.addEventListener('pointerup', ask);
-        cleanups.push(() => window.removeEventListener('pointerup', ask));
+        host?.addEventListener('pointerup', ask);
+        cleanups.push(() => host?.removeEventListener('pointerup', ask));
       } else {
         listen();
       }

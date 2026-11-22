@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { useApp } from '../../app/model';
-import { usePresence } from '../../design/components';
+import { trapTab, usePresence } from '../../design/components';
 import { deletionBlocker, deletionExpectation, deletionMessage } from './copy';
 import { PREVIEW_FAILED, PREVIEW_LOADING, useDeletionPreview } from './deletion';
 import type { DeletionPreview } from '../../api/types';
@@ -25,6 +25,7 @@ function useModal(open: boolean, onEscape: () => void) {
     ref.current?.querySelector<HTMLElement>('button')?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') escape.current();
+      else trapTab(e, ref.current);
     };
     document.addEventListener('keydown', onKey);
     return () => {

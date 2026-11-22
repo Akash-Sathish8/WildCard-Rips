@@ -10,21 +10,22 @@ struct IdentitySheet: View {
     @State private var ssn = ""
     @State private var working = false
     @State private var error: String?
+    @FocusState private var focused: Bool
+    @State private var detent: PresentationDetent = .medium
 
     private var valid: Bool { ssn.count == 4 && ssn.allSatisfy(\.isNumber) }
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 20) {
+            SheetScaffold {
                 Text("We check your ID once, before your first withdrawal.")
                     .font(.ripSubheadline)
                     .foregroundStyle(Theme.textSecondary)
                 SecureField("Last 4 of your SSN", text: $ssn)
                     .keyboardType(.numberPad)
                     .textContentType(.oneTimeCode)
-                    .padding(.horizontal, 14)
-                    .frame(height: 48)
-                    .surfaceCard()
+                    .focused($focused)
+                    .ripInput(focused: focused)
                     .disabled(working)
                     .onChange(of: ssn) { _, new in
                         let digits = String(new.filter(\.isNumber).prefix(4))
@@ -34,7 +35,7 @@ struct IdentitySheet: View {
                 if let error {
                     Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
                 }
-                Spacer()
+            } footer: {
                 Text("Checked by Coinflow, our payments partner. You may be asked for a photo ID.")
                     .font(.ripFootnote)
                     .foregroundStyle(Theme.textTertiary)
@@ -42,13 +43,12 @@ struct IdentitySheet: View {
                     .buttonStyle(.primary(loading: working))
                     .disabled(working || !valid)
             }
-            .padding(20)
-            .background(Theme.background)
             .brandNavigationTitle("Verify your ID")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+            .growsWhileEditing(focused, detent: $detent) { focused = false }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large], selection: $detent)
     }
 
     private func submit() async {
@@ -72,13 +72,15 @@ struct WithdrawSheet: View {
     @State private var error: String?
     @State private var done = false
     @State private var key = IdempotencyKey.make("withdraw")
+    @FocusState private var focused: Bool
+    @State private var detent: PresentationDetent = .medium
 
     private var amount: Cents { Cents.parse(text) ?? withdrawable }
     private var allowed: Bool { amount >= Cents(1_000) && amount <= withdrawable }
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 20) {
+            SheetScaffold {
                 Text(amount.formatted)
                     .font(.ripValue)
                     .foregroundStyle(Theme.textPrimary)
@@ -94,9 +96,8 @@ struct WithdrawSheet: View {
                 }
                 TextField("Amount", text: $text)
                     .keyboardType(.decimalPad)
-                    .padding(.horizontal, 14)
-                    .frame(height: 48)
-                    .surfaceCard()
+                    .focused($focused)
+                    .ripInput(focused: focused)
                     .disabled(working || done)
                     .onChange(of: text) { key = IdempotencyKey.make("withdraw"); error = nil }
                 if let error {
@@ -104,7 +105,7 @@ struct WithdrawSheet: View {
                 } else if !text.isEmpty && amount < Cents(1_000) {
                     Text("Minimum $10.00").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                 }
-                Spacer()
+            } footer: {
                 if done {
                     Text("Requested. We'll send it within a few business days.")
                         .font(.ripFootnote)
@@ -116,13 +117,12 @@ struct WithdrawSheet: View {
                         .disabled(working || !allowed)
                 }
             }
-            .padding(20)
-            .background(Theme.background)
             .brandNavigationTitle("Withdraw")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+            .growsWhileEditing(focused, detent: $detent) { focused = false }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large], selection: $detent)
     }
 
     /// Coinflow's page, in Safari; the wallet reloads when the user comes back.

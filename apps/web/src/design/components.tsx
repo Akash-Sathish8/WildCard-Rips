@@ -178,6 +178,34 @@ export function usePresence(open: boolean): { present: boolean; leaving: boolean
   };
 }
 
+/**
+ * Keep Tab inside a modal (a sheet, an alert, the rip stage): from the last control it wraps to
+ * the first, and Shift-Tab the other way, so keyboard focus never wanders into the page behind.
+ */
+export function trapTab(e: KeyboardEvent, container: HTMLElement | null): void {
+  if (e.key !== 'Tab' || !container) return;
+  const items = [
+    ...container.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])',
+    ),
+  ].filter((el) => el.getClientRects().length > 0 && !el.closest('[inert], [aria-hidden="true"]'));
+  if (items.length === 0) {
+    e.preventDefault();
+    return;
+  }
+  const first = items[0]!;
+  const last = items[items.length - 1]!;
+  const active = document.activeElement;
+  const inside = active instanceof Node && container.contains(active);
+  if (e.shiftKey && (!inside || active === first || active === container)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (!inside || active === last)) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 /** Scroll locks on the page, counted: it scrolls again once the last sheet lets go. */
 let scrollLocks = 0;
 let unlocked = { overflow: '', paddingRight: '' };
@@ -231,8 +259,10 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
     const prev = document.activeElement as HTMLElement | null;
     ref.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      // Esc closes only the topmost sheet.
-      if (e.key === 'Escape' && !coveredRef.current) closeRef.current();
+      // Esc closes only the topmost sheet; Tab stays inside it.
+      if (coveredRef.current) return;
+      if (e.key === 'Escape') closeRef.current();
+      else trapTab(e, ref.current);
     };
     document.addEventListener('keydown', onKey);
     return () => {

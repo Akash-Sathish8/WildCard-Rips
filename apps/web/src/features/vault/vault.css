@@ -108,10 +108,10 @@
   width: 100%;
 }
 .vault-caption-name {
-  font-family: var(--font-serif);
   font-size: var(--text-large-title);
   line-height: normal;
-  font-weight: 400;
+  font-weight: 700;
+  letter-spacing: -0.4px;
   color: var(--stage-text);
   overflow: hidden;
   display: -webkit-box;

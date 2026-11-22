@@ -113,9 +113,10 @@ export default function PackDetailView() {
     return short > MIN_DEPOSIT ? short : MIN_DEPOSIT;
   })();
   const payNote = (() => {
+    // What the balance puts in (the rest of the price), and what's left over afterwards.
+    const fromBalance = price > payAmount ? price - payAmount : 0n;
     const left = app.balance + payAmount - price;
-    const base =
-      app.balance > 0n ? `${formatMoney(price)} box, ${formatMoney(app.balance)} from your balance.` : `${formatMoney(price)} box.`;
+    const base = fromBalance > 0n ? `Plus ${formatMoney(fromBalance)} from your balance.` : `Covers the ${formatMoney(price)} pack.`;
     return left > 0n ? `${base} ${formatMoney(left)} stays in your balance.` : base;
   })();
 
@@ -263,7 +264,8 @@ function PackContent({
   paused: boolean;
 }) {
   const [showAll, setShowAll] = useState(false);
-  const rows = showAll ? detail.odds : detail.odds.slice(0, 6);
+  const groups = groupOdds(detail.odds);
+  const rows = showAll ? groups : groups.slice(0, 6);
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
@@ -281,9 +283,9 @@ function PackContent({
         <section className="pk-pool" aria-label="Every item">
           <SectionHeader title="Every item" trailing={`${detail.poolSize} in pool`} />
           <ul className="card pk-pool-list">
-            {rows.map((row, i) => (
+            {rows.map(({ row, count }, i) => (
               <li key={row.item.id}>
-                <OddsRowView row={row} />
+                <OddsRowView row={row} count={count} />
                 {i < rows.length - 1 && (
                   <div className="pk-pool-rule">
                     <Hairline />
@@ -292,9 +294,9 @@ function PackContent({
               </li>
             ))}
           </ul>
-          {detail.odds.length > 6 && (
+          {groups.length > 6 && (
             <SecondaryButton compact className="pk-show-all" onClick={() => setShowAll((s) => !s)}>
-              {showAll ? 'Show less' : `Show all ${detail.odds.length} items`}
+              {showAll ? 'Show less' : `Show all ${groups.length} items`}
             </SecondaryButton>
           )}
         </section>
@@ -402,17 +404,40 @@ function GuillocheWaves({ lines = 22, waves = 2 }: { lines?: number; waves?: num
   );
 }
 
-/** OddsRowView: the bottle, its name, tier and size, and its value. */
-function OddsRowView({ row }: { row: OddsRow }) {
+/**
+ * A pool holds several of the same bottle (same item, condition and value): one row each, with
+ * the count, instead of the same row four times. Order is kept (most valuable first).
+ */
+function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number }[] {
+  const out: { row: OddsRow; count: number }[] = [];
+  const at = new Map<string, number>();
+  for (const row of odds) {
+    const key = [row.item.title, row.item.subtitle, row.item.fmvCents, row.item.badges.join(',')].join('|');
+    const i = at.get(key);
+    if (i === undefined) {
+      at.set(key, out.length);
+      out.push({ row, count: 1 });
+    } else {
+      out[i]!.count += 1;
+    }
+  }
+  return out;
+}
+
+/** OddsRowView: the bottle, its house and name, the details (and how many), and its value. */
+function OddsRowView({ row, count }: { row: OddsRow; count: number }) {
+  const d = row.item.display;
+  const title = d.brand ? `${d.brand} ${d.name}` : d.name || row.item.title;
+  const sub = [d.detail ?? row.item.subtitle, d.highlight, count > 1 ? `${count} in pool` : null].filter(Boolean).join(' · ');
   return (
     <div className="pk-row">
       <BottleThumb item={row.item} />
       <div className="pk-row-main">
         <div className="pk-row-text">
-          <span className="pk-row-title">{row.item.title}</span>
+          <span className="pk-row-title">{title}</span>
           <span className="pk-row-sub">
             <span className="pk-dot" style={{ background: rarityColor(row.rarity) }} aria-hidden="true" />
-            {row.item.subtitle}
+            {sub}
           </span>
         </div>
         <span className="pk-row-value">{formatMoney(cents(row.item.fmvCents))}</span>

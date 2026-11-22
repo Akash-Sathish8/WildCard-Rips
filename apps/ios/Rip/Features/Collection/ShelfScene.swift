@@ -12,6 +12,7 @@ struct CollectionShelves: View {
     var onSelect: (PullView) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.selectTab) private var selectTab
     /// Bottles on the first shelves rise into place once, the first time they show.
     @State private var appeared = false
 
@@ -37,11 +38,17 @@ struct CollectionShelves: View {
         if !loaded {
             ProgressView().tint(palette.wallText)
         } else if pulls.isEmpty {
-            Text("\(app.noun.many.capitalized) you keep stand here.")
-                .font(.ripSubheadline)
-                .foregroundStyle(palette.wallText)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+            VStack(spacing: 12) {
+                Text("\(app.noun.many.capitalized) you keep stand here.")
+                    .font(.ripSubheadline)
+                    .foregroundStyle(palette.wallText)
+                    .multilineTextAlignment(.center)
+                // The next step, not a dead end.
+                Button("Rip a pack") { selectTab(.packs) }
+                    .buttonStyle(.secondaryCompact)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 32)
         }
     }
 }

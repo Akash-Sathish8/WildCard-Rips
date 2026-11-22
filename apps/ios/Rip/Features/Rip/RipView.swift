@@ -31,6 +31,8 @@ struct RipView: View {
 
     /// Height of the top bar, kept clear above the vault: measured, since it grows with the text size.
     @State private var topBarHeight: CGFloat = 52
+    /// The balance pill's width: the centred title keeps clear of it on both sides.
+    @State private var pillWidth: CGFloat = 96
 
     var body: some View {
         GeometryReader { geo in
@@ -99,44 +101,57 @@ struct RipView: View {
 
     private var pull: PullView? { model?.pull }
 
-    private var topBar: some View {
-        HStack {
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundStyle(Theme.stageText)
-                    .frame(width: 36, height: 36)
-                    .background(Color.white.opacity(0.08), in: .circle)
-                    .overlay { Circle().strokeBorder(Theme.stageHairline) }
-                    // Drawn at 36, tappable at 44.
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.pressable)
-            .accessibilityLabel("Close")
-            Spacer()
-            VStack(spacing: 2) {
-                Text(pack.name)
-                    .brandDisplay(15, relativeTo: .subheadline, tracking: Brand.Tracking.packName)
-                    .foregroundStyle(PackTheme.forTier(pack.tier, palette: pack.palette).tierStyle)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)\(volatility == .classic ? "" : " · \(volatility.label)")")
-                    .font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.8)
-            }
-            Spacer()
-            // Money never truncates; the pack name gives way first.
-            BalancePill(balance: app.balance)
-                .keyframeAnimator(initialValue: 1.0, trigger: pillCatch) { content, scale in
-                    content.scaleEffect(scale)
-                } keyframes: { _ in
-                    CubicKeyframe(1.12, duration: Demo.seconds(0.12))
-                    SpringKeyframe(1.0, duration: Demo.seconds(0.45), spring: Spring.bouncy.paced)
-                }
-                .layoutPriority(1)
+    private var titleStack: some View {
+        VStack(spacing: 2) {
+            Text(pack.name)
+                .brandDisplay(15, relativeTo: .subheadline, tracking: Brand.Tracking.packName)
+                .foregroundStyle(PackTheme.forTier(pack.tier, palette: pack.palette).tierStyle)
+                .lineLimit(1).minimumScaleFactor(0.8)
+            Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)\(volatility == .classic ? "" : " · \(volatility.label)")")
+                .font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 16)
+    }
+
+    private var topBar: some View {
+        // Centred on the screen, as a navigation title is, clear of the wider side (the balance).
+        // A ZStack, not an overlay, so a title that grows with the text size grows the bar too.
+        ZStack {
+            // Centred on the screen when it fits; at the largest text sizes, centred in the space
+            // between the close button and the balance rather than cut short.
+            ViewThatFits(in: .horizontal) {
+                titleStack.fixedSize().padding(.horizontal, max(56, pillWidth + 16) + 8)
+                titleStack.padding(.leading, 56 + 8).padding(.trailing, pillWidth + 16 + 8)
+            }
+            HStack {
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(Theme.stageText)
+                        .frame(width: 36, height: 36)
+                        .background(Color.white.opacity(0.08), in: .circle)
+                        .overlay { Circle().strokeBorder(Theme.stageHairline) }
+                        // Drawn at 36, tappable at 44.
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Close")
+                Spacer(minLength: 8)
+                // Money never truncates; the pack name gives way first.
+                BalancePill(balance: app.balance)
+                    .keyframeAnimator(initialValue: 1.0, trigger: pillCatch) { content, scale in
+                        content.scaleEffect(scale)
+                    } keyframes: { _ in
+                        CubicKeyframe(1.12, duration: Demo.seconds(0.12))
+                        SpringKeyframe(1.0, duration: Demo.seconds(0.45), spring: Spring.bouncy.paced)
+                    }
+                    .layoutPriority(1)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 16)
+        }
         .padding(.top, 4)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }

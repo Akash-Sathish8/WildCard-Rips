@@ -15,6 +15,7 @@ import type { PackSummary, Volatility } from '../../api/types';
 import { VOLATILITY_LABEL } from '../../lib/volatility';
 import { useApp } from '../../app/model';
 import { PrimaryButton, SecondaryButton, trapTab } from '../../design/components';
+import { useBackDismiss } from '../../design/backDismiss';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
@@ -190,6 +191,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     },
     [model],
   );
+
+  // Back closes the stage, as its close button does.
+  useBackDismiss(true, onClose);
 
   const choicesOpen = showPanel && pull !== null && (model.decision.kind === 'none' || model.decision.kind === 'failed');
 

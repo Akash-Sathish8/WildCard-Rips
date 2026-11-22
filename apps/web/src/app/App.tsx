@@ -1,11 +1,11 @@
-import { Suspense, type ReactNode } from 'react';
+import { Suspense, useEffect, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
 import { PrimaryButton } from '../design/components';
 import { OfflineIcon } from '../design/icons';
 import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
 import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
-import { lazyRetry as lazy } from './recovery';
+import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
 
 const OnboardingFlow = lazy(() => import('../features/onboarding/OnboardingFlow'));
 const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
@@ -81,6 +81,7 @@ const TABS = [
 
 /** MainTabs: Packs, Collection, Wallet, Profile. A floating tab bar on phones, a top bar on wide screens. */
 function MainTabs() {
+  useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView]), []);
   return (
     <div className="app">
       <Lazy>

@@ -13,6 +13,7 @@ import { PREVIEW_FAILED, PREVIEW_LOADING, useDeletionPreview } from './deletion'
 import type { DeletionPreview } from '../../api/types';
 import './dialogs.css';
 import { useNoun } from '../../lib/categories';
+import { useBackDismiss } from '../../design/backDismiss';
 
 /** Focus the dialog, close on Esc, give focus back when it closes. */
 function useModal(open: boolean, onEscape: () => void) {
@@ -51,6 +52,8 @@ export function ActionSheet({
 }) {
   const ref = useModal(open, onCancel);
   const shown = usePresence(open);
+  // Back cancels, as it closes a sheet.
+  useBackDismiss(open, onCancel);
   if (!shown.present) return null;
   return (
     <div

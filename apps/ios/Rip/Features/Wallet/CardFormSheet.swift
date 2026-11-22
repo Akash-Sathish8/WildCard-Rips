@@ -35,7 +35,9 @@ struct CardFormSheet: View {
                         .textContentType(.name)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
-                        .submitLabel(.next)
+                        // The card fields are the processor's iframes: no app code can move focus
+                        // into them, so the key says what it does (closes the keyboard).
+                        .submitLabel(.done)
                         .focused($focus, equals: .name)
                         .padding(.horizontal, 14)
                         .frame(height: 48)

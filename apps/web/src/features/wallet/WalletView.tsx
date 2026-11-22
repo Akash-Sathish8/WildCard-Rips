@@ -3,7 +3,7 @@
  * the activity list, and Withdraw tucked at the bottom (closed until ID verification opens it).
  * `?sheet=deposit` opens Add funds, as iOS's DEMO_SHEET does.
  */
-import { useCallback, useEffect, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
 import type { Wallet, WalletTransaction } from '../../api/types';
@@ -61,17 +61,21 @@ export default function WalletView() {
   // The ID check needs details sign-up skipped: ask for them, then run it again (with the SSN digits, if typed).
   const [details, setDetails] = useState<{ missing: IdentityDetail[]; ssn: string | null } | null>(null);
 
-  const depositing = params.get('sheet') === 'deposit';
-  const setDepositing = (on: boolean) =>
+  // `?sheet=deposit` opens Add funds once (a deep link, or Try again after a failed payment);
+  // the sheet's own history entry makes Back close it.
+  const [depositing, setDepositing] = useState(() => params.get('sheet') === 'deposit');
+  // Before the sheet adds its history entry (a passive effect), so Back lands on a clean URL.
+  useLayoutEffect(() => {
+    if (!params.has('sheet')) return;
     setParams(
       (p) => {
-        const next = new URLSearchParams(p);
-        if (on) next.set('sheet', 'deposit');
-        else next.delete('sheet');
-        return next;
+        p.delete('sheet');
+        return p;
       },
-      { replace: !on },
+      { replace: true },
     );
+    // Mount only: the link has been read.
+  }, []);
 
   const load = useCallback(async () => {
     try {

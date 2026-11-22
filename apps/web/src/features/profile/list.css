@@ -119,14 +119,17 @@ button.ls-row:focus-visible {
   flex: none;
 }
 .ls-title {
-  flex: 1;
+  /* The label keeps its words; the value beside it gives way first (as iOS's LabeledContent). */
+  flex: 1 0 auto;
+  max-width: 100%;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .ls-value {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 55%;
   margin-left: 8px;
   color: var(--ls-secondary);

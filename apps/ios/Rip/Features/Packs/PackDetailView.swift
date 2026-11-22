@@ -151,7 +151,7 @@ struct PackDetailView: View {
                 }
                 .surfaceCard()
                 if groups.count > 6 {
-                    Button(showAllOdds ? "Show less" : "Show all \(groups.count) items") {
+                    Button(showAllOdds ? "Show less" : "Show all") {
                         withAnimation(Motion.standard) { showAllOdds.toggle() }
                     }
                     .buttonStyle(.secondaryCompact)
@@ -217,7 +217,7 @@ struct PackDetailView: View {
         // What the balance puts in (the rest of the price), and what's left over afterwards.
         let fromBalance = d.priceCents > pay ? d.priceCents - pay : .zero
         let left = app.balance + pay - d.priceCents
-        let base = fromBalance > .zero ? "Plus \(fromBalance.formatted) from your balance." : "Covers the \(d.priceCents.formatted) pack."
+        let base = fromBalance > .zero ? "Covers the \(d.priceCents.formatted) pack with \(fromBalance.formatted) from your balance." : "Covers the \(d.priceCents.formatted) pack."
         return left > .zero ? "\(base) \(left.formatted) stays in your balance." : base
     }
 

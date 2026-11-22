@@ -16,7 +16,8 @@ struct ProfileView: View {
             List {
                 Section {
                     HStack(spacing: 14) {
-                        Text(String((app.user?.username ?? app.user?.email)?.prefix(1).uppercased() ?? "?"))
+                        // The initial of the name shown beside it (not of the email under it).
+                        Text(displayName.drop(while: { $0 == "@" }).first.map { String($0).uppercased() } ?? "?")
                             .font(.ripHeadline)
                             .foregroundStyle(Theme.textPrimary)
                             .frame(width: 44, height: 44)
@@ -209,6 +210,8 @@ struct FairnessView: View {
                         .submitLabel(.done)
                         .onSubmit { if clientSeed != app.fairness?.clientSeed, !clientSeed.isEmpty { Task { await saveSeed() } } }
                         .frame(minHeight: 44)
+                        // The row's separator starts under the field, not under Save.
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                     Button("Save") { Task { await saveSeed() } }
                         .buttonStyle(.textAction)
                         .frame(minWidth: 44)
@@ -240,9 +243,12 @@ struct FairnessView: View {
                         HStack {
                             Circle().fill(pull.rarity.color).frame(width: 8, height: 8)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(pull.item.title).font(.ripSubheadline).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                                // Two lines: the size is at the end of the name and matters.
+                                Text(pull.item.title).font(.ripSubheadline).foregroundStyle(Theme.textPrimary).lineLimit(2)
                                 Text("Nonce \(pull.fairness.nonce)").font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             }
+                            // The separator starts under the name (not under the status at the end).
+                            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                             Spacer()
                             if let seed = pull.fairness.serverSeed {
                                 let report = FairnessVerifier.verify(pull.fairness, serverSeed: seed)

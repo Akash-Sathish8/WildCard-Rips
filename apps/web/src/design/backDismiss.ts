@@ -1,0 +1,84 @@
+/**
+ * Back closes what's on top. A sheet or the rip stage adds one history entry while it's open, so
+ * the browser's Back, Android's back gesture and Safari's edge swipe close it instead of leaving
+ * the page under it, as a sheet in an app goes away before the screen behind it does.
+ *
+ * The entry carries the router's own state (same `usr` and `key`) with `idx` one higher, so React
+ * Router treats Back as staying on the same location, and our entry stays recognisable by its
+ * index even after the router replaces it (a deep-link parameter being dropped keeps the index).
+ *
+ * Closed from inside (Done, a swipe, Escape, a choice) the entry comes off again with
+ * `history.go(-1)`, unless the page has already moved on (a push leaves a higher index on top).
+ */
+import { useEffect, useId, useRef } from 'react';
+
+interface Entry {
+  idx?: number;
+  wcLayer?: string;
+}
+
+const top = (): Entry => (window.history.state ?? {}) as Entry;
+
+/** Entries closed from inside this commit, by index, taken off together once it's done. */
+const closing = new Map<string, number>();
+let flushing = false;
+
+function scheduleRemoval(id: string, idx: number) {
+  closing.set(id, idx);
+  if (flushing) return;
+  flushing = true;
+  // A microtask: after the rest of the commit (StrictMode's re-run, a layer opening in the same
+  // commit), but before anything else can run, Back included, so the entry is never left behind.
+  queueMicrotask(() => {
+    flushing = false;
+    const gone = new Set(closing.values());
+    closing.clear();
+    // Only from the top down: a push since (the page moved on) leaves a higher index on top.
+    let at = top().idx ?? 0;
+    let n = 0;
+    while (gone.has(at)) {
+      n += 1;
+      at -= 1;
+    }
+    if (n > 0) window.history.go(-n);
+  });
+}
+
+export function useBackDismiss(open: boolean, onBack: () => void): void {
+  const id = useId();
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+
+  useEffect(() => {
+    if (!open) return;
+    // Re-run while still on top (StrictMode): the entry is already there.
+    closing.delete(id);
+    let mine: number;
+    const now = top();
+    const handedOver = [...closing].find(([, idx]) => idx === now.idx);
+    if (now.wcLayer === id && typeof now.idx === 'number') {
+      mine = now.idx;
+    } else if (handedOver && typeof now.idx === 'number') {
+      // A layer closed this turn as this one opened (one sheet giving way to the next): take
+      // over its entry rather than stacking a second one that Back would have to step through.
+      closing.delete(handedOver[0]);
+      mine = now.idx;
+      window.history.replaceState({ ...now, wcLayer: id }, '');
+    } else {
+      mine = (now.idx ?? 0) + 1;
+      window.history.pushState({ ...now, idx: mine, wcLayer: id }, '');
+    }
+
+    const onPop = () => {
+      // Back past our entry: close. (Forward, or Back off a layer above us, leaves us in place.)
+      if ((top().idx ?? 0) < mine) onBackRef.current();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      // A caller that navigates as it closes has already pushed (navigation is synchronous), so a
+      // higher index is on top and the entry stays: the new page sits on it.
+      if ((top().idx ?? 0) >= mine) scheduleRemoval(id, mine);
+    };
+  }, [open, id]);
+}

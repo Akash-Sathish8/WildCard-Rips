@@ -3,7 +3,9 @@
  * wall gains a shelf as the collection grows, and scrolls with the page. Port of ShelfScene.swift.
  */
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useNavigate } from 'react-router';
 import type { PullView } from '../../api/types';
+import { SecondaryButton } from '../../design/components';
 import { ItemVisual } from '../../art/ItemVisual';
 import { cents, formatMoney } from '../../lib/money';
 import { RARITY_LABEL } from '../../lib/rarity';
@@ -26,6 +28,7 @@ export function CollectionShelves({
   palette: ShelfPalette;
   onSelect: (pull: PullView) => void;
 }) {
+  const navigate = useNavigate();
   // Bottles on the first shelves rise into place once, the first time they show.
   const [appeared, setAppeared] = useState(false);
   useEffect(() => {
@@ -52,7 +55,13 @@ export function CollectionShelves({
               {!loaded ? (
                 <span className="spinner shelves-spinner" role="status" aria-label="Loading" />
               ) : pulls.length === 0 ? (
-                <p className="t-subheadline">Bottles you keep stand here.</p>
+                <div className="shelves-empty">
+                  <p className="t-subheadline">Bottles you keep stand here.</p>
+                  {/* The next step, not a dead end. */}
+                  <SecondaryButton compact onClick={() => navigate('/packs')}>
+                    Rip a pack
+                  </SecondaryButton>
+                </div>
               ) : null}
             </div>
           )}

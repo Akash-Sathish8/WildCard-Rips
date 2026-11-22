@@ -146,7 +146,8 @@ export default function CollectionView() {
       </div>
       <main className="collection">
         <h1 className="page-title collection-title">Collection</h1>
-        <header className="collection-header" style={{ opacity: holdings ? 1 : 0 }}>
+        {/* Hidden from everyone until loaded: "$0.00, 0 bottles" would be read out while it loads or can't. */}
+        <header className="collection-header" style={{ opacity: holdings ? 1 : 0 }} aria-hidden={holdings ? undefined : true}>
           <span className="eyebrow">Value</span>
           <span className="t-value collection-value">{formatMoney(total)}</span>
           <span className="t-footnote tertiary">{countOf(count, noun)}</span>

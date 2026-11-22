@@ -38,7 +38,8 @@ All 49 non-pricing findings of [docs/reviews/2026-11-21-local-ultra-review.md](d
 - [ ] Production DB: still at 0010 with no pulled entries; run migrations + `pools:restore --dry-run` with the production API deploy.
 - [ ] Robby's favicon file (the site's icon stands in).
 - [ ] Before April 2027: build with Xcode 27 / iOS 27 SDK (Apple warning ITMS-90725 on build 6).
-- [ ] Open notes: shipped bottles still leave Collection; a `TERMS_VERSION` bump doesn't prompt re-accept; invite-only email mentions the waitlist; 390px web pack page tab bar overlaps the price bar; iOS xxxLarge Ace panel scrolls; NMI card iframe is white inside the dark sheet.
+- [x] Fixed 2026-11-21 (`7fece19`..`b5e8511`, on staging): Terms changes ask again (`TERMS_VERSION` in `apps/api/src/terms.ts`; bump it whenever the Terms change); invite-only no longer points at the site form (attempts are recorded, `ops invite:requests`); 390px pack buy bar above the tab bar; dark NMI card fields (web + iOS); iOS xxxLarge rip panel keeps the market value on screen. Shipped bottles leaving Collection is intended (Akash).
+- [ ] Check the dark card fields during the staging money smoke (not verifiable without entering details).
 
 ## Volatility: Steady / Classic / Wild (built 2026-11-21, uncommitted)
 

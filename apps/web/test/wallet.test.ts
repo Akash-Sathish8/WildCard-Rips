@@ -37,7 +37,7 @@ describe('card fields', () => {
   });
 });
 
-describe('Pay and open across the hosted checkout', () => {
+describe('Pay and rip across the hosted checkout', () => {
   const store = new Map<string, string>();
   beforeEach(() => {
     store.clear();

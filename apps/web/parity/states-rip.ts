@@ -74,7 +74,7 @@ export const RIP_STATES: ParityState[] = [
   ...(Object.keys(BOTTLES) as Tier[]).map((tier) => rip(`rip-decision-${tier}`, tier, 12, { settle: 9 })),
   // The purchase refused (no balance): the mines stand down, Add funds.
   rip('rip-error', 'legendary', 3, { stage: 'error', settle: 5 }),
-  // Sold and kept: the bottle gone, the outcome and Done / Open another.
+  // Sold and kept: the bottle gone, the outcome and Done / Rip another.
   rip('rip-sold', 'rare', 12, { stage: 'sold', settle: 14 }),
   rip('rip-kept', 'epic', 12, { stage: 'vaulted', settle: 14 }),
 ];

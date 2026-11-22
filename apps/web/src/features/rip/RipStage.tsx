@@ -2,7 +2,7 @@
  * OWNER: rip. Port of apps/ios/Rip/Features/Rip/RipView.swift + RipModel.swift + the vault
  * (Features/Vault): full-screen, always-dark stage. Buys the pack on open (idempotency key reused
  * across retries until a definite refusal), plays the vault opening, then the decision panel
- * (Sell / Keep / Ship), then Done or "Open another". Selling sends the bottle up to the balance;
+ * (Sell / Keep / Ship), then Done or "Rip another". Selling sends the bottle up to the balance;
  * keeping (or shipping) drops it away.
  *
  * Phones: the vault fills the screen and the panel rises from the bottom. From 768px: the stage
@@ -23,6 +23,7 @@ import { Haptics } from '../vault/haptics';
 import { Sounds } from '../vault/sounds';
 import { VaultOpening, type VaultExit, type VaultHandle } from '../vault/VaultOpening';
 import { vaultFinishFor } from '../vault/metrics';
+import { tierClass } from '../packs/theme';
 import { DecisionPanel } from './DecisionPanel';
 import { Wallet, XMark } from './icons';
 import { useRipModel } from './useRipModel';
@@ -67,10 +68,10 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const [volatility] = useState(() => volatilityProp);
   const reduced = useMedia('(prefers-reduced-motion: reduce)');
   const wide = useMedia('(min-width: 768px)');
-  /** The pack's vault: Deuce steel, Jack bronze, King gold, Ace obsidian. */
+  /** The pack's vault (finish ids steel, bronze, gold, obsidian): Deuce, Jack, King, Ace. */
   const finish = vaultFinishFor(pack);
   const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility);
-  /** Bumped by "Open another" and by retrying a failed purchase: a fresh, locked vault. */
+  /** Bumped by "Rip another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
   const [showPanel, setShowPanel] = useState(false);
   const [panelHeight, setPanelHeight] = useState(0);
@@ -161,7 +162,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     // Once per panel: `sell` and `keep` change with every decision.
   }, [showPanel]);
 
-  /** Open another of the same pack: a fresh, locked vault and a new purchase. */
+  /** Rip another of the same pack: a fresh, locked vault and a new purchase. */
   const again = useCallback(() => {
     model.reset();
     setShowPanel(false);
@@ -249,7 +250,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
           <XMark size={22} />
         </button>
         <div className="rip-title">
-          <div className="rip-pack">{pack.name}</div>
+          <div className={`rip-pack ${tierClass(pack.tier)}`}>{pack.name}</div>
           <div className="rip-sub">
             {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))}
             {volatility !== 'classic' ? ` · ${VOLATILITY_LABEL[volatility]}` : ''}
@@ -296,7 +297,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             context={
               wide ? (
                 <>
-                  <div className="decision-context-pack">{pack.name}</div>
+                  <div className={`decision-context-pack ${tierClass(pack.tier)}`}>{pack.name}</div>
                   <div className="decision-context-sub">
                     {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))} · {VOLATILITY_LABEL[volatility]} odds
                   </div>

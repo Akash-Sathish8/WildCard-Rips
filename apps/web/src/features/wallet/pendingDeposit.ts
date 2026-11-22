@@ -4,7 +4,7 @@
  */
 export interface PendingDeposit {
   depositId: string;
-  /** Where to land once it's credited, e.g. the pack page to resume "Pay and open". */
+  /** Where to land once it's credited, e.g. the pack page to resume "Pay and rip". */
   resumeTo: string;
 }
 
@@ -41,7 +41,7 @@ export function clearPendingDeposit(): void {
 }
 
 /**
- * "Pay and open" across Coinflow's redirect: the pack page opens the box by itself only when this
+ * "Pay and rip" across Coinflow's redirect: the pack page opens the box by itself only when this
  * tab started that payment and /wallet/return saw it credited. A bare `?resume=open` link (someone
  * else's, or a stale one) never buys anything without a tap.
  */
@@ -72,11 +72,11 @@ function writeResumeToken(t: ResumeToken): void {
   try {
     sessionStorage.setItem(RESUME_KEY, JSON.stringify(t));
   } catch {
-    // No storage: the player taps Open pack once they're back.
+    // No storage: the player taps Rip pack once they're back.
   }
 }
 
-/** DepositSheet, just before it hands the tab to the hosted checkout for "Pay and open". */
+/** DepositSheet, just before it hands the tab to the hosted checkout for "Pay and rip". */
 export function saveResumeToken(depositId: string, resumeTo: string): void {
   writeResumeToken({ depositId, path: pathOf(resumeTo), credited: false });
 }

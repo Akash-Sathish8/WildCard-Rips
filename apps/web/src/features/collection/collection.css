@@ -6,15 +6,15 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  /* A lamp above: a warm pool on the brand's near-black wall that fades into the room. */
+  /* A light above: a Mint pool on the brand's near-black wall that fades into the room. */
   background:
     radial-gradient(
       circle calc(max(100vw, 100vh) * 0.62) at 50% 8%,
-      rgb(233 201 143 / 0.14),
-      rgb(233 201 143 / 0.04) 50%,
-      rgb(233 201 143 / 0) 100%
+      rgb(124 255 196 / 0.1),
+      rgb(124 255 196 / 0.03) 50%,
+      rgb(124 255 196 / 0) 100%
     ),
-    linear-gradient(#0a110d, #050806);
+    linear-gradient(#0a110d, var(--background));
 }
 
 .collection-toolbar {
@@ -94,9 +94,9 @@
   pointer-events: none;
   background: radial-gradient(
     circle var(--glow-r) at 50% 100%,
-    rgb(233 201 143 / 0.13),
-    rgb(233 201 143 / 0.04) 50%,
-    rgb(233 201 143 / 0) 100%
+    rgb(124 255 196 / 0.09),
+    rgb(124 255 196 / 0.03) 50%,
+    rgb(124 255 196 / 0) 100%
   );
   mix-blend-mode: plus-lighter;
 }
@@ -160,7 +160,7 @@
   place-items: center;
   padding: 0 32px;
   text-align: center;
-  color: #7c7263;
+  color: var(--text-tertiary);
   pointer-events: none;
 }
 .shelves-status p {
@@ -168,7 +168,7 @@
   line-height: normal;
 }
 .shelves-status {
-  color: #a1978a;
+  color: var(--text-secondary);
 }
 
 .cx-error-state {
@@ -229,6 +229,17 @@
 }
 .item-sheet-heading :is(h2, p) {
   margin: 0;
+}
+/* The pull's status: the kit badge, decorative, beside the words. */
+.item-sheet-heading .item-sheet-status {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+  color: var(--text-secondary);
+}
+.item-sheet-status .kit-badge {
+  margin: -10px -4px -10px -8px;
 }
 .item-sheet-stats {
   display: flex;

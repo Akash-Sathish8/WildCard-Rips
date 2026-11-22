@@ -1,12 +1,12 @@
 /**
  * The pack page (PackDetailView.swift): the box on its tinted panel (it leans with the phone, or
- * the pointer), what's in it, the odds a tap away, and the buy bar: Open pack, or Pay $X and open
+ * the pointer), what's in it, the odds a tap away, and the buy bar: Rip pack, or Pay $X and rip
  * when the balance is short.
  *
  * Deep links: `?sheet=odds` opens the odds, `?sheet=fairness` the odds and then how pulls are
  * verified, `?sheet=pay` the payment. `?resume=open` (where Coinflow's checkout comes back to)
- * opens the pack once the balance covers it, but only for a "Pay and open" this tab paid for
- * (see pendingDeposit.ts); otherwise it is dropped and Open pack takes a tap.
+ * opens the pack once the balance covers it, but only for a "Pay and rip" this tab paid for
+ * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -26,7 +26,7 @@ import { RipStage } from '../rip/RipStage';
 import { DepositSheet } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
 import { BackChevron, BottleThumb, ErrorState, InfoIcon, loadMessage } from './shared';
-import { alpha, packColors } from './theme';
+import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import './packs.css';
 
@@ -59,7 +59,7 @@ export default function PackDetailView() {
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
   const [ripping, setRipping] = useState(false);
-  // Only a "Pay and open" this tab started, and /wallet/return saw credited, opens the box by itself.
+  // Only a "Pay and rip" this tab started, and /wallet/return saw credited, opens the box by itself.
   const [resume, setResume] = useState(() => params.get('resume') === 'open' && resumeAllowed(`/packs/${slug}`));
 
   /** Drop a one-shot query parameter once it has done its job. */
@@ -82,7 +82,7 @@ export default function PackDetailView() {
 
   // Back from Coinflow: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
-    // A bare ?resume=open (a shared link, or a payment that wasn't credited here): drop it; Open pack is a tap.
+    // A bare ?resume=open (a shared link, or a payment that wasn't credited here): drop it; Rip pack is a tap.
     if (!resume) {
       if (params.has('resume')) clearParam('resume', 'volatility');
       return;
@@ -153,7 +153,7 @@ export default function PackDetailView() {
         <button type="button" className="pk-glass pk-back pressable" onClick={back} aria-label="Back to packs">
           <BackChevron />
         </button>
-        <h1 className="pk-navbar-title">{detail?.name ?? summary?.name ?? ''}</h1>
+        <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}`}>{detail?.name ?? summary?.name ?? ''}</h1>
         <div className="pk-toolbar">
           <BalancePill balance={app.balance} onClick={() => setDepositing(true)} />
         </div>
@@ -269,7 +269,7 @@ function PackContent({
       <div className="pk-col pk-col-lead">
         <PackHero detail={detail} paused={paused} />
         <div className="pk-detail-head">
-          <h2 className="t-pack-name">{detail.name}</h2>
+          <h2 className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
           {detail.description && <p>{detail.description}</p>}
         </div>
         <VolatilityPicker detail={detail} level={level} onChange={onLevel} />
@@ -495,9 +495,9 @@ function BuyBar({
         {detail.status === 'paused' ? (
           <PrimaryButton disabled>Restocking</PrimaryButton>
         ) : affordable ? (
-          <PrimaryButton onClick={onOpen}>Open pack</PrimaryButton>
+          <PrimaryButton onClick={onOpen}>Rip pack</PrimaryButton>
         ) : (
-          <PrimaryButton onClick={onPay}>Pay {formatMoney(payAmount)} and open</PrimaryButton>
+          <PrimaryButton onClick={onPay}>Pay {formatMoney(payAmount)} and rip</PrimaryButton>
         )}
       </div>
     </div>

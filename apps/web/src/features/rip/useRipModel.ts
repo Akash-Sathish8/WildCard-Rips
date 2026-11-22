@@ -29,7 +29,7 @@ export interface RipModel {
   decision: Decision;
   pull: PullView | null;
   purchaseError: ApiError | null;
-  /** Buy once, from idle only (the stage opening, or Open another after reset). */
+  /** Buy once, from idle only (the stage opening, or Rip another after reset). */
   buy(): Promise<void>;
   /** Try a failed purchase again (Try again), reusing the key unless the server refused. */
   retry(): Promise<void>;

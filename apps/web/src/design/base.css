@@ -94,17 +94,34 @@ img {
 .t-mono { font-family: var(--font-mono); font-size: var(--text-footnote); line-height: var(--lh-footnote); }
 .t-product-display { font-family: var(--font-serif); font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 400; }
 .t-product-title { font-family: var(--font-serif); font-size: var(--text-title2); line-height: var(--lh-title2); font-weight: 400; }
-/* The brand's display type (site .disp): Archivo, black weight, wide, upper case. Large page titles and pack names. */
-.t-brand { font-family: var(--font-display); font-weight: 900; font-stretch: 112%; text-transform: uppercase; letter-spacing: -0.01em; }
-.t-pack-name { font-family: var(--font-display); font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 900; font-stretch: 112%; text-transform: uppercase; letter-spacing: -0.01em; }
+/* The kit's display type: Russo One (one weight), always caps. Page titles and pack names. */
+.t-brand { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; letter-spacing: var(--track-h1); }
+.t-pack-name { font-family: var(--font-display); font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 400; text-transform: uppercase; letter-spacing: var(--track-pack); }
 .t-product-headline { font-family: var(--font-serif); font-size: var(--text-title3); line-height: var(--lh-title3); font-weight: 400; }
+/* Small-caps label: Russo One in Sage, the kit's widest tracking. */
 .eyebrow {
+  font-family: var(--font-display);
   font-size: var(--text-caption);
   line-height: var(--lh-caption);
-  font-weight: 500;
+  font-weight: 400;
   text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--text-tertiary);
+  letter-spacing: var(--track-label);
+  color: var(--sage);
+}
+
+/*
+ * Pack names in their tier's colour (the kit's type sheet): Deuce, Jack (the default), King, and
+ * Ace in holo foil, its only text use outside the logo. tierClass() in features/packs/theme.ts.
+ */
+.tier-deuce { color: var(--tier-deuce); }
+.tier-jack { color: var(--tier-jack); }
+.tier-king { color: var(--tier-king); }
+.tier-ace {
+  color: var(--mint);
+  background: var(--holo);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 .tabular { font-variant-numeric: tabular-nums; }
 .secondary { color: var(--text-secondary); }

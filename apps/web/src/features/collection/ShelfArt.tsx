@@ -1,6 +1,7 @@
 /**
- * The shelves' materials. Port of apps/ios/Rip/Features/Collection/ShelfArt.swift: dark walnut
- * under a warm lamp (the app is dark only).
+ * The shelves' materials. Port of apps/ios/Rip/Features/Collection/ShelfArt.swift, in the
+ * Wildcard Brand Kit v1's colours (no brown, no gold): boards in Surface and Line tones on a
+ * near-black wall, under a Mint light (the app is dark only).
  */
 import { useLayoutEffect, useRef } from 'react';
 import type { ShelfMetrics } from './shelfLayout';
@@ -33,20 +34,20 @@ export interface ShelfPalette {
 const hex = (h: number, a = 1) => `rgb(${(h >> 16) & 255} ${(h >> 8) & 255} ${h & 255} / ${a})`;
 
 export const SHELF_DARK: ShelfPalette = {
-  wallTop: hex(0x15110d),
-  wallBottom: hex(0x0b0908),
-  wallLight: '233 201 143', // Theme.warmLight
-  topBack: hex(0x2a1b12),
-  topFront: hex(0x4a3020),
-  gloss: hex(0x8a6240, 0.35),
-  glossClear: hex(0x8a6240, 0),
-  edgeTop: hex(0x3a2518),
-  edgeBottom: hex(0x24160d),
-  edgeHighlight: hex(0xb98a5c, 0.55),
+  wallTop: hex(0x0b1711),
+  wallBottom: hex(0x050806),
+  wallLight: '124 255 196', // Mint (was Theme.warmLight)
+  topBack: hex(0x16231c),
+  topFront: hex(0x26392e),
+  gloss: hex(0x7cffc4, 0.16),
+  glossClear: hex(0x7cffc4, 0),
+  edgeTop: hex(0x1e2e25),
+  edgeBottom: hex(0x111a15),
+  edgeHighlight: hex(0x7cffc4, 0.3),
   underShelf: 'rgb(0 0 0 / 0.6)',
-  grainDark: hex(0x120a06, 0.26),
-  grainLight: hex(0x7a5234, 0.08),
-  seam: hex(0x070403, 0.6),
+  grainDark: hex(0x050806, 0.26),
+  grainLight: hex(0x9fe8bc, 0.05),
+  seam: hex(0x020302, 0.6),
   contact: 'rgb(0 0 0 / 0.55)',
   reflection: 0.24,
 };

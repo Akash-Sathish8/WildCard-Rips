@@ -29,7 +29,7 @@ import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { DepositSheet } from '../wallet/DepositSheet';
 import { BottleThumb, ErrorState, NoPacks, loadMessage } from './shared';
-import { packColors } from './theme';
+import { packColors, tierClass } from './theme';
 import './packs.css';
 
 const SHELF_KEY = 'packs.shelf';
@@ -421,7 +421,7 @@ function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; inde
           aria-description="Opens the pack"
         >
           {pack.status === 'paused' && <span className="pk-restocking">Restocking</span>}
-          <FitText className="pk-info-name">{pack.name}</FitText>
+          <FitText className={`pk-info-name ${tierClass(pack.tier)}`}>{pack.name}</FitText>
           <span className="pk-info-price">{formatMoneyCompact(price)}</span>
         </button>
       </Crossfade>

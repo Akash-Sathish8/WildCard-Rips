@@ -42,7 +42,7 @@ export default function WalletReturn() {
         if (!res || cancelled) continue;
         if (res.deposit.status === 'succeeded') {
           clearPendingDeposit();
-          // Only a credited "Pay and open" may open the box without another tap.
+          // Only a credited "Pay and rip" may open the box without another tap.
           markResumeCredited(pending.depositId);
           appRef.current.applyBalance(cents(res.balanceCents));
           navigate(pending.resumeTo, { replace: true });

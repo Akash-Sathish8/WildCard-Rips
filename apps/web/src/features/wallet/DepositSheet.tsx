@@ -22,12 +22,12 @@ export interface DepositSheetProps {
   onClose: () => void;
   /** Once it has finished animating away. */
   onExited?: () => void;
-  /** "Pay $X and open": a fixed amount (no presets), with a note on how it's split. */
+  /** "Pay $X and rip": a fixed amount (no presets), with a note on how it's split. */
   fixedAmount?: Cents;
   note?: string;
   /** The deposit settled here (fake provider) with this new balance. */
   onPaid?: (balance: Cents) => void;
-  /** Where /wallet/return should send the user after a hosted checkout, e.g. the pack page to resume "Pay and open". */
+  /** Where /wallet/return should send the user after a hosted checkout, e.g. the pack page to resume "Pay and rip". */
   resumeTo?: string;
   /** The sheet's title. Default "Add funds" (PackDetailView passes the pack's name with fixedAmount). */
   title?: string;
@@ -163,7 +163,7 @@ function DepositBody({
           if (!res.checkoutUrl) return await waitForCredit(res.deposit.id);
           // Coinflow binds the link to this browser's IP: open it here, full page. /wallet/return picks it up.
           savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
-          // "Pay and open": the pack page may open the box once /wallet/return sees this deposit credited.
+          // "Pay and rip": the pack page may open the box once /wallet/return sees this deposit credited.
           if (resumeTo) saveResumeToken(res.deposit.id, resumeTo);
           window.location.assign(res.checkoutUrl);
           return;

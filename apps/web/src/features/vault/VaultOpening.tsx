@@ -977,7 +977,7 @@ export function VaultOpening(props: VaultOpeningProps) {
           )}
           <FitName ref={captionNameRef} text={nameOf(item)} />
           <div ref={captionChipRef} className="vault-caption-chip">
-            <RarityChip rarity={rarity} onStage />
+            <RarityChip rarity={rarity} onStage stamp />
           </div>
         </div>
       )}

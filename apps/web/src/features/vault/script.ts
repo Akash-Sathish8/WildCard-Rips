@@ -42,7 +42,7 @@ export interface VaultInputs {
   /** When the pull landed on this timeline. With a rank and no time, it's in from the start. */
   pullAt: number | null;
   reduced: boolean;
-  /** "Open another": the build-up plays quicker. */
+  /** "Rip another": the build-up plays quicker. */
   quick: boolean;
   /** Scales every beat; below 1 plays faster. */
   pace: number;

@@ -2,7 +2,7 @@
  * Journey 1: invite-only sign-up. An email without an invite gets the same answer as any other (its
  * inbox hears it is invite-only); once ops invites it, it signs up with a password and the emailed code,
  * says where it lives and that it's 18+, reads How it works, and lands on Packs. Plus: a blocked
- * state is refused at "Before you play".
+ * state is refused at "Before you rip".
  */
 import { expect, test } from '@playwright/test';
 import { createUser, ops, signIn, uniqueEmail } from './support/backend';
@@ -33,8 +33,8 @@ test('invite gate, then sign-up, eligibility and How it works land on Packs', as
   expect(started.status()).toBe(200);
   await enterCode(page, email, started);
 
-  // Before you play: the state and the one switch for 18+ and the Terms.
-  await expect(page.getByRole('heading', { name: 'Before you play' })).toBeVisible();
+  // Before you rip: the state and the one switch for 18+ and the Terms.
+  await expect(page.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Step 1 of 2' })).toBeVisible();
   const cont = page.getByRole('button', { name: 'Continue', exact: true });
   await expect(cont).toBeDisabled();
@@ -58,12 +58,12 @@ test('invite gate, then sign-up, eligibility and How it works land on Packs', as
   await expectPacks(page);
 });
 
-test('a blocked state is refused at Before you play (REGION_BLOCKED)', async ({ page, context }) => {
+test('a blocked state is refused at Before you rip (REGION_BLOCKED)', async ({ page, context }) => {
   const user = createUser({ tag: 'region', onboarded: false });
   await signIn(context, user);
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: 'Before you play' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
   await page.getByRole('combobox', { name: /State/ }).selectOption({ label: 'Washington' });
   await page.getByRole('switch', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
   const saved = page.waitForResponse((r) => r.url().endsWith('/me/eligibility'));
@@ -71,7 +71,7 @@ test('a blocked state is refused at Before you play (REGION_BLOCKED)', async ({ 
   expect((await saved).status()).toBe(451);
   await expect(page.getByRole('alert')).toHaveText('Not available in Washington yet.');
   // Still here; another state goes through.
-  await expect(page.getByRole('heading', { name: 'Before you play' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
   await page.getByRole('combobox', { name: /State/ }).selectOption({ label: 'North Carolina' });
   await expect(page.getByText('Not available in Washington yet.')).toBeHidden();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();

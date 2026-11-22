@@ -5,6 +5,7 @@
  * camera transform. Blurred glows that use a gradient go to their own canvases (the CSS blur
  * does them); single-colour ones use the canvas shadow.
  */
+import { strokeWildMark } from '../../art/wildMark';
 import { keyframes, SPRING_BOUNCY, SPRING_SNAPPY } from './curves';
 import { Brand, DANGER, EDGE, FINISHES, rgb, rgba, SeededRandom, VaultMetrics, type RGB, type VaultFinish } from './metrics';
 
@@ -523,28 +524,9 @@ function drawDoorTop(ctx: Ctx, d: number, s: DoorState) {
   ctx.fill();
 }
 
-/** The W from the app icon: one stroke with round caps and joins, centered on the origin. */
+/** The kit's W (art/wildMark.ts): one stroke with round caps and joins, centered on the origin. */
 export function drawWildMark(ctx: Ctx, width: number, style: string) {
-  const pts: [number, number][] = [
-    [0.075, 0.079],
-    [0.237, 0.568],
-    [0.5, 0.22],
-    [0.763, 0.568],
-    [0.925, 0.079],
-  ];
-  const h = width * 0.647;
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => {
-    const px = -width / 2 + x * width;
-    const py = -h / 2 + y * width;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  });
-  ctx.lineWidth = width * 0.158;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = style;
-  ctx.stroke();
+  strokeWildMark(ctx, 0, 0, width, style);
 }
 
 // MARK: - Mines
@@ -1088,7 +1070,7 @@ export interface InnerDoorState {
 }
 
 /**
- * The inner door legendary pulls open: smaller than the vault's mouth, gold, hinged on the left.
+ * The inner door legendary pulls open: smaller than the vault's mouth, in the King finish (Volt), hinged on the left.
  * Drawn over the bottle (it hides it until it swings), under the outer door's canvases.
  */
 export function drawInnerDoor(ctx: Ctx, d: number, s: InnerDoorState) {

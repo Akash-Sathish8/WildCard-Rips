@@ -1,14 +1,22 @@
 /*
  * Design tokens, ported from apps/ios/Rip/DesignSystem (Theme.swift, Typography.swift,
- * Motion.swift). One palette, dark only: the brand of ripwildcard.com (apps/site/public/style.css),
- * near-black with a green tint, one green accent and the holo gradient from the card logo. Flat by
- * design: depth comes from surface steps and hairlines, never drop shadows.
+ * Motion.swift). One palette, dark only: the Wildcard Brand Kit v1 (brand/wildcard-kit-v1,
+ * IMPLEMENTATION.md has the values). Mostly black, green is the light, holo only for the logo and
+ * the big moments. Flat by design: depth comes from surface steps and hairlines, never drop shadows.
  */
+/* The kit's display face (headlines, pack names, prices, buttons, nav; always caps). */
 @font-face {
-  font-family: 'Archivo';
-  src: url('/fonts/archivo-latin-wdth-normal.woff2') format('woff2-variations'), url('/fonts/archivo-latin-wdth-normal.woff2') format('woff2');
-  font-weight: 100 900;
-  font-stretch: 62% 125%;
+  font-family: 'Russo One';
+  src: url('/fonts/russo-one.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+/* The kit's stamp face: badges and hit moments only, never body text. */
+@font-face {
+  font-family: 'Black Ops One';
+  src: url('/fonts/black-ops-one.woff2') format('woff2');
+  font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
@@ -23,37 +31,60 @@
 :root {
   color-scheme: dark;
 
-  /* Surfaces (site --bg, --card, --card-2) */
+  /* Surfaces: Vault Black (page), Deep Vault (cards), Surface (raised panels, inputs). */
   --background: #050806;
-  --surface: #0d1511;
-  --surface-raised: #111b16;
+  --surface: #0b2216;
+  --surface-raised: #111a15;
   --surface-pressed: #17241d;
-  /* Lines (site --line, --line-2) */
+  /* Lines: a faint hairline, and the kit's Line (borders, dividers, progress tracks). */
   --hairline: rgb(210 255 230 / 0.09);
-  --hairline-strong: rgb(210 255 230 / 0.17);
-  /* Text (site --tx, --tx-2, --tx-3, flattened onto the background) */
-  --text-primary: #f2f7f3;
-  --text-secondary: #a6aba7;
+  --hairline-strong: #1e2e25;
+  /* Text: Bone, Muted, and a dimmer step for footnotes. */
+  --text-primary: #f2f5f3;
+  --text-secondary: #a7b3ac;
   --text-tertiary: #727673;
   --ink: var(--text-primary);
-  --on-ink: #04140b;
-  /* Brand: the green, the soft green fill, the holo gradient of the card logo. */
-  --accent: #2ef08a;
-  --accent-soft: rgb(46 240 138 / 0.12);
-  --accent-glow: rgb(46 240 138 / 0.45);
-  --holo: linear-gradient(100deg, #2ef08a 0%, #4fe3d6 48%, #e9ff7a 100%);
+  /* Text on Signal Green. */
+  --on-ink: #050806;
+
+  /* The kit's palette (04_Colors/code/wildcard-colors.css). */
+  --signal-green: #39ff7a;
+  --mint: #7cffc4;
+  --volt: #e9ff8a;
+  --ice: #5ce1e6;
+  --bone: #f2f5f3;
+  --sage: #9fe8bc;
+  --muted: #a7b3ac;
+  --deep-vault: #0b2216;
+  --line: #1e2e25;
+  /* Pack tiers: Deuce, Jack, King (Ace is the holo tier). */
+  --tier-deuce: #8fa89a;
+  --tier-jack: #5ce1e6;
+  --tier-king: #e9ff8a;
+  /* Holo foil: only the logo, the reveal, the Ace tier and the stamps. Never buttons. */
+  --holo: linear-gradient(120deg, #7cffc4 0%, #39ff7a 28%, #e9ff8a 52%, #5ce1e6 76%, #2bd96b 100%);
+  --glow: 0 0 24px rgb(57 255 122 / 0.35);
+  --glow-strong: 0 0 48px rgb(57 255 122 / 0.55);
+  --bg-spotlight: radial-gradient(ellipse at 50% 0%, #1d5c36 0%, #0a1f13 45%, #030504 100%);
+
+  /* Brand: Signal Green (buttons, links, active states; never big fills) and its soft fill. */
+  --accent: var(--signal-green);
+  --accent-soft: rgb(57 255 122 / 0.12);
+  --accent-glow: rgb(57 255 122 / 0.45);
   /* Signals */
-  --positive: #2ef08a;
+  --positive: var(--signal-green);
   --negative: #ff6b6b;
   --caution: #f5b342;
-  --gold: #d9b565;
+  /* No gold in the kit: what was gold is Volt. */
+  --gold: var(--volt);
 
   /* The reveal stage is always dark. */
   --stage: #050506;
-  --stage-text: #f5f5f4;
-  --stage-secondary: #9c9ca3;
+  --stage-text: var(--bone);
+  --stage-secondary: var(--muted);
   --stage-hairline: rgb(255 255 255 / 0.1);
-  --warm-light: #e9c98f;
+  /* No warm or brown light in the kit: what was a warm lamp is Mint. */
+  --warm-light: var(--mint);
 
   /* Rarity: core / highlight */
   --rarity-common: #a3a3ab;
@@ -64,8 +95,8 @@
   --rarity-rare-hi: #b4d0ff;
   --rarity-epic: #a874ff;
   --rarity-epic-hi: #dcc6ff;
-  --rarity-legendary: #f0bf4c;
-  --rarity-legendary-hi: #ffe7a8;
+  --rarity-legendary: #e9ff8a;
+  --rarity-legendary-hi: #f7ffd0;
 
   --radius-small: 8px;
   --radius: 14px;
@@ -79,8 +110,16 @@
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', Roboto, sans-serif;
   --font-serif: ui-serif, 'New York', 'Source Serif 4', Georgia, serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
-  /* The brand's display face (site .disp): Archivo Black-weight, wide, upper case. */
-  --font-display: 'Archivo', 'Arial Black', system-ui, sans-serif;
+  /* The kit's display face, self-hosted (public/fonts): one weight, always caps. */
+  --font-display: 'Russo One', system-ui, sans-serif;
+  /* The kit's stamp face: badges and hit moments only. */
+  --font-stamp: 'Black Ops One', system-ui, sans-serif;
+  /* Kit tracking for the display face. */
+  --track-h1: 0.04em;
+  --track-pack: 0.06em;
+  --track-price: 0.02em;
+  --track-button: 0.12em;
+  --track-label: 0.3em;
 
   --text-large-title: 34px;
   --lh-large-title: 41px;
@@ -142,7 +181,7 @@
   --sheet-card: rgb(210 255 230 / 0.05);
   --sheet-rim: rgb(210 255 230 / 0.09);
   --sheet-grabber: rgb(255 255 255 / 0.3);
-  --glass-fill: #111b16;
+  --glass-fill: #111a15;
   --glass-shadow: inset 0 0 0 1px rgb(210 255 230 / 0.12);
   --glass-flat: rgb(210 255 230 / 0.065);
   /* UIColor.label: system text (navigation titles). */

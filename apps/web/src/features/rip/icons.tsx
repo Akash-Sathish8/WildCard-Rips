@@ -49,32 +49,11 @@ export const Cabinet = (p: IconProps) => (
   </Svg>
 );
 
-/** cabinet.fill */
-export const CabinetFill = (p: IconProps) => (
-  <Svg {...p} stroke="none" fill="currentColor">
-    <path d="M6.7 3h10.6A2.7 2.7 0 0 1 20 5.7v5.55H4V5.7A2.7 2.7 0 0 1 6.7 3Zm3.5 4a.8.8 0 0 0 0 1.6h3.6a.8.8 0 0 0 0-1.6h-3.6ZM4 12.75h16v5.55A2.7 2.7 0 0 1 17.3 21H6.7A2.7 2.7 0 0 1 4 18.3v-5.55Zm6.2 2.65a.8.8 0 0 0 0 1.6h3.6a.8.8 0 0 0 0-1.6h-3.6Z" />
-  </Svg>
-);
-
 /** shippingbox */
 export const ShippingBox = (p: IconProps) => (
   <Svg {...p}>
     <path d="M12 3 4 7v10l8 4 8-4V7l-8-4Z" />
     <path d="m4 7 8 4 8-4M12 11v10M8 5l8 4" />
-  </Svg>
-);
-
-/** shippingbox.fill */
-export const ShippingBoxFill = (p: IconProps) => (
-  <Svg {...p} stroke="none" fill="currentColor">
-    <path d="M11.3 2.2a1.6 1.6 0 0 1 1.4 0l2.2 1.1-8.1 4.1L4.4 6.3l6.9-4.1ZM16.6 4.1l3 1.5c.2.1.3.2.4.3l-8 4.1-2.8-1.4 7.4-4.5ZM3.6 7.6l7.6 3.8v10.4l-6.7-3.4A1.6 1.6 0 0 1 3.6 17V7.6Zm16.8 0V17c0 .6-.3 1.1-.9 1.4l-6.7 3.4V11.4l7.6-3.8Z" />
-  </Svg>
-);
-
-/** checkmark, bold */
-export const Checkmark = (p: IconProps) => (
-  <Svg {...p} strokeWidth={2.8}>
-    <path d="m5 12.5 4.5 4.5L19 7.5" />
   </Svg>
 );
 

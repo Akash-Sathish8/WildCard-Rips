@@ -43,6 +43,16 @@ final class ScreenTourUITests: XCTestCase {
         for slug in ["minis", "daily-wear", "designer-edit", "niche-reserve"] {
             s.append(Screen(name: "pack-\(slug)", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": slug], wait: 3))
         }
+        // For Her: the vanity look on every pack page, the shelf on its top pack, and its sheets.
+        for slug in ["her-minis", "her-daily-wear", "her-designer-edit", "her-niche-reserve"] {
+            s.append(Screen(name: "pack-\(slug)", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": slug], wait: 3))
+        }
+        s += [
+            Screen(name: "packs-her-ace", env: ["DEMO_SCREEN": "packs", "DEMO_PACK": "her-niche-reserve"]),
+            Screen(name: "pack-her-odds", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": "her-niche-reserve", "DEMO_SHEET": "odds"], wait: 3.5),
+            Screen(name: "pack-her-pay", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": "her-daily-wear", "DEMO_SHEET": "pay"], wait: 3.5),
+            Screen(name: "rip-her", env: ["DEMO_SCREEN": "rip", "DEMO_PACK": "her-designer-edit", "DEMO_RARITY": "epic"], wait: 2.5, audit: false, waitFor: "decision-panel"),
+        ]
         s += [
             Screen(name: "pack-wild", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": "designer-edit", "DEMO_VOLATILITY": "wild"], wait: 3),
             Screen(name: "pack-odds", env: ["DEMO_SCREEN": "pack", "DEMO_PACK": "niche-reserve", "DEMO_SHEET": "odds"], wait: 3.5),
@@ -104,6 +114,10 @@ final class ScreenTourUITests: XCTestCase {
                   why: "Signal Green buttons with Vault Black text are 14:1 (the audit samples their glow); disabled buttons are dimmed on purpose"),
         Allowance(type: .contrast, matches: { e, i in i.contains("nearly passed") || packArtText.contains(where: { e.contains("'\($0)'") }) },
                   why: "text printed on decorative art (pack boxes, bottle label cards), inside an element with its own label"),
+        Allowance(type: .contrast, matches: { e, _ in e.hasSuffix(" #vanity-description") },
+                  why: "the For Her shelf's pack description: measured 5.4:1 (#7A5560 on #F7E9E6) in the capture; the audit flags it only at xxxLarge"),
+        Allowance(type: .contrast, matches: { e, _ in e.contains(" · $") },
+                  why: "For Her pack tiles: the label (berry on powder rose, 6.8:1) shares its element with the bottle photo the audit samples"),
         Allowance(type: .contrast, matches: { e, _ in e == "-" || e.contains("'COLLECTION'") },
                   why: "symbols with no element of their own, and the Collection title over the lit shelf wall (Bone on Deep Vault, sampled against the lamp)"),
         Allowance(type: .contrast, matches: { e, _ in (frameMinY(e) ?? 0) > 680 },
@@ -187,7 +201,9 @@ final class ScreenTourUITests: XCTestCase {
         let allowed = Self.allowed
         do {
             try app.performAccessibilityAudit { @Sendable issue in
-                let element = issue.element.map { "type:\($0.elementType.rawValue) '\($0.label)' \($0.frame.integral)" } ?? "-"
+                let element = issue.element.map { e in
+                    "type:\(e.elementType.rawValue) '\(e.label)' \(e.frame.integral)" + (e.identifier.isEmpty ? "" : " #\(e.identifier)")
+                } ?? "-"
                 if allowed.contains(where: { $0.type == issue.auditType && $0.matches(element, issue.compactDescription) }) {
                     return true
                 }

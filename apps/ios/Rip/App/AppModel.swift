@@ -16,6 +16,9 @@ final class AppModel {
     private(set) var balance: Cents = .zero
     /// The Packs tab's look: light while the For Her shelf is on show (PackLook), else dark.
     var packsLook: ColorScheme = .dark
+    /// The bottle each For Her pack is shown as (Vanity.featured), so its page shows the bottle
+    /// its shelf did.
+    var featured: [String: ItemCard] = [:]
     private(set) var fairness: FairnessState?
     /// Bumped after anything that changes holdings, so lists can refresh.
     private(set) var holdingsVersion = 0

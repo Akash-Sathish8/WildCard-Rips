@@ -30,10 +30,10 @@ struct PackTheme {
     /// The light round the pack and on its edges (the shelf glow), in the tier's colour.
     var glowLight: Color = Brand.accent
     var glowBase: Color = Brand.accent
-    /// The ivory look's cartoon finish: an ink outline round every edge, flat cel shading and a
+    /// A cartoon finish: an ink outline round every edge, flat cel shading and a
     /// hard offset shadow, like a sticker. Nil keeps the brand's smooth black box.
     var ink: Color? = nil
-    /// Gold foil (the ivory Ace) instead of the holo or a flat colour.
+    /// Rose-gold foil (the For Her Ace) instead of the holo or a flat colour.
     var goldFoil = false
     /// The arched window behind the bottle; defaults to the box's shadow colour.
     var plateColor: Color? = nil
@@ -53,7 +53,7 @@ struct PackTheme {
     /// The tier's colours (brand/wildcard-kit-v1/IMPLEMENTATION.md, Tiers); `palette` (the
     /// shelf) no longer changes the box. Unknown tiers are Jack.
     static func forTier(_ tier: String, palette: String? = nil) -> PackTheme {
-        if PackLook.isIvory(palette) { return ivory(tier) }
+        if PackLook.isVanity(palette) { return vanity(tier) }
         // tier colour, foil, foilLight, band, bandLight, glowLight, glowBase, glow strength, numeral, holo.
         let m: (tier: UInt32, foil: UInt32, foilLight: UInt32, band: UInt32, bandLight: UInt32, glowLight: UInt32, glowBase: UInt32, strength: Double, numeral: String, holo: Bool) =
             switch tier.lowercased() {
@@ -72,47 +72,50 @@ struct PackTheme {
 }
 
 extension PackTheme {
-    /// For Her: an ivory gift box drawn like a cartoon, banded and stamped in forest and gold
-    /// (the "grand reveal" moodboard: ivory, champagne, brushed gold, forest).
-    static func ivory(_ tier: String) -> PackTheme {
-        // tier colour, band, band light, numeral, gold foil.
-        let m: (tier: UInt32, band: UInt32, bandLight: UInt32, numeral: String, gold: Bool) =
+    /// For Her: the vanity look (blush, berry ink, rose gold). The shelf and the pack page show the
+    /// pack's best bottle on a mirrored shelf or in a vanity mirror (VanityShelf.swift) instead of the
+    /// box; these colours name the tier and light the page. Tier colours are dual so a name reads on
+    /// blush and on the rip's dark stage alike. Web: apps/web/src/art/packTheme.ts (same values).
+    static func vanity(_ tier: String) -> PackTheme {
+        // tier colour (dark stage | blush), numeral, rose-gold foil.
+        let m: (dark: UInt32, light: UInt32, numeral: String, roseGold: Bool) =
             switch tier.lowercased() {
-            case "minis": (0x5E7F69, 0x7E9A86, 0xB9CDBE, "2", false) // Deuce: sage
-            case "core": (0xA27C2E, 0x0F4A31, 0x2F7353, "K", false) // King: gold on forest
-            case "elite": (0x0F4A31, 0xA27C2E, 0xE6CF97, "A", true) // Ace: gold foil, gold band
-            default: (0x1F5C40, 0x1F5C40, 0x4F8A6C, "J", false) // Jack: forest
+            case "minis": (0xD9C3C9, 0x7D6870, "2", false) // Deuce: mauve
+            case "core": (0xE8C48C, 0xA87A3E, "K", false) // King: champagne gold
+            case "elite": (0xF3D6CF, 0x8E4B55, "A", true) // Ace: rose-gold foil
+            default: (0xF0A9B3, 0x9E4F5B, "J", false) // Jack: rose
             }
-        return PackTheme(light: Color(hex: 0xFFFDF7), base: Color(hex: 0xF6EEDD), deep: Color(hex: 0xE3D3B2),
-                         foil: Color(hex: 0xC9A24E), foilLight: Color(hex: 0xF3E2B0),
-                         tier: Color(hex: m.tier), holo: false,
-                         panelTop: Color(hex: 0xFBF6EA), panelBottom: Color(hex: 0xEBDDC1), numeral: m.numeral,
-                         ribbon: Color(hex: m.band), ribbonLight: Color(hex: m.bandLight),
-                         glowStrength: m.gold ? 0.9 : 0.6, glowLight: Color(hex: 0xC9A24E), glowBase: Color(hex: 0xE6CF97),
-                         ink: Color(hex: 0x0E2A1D), goldFoil: m.gold, plateColor: Color(hex: 0x0F3D2B))
+        let tier = Theme.dual(m.dark, m.light)
+        return PackTheme(light: Color(hex: 0xFFF7F5), base: Color(hex: 0xF7E9E6), deep: Color(hex: 0xE7C9C4),
+                         foil: Color(hex: 0xC98E8E), foilLight: Color(hex: 0xF3D6CF),
+                         tier: tier, holo: false,
+                         panelTop: Color(hex: 0xFFF7F5), panelBottom: Color(hex: 0xF2DFDB), numeral: m.numeral,
+                         ribbon: Color(hex: 0xB5737C), ribbonLight: Color(hex: 0xF3D6CF),
+                         glowStrength: m.roseGold ? 0.9 : 0.6, glowLight: Color(hex: 0xFFFFFF), glowBase: Color(hex: 0xF3D6CF),
+                         goldFoil: m.roseGold, plateColor: Color(hex: 0xF2DFDB))
     }
 }
 
-/// Which look a shelf's palette asks for: "rose" (For Her) is the ivory look, everything else the
+/// Which look a shelf's palette asks for: "rose" (For Her) is the vanity look, everything else the
 /// brand's dark.
 enum PackLook {
-    static func isIvory(_ palette: String?) -> Bool { palette == "rose" }
+    static func isVanity(_ palette: String?) -> Bool { palette == "rose" }
 
-    static func scheme(_ palette: String?) -> ColorScheme { isIvory(palette) ? .light : .dark }
+    static func scheme(_ palette: String?) -> ColorScheme { isVanity(palette) ? .light : .dark }
 
-    /// Brushed gold, run across like the holo.
+    /// Rose gold, run across like the holo. Deeper on blush, where the pale highlight would vanish.
     static let goldStops: [Gradient.Stop] = [
-        .init(color: Color(hex: 0x8C6A2A), location: 0),
-        .init(color: Color(hex: 0xC9A24E), location: 0.3),
-        .init(color: Color(hex: 0xF3E2B0), location: 0.5),
-        .init(color: Color(hex: 0xC9A24E), location: 0.7),
-        .init(color: Color(hex: 0x8C6A2A), location: 1),
+        .init(color: Color(hex: 0x8E4B55), location: 0),
+        .init(color: Theme.dual(0xC98E8E, 0xA8646E), location: 0.3),
+        .init(color: Theme.dual(0xF3D6CF, 0xC98E8E), location: 0.5),
+        .init(color: Theme.dual(0xC98E8E, 0xA8646E), location: 0.7),
+        .init(color: Color(hex: 0x8E4B55), location: 1),
     ]
     static var goldFoil: LinearGradient {
         LinearGradient(stops: goldStops, startPoint: UnitPoint(x: -0.0915, y: 0.1585), endPoint: UnitPoint(x: 1.0915, y: 0.8415))
     }
     static var goldRing: AngularGradient {
-        AngularGradient(colors: [Color(hex: 0x8C6A2A), Color(hex: 0xF3E2B0), Color(hex: 0xC9A24E), Color(hex: 0xF3E2B0), Color(hex: 0x8C6A2A)], center: .center)
+        AngularGradient(colors: [Color(hex: 0x8E4B55), Color(hex: 0xF3D6CF), Color(hex: 0xC98E8E), Color(hex: 0xF3D6CF), Color(hex: 0x8E4B55)], center: .center)
     }
 }
 

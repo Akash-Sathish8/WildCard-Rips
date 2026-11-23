@@ -19,7 +19,7 @@ enum Brand {
         .init(color: green, location: 0.28),
         .init(color: volt, location: 0.52),
         .init(color: ice, location: 0.76),
-        .init(color: Theme.dual(0x2BD96B, 0x8C6A2A), location: 1),
+        .init(color: Theme.dual(0x2BD96B, 0x8E4B55), location: 1),
     ]
     /// The holo foil, run across at the kit's 120° (CSS angle: start and end placed so the
     /// corners of a square land on 0 and 1, as `linear-gradient(120deg, …)` does).
@@ -28,7 +28,7 @@ enum Brand {
     }
     /// The holo foil round a circle (Ace's seal), closing back on mint so there is no seam.
     static var holoRing: AngularGradient {
-        AngularGradient(colors: [mint, green, volt, ice, Theme.dual(0x2BD96B, 0x8C6A2A), mint], center: .center)
+        AngularGradient(colors: [mint, green, volt, ice, Theme.dual(0x2BD96B, 0x8E4B55), mint], center: .center)
     }
 
     /// The vault's edge light, run around a circle.
@@ -51,8 +51,8 @@ enum Brand {
 
     /// Kit glow (`0 0 24px rgba(57,255,122,.35)`) and strong glow (`0 0 48px …,.55`), as shadow
     /// colour and radius (a CSS blur is about twice a SwiftUI shadow radius).
-    static let glow = (color: Theme.dual(0x39FF7A, 0xC9A24E, dark: 0.35, light: 0.30), radius: CGFloat(12))
-    static let glowStrong = (color: Theme.dual(0x39FF7A, 0xC9A24E, dark: 0.55, light: 0.45), radius: CGFloat(24))
+    static let glow = (color: Theme.dual(0x39FF7A, 0xC98E8E, dark: 0.35, light: 0.30), radius: CGFloat(12))
+    static let glowStrong = (color: Theme.dual(0x39FF7A, 0xC98E8E, dark: 0.55, light: 0.45), radius: CGFloat(24))
 
     // MARK: Type
 

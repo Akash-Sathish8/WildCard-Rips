@@ -58,6 +58,7 @@ struct VaultOpeningView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.vanityStage) private var vanityStage
 
     /// The pull, mirrored into state so the running sequence sees it arrive.
     @State private var pulled: ItemCard?
@@ -233,7 +234,7 @@ struct VaultOpeningView: View {
         // The stage's light (wash, interior, glow, smoke, the bottle's light) is the kit's: mint,
         // then volt for the top tiers. The rarity hue stays on the climbing rim pings, the chip
         // and the stamp (design review 8). The detonation's own fire is drawn elsewhere, unchanged.
-        let glow = VaultLight.glow(tier: tier)
+        let glow = VaultLight.glow(tier: tier, vanity: vanityStage)
         let tint = glow
         return ZStack {
             TintWash(d: d, amount: wash, tint: glow)

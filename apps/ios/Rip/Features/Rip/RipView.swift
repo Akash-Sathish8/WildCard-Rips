@@ -88,7 +88,9 @@ struct RipView: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .background(Theme.stage)
+        // A For Her pack's rip is lit in the vanity's rose and champagne.
+        .environment(\.vanityStage, PackLook.isVanity(pack.palette))
+        .background(PackLook.isVanity(pack.palette) ? VanityStageLight.stage : Theme.stage)
         .preferredColorScheme(.dark)
         .task { await start() }
         .hapticFeedback(.error, trigger: model?.purchaseError != nil) { _, failed in failed }

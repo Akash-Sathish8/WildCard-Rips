@@ -172,7 +172,7 @@
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
 }
 .vb-seg .pk-segmented-thumb,
-:root[data-look='ivory'] .vb-seg .pk-segmented-thumb {
+:root[data-look='vanity'] .vb-seg .pk-segmented-thumb {
   top: 4px;
   bottom: 4px;
   left: 4px;

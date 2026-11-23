@@ -28,7 +28,9 @@
   font-display: swap;
 }
 
-:root {
+/* The rip (its .rip dialog) is always the brand's dark, whatever look the page underneath is in. */
+:root,
+:root[data-look] .rip {
   color-scheme: dark;
 
   /* Surfaces: Vault Black (page), Deep Vault (cards), Surface (raised panels, inputs). */
@@ -199,93 +201,133 @@
 }
 
 /*
- * The ivory look (For Her; PackLook on iOS): while a For Her shelf or pack is on screen, the
- * root carries data-look="ivory" and every token turns to the "grand reveal" moodboard: ivory,
- * champagne, brushed gold and forest. Values match Theme.dual's light side in Theme.swift. The
- * rip stage keeps its own always-dark tokens (--stage*).
+ * The vanity look (For Her; PackLook on iOS): while a For Her shelf or pack is on screen, the
+ * root carries data-look="vanity" (lib/look.ts) and every token turns to a vanity table: blush,
+ * berry and rose gold. Values match the light side of Theme.swift. The rip stage keeps the brand's
+ * dark (its --stage* tokens, and the :root block re-applied to .rip-stage above).
  */
-:root[data-look='ivory'] {
+:root[data-look='vanity'] {
   color-scheme: light;
-  --background: #f5eee0;
-  --surface: #fffbf3;
-  --surface-raised: #efe5d1;
-  --surface-pressed: #e5d8bd;
-  --hairline: rgb(15 61 43 / 0.13);
-  --hairline-strong: rgb(15 61 43 / 0.24);
-  --text-primary: #0e2a1d;
-  --text-secondary: #44584c;
-  --text-tertiary: #66726a;
-  --on-ink: #fbf6ea;
-  --signal-green: #0f4a31;
-  --mint: #e6cf97;
-  --volt: #b08a3e;
-  --ice: #2f7f7a;
-  /* Darker than the moodboard's sage so small-caps labels read on ivory (4.5:1). */
-  --sage: #4a6854;
-  --deep-vault: #fffbf3;
-  --line: #e2d4b8;
-  --tier-deuce: #6e8577;
-  --tier-jack: #2f7f7a;
-  --tier-king: #b08a3e;
-  --holo: linear-gradient(120deg, #8c6a2a 0%, #c9a24e 30%, #f3e2b0 50%, #c9a24e 70%, #8c6a2a 100%);
-  --glow: 0 0 24px rgb(201 162 78 / 0.3);
-  --glow-strong: 0 0 48px rgb(201 162 78 / 0.45);
-  --accent-soft: rgb(15 74 49 / 0.1);
-  --accent-glow: rgb(201 162 78 / 0.4);
-  --focus-ring: rgb(15 74 49 / 0.6);
+  --background: #f7e9e6;
+  --surface: #fff7f5;
+  --surface-raised: #f2dfdb;
+  --surface-pressed: #ead0cb;
+  --hairline: rgb(59 31 42 / 0.12);
+  --hairline-strong: rgb(59 31 42 / 0.22);
+  --text-primary: #3b1f2a;
+  --text-secondary: #7a5560;
+  --text-tertiary: #845f6a;
+  /* Text on the accent. */
+  --on-ink: #ffffff;
+  /* The accent (buttons, links, active states) and positive: berry. */
+  --signal-green: #9e4f5b;
+  /* Foil highlight, and big hits. */
+  --mint: #e9c3bb;
+  --volt: #b0656f;
+  --ice: #9e4f5b;
+  /* Small-caps labels. */
+  --sage: #7a5560;
+  --muted: #7a5560;
+  --deep-vault: #fff7f5;
+  --line: #ebcfcb;
+  --tier-deuce: #7d6870;
+  --tier-jack: #9e4f5b;
+  --tier-king: #a87a3e;
+  /* Ace: rose-gold foil. */
+  --holo: linear-gradient(120deg, #8e4b55 0%, #c98e8e 30%, #f3d6cf 50%, #c98e8e 70%, #8e4b55 100%);
+  --glow: 0 0 24px rgb(201 142 142 / 0.3);
+  --glow-strong: 0 0 48px rgb(201 142 142 / 0.45);
+  --accent-soft: rgb(158 79 91 / 0.1);
+  --accent-glow: rgb(201 142 142 / 0.4);
+  --focus-ring: rgb(158 79 91 / 0.6);
   --negative: #b3261e;
-  --caution: #93640f;
-  --rarity-legendary: #b08a3e;
-  --rarity-legendary-hi: #e6cf97;
-  --sheet-dim: rgb(14 42 29 / 0.28);
-  --sheet-glass: #fbf6ec;
-  --sheet-card: rgb(15 61 43 / 0.045);
-  --sheet-rim: rgb(15 61 43 / 0.12);
-  --sheet-grabber: rgb(14 42 29 / 0.25);
-  --glass-fill: #fffbf3;
-  --glass-shadow: inset 0 0 0 1px rgb(15 61 43 / 0.14);
-  --glass-flat: rgb(15 61 43 / 0.06);
-  --sys-label: #0e2a1d;
+  /* A step darker than the ivory look's #93640f: 4.5:1 on blush, where the ivory was lighter. */
+  --caution: #875b0c;
+  /* Rarities a step deeper than the dark look's, to read on blush (4.5:1 on surface, white on them). */
+  --rarity-common: #6b6b74;
+  --rarity-common-hi: #d9d6da;
+  --rarity-uncommon: #1d7f53;
+  --rarity-uncommon-hi: #a7e3c6;
+  --rarity-rare: #2a64cc;
+  --rarity-rare-hi: #b4ccf4;
+  --rarity-epic: #7a45d0;
+  --rarity-epic-hi: #dcc6ff;
+  /* Legendary in the rose gold's deep stop. */
+  --rarity-legendary: #8e4b55;
+  --rarity-legendary-hi: #f3d6cf;
+  --sheet-dim: rgb(59 31 42 / 0.28);
+  --sheet-glass: #fff7f5;
+  --sheet-card: rgb(59 31 42 / 0.045);
+  --sheet-rim: rgb(59 31 42 / 0.12);
+  --sheet-grabber: rgb(59 31 42 / 0.25);
+  --glass-fill: #fff7f5;
+  --glass-shadow: inset 0 0 0 1px #ebcfcb;
+  --glass-flat: rgb(59 31 42 / 0.06);
+  --sys-label: #3b1f2a;
 }
-:root[data-look='ivory'] body {
+:root[data-look='vanity'] body {
   background: var(--background);
 }
-:root[data-look='ivory'] .tabbar {
-  --tabbar-glass: rgb(255 251 243 / 0.9);
-  --tabbar-selected: rgb(15 61 43 / 0.1);
+:root[data-look='vanity'] .tabbar {
+  --tabbar-glass: rgb(255 247 245 / 0.92);
+  --tabbar-selected: rgb(158 79 91 / 0.1);
   box-shadow:
-    0 0 0 0.5px rgb(15 61 43 / 0.16),
-    0 8px 30px rgb(110 90 50 / 0.18);
+    0 0 0 0.5px #ebcfcb,
+    0 8px 30px rgb(110 50 62 / 0.14);
 }
-:root[data-look='ivory'] .pk-toolbar .balance-pill,
-:root[data-look='ivory'] .pk-glass {
-  background: rgb(255 251 243 / 0.94);
-  box-shadow:
-    inset 0 0.5px 0 rgb(255 255 255 / 0.8),
-    inset 0 0 0 1px rgb(15 61 43 / 0.14),
-    0 4px 14px rgb(110 90 50 / 0.12);
+:root[data-look='vanity'] .pk-toolbar .balance-pill,
+:root[data-look='vanity'] .pk-glass {
+  background: #fff7f5;
+  box-shadow: inset 0 0 0 1px #ebcfcb;
 }
-:root[data-look='ivory'] .pk-segmented-thumb {
-  background: #fffbf3;
-  box-shadow:
-    inset 0 0 0 1px rgb(201 162 78 / 0.55),
-    0 2px 8px rgb(110 90 50 / 0.14);
+:root[data-look='vanity'] .pk-segmented:not(.vb-seg) {
+  background: #efd9d5;
+  box-shadow: none;
 }
-/* Bottle tiles on ivory: the box window's forest, rimmed in gold (BottleThumb on iOS). */
-:root[data-look='ivory'] .pk-thumb {
-  background: radial-gradient(circle 40px at 50% 60%, var(--juice, transparent), rgb(0 0 0 / 0)) #0f3d2b;
+:root[data-look='vanity'] .pk-segmented-thumb {
+  background: #fff7f5;
+  box-shadow: 0 1px 3px rgb(59 31 42 / 0.12);
 }
-:root[data-look='ivory'] .pk-thumb::after {
-  box-shadow: inset 0 0 0 1px rgb(201 162 78 / 0.6);
+/* The board's rarity stamps: white on the deeper rarities. */
+:root[data-look='vanity'] .vb-stamp {
+  color: #fff;
 }
+/* Bottle tiles on blush (BottleThumb on iOS): a blush tile with a rose rim. */
+:root[data-look='vanity'] .pk-thumb {
+  background: radial-gradient(circle 40px at 50% 60%, var(--juice, transparent), rgb(0 0 0 / 0)), linear-gradient(#fff7f5, #f2dfdb);
+}
+:root[data-look='vanity'] .pk-thumb::after {
+  box-shadow: inset 0 0 0 1px #ebcfcb;
+}
+
+/*
+ * Changing look cross-fades the whole page (lib/look.ts): a view transition, ~300ms. Without view
+ * transitions, the page's background and text ease instead (data-look-ease, set for the fade).
+ */
+:root[data-look-fade]::view-transition-old(root),
+:root[data-look-fade]::view-transition-new(root) {
+  animation-duration: 300ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+:root[data-look-ease] body,
+:root[data-look-ease] .tabbar,
+:root[data-look-ease] .card,
+:root[data-look-ease] .pk-glass,
+:root[data-look-ease] .pk-toolbar .balance-pill {
+  transition:
+    background-color 300ms ease,
+    color 300ms ease;
+}
+
 .tabbar-brand-ivory {
   display: none;
 }
 @media (min-width: 768px) {
-  :root[data-look='ivory'] .tabbar-brand img {
+  /* The vanity look: the lockup set in berry and rose gold, since the holo one is drawn for black. */
+  :root[data-look='vanity'] .tabbar-brand img {
     display: none;
   }
-  :root[data-look='ivory'] .tabbar-brand-ivory {
+  :root[data-look='vanity'] .tabbar-brand-ivory {
     display: inline-flex;
     align-items: center;
     height: 36px;
@@ -294,22 +336,23 @@
     letter-spacing: 0.04em;
     color: var(--text-primary);
   }
-  :root[data-look='ivory'] .tabbar-brand-ivory .gold {
-    background: var(--holo);
+  :root[data-look='vanity'] .tabbar-brand-ivory .gold {
+    /* The foil's deeper stops: its pale middle would vanish into the blush bar. */
+    background: linear-gradient(120deg, #8e4b55 0%, #c98e8e 50%, #8e4b55 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
   }
-  :root[data-look='ivory'] .tabbar-brand-card {
+  :root[data-look='vanity'] .tabbar-brand-card {
     display: grid;
     place-items: center;
     width: 22px;
     height: 30px;
     margin-right: 10px;
     border-radius: 5px;
-    background: #0f3d2b;
-    box-shadow: inset 0 0 0 1.5px #c9a24e, 2px 2px 0 #0e2a1d;
-    color: #e6cf97;
+    background: #3b1f2a;
+    box-shadow: inset 0 0 0 1.5px #c98e8e;
+    color: #f3d6cf;
     font-size: 13px;
     transform: rotate(-8deg);
   }

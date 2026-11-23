@@ -16,7 +16,7 @@ import { FREE_SHIPPING_FROM_CENTS, FULL_VALUE_WINDOW_SECONDS, SHIPPING_FEE_CENTS
 import { timing } from '../vault/curves';
 import { FREEZE_AT, frozenEpochDate } from '../vault/demo';
 import { Haptics } from '../vault/haptics';
-import { kitGlow, rarityCore, rgba } from '../vault/metrics';
+import { kitGlow, rarityCore, rgba, type StageLight } from '../vault/metrics';
 import { Sounds, type Sound } from '../vault/sounds';
 import { brandOf, metaOf, nameOf } from '../vault/VaultOpening';
 import { Cabinet, CheckShield, ExclamationCircle, ShippingBox } from './icons';
@@ -35,6 +35,8 @@ export interface DecisionPanelProps {
   /** The sell offer's window ran out: the owner fetches the pull so the button shows the new offer. */
   onOfferExpired?: () => void;
   reduced: boolean;
+  /** The stage's light: the kit's, or a For Her pack's (rose, then champagne). */
+  light?: StageLight;
   /** Wide screens: the pack and the odds level, heading the docked panel. */
   context?: ReactNode;
 }
@@ -112,7 +114,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
 
   // The panel's glow and edge in the kit's glow (Mint, or Volt for epic and legendary), same
   // strengths as before; the rarity's own hue stays on the chip and the stamp.
-  const glow = kitGlow(rank);
+  const glow = kitGlow(rank, p.light);
   const surface = {
     '--rc': rgba(rarityCore(rarity)),
     '--rc-glow': rgba(glow, isHit(rarity) ? 0.2 : 0.08),

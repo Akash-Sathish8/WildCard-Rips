@@ -56,12 +56,31 @@ export function vaultLight(tier: number): RGB {
   return rgbOf(RARITY_HEX[RARITIES[Math.min(tier, RARITIES.length - 1)]!].core);
 }
 
+/** Whose light the stage is lit in: the kit's, or a For Her pack's (VanityStageLight on iOS). */
+export type StageLight = 'kit' | 'vanity';
+
+/** A For Her pack's rip (VanityStageLight on iOS): the same dark stage, lit in the vanity's colours. */
+export const VanityStage = {
+  /** The ground under the vault. */
+  ground: '#0E080B',
+  /** The decision panel's face. */
+  panel: '#1F161C',
+  /** The light up to rare (the kit's mint). */
+  rose: '#F2B8C0',
+  /** The light for epic and legendary (the kit's volt). */
+  champagne: '#F6D7B0',
+  /** Sell back and wins (the kit's ice and green): rose gold. */
+  roseGold: '#E8B4A0',
+};
+
 /**
  * The reveal's light on the stage (the wash, the vault's glow and smoke, the bottle's shadow,
  * the panel's glow): the kit's glow, never the rarity's hue. Mint for common, uncommon and rare;
- * Volt for epic and legendary. Rarity colour stays on the chip, the rim's tier climb and the stamp.
+ * Volt for epic and legendary (a For Her pack: rose, then champagne). Rarity colour stays on the
+ * chip, the rim's tier climb and the stamp.
  */
-export function kitGlow(rank: number): RGB {
+export function kitGlow(rank: number, light: StageLight = 'kit'): RGB {
+  if (light === 'vanity') return rgbOf(rank >= 3 ? VanityStage.champagne : VanityStage.rose);
   return rgbOf(rank >= 3 ? '#E9FF8A' : '#7CFFC4');
 }
 

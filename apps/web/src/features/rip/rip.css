@@ -8,7 +8,7 @@
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: var(--stage);
+  background: var(--rip-ground, var(--stage));
   color: var(--stage-text);
   outline: none;
   overflow: hidden;
@@ -169,6 +169,18 @@
   from {
     opacity: 0;
   }
+}
+
+/*
+ * A For Her pack's rip (VanityStageLight on iOS): the same always-dark stage on a berry ground,
+ * the panel a step up from it, and rose gold where the kit has ice (Sell back) and green (a win).
+ * The rarity colours (rim pings, chip, stamp) stay.
+ */
+.rip.rip-vanity {
+  --rip-ground: #0e080b;
+  --panel-bg: #1f161c;
+  --positive-stage: #e8b4a0;
+  --sell: #e8b4a0;
 }
 
 .decision {
@@ -392,7 +404,7 @@
   border-radius: var(--radius);
   overflow: hidden;
   /* Ice, the kit's sold-back colour, muted where the full-value window has drained away. */
-  background: color-mix(in oklab, var(--ice) 55%, var(--muted));
+  background: color-mix(in oklab, var(--sell, var(--ice)) 55%, var(--muted));
   color: var(--on-ink);
 }
 .sell:disabled {
@@ -401,7 +413,7 @@
 .sell-band {
   position: absolute;
   inset: 0;
-  background: var(--ice);
+  background: var(--sell, var(--ice));
   transform-origin: left center;
   transition: transform 1s linear;
 }

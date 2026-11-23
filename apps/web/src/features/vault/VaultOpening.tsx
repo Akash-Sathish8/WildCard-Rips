@@ -42,7 +42,7 @@ import {
   drawWash,
   type DoorState,
 } from './draw';
-import { Brand, FINISHES, kitGlow, rgba, vaultLight, VaultMetrics, type RGB, type VaultFinish } from './metrics';
+import { Brand, FINISHES, kitGlow, rgba, vaultLight, VaultMetrics, VanityStage, type RGB, type StageLight, type VaultFinish } from './metrics';
 import { VaultFlags } from './flags';
 import { buildTimeline, CHAIN_STAGGER, lastHit, type TrackName, type VaultExit, type VaultTimeline } from './script';
 import { AirLayer } from './shaders';
@@ -61,6 +61,11 @@ export interface VaultOpeningProps {
   item: ItemCard | null;
   /** The vault's metal: the pack's (see vaultFinishFor). Steel when absent. */
   finish?: VaultFinish;
+  /**
+   * The stage's light: the kit's mint and volt, or a For Her pack's rose and champagne on a berry
+   * ground. The vault, the mines and the blast are the same either way.
+   */
+  light?: StageLight;
   rarity: Rarity | null;
   /** The purchase failed: the mines stand down and the door stays shut. */
   failed?: boolean;
@@ -90,7 +95,11 @@ export interface VaultOpeningProps {
   handle?: Ref<VaultHandle>;
 }
 
-const STAGE_TOP = 0x14402a;
+/** The ground's light from above: the kit's green, or the vanity's berry (top, middle, edge). */
+const STAGE_GROUND: Record<StageLight, [string, string, string]> = {
+  kit: ['#14402a', '#07140d', '#030705'],
+  vanity: ['#3a1f2a', '#170c12', VanityStage.ground],
+};
 
 /** Between the vault's frame and the caption under it. */
 const CAPTION_GAP = 22;
@@ -211,6 +220,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     loops = false,
     caption = true,
     panelUp = false,
+    light: stageLight = 'kit',
     quick = false,
     live = false,
     handle,
@@ -309,9 +319,10 @@ export function VaultOpening(props: VaultOpeningProps) {
         horizon,
         secondVault: VaultFlags.secondVault,
         tell: VaultFlags.tell,
+        light: stageLight,
       }),
     // `run` restarts the sequence (loops).
-    [pulled, rank, pullAt, frozen, reduced, quick, pace, skipAt, failAt, exitAt, horizon, run],
+    [pulled, rank, pullAt, frozen, reduced, quick, pace, skipAt, failAt, exitAt, horizon, run, stageLight],
   );
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
@@ -860,7 +871,7 @@ export function VaultOpening(props: VaultOpeningProps) {
         pings: tl.pings.value(t).map((p) => ({ age: t - p.at, color: p.color })),
         revealAge: revealAt === null ? null : t - revealAt,
         // The reveal's flare in the kit's glow; the tier rings (pings) keep each rarity's colour.
-        revealColor: rarity ? kitGlow(rarityRank(rarity)) : [1, 1, 1],
+        revealColor: rarity ? kitGlow(rarityRank(rarity), stageLight) : [1, 1, 1],
         rank: rank ?? 0,
         wall,
       });
@@ -910,12 +921,13 @@ export function VaultOpening(props: VaultOpeningProps) {
   const R = Math.max(size.w, size.h) * 0.85;
   const brand = item ? brandOf(item) : null;
   // The name's brand line in the kit's glow, not the rarity hue (that stays on the chip).
-  const highlight = rarity ? kitGlow(rarityRank(rarity)) : ([1, 1, 1] as RGB);
+  const highlight = rarity ? kitGlow(rarityRank(rarity), stageLight) : ([1, 1, 1] as RGB);
 
   return (
     <div
       ref={stageRef}
       className="vault-stage"
+      style={stageLight === 'vanity' ? { background: VanityStage.ground } : undefined}
       onClick={skip}
       role="img"
       aria-label={label}
@@ -926,7 +938,7 @@ export function VaultOpening(props: VaultOpeningProps) {
           ref={bgGlowRef}
           className="vault-bg-glow"
           style={{
-            background: `radial-gradient(circle ${R}px at 50% 30%, #${STAGE_TOP.toString(16)} 0px, #07140d ${R / 2}px, #030705 ${R}px)`,
+            background: `radial-gradient(circle ${R}px at 50% 30%, ${STAGE_GROUND[stageLight][0]} 0px, ${STAGE_GROUND[stageLight][1]} ${R / 2}px, ${STAGE_GROUND[stageLight][2]} ${R}px)`,
           }}
         />
         <div ref={bgDimRef} className="vault-bg-dim" />

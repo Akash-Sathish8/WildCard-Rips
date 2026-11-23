@@ -1,5 +1,13 @@
 # Wildcard to-do
 
+## LIVE since 2026-11-23
+
+- app.ripwildcard.com + api.ripwildcard.com are live with open sign-up (Apple, Google, email) and **deposits off** (`PAYMENTS_PROVIDER=none`: Add funds says it opens soon). ripwildcard.com is `data-phase="live"` with the waitlist forms removed from the HTML.
+- Prod DB migrated 0010 -> 0013 and `ops rebalance` run on 2026-11-23 (CSV backup in `~/.config/wildcard/backups/2026-11-23-pre-launch`). `JOB_SECRET` set (also in prod.env).
+- [ ] Turn deposits on: NMI live keys as secrets (`NMI_SECURITY_KEY`, `NMI_TOKENIZATION_KEY`, `NMI_WEBHOOK_SIGNING_KEY`), `PAYMENTS_PROVIDER` back to `nmi` in apps/api/deploy/wrangler.jsonc, deploy the API. The apps need no change.
+- [ ] MapKit JS token for production address suggestions (not in the repo; manual address entry works without it).
+- Test accounts (Claude's launch QA): akakash.sathish+wcprod1123@gmail.com and +wcprod1123b, password in prod.env.
+
 ## Web launch (decided 2026-11-12: web first, real money; invite-only dropped 2026-11-23, sign-up is open)
 
 - [x] Sign in with Apple on the web (Services ID `com.ripwildcard.web` created 2026-11-23): code done on `feat/open-signup` (button hidden until `VITE_APPLE_SERVICES_ID` is set). Needs a Services ID in the Apple developer account (team 6LUH3937N2), grouped with `dev.akash.Rip`, domains app.ripwildcard.com + app-staging.ripwildcard.com, return URLs `https://<domain>/`; then `APPLE_WEB_CLIENT_ID` in apps/api/deploy/wrangler.jsonc (both envs) + `VITE_APPLE_SERVICES_ID` on the web builds, redeploy API then web.

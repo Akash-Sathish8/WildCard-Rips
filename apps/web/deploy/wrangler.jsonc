@@ -15,13 +15,15 @@
   "name": "wildcard-app",
   "account_id": "ac70971995455ea013592df704d40a3a",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "../dist", "not_found_handling": "single-page-application" },
+  // worker.ts runs first for /assets/* only: a missing hashed file is a 404, never index.html.
+  "main": "worker.ts",
+  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/assets/*"] },
   "routes": [{ "pattern": "app.ripwildcard.com", "custom_domain": true }],
   "observability": { "enabled": true },
   "env": {
     "staging": {
       "name": "wildcard-app-staging",
-      "assets": { "directory": "../dist", "not_found_handling": "single-page-application" },
+      "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/assets/*"] },
       "routes": [{ "pattern": "app-staging.ripwildcard.com", "custom_domain": true }]
     }
   }

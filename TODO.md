@@ -5,7 +5,7 @@
 - app.ripwildcard.com + api.ripwildcard.com are live with open sign-up (Apple, Google, email) and **deposits off** (`PAYMENTS_PROVIDER=none`: Add funds says it opens soon). ripwildcard.com is `data-phase="live"` with the waitlist forms removed from the HTML.
 - Prod DB migrated 0010 -> 0013 and `ops rebalance` run on 2026-11-23 (CSV backup in `~/.config/wildcard/backups/2026-11-23-pre-launch`). `JOB_SECRET` set (also in prod.env).
 - [ ] Turn deposits on: NMI live keys as secrets (`NMI_SECURITY_KEY`, `NMI_TOKENIZATION_KEY`, `NMI_WEBHOOK_SIGNING_KEY`), `PAYMENTS_PROVIDER` back to `nmi` in apps/api/deploy/wrangler.jsonc, deploy the API. The apps need no change.
-- [ ] MapKit JS token for production address suggestions (not in the repo; manual address entry works without it).
+- [x] MapKit JS token for production address suggestions: existing token "WildCard web address search" (Apple Maps tokens page), in prod.env as VITE_MAPKIT_TOKEN; pass it on every production web build.
 - Test accounts (Claude's launch QA): akakash.sathish+wcprod1123@gmail.com and +wcprod1123b, password in prod.env.
 
 ## Web launch (decided 2026-11-12: web first, real money; invite-only dropped 2026-11-23, sign-up is open)

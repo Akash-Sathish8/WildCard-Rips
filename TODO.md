@@ -2,7 +2,7 @@
 
 ## Web launch (decided 2026-11-12: web first, real money; invite-only dropped 2026-11-23, sign-up is open)
 
-- [ ] Sign in with Apple on the web: code done on `feat/open-signup` (button hidden until `VITE_APPLE_SERVICES_ID` is set). Needs a Services ID in the Apple developer account (team 6LUH3937N2), grouped with `dev.akash.Rip`, domains app.ripwildcard.com + app-staging.ripwildcard.com, return URLs `https://<domain>/`; then `APPLE_WEB_CLIENT_ID` in apps/api/deploy/wrangler.jsonc (both envs) + `VITE_APPLE_SERVICES_ID` on the web builds, redeploy API then web.
+- [x] Sign in with Apple on the web (Services ID `com.ripwildcard.web` created 2026-11-23): code done on `feat/open-signup` (button hidden until `VITE_APPLE_SERVICES_ID` is set). Needs a Services ID in the Apple developer account (team 6LUH3937N2), grouped with `dev.akash.Rip`, domains app.ripwildcard.com + app-staging.ripwildcard.com, return URLs `https://<domain>/`; then `APPLE_WEB_CLIENT_ID` in apps/api/deploy/wrangler.jsonc (both envs) + `VITE_APPLE_SERVICES_ID` on the web builds, redeploy API then web.
 
 Plan and every decision: the Google Doc "WildCard: Decisions log" and [docs/decisions.md](docs/decisions.md).
 

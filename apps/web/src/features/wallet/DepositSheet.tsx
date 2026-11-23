@@ -6,6 +6,7 @@
  * for the legal name, birthday and home address first (IDENTITY_DETAILS_REQUIRED), then carries on.
  */
 import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
@@ -52,7 +53,7 @@ export function DepositSheet(props: DepositSheetProps) {
     <>
       <Sheet open={props.open} onClose={props.onClose} onExited={props.onExited} label={props.title ?? 'Add funds'}>
         <div className="ios-sheet">
-          <DepositBody {...props} askDetails={setDetails} />
+          <DepositGate {...props} askDetails={setDetails} />
         </div>
       </Sheet>
       <IdentityDetailsSheet
@@ -64,6 +65,26 @@ export function DepositSheet(props: DepositSheetProps) {
           setDetails(null);
         }}
       />
+    </>
+  );
+}
+
+/** No payment processor yet (the API's PAYMENTS_PROVIDER=none): say so instead of asking for an amount. */
+function DepositGate(props: DepositSheetProps & { askDetails: (request: DetailsRequest) => void }) {
+  const flags = useQuery({ queryKey: ['wallet-flags'], queryFn: () => api.wallet(), staleTime: 60_000 });
+  if (flags.data?.depositsEnabled !== false) return <DepositBody {...props} />;
+  const title = props.title ?? 'Add funds';
+  return (
+    <>
+      <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={props.onClose}>Cancel</GlassButton>} />
+      <div className="ios-sheet-body">
+        <p className="ios-sheet-note">Adding funds opens soon.</p>
+        <div className="sheet-cta">
+          <PrimaryButton type="button" onClick={props.onClose}>
+            Done
+          </PrimaryButton>
+        </div>
+      </div>
     </>
   );
 }

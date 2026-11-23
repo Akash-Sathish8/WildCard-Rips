@@ -75,7 +75,7 @@ import {
   updateAddress,
   updateProfile,
 } from './profile';
-import { rateLimitIp } from './providers';
+import { DEPOSITS_CLOSED_MESSAGE, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, verifyCoinflowWebhook, type CoinflowEvent } from './coinflow';
 import { closeOpenDeposits, handleCoinflowEvent } from './coinflow-webhook';
@@ -662,6 +662,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       unplayedCents: limits.unplayedCents.toString(),
       kycStatus: limits.kycStatus,
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
+      // False while there's no payment processor (PAYMENTS_PROVIDER=none): Add funds says it opens soon.
+      depositsEnabled: deps.payments.name !== 'none',
       // How withdrawals are paid: 'manual' means ops send a bank transfer.
       payoutMode: payouts.name,
       // Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' means ops check it by email.
@@ -732,6 +734,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
+    if (deps.payments.name === 'none') throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
     await requireProfile(ctx.db, user);
     requireCurrentTerms(user);
     // Card-field processors (NMI) need a client that can show the card fields. Older app builds

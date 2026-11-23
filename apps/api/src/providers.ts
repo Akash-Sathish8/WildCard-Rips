@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { isIPv6 } from 'node:net';
 import type { FastifyRequest } from 'fastify';
-import { consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
+import { DomainError, consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
 import { INVITE_ONLY_MESSAGE } from './auth';
 
 // ---------------------------------------------------------------------------
@@ -198,6 +198,18 @@ export const fakePayments: PaymentsProvider = {
   name: 'fake',
   async createPayment({ depositId }) {
     return { providerRef: `fake_${depositId}`, checkoutUrl: null, settled: true };
+  },
+};
+
+/**
+ * No processor yet (PAYMENTS_PROVIDER=none): the app is open for accounts and browsing, and adding
+ * funds says it opens soon. The deposit route refuses before a deposit is made; this is a backstop.
+ */
+export const DEPOSITS_CLOSED_MESSAGE = 'Adding funds opens soon.';
+export const noPayments: PaymentsProvider = {
+  name: 'none',
+  async createPayment() {
+    throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
   },
 };
 

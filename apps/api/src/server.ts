@@ -9,6 +9,7 @@ import {
   consoleEmailSender,
   emailAlerts,
   fakePayments,
+  noPayments,
   headerGeoProvider,
   resendEmailSender,
 } from './providers';
@@ -37,7 +38,11 @@ const ctx: CoreContext = {
 // Every processor with keys set, so webhooks for an earlier provider's deposits still work after a switch.
 const paymentProviders = [...(nmi ? [nmiPayments(nmi)] : []), ...(coinflow ? [coinflowPayments(coinflow)] : [])];
 const activePayments =
-  env.PAYMENTS_PROVIDER === 'fake' ? fakePayments : paymentProviders.find((p) => p.name === env.PAYMENTS_PROVIDER)!;
+  env.PAYMENTS_PROVIDER === 'fake'
+    ? fakePayments
+    : env.PAYMENTS_PROVIDER === 'none'
+      ? noPayments
+      : paymentProviders.find((p) => p.name === env.PAYMENTS_PROVIDER)!;
 
 const app = await buildApp({
   ctx,

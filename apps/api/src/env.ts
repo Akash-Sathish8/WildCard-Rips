@@ -16,7 +16,7 @@ const EnvSchema = z.object({
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
   SEED_ENCRYPTION_KEY: z.string().min(1),
   /** `fake` settles deposits instantly (dev/test). `coinflow` takes cards and Apple Pay through Coinflow's hosted checkout. */
-  PAYMENTS_PROVIDER: z.enum(['fake', 'coinflow', 'nmi']).default('fake'),
+  PAYMENTS_PROVIDER: z.enum(['fake', 'coinflow', 'nmi', 'none']).default('fake'),
   /** NMI gateway origin (`nmi`). A reseller's white-label host works the same. */
   NMI_GATEWAY_URL: z.string().url().default('https://secure.nmi.com'),
   /** NMI private security key (Merchant Portal > Settings > Security Keys). */

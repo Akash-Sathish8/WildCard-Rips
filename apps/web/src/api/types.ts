@@ -228,6 +228,8 @@ export interface Wallet {
   unplayedCents: CentsString;
   kycStatus: KycStatus;
   withdrawalsEnabled: boolean;
+  /** False while there's no payment processor: Add funds says it opens soon. Missing from older APIs (= open). */
+  depositsEnabled?: boolean;
   /** How withdrawals are paid: 'manual' = we send a bank transfer. */
   payoutMode?: string;
   /** Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' = we check it by email. Older APIs: use payoutMode. */

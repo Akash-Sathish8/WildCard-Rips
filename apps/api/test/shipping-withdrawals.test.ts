@@ -20,7 +20,7 @@ import {
 import { buildApp } from '../src/app';
 import type { PayoutsProvider } from '../src/coinflow';
 import type { IdentityInfo, KycProvider } from '../src/kyc';
-import { fakePayments, headerGeoProvider } from '../src/providers';
+import { fakePayments, headerGeoProvider, noPayments } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
 
@@ -362,5 +362,35 @@ describe('Blocked accounts', () => {
     const verify = await closed.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: start.json().devCode }, headers: REGION });
     expect(verify.statusCode).toBe(403);
     expect(verify.json().error.code).toBe('ACCOUNT_BLOCKED');
+  });
+});
+
+describe('No payment processor yet (PAYMENTS_PROVIDER=none)', () => {
+  let noProcessor: FastifyInstance;
+  beforeAll(async () => {
+    noProcessor = await buildApp({
+      ctx,
+      geo: headerGeoProvider,
+      payments: noPayments,
+      email: { name: 'test', async sendLoginCode() {} },
+      identity: (await testIdentity()).verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: true,
+      logger: false,
+    });
+  });
+  afterAll(async () => {
+    await noProcessor.close();
+  });
+
+  it('signs people up, says deposits are closed, and makes no deposit', async () => {
+    const token = await signIn(noProcessor);
+    const wallet = (await noProcessor.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
+    expect(wallet.depositsEnabled).toBe(false);
+    const res = await noProcessor.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '2500' } });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(res.json().error.code).toBe('FEATURE_DISABLED');
+    expect(res.json().error.message).toBe('Adding funds opens soon.');
+    expect((await closed.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().depositsEnabled).toBe(true);
   });
 });

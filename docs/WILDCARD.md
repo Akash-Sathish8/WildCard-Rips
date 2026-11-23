@@ -39,15 +39,6 @@ Colognes and perfumes first; product categories are plug-ins, so other collectib
 | Marketing site | https://ripwildcard.com | Cloudflare Pages project `wildcard` (ripswildcard account) |
 | Web app | https://app.ripwildcard.com | Cloudflare Worker static assets (`apps/web/deploy`) |
 | API | https://api.ripwildcard.com | Cloudflare Worker + Container (`apps/api/deploy`) |
-| Staging web app | https://app-staging.ripwildcard.com | same, `--env staging` |
-| Staging API | https://api-staging.ripwildcard.com | same, `--env staging` |
-
-**Staging team login (2026-11-18):** `wildcardteam` / `wildcardpassword` on app-staging (account
-`wildcardteam@ripwildcard.com`, onboarded, NC). It is the API's fixed-code review account (staging secrets
-`REVIEW_ACCOUNT_EMAIL` + `REVIEW_ACCOUNT_CODE`; the code is also in `~/.config/wildcard/staging.env` as
-`TEAM_LOGIN_CODE`), and the staging web build maps the username to it and enters the code itself. Build
-staging web WITH `VITE_TEAM_LOGIN_EMAIL=wildcardteam@ripwildcard.com VITE_TEAM_LOGIN_CODE=<code>` or the
-shortcut disappears. Never set these on production.
 | Bottle photos | https://img.ripwildcard.com/bottles | Cloudflare R2 |
 | buywildcard.com | redirects to ripwildcard.com | Cloudflare redirect rule |
 | iOS app | App Store Connect "WildCard Rips" (id 6833111378), bundle `dev.akash.Rip` | TestFlight internal only |
@@ -195,7 +186,7 @@ ops block the user and debit by hand.
 ID checks are their own provider (`KYC_PROVIDER`, `apps/api/src/kyc.ts`), separate from payouts
 (`PAYOUTS_PROVIDER`): `manual` (below), `coinflow` (SSN last four, then Coinflow's hosted ID + selfie
 page), `fake` (dev/test). Unset, it follows `PAYOUTS_PROVIDER`; another vendor is one more provider in
-`kyc.ts`. Staging and production run `manual` (no Coinflow keys yet). `GET /wallet` reports `kycMode`.
+`kyc.ts`. Production runs `manual` (no Coinflow keys yet). `GET /wallet` reports `kycMode`.
 
 1. Customer taps Withdraw → `POST /me/identity/session` → ops get a `KYC_REVIEW_REQUESTED` alert (max one per person per hour).
 2. Ops ask for a photo ID by email, compare with `ops user:identity <email>`, record `ops user:kyc <email> verified|rejected`.
@@ -281,43 +272,44 @@ idempotency keys, audit log, blocked regions, feature flags, settings.
 ### Hosting
 
 - **API:** Worker `wildcard-api` on api.ripwildcard.com in front of one Cloudflare Container (`standard-1`,
-  ½ vCPU, 4 GiB; staging `basic`). One instance on purpose: rate limits live in memory. The Worker strips
+  ½ vCPU, 4 GiB). One instance on purpose: rate limits live in memory. The Worker strips
   client-sent IP/location headers, sets them from Cloudflare, and adds `ORIGIN_SECRET`. A 5-minute cron hits
   `/health/ready`. Migrations run at boot under an advisory lock. Since 2026-11-16, a new deploy (or secret
   change) replaces the running container automatically.
-- **Database:** Neon project `wildcard` (AWS us-east-1, Postgres 18), branches `production` and `staging`
-  with separate credentials. Session timeouts are sent in the startup `options` parameter (Neon drops plain ones).
+- **Database:** Neon project `wildcard` (AWS us-east-1, Postgres 18), branch `production` (the
+  only one; staging was removed 2026-11-23). Session timeouts are sent in the startup `options` parameter (Neon drops plain ones).
 - **Email:** Resend, domain ripwildcard.com verified. Codes are emailed, never logged in production.
 - **Photos:** R2 at img.ripwildcard.com, content-addressed and cached a year. 1,457 of ~1,506 bottles have
   photos, but only 2 are licensed; production skips unlicensed ones and shows drawn bottle art.
 - **Accounts:** everything lives in the **ripswildcard@gmail.com** Cloudflare account. Secrets live in
-  `~/.config/wildcard/` (prod.env, staging.env, Apple key) on the build Mac and in Worker secrets, never in the repo.
+  `~/.config/wildcard/` (prod.env, Apple key) on the build Mac and in Worker secrets, never in the repo.
 - **Code:** private GitHub repo `Akash-Sathish8/WildCard-Rips`, CI on Actions.
 
 ### Deploy commands
 
 ```sh
 # API (Docker Desktop running; its bin first on PATH)
-cd apps/api/deploy && npx -y wrangler@4.156.0 deploy [--env staging]
-# Web (build with the right API URL, then deploy from outside the repo root)
-# (production: plain `pnpm --filter @rip/web build`, which reads apps/web/.env.production)
-VITE_API_BASE_URL=https://api-staging.ripwildcard.com pnpm --filter @rip/web build --mode staging
-npx -y wrangler@4.156.0 deploy --env staging --config <repo>/apps/web/deploy/wrangler.jsonc
+cd apps/api/deploy && npx -y wrangler@4.156.0 deploy
+# Web: builds with the MapKit token from ~/.config/wildcard/prod.env and deploys app.ripwildcard.com
+tools/deploy/web.sh
+# Payments on (NMI live keys): tools/launch/payments-on.sh
 # Site (bump ?v= in all HTML files before any CSS/JS change; the edge caches them 4h).
 # Deploy a copy of public/ WITHOUT the counsel-pending refunds.html / shipping.html:
 rsync -a --delete --exclude refunds.html --exclude shipping.html apps/site/public/ /tmp/wc-site/
 cd apps/site && npx -y wrangler@4.40.0 pages deploy /tmp/wc-site --project-name wildcard --branch main
 ```
 
-### Environment state (2026-11-16)
+### Environment state (2026-11-23)
 
-| | Staging | Production |
-|---|---|---|
-| Web | Deployed from `feat/nmi-cards` | Deployed, but the **Whop build** |
-| API | `feat/nmi-cards`, NMI sandbox + manual payouts, healthy | Whop config; **won't boot**. Config now says NMI + manual; needs live NMI keys, then redeploy |
-| Database | Migrated to 0009 | Migrated to 0009, seeded with 8 packs, no demo money, admin only |
-| Email | Real (Resend) | Real (Resend) |
-| Google sign-in, MapKit | Off (locked to app.ripwildcard.com) | On |
+Production is the only environment (staging was removed 2026-11-23). Test with pretend money on a local
+API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI sandbox keys.
+
+- **Web:** app.ripwildcard.com live, open sign-up (Apple, Google, email).
+- **API:** api.ripwildcard.com live. Deposits off (`PAYMENTS_PROVIDER=none`); payouts and ID checks manual.
+  Left before taking money: banking and the processor (NMI via PayKings live keys).
+- **Database:** migrated to 0013.
+- **Email:** real (Resend).
+- **Google sign-in, MapKit:** on.
 
 ---
 

@@ -61,13 +61,13 @@ The API runs as one Cloudflare Container behind a Worker on `api.ripwildcard.com
 (`apps/api/deploy`, ripswildcard Cloudflare account). The Worker sets the visitor's IP and
 location headers from Cloudflare and adds the origin secret; a 5-minute cron keeps the container
 warm. The container (the repo's `Dockerfile`) applies new migrations under an advisory lock at boot,
-then serves. The database is Neon (project `wildcard`: branches `production` and `staging`).
+then serves. The database is Neon (project `wildcard`, branch `production`). There is no staging environment;
+test locally (local API + local Postgres, `PAYMENTS_PROVIDER=fake`).
 
 ```sh
 cd apps/api/deploy
 npx -y wrangler@4.156.0 secret put DATABASE_URL            # and the other secrets listed in wrangler.jsonc
-npx -y wrangler@4.156.0 deploy                             # production
-npx -y wrangler@4.156.0 deploy --env staging               # api-staging.ripwildcard.com (fake payments)
+npx -y wrangler@4.156.0 deploy                             # production (api.ripwildcard.com)
 ```
 
 Deploying needs Docker running (Docker Desktop: put `/Applications/Docker.app/Contents/Resources/bin`

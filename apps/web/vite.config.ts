@@ -31,9 +31,10 @@ function devBottlePhotos(): Plugin {
 }
 
 /**
- * A production build has to know its API and Google's web client (apps/web/.env.production).
- * Without them the app calls localhost and "Continue with Google" silently disappears, so the
- * build fails instead. Other modes (dev, test, `--mode staging`) don't need them.
+ * A production build has to know its API, Google's web client, Apple's Services ID
+ * (apps/web/.env.production) and the MapKit JS token (~/.config/wildcard/prod.env; tools/deploy/web.sh
+ * passes it). Without them the app calls localhost, a sign-in button silently disappears, or
+ * address search goes quiet, so the build fails instead. Other modes (dev, test) don't need them.
  */
 function requireProductionEnv(): Plugin {
   return {
@@ -41,8 +42,8 @@ function requireProductionEnv(): Plugin {
     apply: 'build',
     configResolved(config) {
       if (config.mode !== 'production') return;
-      const missing = ['VITE_API_BASE_URL', 'VITE_GOOGLE_CLIENT_ID'].filter((key) => !config.env[key]);
-      if (missing.length > 0) throw new Error(`Production build needs ${missing.join(' and ')} (see apps/web/.env.production).`);
+      const missing = ['VITE_API_BASE_URL', 'VITE_GOOGLE_CLIENT_ID', 'VITE_APPLE_SERVICES_ID', 'VITE_MAPKIT_TOKEN'].filter((key) => !config.env[key]);
+      if (missing.length > 0) throw new Error(`Production build needs ${missing.join(', ')} (see apps/web/.env.production; use tools/deploy/web.sh).`);
     },
   };
 }

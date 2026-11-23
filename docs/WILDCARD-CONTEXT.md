@@ -9,7 +9,7 @@ Sources: the repo (`~/rip-platform`), `docs/WILDCARD.md` (the 2026-11-16 overvie
 Claude's working memory, and web research done 2026-11-18. Where an older doc disagrees (README still
 says Railway, Coinflow live, $10,000 deposits), this file is newer.
 
-**Not in this file on purpose:** passwords, API keys, the staging fixed sign-in code, and anything else
+**Not in this file on purpose:** passwords, API keys, and anything else
 secret. Secrets live in `~/.config/wildcard/` on Akash's Mac, in Cloudflare Worker secrets, and (for team
 logins) in the Google Doc's "Account Log-ins" tab.
 
@@ -25,9 +25,9 @@ logins) in the Google Doc's "Account Log-ins" tab.
   For Him / For Her shelves. Plan to expand into other categories (CS:GO / Valorant / Rocket League skins).
 - **Who:** Akash (engineering) and Robby (GTM, ex-Trove), Delaware C corp filed 2026-11-11. Anna planned
   for content/growth at 3-5% equity.
-- **Where it stands:** iOS app on TestFlight (play money), web app built and running on staging with
-  sandbox card payments, marketing site live at ripwildcard.com with a waitlist. **Not taking real money
-  yet.**
+- **Where it stands:** web app live at app.ripwildcard.com since 2026-11-23 with open sign-up and deposits
+  off; iOS app on TestFlight (the Beta build points at production); marketing site live at ripwildcard.com.
+  Production is the only environment (staging was removed 2026-11-23). **Not taking real money yet.**
 - **The two blockers:** (1) a **payment processor** that will accept the category (Stripe refused, Whop
   suspended us, Coinflow stalled, PayKings application pending), and (2) a **gaming lawyer's opinion**
   on paid random pulls with cash sell-back and withdrawals.
@@ -209,7 +209,8 @@ processor limit.)
 
 - 1,457 of ~1,506 bottles have photos, but **only 2 are licensed** (CC BY-SA). The rest are scraped
   retailer packshots used as **dev placeholders**.
-- Production skips unlicensed photos and shows drawn bottle art; staging and TestFlight show placeholders.
+- Production first skipped unlicensed photos (drawn bottle art); since 2026-11-20 it serves the placeholders
+  too (`docs/decisions.md`).
 - Research (2026-11-08): no third-party source grants image rights to an unauthorized reseller (affiliate
   feeds, barcode APIs, brand syndication, press kits all fail). Clean path = **own photography**: soona
   hero shots (~$1.7–2.1k for 40 SKUs) or an in-house lightbox ($100–300). Counsel should sign off on
@@ -471,7 +472,7 @@ processor is the fastest route to frozen funds and the MATCH list, and is legall
 
 | Branch | Last commit | What |
 |---|---|---|
-| `feat/nmi-cards` | `1fcfd4a` 11/16 | **Current product branch**: NMI deposits + manual withdrawals; staging API runs this |
+| `feat/nmi-cards` | `1fcfd4a` 11/16 | **Current product branch**: NMI deposits + manual withdrawals; the staging API ran this (staging was removed 2026-11-23) |
 | `site/holo-landing` | `a7158bd` 11/17 | Off `feat/nmi-cards`; Holo marketing site. **Checked out now**, with uncommitted changes (below) |
 | `feat/coinflow-restore` | `5d5e19d` 11/15 | Coinflow restored + draft refund/shipping pages |
 | `feat/whop-payments` | `d1aa457` 11/15 | Whop integration, archived |
@@ -479,7 +480,7 @@ processor is the fastest route to frozen funds and the MATCH list, and is legall
 | `main`, `feat/onboarding` | `1c37e66` 11/14 | Behind; merge the current line back eventually |
 
 **Uncommitted right now on `site/holo-landing`:**
-- `apps/web/src/features/auth/AccountStep.tsx`, `apps/web/src/vite-env.d.ts`: staging team login (see §10).
+- `apps/web/src/features/auth/AccountStep.tsx`, `apps/web/src/vite-env.d.ts`: staging team login (deleted 2026-11-23 with staging).
 - `apps/site/public/index.html`: "chance" removed from the FAQ (deployed).
 - `docs/WILDCARD.md` (untracked) and this file.
 
@@ -522,7 +523,7 @@ no user overdraft. Every money endpoint takes an `Idempotency-Key`. Pack row loc
 
 | Thing | Where |
 |---|---|
-| Secrets | `~/.config/wildcard/` (`prod.env`, `staging.env` incl. `TEAM_LOGIN_CODE`, Apple key `AuthKey_5T8SY7L7BF.p8`; back that key up, Apple won't re-issue it) and Cloudflare Worker secrets. Never in git |
+| Secrets | `~/.config/wildcard/` (`prod.env`, Apple key `AuthKey_5T8SY7L7BF.p8`; back that key up, Apple won't re-issue it) and Cloudflare Worker secrets. Never in git |
 | Team Google Doc "WildCard" | https://docs.google.com/document/d/1fatA3FHyZiQMIkNoUerKB77wU-P4MEDTePkv7Y2uy_c/edit (tabs: Overview, Things To-Do, Debt Sheet, Account Log-ins, Money needed to launch, Test Flight 1.0 thoughts, Roadmap, Raising, Robby To-Do, Investor Leads, Web feedback) |
 | Underwriting packet | https://claude.ai/artifact/ULkiz61SqwcccDPs1eNZNd (written for Coinflow; reuse for every processor) |
 | PayKings handoff | https://claude.ai/artifact/EHWLLFfDeQFhhBHJSxsshX |
@@ -539,8 +540,6 @@ All production infrastructure lives under **ripswildcard@gmail.com** accounts.
 | Marketing site | https://ripwildcard.com | Cloudflare Pages project `wildcard` (wildcard-1pl.pages.dev), KV `WAITLIST` |
 | Web app | https://app.ripwildcard.com | Cloudflare Worker static assets (`apps/web/deploy`) |
 | API | https://api.ripwildcard.com | Cloudflare Worker `wildcard-api` + one Container (`standard-1`, ½ vCPU, 4 GiB) |
-| **Staging web** | **https://app-staging.ripwildcard.com** | Worker `wildcard-app-staging` |
-| Staging API | https://api-staging.ripwildcard.com | Worker `wildcard-api-staging` + Container (`basic`) |
 | Bottle photos | https://img.ripwildcard.com/bottles | Cloudflare R2, content-addressed, cached a year |
 | buywildcard.com | redirects to ripwildcard.com | Cloudflare redirect rule |
 | Waitlist admin | https://ripwildcard.com/admin/waitlist | Basic Auth (`ADMIN_PASSWORD` / `ADMIN_USERS` Pages secrets), `?format=csv` |
@@ -548,11 +547,11 @@ All production infrastructure lives under **ripswildcard@gmail.com** accounts.
 | Service | Account / detail |
 |---|---|
 | Cloudflare | ripswildcard@gmail.com (account `ac70971995455ea013592df704d40a3a`). Needs Workers Paid ($5/mo). A second, older Cloudflare account (Akash's personal) still holds an unused Pages project and KV from the old `wildcard.akashsathish.com` site; delete if not needed |
-| Database | **Neon** project `wildcard`, AWS us-east-1, Postgres 18; branches `production` and `staging` with separate credentials. Paid plan recommended (point-in-time restore) |
+| Database | **Neon** project `wildcard`, AWS us-east-1, Postgres 18; branch `production` (the only one; staging was removed 2026-11-23). Paid plan recommended (point-in-time restore) |
 | Email | **Resend**, domain ripwildcard.com verified; codes emailed, never logged in production |
 | Apple | Developer team `6LUH3937N2` (individual, to convert); App Store Connect app "WildCard Rips" id `6833111378`, SKU `wildcard-ios`; Sign in with Apple key `5T8SY7L7BF` |
 | Google | Cloud project `wildcard-514220`: iOS OAuth client + web client "WildCard Web"; consent screen points at ripwildcard.com; **branding verification pending** (verify ripwildcard.com in Search Console) |
-| MapKit JS | Token restricted to app.ripwildcard.com (no address suggestions on staging/local) |
+| MapKit JS | Token restricted to app.ripwildcard.com (no address suggestions locally) |
 | Stripe | Sandbox account "Wildcard Rips" (unused now) |
 | Coinflow | Account exists (login in the team doc), no merchant approval |
 | Whop | Business account suspended; appeal window ends 2026-12-15 |
@@ -575,43 +574,35 @@ All production infrastructure lives under **ripswildcard@gmail.com** accounts.
   approval past policy: re-reviews would catch it, funds freeze, MATCH listing names the founders, and the
   existing bank account and his job are put at risk.
 
-### Environment state (2026-11-18)
+### Environment state (2026-11-23)
 
-| | Staging | Production |
-|---|---|---|
-| Web | Deployed 11/18 from the `site/holo-landing` working tree (= `feat/nmi-cards` app code + team login) | Deployed, but still the **Whop build** |
-| API | `feat/nmi-cards`, NMI sandbox, manual payouts, healthy; team-login secrets set 11/18 | Whop config, **won't boot**; config now NMI + manual; needs live NMI keys then redeploy |
-| Database | Migrated to 0009 | Migrated to 0009, 8 packs seeded, no demo money, admin only |
-| Email | Real (Resend) | Real (Resend) |
-| Google sign-in, MapKit | Off | On |
-| Invites | `ripswildcard@gmail.com` (joined), `akakash.sathish@gmail.com` (pending), `wildcardteam@ripwildcard.com` (joined) | — |
+Production is the only environment (staging was removed 2026-11-23). Test with pretend money on a local
+API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI sandbox keys.
+
+- **Web:** app.ripwildcard.com live, open sign-up (Apple, Google, email).
+- **API:** api.ripwildcard.com live. Deposits off (`PAYMENTS_PROVIDER=none`, Add funds says "Adding funds
+  opens soon."); payouts and ID checks manual (`PAYOUTS_PROVIDER=manual`, `KYC_PROVIDER=manual`).
+- **Left before taking money:** banking and the processor (NMI via PayKings live keys).
+- **Email:** real (Resend). **Google sign-in, MapKit:** on.
 
 ### Deploy commands
 
 ```sh
 # API (Docker Desktop running; its bin first on PATH)
-cd ~/rip-platform/apps/api/deploy && npx -y wrangler@4.156.0 deploy [--env staging]
+cd ~/rip-platform/apps/api/deploy && npx -y wrangler@4.156.0 deploy
 
-# Staging web: MUST include the team-login vars (code is TEAM_LOGIN_CODE in ~/.config/wildcard/staging.env).
-# --mode staging: skips apps/web/.env.production (so no Google sign-in) and its production check.
-cd ~/rip-platform
-VITE_API_BASE_URL=https://api-staging.ripwildcard.com \
-VITE_TEAM_LOGIN_EMAIL=wildcardteam@ripwildcard.com VITE_TEAM_LOGIN_CODE=<code> \
-  pnpm --filter @rip/web build --mode staging
-cd apps/web/deploy && npx -y wrangler@4.156.0 deploy --env staging
+# Web: builds with the MapKit token from ~/.config/wildcard/prod.env and deploys app.ripwildcard.com
+cd ~/rip-platform && tools/deploy/web.sh
 
-# Production web: no team-login vars, ever. The API URL and Google web client id come from the
-# committed apps/web/.env.production (the build fails without them); the MapKit token isn't in
-# the repo, so pass it here or address search is off.
-VITE_MAPKIT_TOKEN=<token> pnpm --filter @rip/web build
-cd apps/web/deploy && npx -y wrangler@4.156.0 deploy
+# Payments on (NMI live keys)
+tools/launch/payments-on.sh
 
 # Marketing site (bump ?v= in all HTML files before any CSS/JS change; the edge caches them 4h)
 rsync -a --delete --exclude refunds.html --exclude shipping.html apps/site/public/ /tmp/wc-site/
 cd apps/site && npx -y wrangler@4.40.0 pages deploy /tmp/wc-site --project-name wildcard --branch main
 
 # Ops against a database (load that env first)
-set -a; source ~/.config/wildcard/staging.env; set +a
+set -a; source ~/.config/wildcard/prod.env; set +a
 cd ~/rip-platform/apps/api && npx tsx src/scripts/ops.ts invite:list
 ```
 
@@ -627,26 +618,17 @@ Gotchas:
 
 ## 10. Testing access
 
-### Staging web app (shareable, test money only)
+### Web
 
-> **https://app-staging.ripwildcard.com**
-> Username **wildcardteam** · Password **wildcardpassword**
-> Tap "Continue with email", type the username in the Email box. No emailed code needed.
-> Test card **4111 1111 1111 1111**, exp **10/29**, any CVC.
-
-- Account `wildcardteam@ripwildcard.com`, onboarded (state NC), balance starts at $0.
-- How it works: the API's App Review fixed-code mechanism (`REVIEW_ACCOUNT_EMAIL` +
-  `REVIEW_ACCOUNT_CODE` secrets on `wildcard-api-staging`), and the staging web build maps the username to
-  that email and enters the code itself (`TeamLogin` in `AccountStep.tsx`). Password still checked;
-  10 tries per address per IP per 15 minutes.
-- If someone gets "Wrong email or password", it's almost always a mistyped password (one tester's
-  attempt had 15 characters; the password is 16).
-- Google sign-in is off on staging. Other people can get their own staging login via `ops invite:add`.
+- No staging and no shared team login (both removed 2026-11-23). Sign up on https://app.ripwildcard.com
+  with Apple, Google or email; deposits are off there for now.
+- Pretend money: run the API and web locally (local Postgres, `PAYMENTS_PROVIDER=fake`).
+- Card flows: point a local API at NMI sandbox keys. Test card **4111 1111 1111 1111**, exp **10/29**, any CVC.
 
 ### iOS
 
-- **TestFlight**: internal group "WildCard team"; latest build **1.0 (5)**, 2026-11-12. The Beta build runs
-  an in-app mock server: fake money ($1,000 start), codes autofill, placeholder photos, resets on cold launch.
+- **TestFlight**: internal group "WildCard team"; latest build **1.0 (5)**, 2026-11-12. The Beta build
+  runs against production (api.ripwildcard.com) since 2026-11-23; builds 1-7 ran an in-app mock server.
 - Debug-only dev login: email `user` / password `pwd` → the seeded demo account (compiled out of Release).
 - Simulator: **"Rip iPhone 17 Pro"** (`C10B9FB0-3DCD-4B7A-BB0C-6D89833D4C5E`) is the only one kept; verify
   layouts there, make components responsive. QA flags: `DEMO_SCREEN`, `DEMO_RARITY`, `DEMO_AUTOPLAY`,
@@ -669,7 +651,7 @@ Gotchas:
 ### Launch engineering
 
 - Production: live NMI keys → redeploy prod API + web from `feat/nmi-cards`; real $ deposit + refund test.
-- Commit the staging team-login change and the site edit; merge the current line back to `main`.
+- Commit the site edit; merge the current line back to `main`.
 - Health checks / alerts on `/health/ready`; database backups with a tested restore; error tracking.
 - Apple Pay / Google Pay in Collect.js; 3-D Secure; move iOS off Coinflow to the live processor.
 - Launch-day site copy: "Join the waitlist" → "Request an invite" / "Enter the vault", "Sign in" link to the

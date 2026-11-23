@@ -58,7 +58,7 @@ const COSTS = loadCosts(readFileSync(new URL('../../../../docs/catalog-prices.cs
  * Product photos by product key (docs/bottle-images.json, built by tools/images/manifest.py), served from
  * IMAGE_BASE_URL (e.g. https://img.ripwildcard.com/bottles). Unset: no photos, and the apps draw
  * each bottle. 'dev/' entries are unlicensed placeholders: production serves them too (Akash,
- * 2026-11-20) but without their "not licensed" credit, which only staging and dev show.
+ * 2026-11-20) but without their "not licensed" credit, which only local development shows.
  */
 const PHOTOS = loadPhotos(process.env.IMAGE_BASE_URL);
 

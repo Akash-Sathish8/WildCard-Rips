@@ -10,7 +10,7 @@
 
 ## Web launch (decided 2026-11-12: web first, real money; invite-only dropped 2026-11-23, sign-up is open)
 
-- [x] Sign in with Apple on the web (Services ID `com.ripwildcard.web` created 2026-11-23): code done on `feat/open-signup` (button hidden until `VITE_APPLE_SERVICES_ID` is set). Needs a Services ID in the Apple developer account (team 6LUH3937N2), grouped with `dev.akash.Rip`, domains app.ripwildcard.com + app-staging.ripwildcard.com, return URLs `https://<domain>/`; then `APPLE_WEB_CLIENT_ID` in apps/api/deploy/wrangler.jsonc (both envs) + `VITE_APPLE_SERVICES_ID` on the web builds, redeploy API then web.
+- [x] Sign in with Apple on the web (Services ID `com.ripwildcard.web` created 2026-11-23): code done on `feat/open-signup` (button hidden until `VITE_APPLE_SERVICES_ID` is set). Needs a Services ID in the Apple developer account (team 6LUH3937N2), grouped with `dev.akash.Rip`, domain app.ripwildcard.com, return URL `https://app.ripwildcard.com/`; then `APPLE_WEB_CLIENT_ID` in apps/api/deploy/wrangler.jsonc + `VITE_APPLE_SERVICES_ID` on the web build, redeploy API then web.
 
 Plan and every decision: the Google Doc "WildCard: Decisions log" and [docs/decisions.md](docs/decisions.md).
 
@@ -18,7 +18,7 @@ Done:
 - [x] API serves the web app: cookie sessions + CSRF guard, CORS, invite-only sign-up (`ops invite:*`), forgot password, re-auth before deletion, Google web client, Coinflow return to the web, bottle photos with credits, lighter pull lists.
 - [x] Session timeouts actually apply on Neon (`options` startup parameter); suite passes on Postgres 18.
 - [x] `@rip/fairness` (browser verifier); `apps/web` foundation (tokens, client, shell); parity harness (`apps/web/parity`).
-- [x] Neon project `wildcard` (ripswildcard@gmail.com): `production` (migrated) + `staging` (own password). Credentials in `~/.config/wildcard/`.
+- [x] Neon project `wildcard` (ripswildcard@gmail.com): `production` (migrated) + `staging` (own password; staging was removed 2026-11-23). Credentials in `~/.config/wildcard/`.
 - [x] Google OAuth web client "WildCard Web"; MapKit JS token (app.ripwildcard.com).
 - [x] Deploy config: `apps/api/deploy` (Worker + Container), Dockerfile (PID 1, migrate under lock), dry-run passes.
 - [x] Private GitHub repo + CI (Actions enabled 2026-11-13).
@@ -31,7 +31,6 @@ Needs a person (cards, logins):
 Engineering, in order:
 - [ ] Finish the web port to pixel parity (in progress: art, packs, collection, wallet + shipping, profile + fairness, onboarding, rip).
 - [ ] R2 bucket `wildcard-img` on img.ripwildcard.com; `tools/images/upload.sh`; seed with `IMAGE_BASE_URL`.
-- [ ] Deploy staging (API + web on app-staging.ripwildcard.com behind Cloudflare Access), end-to-end smoke test, then production API (needs Coinflow live keys) and app.ripwildcard.com.
 - [ ] Health checks / alerts in Cloudflare on `/health/ready`.
 - [ ] Launch day site copy (apps/site): flip the launch switch (see Marketing site below); drop "on iPhone" (meta description, OG, hero eyebrow and note, closing line, FAQ "Adults 18+ on iPhone", "Apple Pay or card"). Terms/Privacy: the website, cookies, Coinflow and Neon as processors, the Delaware C corp as operator (lawyer reviews), bump `TERMS_VERSION`.
 
@@ -44,12 +43,12 @@ All 49 non-pricing findings of [docs/reviews/2026-11-21-local-ultra-review.md](d
 - [x] Staging: DB migrated to 0013, `ops pools:restore` + `ops rebalance` run, API + web deployed (2026-11-21).
 - [x] Site redeployed (dark brand, "Wildcard", `data-phase="waitlist"` launch switch).
 - [x] TestFlight build 1.0 (6) uploaded; ASC app renamed "Wildcard Rips"; SIWA S2S endpoint set to https://api.ripwildcard.com/auth/apple/notifications.
-- [ ] Staging money smoke by a person: NMI sandbox deposit, 30+ minis rips, sell, withdraw (details step → `ops user:kyc`), then refund the deposit in the NMI sandbox and check the reversal + hold.
+- [ ] Money smoke by a person on a local API with NMI sandbox keys: deposit, 30+ minis rips, sell, withdraw (details step → `ops user:kyc`), then refund the deposit in the NMI sandbox and check the reversal + hold.
 - [ ] Production DB: still at 0010 with no pulled entries; run migrations + `pools:restore --dry-run` with the production API deploy.
 - [ ] Robby's favicon file (the site's icon stands in).
 - [ ] Before April 2027: build with Xcode 27 / iOS 27 SDK (Apple warning ITMS-90725 on build 6).
 - [x] Fixed 2026-11-21 (`7fece19`..`b5e8511`, on staging): Terms changes ask again (`TERMS_VERSION` in `apps/api/src/terms.ts`; bump it whenever the Terms change); invite-only no longer points at the site form (attempts are recorded, `ops invite:requests`); 390px pack buy bar above the tab bar; dark NMI card fields (web + iOS); iOS xxxLarge rip panel keeps the market value on screen. Shipped bottles leaving Collection is intended (Akash).
-- [ ] Check the dark card fields during the staging money smoke (not verifiable without entering details).
+- [ ] Check the dark card fields during the local money smoke (not verifiable without entering details).
 
 ## Volatility: Steady / Classic / Wild (built 2026-11-21, uncommitted)
 
@@ -58,8 +57,8 @@ pack and price. Solver: `packages/core/src/packs/volatility.ts` (κ steady 1.5, 
 is the original solver, unchanged). Weights in `pool_entries.weight` / `weight_steady` /
 `weight_wild`; `pulls.volatility` records the level; proofs verify from the snapshot as before.
 
-- [ ] Run migration `0012_volatility`, then `pnpm --filter @rip/api ops rebalance` on staging and
-      production (Steady/Wild show as unavailable until solved). Order: 0011, 0012, rebalance, API, web/iOS.
+- [x] Run migration `0012_volatility`, then `pnpm --filter @rip/api ops rebalance` on production
+      (done 2026-11-23 with 0010 -> 0013; Steady/Wild show as unavailable until solved). Order: 0011, 0012, rebalance, API, web/iOS.
 - [ ] Wild pays 92%: house edge 8% on Wild rips (vs 10%). Watch the mix in reports.
 - [ ] Counsel: a player-chosen risk level is the kind of thing they flagged as slot-like (ships on, Akash's call 2026-11-21).
 - [ ] Web e2e not re-run; unit/API/iOS tests pass.
@@ -71,7 +70,7 @@ Adding a product type = `pnpm new:category <id> "<Name>" <noun> <nouns>`, fill i
 (ItemDisplay, CategoryManifest, ArtKind).
 
 - [ ] Run migration `0011_pack_shelf` (packs.audience enum -> packs.shelf text, backfilled) on
-      rip_dev, staging and production. Deploy order: API + migration first, then web and iOS.
+      rip_dev and production (production done 2026-11-23). Deploy order: API + migration first, then web and iOS.
       rip_dev was left unmigrated on purpose (another session's API was running on it).
 - [ ] Older iOS builds still read the deprecated `audience` field; drop it from the API once
       every TestFlight/App Store build reads `shelf`.
@@ -83,13 +82,13 @@ Adding a product type = `pnpm new:category <id> "<Name>" <noun> <nouns>`, fill i
 
 ## Daily reprice (built 2026-11-20)
 
-Running: staging API cron (every 5 min tick; daily reprice after 13:00 UTC). Production DB repriced by hand; its job starts when the production API deploys. Commands: `ops catalog:link`, `ops reprice --feed <csv> [--dry-run] [--accept-moves]`, `ops rebalance`, `ops price:override <key> <usd> <reason>`. Plan: `~/.claude/plans/harmonic-cuddling-robin.md`.
+Runs on the production API cron (every 5 min tick; daily reprice after 13:00 UTC) since the production API deploy; before that the production DB was repriced by hand. Commands: `ops catalog:link`, `ops reprice --feed <csv> [--dry-run] [--accept-moves]`, `ops rebalance`, `ops price:override <key> <usd> <reason>`. Plan: `~/.claude/plans/harmonic-cuddling-robin.md`.
 
 - [ ] **Dropship account** (FragranceX dropship recommended; Perfumebox as a second source). Then write its feed adapter (emits `FeedRow`s) and set `PRICE_FEED` + credentials on the API Worker. Until then the daily run only rebalances on current prices.
 - [ ] Production: `wrangler secret put JOB_SECRET` (new value, keep it in `~/.config/wildcard/prod.env`) when the production API is deployed.
 - [ ] Price the 29 pulled products: the dropship feed will cover most; vintage Aventus 2010/2014, Dior Homme 2006 (unboxed) and the Le Male tester need `ops price:override`.
 - [x] Fixed odds with replacement (decision 2026-11-14, built 2026-11-21): a pull keeps its pool entry and hands the buyer a new unit of the bottle; purchases pin an odds version (`ODDS_CHANGED`).
-- [ ] After the API deploys: back up, then `ops pools:restore --dry-run`, `ops pools:restore` and `ops rebalance` on rip_dev, staging and production, to refill the pools the old depleting draw emptied.
+- [ ] After the API deploys: back up, then `ops pools:restore --dry-run`, `ops pools:restore` and `ops rebalance` on rip_dev and production, to refill the pools the old depleting draw emptied.
 - [ ] No repeats (decision 2026-11-14): not built. It changes per-user outcomes and EV and needs a spec (value groups, proof fields) first.
 
 ## Vault v4 (built 2026-11-19, branch `feat/vault-v4`, uncommitted)
@@ -171,8 +170,9 @@ Everything between today's internal TestFlight and a public App Store launch, in
 App Store Connect app **"Wildcard Rips"** (id 6833111378; renamed from "WildCard Rips" 2026-11-21), bundle `dev.akash.Rip`, SKU `wildcard-ios`.
 Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10; latest 1.0 (9) on 2026-11-22 (design review round 4, branch polish/round-4).
 
-The **Beta** configuration (what Archive builds) runs LIVE against staging (api-staging.ripwildcard.com) since build 8:
-real Apple, Google and email sign-in, open sign-up since 2026-11-23 (`INVITE_ONLY` false; `ops invite:*` only matter if it's switched back on), NMI sandbox money (test card 4111 1111 1111 1111). Builds 1-7 ran the in-app mock server. Release stays prod.
+The **Beta** configuration (what Archive builds) runs LIVE against production (api.ripwildcard.com) since 2026-11-23 (from build 8 until then it ran against staging, now removed):
+real Apple, Google and email sign-in, open sign-up (`INVITE_ONLY` false; `ops invite:*` only matter if it's switched back on), deposits off until payments are turned on. Builds 1-7 ran the in-app mock server. Release stays prod.
+Test pretend-money flows on a local API instead (`PAYMENTS_PROVIDER=fake`).
 Internal testers only: the photos are unlicensed, and external testing needs Beta App Review.
 
 To upload a new build: bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`, then

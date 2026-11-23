@@ -50,20 +50,6 @@ const DevLogin = {
   },
 };
 
-/**
- * Staging only: a shared team login. Typing the email's name part (e.g. "wildcardteam") signs in
- * as that account, and its fixed code (the API's REVIEW_ACCOUNT_CODE) is entered for you, so no
- * inbox is needed. The password is still checked by the API. Unset in production builds.
- */
-const TeamLogin = {
-  email: import.meta.env.VITE_TEAM_LOGIN_EMAIL?.trim().toLowerCase() ?? '',
-  code: import.meta.env.VITE_TEAM_LOGIN_CODE ?? '',
-  matches(input: string) {
-    const name = input.trim().toLowerCase();
-    return Boolean(this.email && this.code) && (name === this.email || name === this.email.split('@')[0]);
-  },
-};
-
 /** Stagger index for the entrance (Motion.entrance's `index`). */
 const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
@@ -127,7 +113,7 @@ export function AccountStep() {
   /** Back on the email step after a wrong password: land in the password field, not the email. */
   const focusPassword = useRef(false);
 
-  const normalizedEmail = TeamLogin.matches(email) ? TeamLogin.email : email.trim().toLowerCase();
+  const normalizedEmail = email.trim().toLowerCase();
 
   const begin = (m: Method) => {
     workingRef.current = m;
@@ -223,7 +209,7 @@ export function AccountStep() {
   // MARK: Email
 
   const canSendCode =
-    DevLogin.matches(email, password) || ((email.includes('@') || TeamLogin.matches(email)) && password.length > 0);
+    DevLogin.matches(email, password) || (email.includes('@') && password.length > 0);
 
   const sendCode = async () => {
     if (workingRef.current || !canSendCode) return;
@@ -234,10 +220,6 @@ export function AccountStep() {
         return;
       }
       const res = await api.startEmailAuth(normalizedEmail, password);
-      if (TeamLogin.matches(email)) {
-        await signedIn((await api.verifyEmailAuth(normalizedEmail, TeamLogin.code)).user);
-        return;
-      }
       // The local API hands back the code (no inbox in development).
       setCode(res.devCode ?? '');
       switchTo('code');

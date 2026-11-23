@@ -51,11 +51,15 @@ const app = await buildApp({
   payments: activePayments,
   paymentProviders,
   email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!) : consoleEmailSender((m) => app.log.info(m)),
-  identity: jwtIdentityVerifier({ appleAudience: env.APPLE_BUNDLE_ID, googleAudiences: googleAudiences(env) }),
+  identity: jwtIdentityVerifier({
+    appleAudiences: [env.APPLE_BUNDLE_ID, ...(env.APPLE_WEB_CLIENT_ID ? [env.APPLE_WEB_CLIENT_ID] : [])],
+    googleAudiences: googleAudiences(env),
+  }),
   appleTokens:
     env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY
       ? appleTokenClient({ clientId: env.APPLE_BUNDLE_ID, teamId: env.APPLE_TEAM_ID, keyId: env.APPLE_KEY_ID, privateKey: env.APPLE_PRIVATE_KEY })
       : null,
+  appleWebClientId: env.APPLE_WEB_CLIENT_ID,
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
   coinflowWebhookKey: env.COINFLOW_WEBHOOK_KEY,

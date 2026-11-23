@@ -79,6 +79,11 @@ const EnvSchema = z.object({
   /** Sign in with Apple audience: the iOS bundle id. */
   APPLE_BUNDLE_ID: z.string().min(1).default('dev.akash.Rip'),
   /**
+   * Sign in with Apple on the web: the Services ID (Developer account > Identifiers > Services IDs)
+   * the web app signs in with. Unset: Apple sign-in is iOS only.
+   */
+  APPLE_WEB_CLIENT_ID: optional(z.string().min(1)),
+  /**
    * Sign in with Apple key (Developer account > Keys), used to revoke a user's access when
    * they delete their account. All three or none: team id, key id, and the .p8 contents.
    */

@@ -1,6 +1,6 @@
 /**
  * Port of apps/ios/Rip/Features/Onboarding/AccountStep.swift: create an account or sign in.
- * On the web it's Google and email (Sign in with Apple is iOS only); email is a password, then a
+ * On the web it's Apple (when VITE_APPLE_SERVICES_ID is set), Google and email; email is a password, then a
  * 6-digit code. A wrong password is only reported after the code (the API never says up front
  * whether an email has an account), and sends the user back to the password. "Forgot?" (email →
  * 8-digit code + new password) and the invite gate (INVITE_REQUIRED, from Google) as on iOS.
@@ -15,6 +15,8 @@ import { Motion } from '../vault/curves';
 import { BrandHero } from './BrandHero';
 import { takeOutcome } from './google';
 import { GoogleButton } from './GoogleButton';
+import { AppleButton, type AppleCredential } from './AppleButton';
+import { APPLE_SERVICES_ID } from './apple';
 import { GOOGLE_CLIENT_ID } from './google';
 import { ExclamationCircleFill } from './icons';
 import { LINKS } from './links';
@@ -22,7 +24,7 @@ import './auth.css';
 
 
 type Mode = 'providers' | 'email' | 'code' | 'forgot' | 'reset' | 'invite';
-type Method = 'google' | 'email';
+type Method = 'apple' | 'google' | 'email';
 
 const PASSWORD_MIN = 8;
 /** Sign-in codes are 6 digits, reset codes 8. */
@@ -188,6 +190,21 @@ export function AccountStep() {
     await didSignIn(user);
   };
 
+  // MARK: Apple
+
+  const apple = async (credential: AppleCredential) => {
+    if (workingRef.current) return;
+    begin('apple');
+    try {
+      const res = await api.signInWithApple(credential);
+      await signedIn(res.user);
+    } catch (e) {
+      fail(e);
+    } finally {
+      end();
+    }
+  };
+
   // MARK: Google
 
   const google = async (idToken: string, rawNonce: string) => {
@@ -343,18 +360,24 @@ export function AccountStep() {
         <div key={mode} className="acct-actions enter swap" style={stagger(3)}>
           {mode === 'providers' && (
             <div className="acct-stack">
+              <AppleButton
+                loading={working === 'apple'}
+                disabled={working !== null}
+                onCredential={(c) => void apple(c)}
+                onError={(m) => setError(m)}
+              />
               <GoogleButton
                 loading={working === 'google'}
                 disabled={working !== null}
                 onCredential={(token, nonce) => void google(token, nonce)}
                 onError={(m) => setError(m)}
               />
-              {GOOGLE_CLIENT_ID ? (
+              {GOOGLE_CLIENT_ID || APPLE_SERVICES_ID ? (
                 <button type="button" className="acct-text-btn strong" disabled={working !== null} onClick={() => switchTo('email')}>
                   Continue with email
                 </button>
               ) : (
-                // Email is the only way in (no Google client here): it is the main action, not a link.
+                // Email is the only way in (no Apple or Google client here): it is the main action, not a link.
                 <PrimaryButton disabled={working !== null} onClick={() => switchTo('email')}>
                   Continue with email
                 </PrimaryButton>

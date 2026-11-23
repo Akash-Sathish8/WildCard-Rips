@@ -533,11 +533,31 @@ export async function revokeSession(db: Db, token: string, now: Date): Promise<v
 // Sign in with Apple upkeep
 // ---------------------------------------------------------------------------
 
+/**
+ * A stored Apple refresh token and the client it was issued to (revoking needs the same one).
+ * Older rows hold the bare token: those came from the iOS app (`clientId` undefined).
+ */
+export interface AppleRefreshToken {
+  token: string;
+  clientId?: string;
+}
+
+export function encodeAppleRefreshToken(t: AppleRefreshToken): string {
+  return t.clientId ? JSON.stringify({ c: t.clientId, t: t.token }) : t.token;
+}
+
+export function decodeAppleRefreshToken(stored: string): AppleRefreshToken {
+  if (!stored.startsWith('{')) return { token: stored };
+  const { c, t } = JSON.parse(stored) as { c?: unknown; t?: unknown };
+  if (typeof t !== 'string') throw new Error('Unreadable Apple refresh token');
+  return typeof c === 'string' ? { token: t, clientId: c } : { token: t };
+}
+
 /** Keep the Apple refresh token (encrypted) so it can be revoked if the account is deleted. */
-export async function saveAppleRefreshToken(ctx: CoreContext, subject: string, refreshToken: string): Promise<void> {
+export async function saveAppleRefreshToken(ctx: CoreContext, subject: string, refresh: AppleRefreshToken): Promise<void> {
   await ctx.db
     .update(schema.authIdentities)
-    .set({ refreshTokenEnc: encryptSecret(refreshToken, ctx.seedKey) })
+    .set({ refreshTokenEnc: encryptSecret(encodeAppleRefreshToken(refresh), ctx.seedKey) })
     .where(and(eq(schema.authIdentities.provider, 'apple'), eq(schema.authIdentities.subject, subject)));
 }
 

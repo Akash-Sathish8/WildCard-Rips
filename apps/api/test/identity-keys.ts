@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTPayload } from 'jose';
-import { jwtIdentityVerifier, type AppleTokenClient, type IdentityVerifier } from '../src/identity';
+import { jwtIdentityVerifier, type AppleClient, type AppleTokenClient, type IdentityVerifier } from '../src/identity';
 
 export const APPLE_AUD = 'dev.akash.Rip';
+export const APPLE_WEB_AUD = 'com.ripwildcard.web';
 export const GOOGLE_AUD = 'test-client.apps.googleusercontent.com';
 export const GOOGLE_WEB_AUD = 'test-web-client.apps.googleusercontent.com';
 
@@ -12,7 +13,7 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
   const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'RS256' };
   const keys = createLocalJWKSet({ keys: [jwk] });
   const verifier: IdentityVerifier = jwtIdentityVerifier({
-    appleAudience: APPLE_AUD,
+    appleAudiences: [APPLE_AUD, APPLE_WEB_AUD],
     googleAudiences: opts.google === false ? [] : [GOOGLE_AUD, GOOGLE_WEB_AUD],
     appleKeys: keys,
     googleKeys: keys,
@@ -54,15 +55,23 @@ export async function testIdentity(opts: { google?: boolean } = {}) {
 
 /** Stands in for Apple's token endpoints and records what was asked of it. */
 export function fakeAppleTokens() {
-  const calls = { exchanged: [] as string[], revoked: [] as string[] };
+  const calls = {
+    exchanged: [] as string[],
+    revoked: [] as string[],
+    /** Per call, the client asked for (undefined = the iOS app's default). */
+    exchangeClients: [] as (AppleClient | undefined)[],
+    revokeClients: [] as (string | undefined)[],
+  };
   const client: AppleTokenClient = {
-    async exchangeCode(code) {
+    async exchangeCode(code, appleClient) {
       if (code === 'bad-code') throw new Error('invalid_grant');
       calls.exchanged.push(code);
+      calls.exchangeClients.push(appleClient);
       return `refresh-for-${code}`;
     },
-    async revoke(refreshToken) {
+    async revoke(refreshToken, clientId) {
       calls.revoked.push(refreshToken);
+      calls.revokeClients.push(clientId);
     },
   };
   return { client, calls };

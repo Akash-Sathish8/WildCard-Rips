@@ -11,7 +11,7 @@ import { normalizeUsername } from '../src/community';
 import { cloudflareClientIp, cloudflareGeoProvider, fakePayments, headerGeoProvider, resendEmailSender } from '../src/providers';
 import { loadEnv } from '../src/env';
 import { buildRegistry } from '../src/registry';
-import { fakeAppleTokens, testIdentity } from './identity-keys';
+import { APPLE_WEB_AUD, fakeAppleTokens, testIdentity } from './identity-keys';
 
 const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
@@ -39,6 +39,7 @@ beforeAll(async () => {
     email: { name: 'test', async sendLoginCode() {} },
     identity: ids.verifier,
     appleTokens: appleTokens.client,
+    appleWebClientId: APPLE_WEB_AUD,
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
     emailAuthPerIp: 1000, // every test signs in from the same address
@@ -524,6 +525,31 @@ describe('Deleting an account', () => {
     expect(again.statusCode).toBe(200);
     expect(again.json().user.id).not.toBe(signedIn.json().user.id);
     expect(again.json().user.onboardedAt).toBeNull();
+  });
+
+  it('signs in from the web with the Services ID, and revokes with it too', async () => {
+    const sub = `apple-${randomUUID()}`;
+    const claims = { sub, email: `${sub}@privaterelay.appleid.com`, email_verified: 'true' };
+    // The same Apple ID on iOS first: the web sign-in reaches that account.
+    const onIos = await appleSignIn(claims);
+    const { identityToken, rawNonce } = await ids.apple(claims, { aud: APPLE_WEB_AUD });
+    const redirectUri = 'https://app.ripwildcard.com/';
+    const onWeb = await app.inject({
+      method: 'POST',
+      url: '/auth/apple',
+      headers: REGION,
+      payload: { identityToken, rawNonce, authorizationCode: `web-${sub}`, redirectUri },
+    });
+    expect(onWeb.statusCode).toBe(200);
+    expect(onWeb.json().user.id).toBe(onIos.json().user.id);
+    const i = appleTokens.calls.exchanged.indexOf(`web-${sub}`);
+    expect(appleTokens.calls.exchangeClients[i]).toEqual({ clientId: APPLE_WEB_AUD, redirectUri });
+
+    const res = await app.inject({ method: 'DELETE', url: '/me', headers: auth(onWeb.json().token) });
+    expect(res.statusCode).toBe(200);
+    const r = appleTokens.calls.revoked.indexOf(`refresh-for-web-${sub}`);
+    expect(r).toBeGreaterThanOrEqual(0);
+    expect(appleTokens.calls.revokeClients[r]).toBe(APPLE_WEB_AUD);
   });
 
   it('still signs in when Apple refuses the authorization code', async () => {

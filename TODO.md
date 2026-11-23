@@ -1,6 +1,8 @@
 # Wildcard to-do
 
-## Web launch (decided 2026-11-12: web first, invite-only, real money)
+## Web launch (decided 2026-11-12: web first, real money; invite-only dropped 2026-11-23, sign-up is open)
+
+- [ ] Sign in with Apple on the web: code done on `feat/open-signup` (button hidden until `VITE_APPLE_SERVICES_ID` is set). Needs a Services ID in the Apple developer account (team 6LUH3937N2), grouped with `dev.akash.Rip`, domains app.ripwildcard.com + app-staging.ripwildcard.com, return URLs `https://<domain>/`; then `APPLE_WEB_CLIENT_ID` in apps/api/deploy/wrangler.jsonc (both envs) + `VITE_APPLE_SERVICES_ID` on the web builds, redeploy API then web.
 
 Plan and every decision: the Google Doc "WildCard: Decisions log" and [docs/decisions.md](docs/decisions.md).
 
@@ -162,8 +164,7 @@ App Store Connect app **"Wildcard Rips"** (id 6833111378; renamed from "WildCard
 Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10; latest 1.0 (9) on 2026-11-22 (design review round 4, branch polish/round-4).
 
 The **Beta** configuration (what Archive builds) runs LIVE against staging (api-staging.ripwildcard.com) since build 8:
-real Apple, Google and email sign-in, invite-only (`ops invite:add <email>` with staging.env; `ops invite:requests` lists
-who tried), NMI sandbox money (test card 4111 1111 1111 1111). Builds 1-7 ran the in-app mock server. Release stays prod.
+real Apple, Google and email sign-in, open sign-up since 2026-11-23 (`INVITE_ONLY` false; `ops invite:*` only matter if it's switched back on), NMI sandbox money (test card 4111 1111 1111 1111). Builds 1-7 ran the in-app mock server. Release stays prod.
 Internal testers only: the photos are unlicensed, and external testing needs Beta App Review.
 
 To upload a new build: bump `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`, then

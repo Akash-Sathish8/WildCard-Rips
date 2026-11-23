@@ -19,6 +19,11 @@ export interface VerifiedIdentity {
   emailAuthoritative: boolean;
   givenName: string | null;
   familyName: string | null;
+  /**
+   * Apple only: the client the token was issued to (`aud`), the iOS bundle id or the web's
+   * Services ID. Apple's token endpoints need the same client id for that sign-in's code.
+   */
+  clientId?: string;
 }
 
 /** What Apple tells our server about a Sign in with Apple account, outside of any sign-in. */
@@ -41,8 +46,8 @@ const APPLE_ISSUER = 'https://appleid.apple.com';
 const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 
 export interface JwtIdentityOptions {
-  /** Apple `aud`: the app's bundle id. */
-  appleAudience: string;
+  /** Apple `aud`: the app's bundle id, then the web's Services ID if there is one. */
+  appleAudiences: readonly string[];
   /** Google `aud`: the OAuth client ids of the apps (iOS, web). Empty turns Google sign-in off. */
   googleAudiences: readonly string[];
   /** Overridable for tests; default to the providers' published key sets. */
@@ -89,9 +94,10 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
 
   return {
     async verifyApple(identityToken, rawNonce) {
-      const p = await verify(identityToken, appleKeys, APPLE_ISSUER, opts.appleAudience);
+      const p = await verify(identityToken, appleKeys, APPLE_ISSUER, [...opts.appleAudiences]);
       checkNonce(p, rawNonce);
       if (!p.sub) throw rejected();
+      const aud = Array.isArray(p.aud) ? p.aud[0] : p.aud;
       const appleEmail = str(p.email)?.toLowerCase() ?? null;
       return {
         provider: 'apple',
@@ -102,11 +108,12 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
         emailAuthoritative: true,
         givenName: null,
         familyName: null,
+        clientId: aud,
       };
     },
 
     async verifyAppleNotification(payload) {
-      const p = await verify(payload, appleKeys, APPLE_ISSUER, opts.appleAudience);
+      const p = await verify(payload, appleKeys, APPLE_ISSUER, [...opts.appleAudiences]);
       let event: unknown = p.events;
       // Apple sends `events` as a JSON string.
       if (typeof event === 'string') {
@@ -147,15 +154,24 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
 // (App Store Review Guideline 5.1.1(v)).
 // ---------------------------------------------------------------------------
 
+/**
+ * Which Apple client a code or refresh token belongs to. Omitted: the iOS app (`clientId` of the
+ * options). The web's Services ID also needs the redirect URI its sign-in was started with.
+ */
+export interface AppleClient {
+  clientId: string;
+  redirectUri?: string;
+}
+
 export interface AppleTokenClient {
   /** Trade a sign-in's one-time authorization code for a refresh token. */
-  exchangeCode(authorizationCode: string): Promise<string>;
+  exchangeCode(authorizationCode: string, client?: AppleClient): Promise<string>;
   /** Invalidate a refresh token: the app disappears from the user's Sign in with Apple list. */
-  revoke(refreshToken: string): Promise<void>;
+  revoke(refreshToken: string, clientId?: string): Promise<void>;
 }
 
 export interface AppleTokenOptions {
-  /** The app's bundle id. */
+  /** The app's bundle id: the default client. */
   clientId: string;
   teamId: string;
   /** Id of the Sign in with Apple key (.p8) from the developer account. */
@@ -174,32 +190,34 @@ export function appleTokenClient(opts: AppleTokenOptions): AppleTokenClient {
   const key = importPKCS8(opts.privateKey.replace(/\\n/g, '\n').trim(), 'ES256');
 
   /** Apple's "client secret" is a short-lived JWT signed with the team's key. */
-  async function clientSecret(): Promise<string> {
+  async function clientSecret(clientId: string): Promise<string> {
     const iat = Math.floor((opts.now?.() ?? new Date()).getTime() / 1000);
     return new SignJWT({})
       .setProtectedHeader({ alg: 'ES256', kid: opts.keyId })
       .setIssuer(opts.teamId)
-      .setSubject(opts.clientId)
+      .setSubject(clientId)
       .setAudience(APPLE_ISSUER)
       .setIssuedAt(iat)
       .setExpirationTime(iat + 300)
       .sign(await key);
   }
 
-  async function post(url: string, fields: Record<string, string>): Promise<Response> {
-    const body = new URLSearchParams({ client_id: opts.clientId, client_secret: await clientSecret(), ...fields });
+  async function post(url: string, clientId: string, fields: Record<string, string>): Promise<Response> {
+    const body = new URLSearchParams({ client_id: clientId, client_secret: await clientSecret(clientId), ...fields });
     return doFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
   }
 
   return {
-    async exchangeCode(authorizationCode) {
-      const res = await post(APPLE_TOKEN_URL, { grant_type: 'authorization_code', code: authorizationCode });
+    async exchangeCode(authorizationCode, client) {
+      const fields: Record<string, string> = { grant_type: 'authorization_code', code: authorizationCode };
+      if (client?.redirectUri) fields.redirect_uri = client.redirectUri;
+      const res = await post(APPLE_TOKEN_URL, client?.clientId ?? opts.clientId, fields);
       const json = (await res.json().catch(() => ({}))) as { refresh_token?: string; error?: string };
       if (!res.ok || !json.refresh_token) throw new Error(`Apple token exchange failed: ${json.error ?? res.status}`);
       return json.refresh_token;
     },
-    async revoke(refreshToken) {
-      const res = await post(APPLE_REVOKE_URL, { token: refreshToken, token_type_hint: 'refresh_token' });
+    async revoke(refreshToken, clientId) {
+      const res = await post(APPLE_REVOKE_URL, clientId ?? opts.clientId, { token: refreshToken, token_type_hint: 'refresh_token' });
       if (!res.ok) throw new Error(`Apple token revocation failed: ${res.status}`);
     },
   };

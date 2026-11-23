@@ -116,6 +116,8 @@ export const api = {
   startEmailAuth: (email: string, password: string) =>
     send<{ ok: true; devCode?: string }>('POST', '/auth/email/start', { body: { email, password }, authed: false }),
   verifyEmailAuth: (email: string, code: string) => send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code }, authed: false }),
+  signInWithApple: (body: { identityToken: string; rawNonce: string; authorizationCode: string; redirectUri: string; firstName?: string; lastName?: string }) =>
+    send<{ user: User }>('POST', '/auth/apple', { body, authed: false }),
   signInWithGoogle: (idToken: string, rawNonce: string) => send<{ user: User }>('POST', '/auth/google', { body: { idToken, rawNonce }, authed: false }),
   startPasswordReset: (email: string) => send<{ ok: true; devCode?: string }>('POST', '/auth/password/reset/start', { body: { email }, authed: false }),
   finishPasswordReset: (email: string, code: string, newPassword: string) =>

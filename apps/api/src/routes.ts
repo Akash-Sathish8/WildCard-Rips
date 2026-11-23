@@ -51,6 +51,7 @@ import {
   normalizeEmail,
   revokeSession,
   saveAppleRefreshToken,
+  decodeAppleRefreshToken,
   signInWithIdentity,
   startEmailLogin,
   startPasswordReset,
@@ -319,6 +320,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
           firstName: NamePart.optional(),
           lastName: NamePart.optional(),
           authorizationCode: z.string().min(1).max(2048).optional(),
+          /** Web only: the redirect URI the sign-in was started with (Apple's code exchange checks it). */
+          redirectUri: z.string().url().max(512).optional(),
         }),
       },
     },
@@ -331,7 +334,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       // Sign-in itself doesn't depend on it, so a failure here is logged, not returned.
       if (req.body.authorizationCode && deps.appleTokens) {
         try {
-          await saveAppleRefreshToken(ctx, identity.subject, await deps.appleTokens.exchangeCode(req.body.authorizationCode));
+          // The web's Services ID needs its own client id (and redirect URI) for the exchange.
+          const client = deps.appleWebClientId && identity.clientId === deps.appleWebClientId ? identity.clientId : undefined;
+          const token = await deps.appleTokens.exchangeCode(req.body.authorizationCode, client ? { clientId: client, redirectUri: req.body.redirectUri } : undefined);
+          await saveAppleRefreshToken(ctx, identity.subject, { token, clientId: client });
         } catch (err) {
           req.log.warn({ err }, 'Apple authorization code exchange failed');
         }
@@ -402,7 +408,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     for (const enc of deleted.appleRefreshTokens) {
       try {
         if (!deps.appleTokens) throw new Error('Sign in with Apple key is not configured');
-        await deps.appleTokens.revoke(decryptSecret(enc, ctx.seedKey));
+        const refresh = decodeAppleRefreshToken(decryptSecret(enc, ctx.seedKey));
+        await deps.appleTokens.revoke(refresh.token, refresh.clientId);
       } catch (err) {
         req.log.error({ err }, 'Apple token revocation failed');
         await ctx.alerts.send({ severity: 'warning', code: 'APPLE_REVOKE_FAILED', message: 'Could not revoke an Apple token for a deleted account', data: { userId: user.id } });

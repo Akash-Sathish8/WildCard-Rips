@@ -185,6 +185,28 @@
   text-decoration: underline;
 }
 
+/* "Continue with Apple": Apple's white style (HIG) on the dark page, as on iOS. */
+.btn-apple {
+  background: #fff;
+  color: #000;
+}
+.btn-apple:active:not(:disabled) {
+  background: #e8e8ed;
+}
+.btn-apple:disabled:not([aria-busy='true']) {
+  opacity: 0.5;
+  cursor: default;
+}
+.apple-btn-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.apple-btn-label svg {
+  flex: none;
+  margin-top: -2px;
+}
+
 /* "Continue with Google": our secondary button with Google's G. */
 .google-btn-label {
   display: flex;

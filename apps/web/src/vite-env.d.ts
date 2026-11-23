@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_DEV_REGION?: string;
   /** Google OAuth web client id (the OpenID Connect popup). Unset hides "Continue with Google". */
   readonly VITE_GOOGLE_CLIENT_ID?: string;
+  /** Sign in with Apple Services ID (the API's APPLE_WEB_CLIENT_ID). Unset hides "Continue with Apple". */
+  readonly VITE_APPLE_SERVICES_ID?: string;
   /** MapKit JS token (domain-restricted). Unset: the address form has no suggestions. */
   readonly VITE_MAPKIT_TOKEN?: string;
   /** Staging only: the shared team account (the API's REVIEW_ACCOUNT_EMAIL). Its name part works as a username. */

@@ -2,12 +2,12 @@
 #
 # CSP: scripts only from this origin and MapKit JS (address suggestions); the API (production or
 # staging), Apple's search endpoints and the photo CDN (glass/AR read pixels) for fetch; bottle photos from img.ripwildcard.com. No
-# frames except NMI's card fields (Collect.js: secure.nmi.com, and sandbox.nmi.com for staging; change the host
+# frames except NMI's card fields (Sign in with Apple's JS loads from appleid.cdn-apple.com and works in a popup) (Collect.js: secure.nmi.com, and sandbox.nmi.com for staging; change the host
 # if the gateway is white-labelled): Google sign-in is a popup and Coinflow a full-page redirect. Cloudflare Web
 # Analytics (injected by the zone; cookie-free) may load its beacon and report. Inline style
 # attributes are allowed (React sets them); inline scripts are not.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://secure.nmi.com https://sandbox.nmi.com https://cdn.apple-mapkit.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://secure.nmi.com https://sandbox.nmi.com; img-src 'self' data: blob: https://img.ripwildcard.com https://secure.nmi.com https://sandbox.nmi.com; font-src 'self' data:; connect-src 'self' https://img.ripwildcard.com https://secure.nmi.com https://sandbox.nmi.com https://api.ripwildcard.com https://api-staging.ripwildcard.com https://*.apple-mapkit.com https://*.ls.apple.com https://cloudflareinsights.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src https://secure.nmi.com https://sandbox.nmi.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://appleid.cdn-apple.com https://secure.nmi.com https://sandbox.nmi.com https://cdn.apple-mapkit.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://secure.nmi.com https://sandbox.nmi.com; img-src 'self' data: blob: https://img.ripwildcard.com https://secure.nmi.com https://sandbox.nmi.com; font-src 'self' data:; connect-src 'self' https://img.ripwildcard.com https://secure.nmi.com https://sandbox.nmi.com https://api.ripwildcard.com https://api-staging.ripwildcard.com https://*.apple-mapkit.com https://*.ls.apple.com https://cloudflareinsights.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src https://secure.nmi.com https://sandbox.nmi.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()

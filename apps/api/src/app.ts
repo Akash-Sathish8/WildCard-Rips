@@ -26,6 +26,8 @@ export interface AppDeps {
   identity: IdentityVerifier;
   /** Apple token exchange and revocation. Null until the Sign in with Apple key is configured. */
   appleTokens?: AppleTokenClient | null;
+  /** The web's Sign in with Apple Services ID (APPLE_WEB_CLIENT_ID), if Apple is offered on the web. */
+  appleWebClientId?: string;
   sessionSecret: string;
   /** Return login codes in the response (console email, non-production). */
   exposeDevCodes: boolean;

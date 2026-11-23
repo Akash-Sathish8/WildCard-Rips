@@ -710,3 +710,22 @@
     --side: min(100cqw - 48px, 30cqh);
   }
 }
+
+/* The proof card's hash: two 32-character mono lines that always fit the card (SE is 220pt wide). */
+.hiw-card {
+  container-type: inline-size;
+}
+.hiw-card .prf-line {
+  font-size: min(var(--text-footnote), calc(100cqw / 19.6));
+}
+
+/* Wide, tall windows: the short form and its button sit in the middle of the window, not under the bar. */
+@media (min-width: 768px) and (min-height: 700px) {
+  .ob-screen > .ob-form {
+    margin-top: auto;
+  }
+  .ob-screen > .ob-form + .ob-footer {
+    margin-bottom: auto;
+    padding-bottom: 96px;
+  }
+}

@@ -420,3 +420,34 @@ button.ig-row:active:not(:disabled) {
   padding-top: calc(2px / 3);
   padding-bottom: 0;
 }
+
+/* No payment processor yet: the Add funds sheet says so. */
+.deposits-closed {
+  align-items: center;
+  text-align: center;
+}
+.deposits-closed-mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin: 8px auto 4px;
+  border-radius: 50%;
+  color: var(--accent, var(--positive));
+  background: color-mix(in srgb, var(--positive) 14%, transparent);
+}
+.deposits-closed-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-title3, 20px);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+.deposits-closed .ios-sheet-note {
+  max-width: 34ch;
+  margin: 0 auto;
+}
+.deposits-closed .sheet-cta {
+  align-self: stretch;
+}

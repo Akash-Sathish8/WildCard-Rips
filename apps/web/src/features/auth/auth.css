@@ -339,3 +339,51 @@
     height: 40px;
   }
 }
+
+/* Short phones (iPhone SE): a smaller hero, so the title, buttons and footer fit without scrolling. */
+@media (max-width: 767px) and (max-height: 700px) {
+  .acct-hero {
+    height: min(calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 0.3), 300px);
+  }
+  .acct-title {
+    font-size: 30px;
+    line-height: 33px;
+  }
+}
+
+/*
+ * Laptops and landscape tablets: the hero and the sign-in options side by side, like the
+ * site's hero, instead of a phone column in the middle of the window.
+ */
+@media (min-width: 1024px) and (min-height: 560px) {
+  .acct.has-hero {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(40px, 6vw, 120px);
+    padding: 48px clamp(32px, 5vw, 96px);
+  }
+  .acct.has-hero .acct-hero-frame {
+    align-self: center;
+    flex: 0 1 560px;
+  }
+  .acct.has-hero .acct-hero {
+    width: 100%;
+    height: min(520px, 68vh);
+  }
+  .acct.has-hero .acct-column {
+    width: min(420px, 40vw);
+  }
+  .acct.has-hero .acct-title {
+    font-size: clamp(40px, 3.4vw, 52px);
+    line-height: 1.04;
+  }
+  .acct.has-hero .acct-subtitle {
+    margin-top: 14px;
+    font-size: 17px;
+    line-height: 24px;
+  }
+  .acct.has-hero .acct-footer {
+    text-align: left;
+  }
+}

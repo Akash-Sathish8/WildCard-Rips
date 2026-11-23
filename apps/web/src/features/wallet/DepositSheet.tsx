@@ -77,11 +77,18 @@ function DepositGate(props: DepositSheetProps & { askDetails: (request: DetailsR
   return (
     <>
       <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={props.onClose}>Cancel</GlassButton>} />
-      <div className="ios-sheet-body">
-        <p className="ios-sheet-note">Adding funds opens soon.</p>
+      <div className="ios-sheet-body deposits-closed">
+        <div className="deposits-closed-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+        </div>
+        <p className="deposits-closed-title">Adding funds opens soon</p>
+        <p className="ios-sheet-note">Card payments are almost ready. Until then, look around: every pack, its bottles and its odds are open.</p>
         <div className="sheet-cta">
           <PrimaryButton type="button" onClick={props.onClose}>
-            Done
+            Got it
           </PrimaryButton>
         </div>
       </div>

@@ -109,7 +109,9 @@ export type AccountNotice =
   /** Sign-in or reset asked for while codes for the address are paused (too many wrong guesses). */
   | { kind: 'codes_paused' }
   /** A saved shipping address was replaced; `address` is the new one, on one line. */
-  | { kind: 'address_changed'; address: string };
+  | { kind: 'address_changed'; address: string }
+  /** Where withdrawals go was changed; `destination` says where, on one line. */
+  | { kind: 'payout_destination_changed'; destination: string };
 
 export interface EmailSender {
   readonly name: string;
@@ -137,6 +139,11 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
       return {
         subject: 'Your shipping address was changed',
         text: `The shipping address on your Wildcard account is now:\n\n${notice.address}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
+      };
+    case 'payout_destination_changed':
+      return {
+        subject: 'Where your withdrawals go was changed',
+        text: `Withdrawals from your Wildcard account now go to:\n\n${notice.destination}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
       };
   }
 }

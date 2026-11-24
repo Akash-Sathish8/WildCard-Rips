@@ -11,6 +11,9 @@ import type { PayoutsProvider } from './coinflow';
 import type { KycProvider } from './kyc';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
 import { registerRoutes } from './routes';
+import type { UsdcConfig } from './usdc';
+import type { UsdcWatcher } from './usdc-watcher';
+import type { SolanaRpc } from './solana-rpc';
 
 export interface AppDeps {
   ctx: CoreContext;
@@ -56,6 +59,11 @@ export interface AppDeps {
   /** Development only: allow the X-Dev-Region header through CORS. */
   devRegionHeader?: boolean;
   logger?: boolean;
+  /**
+   * USDC on Solana into the Altitude account (usdc.ts): deposits beside the card processor, and/or
+   * withdrawals paid in USDC. Absent: neither is offered.
+   */
+  usdc?: { cfg: UsdcConfig; payments: PaymentsProvider; watcher: UsdcWatcher | null; rpc: SolanaRpc } | null;
   /** Scheduled jobs (POST /internal/jobs/tick with X-Job-Secret). Absent: the route doesn't exist. */
   jobs?: { secret: string; tick: () => Promise<unknown> };
 }

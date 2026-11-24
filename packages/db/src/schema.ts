@@ -295,12 +295,97 @@ export const deposits = pgTable(
     idempotencyKey: text('idempotency_key').notNull(),
     ledgerTransactionId: uuid('ledger_transaction_id').references(() => ledgerTransactions.id),
     failureReason: text('failure_reason'),
+    /**
+     * USDC deposits: when the screen stops telling the player to send. The amount stays reserved
+     * (and a late transfer still matches) for longer: see USDC_MATCH_WINDOW_MS.
+     */
+    expiresAt: ts('expires_at'),
     createdAt: ts('created_at').notNull().defaultNow(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('deposits_user_idem_uq').on(t.userId, t.idempotencyKey),
     check('deposits_positive', sql`${t.amountCents} > 0`),
+    // A USDC transfer is matched to its deposit by the exact amount: two open USDC deposits can
+    // never ask for the same amount.
+    // (Not once a transfer has claimed it, and not for credits ops record by hand.)
+    uniqueIndex('deposits_usdc_pending_amount_uq')
+      .on(t.amountCents)
+      .where(sql`${t.provider} = 'usdc' AND ${t.status} = 'pending' AND ${t.providerRef} IS NULL`),
+  ],
+);
+
+/**
+ * Every transaction that touched Wildcard's USDC account on Solana (the Altitude vault's token
+ * account), recorded by the watcher before anything is credited. One row per transaction.
+ */
+export const chainTransfers = pgTable(
+  'chain_transfers',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    signature: text('signature').notNull().unique(),
+    /** The token account watched (ALTITUDE_USDC_ATA). */
+    account: text('account').notNull(),
+    slot: bigint('slot', { mode: 'bigint' }).notNull(),
+    blockTime: ts('block_time'),
+    /** in: USDC arrived; out: USDC left; none: nothing moved (failed transaction, other token). */
+    direction: text('direction').notNull(),
+    /** How much USDC moved, in base units (6 decimals), always >= 0. */
+    amountMicro: bigint('amount_micro', { mode: 'bigint' }).notNull(),
+    /** Who sent it (in) or who received it (out): the token account owner on the other side. */
+    counterparty: text('counterparty'),
+    counterpartyTokenAccount: text('counterparty_token_account'),
+    /** received | credited | unmatched | ignored | manual_credit | refunded | outgoing | payout */
+    status: text('status').notNull(),
+    depositId: uuid('deposit_id').references(() => deposits.id),
+    withdrawalId: uuid('withdrawal_id').references(() => withdrawals.id),
+    note: text('note'),
+    raw: jsonb('raw').$type<Record<string, unknown>>(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    index('chain_transfers_status_idx').on(t.status, t.createdAt),
+    uniqueIndex('chain_transfers_deposit_uq').on(t.depositId).where(sql`${t.depositId} IS NOT NULL`),
+    uniqueIndex('chain_transfers_withdrawal_uq').on(t.withdrawalId).where(sql`${t.withdrawalId} IS NOT NULL`),
+    check('chain_transfers_direction_known', sql`${t.direction} IN ('in', 'out', 'none')`),
+    check(
+      'chain_transfers_status_known',
+      sql`${t.status} IN ('received', 'credited', 'unmatched', 'ignored', 'manual_credit', 'refunded', 'outgoing', 'payout')`,
+    ),
+    check('chain_transfers_amount_nonneg', sql`${t.amountMicro} >= 0`),
+  ],
+);
+
+/** How far the watcher has read each account, and who holds the right to read it now (a lease). */
+export const chainCursors = pgTable('chain_cursors', {
+  account: text('account').primaryKey(),
+  /** The newest signature fully processed; the next pass reads only what came after it. */
+  lastSignature: text('last_signature'),
+  lastSlot: bigint('last_slot', { mode: 'bigint' }),
+  /** The last pass that finished without an error. */
+  lastSuccessAt: ts('last_success_at'),
+  lastError: text('last_error'),
+  lastErrorAt: ts('last_error_at'),
+  leaseUntil: ts('lease_until'),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+/** Where a player's withdrawals go. No row: a bank transfer (details by email), as before. */
+export const payoutDestinations = pgTable(
+  'payout_destinations',
+  {
+    userId: uuid('user_id')
+      .primaryKey()
+      .references(() => users.id),
+    /** usdc_solana: USDC to `address` on Solana; bank: a bank transfer, details by email. */
+    method: text('method').notNull(),
+    address: text('address'),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('payout_destinations_method_known', sql`${t.method} IN ('usdc_solana', 'bank')`),
+    check('payout_destinations_address', sql`(${t.method} = 'usdc_solana') = (${t.address} IS NOT NULL)`),
   ],
 );
 
@@ -686,8 +771,11 @@ export const withdrawals = pgTable(
     amountCents: money('amount_cents').notNull(),
     status: withdrawalStatus('status').notNull().default('requested'),
     idempotencyKey: text('idempotency_key').notNull(),
-    /** Payout reference recorded by ops (bank trace, transfer id). */
+    /** Payout reference recorded by ops (bank trace, transfer id; a Solana signature for USDC). */
     reference: text('reference'),
+    /** Where it goes, fixed when requested: usdc_solana (to payout_address) or bank. Null: bank (older rows). */
+    payoutMethod: text('payout_method'),
+    payoutAddress: text('payout_address'),
     requestTransactionId: uuid('request_transaction_id').references(() => ledgerTransactions.id),
     settleTransactionId: uuid('settle_transaction_id').references(() => ledgerTransactions.id),
     decidedAt: ts('decided_at'),

@@ -18,7 +18,10 @@ import { nmiConfigFromEnv, nmiPayments } from './nmi';
 import { manualPayouts } from './manual-payouts';
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
-import { runTick } from './jobs';
+import { runTick, runUsdcTick } from './jobs';
+import { usdcConfigFromEnv, usdcPayments } from './usdc';
+import { usdcWatcher, type UsdcWatcher } from './usdc-watcher';
+import { httpSolanaRpc, rpcHost } from './solana-rpc';
 import { checkWebhookCoverage } from './deposit-credit';
 
 const env = loadEnv();
@@ -44,6 +47,12 @@ const activePayments =
       ? noPayments
       : paymentProviders.find((p) => p.name === env.PAYMENTS_PROVIDER)!;
 
+// USDC on Solana into the Altitude account (deposits and/or USDC payouts). The watcher needs the
+// app's logger, so it is attached right after the app is built (routes read it per request).
+const usdcCfg = usdcConfigFromEnv(env);
+const solanaRpc = usdcCfg ? httpSolanaRpc(usdcCfg.rpcUrl) : null;
+const usdc = usdcCfg && solanaRpc ? { cfg: usdcCfg, payments: usdcPayments(ctx, usdcCfg), rpc: solanaRpc, watcher: null as UsdcWatcher | null } : null;
+
 const app = await buildApp({
   ctx,
   geo: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareGeoProvider(env.ORIGIN_SECRET!) : headerGeoProvider,
@@ -54,7 +63,9 @@ const app = await buildApp({
   signup: { inviteOnly: env.INVITE_ONLY },
   devRegionHeader: env.GEOIP_PROVIDER === 'header',
   payments: activePayments,
-  paymentProviders,
+  // The USDC "provider" is listed too, so a deposit's provider check and refunds find it.
+  paymentProviders: [...paymentProviders, ...(usdc ? [usdc.payments] : [])],
+  usdc,
   email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!) : consoleEmailSender((m) => app.log.info(m)),
   identity: jwtIdentityVerifier({
     appleAudiences: [env.APPLE_BUNDLE_ID, ...(env.APPLE_WEB_CLIENT_ID ? [env.APPLE_WEB_CLIENT_ID] : [])],
@@ -78,11 +89,28 @@ const app = await buildApp({
         : fakePayouts,
   kyc: kycProviderFor(env.KYC_PROVIDER, { coinflow, alerts: ctx.alerts }),
   jobs: env.JOB_SECRET
-    ? { secret: env.JOB_SECRET, tick: () => runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC }) }
+    ? {
+        secret: env.JOB_SECRET,
+        tick: async () => {
+          if (usdc?.watcher) await runUsdcTick(ctx, usdc.watcher).catch((err: unknown) => app.log.error({ err }, 'USDC tick failed'));
+          return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC });
+        },
+      }
     : undefined,
 });
 
+if (usdc) {
+  // The watcher reads the account (it records outgoing payouts too) whenever USDC is on.
+  usdc.watcher = usdcWatcher({ ctx, rpc: usdc.rpc, payments: usdc.payments, cfg: usdc.cfg, log: app.log });
+  usdc.watcher.start();
+  app.log.info(
+    { owner: usdc.cfg.owner, account: usdc.cfg.account, mint: usdc.cfg.mint, rpc: rpcHost(usdc.cfg.rpcUrl), deposits: usdc.cfg.deposits, payouts: usdc.cfg.payouts },
+    'USDC on Solana is on',
+  );
+}
+
 const shutdown = async () => {
+  usdc?.watcher?.stop();
   await app.close();
   await close();
   process.exit(0);

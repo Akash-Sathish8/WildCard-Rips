@@ -52,6 +52,17 @@ const PASSTHROUGH = [
   'JOB_SECRET',
   'PRICE_FEED',
   'REPRICE_HOUR_UTC',
+  'SPOT_PRICES',
+  'KYC_PROVIDER',
+  'APPLE_WEB_CLIENT_ID',
+  // USDC on Solana into the Altitude account (apps/api/src/usdc.ts). USDC_MINT is deliberately not
+  // passed: production always uses Circle's USDC.
+  'USDC_DEPOSITS',
+  'USDC_PAYOUTS',
+  'USDC_RECEIVE_ADDRESS',
+  'USDC_DISPLAY',
+  'USDC_IGNORE_SENDERS',
+  'SOLANA_RPC_URL',
 ] as const;
 
 type Env = { API: DurableObjectNamespace<ApiContainer>; ORIGIN_SECRET: string; INSTANCE_TYPE?: string; CF_VERSION_METADATA?: WorkerVersionMetadata } & Partial<

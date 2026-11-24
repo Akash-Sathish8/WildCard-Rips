@@ -5,7 +5,8 @@
 //
 // Secrets (wrangler secret put <NAME>): DATABASE_URL, SESSION_SECRET,
 // SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, NMI_SECURITY_KEY,
-// NMI_TOKENIZATION_KEY, NMI_WEBHOOK_SIGNING_KEY (or COINFLOW_API_KEY, COINFLOW_WEBHOOK_KEY), REVIEW_ACCOUNT_CODE. Non-secret settings are the vars below.
+// NMI_TOKENIZATION_KEY, NMI_WEBHOOK_SIGNING_KEY (or COINFLOW_API_KEY, COINFLOW_WEBHOOK_KEY), REVIEW_ACCOUNT_CODE,
+// JOB_SECRET, SOLANA_RPC_URL (Helius mainnet URL: it carries the API key). Non-secret settings are the vars below.
 // After changing a secret, deploy again: the running container keeps its old environment until
 // the Durable Object restarts. APPLE_TEAM_ID/APPLE_KEY_ID are set below, so APPLE_PRIVATE_KEY is
 // required too (the API refuses to start with only some of the three).
@@ -50,6 +51,13 @@
     // ID checks by people too (kyc.ts). "coinflow" once there are Coinflow keys.
     "KYC_PROVIDER": "manual",
     "WITHDRAWALS_ENABLED": "true",
+    // USDC on Solana into Wildcard Inc.'s Altitude account (Account 1). The address is pinned in
+    // packages/core/src/payments/solana.ts and must match it here. tools/launch/usdc-on.sh flips
+    // USDC_DEPOSITS/USDC_PAYOUTS to "on" once the SOLANA_RPC_URL secret (Helius) is set.
+    "USDC_DEPOSITS": "off",
+    "USDC_PAYOUTS": "off",
+    "USDC_RECEIVE_ADDRESS": "RCQnqnF5zhotUEByBL5KMtXwib6Bx2DGj9UDqCVyNpu",
+    "USDC_DISPLAY": "owner",
     "COINFLOW_ENV": "production",
     "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",
     "COINFLOW_RETURN_URL_WEB": "https://app.ripwildcard.com/wallet/return",

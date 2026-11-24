@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ALTITUDE_USDC_ATA, ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET, associatedTokenAddress, isAddress } from '@rip/core';
 
 /** Who checks IDs before the first withdrawal (kyc.ts). */
 export const KYC_PROVIDERS = ['coinflow', 'manual', 'fake'] as const;
@@ -128,6 +129,26 @@ const EnvSchema = z.object({
   KYC_PROVIDER: optional(z.enum(KYC_PROVIDERS)),
   /** Where warning/critical alerts (reports, shipments, withdrawals) are emailed. Needs Resend. */
   ALERT_EMAIL: optional(z.string().email()),
+  /**
+   * USDC on Solana into the Altitude account (usdc.ts): `on` offers it in Add funds, beside the card
+   * processor (PAYMENTS_PROVIDER). Needs SOLANA_RPC_URL and USDC_RECEIVE_ADDRESS.
+   */
+  USDC_DEPOSITS: z.enum(['on', 'off']).default('off').transform((v) => v === 'on'),
+  /** Withdrawals can be paid in USDC to an address the player saves (sent by hand from Altitude, checked on-chain). */
+  USDC_PAYOUTS: z.enum(['on', 'off']).default('off').transform((v) => v === 'on'),
+  /**
+   * The wallet players send USDC to. In production it must be the address pinned in code
+   * (ALTITUDE_USDC_OWNER in packages/core/src/payments/solana.ts) or the API won't start.
+   */
+  USDC_RECEIVE_ADDRESS: optional(z.string()),
+  /** Development only (devnet tests): another USDC mint. Production always uses Circle's mainnet USDC. */
+  USDC_MINT: optional(z.string()),
+  /** What Add funds shows: the wallet (`owner`, as Altitude does) or its USDC token account (`ata`). */
+  USDC_DISPLAY: z.enum(['owner', 'ata']).default('owner'),
+  /** Senders whose USDC is never credited to a player, comma-separated (Coinflow's settlement wallet, our own). */
+  USDC_IGNORE_SENDERS: optional(z.string()),
+  /** A Solana mainnet RPC URL (Helius). It contains the API key: a secret. */
+  SOLANA_RPC_URL: optional(z.string().url()),
 });
 
 /** KYC_PROVIDER is always set once loaded (it defaults to PAYOUTS_PROVIDER). */
@@ -211,5 +232,31 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.ALERT_EMAIL && (!env.RESEND_API_KEY || !env.EMAIL_FROM)) {
     throw new Error('ALERT_EMAIL requires RESEND_API_KEY and EMAIL_FROM');
   }
+  checkUsdc(env);
   return env;
+}
+
+/**
+ * USDC settings. Production is held to the addresses pinned in code: a changed setting can't send
+ * players' money anywhere else, and a typo stops the API instead of losing deposits.
+ */
+function checkUsdc(env: Env): void {
+  for (const sender of list(env.USDC_IGNORE_SENDERS)) {
+    if (!isAddress(sender)) throw new Error(`USDC_IGNORE_SENDERS: ${sender} is not a Solana address`);
+  }
+  if (!env.USDC_DEPOSITS && !env.USDC_PAYOUTS) return;
+  if (!env.SOLANA_RPC_URL) throw new Error('USDC_DEPOSITS/USDC_PAYOUTS need SOLANA_RPC_URL');
+  if (!env.USDC_RECEIVE_ADDRESS || !isAddress(env.USDC_RECEIVE_ADDRESS)) throw new Error('USDC_DEPOSITS/USDC_PAYOUTS need USDC_RECEIVE_ADDRESS (a Solana address)');
+  if (env.USDC_MINT !== undefined && !isAddress(env.USDC_MINT)) throw new Error('USDC_MINT is not a Solana address');
+  if (env.NODE_ENV === 'production') {
+    if (!env.SOLANA_RPC_URL.startsWith('https://')) throw new Error('SOLANA_RPC_URL must be https in production');
+    if (env.USDC_RECEIVE_ADDRESS !== ALTITUDE_USDC_OWNER) {
+      throw new Error(`USDC_RECEIVE_ADDRESS must be ${ALTITUDE_USDC_OWNER} (pinned in packages/core/src/payments/solana.ts); it is ${env.USDC_RECEIVE_ADDRESS}`);
+    }
+    if (env.USDC_MINT !== undefined && env.USDC_MINT !== USDC_MINT_MAINNET) throw new Error('USDC_MINT can only be changed outside production');
+    if (associatedTokenAddress(ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET) !== ALTITUDE_USDC_ATA) {
+      throw new Error('the pinned USDC token account does not derive from the pinned owner (code is inconsistent)');
+    }
+    if (list(env.USDC_IGNORE_SENDERS).includes(ALTITUDE_USDC_OWNER)) throw new Error('USDC_IGNORE_SENDERS must not include our own receiving address');
+  }
 }

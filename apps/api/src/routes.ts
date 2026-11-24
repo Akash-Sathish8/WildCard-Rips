@@ -39,6 +39,7 @@ import {
   type WithdrawalRow,
   assertNoHold,
   deletionPreview,
+  writeAudit,
 } from '@rip/core';
 import type { AppDeps } from './app';
 import {
@@ -84,6 +85,8 @@ import { verifyNmiWebhook, type NmiEvent } from './nmi';
 import { handleNmiEvent } from './nmi-webhook';
 import { creditDepositPayment } from './deposit-credit';
 import { assertCardAttemptsLeft, recordDecline } from './card-declines';
+import { usdcDto, usdcInstructions } from './usdc';
+import { checkPayoutAddress } from './usdc-payouts';
 import { fakeKyc } from './kyc';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
@@ -124,6 +127,10 @@ function withdrawalDto(w: WithdrawalRow) {
     id: w.id,
     amountCents: w.amountCents.toString(),
     status: w.status,
+    payoutMethod: w.payoutMethod === 'usdc_solana' ? 'usdc_solana' : 'bank',
+    payoutAddress: w.payoutAddress ?? null,
+    // The Solana signature of a USDC payout, so the player can look it up.
+    payoutSignature: w.payoutMethod === 'usdc_solana' && w.status === 'paid' ? w.reference : null,
     createdAt: w.createdAt.toISOString(),
     decidedAt: w.decidedAt?.toISOString() ?? null,
   };
@@ -657,6 +664,29 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Wallet
   // -------------------------------------------------------------------------
 
+  const usdc = deps.usdc ?? null;
+  const usdcDeposits = usdc?.cfg.deposits ? usdc : null;
+  const depositMethods = (): Array<'usdc' | 'card'> => [...(usdcDeposits ? (['usdc'] as const) : []), ...(deps.payments.name !== 'none' ? (['card'] as const) : [])];
+  const payoutMethods = (): Array<'usdc_solana' | 'bank'> => [...(usdc?.cfg.payouts ? (['usdc_solana'] as const) : []), 'bank'];
+  async function payoutDestination(userId: string): Promise<{ method: 'usdc_solana'; address: string } | { method: 'bank' }> {
+    const [row] = await ctx.db.select().from(schema.payoutDestinations).where(eq(schema.payoutDestinations.userId, userId));
+    // A saved USDC address only counts while USDC payouts are on.
+    if (row?.method === 'usdc_solana' && row.address && usdc?.cfg.payouts) return { method: 'usdc_solana', address: row.address };
+    return { method: 'bank' };
+  }
+  const payoutDestinationDto = async (userId: string) => {
+    const d = await payoutDestination(userId);
+    return d.method === 'usdc_solana' ? { method: d.method, address: d.address } : { method: d.method, address: null };
+  };
+  const depositDto = (d: typeof schema.deposits.$inferSelect) => ({
+    id: d.id,
+    status: d.status,
+    amountCents: d.amountCents.toString(),
+    method: d.provider === 'usdc' ? 'usdc' : 'card',
+    // What to send, while a USDC deposit waits for its transfer (so a reopened screen can show it again).
+    usdc: d.provider === 'usdc' && d.status === 'pending' && usdc ? usdcDto(usdcInstructions(usdc.cfg, d.amountCents, d.expiresAt ?? d.createdAt)) : null,
+  });
+
   app.get('/wallet', async (req) => {
     const user = requireUser(req);
     const [wallet, limits, withdrawals] = await Promise.all([
@@ -670,8 +700,13 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       unplayedCents: limits.unplayedCents.toString(),
       kycStatus: limits.kycStatus,
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
-      // False while there's no payment processor (PAYMENTS_PROVIDER=none): Add funds says it opens soon.
-      depositsEnabled: deps.payments.name !== 'none',
+      // False while there's no way to pay (no card processor, no USDC): Add funds says it opens soon.
+      depositsEnabled: depositMethods().length > 0,
+      // How Add funds can be paid, in the order to offer them: 'usdc' (send USDC on Solana) and/or 'card'.
+      depositMethods: depositMethods(),
+      // Where withdrawals can go: 'bank' always; 'usdc_solana' when USDC payouts are on.
+      payoutMethods: payoutMethods(),
+      payoutDestination: await payoutDestinationDto(user.id),
       // How withdrawals are paid: 'manual' means ops send a bank transfer.
       payoutMode: payouts.name,
       // Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' means ops check it by email.
@@ -692,6 +727,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       amountCents: BigInt(req.body.amountCents),
       idempotencyKey: idempotencyKey(req),
       geo: await geoOf(req),
+      payout: await payoutDestination(user.id),
     });
     return { withdrawal: withdrawalDto(withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
@@ -733,6 +769,52 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { account: account ? { label: account.label } : null };
   });
 
+  // Where withdrawals go when USDC payouts are on: USDC to a Solana address the player owns, or a
+  // bank transfer (details by email). Changing it needs a recent sign-in, and the player is emailed.
+  app.put(
+    '/me/payout-destination',
+    {
+      schema: {
+        body: z.discriminatedUnion('method', [
+          z.object({ method: z.literal('usdc_solana'), address: z.string().trim().min(32).max(44) }),
+          z.object({ method: z.literal('bank') }),
+        ]),
+      },
+    },
+    async (req) => {
+      const user = requireUser(req);
+      if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+      await requireProfile(ctx.db, user);
+      assertRecentSignIn(req, ctx.now(), 'Sign in again to change where withdrawals go.');
+      const body = req.body;
+      if (body.method === 'usdc_solana') {
+        if (!usdc?.cfg.payouts) throw new DomainError('FEATURE_DISABLED', "USDC withdrawals aren't open yet");
+        await checkPayoutAddress(usdc.rpc, usdc.cfg, body.address);
+      }
+      const values = { userId: user.id, method: body.method, address: body.method === 'usdc_solana' ? body.address : null, updatedAt: ctx.now() };
+      const [before] = await ctx.db.select().from(schema.payoutDestinations).where(eq(schema.payoutDestinations.userId, user.id));
+      await ctx.db
+        .insert(schema.payoutDestinations)
+        .values(values)
+        .onConflictDoUpdate({ target: schema.payoutDestinations.userId, set: { method: values.method, address: values.address, updatedAt: values.updatedAt } });
+      const changed = !before || before.method !== values.method || before.address !== values.address;
+      if (changed) {
+        await writeAudit(ctx.db, {
+          actor: { type: 'user', userId: user.id },
+          action: 'payout_destination.changed',
+          entityType: 'user',
+          entityId: user.id,
+          before: before ? { method: before.method, address: before.address } : null,
+          after: { method: values.method, address: values.address },
+        });
+        await deps.email
+          .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: values.method === 'usdc_solana' ? `USDC on Solana to ${values.address}` : 'a bank transfer' })
+          ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
+      }
+      return { payoutDestination: await payoutDestinationDto(user.id) };
+    },
+  );
+
   app.post('/me/payout-account/link', async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
@@ -740,14 +822,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { url: await payouts.payoutAccountLinkUrl(user.id, clientKind(req)) };
   });
 
-  app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
+  app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.enum(['card', 'usdc']).optional() }) } }, async (req) => {
     const user = requireUser(req);
-    if (deps.payments.name === 'none') throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
+    // Older clients send no method: they only know cards.
+    const method = req.body.method ?? 'card';
+    const provider = method === 'usdc' ? usdcDeposits?.payments : deps.payments.name === 'none' ? null : deps.payments;
+    if (!provider) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
     await requireProfile(ctx.db, user);
     requireCurrentTerms(user);
     // Card-field processors (NMI) need a client that can show the card fields. Older app builds
     // can't, and would wait on a deposit nobody can pay, so they are told to use the web.
-    if (deps.payments.chargeToken && clientKind(req) === 'app' && req.headers['x-rip-card-form'] !== '1') {
+    if (provider.chargeToken && clientKind(req) === 'app' && req.headers['x-rip-card-form'] !== '1') {
       throw new DomainError('CARD_FORM_UNSUPPORTED', 'Add funds on the web for now.');
     }
     await assertNoHold(ctx.db, user.id, 'self');
@@ -760,7 +845,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       await assertRegionAllows(ctx, await geoOf(req), { feature: 'deposits' });
       throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
     }
-    const res = await startDeposit(ctx, deps.payments, {
+    const res = await startDeposit(ctx, provider, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),
       idempotencyKey: idempotencyKey(req),
@@ -774,10 +859,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       },
       client: clientKind(req),
     });
+    if (provider.uniqueAmounts) usdcDeposits?.watcher?.kick();
     return {
-      deposit: { id: res.deposit.id, status: res.deposit.status, amountCents: res.deposit.amountCents.toString() },
+      deposit: depositDto(res.deposit),
       checkoutUrl: res.checkoutUrl,
       cardForm: res.cardForm,
+      usdc: usdcDto(res.usdc),
       balanceCents: res.balanceCents.toString(),
     };
   });
@@ -850,10 +937,34 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       .where(and(eq(schema.deposits.id, req.params.id), eq(schema.deposits.userId, user.id)));
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     return {
-      deposit: { id: dep.id, status: dep.status, amountCents: dep.amountCents.toString() },
+      deposit: depositDto(dep),
       balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString(),
     };
   });
+
+  // "I've sent it": look at the chain now instead of on the next scheduled pass. One look per
+  // player every few seconds; the answer is the deposit as it stands after the look.
+  const lastCheck = new Map<string, number>();
+  app.post('/wallet/deposits/:id/check', { schema: { params: IdParams } }, async (req) => {
+    const user = requireUser(req);
+    const [dep] = await ctx.db
+      .select()
+      .from(schema.deposits)
+      .where(and(eq(schema.deposits.id, req.params.id), eq(schema.deposits.userId, user.id)));
+    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    const watcher = usdcDeposits?.watcher;
+    const now = Date.now();
+    if (dep.provider === 'usdc' && dep.status === 'pending' && watcher && now - (lastCheck.get(user.id) ?? 0) > 5_000) {
+      lastCheck.set(user.id, now);
+      if (lastCheck.size > 10_000) lastCheck.clear();
+      await Promise.race([watcher.pass().catch(() => null), new Promise((r) => setTimeout(r, 8_000))]);
+    }
+    const [fresh] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, dep.id));
+    return { deposit: depositDto(fresh!), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+  });
+
+  // Whether the USDC watcher is keeping up (no secrets: for the launch script and uptime checks).
+  app.get('/health/usdc', async () => (usdcDeposits?.watcher ? await usdcDeposits.watcher.status() : { enabled: false }));
 
   // -------------------------------------------------------------------------
   // Fairness

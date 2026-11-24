@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, isNull, lt, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type CoreContext } from '../context';
@@ -7,6 +7,7 @@ import { withIdempotency } from '../idempotency';
 import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
 import { postDepositSettled } from '../ledger/operations';
 import type { Cents } from '../money';
+import type { Tx } from '@rip/db';
 
 export type DepositRow = typeof schema.deposits.$inferSelect;
 
@@ -15,9 +16,38 @@ export const MIN_DEPOSIT_CENTS = 1_000n;
 /** $2,500 per deposit: a ceiling the underwriting packet commits to. */
 export const MAX_DEPOSIT_CENTS = 250_000n;
 
-/** A card processor (NMI or Coinflow in production, a fake in dev/test). */
+/** How long the deposit screen tells a player to send USDC within. */
+export const USDC_SEND_WINDOW_MS = 30 * 60_000;
+/**
+ * How long a USDC deposit stays open: a transfer arriving this late still matches it, and its
+ * exact amount is never handed to another deposit within this window (whatever became of it).
+ */
+export const USDC_MATCH_WINDOW_MS = 72 * 3_600_000;
+
+/** What a player needs to send USDC for a deposit. Public values only. */
+export interface UsdcInstructions {
+  network: 'solana';
+  token: 'USDC';
+  mint: string;
+  /** Where to send it (Wildcard's Altitude account). */
+  address: string;
+  /** The exact amount to send, as typed: "50.07". */
+  amount: string;
+  amountCents: Cents;
+  /** Send by this time (the screen's countdown). */
+  expiresAt: Date;
+}
+
+/** A card processor (NMI or Coinflow in production, a fake in dev/test), or USDC on Solana. */
 export interface PaymentsProvider {
   readonly name: string;
+  /**
+   * Payments carry no reference back to the deposit (USDC sent from Cash App), so each open deposit
+   * asks for its own exact amount: the requested amount rounded up to a dollar plus 1 to 99 cents.
+   */
+  readonly uniqueAmounts?: boolean;
+  /** For alerts when a payment must be given back and the provider can't do it itself. */
+  readonly manualRefundHint?: string;
   /**
    * Start collecting `amount` for a deposit. `settled: true` means the money is already captured
    * (fake provider). Otherwise the app either opens `checkoutUrl` (a hosted checkout, settled later
@@ -32,6 +62,8 @@ export interface PaymentsProvider {
     checkoutUrl: string | null;
     /** Card fields to embed (processors that tokenize in the page, e.g. NMI's Collect.js). */
     cardForm?: CardForm | null;
+    /** Where and how much to send (USDC). */
+    usdc?: UsdcInstructions | null;
     settled: boolean;
   }>;
   /**
@@ -94,6 +126,8 @@ export interface DepositResult {
   checkoutUrl: string | null;
   /** Card fields to show instead of a hosted checkout; null once there is nothing (left) to pay. */
   cardForm: CardForm | null;
+  /** What to send, for a USDC deposit still waiting for its transfer. */
+  usdc: UsdcInstructions | null;
   balanceCents: Cents;
   replayed: boolean;
 }
@@ -126,9 +160,19 @@ export async function startDeposit(
         request: { amountCents: input.amountCents },
       },
       async () => {
+        const unique = provider.uniqueAmounts === true;
+        const amountCents = unique ? await allocateUniqueAmount(tx, input.amountCents, ctx.now()) : input.amountCents;
         const [row] = await tx
           .insert(schema.deposits)
-          .values({ userId: input.userId, provider: provider.name, amountCents: input.amountCents, idempotencyKey: input.idempotencyKey })
+          .values({
+            userId: input.userId,
+            provider: provider.name,
+            amountCents,
+            idempotencyKey: input.idempotencyKey,
+            expiresAt: unique ? new Date(ctx.now().getTime() + USDC_SEND_WINDOW_MS) : null,
+            createdAt: ctx.now(),
+            updatedAt: ctx.now(),
+          })
           .returning({ id: schema.deposits.id });
         return { depositId: row!.id };
       },
@@ -138,6 +182,7 @@ export async function startDeposit(
   let deposit = await getDeposit(ctx, result.depositId);
   let checkoutUrl: string | null = null;
   let cardForm: CardForm | null = null;
+  let usdc: UsdcInstructions | null = null;
   // providerRef is set once the processor has taken the money (or authorized it); until then the
   // deposit is unpaid and each retry gets a fresh checkout link for it.
   if (deposit.status === 'pending' && !deposit.providerRef && deposit.provider === provider.name) {
@@ -150,6 +195,7 @@ export async function startDeposit(
     });
     checkoutUrl = payment.checkoutUrl;
     cardForm = payment.cardForm ?? null;
+    usdc = payment.usdc ?? null;
     if (payment.providerRef) {
       await ctx.db
         .update(schema.deposits)
@@ -159,7 +205,78 @@ export async function startDeposit(
     if (payment.settled) await settleDeposit(ctx, deposit.id);
     deposit = await getDeposit(ctx, deposit.id);
   }
-  return { deposit, checkoutUrl, cardForm, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
+  return { deposit, checkoutUrl, cardForm, usdc, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
+}
+
+/** Offsets 1 to 99 cents: a USDC deposit's amount never ends in .00, so a round transfer (ours) can never match one. */
+const OFFSETS = Array.from({ length: 99 }, (_, i) => BigInt(i + 1));
+
+/**
+ * The exact amount a new USDC deposit asks for: at least `requested`, the dollar above it plus 1 to
+ * 99 cents, and not used by any USDC deposit made within USDC_MATCH_WINDOW_MS (open, credited or
+ * closed: a player who sends twice must never pay into someone else's deposit). Serialized by a
+ * transaction lock, and the partial unique index on open USDC amounts backs it up.
+ */
+export async function allocateUniqueAmount(tx: Tx, requested: Cents, now: Date, random: () => number = Math.random): Promise<Cents> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('usdc-deposit-amount'))`);
+  const since = new Date(now.getTime() - USDC_MATCH_WINDOW_MS);
+  let base = ((requested + 99n) / 100n) * 100n;
+  for (let i = 0; i < 100; i++, base += 100n) {
+    const rows = await tx
+      .select({ a: schema.deposits.amountCents })
+      .from(schema.deposits)
+      .where(
+        and(
+          eq(schema.deposits.provider, 'usdc'),
+          gt(schema.deposits.amountCents, base),
+          lt(schema.deposits.amountCents, base + 100n),
+          // Open ones whatever their age (the expiry job may lag), and anything recent.
+          sql`(${schema.deposits.status} = 'pending' OR ${schema.deposits.createdAt} >= ${since.toISOString()}::timestamptz)`,
+        ),
+      );
+    const taken = new Set(rows.map((r) => r.a));
+    const free = OFFSETS.map((o) => base + o).filter((a) => !taken.has(a));
+    if (free.length > 0) return free[Math.min(free.length - 1, Math.floor(random() * free.length))]!;
+  }
+  throw new DomainError('RATE_LIMITED', 'Too many deposits are open right now. Try again in a few minutes.');
+}
+
+/** Open USDC deposits older than the match window: closed, so their amounts can be reused later. */
+export async function expireUsdcDeposits(ctx: CoreContext, provider = 'usdc'): Promise<number> {
+  const before = new Date(ctx.now().getTime() - USDC_MATCH_WINDOW_MS);
+  const rows = await ctx.db
+    .update(schema.deposits)
+    .set({ status: 'failed', failureReason: 'expired: no matching USDC transfer arrived', updatedAt: ctx.now() })
+    .where(
+      and(
+        eq(schema.deposits.provider, provider),
+        eq(schema.deposits.status, 'pending'),
+        isNull(schema.deposits.providerRef),
+        lt(schema.deposits.createdAt, before),
+      ),
+    )
+    .returning({ id: schema.deposits.id });
+  return rows.length;
+}
+
+/** The open USDC deposits a transfer of `amountCents` at `at` could be paying for (should be 0 or 1). */
+export async function usdcDepositsMatching(ctx: CoreContext, amountCents: Cents, at: Date, provider = 'usdc'): Promise<DepositRow[]> {
+  // A deposit made a moment after the block (clocks differ) still counts; one made long before doesn't.
+  const earliest = new Date(at.getTime() - USDC_MATCH_WINDOW_MS);
+  const latest = new Date(at.getTime() + 2 * 60_000);
+  return ctx.db
+    .select()
+    .from(schema.deposits)
+    .where(
+      and(
+        eq(schema.deposits.provider, provider),
+        eq(schema.deposits.status, 'pending'),
+        isNull(schema.deposits.providerRef),
+        eq(schema.deposits.amountCents, amountCents),
+        gte(schema.deposits.createdAt, earliest),
+        lt(schema.deposits.createdAt, latest),
+      ),
+    );
 }
 
 async function getDeposit(ctx: CoreContext, id: string): Promise<DepositRow> {

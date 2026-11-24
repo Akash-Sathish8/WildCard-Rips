@@ -138,7 +138,7 @@ export async function refundOrAlert(
   await ctx.alerts.send({
     severity: 'critical',
     code: p.code,
-    message: `${p.message}; ${refunded ? 'refunded' : `REFUND FAILED: refund it in the ${payments.name} dashboard`}`,
+    message: `${p.message}; ${refunded ? 'refunded' : payments.manualRefundHint ? `NOT REFUNDED: ${payments.manualRefundHint}` : `REFUND FAILED: refund it in the ${payments.name} dashboard`}`,
     data: { depositId: p.depositId, paymentId: p.paymentId, refunded },
   });
 }

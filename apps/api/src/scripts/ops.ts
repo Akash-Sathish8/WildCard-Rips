@@ -18,7 +18,10 @@
  *   wd:list [status=requested]                withdrawal requests
  *   wd:send <id>                              pay out through PAYOUTS_PROVIDER (Coinflow) to the linked account;
  *                                             with PAYOUTS_PROVIDER=manual, send the transfer yourself and use wd:pay
- *   wd:pay <id> <reference>                   paid some other way: record the reference
+ *   wd:pay <id> <reference>                   paid some other way: record the reference. A USDC withdrawal takes the
+ *                                             Solana transaction signature and is checked on-chain first (finalized,
+ *                                             exactly the amount, to the saved address, from our account; add
+ *                                             --other-source if it was paid from another Altitude account)
  *   wd:reject <id> <reason...>                refuse: money returns to the balance
  *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
  *   invite:import <file>                      invite every email in a file (lines, CSV, or the waitlist's
@@ -53,6 +56,16 @@
  *   user:role <username|email> <admin|user>   admins see every category, hidden or not
  *   pack:pause <slug> <reason...>             stop sales of one pack (never lifted automatically)
  *   pack:activate <slug>                      put a paused or draft pack on sale (its odds must be in band)
+ *
+ *   usdc:status                               the USDC watcher: cursor, last pass, transfers by status, open deposits
+ *   usdc:list [unmatched|all|<status>]        USDC transfers into/out of the Altitude account (default unmatched)
+ *   usdc:credit <signature> <username|email>  credit an unmatched transfer to a player (exact amount received)
+ *   usdc:ignore <signature> <reason...>       not a player's money (ours, a test, a settlement): never credited
+ *   usdc:refunded <signature> <refund signature>   an unmatched transfer was sent back from Altitude (checked on-chain)
+ *   usdc:pass                                 read the chain once now (the API does this every 10-60 s by itself)
+ *   usdc:reconcile                            on-chain balance vs recorded transfers vs credited deposits
+ *   (usdc:* read SOLANA_RPC_URL, else Solana's public RPC; addresses are the pinned production ones
+ *   unless USDC_RECEIVE_ADDRESS/USDC_MINT say otherwise outside production)
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
@@ -96,6 +109,12 @@ import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite,
 import { setUsername } from '../community';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
+import { ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET, associatedTokenAddress, microToUsdcString } from '@rip/core';
+import { httpSolanaRpc, rpcHost } from '../solana-rpc';
+import { usdcConfigFromEnv, usdcPayments, type UsdcConfig } from '../usdc';
+import { usdcWatcher } from '../usdc-watcher';
+import { payWithdrawalBySignature } from '../usdc-payouts';
+import { creditUnmatched, ignoreUnmatched, markRefunded } from '../usdc-ops';
 
 const env = loadEnv();
 const { db, close } = createDb(env.DATABASE_URL, { max: 2 });
@@ -108,6 +127,46 @@ const ctx: CoreContext = {
 };
 
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
+
+/** The USDC settings ops act on: the API's own when USDC is on, else the pinned production addresses. */
+function usdcOps(): { cfg: UsdcConfig; rpc: ReturnType<typeof httpSolanaRpc> } {
+  const fromEnv = usdcConfigFromEnv(env);
+  const owner = fromEnv?.owner ?? ALTITUDE_USDC_OWNER;
+  const mint = fromEnv?.mint ?? USDC_MINT_MAINNET;
+  const rpcUrl = env.SOLANA_RPC_URL ?? 'https://api.mainnet-beta.solana.com';
+  const cfg: UsdcConfig = fromEnv ?? {
+    owner,
+    mint,
+    account: associatedTokenAddress(owner, mint),
+    display: 'owner',
+    rpcUrl,
+    ignoreSenders: new Set(),
+    deposits: true,
+    payouts: true,
+  };
+  console.error(`(USDC account ${cfg.account}, RPC ${rpcHost(rpcUrl)})`);
+  return { cfg, rpc: httpSolanaRpc(rpcUrl) };
+}
+
+const jsonSafe = (o: unknown) => (typeof o === 'object' ? JSON.stringify(o, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)) : String(o));
+const opsLog = {
+  info: (o: unknown, m?: string) => console.log(m ?? '', jsonSafe(o)),
+  warn: (o: unknown, m?: string) => console.warn(m ?? '', jsonSafe(o)),
+  error: (o: unknown, m?: string) => console.error(m ?? '', jsonSafe(o)),
+  fatal: (o: unknown, m?: string) => console.error(m ?? '', jsonSafe(o)),
+  debug: () => {},
+  trace: () => {},
+  silent: () => {},
+  level: 'info',
+  child() {
+    return opsLog;
+  },
+} as unknown as import('fastify').FastifyBaseLogger;
+
+function opsWatcher() {
+  const { cfg, rpc } = usdcOps();
+  return usdcWatcher({ ctx, rpc, payments: usdcPayments(ctx, cfg), cfg, log: opsLog });
+}
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 16).replace('T', ' ') : '');
 
 const opsActorEmail = () => (process.env.OPS_ACTOR_EMAIL ?? 'admin@rip.local').toLowerCase();
@@ -333,9 +392,88 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   },
 
   async 'wd:pay'(args) {
-    need(args, 2, 'wd:pay <id> <reference>');
+    need(args, 2, 'wd:pay <id> <reference> [--other-source]');
+    const [w0] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
+    if (!w0) throw new Error(`No withdrawal ${args[0]}`);
+    if (w0.payoutMethod === 'usdc_solana') {
+      const { cfg, rpc } = usdcOps();
+      const w = await payWithdrawalBySignature(ctx, rpc, cfg, await adminActor(), w0.id, args[1]!, { allowOtherSource: args.includes('--other-source') });
+      console.log(`Withdrawal ${w.id} paid: ${usd(w.amountCents)} in USDC to ${w.payoutAddress}, checked on-chain (${w.reference}).`);
+      return;
+    }
     const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!);
     console.log(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
+  },
+
+  async 'usdc:status'() {
+    const { cfg } = usdcOps();
+    const [cur] = await db.select().from(schema.chainCursors).where(eq(schema.chainCursors.account, cfg.account));
+    console.log(`Account ${cfg.account} (owner ${cfg.owner})`);
+    console.log(`Last pass OK: ${cur?.lastSuccessAt?.toISOString() ?? 'never'}; last signature: ${cur?.lastSignature ?? 'none'}`);
+    if (cur?.lastError) console.log(`Last error (${cur.lastErrorAt?.toISOString()}): ${cur.lastError}`);
+    const byStatus = await db
+      .select({ status: schema.chainTransfers.status, n: sql<number>`count(*)::int`, micro: sql<string>`coalesce(sum(${schema.chainTransfers.amountMicro}),0)::text` })
+      .from(schema.chainTransfers)
+      .groupBy(schema.chainTransfers.status);
+    for (const r of byStatus) console.log(`  ${r.status.padEnd(14)} ${String(r.n).padStart(5)}  ${microToUsdcString(BigInt(r.micro))} USDC`);
+    const open = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.deposits)
+      .where(and(eq(schema.deposits.provider, 'usdc'), eq(schema.deposits.status, 'pending')));
+    console.log(`Open USDC deposits: ${open[0]?.n ?? 0}`);
+  },
+
+  async 'usdc:list'(args) {
+    const status = args[0] ?? 'unmatched';
+    const rows = await db
+      .select()
+      .from(schema.chainTransfers)
+      .where(status === 'all' ? sql`true` : eq(schema.chainTransfers.status, status))
+      .orderBy(desc(schema.chainTransfers.slot))
+      .limit(200);
+    for (const t of rows) {
+      const side = t.direction === 'in' ? 'from' : 'to';
+      console.log(`${day(t.blockTime)}  ${t.direction.padEnd(4)} ${microToUsdcString(t.amountMicro).padStart(12)} USDC  ${t.status.padEnd(13)} ${side} ${t.counterparty ?? '?'}`);
+      console.log(`    ${t.signature}${t.depositId ? `  deposit ${t.depositId}` : ''}${t.withdrawalId ? `  withdrawal ${t.withdrawalId}` : ''}`);
+      if (t.note) console.log(`    ${t.note}`);
+    }
+    if (!rows.length) console.log(`No ${status} transfers.`);
+  },
+
+  async 'usdc:credit'(args) {
+    need(args, 2, 'usdc:credit <signature> <username|email>');
+    const user = await findUser(args[1]!);
+    const dep = await creditUnmatched(ctx, await adminActor(), args[0]!, user.id);
+    console.log(`Credited ${usd(dep.amountCents)} to ${user.email} (deposit ${dep.id}).`);
+  },
+
+  async 'usdc:ignore'(args) {
+    need(args, 2, 'usdc:ignore <signature> <reason...>');
+    await ignoreUnmatched(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+    console.log(`Transfer ${args[0]} marked ignored.`);
+  },
+
+  async 'usdc:refunded'(args) {
+    need(args, 2, 'usdc:refunded <signature> <refund signature>');
+    const { cfg, rpc } = usdcOps();
+    const r = await markRefunded(ctx, rpc, cfg, await adminActor(), args[0]!, args[1]!);
+    console.log(`Transfer ${args[0]} marked refunded (sent back to ${r.to ?? 'unknown'}).`);
+  },
+
+  async 'usdc:pass'() {
+    const report = await opsWatcher().pass();
+    console.log(report);
+  },
+
+  async 'usdc:reconcile'() {
+    const r = await opsWatcher().reconcile();
+    console.log(`On-chain ${microToUsdcString(BigInt(r.onChainMicro))} USDC, recorded ${microToUsdcString(BigInt(r.recordedMicro))} USDC; credited ${usd(BigInt(r.creditedCents))}, matched ${usd(BigInt(r.matchedCents))}.`);
+    if (r.ok) console.log('OK: everything agrees.');
+    else {
+      console.log('PROBLEMS:');
+      for (const p of r.problems) console.log(`- ${p}`);
+      process.exitCode = 1;
+    }
   },
 
   async 'catalog:link'(args) {

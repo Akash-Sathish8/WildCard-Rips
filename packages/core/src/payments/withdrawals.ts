@@ -52,6 +52,8 @@ export interface RequestWithdrawalInput {
   amountCents: Cents;
   idempotencyKey: string;
   geo: GeoContext;
+  /** Where it goes, fixed now: changing the saved destination later doesn't move this withdrawal. Default: bank. */
+  payout?: { method: 'usdc_solana'; address: string } | { method: 'bank' };
 }
 
 export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdrawalInput): Promise<{ withdrawal: WithdrawalRow; replayed: boolean }> {
@@ -88,7 +90,14 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         }
         const [row] = await tx
           .insert(schema.withdrawals)
-          .values({ userId: input.userId, amountCents: input.amountCents, idempotencyKey: input.idempotencyKey, createdAt: ctx.now() })
+          .values({
+            userId: input.userId,
+            amountCents: input.amountCents,
+            idempotencyKey: input.idempotencyKey,
+            payoutMethod: input.payout?.method ?? 'bank',
+            payoutAddress: input.payout?.method === 'usdc_solana' ? input.payout.address : null,
+            createdAt: ctx.now(),
+          })
           .returning();
         const posted = await postWithdrawalRequested(tx, { withdrawalId: row!.id, userId: input.userId, amount: input.amountCents });
         const [updated] = await tx

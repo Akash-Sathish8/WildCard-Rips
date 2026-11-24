@@ -27,6 +27,7 @@ import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
+import { VaultView } from './VaultView';
 import { DeskCarousel } from './DeskCarousel';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
@@ -41,6 +42,8 @@ import { featuredBottles, VanityShelfBack, VanitySlot, vanityGeometry } from './
 import './packs.css';
 
 const SHELF_KEY = 'packs.shelf';
+/** The Vault tab's key in `packs.shelf`, and the unisex shelf id it folds in. */
+const VAULT = 'vault';
 /** The category last picked on each shared shelf (packs.category.her = "makeup:her"). */
 const categoryKey = (group: string) => `packs.category.${group}`;
 /** Before shelves came from categories, the tab was "him" or "her" under this key (and ?audience=). */
@@ -121,10 +124,14 @@ export default function PacksView() {
 
   const all = useMemo(() => packs.data?.packs ?? [], [packs.data]);
   const tabs = useMemo(() => shelvesFor(packs.data?.categories ?? [], all), [packs.data, all]);
-  const tab = tabs.find((t) => t.key === picked) ?? tabs[0] ?? null;
   // The top switch is one tab per shelf (For Him, For Her); a shelf several categories share
-  // gets a category row under it (Fragrances, Makeup, Bags).
-  const groups = useMemo(() => shelfGroups(tabs), [tabs]);
+  // gets a category row under it (Fragrances, Makeup, Bags). The unisex Vault shelf folds into the
+  // Vault tab, which holds every pack (behind the `vault` flag).
+  const allGroups = useMemo(() => shelfGroups(tabs), [tabs]);
+  const groups = useMemo(() => allGroups.filter((g) => g.id !== VAULT), [allGroups]);
+  const vaultOn = !!packs.data?.features?.vault || allGroups.length > groups.length;
+  const inVault = vaultOn && picked === VAULT;
+  const tab = inVault ? null : (tabs.find((t) => t.key === picked && !t.key.endsWith(`:${VAULT}`)) ?? groups[0]?.tabs[0] ?? null);
   const group = groups.find((g) => g.tabs.some((t) => t.key === tab?.key)) ?? null;
   useEffect(() => {
     if (!group || group.tabs.length < 2 || !tab) return;
@@ -135,8 +142,13 @@ export default function PacksView() {
     }
   }, [group, tab]);
   const pickGroup = (id: string) => {
+    if (id === VAULT) {
+      if (inVault) return;
+      changeLook('dark', () => setPicked(VAULT));
+      return;
+    }
     const g = groups.find((x) => x.id === id);
-    if (!g || g === group) return;
+    if (!g || (g === group && !inVault)) return;
     let remembered: string | null = null;
     try {
       remembered = localStorage.getItem(categoryKey(g.id));
@@ -149,14 +161,14 @@ export default function PacksView() {
   const current = shelf.find((p) => p.id === focused) ?? shelf[0] ?? null;
   const index = current ? shelf.indexOf(current) : 0;
   // For Her turns the tab to the vanity look; For Him stays the brand's dark.
-  usePackLook(shelf[0]?.palette);
-  const vanity = isVanity(shelf[0]?.palette);
+  usePackLook(inVault ? undefined : shelf[0]?.palette);
+  const vanity = !inVault && isVanity(shelf[0]?.palette);
   const carousel = useRef<CarouselApi | null>(null);
   // For Her: each pack's own bottle on the shelf, the picker and the mirror (no two alike).
   const featured = useMemo(() => featuredBottles(shelf), [shelf]);
 
   const pickShelf = (key: string) => {
-    if (key === tab?.key) return;
+    if (key === tab?.key && !inVault) return;
     const next = all.find((p) => shelfKey(p) === key);
     // The old shelf cross-fades into the new one when the look changes with it.
     changeLook(isVanity(next?.palette) ? 'vanity' : 'dark', () => {
@@ -175,12 +187,21 @@ export default function PacksView() {
         <BalancePill balance={app.balance} onClick={() => setAddingFunds(true)} />
       </div>
 
-      {groups.length > 1 && group ? <Segmented tabs={groups.map((g) => ({ key: g.id, label: g.label }))} value={group.id} onChange={pickGroup} label="Shelf" /> : null}
-      {group && group.tabs.length > 1 && tab ? (
+      {groups.length + (vaultOn ? 1 : 0) > 1 && (group || inVault) ? (
+        <Segmented
+          tabs={[...groups.map((g) => ({ key: g.id, label: g.label })), ...(vaultOn ? [{ key: VAULT, label: 'Vault' }] : [])]}
+          value={inVault ? VAULT : group!.id}
+          onChange={pickGroup}
+          label="Shelf"
+        />
+      ) : null}
+      {!inVault && group && group.tabs.length > 1 && tab ? (
         <Segmented className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={tab.key} onChange={pickShelf} label="Category" />
       ) : null}
 
-      {packs.error && all.length === 0 ? (
+      {inVault ? (
+        <VaultView packs={all} categories={packs.data?.categories ?? []} />
+      ) : packs.error && all.length === 0 ? (
         <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
       ) : current ? (
         <div className={vanity ? 'pk-shelf vn-shelf' : 'pk-shelf'} key={tab?.key}>

@@ -27,6 +27,8 @@ export const API_ENV: Record<string, string> = {
   SESSION_SECRET: 'e2e-session-secret-not-for-anything-real-0123456789',
   SEED_ENCRYPTION_KEY: 'ZTJlLXNlZWQta2V5LTMyLWJ5dGVzLWxvbmctMDEyMzQ=',
   INVITE_ONLY: 'true',
+  // Gold & Silver at their harvest values: no network in the run.
+  SPOT_PRICES: 'off',
   WEB_ORIGINS: WEB_URL,
   COINFLOW_RETURN_URL_WEB: `${WEB_URL}/wallet/return`,
   GEOIP_PROVIDER: 'header',

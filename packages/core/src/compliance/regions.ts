@@ -37,7 +37,13 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   withdrawals: true,
   deposits: true,
   battles: false,
+  /** The Vault tab (every category in one place, filtered For Him / For Her). Off until launched. */
+  vault: false,
 };
+
+/** Features the apps ask about for the viewer (GET /packs -> features). */
+export const VIEWER_FEATURES = ['vault'] as const;
+export type ViewerFeature = (typeof VIEWER_FEATURES)[number];
 
 export const categoryFlag = (categoryId: string) => `category:${categoryId}`;
 
@@ -115,11 +121,25 @@ export function categoryEnabled(
   viewer: ViewerFlags = NO_VIEWER,
 ): boolean {
   if (region && isRegionListed(plugin.restrictedRegions ?? [], region)) return false;
-  const flag = categoryFlag(plugin.id);
+  return featureEnabled(categoryFlag(plugin.id), flags, region, viewer, plugin.defaultEnabled ?? true);
+}
+
+/**
+ * Whether `flag` is on for this viewer in `region`: their own row, then admin (every flag on),
+ * then the region rows, then `fallback` (else FEATURE_DEFAULTS).
+ */
+export function featureEnabled(flag: string, flags: readonly FlagRow[], region: string | null, viewer: ViewerFlags = NO_VIEWER, fallback?: boolean): boolean {
   const own = viewer.overrides.get(flag);
   if (own !== undefined) return own;
   if (viewer.admin) return true;
-  return resolveFlag(flags, flag, region, plugin.defaultEnabled ?? true);
+  return resolveFlag(flags, flag, region, fallback);
+}
+
+/** The app-facing features (VIEWER_FEATURES) for this viewer and region. */
+export async function viewerFeatures(ctx: CoreContext, region: string | null, userId?: string | null): Promise<Record<ViewerFeature, boolean>> {
+  const [snap, viewer] = await Promise.all([loadComplianceSnapshot(ctx.db), loadViewerFlags(ctx.db, userId)]);
+  const r = normalizeRegion(region);
+  return Object.fromEntries(VIEWER_FEATURES.map((f) => [f, featureEnabled(f, snap.flags, r, viewer)])) as Record<ViewerFeature, boolean>;
 }
 
 /** Where the request is coming from. Both must pass when present. */

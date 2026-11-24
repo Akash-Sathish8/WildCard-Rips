@@ -78,6 +78,8 @@ const EnvSchema = z.object({
       .string()
       .regex(/^((?:[a-z0-9+_-]+=)?csv:https:\/\/[^\s,]+)(\s*,\s*(?:[a-z0-9+_-]+=)?csv:https:\/\/[^\s,]+)*$/, 'PRICE_FEED must look like csv:https://... (comma-separated; optionally <category>=csv:https://...)'),
   ),
+  /** Spot prices for Gold & Silver: gold-api.com (no key), or off (harvest values; tests, offline). */
+  SPOT_PRICES: z.enum(['gold-api', 'off']).default('gold-api'),
   /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
   REPRICE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(13),
   /** Sign in with Apple audience: the iOS bundle id. */

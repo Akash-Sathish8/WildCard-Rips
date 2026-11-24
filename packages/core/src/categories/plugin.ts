@@ -39,6 +39,13 @@ export interface CategoryPlugin<TAttrs = unknown> {
    */
   defaultEnabled?: boolean;
 
+  /**
+   * Prices that move every day on their own (bullion follows spot). The daily reprice asks
+   * `priceOracle` again for every unit in stock or in someone's collection before it re-solves the
+   * odds, instead of waiting for a price feed.
+   */
+  livePrices?: boolean;
+
   /** Optional presentation hints so generic UIs can render an item card. */
   presentItem?(attrs: TAttrs): ItemPresentation;
 

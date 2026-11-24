@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { catalogProblems, categoryManifest } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
-import { createBagsPlugin, parseBagsCatalog, type BagAttributes } from '../src/index';
+import walletsJson from '../data/wallets.json' with { type: 'json' };
+import { createBagsPlugin, createWalletsPlugin, parseBagsCatalog, type BagAttributes } from '../src/index';
 
 const tote: BagAttributes = {
   brand: 'Longchamp',
@@ -56,5 +57,25 @@ describe('bags', () => {
       ['Ace', 'her', 250000n],
     ]);
     expect(catalogProblems(catalog, categoryManifest(createBagsPlugin()))).toEqual([]);
+  });
+});
+
+runCategoryPluginContract(() => createWalletsPlugin({ blockedSkus: ['BLOCKED-1'] }), {
+  valid: [{ title: 'Bellroy Hide & Seek Wallet', attributes: { ...tote, style: 'wallet', size: null } }],
+  invalid: [{ ...tote, condition: 'pre-owned' }, null],
+  authFailure: { title: 'Blocked listing', attributes: { ...tote, retailerSku: 'BLOCKED-1' } },
+  catalog: parseBagsCatalog(walletsJson),
+});
+
+describe("men's wallets", () => {
+  it('is its own hidden category on the For Him shelf', () => {
+    const plugin = createWalletsPlugin();
+    expect(plugin.id).toBe('wallets');
+    expect(plugin.defaultEnabled).toBe(false);
+    expect(categoryManifest(plugin)).toMatchObject({ displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'For Him' }] });
+    const catalog = parseBagsCatalog(walletsJson);
+    expect(catalog.categoryId).toBe('wallets');
+    expect(catalog.packs.map((p) => [p.shelf, p.priceCents])).toEqual([['him', 7500n], ['him', 15000n], ['him', 30000n], ['him', 60000n]]);
+    expect(catalogProblems(catalog, categoryManifest(plugin))).toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ import {
   assertRegionAllows,
   decryptSecret,
   listCategories,
+  viewerFeatures,
   VOLATILITIES,
   fairnessStateDto,
   getActiveSeed,
@@ -540,9 +541,13 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.get('/packs', { schema: { querystring: z.object({ category: z.string().max(32).optional() }) } }, async (req) => {
     const region = deps.geo.regionFor(req);
     const userId = req.user?.id ?? null;
-    const [packs, categories] = await Promise.all([listPacks(ctx, { categoryId: req.query.category, region, userId }), listCategories(ctx, region, userId)]);
+    const [packs, categories, features] = await Promise.all([
+      listPacks(ctx, { categoryId: req.query.category, region, userId }),
+      listCategories(ctx, region, userId),
+      viewerFeatures(ctx, region, userId),
+    ]);
     // The manifests ride along so the Packs screen builds its shelves from one request.
-    return { packs, categories };
+    return { packs, categories, features };
   });
 
   app.get('/packs/:id', { schema: { params: IdParams } }, async (req) =>

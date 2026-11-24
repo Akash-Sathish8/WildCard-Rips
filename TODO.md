@@ -94,6 +94,25 @@ To launch one: `ops flag:set category:makeup '*' on` (no deploy). `ops flag:list
 Prices: `ops reprice --feed tools/catalog/data/makeup-feed.csv --category makeup` (a fresh harvest
 writes a new feed). Fulfilment = buy at the retailer on demand and ship to the winner (no insurance or signature rule).
 
+## Vault tab + Tech, Golf, LEGO, Gold & Silver, Men's Wallets (built 2026-11-24, `feat/categories`, hidden)
+
+- Top switch `[For Him | For Her | Vault]`. Vault = every pack of every category the viewer sees,
+  category chips + an Everyone / For Him / For Her filter (unisex categories show under both).
+  Behind the `vault` feature flag (default off; `GET /packs` -> `features.vault`).
+- New categories, each `defaultEnabled: false`, unisex shelf `vault`:
+  Tech $50/$200/$500/$1,500 (36 products: Target + apple.com), Golf $50/$150/$500/$2,000
+  (154, PGA Tour Superstore), LEGO $25/$75/$250/$750 (129, lego.com, retail only),
+  Gold & Silver $50/$250/$1,000/$2,500 (42, JM Bullion). Men's Wallets `wallets` on For Him,
+  $75/$150/$300/$600 (99, Nordstrom). All 20 packs: Classic 90 / Steady 88 / Wild 92.
+- Gold & Silver is live-priced: value = spot (gold-api.com, no key) × fine oz × (1 + dealer
+  premium at harvest), never below melt; the daily reprice requotes every unit
+  (`CategoryPlugin.livePrices`). `SPOT_PRICES=off` keeps harvest values (tests, offline).
+- Tech is thin (36 products; B&H blocks with a human check, Best Buy disallows robots, Target's
+  internal API is off-limits). Gold Ace has 9 products. Widen both before launch.
+- Launch: `ops flag:set vault '*' on`, then `ops flag:set category:<id> '*' on` per category.
+  Testers: `ops flag:user <email> vault on` (+ each category). `ops flag:list` shows the state.
+- Ship dark in the same order as Makeup + Bags below (waiting on the Neon quota).
+
 ## Plug-and-play categories (built 2026-11-21, uncommitted on `feat/vault-v4`)
 
 Adding a product type = `pnpm new:category <id> "<Name>" <noun> <nouns>`, fill in the new folder,

@@ -444,7 +444,17 @@ struct AddressUpdate: Encodable, Sendable, Hashable {
     var recipientName: String? = nil
 }
 struct CategoriesResponse: Codable, Sendable { let categories: [Category] }
-struct PacksResponse: Codable, Sendable { let packs: [PackSummary]; var categories: [Category]? = nil }
+struct PacksResponse: Codable, Sendable {
+    let packs: [PackSummary]
+    var categories: [Category]? = nil
+    /// Features on for this viewer (GET /packs). Nil from older servers: all off.
+    var features: Features? = nil
+
+    struct Features: Codable, Hashable, Sendable {
+        /// The Vault tab: every category in one place.
+        var vault: Bool? = nil
+    }
+}
 struct PurchaseResponse: Codable, Sendable { let pull: PullView; let balanceCents: Cents; let replayed: Bool }
 struct PullsResponse: Codable, Sendable { let pulls: [PullView] }
 struct SellResponse: Codable, Sendable { let pull: PullView; let balanceCents: Cents; let soldForCents: Cents }

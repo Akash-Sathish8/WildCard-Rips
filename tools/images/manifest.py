@@ -40,7 +40,7 @@ def digest(path: pathlib.Path) -> str:
 def main() -> int:
     catalog = json.loads(CATALOG.read_text())
     keys = {item["key"] for pool in catalog["pools"].values() for item in pool}
-    for other in sorted(ROOT.glob("packages/categories/*/data/catalog.json")):
+    for other in sorted(ROOT.glob("packages/categories/*/data/*.json")):
         data = json.loads(other.read_text())
         keys |= set(data.get("products", {}))
     keys = sorted(keys)

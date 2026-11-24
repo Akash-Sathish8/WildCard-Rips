@@ -74,6 +74,7 @@ import {
   markWithdrawalPaid,
   activatePack,
   categoryFlag,
+  FEATURE_DEFAULTS,
   pausePack,
   REGION_RE,
   setKycStatus,
@@ -464,6 +465,7 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
         .innerJoin(schema.users, eq(schema.users.id, schema.featureFlagUsers.userId))
         .orderBy(schema.featureFlagUsers.flag),
     ]);
+    console.log(`Vault tab (code default): ${FEATURE_DEFAULTS.vault ? 'on' : 'off (hidden until launched)'}`);
     console.log('Categories (code default):');
     for (const p of ctx.registry.list()) console.log(`  ${categoryFlag(p.id).padEnd(24)} ${p.defaultEnabled === false ? 'off (hidden until launched)' : 'on'}`);
     console.log(rows.length ? 'Region rows:' : 'No region rows.');

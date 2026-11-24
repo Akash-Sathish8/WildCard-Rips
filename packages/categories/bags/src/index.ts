@@ -86,18 +86,34 @@ export interface BagsPluginDeps {
   blockedSkus?: readonly string[];
 }
 
-export function createBagsPlugin(deps: BagsPluginDeps = {}): CategoryPlugin<BagAttributes> {
+/** The same leather-goods plug-in under another category: Men's Wallets (`wallets`, For Him). */
+export interface LeatherGoodsCategory {
+  id: string;
+  displayName: string;
+  noun: { one: string; many: string };
+  shelves: Array<{ id: string; label: string; palette?: 'standard' | 'rose' }>;
+}
+
+const BAGS: LeatherGoodsCategory = { id: 'bags', displayName: 'Bags', noun: { one: 'bag', many: 'bags' }, shelves: [{ id: 'her', label: 'For Her', palette: 'rose' }] };
+export const WALLETS: LeatherGoodsCategory = { id: 'wallets', displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'For Him' }] };
+
+/** Men's wallets: the bags plug-in as its own category, flag and For Him shelf. */
+export function createWalletsPlugin(deps: BagsPluginDeps = {}): CategoryPlugin<BagAttributes> {
+  return createBagsPlugin(deps, WALLETS);
+}
+
+export function createBagsPlugin(deps: BagsPluginDeps = {}, category: LeatherGoodsCategory = BAGS): CategoryPlugin<BagAttributes> {
   const blocked = new Set(deps.blockedSkus ?? []);
   return {
-    id: 'bags',
-    displayName: 'Bags',
+    id: category.id,
+    displayName: category.displayName,
     itemSchema: bagAttributesSchema,
     // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
     defaultEnabled: false,
 
     manifest: {
-      noun: { one: 'bag', many: 'bags' },
-      shelves: [{ id: 'her', label: 'For Her', palette: 'rose' }],
+      noun: category.noun,
+      shelves: category.shelves,
       art: 'bag',
     },
 
@@ -166,7 +182,7 @@ const productSchema = bagAttributesSchema
 
 const catalogFileSchema = z.object({
   version: z.literal(1),
-  category: z.literal('bags'),
+  category: z.enum(['bags', 'wallets']),
   packs: z.array(
     z.object({ slug: z.string(), name: z.string(), tier: z.string(), shelf: z.string(), price: z.number().int().positive(), pool: z.string(), description: z.string().default('') }),
   ),
@@ -180,7 +196,7 @@ export const bagTitle = (p: { brand: string; model: string; color: string | null
 export function parseBagsCatalog(json: unknown): CategoryCatalog<BagAttributes> {
   const file = catalogFileSchema.parse(json);
   return {
-    categoryId: 'bags',
+    categoryId: file.category,
     packs: file.packs.map((p) => ({ ...p, priceCents: BigInt(p.price) * 100n })),
     pools: Object.fromEntries(
       Object.entries(file.pools).map(([name, keys]) => [

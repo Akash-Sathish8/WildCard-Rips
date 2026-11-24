@@ -6,6 +6,8 @@ import { inTransaction, isUniqueViolation, type Actor, type Alert, type CoreCont
 import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { activateLocked, loadActivePool, lockPack, type PackRow } from '../packs/pool';
+import { toPluginItem } from '../inventory/items';
+import type { CategoryPlugin } from '../categories/plugin';
 import { solveWeights } from '../packs/solve';
 import { solveVolatility, type Volatility } from '../packs/volatility';
 import type { FeedRow } from './feed';
@@ -35,6 +37,11 @@ export interface RebalanceOptions {
   packIds?: readonly string[];
   /** Only packs the EV guard or this job paused (the frequent tick). */
   onlyAutoPaused?: boolean;
+  /**
+   * Re-ask the oracle of every `livePrices` category (bullion) before re-solving. Default: on for a
+   * full run, off for the frequent tick (`onlyAutoPaused`) and for a pack subset.
+   */
+  livePrices?: boolean;
 }
 
 export interface PriceChange {
@@ -81,6 +88,8 @@ export interface RebalanceReport {
   held: Array<{ productKey: string; fromCents: string; toCents: string }>;
   /** Items outside any pool (owned by users, or unpooled) whose value changed. */
   otherItemsRepriced: number;
+  /** Units of live-priced categories (bullion) requoted from their oracle this run. */
+  liveRepriced?: number;
 }
 
 class DryRunRollback extends Error {
@@ -179,6 +188,14 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
     }
   }
   if (feed && !opts.dryRun) await upsertProductPrices(ctx, opts.feed!.rows);
+
+  // Live-priced categories (bullion) follow their oracle: every unit in stock or owned is requoted
+  // first, so the odds below are solved on today's prices.
+  const live = opts.livePrices ?? (!opts.onlyAutoPaused && !opts.packIds?.length);
+  if (live && !opts.dryRun) {
+    const liveIds = ctx.registry.list().filter((p) => p.livePrices).map((p) => p.id);
+    if (liveIds.length) report.liveRepriced = await refreshLivePrices(ctx, liveIds, alerts);
+  }
 
   const heldKeys = new Map<string, { productKey: string; fromCents: string; toCents: string }>();
   for (const pack of packs) {
@@ -539,4 +556,54 @@ async function repriceUnpooledItems(ctx: CoreContext, feed: Map<string, FeedRow>
     });
   }
   return changes.length;
+}
+
+/**
+ * Requote every unit of these categories that is in stock or in a collection from the category's
+ * oracle (floored at valueFloor, rounded up to the dollar). No EV guard per item: the caller
+ * re-solves every pack right after. Returns how many units changed value.
+ */
+async function refreshLivePrices(ctx: CoreContext, categoryIds: readonly string[], alerts: Alert[]): Promise<number> {
+  const it = schema.items;
+  const rows = await ctx.db
+    .select()
+    .from(it)
+    .where(and(inArray(it.categoryId, [...categoryIds]), inArray(it.status, ['available', 'owned', 'ship_requested'])))
+    .orderBy(asc(it.id));
+  let changed = 0;
+  for (let i = 0; i < rows.length; i += 200) {
+    const chunk = rows.slice(i, i + 200);
+    const quotes: Array<{ row: (typeof rows)[number]; cents: Cents; floor: Cents | null; quote: Awaited<ReturnType<CategoryPlugin['priceOracle']>> }> = [];
+    for (const row of chunk) {
+      try {
+        const plugin = ctx.registry.get(row.categoryId);
+        const item = toPluginItem(ctx, row);
+        const quote = await plugin.priceOracle(item);
+        const floor = plugin.valueFloor ? await plugin.valueFloor(item) : null;
+        const raw = floor !== null && floor > quote.cents ? floor : quote.cents;
+        const cents = ceilToDollar(raw);
+        if (cents !== row.oracleFmvCents) quotes.push({ row, cents, floor, quote });
+      } catch (err) {
+        alerts.push({ severity: 'warning', code: 'live_price_failed', message: `Could not requote ${row.title}: ${(err as Error).message}`, data: { itemId: row.id } });
+      }
+    }
+    if (!quotes.length) continue;
+    await inTransaction(ctx.db, async (tx) => {
+      await tx.insert(schema.priceQuotes).values(
+        quotes.map(({ row, cents, floor, quote }) => ({
+          itemId: row.id,
+          cents,
+          floorCents: floor,
+          source: floor !== null && floor > quote.cents ? 'value_floor' : quote.source,
+          asOf: quote.asOf,
+          components: { ...(quote.components ?? {}), oracleCents: quote.cents.toString() },
+        })),
+      );
+      for (const { row, cents, quote } of quotes) {
+        await tx.update(it).set({ oracleFmvCents: cents, oracleFmvSource: quote.source, oracleFmvAt: quote.asOf, updatedAt: ctx.now() }).where(eq(it.id, row.id));
+      }
+    });
+    changed += quotes.length;
+  }
+  return changed;
 }

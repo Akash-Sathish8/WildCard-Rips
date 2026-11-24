@@ -4,6 +4,7 @@ import { schema } from '@rip/db';
 import {
   checkLedgerInvariants,
   enabledCategoriesFor,
+  viewerFeatures,
   getActiveSeed,
   getPackDetail,
   getPullView,
@@ -382,6 +383,18 @@ describe('compliance', () => {
     } finally {
       delete widgetsPlugin.defaultEnabled;
     }
+  });
+
+  it('the Vault tab is off for everyone until switched on, and on for admins and flagged users', async () => {
+    const { user } = await setup();
+    expect(await viewerFeatures(env.ctx, 'US-NC', user)).toEqual({ vault: false });
+    await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'vault', userId: user, enabled: true });
+    expect(await viewerFeatures(env.ctx, 'US-NC', user)).toEqual({ vault: true });
+    const admin = await createUser(env, 0n);
+    await env.ctx.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.id, admin));
+    expect((await viewerFeatures(env.ctx, null, admin)).vault).toBe(true);
+    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'vault', region: '*', enabled: true });
+    expect((await viewerFeatures(env.ctx, 'US-NC', null)).vault).toBe(true);
   });
 
   it('buyback can be switched off per region', async () => {

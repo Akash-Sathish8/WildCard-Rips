@@ -19,12 +19,23 @@ struct PacksView: View {
     @Namespace private var zoom
     @State private var addingFunds = false
 
+    /// The Vault tab is on for this viewer (GET /packs -> features).
+    @State private var vaultFeature = false
+    /// `packs.shelf` value for the Vault tab, and the unisex shelf id it folds in.
+    static let vault = "vault"
+
     private var tabs: [ShelfTab] { ShelfTab.tabs(categories: app.categories, packs: packs) }
+    /// Every pack lives in the Vault tab; the unisex Vault shelf has no top tab of its own.
+    private var vaultOn: Bool { vaultFeature || tabs.contains { $0.shelf == Self.vault } }
+    private var inVault: Bool { vaultOn && shelfKey == Self.vault }
     /// The tab on show: the remembered one if it's still there, else the first.
-    private var tab: ShelfTab? { tabs.first { $0.key == shelfKey } ?? tabs.first }
+    private var tab: ShelfTab? {
+        if inVault { return nil }
+        return tabs.first { $0.key == shelfKey && $0.shelf != Self.vault } ?? groups.first?.tabs.first
+    }
     private var shelf: [PackSummary] { packs.filter { $0.shelfKey == tab?.key } }
-    /// The top switch: one tab per shelf (For Him, For Her); a shared shelf adds a category row.
-    private var groups: [ShelfGroup] { ShelfGroup.groups(tabs) }
+    /// The top switch: one tab per shelf (For Him, For Her) plus Vault; a shared shelf adds a category row.
+    private var groups: [ShelfGroup] { ShelfGroup.groups(tabs).filter { $0.id != Self.vault } }
     private var group: ShelfGroup? { groups.first { g in g.tabs.contains { $0.key == tab?.key } } }
     /// The category last picked on each shared shelf.
     static func categoryKey(_ group: String) -> String { "packs.category.\(group)" }
@@ -45,8 +56,13 @@ struct PacksView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 0) {
-                    if groups.count > 1, let group {
-                        Picker("Shelf", selection: Binding(get: { group.id }, set: { id in
+                    if groups.count + (vaultOn ? 1 : 0) > 1, group != nil || inVault {
+                        Picker("Shelf", selection: Binding(get: { inVault ? Self.vault : (group?.id ?? "") }, set: { id in
+                            if id == Self.vault {
+                                if PackLook.scheme(tab.flatMap { palette(of: $0.key) }) != PackLook.scheme(nil) { LookCrossfade.run() }
+                                shelfKey = Self.vault
+                                return
+                            }
                             guard let next = groups.first(where: { $0.id == id }) else { return }
                             // Back to the category last picked on that shelf.
                             let remembered = UserDefaults.standard.string(forKey: Self.categoryKey(next.id))
@@ -55,14 +71,15 @@ struct PacksView: View {
                             ForEach(groups) { g in
                                 Text(g.label).tag(g.id)
                             }
+                            if vaultOn { Text("Vault").tag(Self.vault) }
                         }
                         .pickerStyle(.segmented)
-                        .hapticFeedback(.selection, trigger: group.id)
+                        .hapticFeedback(.selection, trigger: shelfKey)
                         .padding(.horizontal, Theme.margin)
                         .padding(.top, 4)
                     }
                     // A shelf several categories share (For Her: Fragrances, Makeup, Bags).
-                    if let group, group.tabs.count > 1 {
+                    if !inVault, let group, group.tabs.count > 1 {
                         Picker("Category", selection: Binding(get: { tab?.key ?? "" }, set: { pick($0) })) {
                             ForEach(group.tabs) { t in
                                 Text(t.category).tag(t.key)
@@ -76,7 +93,9 @@ struct PacksView: View {
                         .accessibilityIdentifier("packs.categories")
                     }
 
-                    if let error, packs.isEmpty {
+                    if inVault {
+                        VaultView(packs: packs, categories: app.categories, open: open)
+                    } else if let error, packs.isEmpty {
                         ErrorState(message: error) { Task { await load() } }
                     } else if let current, PackLook.isVanity(current.palette) {
                         // For Her: the bottles on a mirrored vanity shelf.
@@ -146,7 +165,7 @@ struct PacksView: View {
                 if !shelf.contains(where: { $0.id == focused }) { focused = shelf.first?.id }
             }
             // The shelf sets the tab's look: For Her is the vanity look, For Him the brand's dark.
-            .onChange(of: shelf.first?.palette, initial: true) { _, palette in
+            .onChange(of: inVault ? nil : shelf.first?.palette, initial: true) { _, palette in
                 app.packsLook = PackLook.scheme(palette)
             }
             // Each For Her pack's own bottle, for the shelf, the tiles and the pack's page.
@@ -193,7 +212,9 @@ struct PacksView: View {
     private func load() async {
         do {
             async let categories: Void = app.loadCategories(force: !packs.isEmpty)
-            packs = try await app.api.packs()
+            let response = try await app.api.packsWithFeatures()
+            packs = response.packs
+            vaultFeature = response.features?.vault ?? false
             await categories
             error = nil
             loaded = true

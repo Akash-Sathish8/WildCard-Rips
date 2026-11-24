@@ -56,9 +56,15 @@ importers:
       '@rip/category-fragrances':
         specifier: workspace:*
         version: link:../../packages/categories/fragrances
+      '@rip/category-gold':
+        specifier: workspace:*
+        version: link:../../packages/categories/gold
       '@rip/category-makeup':
         specifier: workspace:*
         version: link:../../packages/categories/makeup
+      '@rip/category-retail':
+        specifier: workspace:*
+        version: link:../../packages/categories/retail
       '@rip/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -176,7 +182,33 @@ importers:
         specifier: 5.1.0
         version: 5.1.0(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/categories/gold:
+    dependencies:
+      '@rip/core':
+        specifier: workspace:*
+        version: link:../../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/categories/makeup:
+    dependencies:
+      '@rip/core':
+        specifier: workspace:*
+        version: link:../../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/categories/retail:
     dependencies:
       '@rip/core':
         specifier: workspace:*

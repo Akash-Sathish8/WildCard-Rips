@@ -2,11 +2,13 @@ import { createFixtureFragrancePlugin, parseFragranceCatalog } from '@rip/catego
 import { CategoryRegistry, type CategoryCatalog, type CategoryPlugin } from '@rip/core';
 import type { Env } from './env';
 import { createMakeupPlugin, parseMakeupCatalog } from '@rip/category-makeup';
-import { createBagsPlugin, parseBagsCatalog } from '@rip/category-bags';
+import { createBagsPlugin, createWalletsPlugin, parseBagsCatalog } from '@rip/category-bags';
+import { createRetailPlugin, GOLF, LEGO, parseRetailCatalog, TECH } from '@rip/category-retail';
+import { createGoldPlugin, goldApiSpotProvider, parseGoldCatalog } from '@rip/category-gold';
 // new:category adds imports above this line
 
 /** What the registry needs from the environment. Add a category's own settings here. */
-export type CategoryEnv = Pick<Env, 'FRAGRANCE_BATCH_VERIFIER'>;
+export type CategoryEnv = Pick<Env, 'FRAGRANCE_BATCH_VERIFIER'> & Partial<Pick<Env, 'SPOT_PRICES'>>;
 
 export interface InstalledCategory {
   id: string;
@@ -37,6 +39,32 @@ export const INSTALLED_CATEGORIES: InstalledCategory[] = [
     id: 'bags',
     plugin: () => createBagsPlugin() as CategoryPlugin,
     catalog: async () => parseBagsCatalog((await import('@rip/category-bags/catalog.json', { with: { type: 'json' } })).default),
+  },
+  {
+    id: 'wallets',
+    plugin: () => createWalletsPlugin() as CategoryPlugin,
+    catalog: async () => parseBagsCatalog((await import('@rip/category-bags/wallets.json', { with: { type: 'json' } })).default),
+  },
+  {
+    id: 'tech',
+    plugin: () => createRetailPlugin(TECH) as CategoryPlugin,
+    catalog: async () => parseRetailCatalog((await import('@rip/category-retail/tech.json', { with: { type: 'json' } })).default),
+  },
+  {
+    id: 'golf',
+    plugin: () => createRetailPlugin(GOLF) as CategoryPlugin,
+    catalog: async () => parseRetailCatalog((await import('@rip/category-retail/golf.json', { with: { type: 'json' } })).default),
+  },
+  {
+    id: 'lego',
+    plugin: () => createRetailPlugin(LEGO) as CategoryPlugin,
+    catalog: async () => parseRetailCatalog((await import('@rip/category-retail/lego.json', { with: { type: 'json' } })).default),
+  },
+  {
+    id: 'gold',
+    // Live spot from gold-api.com (no key); SPOT_PRICES=off keeps every unit at its harvest value.
+    plugin: (env) => createGoldPlugin({ spot: env.SPOT_PRICES === 'off' ? null : goldApiSpotProvider() }) as CategoryPlugin,
+    catalog: async () => parseGoldCatalog((await import('@rip/category-gold/catalog.json', { with: { type: 'json' } })).default),
   },
   // new:category adds entries above this line
 ];

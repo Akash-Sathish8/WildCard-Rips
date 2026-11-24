@@ -1,0 +1,23 @@
+{
+  "name": "@rip/category-retail",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tech.json": "./data/tech.json",
+    "./golf.json": "./data/golf.json",
+    "./lego.json": "./data/lego.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@rip/core": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "5.1.0"
+  }
+}

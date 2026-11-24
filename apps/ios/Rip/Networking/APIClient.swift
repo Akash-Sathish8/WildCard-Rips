@@ -75,6 +75,8 @@ protocol APIClient: AnyObject {
     func me() async throws -> MeResponse
     func categories() async throws -> [Category]
     func packs() async throws -> [PackSummary]
+    /// The packs with the viewer's features (the Vault tab). Default: no features.
+    func packsWithFeatures() async throws -> PacksResponse
     func pack(id: String) async throws -> PackDetail
 
     func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility) async throws -> PurchaseResponse
@@ -123,4 +125,8 @@ extension APIClient {
     func purchase(packId: String, expectedPrice: Cents?, idempotencyKey: String, volatility: Volatility, expectedOddsVersion: String?) async throws -> PurchaseResponse {
         try await purchase(packId: packId, expectedPrice: expectedPrice, idempotencyKey: idempotencyKey, volatility: volatility)
     }
+}
+
+extension APIClient {
+    func packsWithFeatures() async throws -> PacksResponse { PacksResponse(packs: try await packs()) }
 }

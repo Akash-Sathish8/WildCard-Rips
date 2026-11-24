@@ -19,7 +19,7 @@ import {
   verifyPull,
   type FeedRow,
 } from '../src/index';
-import { GEO_NC, createActivePack, createItems, createUser, idem, makeEnv, resetData } from './helpers';
+import { GEO_NC, createActivePack, createItems, createUser, idem, makeEnv, resetData, widgetPrices, widgetsPlugin } from './helpers';
 
 const BAND = { priceCents: 1000n, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 };
 
@@ -118,6 +118,31 @@ describe('repriceAndRebalance', () => {
     const pack = await packRow(packId);
     return checkEvBand(pack, await loadActivePool(env.ctx.db, packId));
   };
+
+  it('a live-priced category (bullion) is requoted from its oracle, rounded up, before the odds are re-solved', async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const items = await env.ctx.db.select().from(schema.items).where(inArray(schema.items.id, ids));
+    widgetsPlugin.livePrices = true;
+    try {
+      // Spot moved: every unit is worth 20% more, at odd cents.
+      for (const i of items) widgetPrices.set((i.attributes as { sku: string }).sku, (i.fmvCents! * 12n) / 10n + 7n);
+      const report = await repriceAndRebalance(env.ctx, env.admin, { feed: null });
+      expect(report.liveRepriced).toBe(5);
+      const after = await env.ctx.db.select().from(schema.items).where(inArray(schema.items.id, ids));
+      for (const i of after) {
+        const before = items.find((x) => x.id === i.id)!;
+        expect(i.fmvCents).toBe(ceilToDollar((before.fmvCents! * 12n) / 10n + 7n));
+      }
+      expect(Math.abs(report.packs[0]!.ratioBpsAfter! - 9000)).toBeLessThanOrEqual(1);
+      expect((await ratio(packId)).ok).toBe(true);
+      // The frequent tick leaves live prices alone.
+      const tick = await repriceAndRebalance(env.ctx, env.admin, { feed: null, onlyAutoPaused: true });
+      expect(tick.liveRepriced).toBeUndefined();
+    } finally {
+      delete widgetsPlugin.livePrices;
+      widgetPrices.clear();
+    }
+  });
 
   it('reprices (rounded up) and re-solves the odds in one step, without pausing', async () => {
     const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);

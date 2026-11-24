@@ -48,6 +48,27 @@ final class CategoryRowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["View pack, $100.00"].waitForExistence(timeout: 5))
         keep(app, "bags-shelf")
 
+        // The Vault tab: every category, a For Him filter, one category's packs.
+        app.buttons["Vault"].tap()
+        // A previous run may have left a category picked: start from All.
+        // The look cross-fades (For Her -> Vault) under a snapshot window: wait until it's gone.
+        let all = app.scrollViews.buttons["All"]
+        XCTAssertTrue(all.waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1.5)
+        // Chips in a horizontal scroll inside the page's scroll report not hittable to XCUITest;
+        // tap where they are drawn (a missed tap fails the checks below).
+        all.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Golf"].waitForExistence(timeout: 5), "Vault lists every category")
+        XCTAssertTrue(app.staticTexts["GOLD & SILVER"].exists || app.buttons["Gold & Silver"].exists)
+        keep(app, "vault-all")
+        app.scrollViews.buttons["Golf"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Golf Deuce'")).firstMatch.waitForExistence(timeout: 5))
+        keep(app, "vault-golf")
+        // Men's wallets sit under For Him.
+        app.buttons["For Him"].tap()
+        XCTAssertTrue(app.buttons["Wallets"].waitForExistence(timeout: 5))
+        app.buttons["For Her"].tap()
+
         // A makeup Deuce: open it, rip it, and see the reveal.
         app.buttons["Makeup"].tap()
         app.buttons["View pack, $15.00"].waitAndTap()

@@ -64,6 +64,10 @@ struct WithdrawSheet: View {
     let withdrawable: Cents
     /// Where it goes, e.g. "Chase ••••1234".
     let destination: String
+    /// With USDC payouts on, the player picks USDC (their own address) or bank here.
+    var payoutMethods: [String]? = nil
+    @State var payoutDestination: PayoutDestination? = nil
+    @State private var choosingDestination = false
     @Environment(\.openURL) private var openURL
     @State private var text = ""
     @State private var working = false
@@ -86,7 +90,14 @@ struct WithdrawSheet: View {
                     .animation(Motion.snappy, value: amount)
                 Text("Up to \(withdrawable.formatted)").font(.ripSubheadline).foregroundStyle(Theme.textSecondary)
                 HStack {
-                    Label(destination, systemImage: "building.columns").font(.ripSubheadline).foregroundStyle(Theme.textPrimary)
+                    if let d = payoutDestination, d.isUsdc, let a = d.address {
+                        Label("USDC on Solana to \(a.prefix(4))…\(a.suffix(6))", systemImage: "dollarsign.circle")
+                            .font(.ripSubheadline).foregroundStyle(Theme.textPrimary)
+                            .accessibilityIdentifier("withdraw-destination")
+                    } else {
+                        Label(destination, systemImage: "building.columns").font(.ripSubheadline).foregroundStyle(Theme.textPrimary)
+                            .accessibilityIdentifier("withdraw-destination")
+                    }
                     Spacer()
                     Button("Change") { Task { await changeAccount() } }
                         .font(.ripSubheadline)
@@ -119,10 +130,17 @@ struct WithdrawSheet: View {
             .growsWhileEditing(focused, detent: $detent) { focused = false }
         }
         .presentationDetents([.medium, .large], selection: $detent)
+        .sheet(isPresented: $choosingDestination) {
+            PayoutDestinationSheet(current: payoutDestination) { payoutDestination = $0 }
+        }
     }
 
     /// Coinflow's page, in Safari; the wallet reloads when the user comes back.
     private func changeAccount() async {
+        if payoutMethods?.contains("usdc_solana") == true {
+            choosingDestination = true
+            return
+        }
         do {
             let url = try await app.api.payoutAccountLinkURL()
             dismiss()

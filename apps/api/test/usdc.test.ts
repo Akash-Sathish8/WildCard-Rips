@@ -536,6 +536,10 @@ describe('USDC settings', () => {
     expect(() => loadEnv({ ...prod, ...on, SOLANA_RPC_URL: 'http://insecure.example' })).toThrow(/https/);
     expect(() => loadEnv({ ...prod, ...on, USDC_IGNORE_SENDERS: 'nope' })).toThrow(/USDC_IGNORE_SENDERS/);
     expect(() => loadEnv({ ...prod, ...on, USDC_IGNORE_SENDERS: ALTITUDE_USDC_OWNER })).toThrow(/must not include our own/);
+    // Coinflow settles into the same account: its settlement wallet must be ignored first.
+    const coinflow = { PAYMENTS_PROVIDER: 'coinflow', COINFLOW_API_KEY: 'cf-api-key', COINFLOW_MERCHANT_ID: 'wildcard', COINFLOW_WEBHOOK_KEY: 'cf-webhook-key', COINFLOW_RETURN_URL_WEB: 'https://app.ripwildcard.com/wallet/return' };
+    expect(() => loadEnv({ ...prod, ...on, ...coinflow })).toThrow(/settlement wallet in USDC_IGNORE_SENDERS/);
+    expect(usdcConfigFromEnv(loadEnv({ ...prod, ...on, ...coinflow, USDC_IGNORE_SENDERS: randomAddress() }))!.ignoreSenders.size).toBe(1);
     // Off: nothing is required, and nothing is offered.
     expect(usdcConfigFromEnv(loadEnv({ ...prod, USDC_RECEIVE_ADDRESS: ALTITUDE_USDC_OWNER }))).toBeNull();
     // Outside production a devnet mint and owner are allowed (end-to-end tests on devnet).

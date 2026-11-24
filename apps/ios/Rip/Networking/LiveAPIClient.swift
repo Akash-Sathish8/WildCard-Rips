@@ -174,7 +174,21 @@ final class LiveAPIClient: APIClient {
         try await send("POST", "/wallet/deposit", body: ["amountCents": String(amount.value)], idempotencyKey: idempotencyKey)
     }
 
+    func deposit(amount: Cents, idempotencyKey: String, method: String?) async throws -> DepositResponse {
+        var body = ["amountCents": String(amount.value)]
+        if let method { body["method"] = method }
+        return try await send("POST", "/wallet/deposit", body: body, idempotencyKey: idempotencyKey)
+    }
+
     func depositStatus(id: String) async throws -> DepositStatusResponse { try await send("GET", "/wallet/deposits/\(id)") }
+
+    func checkDeposit(id: String) async throws -> DepositStatusResponse { try await send("POST", "/wallet/deposits/\(id)/check") }
+
+    func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination {
+        var body = ["method": method]
+        if let address { body["address"] = address }
+        return (try await send("PUT", "/me/payout-destination", body: body) as PayoutDestinationResponse).payoutDestination
+    }
 
     func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse {
         try await send("POST", "/wallet/deposits/\(id)/pay", body: ["paymentToken": token, "cardholderName": cardholderName, "billingZip": billingZip])

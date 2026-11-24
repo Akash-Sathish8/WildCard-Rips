@@ -95,6 +95,12 @@ protocol APIClient: AnyObject {
 
     func wallet() async throws -> WalletResponse
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse
+    /// `method`: "usdc" or "card" (APIs that list depositMethods). The plain call sends none (= card).
+    func deposit(amount: Cents, idempotencyKey: String, method: String?) async throws -> DepositResponse
+    /// "I've sent it": the server reads the chain now; returns the deposit as it stands.
+    func checkDeposit(id: String) async throws -> DepositStatusResponse
+    /// Where withdrawals go: USDC to `address`, or a bank transfer (address nil). Needs a recent sign-in.
+    func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination
     /// Checked after paying at the checkout, until the server has credited the deposit.
     func depositStatus(id: String) async throws -> DepositStatusResponse
     /// Charges the card fields' single-use token for this deposit (NMI). A decline is PAYMENT_DECLINED.
@@ -113,6 +119,17 @@ protocol APIClient: AnyObject {
 
 enum IdempotencyKey {
     static func make(_ scope: String) -> String { "\(scope)-\(UUID().uuidString.lowercased())" }
+}
+
+extension APIClient {
+    /// Clients without USDC (the mock, test doubles) take every deposit as a card one.
+    func deposit(amount: Cents, idempotencyKey: String, method: String?) async throws -> DepositResponse {
+        try await deposit(amount: amount, idempotencyKey: idempotencyKey)
+    }
+    func checkDeposit(id: String) async throws -> DepositStatusResponse { try await depositStatus(id: id) }
+    func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination {
+        throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "USDC withdrawals aren't open yet")
+    }
 }
 
 extension APIClient {

@@ -221,6 +221,27 @@ export interface Withdrawal {
   status: 'requested' | 'paid' | 'rejected' | 'returned';
   createdAt: IsoDate;
   decidedAt: IsoDate | null;
+  /** Where it goes. Older APIs: missing (= bank). */
+  payoutMethod?: PayoutMethod;
+  payoutAddress?: string | null;
+  /** A paid USDC withdrawal's Solana transaction. */
+  payoutSignature?: string | null;
+}
+
+/** usdc_solana: USDC to an address the player saved; bank: a bank transfer, details by email. */
+export type PayoutMethod = 'usdc_solana' | 'bank';
+export type DepositMethod = 'usdc' | 'card';
+
+/** What to send for a USDC deposit (the server picks a unique exact amount). */
+export interface UsdcInstructions {
+  network: 'solana';
+  token: 'USDC';
+  mint: string;
+  address: string;
+  /** Exactly what to send, as typed: "50.07". */
+  amount: string;
+  amountCents: CentsString;
+  expiresAt: IsoDate;
 }
 
 export interface Wallet {
@@ -232,6 +253,11 @@ export interface Wallet {
   withdrawalsEnabled: boolean;
   /** False while there's no payment processor: Add funds says it opens soon. Missing from older APIs (= open). */
   depositsEnabled?: boolean;
+  /** How Add funds can be paid, in order. Older APIs: missing (= card). */
+  depositMethods?: DepositMethod[];
+  /** Where withdrawals can go. Older APIs: missing (= bank). */
+  payoutMethods?: PayoutMethod[];
+  payoutDestination?: { method: PayoutMethod; address: string | null };
   /** How withdrawals are paid: 'manual' = we send a bank transfer. */
   payoutMode?: string;
   /** Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' = we check it by email. Older APIs: use payoutMode. */
@@ -243,6 +269,9 @@ export interface Deposit {
   id: string;
   status: 'pending' | 'succeeded' | 'failed';
   amountCents: CentsString;
+  method?: DepositMethod;
+  /** While a USDC deposit waits for its transfer. */
+  usdc?: UsdcInstructions | null;
 }
 
 export interface ShipQuote {

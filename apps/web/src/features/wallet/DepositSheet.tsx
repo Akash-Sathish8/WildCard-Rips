@@ -4,6 +4,8 @@
  * tokenize, then POST /wallet/deposits/:id/pay) or its hosted checkout as a full-page redirect
  * (Coinflow, back at /wallet/return). The fake provider settles on the spot. The first deposit asks
  * for the legal name, birthday and home address first (IDENTITY_DETAILS_REQUIRED), then carries on.
+ * USDC (the wallet's depositMethods includes 'usdc'): the server picks a unique exact amount and the
+ * sheet shows what to send and where (UsdcDeposit), until the transfer is credited.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -13,7 +15,8 @@ import { useApp } from '../../app/model';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
 import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
 import { CardFields, type CardFieldsHandle } from './CardFields';
-import type { CardForm } from '../../api/types';
+import type { CardForm, DepositMethod, UsdcInstructions } from '../../api/types';
+import { UsdcDeposit } from './UsdcDeposit';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
 import { missingDetails, type IdentityDetail } from './identityDetails';
 import './wallet.css';
@@ -72,7 +75,7 @@ export function DepositSheet(props: DepositSheetProps) {
 /** No payment processor yet (the API's PAYMENTS_PROVIDER=none): say so instead of asking for an amount. */
 function DepositGate(props: DepositSheetProps & { askDetails: (request: DetailsRequest) => void }) {
   const flags = useQuery({ queryKey: ['wallet-flags'], queryFn: () => api.wallet(), staleTime: 60_000 });
-  if (flags.data?.depositsEnabled !== false) return <DepositBody {...props} />;
+  if (flags.data?.depositsEnabled !== false) return <DepositBody {...props} methods={flags.data?.depositMethods} />;
   const title = props.title ?? 'Add funds';
   return (
     <>
@@ -104,8 +107,26 @@ function DepositBody({
   resumeTo,
   title = 'Add funds',
   askDetails,
-}: DepositSheetProps & { askDetails: (request: DetailsRequest) => void }) {
+  methods,
+}: DepositSheetProps & { askDetails: (request: DetailsRequest) => void; methods?: DepositMethod[] }) {
   const app = useApp();
+  // Older APIs don't list methods: cards only, and the request carries no method.
+  const [method, setMethod] = useState<DepositMethod | undefined>(methods?.[0]);
+  useEffect(() => {
+    if (method === undefined && methods?.length) setMethod(methods[0]);
+  }, [methods, method]);
+  // A USDC deposit waiting for its transfer: what to send and where.
+  const [usdc, setUsdc] = useState<{ depositId: string; usdc: UsdcInstructions } | null>(null);
+  const usdcRef = useRef(usdc);
+  usdcRef.current = usdc;
+  const credited = useRef(false);
+  // Closed before the transfer landed: keep watching, so the balance updates by itself.
+  useEffect(
+    () => () => {
+      if (usdcRef.current && !credited.current) app.watchDeposit(usdcRef.current.depositId);
+    },
+    [app],
+  );
   const [amount, setAmount] = useState<Cents>(fixedAmount ?? 10_000n);
   const [custom, setCustom] = useState('');
   const [working, setWorking] = useState(false);
@@ -138,6 +159,7 @@ function DepositBody({
   };
 
   const finish = (balance: Cents) => {
+    credited.current = true;
     setWorking(false);
     app.applyBalance(balance);
     onPaid?.(balance);
@@ -183,11 +205,16 @@ function DepositBody({
     setWorking(true);
     setError(null);
     try {
-      const res = await api.deposit(amount.toString(), key.current);
+      const res = await api.deposit(amount.toString(), key.current, methods ? method : undefined);
       switch (res.deposit.status) {
         case 'succeeded':
           return finish(cents(res.balanceCents));
         case 'pending':
+          if (res.usdc) {
+            setUsdc({ depositId: res.deposit.id, usdc: res.usdc });
+            setWorking(false);
+            return;
+          }
           if (res.cardForm) {
             // The amount is fixed now: the card fields charge this deposit.
             setCard({ form: res.cardForm, depositId: res.deposit.id });
@@ -219,6 +246,17 @@ function DepositBody({
 
   const locked = working || paidAwaitingCredit || card !== null;
 
+  if (usdc) {
+    return (
+      <>
+        <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>Close</GlassButton>} />
+        <div className="ios-sheet-body">
+          <UsdcDeposit depositId={usdc.depositId} usdc={usdc.usdc} requested={amount} onCredited={finish} onClose={onClose} />
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
@@ -244,6 +282,15 @@ function DepositBody({
               ))}
             </dl>
             {breakdown.footnote && <p className="ios-sheet-note">{breakdown.footnote}</p>}
+          </div>
+        )}
+        {methods && methods.length > 1 && !card && (
+          <div className="deposit-methods" role="radiogroup" aria-label="Pay with">
+            {methods.map((m) => (
+              <SecondaryButton key={m} type="button" compact role="radio" aria-checked={method === m} aria-pressed={method === m} disabled={locked} onClick={() => setMethod(m)}>
+                {m === 'usdc' ? 'USDC' : 'Card'}
+              </SecondaryButton>
+            ))}
           </div>
         )}
         {fixedAmount === undefined && !card && (
@@ -308,7 +355,11 @@ function DepositBody({
             </>
           ) : (
             <>
-              {import.meta.env.DEV && <p className="t-footnote tertiary" style={{ margin: 0 }}>Test mode. No real card is charged.</p>}
+              {method === 'usdc' ? (
+                <p className="t-footnote tertiary" style={{ margin: 0 }}>Pay with USDC on Solana, from Cash App or any wallet.</p>
+              ) : (
+                import.meta.env.DEV && <p className="t-footnote tertiary" style={{ margin: 0 }}>Test mode. No real card is charged.</p>
+              )}
               <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
                 {fixedAmount === undefined && !card ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
               </PrimaryButton>

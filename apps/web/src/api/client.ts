@@ -10,6 +10,9 @@ import type {
   Deposit,
   FairnessState,
   CardForm,
+  DepositMethod,
+  PayoutMethod,
+  UsdcInstructions,
   IdentitySession,
   ItemCard,
   Me,
@@ -179,11 +182,16 @@ export const api = {
 
   // Wallet
   wallet: () => send<Wallet>('GET', '/wallet'),
-  deposit: (amountCents: string, idempotencyKey: string) =>
-    send<{ deposit: Deposit; checkoutUrl: string | null; cardForm?: CardForm | null; balanceCents: string }>('POST', '/wallet/deposit', {
-      body: { amountCents },
+  deposit: (amountCents: string, idempotencyKey: string, method?: DepositMethod) =>
+    send<{ deposit: Deposit; checkoutUrl: string | null; cardForm?: CardForm | null; usdc?: UsdcInstructions | null; balanceCents: string }>('POST', '/wallet/deposit', {
+      body: method ? { amountCents, method } : { amountCents },
       idempotencyKey,
     }),
+  /** "I've sent it": the server reads the chain now; answers with the deposit as it stands. */
+  checkDeposit: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('POST', `/wallet/deposits/${id}/check`, { body: {} }),
+  /** Where withdrawals go. Needs a recent sign-in (REAUTH_REQUIRED otherwise). */
+  setPayoutDestination: (d: { method: 'usdc_solana'; address: string } | { method: 'bank' }) =>
+    send<{ payoutDestination: { method: PayoutMethod; address: string | null } }>('PUT', '/me/payout-destination', { body: d }),
   /** Charge the card fields' single-use token for this deposit (NMI). A decline is a PAYMENT_DECLINED error. */
   payDeposit: (id: string, paymentToken: string, billing?: { cardholderName: string; billingZip: string }) =>
     send<{ deposit: Deposit; balanceCents: string }>('POST', `/wallet/deposits/${id}/pay`, { body: { paymentToken, ...billing } }),

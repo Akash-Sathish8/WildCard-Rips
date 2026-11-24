@@ -83,7 +83,9 @@ struct WalletView: View {
             .task(id: app.holdingsVersion) { await load() }
             .task { if Demo.sheet == "deposit", Demo.once("wallet-deposit") { depositing = true } }
             .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) { DepositSheet() }
-            .sheet(isPresented: $withdrawing, onDismiss: { Task { await load() } }) { WithdrawSheet(withdrawable: withdrawable, destination: payoutLabel ?? "") }
+            .sheet(isPresented: $withdrawing, onDismiss: { Task { await load() } }) {
+                WithdrawSheet(withdrawable: withdrawable, destination: payoutLabel ?? "", payoutMethods: wallet?.payoutMethods, payoutDestination: wallet?.payoutDestination)
+            }
             .sheet(isPresented: $askingSSN, onDismiss: {
                 // The check needed details sign-up skipped: ask for them now that this sheet is gone.
                 if let ssn = detailsAfterSSN {
@@ -146,7 +148,10 @@ struct WalletView: View {
         if unplayed > .zero { parts.append("Deposits go to packs first. \(unplayed.formatted) to go before you can withdraw.") }
         if wallet.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
         if wallet.kycStatus == .pending { parts.append("Tap Withdraw to finish it.") }
-        if parts.isEmpty { return manualPayouts ? "Sent by bank transfer once we confirm your details by email." : "Sent to you within a few business days." }
+        if parts.isEmpty {
+            if wallet.payoutMethods?.contains("usdc_solana") == true { return "Sent in USDC on Solana, or by bank transfer." }
+            return manualPayouts ? "Sent by bank transfer once we confirm your details by email." : "Sent to you within a few business days."
+        }
         return parts.joined(separator: " ")
     }
 
@@ -297,6 +302,11 @@ struct DepositSheet: View {
     /// The first deposit needs the legal name, birthday and address; once saved, the deposit carries on.
     @State private var askingDetails = false
     @State private var detailsSaved = false
+    /// How Add funds can be paid ("usdc", "card"), from the wallet; nil = an older API (cards only).
+    @State private var methods: [String]?
+    @State private var method = "card"
+    /// A USDC deposit waiting for its transfer: what to send and where.
+    @State private var usdcPayment: UsdcPayment?
 
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
     private var amountAllowed: Bool { (Cents.minDeposit...Cents.maxDeposit).contains(amount) }
@@ -343,6 +353,13 @@ struct DepositSheet: View {
                     Text(note).font(breakdown.isEmpty ? .ripSubheadline : .ripFootnote).foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let methods, methods.count > 1 {
+                    Picker("Pay with", selection: $method) {
+                        ForEach(methods, id: \.self) { m in Text(m == "usdc" ? "USDC" : "Card").tag(m) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(working || paidAwaitingCredit)
+                }
                 if fixedAmount == nil { picker }
                 if let error {
                     Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
@@ -357,6 +374,13 @@ struct DepositSheet: View {
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
+                } else if method == "usdc" {
+                    Text("Pay with USDC on Solana, from Cash App or any wallet.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                    Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await submit() } }
+                        .buttonStyle(.primary(loading: working))
+                        .disabled(working || !amountAllowed)
                 } else {
                     #if DEBUG
                     Text("Test mode. No real card is charged.")
@@ -377,6 +401,17 @@ struct DepositSheet: View {
         }
         .fittedDetent(fittedHeight, selection: $detent)
         .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
+        .onChange(of: method) { key = IdempotencyKey.make("deposit"); error = nil }
+        .task {
+            // Which ways to pay this API offers (USDC first when it's there).
+            if let listed = try? await app.api.wallet().depositMethods, let first = listed.first {
+                methods = listed
+                method = first
+            }
+        }
+        .sheet(item: $usdcPayment) { p in
+            UsdcDepositSheet(payment: p, requested: amount) { finish(balance: $0) }
+        }
         .sheet(item: $checkout) { c in
             CoinflowCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { onCheckout($0, depositId: c.depositId) }
         }
@@ -423,12 +458,15 @@ struct DepositSheet: View {
         working = true
         error = nil
         do {
-            let res = try await app.api.deposit(amount: amount, idempotencyKey: key)
+            let res = try await app.api.deposit(amount: amount, idempotencyKey: key, method: methods == nil ? nil : method)
             switch res.deposit.status {
             case "succeeded":
                 finish(balance: res.balanceCents)
             case "pending":
-                if let form = res.cardForm {
+                if let usdc = res.usdc {
+                    usdcPayment = UsdcPayment(depositId: res.deposit.id, usdc: usdc)
+                    working = false
+                } else if let form = res.cardForm {
                     // The processor's card fields (NMI); the amount is fixed for this deposit now.
                     cardPayment = CardPayment(form: form, depositId: res.deposit.id)
                     working = false

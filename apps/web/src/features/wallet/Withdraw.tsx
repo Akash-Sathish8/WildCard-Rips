@@ -4,11 +4,13 @@
  */
 import { useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
-import { GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
+import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
 import { BankIcon } from './icons';
 import { openHosted } from './ui';
+import { Alert } from '../profile/DeleteAccount';
+import type { PayoutMethod } from '../../api/types';
 import './wallet.css';
 
 const MIN_WITHDRAWAL: Cents = 1_000n;
@@ -81,8 +83,14 @@ interface WithdrawSheetProps {
   open: boolean;
   onClose: () => void;
   withdrawable: Cents;
+  /** The payout provider's label for a bank transfer. */
   destination: string;
+  /** Where withdrawals can go (with USDC payouts on: 'usdc_solana' too). Older APIs: bank only. */
+  payoutMethods?: PayoutMethod[];
+  payoutDestination?: { method: PayoutMethod; address: string | null };
 }
+
+const shortAddress = (a: string) => `${a.slice(0, 4)}…${a.slice(-6)}`;
 
 /** How much to withdraw. Only deposits used on rips (and sell-backs) can go. */
 export function WithdrawSheet(props: WithdrawSheetProps) {
@@ -96,8 +104,11 @@ export function WithdrawSheet(props: WithdrawSheetProps) {
   );
 }
 
-function WithdrawBody({ onClose, withdrawable, destination }: WithdrawSheetProps) {
+function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payoutDestination }: WithdrawSheetProps) {
   const app = useApp();
+  const canUsdc = payoutMethods?.includes('usdc_solana') === true;
+  const [dest, setDest] = useState(payoutDestination ?? { method: 'bank' as PayoutMethod, address: null });
+  const [editing, setEditing] = useState(false);
   const [text, setText] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +119,10 @@ function WithdrawBody({ onClose, withdrawable, destination }: WithdrawSheetProps
   const allowed = amount >= MIN_WITHDRAWAL && amount <= withdrawable;
 
   const changeAccount = async () => {
+    if (canUsdc) {
+      setEditing(true);
+      return;
+    }
     try {
       const url = await api.payoutAccountLinkURL();
       onClose();
@@ -132,6 +147,21 @@ function WithdrawBody({ onClose, withdrawable, destination }: WithdrawSheetProps
     setWorking(false);
   };
 
+  if (editing) {
+    return (
+      <PayoutDestinationEditor
+        current={dest}
+        onCancel={() => setEditing(false)}
+        onSaved={(d) => {
+          setDest(d);
+          setEditing(false);
+        }}
+      />
+    );
+  }
+
+  const label = dest.method === 'usdc_solana' && dest.address ? `USDC on Solana to ${shortAddress(dest.address)}` : destination;
+
   return (
     <>
       <SheetBar className="wallet-bar" title="Withdraw" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
@@ -152,8 +182,8 @@ function WithdrawBody({ onClose, withdrawable, destination }: WithdrawSheetProps
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <BankIcon size={18} />
-          <span className="t-subheadline" style={{ flex: 1 }}>
-            {destination}
+          <span className="t-subheadline" style={{ flex: 1 }} data-testid="withdraw-destination">
+            {label}
           </span>
           <button type="button" className="t-subheadline" disabled={working || done} onClick={() => void changeAccount()}>
             Change
@@ -194,6 +224,119 @@ function WithdrawBody({ onClose, withdrawable, destination }: WithdrawSheetProps
           )}
         </div>
       </form>
+    </>
+  );
+}
+
+/** Where withdrawals go: USDC to the player's own Solana address, or a bank transfer. */
+function PayoutDestinationEditor({
+  current,
+  onCancel,
+  onSaved,
+}: {
+  current: { method: PayoutMethod; address: string | null };
+  onCancel: () => void;
+  onSaved: (d: { method: PayoutMethod; address: string | null }) => void;
+}) {
+  const app = useApp();
+  const [method, setMethod] = useState<PayoutMethod>(current.method);
+  const [address, setAddress] = useState(current.address ?? '');
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reauth, setReauth] = useState<string | null>(null);
+  const trimmed = address.trim();
+  const valid = method === 'bank' || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(trimmed);
+
+  const save = async () => {
+    setWorking(true);
+    setError(null);
+    try {
+      const res = await api.setPayoutDestination(method === 'usdc_solana' ? { method, address: trimmed } : { method: 'bank' });
+      onSaved(res.payoutDestination);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') setReauth(e.message);
+      else setError(message(e));
+    }
+    setWorking(false);
+  };
+
+  return (
+    <>
+      <SheetBar className="wallet-bar" title="Send withdrawals to" leading={<GlassButton onClick={onCancel}>Back</GlassButton>} />
+      <form
+        className="ios-sheet-body"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (valid && !working) void save();
+        }}
+      >
+        <div className="deposit-methods" role="radiogroup" aria-label="Send withdrawals to">
+          {(['usdc_solana', 'bank'] as const).map((m) => (
+            <SecondaryButton
+              key={m}
+              type="button"
+              compact
+              role="radio"
+              aria-checked={method === m}
+              disabled={working}
+              onClick={() => {
+                setMethod(m);
+                setError(null);
+              }}
+            >
+              {m === 'usdc_solana' ? 'USDC' : 'Bank'}
+            </SecondaryButton>
+          ))}
+        </div>
+        {method === 'usdc_solana' ? (
+          <>
+            <input
+              className="input"
+              placeholder="Your Solana address"
+              aria-label="Your Solana address"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={address}
+              disabled={working}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setError(null);
+              }}
+            />
+            <p className="ios-sheet-note">
+              Your wallet's USDC receive address on Solana (in Cash App: receive USDC on Solana). We send USDC on Solana only. Check it: a wrong address can't be undone.
+            </p>
+          </>
+        ) : (
+          <p className="ios-sheet-note">We'll email you to confirm your bank details before the first transfer.</p>
+        )}
+        {error && (
+          <p className="ios-sheet-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="sheet-cta">
+          <PrimaryButton type="submit" loading={working} disabled={!valid}>
+            Save
+          </PrimaryButton>
+        </div>
+      </form>
+      <Alert open={reauth !== null} title="Sign in again" message={reauth ?? ''} onEscape={() => setReauth(null)}>
+        <button type="button" className="alert-button" onClick={() => setReauth(null)}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="alert-button bold"
+          onClick={() => {
+            setReauth(null);
+            void app.signOut();
+          }}
+        >
+          Sign in again
+        </button>
+      </Alert>
     </>
   );
 }

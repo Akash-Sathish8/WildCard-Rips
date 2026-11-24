@@ -107,7 +107,10 @@ export default function WalletView() {
     if (unplayed > 0n) parts.push(`Deposits go to packs first. ${formatMoney(unplayed)} to go before you can withdraw.`);
     if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
     if (wallet.kycStatus === 'pending') parts.push('Tap Withdraw to finish it.');
-    if (parts.length === 0) return wallet.payoutMode === 'manual' ? 'Sent by bank transfer once we confirm your details by email.' : 'Sent to you within a few business days.';
+    if (parts.length === 0) {
+      if (wallet.payoutMethods?.includes('usdc_solana')) return 'Sent in USDC on Solana, or by bank transfer.';
+      return wallet.payoutMode === 'manual' ? 'Sent by bank transfer once we confirm your details by email.' : 'Sent to you within a few business days.';
+    }
     return parts.join(' ');
   })();
 
@@ -247,6 +250,8 @@ export default function WalletView() {
             onClose={closeAndReload(() => setWithdrawing(false))}
             withdrawable={withdrawable}
             destination={payoutLabel ?? ''}
+            payoutMethods={wallet.payoutMethods}
+            payoutDestination={wallet.payoutDestination}
           />
           <IdentitySheet
             open={askingSSN}

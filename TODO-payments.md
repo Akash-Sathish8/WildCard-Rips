@@ -7,6 +7,40 @@ Everything about money in and out: what was decided, what's built, accounts, how
 The code follows Coinflow's docs (docs.coinflow.cash, read 2026-11-12) but **has not run against Coinflow yet**: there is no merchant account. Server tests mock Coinflow's HTTP API and webhooks.
 
 
+## Altitude USDC (built 2026-11-24; the launch path now)
+
+Money in: players send **USDC on Solana** to Wildcard Inc.'s Altitude account (Account 1). Money out: we send USDC (or a bank transfer) by hand from Altitude. Nothing in the code can move money.
+
+| | |
+|---|---|
+| Altitude owner (what players see) | `RCQnqnF5zhotUEByBL5KMtXwib6Bx2DGj9UDqCVyNpu` (a Squads vault: off-curve) |
+| Its USDC token account (what the watcher reads) | `EURU1frrsam7reAP6ugpAgEakri9YTMVzkiEEJ3Cw7TX` |
+| Mint | Circle USDC `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` |
+| Pinned in | `packages/core/src/payments/solana.ts`, `apps/api/deploy/wrangler.jsonc`, `apps/web/src/lib/usdc.ts`, `apps/ios/Rip/Features/Wallet/UsdcDeposit.swift` (the API won't start, and the apps won't show it, if they differ) |
+| Never use | Altitude's other networks (Arbitrum, Base, …: separate bridged addresses), its USD/ACH details for pack money (Bridge AUP) |
+
+**How a deposit works.** Add funds → USDC → $50 → the API makes a deposit for a unique exact amount (e.g. 50.37: the dollar above the request plus 1–99 cents, never .00, reserved 72 h) and shows the address. The watcher (`apps/api/src/usdc-watcher.ts`, in the API container: every 10 s while a USDC deposit is open, 60 s otherwise, plus every cron tick) reads every transaction on the token account at *finalized* commitment, records it in `chain_transfers` first, then credits it through `creditDepositPayment` (signature = payment id, exact amount, once) only if it is: Circle's USDC, a whole number of cents, from a sender not in `USDC_IGNORE_SENDERS`, and the exact amount of exactly one open deposit made in the 72 h before it. Anything else is `unmatched` and emails `USDC_UNMATCHED`. "I've sent it" makes the server look right away. Credited money counts as unplayed (must be ripped before it can be withdrawn), like card deposits.
+
+**Ops** (`pnpm --filter @rip/api ops …` with the prod `DATABASE_URL`; `SOLANA_RPC_URL` optional, else the public RPC):
+- `usdc:status`, `usdc:list [unmatched|all|<status>]`, `usdc:reconcile` (on-chain balance = recorded in − out; credited deposits = matched transfers; no USDC in another token account of ours). It also runs daily in the tick and emails `USDC_RECONCILE_MISMATCH`.
+- Unmatched transfer (wrong amount, late, no deposit): find the player (support email, the amount they were shown), then `usdc:credit <signature> <email>` (credits exactly what arrived, once). Not a player's money (ours, a test): `usdc:ignore <signature> <reason>`. Sending it back: Altitude → Account 1 → Pay → USDC on Solana to the address the player gives you (Cash App's sending address is Cash App's, not theirs), then `usdc:refunded <signature> <refund signature>` (checked on-chain: same amount, out of our account).
+- Withdrawal in USDC: `wd:list` shows it with the address it was requested to. Altitude → Account 1 → Pay → USDC on **Solana** → that address → exactly the amount. Then `wd:pay <id> <signature>`: refused unless the transaction is finalized, came out of our account, and sent exactly that amount to exactly that address (`--other-source` if you paid from another Altitude account). Bank withdrawals: `wd:pay <id> <bank reference>` as before.
+- Alerts that matter: `USDC_UNMATCHED`, `USDC_WATCHER_STALLED` (no pass for 5 min: deposits aren't being credited; check Helius), `USDC_ACCOUNT_WARNING` (USDC landed in another account of ours, or a fake token arrived), `USDC_SENT` (money left the account: link it with `wd:pay` if it paid a withdrawal), `DEPOSIT_REFUND_FAILED` (money for a deleted account: send it back by hand).
+
+**Launch (in order).**
+1. Neon upgraded (the prod API was 503 BUSY on 2026-11-24). Back up the DB first (CSV, as on 11/23).
+2. Helius: free account at helius.dev, copy the mainnet RPC URL.
+3. `tools/launch/usdc-on.sh`: checks the four pinned copies agree, asks for the Helius URL (checks it answers as mainnet before storing `SOLANA_RPC_URL`), flips `USDC_DEPOSITS`/`USDC_PAYOUTS` on, deploys (migration 0015 runs on boot), waits for `/health/usdc` ok on `EURU1frr…`.
+4. `tools/deploy/web.sh` (web after the API). iOS: next TestFlight build.
+5. Akash: $10 through the app from Cash App. **First transfer creates the token account.** If Cash App refuses the address (some wallets won't create a token account for a vault owner), set `USDC_DISPLAY=ata` (shows `EURU1frr…`), redeploy, retry.
+6. `ops usdc:reconcile` → OK. Then a $10 USDC withdrawal to your own Cash App address → `wd:pay` → reconcile again.
+
+**Coinflow later.** Ask Coinflow which wallet its settlements come from; set it in `USDC_IGNORE_SENDERS` (the API refuses `PAYMENTS_PROVIDER=coinflow` with USDC on until then); set Coinflow's settlement wallet to the Altitude owner above. Card and USDC then sit side by side in Add funds (`depositMethods`).
+
+**Tested 2026-11-24.** Unit + API (fake chain): 22 USDC tests; parser on 3 real mainnet transactions (legacy transfer, Squads vault payout with lookup tables, failed v0). End to end on a local Solana validator with a test mint (no real value): vault-style (off-curve) receiving owner, deposit credited in 18 s, wrong amount not credited then credited once by ops, real payout verified by `wd:pay` (wrong amount refused), reconcile OK; web (Playwright, 3 sizes) and iOS (`RipUITests/UsdcDepositUITests`) credited from the chain. Read-only against the real Altitude address on mainnet: empty, reconcile OK.
+
+**Counsel / risk (not code).** Money transmission (balances + USDC payouts), NC G.S. 14-306.4, Cash App/Coinbase user terms, refunds to exchange addresses, tax treatment of USDC receipts.
+
 ## 0. Launch path: NMI card deposits (PayKings) + manual withdrawals
 
 Built on branch `feat/nmi-cards` (2026-11-15) so WildCard can launch before Coinflow underwrites. Deposits: NMI's Collect.js card fields in the Add funds sheet → single-use token → `POST /wallet/deposits/:id/pay` charges it (`apps/api/src/nmi.ts`) and credits the balance from the answer; NMI's `transaction.sale.success` webhook credits one whose answer was lost (`/webhooks/nmi`). Withdrawals: `PAYOUTS_PROVIDER=manual` (`apps/api/src/manual-payouts.ts`), ID checks `KYC_PROVIDER=manual` (`apps/api/src/kyc.ts`; unset follows `PAYOUTS_PROVIDER`). The first deposit collects the legal name, birthday and home address, so NMI gets the cardholder's name and address.

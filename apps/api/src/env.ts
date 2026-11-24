@@ -258,5 +258,11 @@ function checkUsdc(env: Env): void {
       throw new Error('the pinned USDC token account does not derive from the pinned owner (code is inconsistent)');
     }
     if (list(env.USDC_IGNORE_SENDERS).includes(ALTITUDE_USDC_OWNER)) throw new Error('USDC_IGNORE_SENDERS must not include our own receiving address');
+    // Coinflow settles USDC into the same Altitude account players send to. Its settlement wallet
+    // must be ignored, or a settlement that happens to equal an open deposit's amount would credit
+    // a player.
+    if (env.USDC_DEPOSITS && env.PAYMENTS_PROVIDER === 'coinflow' && list(env.USDC_IGNORE_SENDERS).length === 0) {
+      throw new Error("PAYMENTS_PROVIDER=coinflow with USDC deposits on needs Coinflow's settlement wallet in USDC_IGNORE_SENDERS (ask Coinflow which address settlements come from)");
+    }
   }
 }

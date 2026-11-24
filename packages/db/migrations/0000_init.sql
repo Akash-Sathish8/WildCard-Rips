@@ -13,7 +13,7 @@ CREATE TABLE `addresses` (
 );
 --> statement-breakpoint
 CREATE TABLE `audit_log` (
-	`id` integer PRIMARY KEY NOT NULL,
+	`id` integer PRIMARY KEY DEFAULT NULL NOT NULL,
 	`actor_user_id` text,
 	`actor_type` text NOT NULL,
 	`action` text NOT NULL,
@@ -251,7 +251,7 @@ CREATE TABLE `ledger_accounts` (
 CREATE UNIQUE INDEX `ledger_accounts_code_unique` ON `ledger_accounts` (`code`);--> statement-breakpoint
 CREATE UNIQUE INDEX `ledger_accounts_user_kind_uq` ON `ledger_accounts` (`user_id`,`kind`) WHERE "ledger_accounts"."user_id" IS NOT NULL;--> statement-breakpoint
 CREATE TABLE `ledger_entries` (
-	`id` integer PRIMARY KEY NOT NULL,
+	`id` integer PRIMARY KEY DEFAULT NULL NOT NULL,
 	`transaction_id` text NOT NULL,
 	`account_id` text NOT NULL,
 	`amount` integer NOT NULL,

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHANGELOG_TABLE, LEDGER_UNBALANCED, LOCAL_LEDGER, captureTriggers, guardTriggers, quoteIdent, tables } from './ddl';
+import { CHANGELOG_TABLE, LEDGER_UNBALANCED, LIST_GENERATED_TRIGGERS, LOCAL_LEDGER, captureTriggers, dropTrigger, guardTriggers, quoteIdent, tables } from './ddl';
 import { D1Replicator, ReplicationFatal, type D1ReplicatorOptions, type D1Transport, type Replicator } from './replication';
 import { Runtime, type Db } from './runtime';
 
@@ -15,6 +15,7 @@ export type DbOrTx = Db;
 export { DbBusy, LedgerUnbalanced, inTransaction, rawAll, rawRun, runtimeOf, Runtime } from './runtime';
 export { D1Rejected, D1Replicator, NotApplied, ReplicationFatal, type D1Transport, type Replicator, type Statement } from './replication';
 export { NOW_MS, UUID_SQL } from './schema';
+export { gatewayTransport } from './gateway-client';
 
 export interface DbHandle {
   db: Db;
@@ -47,14 +48,23 @@ function addLocalTriggers(rt: Runtime) {
 
 /**
  * A standalone database built from the migrations (tests, local development): no D1. Pass a
- * replicator to ship commits somewhere anyway (tests of replication).
+ * replicator to ship commits somewhere anyway (tests of replication). With `persist`, an existing
+ * file is kept and brought up to date (pending migrations, current generated triggers).
  */
-export function openLocal(opts: { file: string; replicator?: Replicator | null; busyTimeoutMs?: number; onFatal?: (e: Error) => void }): DbHandle {
-  fresh(opts.file);
+export function openLocal(opts: { file: string; persist?: boolean; replicator?: Replicator | null; busyTimeoutMs?: number; onFatal?: (e: Error) => void }): DbHandle {
+  const keep = opts.persist && existsSync(opts.file);
+  if (!keep) fresh(opts.file);
   const rt = new Runtime({ file: opts.file, replicator: opts.replicator ?? null, busyTimeoutMs: opts.busyTimeoutMs, onFatal: opts.onFatal });
   const w = rt.writer;
   w.transaction(() => {
-    for (const m of migrations()) for (const s of m.statements) w.exec(s);
+    w.exec(`CREATE TABLE IF NOT EXISTS _migrations (name text PRIMARY KEY, applied_at integer NOT NULL)`);
+    const done = new Set(w.prepare(`SELECT name FROM _migrations`).pluck().all() as string[]);
+    for (const m of migrations()) {
+      if (done.has(m.name)) continue;
+      for (const s of m.statements) w.exec(s);
+      w.prepare(`INSERT INTO _migrations (name, applied_at) VALUES (?, ?)`).run(m.name, Date.now());
+    }
+    for (const name of w.prepare(LIST_GENERATED_TRIGGERS).all() as Array<{ name: string }>) w.exec(dropTrigger(name.name));
     for (const s of guardTriggers()) w.exec(s);
   })();
   addLocalTriggers(rt);

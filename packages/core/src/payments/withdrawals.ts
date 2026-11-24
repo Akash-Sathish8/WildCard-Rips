@@ -140,7 +140,7 @@ async function lockRequested(tx: Tx, id: string): Promise<WithdrawalRow> {
   const [peek] = await tx.select({ userId: schema.withdrawals.userId }).from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
   if (!peek) throw new DomainError('NOT_FOUND', 'Withdrawal not found');
   await lockUserCash(tx, peek.userId);
-  const [row] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)).for('update');
+  const [row] = await tx.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
   return row!;
 }
 
@@ -222,7 +222,7 @@ export async function reversePaidWithdrawal(ctx: CoreContext, actor: Actor, id: 
  */
 export async function setKycStatus(ctx: CoreContext, userId: string, status: KycStatus, source: string, opts: { manual?: boolean } = {}): Promise<boolean> {
   return inTransaction(ctx.db, async (tx) => {
-    const [u] = await tx.select({ kyc: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId)).for('update');
+    const [u] = await tx.select({ kyc: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId));
     if (!u) throw new DomainError('NOT_FOUND', 'User not found');
     // A verified user stays verified unless the provider explicitly rejects later (or ops says so).
     if (u.kyc === status || (u.kyc === 'verified' && status === 'pending' && !opts.manual)) return false;

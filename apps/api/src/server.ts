@@ -1,5 +1,4 @@
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
-import { createDb } from '@rip/db';
 import { buildApp } from './app';
 import { googleAudiences, list, loadEnv } from './env';
 import { appleTokenClient, jwtIdentityVerifier } from './identity';
@@ -23,18 +22,31 @@ import { usdcConfigFromEnv, usdcPayments } from './usdc';
 import { usdcWatcher, type UsdcWatcher } from './usdc-watcher';
 import { httpSolanaRpc, rpcHost } from './solana-rpc';
 import { checkWebhookCoverage } from './deposit-credit';
+import { openDatabase } from './database';
+import { opsRunner } from './ops/run';
 
 const env = loadEnv();
+function alertSink() {
+  return env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL) : consoleAlerts;
+}
 const coinflow = coinflowConfigFromEnv(env);
 const nmi = nmiConfigFromEnv(env);
-// A rush on one pack queues buyers on row locks; time out rather than starve /me and sign-in of connections.
-const { db, close } = createDb(env.DATABASE_URL, { max: 20, lockTimeoutMs: 5_000, statementTimeoutMs: 15_000 });
+// The database can stop trusting its local copy (D1 refused a commit, another deploy took over, D1
+// unreachable): stop, so the container restarts and reloads from D1. Nothing is served meanwhile.
+const { db, close } = await openDatabase(env, {
+  onFatal: (err) => {
+    console.error(`[db] FATAL, restarting: ${err.message}`);
+    void Promise.resolve(alertSink().send({ severity: 'critical', code: 'DB_RESTART', message: `The API stopped to reload its database from D1: ${err.message}` })).finally(() =>
+      setTimeout(() => process.exit(1), 500),
+    );
+  },
+});
 
 const ctx: CoreContext = {
   db,
   registry: buildRegistry(env),
   seedKey: parseSeedKey(env.SEED_ENCRYPTION_KEY),
-  alerts: env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL) : consoleAlerts,
+  alerts: alertSink(),
   now: () => new Date(),
 };
 
@@ -88,6 +100,7 @@ const app = await buildApp({
         ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL! })
         : fakePayouts,
   kyc: kycProviderFor(env.KYC_PROVIDER, { coinflow, alerts: ctx.alerts }),
+  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, run: opsRunner(env, ctx) } : undefined,
   jobs: env.JOB_SECRET
     ? {
         secret: env.JOB_SECRET,

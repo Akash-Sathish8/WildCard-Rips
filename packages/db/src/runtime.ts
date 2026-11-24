@@ -105,7 +105,8 @@ export class Runtime {
   private readonly stmtCache = new WeakMap<Database.Database, Map<string, Database.Statement>>();
   private txCounter = 0;
   private fatal: Error | null = null;
-  readonly busyTimeoutMs: number;
+  /** Mutable so tests can shorten it. */
+  busyTimeoutMs: number;
 
   constructor(readonly opts: RuntimeOptions) {
     this.writer = new Database(opts.file);

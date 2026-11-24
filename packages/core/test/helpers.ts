@@ -62,7 +62,7 @@ export interface TestEnv {
 export const GEO_NC = { ipRegion: 'US-NC', addressRegion: null };
 
 export function makeEnv(opts: { poolSize?: number } = {}): TestEnv {
-  const handle = createTestDb({ max: opts.poolSize ?? 12 });
+  const handle = createTestDb();
   const alerts: Alert[] = [];
   const clock = {
     now: new Date('2026-11-01T12:00:00.000Z'),

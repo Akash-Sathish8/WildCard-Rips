@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
-import { DomainError, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { DomainError, dbErrorCode, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
 import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-session';
 import type { AppleTokenClient, IdentityVerifier } from './identity';
@@ -66,6 +66,8 @@ export interface AppDeps {
   usdc?: { cfg: UsdcConfig; payments: PaymentsProvider; watcher: UsdcWatcher | null; rpc: SolanaRpc } | null;
   /** Scheduled jobs (POST /internal/jobs/tick with X-Job-Secret). Absent: the route doesn't exist. */
   jobs?: { secret: string; tick: () => Promise<unknown> };
+  /** The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. */
+  ops?: { secret: string; run: (command: string, args: string[], files: Record<string, string>, actor?: string) => Promise<{ ok: boolean; output: string; error?: string }> };
 }
 
 declare module 'fastify' {
@@ -159,10 +161,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         }),
       );
     }
-    // Postgres gave up on a row lock (lock_timeout) or a slow statement: busy, not broken. Nothing was committed.
-    const pgCode = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code;
-    if (pgCode === '55P03' || pgCode === '57014') {
-      req.log.warn({ pgCode }, 'database busy');
+    // The writer queue was too long, a commit couldn't reach D1 (not applied), or the database is
+    // reloading: busy, not broken. Nothing was committed.
+    const dbCode = dbErrorCode(err);
+    if (dbCode === 'DB_BUSY' || dbCode === 'DB_FATAL') {
+      req.log.warn({ dbCode, err }, 'database busy');
       return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again in a moment.'));
     }
     const status = (err as { statusCode?: number }).statusCode;
@@ -196,6 +199,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (running) return reply.status(202).send({ started: false, reason: 'a tick is already running' });
       running = jobs.tick().catch((err: unknown) => req.log.error({ err }, 'job tick failed')).finally(() => (running = null));
       return reply.status(202).send({ started: true });
+    });
+  }
+
+  if (deps.ops) {
+    const ops = deps.ops;
+    const expected = Buffer.from(ops.secret);
+    let busy = false;
+    // `pnpm ops` from a laptop (see src/scripts/ops.ts): the commands run here, in the process that
+    // owns the database. A wrong secret looks like no route. One command at a time.
+    app.post('/ops/run', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+      const given = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
+      if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+        return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));
+      }
+      if (busy) return reply.status(409).send({ ok: false, output: '', error: 'another ops command is running' });
+      const body = req.body as { command?: unknown; args?: unknown; files?: unknown; actor?: unknown };
+      if (typeof body?.command !== 'string' || !Array.isArray(body.args) || !body.args.every((a) => typeof a === 'string')) {
+        return reply.status(400).send(errorBody('VALIDATION', 'command and args are required'));
+      }
+      busy = true;
+      try {
+        const r = await ops.run(body.command, body.args as string[], (body.files ?? {}) as Record<string, string>, typeof body.actor === 'string' ? body.actor : undefined);
+        req.log.info({ command: body.command, ok: r.ok }, 'ops command');
+        return r;
+      } finally {
+        busy = false;
+      }
     });
   }
 

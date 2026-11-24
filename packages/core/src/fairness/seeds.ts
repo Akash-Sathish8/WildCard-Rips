@@ -1,5 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
-import { schema, type DbOrTx, type Tx } from '@rip/db';
+import { rawAll, schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
 import { inTransaction, type CoreContext } from '../context';
 import { DomainError } from '../errors';
@@ -59,14 +59,11 @@ export async function claimNonce(
   key: Buffer,
   userId: string,
 ): Promise<{ seed: SeedRow; serverSeed: string; nonce: number }> {
-  let rows = await tx.execute<{ id: string }>(
-    sql`SELECT id FROM fairness_seeds WHERE user_id = ${userId} AND status = 'active' FOR UPDATE`,
-  );
+  const active = () => rawAll<{ id: string }>(tx, sql`SELECT id FROM fairness_seeds WHERE user_id = ${userId} AND status = 'active'`);
+  let rows = await active();
   if (rows.length === 0) {
     await insertSeed(tx, key, userId, generateClientSeed());
-    rows = await tx.execute<{ id: string }>(
-      sql`SELECT id FROM fairness_seeds WHERE user_id = ${userId} AND status = 'active' FOR UPDATE`,
-    );
+    rows = await active();
   }
   const id = rows[0]!.id;
   const [seed] = await tx
@@ -89,8 +86,7 @@ async function lockActiveSeed(tx: Tx, userId: string): Promise<{ row: SeedRow; r
     tx
       .select()
       .from(schema.fairnessSeeds)
-      .where(and(eq(schema.fairnessSeeds.userId, userId), eq(schema.fairnessSeeds.status, 'active')))
-      .for('update');
+      .where(and(eq(schema.fairnessSeeds.userId, userId), eq(schema.fairnessSeeds.status, 'active')));
   const [row] = await select();
   if (row) return { row, rotated: false };
   const [again] = await select();

@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { hash as hashPassword } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
-import { createDb, schema } from '@rip/db';
+import { openLocal, schema } from '@rip/db';
 import {
   activatePack,
   addToPool,
@@ -113,7 +113,7 @@ function csvCells(line: string): string[] {
 
 async function main() {
   const env = loadEnv();
-  const { db, close } = createDb(env.DATABASE_URL);
+  const { db, close } = openLocal({ file: env.DB_FILE, persist: true });
   const ctx: CoreContext = {
     db,
     registry: buildRegistry(env),

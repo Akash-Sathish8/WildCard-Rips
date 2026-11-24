@@ -99,7 +99,7 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     const rows = await ctx.db
       .update(schema.chainCursors)
       .set({ leaseUntil: new Date(now.getTime() + LEASE_MS), leaseOwner: token, updatedAt: now })
-      .where(and(eq(schema.chainCursors.account, cfg.account), sql`(${schema.chainCursors.leaseUntil} IS NULL OR ${schema.chainCursors.leaseUntil} < ${now.toISOString()}::timestamptz)`))
+      .where(and(eq(schema.chainCursors.account, cfg.account), sql`(${schema.chainCursors.leaseUntil} IS NULL OR ${schema.chainCursors.leaseUntil} < ${now.getTime()})`))
       .returning({ lastSignature: schema.chainCursors.lastSignature });
     return rows[0] ?? null;
   }
@@ -311,7 +311,7 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
 
   async function openDeposits(): Promise<number> {
     const [r] = await ctx.db
-      .select({ n: sql<number>`count(*)::int` })
+      .select({ n: sql<number>`count(*)` })
       .from(schema.deposits)
       .where(and(eq(schema.deposits.provider, deps.payments.name), eq(schema.deposits.status, 'pending')));
     return r?.n ?? 0;
@@ -398,10 +398,10 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     const onChain = (await rpc.tokenBalance(cfg.account)) ?? 0n;
     const [flows] = await ctx.db
       .select({
-        inMicro: sql<string>`coalesce(sum(case when ${schema.chainTransfers.direction} = 'in' then ${schema.chainTransfers.amountMicro} else 0 end), 0)::text`,
-        outMicro: sql<string>`coalesce(sum(case when ${schema.chainTransfers.direction} = 'out' then ${schema.chainTransfers.amountMicro} else 0 end), 0)::text`,
-        matchedMicro: sql<string>`coalesce(sum(case when ${schema.chainTransfers.status} in ('credited', 'manual_credit') then ${schema.chainTransfers.amountMicro} else 0 end), 0)::text`,
-        received: sql<number>`count(*) filter (where ${schema.chainTransfers.status} = 'received')::int`,
+        inMicro: sql<string>`CAST(coalesce(sum(case when ${schema.chainTransfers.direction} = 'in' then ${schema.chainTransfers.amountMicro} else 0 end), 0) AS TEXT)`,
+        outMicro: sql<string>`CAST(coalesce(sum(case when ${schema.chainTransfers.direction} = 'out' then ${schema.chainTransfers.amountMicro} else 0 end), 0) AS TEXT)`,
+        matchedMicro: sql<string>`CAST(coalesce(sum(case when ${schema.chainTransfers.status} in ('credited', 'manual_credit') then ${schema.chainTransfers.amountMicro} else 0 end), 0) AS TEXT)`,
+        received: sql<number>`sum(case when ${schema.chainTransfers.status} = 'received' then 1 else 0 end)`,
       })
       .from(schema.chainTransfers)
       .where(eq(schema.chainTransfers.account, cfg.account));
@@ -409,7 +409,7 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     if (recorded !== onChain) problems.push(`on-chain balance ${microToUsdcString(onChain)} USDC but recorded transfers add up to ${microToUsdcString(recorded)} USDC`);
     if (flows!.received > 0) problems.push(`${flows!.received} transfer(s) recorded but not finished`);
     const [credited] = await ctx.db
-      .select({ cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)::text` })
+      .select({ cents: sql<string>`CAST(coalesce(sum(${schema.deposits.amountCents}), 0) AS TEXT)` })
       .from(schema.deposits)
       .where(and(eq(schema.deposits.provider, deps.payments.name), eq(schema.deposits.status, 'succeeded')));
     const matchedCents = BigInt(flows!.matchedMicro) / 10_000n;

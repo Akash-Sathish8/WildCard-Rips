@@ -91,7 +91,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           // Spending plays through deposited money first.
           await tx
             .update(schema.users)
-            .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${pack.priceCents}, 0)` })
+            .set({ unplayedDepositCents: sql`MAX(${schema.users.unplayedDepositCents} - ${pack.priceCents}, 0)` })
             .where(eq(schema.users.id, input.userId));
 
           const pool = await loadActivePool(tx, pack.id);

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { rawAll, schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
   ALTITUDE_USDC_ATA,
@@ -580,14 +580,14 @@ describe('the database backs the rules up', () => {
     await expect(
       handle.db.insert(schema.deposits).values({ userId: p.id, provider: 'usdc', amountCents: BigInt(d.deposit.amountCents), idempotencyKey: 'x' }),
     ).rejects.toThrow();
-    const n = await handle.db.execute(sql`select count(*)::int as n from deposits where provider = 'usdc' and amount_cents = ${BigInt(d.deposit.amountCents)}`);
+    const n = await rawAll(handle.db, sql`select count(*) as n from deposits where provider = 'usdc' and amount_cents = ${BigInt(d.deposit.amountCents)}`);
     expect(n[0]).toMatchObject({ n: 1 });
   });
 });
 
 describe('USDC settings', () => {
   const prod = {
-    DATABASE_URL: 'postgres://localhost/x',
+    DB_MODE: 'd1', D1_GATEWAY_SECRET: 'g'.repeat(40), DEPLOY_VERSION_TS: '1',
     SESSION_SECRET: 'x'.repeat(48),
     SEED_ENCRYPTION_KEY: 'k',
     NODE_ENV: 'production',
@@ -631,7 +631,7 @@ describe('USDC settings', () => {
     expect(usdcConfigFromEnv(loadEnv({ ...prod, USDC_RECEIVE_ADDRESS: ALTITUDE_USDC_OWNER }))).toBeNull();
     // Outside production a devnet mint and owner are allowed (end-to-end tests on devnet).
     const devOwner = randomAddress();
-    const dev = usdcConfigFromEnv(loadEnv({ DATABASE_URL: 'postgres://localhost/x', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', ...on, USDC_RECEIVE_ADDRESS: devOwner, USDC_MINT: randomAddress(), SOLANA_RPC_URL: 'http://localhost:8899' }))!;
+    const dev = usdcConfigFromEnv(loadEnv({ DB_MODE: 'd1', D1_GATEWAY_SECRET: 'g'.repeat(40), DEPLOY_VERSION_TS: '1', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', ...on, USDC_RECEIVE_ADDRESS: devOwner, USDC_MINT: randomAddress(), SOLANA_RPC_URL: 'http://localhost:8899' }))!;
     expect(isPinnedProductionConfig(dev)).toBe(false);
   });
 

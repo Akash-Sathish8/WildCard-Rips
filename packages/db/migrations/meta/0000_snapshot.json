@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "265b766a-03b0-4905-b343-0690d4f326e5",
+  "id": "c2726484-280d-4fe2-b88e-cc46fd417e9d",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "addresses": {
@@ -108,7 +108,8 @@
           "type": "integer",
           "primaryKey": true,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "NULL"
         },
         "actor_user_id": {
           "name": "actor_user_id",
@@ -1723,7 +1724,8 @@
           "type": "integer",
           "primaryKey": true,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "NULL"
         },
         "transaction_id": {
           "name": "transaction_id",

@@ -1,5 +1,4 @@
-import { randomInt } from 'node:crypto';
-import type { Db, DbOrTx, Tx } from '@rip/db';
+import { inTransaction as dbInTransaction, type Db, type DbOrTx, type Tx } from '@rip/db';
 import type { CategoryRegistry } from './categories/registry';
 
 export interface Alert {
@@ -38,41 +37,37 @@ export type Actor =
   | { type: 'user'; userId: string }
   | { type: 'system'; name: string };
 
-const RETRYABLE = new Set(['40001', '40P01']); // serialization_failure, deadlock_detected
+/** Walk an error and its causes (Drizzle wraps a failing statement's error as `cause`). */
+export function errorChain(err: unknown): unknown[] {
+  const out: unknown[] = [];
+  for (let e: unknown = err, i = 0; e && typeof e === 'object' && i < 6; e = (e as { cause?: unknown }).cause, i++) out.push(e);
+  return out;
+}
 
-function pgCode(err: unknown): string | undefined {
-  let e: unknown = err;
-  for (let i = 0; i < 4 && e && typeof e === 'object'; i++) {
+/** The first database error code in the chain: SQLite's (`SQLITE_CONSTRAINT_UNIQUE`) or ours (`DB_BUSY`). */
+export function dbErrorCode(err: unknown): string | undefined {
+  for (const e of errorChain(err)) {
     const code = (e as { code?: unknown }).code;
-    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code;
-    e = (e as { cause?: unknown }).cause;
+    if (typeof code === 'string' && /^(SQLITE_|DB_|D1_|LEDGER_)/.test(code)) return code;
   }
   return undefined;
 }
 
+/**
+ * A UNIQUE or PRIMARY KEY violation. `constraint` (an index name) is matched against the message
+ * when SQLite names it; SQLite reports columns ("users.email"), so pass `table.column` for those.
+ */
 export function isUniqueViolation(err: unknown, constraint?: string): boolean {
-  if (pgCode(err) !== '23505') return false;
+  const code = dbErrorCode(err);
+  if (code !== 'SQLITE_CONSTRAINT_UNIQUE' && code !== 'SQLITE_CONSTRAINT_PRIMARYKEY') return false;
   if (!constraint) return true;
-  let e: unknown = err;
-  for (let i = 0; i < 4 && e && typeof e === 'object'; i++) {
-    if ((e as { constraint_name?: unknown }).constraint_name === constraint) return true;
-    e = (e as { cause?: unknown }).cause;
-  }
-  return false;
+  return errorChain(err).some((e) => String((e as Error).message ?? '').includes(constraint));
 }
 
-/** Run `fn` in a transaction, retrying on deadlock/serialization failures. */
-export async function inTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>, retries = 3): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await db.transaction(fn);
-    } catch (err) {
-      const code = pgCode(err);
-      if (attempt < retries && code && RETRYABLE.has(code)) {
-        await new Promise((r) => setTimeout(r, (5 + randomInt(20)) * (attempt + 1)));
-        continue;
-      }
-      throw err;
-    }
-  }
+/**
+ * Run `fn` as one transaction. Transactions run one at a time (see @rip/db runtime): no deadlocks or
+ * serialization failures to retry, and no row locks needed. `tx` is the same handle as `db`.
+ */
+export function inTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return dbInTransaction(db, fn);
 }

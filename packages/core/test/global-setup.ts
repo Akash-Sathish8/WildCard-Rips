@@ -1,5 +1,2 @@
-import { resetDatabase, TEST_DATABASE_URL } from '@rip/db/testing';
-
-export default async function setup(): Promise<void> {
-  await resetDatabase(TEST_DATABASE_URL);
-}
+// Each test file opens its own SQLite database (see @rip/db/testing): nothing to set up.
+export default function setup(): void {}

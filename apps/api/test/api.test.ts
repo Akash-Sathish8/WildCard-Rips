@@ -2,8 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
-import { createDb } from '@rip/db';
-import { TEST_DATABASE_URL, createTestDb, truncateAll } from '@rip/db/testing';
+import { inTransaction, runtimeOf } from '@rip/db';
+import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
 import { and, eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app';
@@ -365,38 +365,34 @@ async function balanceOf(code: string): Promise<bigint> {
 }
 
 describe('Database timeouts', () => {
-  it('answers 503 BUSY when a row lock wait times out, and the purchase can be retried', async () => {
+  it('answers 503 BUSY when the writer queue is too long, and the purchase can be retried', async () => {
     const token = await signIn();
     await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '5000' } });
     const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
-    // Hold the pack's row lock in another session until the request is done. Signals, not fixed
-    // delays, so the test holds on a remote database too (where connecting alone can take a second).
-    const blocker = createDb(TEST_DATABASE_URL, { max: 1 });
-    let locked!: () => void;
+    // Another transaction holds the writer until the request has given up waiting.
+    const rt = runtimeOf(handle.db);
+    const before = rt.busyTimeoutMs;
+    rt.busyTimeoutMs = 300;
+    let started!: () => void;
     let release!: () => void;
-    const lockHeld = new Promise<void>((r) => (locked = r));
+    const holdingWriter = new Promise<void>((r) => (started = r));
     const released = new Promise<void>((r) => (release = r));
-    const holding = blocker.db.transaction(async (tx) => {
-      await tx.execute(sql`select id from packs where id = ${pack!.id} for update`);
-      locked();
+    const holding = inTransaction(handle.db, async () => {
+      started();
       await released;
     });
-    await lockHeld;
-    const timed = createDb(TEST_DATABASE_URL, { max: 2, lockTimeoutMs: 300 });
-    // The setting must really reach the session (Neon's proxy drops plain startup parameters).
-    const [setting] = await timed.db.execute<{ lt: string }>(sql`select current_setting('lock_timeout') as lt`);
-    expect(setting!.lt).toBe('300ms');
-    const busyApp = await buildApp({ ...appDeps, ctx: { ...ctx, db: timed.db } });
+    await holdingWriter;
+    const idem = `buy-${randomUUID()}`;
     try {
-      const res = await busyApp.inject({ method: 'POST', url: `/packs/${pack!.id}/purchase`, headers: { ...auth(token), 'idempotency-key': `buy-${randomUUID()}` }, payload: {} });
+      const res = await app.inject({ method: 'POST', url: `/packs/${pack!.id}/purchase`, headers: { ...auth(token), 'idempotency-key': idem }, payload: {} });
       expect(res.statusCode).toBe(503);
       expect(res.json().error.code).toBe('BUSY');
     } finally {
       release();
       await holding;
-      await busyApp.close();
-      await timed.close();
-      await blocker.close();
+      rt.busyTimeoutMs = before;
     }
+    const retry = await app.inject({ method: 'POST', url: `/packs/${pack!.id}/purchase`, headers: { ...auth(token), 'idempotency-key': idem }, payload: {} });
+    expect(retry.statusCode).toBe(200);
   });
 });

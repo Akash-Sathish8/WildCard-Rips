@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { DomainError, getVault, writeAudit, type CoreContext } from '@rip/core';
+import { DomainError, getVault, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
 import type { UserRow } from './auth';
 
 /** 3 to 20 of a-z, 0-9, "_" and ".", with no dot at either end and no two dots in a row. */
@@ -111,7 +111,4 @@ export async function reportUser(ctx: CoreContext, reporter: UserRow, raw: strin
   });
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } };
-  return e?.code === '23505' || e?.cause?.code === '23505';
-}
+

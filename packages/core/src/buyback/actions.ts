@@ -49,8 +49,7 @@ export async function sellBack(ctx: CoreContext, input: SellBackInput): Promise<
         const [pull] = await tx
           .select()
           .from(schema.pulls)
-          .where(and(eq(schema.pulls.id, input.pullId), eq(schema.pulls.userId, input.userId)))
-          .for('update');
+          .where(and(eq(schema.pulls.id, input.pullId), eq(schema.pulls.userId, input.userId)));
         if (!pull) throw new DomainError('NOT_FOUND', 'Pull not found');
         if (pull.status !== 'revealed' && pull.status !== 'vaulted') {
           throw new DomainError('INVALID_STATE', `This item can't be sold back (it is ${pull.status})`, { status: pull.status });
@@ -64,7 +63,7 @@ export async function sellBack(ctx: CoreContext, input: SellBackInput): Promise<
         }
         if (offer.cents <= 0n) throw new DomainError('INVALID_STATE', 'There is no sell-back value for this item');
 
-        const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, pull.itemId)).for('update');
+        const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, pull.itemId));
         if (!item || item.status !== 'owned' || item.ownerUserId !== input.userId) {
           throw new Error(`integrity: item ${pull.itemId} is not owned by the seller`);
         }
@@ -91,8 +90,7 @@ export async function vaultPull(ctx: CoreContext, userId: string, pullId: string
     const [pull] = await tx
       .select()
       .from(schema.pulls)
-      .where(and(eq(schema.pulls.id, pullId), eq(schema.pulls.userId, userId)))
-      .for('update');
+      .where(and(eq(schema.pulls.id, pullId), eq(schema.pulls.userId, userId)));
     if (!pull) throw new DomainError('NOT_FOUND', 'Pull not found');
     if (pull.status === 'vaulted') return;
     if (pull.status !== 'revealed') {

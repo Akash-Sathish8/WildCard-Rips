@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { rawRun, rawAll, schema } from '@rip/db';
 import {
   assertBalanced,
   checkLedgerInvariants,
@@ -29,9 +29,9 @@ async function expectInvariants() {
   expect(report.cacheMismatches).toEqual([]);
   expect(report.overdrawnUsers).toEqual([]);
   // Inventory book value equals the cost basis of every platform-held item.
-  const [row] = await env.ctx.db.execute<{ inv: string; items: string }>(sql`
-    SELECT (SELECT balance FROM ledger_accounts WHERE code = 'system:inventory')::text AS inv,
-           (SELECT COALESCE(SUM(cost_basis_cents), 0) FROM items WHERE owner_user_id IS NULL)::text AS items`);
+  const [row] = await rawAll<{ inv: string; items: string }>(env.ctx.db, sql`
+    SELECT CAST((SELECT balance FROM ledger_accounts WHERE code = 'system:inventory') AS TEXT) AS inv,
+           CAST((SELECT COALESCE(SUM(cost_basis_cents), 0) FROM items WHERE owner_user_id IS NULL) AS TEXT) AS items`);
   expect(BigInt(row!.inv)).toBe(BigInt(row!.items));
 }
 
@@ -61,11 +61,11 @@ describe('ledger guards', () => {
   });
 
   it('database blocks direct balance writes and edits to entries', async () => {
-    await expect(env.ctx.db.execute(sql`UPDATE ledger_accounts SET balance = 5 WHERE code = 'system:inventory'`)).rejects.toThrow();
+    await expect(rawRun(env.ctx.db, sql`UPDATE ledger_accounts SET balance = 5 WHERE code = 'system:inventory'`)).rejects.toThrow();
     const user = await createUser(env, 1000n);
     const pgMessage = (e: unknown) => String((e as { cause?: { message?: string } }).cause?.message ?? (e as Error).message);
-    await expect(env.ctx.db.execute(sql`UPDATE ledger_entries SET amount = amount + 1`)).rejects.toSatisfy((e) => /append-only/.test(pgMessage(e)));
-    await expect(env.ctx.db.execute(sql`DELETE FROM ledger_entries`)).rejects.toSatisfy((e) => /append-only/.test(pgMessage(e)));
+    await expect(rawRun(env.ctx.db, sql`UPDATE ledger_entries SET amount = amount + 1`)).rejects.toSatisfy((e) => /append-only/.test(pgMessage(e)));
+    await expect(rawRun(env.ctx.db, sql`DELETE FROM ledger_entries`)).rejects.toSatisfy((e) => /append-only/.test(pgMessage(e)));
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(1000n);
   });
 

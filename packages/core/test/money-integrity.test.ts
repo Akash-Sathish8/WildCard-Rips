@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { rawAll, schema } from '@rip/db';
 import {
   blockUser,
   cancelShipment,
@@ -247,7 +247,7 @@ describe('account deletion forfeits exactly what was shown (#26, #38)', () => {
     expect(done).toEqual({ cents: preview.balanceCents, items: 1, shipmentsCanceled: 1 });
     const [s] = await env.ctx.db.select().from(schema.shipments).where(eq(schema.shipments.pullId, pullId));
     expect(s!.status).toBe('canceled');
-    const [count] = await env.ctx.db.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM items WHERE owner_user_id = ${user}`);
+    const [count] = await rawAll<{ n: number }>(env.ctx.db, sql`SELECT count(*) AS n FROM items WHERE owner_user_id = ${user}`);
     expect(count!.n).toBe(0);
     await expectInvariants();
   });

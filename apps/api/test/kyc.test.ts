@@ -262,7 +262,7 @@ describe('ID check session per KYC provider', () => {
 });
 
 describe('KYC_PROVIDER setting', () => {
-  const base = { DATABASE_URL: 'postgres://localhost/x', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k' };
+  const base = { DB_MODE: 'd1', D1_GATEWAY_SECRET: 'g'.repeat(40), DEPLOY_VERSION_TS: '1', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k' };
   const coinflowKeys = { COINFLOW_API_KEY: 'cf-api-key', COINFLOW_MERCHANT_ID: 'wildcard', COINFLOW_WEBHOOK_KEY: 'cf-webhook-key' };
 
   it('defaults to PAYOUTS_PROVIDER and can be set on its own', () => {

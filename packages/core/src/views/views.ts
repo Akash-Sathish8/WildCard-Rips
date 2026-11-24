@@ -390,7 +390,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
     .select({
       pull: pullColumns,
       pool: includePool ? p.poolSnapshot : sql<null>`null`,
-      poolSize: sql<number>`jsonb_array_length(${p.poolSnapshot})`,
+      poolSize: sql<number>`json_array_length(${p.poolSnapshot})`,
       // The drawn entry's item, which the proof re-derives. Since draws are with replacement the
       // pull's own item is a copy of it.
       drawnItemId: sql<string>`${p.poolSnapshot} -> ${p.selectedIndex} ->> 'itemId'`,

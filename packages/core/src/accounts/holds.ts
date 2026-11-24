@@ -76,8 +76,7 @@ export async function releaseHold(ctx: CoreContext, actor: Actor, userId: string
     const [before] = await tx
       .select({ at: schema.users.paymentsHoldAt, reason: schema.users.holdReason })
       .from(schema.users)
-      .where(eq(schema.users.id, userId))
-      .for('update');
+      .where(eq(schema.users.id, userId));
     if (!before?.at) return false;
     await tx.update(schema.users).set({ paymentsHoldAt: null, holdReason: null }).where(eq(schema.users.id, userId));
     await writeAudit(tx, { actor, action: 'user.payments_released', entityType: 'user', entityId: userId, before: { holdReason: before.reason } });
@@ -105,11 +104,11 @@ export async function blockUser(
       .set({ revokedAt: now })
       .where(and(eq(schema.sessions.userId, userId), isNull(schema.sessions.revokedAt)));
     const [w] = await tx
-      .select({ n: sql<number>`count(*)::int` })
+      .select({ n: sql<number>`count(*)` })
       .from(schema.withdrawals)
       .where(and(eq(schema.withdrawals.userId, userId), eq(schema.withdrawals.status, 'requested')));
     const [s] = await tx
-      .select({ n: sql<number>`count(*)::int` })
+      .select({ n: sql<number>`count(*)` })
       .from(schema.shipments)
       .where(and(eq(schema.shipments.userId, userId), eq(schema.shipments.status, 'requested')));
     const held = { heldWithdrawals: w?.n ?? 0, heldShipments: s?.n ?? 0 };

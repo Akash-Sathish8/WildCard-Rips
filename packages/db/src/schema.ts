@@ -277,7 +277,7 @@ export const ledgerTransactions = sqliteTable('ledger_transactions', {
 export const ledgerEntries = sqliteTable(
   'ledger_entries',
   {
-    id: money('id').primaryKey(),
+    id: money('id').primaryKey().default(sql`NULL`), // INTEGER PRIMARY KEY: NULL takes the next rowid
     transactionId: uuid('transaction_id')
       .notNull()
       .references(() => ledgerTransactions.id),
@@ -837,7 +837,7 @@ export const idempotencyKeys = sqliteTable(
 export const auditLog = sqliteTable(
   'audit_log',
   {
-    id: money('id').primaryKey(),
+    id: money('id').primaryKey().default(sql`NULL`), // INTEGER PRIMARY KEY: NULL takes the next rowid
     actorUserId: uuid('actor_user_id').references(() => users.id),
     actorType: text('actor_type').notNull(), // 'admin' | 'user' | 'system'
     action: text('action').notNull(),

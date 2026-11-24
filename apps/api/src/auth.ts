@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyRequest } from 'fastify';
-import { schema, type Db, type DbOrTx } from '@rip/db';
+import { NOW_MS, schema, type Db, type DbOrTx } from '@rip/db';
 import {
   DomainError,
   isDomainError,
@@ -153,7 +153,7 @@ async function createUser(
 ): Promise<UserRow> {
   if (policy.inviteOnly) {
     if (!(await hasInvite(tx, values.email))) throw inviteRequired();
-    await tx.update(schema.invites).set({ acceptedAt: sql`now()` }).where(and(eq(schema.invites.email, values.email), isNull(schema.invites.acceptedAt)));
+    await tx.update(schema.invites).set({ acceptedAt: NOW_MS }).where(and(eq(schema.invites.email, values.email), isNull(schema.invites.acceptedAt)));
   }
   if (region) {
     const snap = await loadComplianceSnapshot(tx);
@@ -203,7 +203,7 @@ async function assertCodeBudget(db: Db, email: string, now: Date): Promise<void>
 async function recentCodeFailures(db: DbOrTx, email: string, now: Date): Promise<number> {
   const [row] = await db
     .select({
-      failures: sql<number>`(coalesce(sum(${schema.emailLoginCodes.attempts}), 0) - count(${schema.emailLoginCodes.consumedAt}))::int`,
+      failures: sql<number>`(coalesce(sum(${schema.emailLoginCodes.attempts}), 0) - count(${schema.emailLoginCodes.consumedAt}))`,
     })
     .from(schema.emailLoginCodes)
     .where(and(eq(schema.emailLoginCodes.email, email), gt(schema.emailLoginCodes.createdAt, new Date(now.getTime() - FAILURE_WINDOW_MS))));
@@ -602,7 +602,7 @@ export async function deleteAccount(ctx: CoreContext, userId: string, expect: De
   const now = ctx.now();
   return inTransaction(ctx.db, async (tx) => {
     const forfeited = await forfeitHoldings(tx, userId, now, expect);
-    const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
+    const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId));
     if (!user) throw new DomainError('NOT_FOUND', 'Account not found');
     if (user.deletedAt) return { forfeitedCents: 0n, forfeitedItems: 0, appleRefreshTokens: [] };
 

@@ -9,7 +9,8 @@
  *     two at once, and a failed run is retried by the next tick.
  */
 import { and, eq, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { rawAll, schema } from '@rip/db';
+import { randomUUID } from 'node:crypto';
 import {
   csvFeed,
   formatUsd,
@@ -67,14 +68,14 @@ export function feedFromConfig(spec: string | undefined, fetchImpl: typeof fetch
 /** Take today's lease for `job`, or return null if it already ran today or is running. */
 async function takeLease(ctx: CoreContext, job: string, runDate: string): Promise<string | null> {
   const now = ctx.now();
-  const staleBefore = new Date(now.getTime() - STALE_RUN_MS).toISOString();
-  const rows = await ctx.db.execute<{ id: string }>(sql`
-    INSERT INTO job_runs (job, run_date, status, started_at)
-    VALUES (${job}, ${runDate}::date, 'running', ${now.toISOString()}::timestamptz)
+  const staleBefore = now.getTime() - STALE_RUN_MS;
+  const rows = await rawAll<{ id: string }>(ctx.db, sql`
+    INSERT INTO job_runs (id, job, run_date, status, started_at)
+    VALUES (${randomUUID()}, ${job}, ${runDate}, 'running', ${now.getTime()})
     ON CONFLICT (job, run_date) DO UPDATE
       SET status = 'running', attempts = job_runs.attempts + 1, started_at = excluded.started_at, finished_at = NULL, error = NULL
       WHERE (job_runs.status = 'failed' AND job_runs.attempts < ${MAX_ATTEMPTS})
-         OR (job_runs.status = 'running' AND job_runs.started_at < ${staleBefore}::timestamptz)
+         OR (job_runs.status = 'running' AND job_runs.started_at < ${staleBefore})
     RETURNING id`);
   return rows[0]?.id ?? null;
 }

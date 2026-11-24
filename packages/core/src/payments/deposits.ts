@@ -163,7 +163,7 @@ export async function startDeposit(
         const unique = provider.uniqueAmounts === true;
         if (unique) {
           const [open] = await tx
-            .select({ n: sql<number>`count(*)::int` })
+            .select({ n: sql<number>`count(*)` })
             .from(schema.deposits)
             .where(and(eq(schema.deposits.userId, input.userId), eq(schema.deposits.provider, provider.name), eq(schema.deposits.status, 'pending'), isNull(schema.deposits.providerRef)));
           if ((open?.n ?? 0) >= MAX_OPEN_USDC_DEPOSITS) {
@@ -230,7 +230,7 @@ const OFFSETS = Array.from({ length: 99 }, (_, i) => BigInt(i + 1));
  * transaction lock, and the partial unique index on open USDC amounts backs it up.
  */
 export async function allocateUniqueAmount(tx: Tx, requested: Cents, now: Date, random: () => number = Math.random): Promise<Cents> {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('usdc-deposit-amount'))`);
+  // No lock needed: transactions run one at a time (see @rip/db), so no two allocate at once.
   const since = new Date(now.getTime() - USDC_MATCH_WINDOW_MS);
   let base = ((requested + 99n) / 100n) * 100n;
   for (let i = 0; i < 100; i++, base += 100n) {
@@ -243,7 +243,7 @@ export async function allocateUniqueAmount(tx: Tx, requested: Cents, now: Date, 
           gt(schema.deposits.amountCents, base),
           lt(schema.deposits.amountCents, base + 100n),
           // Open ones whatever their age (the expiry job may lag), and anything recent.
-          sql`(${schema.deposits.status} = 'pending' OR ${schema.deposits.createdAt} >= ${since.toISOString()}::timestamptz)`,
+          sql`(${schema.deposits.status} = 'pending' OR ${schema.deposits.createdAt} >= ${since.getTime()})`,
         ),
       );
     const taken = new Set(rows.map((r) => r.a));
@@ -304,7 +304,7 @@ export async function settleDeposit(ctx: CoreContext, depositId: string): Promis
     const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
     if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
     await lockUserCash(tx, peek.userId);
-    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
+    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId));
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     if (dep.status === 'succeeded') return dep;
     if (dep.status === 'failed') throw new DomainError('INVALID_STATE', 'Deposit already failed');

@@ -1,11 +1,6 @@
 /**
- * Container entrypoint: apply pending migrations (under an advisory lock), then start the API.
- * Run as `node --import tsx apps/api/src/main.ts` so node is PID 1 and gets SIGTERM directly
- * (server.ts closes the server and the pool on it).
+ * Container entrypoint. Run as `node --import tsx apps/api/src/main.ts` so node is PID 1 and gets
+ * SIGTERM directly. server.ts opens the database (in production: claims D1, migrates it, loads the
+ * local copy) before it listens, so /health answers only once that's done.
  */
-import { runMigrations } from '@rip/db/migrate';
-
-const url = process.env.DATABASE_URL;
-if (!url) throw new Error('DATABASE_URL is not set');
-await runMigrations(url);
 await import('./server');

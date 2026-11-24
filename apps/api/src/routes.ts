@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { and, eq, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { rawAll, schema } from '@rip/db';
 import {
   DomainError,
   assertIdempotencyKey,
@@ -232,7 +232,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // For uptime checks: also proves the database answers.
   app.get('/health/ready', async (_req, reply) => {
     try {
-      await ctx.db.execute(sql`select 1`);
+      await rawAll(ctx.db, sql`select 1`);
       return { ok: true };
     } catch {
       return reply.status(503).send({ ok: false });

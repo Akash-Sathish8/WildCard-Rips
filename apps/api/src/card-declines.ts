@@ -20,7 +20,7 @@ export const TOO_MANY_DECLINES_REASON = 'too many declined cards';
 async function declinesToday(ctx: CoreContext, userId: string): Promise<number> {
   const since = new Date(ctx.now().getTime() - DAY_MS);
   const [row] = await ctx.db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ n: sql<number>`count(*)` })
     .from(schema.paymentDeclines)
     .where(and(eq(schema.paymentDeclines.userId, userId), gt(schema.paymentDeclines.createdAt, since)));
   return row?.n ?? 0;
@@ -51,7 +51,7 @@ export async function recordDecline(
     createdAt: ctx.now(),
   });
   const [onDeposit] = await ctx.db
-    .select({ n: sql<number>`count(*)::int` })
+    .select({ n: sql<number>`count(*)` })
     .from(schema.paymentDeclines)
     .where(eq(schema.paymentDeclines.depositId, p.depositId));
   const depositClosed = (onDeposit?.n ?? 0) >= DECLINES_PER_DEPOSIT;

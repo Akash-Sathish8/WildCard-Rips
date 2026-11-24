@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { rawAll, schema } from '@rip/db';
 import {
   checkLedgerInvariants,
   enabledCategoriesFor,
@@ -41,9 +41,9 @@ async function expectLedgerClean() {
   expect(report.unbalancedTransactions).toEqual([]);
   expect(report.cacheMismatches).toEqual([]);
   expect(report.overdrawnUsers).toEqual([]);
-  const [row] = await env.ctx.db.execute<{ inv: string; items: string }>(sql`
-    SELECT (SELECT balance FROM ledger_accounts WHERE code = 'system:inventory')::text AS inv,
-           (SELECT COALESCE(SUM(cost_basis_cents), 0) FROM items WHERE owner_user_id IS NULL)::text AS items`);
+  const [row] = await rawAll<{ inv: string; items: string }>(env.ctx.db, sql`
+    SELECT CAST((SELECT balance FROM ledger_accounts WHERE code = 'system:inventory') AS TEXT) AS inv,
+           CAST((SELECT COALESCE(SUM(cost_basis_cents), 0) FROM items WHERE owner_user_id IS NULL) AS TEXT) AS items`);
   expect(BigInt(row!.inv)).toBe(BigInt(row!.items));
 }
 

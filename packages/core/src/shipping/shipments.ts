@@ -118,13 +118,12 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
         const [pull] = await tx
           .select()
           .from(schema.pulls)
-          .where(and(eq(schema.pulls.id, input.pullId), eq(schema.pulls.userId, input.userId)))
-          .for('update');
+          .where(and(eq(schema.pulls.id, input.pullId), eq(schema.pulls.userId, input.userId)));
         if (!pull) throw new DomainError('NOT_FOUND', 'Pull not found');
         if (pull.status !== 'revealed' && pull.status !== 'vaulted') {
           throw new DomainError('INVALID_STATE', `This can't be shipped (it is ${pull.status})`, { status: pull.status });
         }
-        const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, pull.itemId)).for('update');
+        const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, pull.itemId));
         if (!item || item.status !== 'owned' || item.ownerUserId !== input.userId) {
           throw new Error(`integrity: item ${pull.itemId} is not owned by the shipper`);
         }
@@ -222,7 +221,7 @@ export async function listShipments(ctx: CoreContext, userId: string): Promise<(
 }
 
 async function lockShipment(tx: Tx, id: string): Promise<ShipmentRow> {
-  const [row] = await tx.select().from(schema.shipments).where(eq(schema.shipments.id, id)).for('update');
+  const [row] = await tx.select().from(schema.shipments).where(eq(schema.shipments.id, id));
   if (!row) throw new DomainError('NOT_FOUND', 'Shipment not found');
   return row;
 }

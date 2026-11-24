@@ -186,7 +186,8 @@ describe.runIf(run)('USDC watcher on real mainnet transfers into a vault (no mon
     // Every other transfer in the window: in = unmatched, out = outgoing, nothing for us = ignored.
     for (const w of window) {
       if ([exact, nearMiss, ignored].includes(w)) continue;
-      const expected = w.t.direction === 'out' ? 'outgoing' : w.t.direction === 'in' ? 'unmatched' : 'ignored';
+      // Anything else from the ignored sender is ignored too.
+      const expected = w.t.direction === 'out' ? 'outgoing' : w.t.direction === 'in' ? (cfg.ignoreSenders.has(w.t.counterparty ?? '') ? 'ignored' : 'unmatched') : 'ignored';
       expect((await transfer(w.signature))?.status, w.signature).toBe(expected);
       expect((await transfer(w.signature))?.amountMicro).toBe(w.t.amountMicro);
     }

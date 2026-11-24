@@ -11,25 +11,22 @@ or ship it. Colognes first; categories are plug-ins.
 - `packages/fairness`: the provably-fair draw steps and a WebCrypto verifier (browsers and Node)
 - `packages/core`: ledger, pack engine, fairness, buyback, compliance (no category code)
 - `packages/categories/fragrances`: the fragrance (cologne) plug-in; `_template` to start a new one ([guide](packages/categories/README.md))
-- `packages/db`: Drizzle schema, migrations (including the SQL ledger guards)
+- `packages/db`: Drizzle schema (SQLite), migrations, the SQL ledger guards, and the runtime that keeps the API's working copy and Cloudflare D1 in step
 
 ## Setup (macOS)
 
 ```sh
-brew install postgresql@16 redis && brew services start postgresql@16 && brew services start redis
+brew install redis && brew services start redis
 npm i -g pnpm@10 --prefix ~/.local     # corepack can't write /usr/local here; ~/.local/bin is on PATH
 pnpm install
 cp .env.example .env                    # then fill SESSION_SECRET and SEED_ENCRYPTION_KEY:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"   # SESSION_SECRET
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"   # SEED_ENCRYPTION_KEY
-createdb rip_dev && createdb rip_test
-pnpm db:migrate && pnpm db:seed
+pnpm db:seed                            # builds .data/rip.sqlite (DB_FILE) from the migrations, then seeds
 pnpm --filter @rip/api dev              # http://localhost:4000
 ```
 
-Prefer containers? `docker compose up -d` starts Postgres and Redis (adjust the URLs in `.env`).
-
-Start over: `dropdb rip_dev && createdb rip_dev && pnpm db:migrate && pnpm db:seed`.
+Start over: `rm -r apps/api/.data && pnpm db:seed`.
 
 ## Try it
 
@@ -55,18 +52,22 @@ re-solves the mock's weights (packs stay at 90% EV on the shown value), and the 
 with no retail keep showing the old guide price. `prices.py export` adds rows for new catalog bottles and
 keeps what's filled in.
 
-## Production (Cloudflare Containers + Neon)
+## Production (Cloudflare Containers + D1)
 
 The API runs as one Cloudflare Container behind a Worker on `api.ripwildcard.com`
 (`apps/api/deploy`, ripswildcard Cloudflare account). The Worker sets the visitor's IP and
 location headers from Cloudflare and adds the origin secret; a 5-minute cron keeps the container
-warm. The container (the repo's `Dockerfile`) applies new migrations under an advisory lock at boot,
-then serves. The database is Neon (project `wildcard`, branch `production`). There is no staging environment;
-test locally (local API + local Postgres, `PAYMENTS_PROVIDER=fake`).
+warm. The database is Cloudflare D1 (`wildcard`). D1 can't hold a transaction open, so the API
+keeps a working copy in the container (SQLite), runs every transaction there one at a time, and
+ships each commit's rows to D1 as one atomic, fenced batch before committing locally
+(`packages/db/src/runtime.ts`, `replication.ts`). At boot it claims D1 as its only writer,
+migrates it and loads its copy; a container that loses that claim, or finds D1 disagreeing with
+it, restarts and reloads. `wildcard-api-soak` (`deploy --env soak`, its own D1) is the throwaway
+test deployment; `src/scripts/soak.ts` drives synthetic traffic at it.
 
 ```sh
 cd apps/api/deploy
-npx -y wrangler@4.156.0 secret put DATABASE_URL            # and the other secrets listed in wrangler.jsonc
+npx -y wrangler@4.156.0 secret put D1_GATEWAY_SECRET       # and the other secrets listed in wrangler.jsonc
 npx -y wrangler@4.156.0 deploy                             # production (api.ripwildcard.com)
 ```
 
@@ -85,9 +86,12 @@ first on `PATH`) and the Workers Paid plan on the account. The API refuses to st
 | `INVITE_ONLY` | `true` for the invite-only launch: only emails added with `ops invite:add` / `invite:import` can sign up. |
 | `REVIEW_ACCOUNT_EMAIL`, `REVIEW_ACCOUNT_CODE` | Optional; App Review's account signs in with a fixed code. `REVIEW_ACCOUNT_PASSWORD` is read by `pnpm db:seed`, which creates the account. |
 
-Also set `DATABASE_URL` (Neon's direct, unpooled host), `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`.
-Seed once after the first deploy (`IMAGE_BASE_URL=https://img.ripwildcard.com/bottles pnpm db:seed`);
-bottle photos are uploaded with `tools/images/upload.sh`.
+Also set `D1_GATEWAY_SECRET`, `OPS_SECRET`, `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`. Data gets
+into an empty D1 from a local file: `apps/api/src/scripts/d1-dump.ts` (and `import-pg-backup.ts`
+for the old Postgres backups). Ops in production: `OPS_URL=https://api.ripwildcard.com
+OPS_SECRET=… pnpm --filter @rip/api ops <command>` (the command runs inside the API, the only
+writer); `ops db:verify` compares D1 with the API's copy (also daily). Bottle photos are uploaded
+with `tools/images/upload.sh`.
 
 ## Web app (`apps/web`)
 
@@ -102,14 +106,15 @@ same data): see [`apps/web/PORTING.md`](apps/web/PORTING.md).
 ## Checks
 
 ```sh
-pnpm lint && pnpm typecheck && pnpm test   # tests reset the rip_test database
+pnpm lint && pnpm typecheck && pnpm test   # each test file gets a fresh SQLite file
 ```
 
 ## Money and fairness rules
 
 - Money is integer cents in `bigint` everywhere, strings in JSON. No floats.
-- Every movement is a balanced double-entry transaction. Postgres enforces balance at commit,
-  makes entries append-only, maintains cached balances itself, and refuses user overdrafts.
+- Every movement is a balanced double-entry transaction. The database enforces balance at commit
+  (locally and again in D1's batch), makes entries append-only, maintains cached balances itself,
+  and refuses user overdrafts.
 - Every money-moving endpoint takes an `Idempotency-Key`.
 - Draws are commit-reveal: `roll = BigInt(HMAC_SHA256(serverSeed, clientSeed:nonce)) mod totalWeight`
   over the pool sorted by item id. Rotate the seed to reveal it and re-verify every past pull.

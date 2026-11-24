@@ -4,7 +4,7 @@
 
 - app.ripwildcard.com + api.ripwildcard.com are live with open sign-up (Apple, Google, email) and **deposits off** (`PAYMENTS_PROVIDER=none`: Add funds says it opens soon). ripwildcard.com is `data-phase="live"` with the waitlist forms removed from the HTML.
 - Prod DB migrated 0010 -> 0013 and `ops rebalance` run on 2026-11-23 (CSV backup in `~/.config/wildcard/backups/2026-11-23-pre-launch`). `JOB_SECRET` set (also in prod.env).
-- [ ] **USDC deposits + withdrawals via Altitude (built 2026-11-24, branch `feat/altitude-usdc`, runbook in [TODO-payments.md](TODO-payments.md) "Altitude USDC")**: Neon upgraded (prod API was 503 on 11/24) → `tools/launch/usdc-on.sh` (Enter = public RPC, no Helius needed) → `tools/deploy/web.sh` → first real deposit → `ops usdc:reconcile`. Mainnet replay test (no money) passes.
+- [ ] **USDC deposits + withdrawals via Altitude (built 2026-11-24, branch `feat/altitude-usdc`, runbook in [TODO-payments.md](TODO-payments.md) "Altitude USDC")**: D1 live (see "Database: D1" below) → `tools/launch/usdc-on.sh` (Enter = public RPC, no Helius needed) → `tools/deploy/web.sh` → first real deposit → `ops usdc:reconcile`. Mainnet replay test (no money) passes.
 - [ ] Turn deposits on: NMI live keys as secrets (`NMI_SECURITY_KEY`, `NMI_TOKENIZATION_KEY`, `NMI_WEBHOOK_SIGNING_KEY`), `PAYMENTS_PROVIDER` back to `nmi` in apps/api/deploy/wrangler.jsonc, deploy the API. The apps need no change.
 - [x] MapKit JS token for production address suggestions: existing token "WildCard web address search" (Apple Maps tokens page), in prod.env as VITE_MAPKIT_TOKEN; pass it on every production web build.
 - Test accounts (Claude's launch QA): akakash.sathish+wcprod1123@gmail.com and +wcprod1123b, password in prod.env.
@@ -27,7 +27,9 @@ Done:
 Needs a person (cards, logins):
 - [ ] Cloudflare (ripswildcard account): Workers Paid plan ($5/mo) and enable R2. Optionally add akakash.sathish@gmail.com as Super Administrator so the dashboard works from the usual login.
 - [ ] Resend: account as ripswildcard@gmail.com (Google sign-in), then verify ripwildcard.com (DNS records go in Cloudflare).
-- [ ] Neon: paid plan for the Wildcard org (point-in-time restore; the free plan keeps 6 hours).
+- [x] ~~Neon paid plan~~: the database moved to Cloudflare D1 (2026-11-25; branch `feat/d1`). Time Travel = 30-day point-in-time restore.
+- [ ] **Dec 1: Neon unpauses.** Compare it with the 2026-11-23 13:42 backup (`apps/api/src/scripts/import-pg-backup.ts` on a fresh CSV export); anything newer (sign-ups after launch) is re-entered through ops, never by merging rows. Then delete the Neon project.
+- [ ] Nightly `wrangler d1 export` to R2 (needs an R2 bucket on the account) on top of Time Travel.
 
 Engineering, in order:
 - [ ] Finish the web port to pixel parity (in progress: art, packs, collection, wallet + shipping, profile + fairness, onboarding, rip).

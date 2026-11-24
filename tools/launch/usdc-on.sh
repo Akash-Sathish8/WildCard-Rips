@@ -87,7 +87,7 @@ Next:
   2. On https://app.ripwildcard.com: Wallet > Add funds > \$10 > send the exact amount from Cash App
      (USDC, Solana network) to $OWNER. The balance should update within about a minute.
      If Cash App refuses the address, tell Claude: the fallback is USDC_DISPLAY=ata.
-  3. Check: OPS_ACTOR_EMAIL=<your admin email> pnpm --filter @rip/api ops usdc:reconcile   (with prod DATABASE_URL)
+  3. Check: OPS_URL=https://api.ripwildcard.com OPS_SECRET=<from ~/.config/wildcard/prod.env> OPS_ACTOR_EMAIL=<your admin email> pnpm --filter @rip/api ops usdc:reconcile
   4. Commit apps/api/deploy/wrangler.jsonc.
 NEXT
       exit 0

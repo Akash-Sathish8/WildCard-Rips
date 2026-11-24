@@ -164,7 +164,7 @@ describe('plug-and-play categories', () => {
 
   it('loads and checks every installed catalog', async () => {
     const catalogs = await loadCatalogs(registry, INSTALLED);
-    expect(catalogs.map((c) => c.categoryId)).toEqual(['fragrances', 'watches']);
+    expect(catalogs.map((c) => c.categoryId)).toEqual(['fragrances', 'makeup', 'bags', 'watches']);
     const byTitle = productKeysByTitle(catalogs);
     expect(byTitle.get('Test Watch 2 40 mm')).toBe('watch-2');
 

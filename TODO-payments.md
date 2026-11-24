@@ -29,13 +29,15 @@ Money in: players send **USDC on Solana** to Wildcard Inc.'s Altitude account (A
 
 **Launch (in order).**
 1. Neon upgraded (the prod API was 503 BUSY on 2026-11-24). Back up the DB first (CSV, as on 11/23).
-2. Helius: free account at helius.dev, copy the mainnet RPC URL.
-3. `tools/launch/usdc-on.sh`: checks the four pinned copies agree, asks for the Helius URL (checks it answers as mainnet before storing `SOLANA_RPC_URL`), flips `USDC_DEPOSITS`/`USDC_PAYOUTS` on, deploys (migration 0015 runs on boot), waits for `/health/usdc` ok on `EURU1frr…`.
+2. (Optional) Helius: without a key the API reads Solana's keyless public endpoints (`PUBLIC_SOLANA_RPCS`, with failover). To add one later: free account at helius.dev, rerun the script and paste the URL (stored as `SOLANA_RPC_URL` = Helius, then the public ones).
+3. `tools/launch/usdc-on.sh`: checks the four pinned copies agree, asks for an RPC URL (Enter = public endpoints; a pasted one must answer as mainnet), flips `USDC_DEPOSITS`/`USDC_PAYOUTS` on, deploys (migration 0015 runs on boot), waits for `/health/usdc` ok on `EURU1frr…`.
 4. `tools/deploy/web.sh` (web after the API). iOS: next TestFlight build.
 5. Akash: $10 through the app from Cash App. **First transfer creates the token account.** If Cash App refuses the address (some wallets won't create a token account for a vault owner), set `USDC_DISPLAY=ata` (shows `EURU1frr…`), redeploy, retry.
 6. `ops usdc:reconcile` → OK. Then a $10 USDC withdrawal to your own Cash App address → `wd:pay` → reconcile again.
 
 **Coinflow later.** Ask Coinflow which wallet its settlements come from; set it in `USDC_IGNORE_SENDERS` (the API refuses `PAYMENTS_PROVIDER=coinflow` with USDC on until then); set Coinflow's settlement wallet to the Altitude owner above. Card and USDC then sit side by side in Add funds (`depositMethods`).
+
+**Mainnet replay (no money):** `USDC_MAINNET_REPLAY=1 pnpm --filter @rip/api exec vitest run test/usdc-mainnet.test.ts` runs the real watcher on real recent USDC transfers into a Squads vault (off-curve, like ours) with deposits for those amounts. Run it after any change to the watcher or parser. It found on 11/24 that v1 transactions (Solana's 2026 format) were being refused by `getTransaction`; fixed (every version fetched; legacy/0/1 parsed, anything newer stops the watcher with an alert).
 
 **Tested 2026-11-24.** Unit + API (fake chain): 22 USDC tests; parser on 3 real mainnet transactions (legacy transfer, Squads vault payout with lookup tables, failed v0). End to end on a local Solana validator with a test mint (no real value): vault-style (off-curve) receiving owner, deposit credited in 18 s, wrong amount not credited then credited once by ops, real payout verified by `wd:pay` (wrong amount refused), reconcile OK; web (Playwright, 3 sizes) and iOS (`RipUITests/UsdcDepositUITests`) credited from the chain. Read-only against the real Altitude address on mainnet: empty, reconcile OK.
 

@@ -43,17 +43,28 @@ else
   if "${WRANGLER[@]}" secret list 2>/dev/null | grep -q '"SOLANA_RPC_URL"'; then
     echo "SOLANA_RPC_URL is already set (to replace it: ${WRANGLER[*]} secret put SOLANA_RPC_URL)."
   else
-    echo "Paste the Helius mainnet RPC URL (https://mainnet.helius-rpc.com/?api-key=...). It isn't shown."
-    read -rs rpc
+    echo "Paste a Helius mainnet RPC URL (https://mainnet.helius-rpc.com/?api-key=...), or press Enter to run on"
+    echo "Solana's keyless public endpoints (fine to launch on; add Helius later by running this again). It isn't shown."
+    read -rs rpc || true
     echo
+  fi
+  if [ -n "${rpc:-}" ]; then
     case "$rpc" in https://*) ;; *) echo "STOP: that isn't an https URL" >&2; exit 1 ;; esac
     genesis=$(curl -s -m 15 "$rpc" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getGenesisHash"}' | sed -n 's/.*"result":"\([^"]*\)".*/\1/p')
     if [ "$genesis" != "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" ]; then
       echo "STOP: that URL doesn't answer as Solana mainnet (genesis '$genesis')" >&2
       exit 1
     fi
-    printf '%s' "$rpc" | "${WRANGLER[@]}" secret put SOLANA_RPC_URL
+    # Helius first, the public endpoints behind it if Helius ever fails.
+    printf '%s' "$rpc,https://solana-rpc.publicnode.com,https://api.mainnet-beta.solana.com" | "${WRANGLER[@]}" secret put SOLANA_RPC_URL
     unset rpc
+  else
+    # No key: the API uses the public endpoints itself. Check they answer as mainnet from here.
+    for pub in https://solana-rpc.publicnode.com https://api.mainnet-beta.solana.com; do
+      g=$(curl -s -m 15 "$pub" -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getGenesisHash"}' | sed -n 's/.*"result":"\([^"]*\)".*/\1/p')
+      [ "$g" = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d" ] || { echo "STOP: $pub doesn't answer as Solana mainnet" >&2; exit 1; }
+    done
+    echo "No RPC key: using Solana's public mainnet endpoints (both answer as mainnet)."
   fi
   sed -i '' 's/"USDC_DEPOSITS": "off"/"USDC_DEPOSITS": "on"/; s/"USDC_PAYOUTS": "off"/"USDC_PAYOUTS": "on"/' "$CONFIG"
 fi

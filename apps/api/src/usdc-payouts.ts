@@ -4,7 +4,7 @@
  * - payWithdrawalBySignature: `ops wd:pay <id> <signature>` marks a USDC withdrawal paid only after
  *   the transaction is finalized and sent exactly the amount to exactly the saved address.
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
@@ -55,7 +55,6 @@ export async function payWithdrawalBySignature(
   actor: Actor,
   withdrawalId: string,
   signature: string,
-  opts: { allowOtherSource?: boolean } = {},
 ): Promise<WithdrawalRow> {
   const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
   if (!w) throw new DomainError('NOT_FOUND', 'Withdrawal not found');
@@ -67,7 +66,7 @@ export async function payWithdrawalBySignature(
   if (used && used.id !== w.id) throw new DomainError('INVALID_STATE', `That transaction already paid withdrawal ${used.id}`);
 
   const tx = await rpc.transaction(signature);
-  const check = checkPayout(signature, tx, { account: cfg.account, owner: cfg.owner, mint: cfg.mint }, { to: w.payoutAddress, amountMicro: centsToMicro(w.amountCents) }, opts);
+  const check = checkPayout(signature, tx, { account: cfg.account, owner: cfg.owner, mint: cfg.mint }, { to: w.payoutAddress, amountMicro: centsToMicro(w.amountCents) });
   if (!check.ok) throw new DomainError('INVALID_STATE', `Not marked paid: ${check.reason}`);
 
   const paid = await markWithdrawalPaid(ctx, actor, w.id, signature);
@@ -86,11 +85,16 @@ export async function payWithdrawalBySignature(
       counterpartyTokenAccount: t.counterpartyTokenAccount,
       status: 'payout',
       withdrawalId: w.id,
-      note: opts.allowOtherSource && t.direction !== 'out' ? 'paid from another account' : null,
+      note: null,
       raw: tx as unknown as Record<string, unknown>,
       createdAt: ctx.now(),
       updatedAt: ctx.now(),
     })
-    .onConflictDoUpdate({ target: schema.chainTransfers.signature, set: { status: 'payout', withdrawalId: w.id, updatedAt: ctx.now() } });
+    .onConflictDoUpdate({
+      target: schema.chainTransfers.signature,
+      set: { status: 'payout', withdrawalId: w.id, updatedAt: ctx.now() },
+      // Only an outgoing transfer of ours (or one still being read) can become this payout.
+      setWhere: sql`${schema.chainTransfers.status} IN ('received', 'outgoing') AND ${schema.chainTransfers.withdrawalId} IS NULL`,
+    });
   return paid;
 }

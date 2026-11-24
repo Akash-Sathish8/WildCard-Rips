@@ -20,8 +20,7 @@
  *                                             with PAYOUTS_PROVIDER=manual, send the transfer yourself and use wd:pay
  *   wd:pay <id> <reference>                   paid some other way: record the reference. A USDC withdrawal takes the
  *                                             Solana transaction signature and is checked on-chain first (finalized,
- *                                             exactly the amount, to the saved address, from our account; add
- *                                             --other-source if it was paid from another Altitude account)
+ *                                             exactly the amount, to the saved address, from Altitude Account 1)
  *   wd:reject <id> <reason...>                refuse: money returns to the balance
  *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
  *   invite:import <file>                      invite every email in a file (lines, CSV, or the waitlist's
@@ -61,9 +60,10 @@
  *   usdc:list [unmatched|all|<status>]        USDC transfers into/out of the Altitude account (default unmatched)
  *   usdc:credit <signature> <username|email>  credit an unmatched transfer to a player (exact amount received)
  *   usdc:ignore <signature> <reason...>       not a player's money (ours, a test, a settlement): never credited
- *   usdc:refunded <signature> <refund signature>   an unmatched transfer was sent back from Altitude (checked on-chain)
- *   usdc:pass                                 read the chain once now (the API does this every 10-60 s by itself)
- *   usdc:reconcile                            on-chain balance vs recorded transfers vs credited deposits
+ *   usdc:refunded <signature> <refund signature> [--to-other-address]
+ *                                             an unmatched transfer was sent back from Altitude (checked on-chain: same
+ *                                             amount, out of our account; to the sender unless --to-other-address)
+ *   usdc:reconcile                            on-chain balance vs recorded transfers vs credited deposits (read-only)
  *   (usdc:* read SOLANA_RPC_URL, else Solana's public RPC; addresses are the pinned production ones
  *   unless USDC_RECEIVE_ADDRESS/USDC_MINT say otherwise outside production)
  *
@@ -392,12 +392,12 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   },
 
   async 'wd:pay'(args) {
-    need(args, 2, 'wd:pay <id> <reference> [--other-source]');
+    need(args, 2, 'wd:pay <id> <reference>');
     const [w0] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
     if (!w0) throw new Error(`No withdrawal ${args[0]}`);
     if (w0.payoutMethod === 'usdc_solana') {
       const { cfg, rpc } = usdcOps();
-      const w = await payWithdrawalBySignature(ctx, rpc, cfg, await adminActor(), w0.id, args[1]!, { allowOtherSource: args.includes('--other-source') });
+      const w = await payWithdrawalBySignature(ctx, rpc, cfg, await adminActor(), w0.id, args[1]!);
       console.log(`Withdrawal ${w.id} paid: ${usd(w.amountCents)} in USDC to ${w.payoutAddress}, checked on-chain (${w.reference}).`);
       return;
     }
@@ -454,19 +454,15 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   },
 
   async 'usdc:refunded'(args) {
-    need(args, 2, 'usdc:refunded <signature> <refund signature>');
+    need(args, 2, 'usdc:refunded <signature> <refund signature> [--to-other-address]');
     const { cfg, rpc } = usdcOps();
-    const r = await markRefunded(ctx, rpc, cfg, await adminActor(), args[0]!, args[1]!);
+    const r = await markRefunded(ctx, rpc, cfg, await adminActor(), args[0]!, args[1]!, { toOtherAddress: args.includes('--to-other-address') });
     console.log(`Transfer ${args[0]} marked refunded (sent back to ${r.to ?? 'unknown'}).`);
   },
 
-  async 'usdc:pass'() {
-    const report = await opsWatcher().pass();
-    console.log(report);
-  },
-
   async 'usdc:reconcile'() {
-    const r = await opsWatcher().reconcile();
+    // Read-only: the API's own watcher does every pass; ops never credit by amount from a laptop.
+    const r = await opsWatcher().reconcile({ readOnly: true });
     console.log(`On-chain ${microToUsdcString(BigInt(r.onChainMicro))} USDC, recorded ${microToUsdcString(BigInt(r.recordedMicro))} USDC; credited ${usd(BigInt(r.creditedCents))}, matched ${usd(BigInt(r.matchedCents))}.`);
     if (r.ok) console.log('OK: everything agrees.');
     else {

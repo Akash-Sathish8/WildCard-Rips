@@ -1,5 +1,5 @@
 {
-  "id": "ed7c042f-9736-49f6-bd2c-87e25c63e994",
+  "id": "46334284-bbeb-4c4b-b8e0-641aa03d1591",
   "prevId": "a8f5f732-2775-4fe9-84be-7d9d83a9d161",
   "version": "7",
   "dialect": "postgresql",
@@ -387,6 +387,12 @@
         "lease_until": {
           "name": "lease_until",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_owner": {
+          "name": "lease_owner",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -3661,6 +3667,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "withdrawals_usdc_reference_uq": {
+          "name": "withdrawals_usdc_reference_uq",
+          "columns": [
+            {
+              "expression": "reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"withdrawals\".\"payout_method\" = 'usdc_solana' AND \"withdrawals\".\"reference\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

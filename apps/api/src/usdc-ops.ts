@@ -2,7 +2,7 @@
  * What ops do by hand with USDC transfers the watcher couldn't credit (ops usdc:* commands).
  * Each one changes a transfer only from `unmatched`, so two people (or a retry) can't act twice.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { DomainError, microToCents, settleDeposit, writeAudit, type Actor, type CoreContext, type DepositRow } from '@rip/core';
 import { parseTransfer } from './usdc-chain';
@@ -80,14 +80,25 @@ export async function markRefunded(
   actor: Actor,
   signature: string,
   refundSignature: string,
+  opts: { toOtherAddress?: boolean } = {},
 ): Promise<{ to: string | null }> {
   const t = await unmatchedTransfer(ctx, signature);
+  if (t.depositId) throw new DomainError('INVALID_STATE', `Transfer ${signature} belongs to deposit ${t.depositId}; it can't be refunded here`);
+  if (refundSignature === signature) throw new DomainError('VALIDATION', 'The refund is a different transaction');
+  // One refund transaction closes one transfer, and a withdrawal payout is never a refund.
+  const [used] = await ctx.db.select().from(schema.chainTransfers).where(sql`${schema.chainTransfers.note} LIKE ${`refunded in ${refundSignature}%`}`);
+  if (used) throw new DomainError('INVALID_STATE', `That refund transaction already closed transfer ${used.signature}`);
+  const [asTransfer] = await ctx.db.select().from(schema.chainTransfers).where(eq(schema.chainTransfers.signature, refundSignature));
+  if (asTransfer && (asTransfer.status === 'payout' || asTransfer.withdrawalId)) throw new DomainError('INVALID_STATE', 'That transaction paid a withdrawal; it is not a refund');
   const tx = await rpc.transaction(refundSignature);
   if (!tx) throw new DomainError('INVALID_STATE', 'Refund transaction not found at finalized commitment (wrong signature, or not finalized yet)');
   const r = parseTransfer(refundSignature, tx, { account: cfg.account, owner: cfg.owner, mint: cfg.mint });
   if (r.failed) throw new DomainError('INVALID_STATE', 'The refund transaction failed on-chain');
   if (r.direction !== 'out') throw new DomainError('INVALID_STATE', "The refund didn't send USDC out of Wildcard's account");
   if (r.amountMicro !== t.amountMicro) throw new DomainError('INVALID_STATE', `The refund sent ${r.amountMicro} base units; the transfer was ${t.amountMicro}`);
+  if (r.counterparty !== t.counterparty && !opts.toOtherAddress) {
+    throw new DomainError('INVALID_STATE', `The refund went to ${r.counterparty}, not the sender ${t.counterparty}. If the player gave you that address (Cash App sends from its own wallet), add --to-other-address.`);
+  }
   const rows = await ctx.db
     .update(schema.chainTransfers)
     .set({ status: 'refunded', note: `refunded in ${refundSignature} to ${r.counterparty ?? 'unknown'}`, updatedAt: ctx.now() })

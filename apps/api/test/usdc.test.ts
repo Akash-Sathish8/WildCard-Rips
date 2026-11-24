@@ -86,6 +86,14 @@ async function depositUsdc(p: Player, amountCents: string) {
 const micro = (cents: string | bigint) => BigInt(cents) * 10_000n;
 const transfer = async (sig: string) => (await handle.db.select().from(schema.chainTransfers).where(eq(schema.chainTransfers.signature, sig)))[0];
 const dep = async (id: string) => (await handle.db.select().from(schema.deposits).where(eq(schema.deposits.id, id)))[0]!;
+/** Open USDC deposits (inserted directly, past the per-player cap) on every cent of `base`'s dollar except `skip`. */
+async function fill(userId: string, base: bigint, skip: bigint[]) {
+  const rows = [];
+  for (let c = 1n; c <= 99n; c++) {
+    if (!skip.includes(base + c)) rows.push({ userId, provider: 'usdc', amountCents: base + c, idempotencyKey: `fill-${randomUUID()}`, createdAt: now, updatedAt: now });
+  }
+  await handle.db.insert(schema.deposits).values(rows);
+}
 const invariantsOk = async () =>
   expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
 
@@ -139,9 +147,10 @@ describe('USDC deposits: what the player is asked to send', () => {
   });
 
   it('each deposit asks for its own exact amount, never a round one, never less than asked', async () => {
-    const p = await signUp();
+    let p = await signUp();
     const seen = new Set<string>();
     for (let i = 0; i < 30; i++) {
+      if (i > 0 && i % 5 === 0) p = await signUp(); // five open at a time per player
       const d = await depositUsdc(p, '5000');
       const cents = BigInt(d.deposit.amountCents);
       expect(cents > 5000n && cents < 5100n).toBe(true);
@@ -153,6 +162,7 @@ describe('USDC deposits: what the player is asked to send', () => {
       expect(new Date(d.usdc.expiresAt).getTime()).toBe(now.getTime() + 30 * 60_000);
     }
     // A request with cents is rounded up to the dollar first: always enough for what was asked.
+    p = await signUp();
     const odd = await depositUsdc(p, '1347');
     expect(BigInt(odd.deposit.amountCents) > 1400n && BigInt(odd.deposit.amountCents) < 1500n).toBe(true);
     // The same request replayed gets the same deposit and amount.
@@ -166,8 +176,9 @@ describe('USDC deposits: what the player is asked to send', () => {
   });
 
   it('when every cent of a dollar is taken, the next deposit moves up a dollar', async () => {
+    const filler = await signUp();
+    await fill(filler.id, 77700n, []);
     const p = await signUp();
-    for (let i = 0; i < 99; i++) await depositUsdc(p, '77700');
     const next = await depositUsdc(p, '77700');
     expect(BigInt(next.deposit.amountCents) > 77800n && BigInt(next.deposit.amountCents) < 77900n).toBe(true);
   });
@@ -298,11 +309,77 @@ describe('USDC deposits: the watcher', () => {
     const a = await signUp();
     const d = await depositUsdc(a, '6100');
     await handle.db.update(schema.deposits).set({ status: 'failed', failureReason: 'test' }).where(eq(schema.deposits.id, d.deposit.id));
+    // Every other cent of $61 taken but one: the closed deposit's amount is still not handed out.
+    const taken = BigInt(d.deposit.amountCents);
+    const free = taken === 6199n ? 6198n : 6199n;
+    const filler = await signUp();
+    await fill(filler.id, 6100n, [taken, free]);
     const b = await signUp();
-    for (let i = 0; i < 98; i++) {
-      const other = await depositUsdc(b, '6100');
-      expect(other.deposit.amountCents).not.toBe(d.deposit.amountCents);
+    expect((await depositUsdc(b, '6100')).deposit.amountCents).toBe(free.toString());
+    expect(BigInt((await depositUsdc(b, '6100')).deposit.amountCents) > 6200n).toBe(true);
+  });
+
+  it('five open USDC deposits per player at a time (amounts are never limited)', async () => {
+    const p = await signUp();
+    for (let i = 0; i < 5; i++) await depositUsdc(p, '250000');
+    const sixth = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: p.h({ 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '1000', method: 'usdc' } });
+    expect(sixth.statusCode).toBe(429);
+  });
+
+  it('a deposit made after the transfer can never take it', async () => {
+    const p = await signUp();
+    const d = await depositUsdc(p, '7300');
+    // The transfer landed a minute before this deposit was made: someone else's stray send.
+    const sig = chain.send(micro(d.deposit.amountCents), { at: new Date(now.getTime() - 60_000) });
+    await watcher.pass();
+    expect(await transfer(sig)).toMatchObject({ status: 'unmatched' });
+    expect(await dep(d.deposit.id)).toMatchObject({ status: 'pending', providerRef: null });
+  });
+
+  it('a credit interrupted after the claim is finished by the next pass, not left pending', async () => {
+    const p = await signUp();
+    const before = await balance(p);
+    const d = await depositUsdc(p, '7400');
+    const sig = chain.send(micro(d.deposit.amountCents));
+    // As if the last pass claimed the deposit and recorded the transfer, then died before settling.
+    await handle.db.update(schema.deposits).set({ providerRef: sig }).where(eq(schema.deposits.id, d.deposit.id));
+    await watcher.pass();
+    expect(await dep(d.deposit.id)).toMatchObject({ status: 'succeeded', providerRef: sig });
+    expect(await transfer(sig)).toMatchObject({ status: 'credited', depositId: d.deposit.id });
+    expect(await balance(p)).toBe(before + BigInt(d.deposit.amountCents));
+    await invariantsOk();
+  });
+
+  it('reconciling from ops never credits anything', async () => {
+    const p = await signUp();
+    const d = await depositUsdc(p, '7500');
+    const sig = chain.send(micro(d.deposit.amountCents));
+    const r = await watcher.reconcile({ readOnly: true });
+    expect(r.ok).toBe(false); // the chain is ahead of the records: it says so instead of reading on
+    expect(await transfer(sig)).toBeUndefined();
+    expect(await dep(d.deposit.id)).toMatchObject({ status: 'pending' });
+    await watcher.pass();
+    expect(await dep(d.deposit.id)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('a pass that lost its lease stops instead of working beside the new owner', async () => {
+    const p = await signUp();
+    const d = await depositUsdc(p, '7600');
+    chain.send(micro(d.deposit.amountCents));
+    const realTx = chain.transaction.bind(chain);
+    chain.transaction = async (s) => {
+      // Another process takes over while this pass is reading.
+      await handle.db.update(schema.chainCursors).set({ leaseOwner: 'someone-else' });
+      return realTx(s);
+    };
+    try {
+      await expect(watcher.pass()).rejects.toThrow(/lost the watcher lease/);
+    } finally {
+      chain.transaction = realTx;
+      await handle.db.update(schema.chainCursors).set({ leaseOwner: null, leaseUntil: null });
     }
+    await watcher.pass();
+    expect(await dep(d.deposit.id)).toMatchObject({ status: 'succeeded' });
   });
 
   it('money for a deleted account is not credited, and ops are told to send it back', async () => {
@@ -319,8 +396,14 @@ describe('USDC deposits: the watcher', () => {
     const back = chain.pay(micro(d.deposit.amountCents), randomAddress());
     await watcher.pass();
     await expect(markRefunded(ctx, chain, cfg, ADMIN, sig, chain.pay(1n, randomAddress()))).rejects.toThrow(/refund sent 1 base units/);
-    await markRefunded(ctx, chain, cfg, ADMIN, sig, back);
+    // It went to an address the player gave, not the sending wallet: that has to be said.
+    await expect(markRefunded(ctx, chain, cfg, ADMIN, sig, back)).rejects.toThrow(/--to-other-address/);
+    await markRefunded(ctx, chain, cfg, ADMIN, sig, back, { toOtherAddress: true });
     expect(await transfer(sig)).toMatchObject({ status: 'refunded' });
+    // One refund closes one transfer.
+    const second = chain.send(micro(d.deposit.amountCents) + 3n);
+    await watcher.pass();
+    await expect(markRefunded(ctx, chain, cfg, ADMIN, second, back, { toOtherAddress: true })).rejects.toThrow(/already closed transfer/);
     await invariantsOk();
   });
 

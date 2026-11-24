@@ -368,6 +368,8 @@ export const chainCursors = pgTable('chain_cursors', {
   lastError: text('last_error'),
   lastErrorAt: ts('last_error_at'),
   leaseUntil: ts('lease_until'),
+  /** The pass holding the lease (a random token): writes that need the lease name it. */
+  leaseOwner: text('lease_owner'),
   updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
@@ -783,6 +785,8 @@ export const withdrawals = pgTable(
   },
   (t) => [
     uniqueIndex('withdrawals_user_idem_uq').on(t.userId, t.idempotencyKey),
+    // One Solana transaction pays one USDC withdrawal.
+    uniqueIndex('withdrawals_usdc_reference_uq').on(t.reference).where(sql`${t.payoutMethod} = 'usdc_solana' AND ${t.reference} IS NOT NULL`),
     index('withdrawals_status_idx').on(t.status, t.createdAt),
     check('withdrawals_positive', sql`${t.amountCents} > 0`),
   ],

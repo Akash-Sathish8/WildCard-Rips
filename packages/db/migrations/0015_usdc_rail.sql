@@ -10,6 +10,7 @@ CREATE TABLE "chain_cursors" (
 	"last_error" text,
 	"last_error_at" timestamp with time zone,
 	"lease_until" timestamp with time zone,
+	"lease_owner" text,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -54,4 +55,5 @@ ALTER TABLE "payout_destinations" ADD CONSTRAINT "payout_destinations_user_id_us
 CREATE INDEX "chain_transfers_status_idx" ON "chain_transfers" USING btree ("status","created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "chain_transfers_deposit_uq" ON "chain_transfers" USING btree ("deposit_id") WHERE "chain_transfers"."deposit_id" IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX "chain_transfers_withdrawal_uq" ON "chain_transfers" USING btree ("withdrawal_id") WHERE "chain_transfers"."withdrawal_id" IS NOT NULL;--> statement-breakpoint
-CREATE UNIQUE INDEX "deposits_usdc_pending_amount_uq" ON "deposits" USING btree ("amount_cents") WHERE "deposits"."provider" = 'usdc' AND "deposits"."status" = 'pending' AND "deposits"."provider_ref" IS NULL;
+CREATE UNIQUE INDEX "deposits_usdc_pending_amount_uq" ON "deposits" USING btree ("amount_cents") WHERE "deposits"."provider" = 'usdc' AND "deposits"."status" = 'pending' AND "deposits"."provider_ref" IS NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "withdrawals_usdc_reference_uq" ON "withdrawals" USING btree ("reference") WHERE "withdrawals"."payout_method" = 'usdc_solana' AND "withdrawals"."reference" IS NOT NULL;

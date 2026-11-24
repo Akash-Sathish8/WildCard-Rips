@@ -124,15 +124,8 @@ export type PayoutCheck = { ok: true; transfer: ParsedTransfer } | { ok: false; 
 /**
  * Whether a transaction paid a withdrawal: finalized and successful, USDC only, at least `amountMicro`
  * left our account, and a USDC account owned by `to` received exactly `amountMicro`.
- * `allowOtherSource` skips the "left our account" part (paid from another Altitude account).
  */
-export function checkPayout(
-  signature: string,
-  tx: RawTransaction | null,
-  w: Watched,
-  expected: { to: string; amountMicro: bigint },
-  opts: { allowOtherSource?: boolean } = {},
-): PayoutCheck {
+export function checkPayout(signature: string, tx: RawTransaction | null, w: Watched, expected: { to: string; amountMicro: bigint }): PayoutCheck {
   if (!tx) return { ok: false, reason: 'transaction not found at finalized commitment (wrong signature, or not finalized yet: wait a minute)' };
   let t: ParsedTransfer;
   try {
@@ -145,9 +138,7 @@ export function checkPayout(
   const total = received.reduce((s, m) => s + m.delta, 0n);
   if (received.length === 0) return { ok: false, reason: `no USDC went to ${expected.to} in this transaction` };
   if (total !== expected.amountMicro) return { ok: false, reason: `${expected.to} received ${total} base units, the withdrawal is ${expected.amountMicro}` };
-  if (!opts.allowOtherSource) {
-    if (t.direction !== 'out') return { ok: false, reason: `the USDC did not come from Wildcard's account ${w.account} (pass --other-source if you paid from another Altitude account)` };
-    if (t.amountMicro < expected.amountMicro) return { ok: false, reason: `only ${t.amountMicro} base units left our account` };
-  }
+  if (t.direction !== 'out') return { ok: false, reason: `the USDC did not come from Wildcard's account ${w.account} (pay withdrawals from Altitude Account 1)` };
+  if (t.amountMicro < expected.amountMicro) return { ok: false, reason: `only ${t.amountMicro} base units left our account` };
   return { ok: true, transfer: t };
 }

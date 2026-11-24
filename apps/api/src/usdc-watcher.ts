@@ -12,6 +12,7 @@
  * is recorded as `unmatched` and emailed to ops, who credit it by hand (`ops usdc:credit`) or send it
  * back from Altitude.
  */
+import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -22,7 +23,7 @@ import type { SolanaRpc } from './solana-rpc';
 import type { UsdcConfig } from './usdc';
 
 /** How long one pass may hold the account before another process may take over. */
-const LEASE_MS = 120_000;
+const LEASE_MS = 300_000;
 /** Alert when no pass has succeeded for this long. */
 const STALL_ALERT_MS = 5 * 60_000;
 /** Most signatures one page of getSignaturesForAddress returns. */
@@ -56,8 +57,11 @@ export interface UsdcWatcher {
   start(opts?: { busyMs?: number; idleMs?: number }): void;
   stop(): void;
   status(): Promise<WatcherStatus>;
-  /** Compare the chain with what we recorded and credited (daily, and `ops usdc:reconcile`). */
-  reconcile(): Promise<ReconcileReport>;
+  /**
+   * Compare the chain with what we recorded and credited (daily, and `ops usdc:reconcile`).
+   * `readOnly`: don't run a pass first (ops on a laptop must never credit anything).
+   */
+  reconcile(opts?: { readOnly?: boolean }): Promise<ReconcileReport>;
 }
 
 export interface ReconcileReport {
@@ -84,23 +88,45 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     await ctx.db.insert(schema.chainCursors).values({ account: cfg.account, updatedAt: ctx.now() }).onConflictDoNothing();
   }
 
-  async function takeLease(): Promise<{ lastSignature: string | null } | null> {
+  /**
+   * The lease is fenced: each pass holds a token, and every write that depends on holding the
+   * account (renewal, cursor, release) names it. A pass that lost its lease (it ran past LEASE_MS and
+   * another process took over) stops at its next renewal instead of working alongside the new owner.
+   */
+  async function takeLease(token: string): Promise<{ lastSignature: string | null } | null> {
     await ensureCursor();
     const now = ctx.now();
     const rows = await ctx.db
       .update(schema.chainCursors)
-      .set({ leaseUntil: new Date(now.getTime() + LEASE_MS), updatedAt: now })
+      .set({ leaseUntil: new Date(now.getTime() + LEASE_MS), leaseOwner: token, updatedAt: now })
       .where(and(eq(schema.chainCursors.account, cfg.account), sql`(${schema.chainCursors.leaseUntil} IS NULL OR ${schema.chainCursors.leaseUntil} < ${now.toISOString()}::timestamptz)`))
       .returning({ lastSignature: schema.chainCursors.lastSignature });
     return rows[0] ?? null;
   }
 
-  async function releaseLease(result: { ok: true } | { ok: false; error: string }) {
+  async function renewLease(token: string, cursor?: { signature: string; slot: number }) {
+    const rows = await ctx.db
+      .update(schema.chainCursors)
+      .set({
+        leaseUntil: new Date(ctx.now().getTime() + LEASE_MS),
+        ...(cursor ? { lastSignature: cursor.signature, lastSlot: BigInt(cursor.slot) } : {}),
+        updatedAt: ctx.now(),
+      })
+      .where(and(eq(schema.chainCursors.account, cfg.account), eq(schema.chainCursors.leaseOwner, token)))
+      .returning({ account: schema.chainCursors.account });
+    if (rows.length !== 1) throw new Error('lost the watcher lease to another process; stopping this pass');
+  }
+
+  async function releaseLease(token: string, result: { ok: true } | { ok: false; error: string }) {
     const now = ctx.now();
     await ctx.db
       .update(schema.chainCursors)
-      .set(result.ok ? { leaseUntil: null, lastSuccessAt: now, lastError: null, updatedAt: now } : { leaseUntil: null, lastError: result.error.slice(0, 1000), lastErrorAt: now, updatedAt: now })
-      .where(eq(schema.chainCursors.account, cfg.account));
+      .set(
+        result.ok
+          ? { leaseUntil: null, leaseOwner: null, lastSuccessAt: now, lastError: null, updatedAt: now }
+          : { leaseUntil: null, leaseOwner: null, lastError: result.error.slice(0, 1000), lastErrorAt: now, updatedAt: now },
+      )
+      .where(and(eq(schema.chainCursors.account, cfg.account), eq(schema.chainCursors.leaseOwner, token)));
   }
 
   /** Signatures after `until`, oldest first. */
@@ -116,17 +142,20 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     return out.reverse();
   }
 
-  async function setStatus(signature: string, status: string, extra: { depositId?: string; note?: string } = {}) {
-    await ctx.db
+  /** Move a transfer out of `received`, once: false when someone else already decided it. */
+  async function setStatus(signature: string, status: string, extra: { depositId?: string; note?: string } = {}): Promise<boolean> {
+    const rows = await ctx.db
       .update(schema.chainTransfers)
       .set({ status, ...(extra.depositId ? { depositId: extra.depositId } : {}), ...(extra.note !== undefined ? { note: extra.note.slice(0, 2000) } : {}), updatedAt: ctx.now() })
-      .where(eq(schema.chainTransfers.signature, signature));
+      .where(and(eq(schema.chainTransfers.signature, signature), eq(schema.chainTransfers.status, 'received')))
+      .returning({ id: schema.chainTransfers.id });
+    return rows.length === 1;
   }
 
   const usd = (micro: bigint) => `${microToUsdcString(micro)} USDC`;
 
-  async function unmatched(t: ParsedTransfer, why: string) {
-    await setStatus(t.signature, 'unmatched', { note: why });
+  async function unmatched(t: ParsedTransfer, why: string, depositId?: string) {
+    if (!(await setStatus(t.signature, 'unmatched', { note: why, depositId }))) return;
     await ctx.alerts.send({
       severity: 'critical',
       code: 'USDC_UNMATCHED',
@@ -173,7 +202,7 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     }
     if (t.direction === 'out') {
       // Payouts are linked to their withdrawal by `ops wd:pay`; until then this is just money leaving.
-      await setStatus(signature, 'outgoing', { note: `to ${t.counterparty ?? 'unknown'}` });
+      if (!(await setStatus(signature, 'outgoing', { note: `to ${t.counterparty ?? 'unknown'}` }))) return;
       report.outgoing++;
       await ctx.alerts.send({
         severity: 'warning',
@@ -185,20 +214,26 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     }
 
     // Money in.
+    const cents = microToCents(t.amountMicro);
     const [already] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.providerRef, signature));
     if (already) {
-      // Credited on an earlier pass that stopped before recording it.
-      await setStatus(signature, already.status === 'succeeded' ? 'credited' : 'unmatched', { depositId: already.id, note: already.status === 'succeeded' ? undefined : `deposit ${already.id} is ${already.status}` });
-      if (already.status === 'succeeded') report.credited++;
-      else report.unmatched++;
-      return;
+      // Claimed on an earlier pass that stopped before finishing: finish it (safe to repeat for the
+      // same signature), so an interrupted credit is never left pending.
+      const done = already.status === 'pending' && cents !== null
+        ? await creditDepositPayment(ctx, deps.payments, log, { depositId: already.id, paymentId: signature, amountCents: cents, currency: 'USD' })
+        : already;
+      if (done?.status === 'succeeded' && done.providerRef === signature) {
+        if (await setStatus(signature, 'credited', { depositId: already.id })) report.credited++;
+        return;
+      }
+      report.unmatched++;
+      return unmatched(t, `deposit ${already.id} took this transfer but is ${done?.status ?? 'missing'}${done?.failureReason ? ` (${done.failureReason})` : ''}`, already.id);
     }
     if (t.counterparty && cfg.ignoreSenders.has(t.counterparty)) {
       await setStatus(signature, 'ignored', { note: `from ${t.counterparty} (USDC_IGNORE_SENDERS)` });
       report.ignored++;
       return;
     }
-    const cents = microToCents(t.amountMicro);
     if (cents === null) {
       report.unmatched++;
       return unmatched(t, `the amount isn't a whole number of cents (${microToUsdcString(t.amountMicro)})`);
@@ -211,40 +246,42 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     const dep = candidates[0]!;
     const result = await creditDepositPayment(ctx, deps.payments, log, { depositId: dep.id, paymentId: signature, amountCents: cents, currency: 'USD' });
     if (result?.status === 'succeeded' && result.providerRef === signature) {
-      await setStatus(signature, 'credited', { depositId: dep.id });
-      report.credited++;
+      if (await setStatus(signature, 'credited', { depositId: dep.id })) report.credited++;
       log.info({ signature, depositId: dep.id, cents: cents.toString() }, 'USDC deposit credited');
       return;
     }
-    // Claimed by another payment, or closed (account deleted): creditDepositPayment already alerted.
-    await setStatus(signature, 'unmatched', { note: `deposit ${dep.id} could not take it (${result?.status ?? 'missing'}${result?.failureReason ? `: ${result.failureReason}` : ''}); send it back by hand` });
+    // Claimed by another payment, or closed (account deleted): not credited; ops send it back.
     report.unmatched++;
+    return unmatched(t, `deposit ${dep.id} could not take it (${result?.status ?? 'missing'}${result?.failureReason ? `: ${result.failureReason}` : ''}); send it back by hand`);
   }
 
   async function runPass(): Promise<PassReport> {
     const report: PassReport = { read: 0, credited: 0, unmatched: 0, ignored: 0, outgoing: 0, expired: 0 };
-    const lease = await takeLease();
+    const token = randomUUID();
+    const lease = await takeLease(token);
     if (!lease) return { ...report, skipped: 'lease held elsewhere' };
     try {
       // Anything recorded but not finished (a crash mid-transaction) first.
       const stuck = await ctx.db.select({ signature: schema.chainTransfers.signature }).from(schema.chainTransfers).where(eq(schema.chainTransfers.status, 'received'));
-      for (const s of stuck) await handle(s.signature, report);
+      for (const s of stuck) {
+        await renewLease(token);
+        await handle(s.signature, report);
+      }
 
       const sigs = await newSignatures(lease.lastSignature);
       for (const s of sigs) {
+        await renewLease(token);
         await handle(s.signature, report);
-        await ctx.db
-          .update(schema.chainCursors)
-          .set({ lastSignature: s.signature, lastSlot: BigInt(s.slot), leaseUntil: new Date(ctx.now().getTime() + LEASE_MS), updatedAt: ctx.now() })
-          .where(eq(schema.chainCursors.account, cfg.account));
+        await renewLease(token, s);
       }
+      await renewLease(token);
       report.expired = await expireUsdcDeposits(ctx, deps.payments.name);
-      await releaseLease({ ok: true });
+      await releaseLease(token, { ok: true });
       return report;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       log.error({ err: message }, 'USDC watcher pass failed');
-      await releaseLease({ ok: false, error: message }).catch(() => {});
+      await releaseLease(token, { ok: false, error: message }).catch(() => {});
       await maybeStallAlert(message);
       throw err;
     }
@@ -333,14 +370,16 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
         lagSeconds: lag,
       };
     },
-    async reconcile() {
+    async reconcile(opts) {
       // Read the chain right after a pass, so both sides cover the same transactions; one retry if a
       // transfer landed in between.
-      let result = await reconcileOnce();
-      if (!result.ok) {
+      const readOnly = opts?.readOnly === true;
+      let result = await reconcileOnce(readOnly);
+      if (!result.ok && !readOnly) {
         await pass().catch(() => {});
-        result = await reconcileOnce();
+        result = await reconcileOnce(false);
       }
+      if (!result.ok && readOnly) return result;
       if (!result.ok) {
         await ctx.alerts.send({
           severity: 'critical',
@@ -353,8 +392,8 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     },
   };
 
-  async function reconcileOnce(): Promise<ReconcileReport> {
-    await pass();
+  async function reconcileOnce(readOnly: boolean): Promise<ReconcileReport> {
+    if (!readOnly) await pass();
     const problems: string[] = [];
     const onChain = (await rpc.tokenBalance(cfg.account)) ?? 0n;
     const [flows] = await ctx.db

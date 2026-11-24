@@ -161,6 +161,15 @@ export async function startDeposit(
       },
       async () => {
         const unique = provider.uniqueAmounts === true;
+        if (unique) {
+          const [open] = await tx
+            .select({ n: sql<number>`count(*)::int` })
+            .from(schema.deposits)
+            .where(and(eq(schema.deposits.userId, input.userId), eq(schema.deposits.provider, provider.name), eq(schema.deposits.status, 'pending'), isNull(schema.deposits.providerRef)));
+          if ((open?.n ?? 0) >= MAX_OPEN_USDC_DEPOSITS) {
+            throw new DomainError('RATE_LIMITED', 'You have USDC deposits waiting for a transfer. Send one of those, or try again later.');
+          }
+        }
         const amountCents = unique ? await allocateUniqueAmount(tx, input.amountCents, ctx.now()) : input.amountCents;
         const [row] = await tx
           .insert(schema.deposits)
@@ -207,6 +216,9 @@ export async function startDeposit(
   }
   return { deposit, checkoutUrl, cardForm, usdc, balanceCents: await getUserCashBalance(ctx.db, input.userId), replayed };
 }
+
+/** Open USDC deposits one player can have at once (each reserves an amount; this is not a limit on how much). */
+export const MAX_OPEN_USDC_DEPOSITS = 5;
 
 /** Offsets 1 to 99 cents: a USDC deposit's amount never ends in .00, so a round transfer (ours) can never match one. */
 const OFFSETS = Array.from({ length: 99 }, (_, i) => BigInt(i + 1));
@@ -261,9 +273,10 @@ export async function expireUsdcDeposits(ctx: CoreContext, provider = 'usdc'): P
 
 /** The open USDC deposits a transfer of `amountCents` at `at` could be paying for (should be 0 or 1). */
 export async function usdcDepositsMatching(ctx: CoreContext, amountCents: Cents, at: Date, provider = 'usdc'): Promise<DepositRow[]> {
-  // A deposit made a moment after the block (clocks differ) still counts; one made long before doesn't.
+  // A deposit made after the transfer can't be what it paid for (allow 30 s of clock difference
+  // between the chain's block time and ours); one made more than the window before doesn't count.
   const earliest = new Date(at.getTime() - USDC_MATCH_WINDOW_MS);
-  const latest = new Date(at.getTime() + 2 * 60_000);
+  const latest = new Date(at.getTime() + 30_000);
   return ctx.db
     .select()
     .from(schema.deposits)

@@ -110,7 +110,7 @@ import { setUsername } from '../community';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
 import { ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET, associatedTokenAddress, microToUsdcString } from '@rip/core';
-import { httpSolanaRpc, rpcHost } from '../solana-rpc';
+import { PUBLIC_SOLANA_RPCS, httpSolanaRpc, rpcHost } from '../solana-rpc';
 import { usdcConfigFromEnv, usdcPayments, type UsdcConfig } from '../usdc';
 import { usdcWatcher } from '../usdc-watcher';
 import { payWithdrawalBySignature } from '../usdc-payouts';
@@ -133,7 +133,7 @@ function usdcOps(): { cfg: UsdcConfig; rpc: ReturnType<typeof httpSolanaRpc> } {
   const fromEnv = usdcConfigFromEnv(env);
   const owner = fromEnv?.owner ?? ALTITUDE_USDC_OWNER;
   const mint = fromEnv?.mint ?? USDC_MINT_MAINNET;
-  const rpcUrl = env.SOLANA_RPC_URL ?? 'https://api.mainnet-beta.solana.com';
+  const rpcUrl = env.SOLANA_RPC_URL ?? PUBLIC_SOLANA_RPCS;
   const cfg: UsdcConfig = fromEnv ?? {
     owner,
     mint,

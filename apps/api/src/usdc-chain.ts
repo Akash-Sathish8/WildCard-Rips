@@ -76,8 +76,15 @@ export function tokenMoves(tx: RawTransaction): TokenMove[] {
   return moves;
 }
 
+/**
+ * Transaction formats read and checked against real mainnet transactions (test/usdc-chain.test.ts).
+ * A newer one stops the watcher with an alert rather than being guessed at.
+ */
+const KNOWN_VERSIONS: ReadonlyArray<RawTransaction['version']> = [undefined, 'legacy', 0, 1];
+
 export function parseTransfer(signature: string, tx: RawTransaction, w: Watched): ParsedTransfer {
   if (!tx.transaction.signatures.includes(signature)) throw new Error(`transaction does not carry signature ${signature}`);
+  if (!KNOWN_VERSIONS.includes(tx.version)) throw new Error(`transaction ${signature} is version ${String(tx.version)}, which this code hasn't been checked against`);
   const failed = tx.meta === null || tx.meta.err !== null;
   const base = {
     signature,

@@ -26,6 +26,7 @@ import { usdcWatcher, type UsdcWatcher } from '../src/usdc-watcher';
 import { payWithdrawalBySignature } from '../src/usdc-payouts';
 import { creditUnmatched, ignoreUnmatched, markRefunded } from '../src/usdc-ops';
 import { noPayments } from '../src/providers';
+import { PUBLIC_SOLANA_RPCS, httpSolanaRpc, rpcHost } from '../src/solana-rpc';
 import { testIdentity } from './identity-keys';
 import { FakeCluster, randomAddress, randomSignature } from './solana-fakes';
 
@@ -615,8 +616,11 @@ describe('USDC settings', () => {
     expect(isPinnedProductionConfig(c)).toBe(true);
     expect(() => loadEnv({ ...prod, ...on, USDC_RECEIVE_ADDRESS: randomAddress() })).toThrow(/USDC_RECEIVE_ADDRESS must be RCQn/);
     expect(() => loadEnv({ ...prod, ...on, USDC_MINT: randomAddress() })).toThrow(/USDC_MINT can only be changed outside production/);
-    expect(() => loadEnv({ ...prod, ...on, SOLANA_RPC_URL: undefined })).toThrow(/SOLANA_RPC_URL/);
+    // No RPC URL set: the keyless public endpoints. Any http:// one is refused in production.
+    expect(usdcConfigFromEnv(loadEnv({ ...prod, ...on, SOLANA_RPC_URL: undefined }))!.rpcUrl).toBe(PUBLIC_SOLANA_RPCS);
     expect(() => loadEnv({ ...prod, ...on, SOLANA_RPC_URL: 'http://insecure.example' })).toThrow(/https/);
+    expect(() => loadEnv({ ...prod, ...on, SOLANA_RPC_URL: 'https://a.example,http://insecure.example' })).toThrow(/https/);
+    expect(() => loadEnv({ ...prod, ...on, SOLANA_RPC_URL: 'https://a.example,not a url' })).toThrow(/SOLANA_RPC_URL/);
     expect(() => loadEnv({ ...prod, ...on, USDC_IGNORE_SENDERS: 'nope' })).toThrow(/USDC_IGNORE_SENDERS/);
     expect(() => loadEnv({ ...prod, ...on, USDC_IGNORE_SENDERS: ALTITUDE_USDC_OWNER })).toThrow(/must not include our own/);
     // Coinflow settles into the same account: its settlement wallet must be ignored first.
@@ -629,5 +633,24 @@ describe('USDC settings', () => {
     const devOwner = randomAddress();
     const dev = usdcConfigFromEnv(loadEnv({ DATABASE_URL: 'postgres://localhost/x', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', ...on, USDC_RECEIVE_ADDRESS: devOwner, USDC_MINT: randomAddress(), SOLANA_RPC_URL: 'http://localhost:8899' }))!;
     expect(isPinnedProductionConfig(dev)).toBe(false);
+  });
+
+  it('a failing RPC endpoint hands over to the next one, and "not found" is an answer, not a failure', async () => {
+    const hits: string[] = [];
+    const answer = (result: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), { status: 200 });
+    const fakeFetch = (async (url: string) => {
+      hits.push(new URL(url).host);
+      if (url.includes('down')) return new Response('busy', { status: 429 });
+      if (url.includes('refuses')) return new Response('no', { status: 403 });
+      return answer(null);
+    }) as unknown as typeof fetch;
+    const rpc = httpSolanaRpc('https://down.example,https://refuses.example,https://up.example', { fetch: fakeFetch, attempts: 6 });
+    expect(await rpc.transaction('sig')).toBeNull();
+    expect(hits).toEqual(['down.example', 'refuses.example', 'up.example']);
+    // The endpoint that answered stays in use.
+    expect(await rpc.transaction('sig')).toBeNull();
+    expect(hits.at(-1)).toBe('up.example');
+    expect(hits.length).toBe(4);
+    expect(rpcHost('https://mainnet.helius-rpc.com/?api-key=secret,https://solana-rpc.publicnode.com')).toBe('mainnet.helius-rpc.com,solana-rpc.publicnode.com');
   });
 });

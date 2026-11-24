@@ -6,6 +6,8 @@
 /** A getTransaction result in jsonParsed encoding (only the fields we read). */
 export interface RawTransaction {
   slot: number;
+  /** 'legacy', 0 (lookup tables) or 1 (2026's format). Absent in old fixtures = legacy. */
+  version?: 'legacy' | number;
   blockTime: number | null;
   meta: {
     err: unknown;
@@ -47,6 +49,13 @@ export interface SolanaRpc {
   accountOwner(address: string): Promise<{ owner: string; executable: boolean } | null>;
 }
 
+/**
+ * Ask for every transaction version, so a sender on a newer format can never make the watcher
+ * unable to fetch a transfer (a v1 send failed outright with maxSupportedTransactionVersion 0).
+ * Whether a version is safe to read is decided in usdc-chain's parseTransfer, not here.
+ */
+const MAX_TX_VERSION = 255;
+
 export class RpcError extends Error {
   constructor(
     message: string,
@@ -56,25 +65,50 @@ export class RpcError extends Error {
   }
 }
 
-/** The RPC endpoint's host only, for logs: the URL itself carries the API key. */
-export function rpcHost(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return 'invalid-url';
-  }
+/**
+ * Keyless public mainnet endpoints, used when SOLANA_RPC_URL isn't set. The watcher only reads (a
+ * call a minute when idle), so these are enough to run on; a Helius URL can be put first later.
+ */
+export const PUBLIC_SOLANA_RPCS = 'https://solana-rpc.publicnode.com,https://api.mainnet-beta.solana.com';
+
+/** SOLANA_RPC_URL: one URL or several, comma-separated, tried in order. */
+export function rpcUrls(value: string): string[] {
+  return value.split(',').map((u) => u.trim()).filter(Boolean);
 }
 
-export function httpSolanaRpc(url: string, opts: { fetch?: typeof fetch; timeoutMs?: number; attempts?: number } = {}): SolanaRpc {
+/** The RPC endpoints' hosts only, for logs: a URL can carry an API key. */
+export function rpcHost(value: string): string {
+  return rpcUrls(value)
+    .map((url) => {
+      try {
+        return new URL(url).host;
+      } catch {
+        return 'invalid-url';
+      }
+    })
+    .join(',');
+}
+
+/**
+ * Every call is read at finalized commitment, so any honest endpoint gives the same answer and a
+ * failing one can be swapped for the next without changing what the watcher sees. An endpoint that
+ * fails is skipped (the next one stays in use) until it in turn fails.
+ */
+export function httpSolanaRpc(urlOrList: string | string[], opts: { fetch?: typeof fetch; timeoutMs?: number; attempts?: number } = {}): SolanaRpc {
+  const urls = Array.isArray(urlOrList) ? urlOrList : rpcUrls(urlOrList);
+  if (urls.length === 0) throw new Error('no Solana RPC URL');
   const doFetch = opts.fetch ?? fetch;
   const timeoutMs = opts.timeoutMs ?? 10_000;
-  const attempts = opts.attempts ?? 4;
+  const attempts = opts.attempts ?? Math.max(4, urls.length * 2);
   let id = 0;
+  let current = 0;
 
   async function call<T>(method: string, params: unknown[]): Promise<T> {
     let last: unknown;
     for (let attempt = 0; attempt < attempts; attempt++) {
-      if (attempt > 0) await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 250 * 2 ** Math.min(attempt, 4)));
+      const at = current;
+      const url = urls[at]!;
       try {
         const res = await doFetch(url, {
           method: 'POST',
@@ -95,7 +129,11 @@ export function httpSolanaRpc(url: string, opts: { fetch?: typeof fetch; timeout
       } catch (err) {
         last = err;
         const retryable = err instanceof RpcError ? err.retryable : true; // network errors and timeouts
-        if (!retryable) break;
+        // "Not found" style answers are real answers; a refused request (HTTP 4xx: an endpoint
+        // that won't serve us) or a broken one moves on to the next endpoint.
+        const endpointFault = retryable || (err instanceof RpcError && /: HTTP 4\d\d$/.test(err.message));
+        if (!endpointFault) break;
+        if (urls.length > 1 && current === at) current = (at + 1) % urls.length;
       }
     }
     throw last instanceof Error ? last : new Error(String(last));
@@ -109,7 +147,7 @@ export function httpSolanaRpc(url: string, opts: { fetch?: typeof fetch; timeout
       return call<SignatureInfo[]>('getSignaturesForAddress', [address, cfg]);
     },
     async transaction(signature) {
-      return call<RawTransaction | null>('getTransaction', [signature, { encoding: 'jsonParsed', commitment: 'finalized', maxSupportedTransactionVersion: 0 }]);
+      return call<RawTransaction | null>('getTransaction', [signature, { encoding: 'jsonParsed', commitment: 'finalized', maxSupportedTransactionVersion: MAX_TX_VERSION }]);
     },
     async tokenAccountsByOwner(owner, mint) {
       const r = await call<{ value: Array<{ pubkey: string; account: { data: { parsed: { info: { tokenAmount: { amount: string } } } } } }> }>(

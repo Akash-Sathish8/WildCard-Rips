@@ -147,8 +147,11 @@ const EnvSchema = z.object({
   USDC_DISPLAY: z.enum(['owner', 'ata']).default('owner'),
   /** Senders whose USDC is never credited to a player, comma-separated (Coinflow's settlement wallet, our own). */
   USDC_IGNORE_SENDERS: optional(z.string()),
-  /** A Solana mainnet RPC URL (Helius). It contains the API key: a secret. */
-  SOLANA_RPC_URL: optional(z.string().url()),
+  /**
+   * Solana mainnet RPC URL(s), comma-separated, tried in order (a Helius URL carries its API key: a
+   * secret). Unset: Solana's keyless public endpoints (PUBLIC_SOLANA_RPCS).
+   */
+  SOLANA_RPC_URL: optional(z.string().refine((v) => v.split(',').every((u) => URL.canParse(u.trim())), 'SOLANA_RPC_URL: comma-separated URLs')),
 });
 
 /** KYC_PROVIDER is always set once loaded (it defaults to PAYOUTS_PROVIDER). */
@@ -245,11 +248,10 @@ function checkUsdc(env: Env): void {
     if (!isAddress(sender)) throw new Error(`USDC_IGNORE_SENDERS: ${sender} is not a Solana address`);
   }
   if (!env.USDC_DEPOSITS && !env.USDC_PAYOUTS) return;
-  if (!env.SOLANA_RPC_URL) throw new Error('USDC_DEPOSITS/USDC_PAYOUTS need SOLANA_RPC_URL');
   if (!env.USDC_RECEIVE_ADDRESS || !isAddress(env.USDC_RECEIVE_ADDRESS)) throw new Error('USDC_DEPOSITS/USDC_PAYOUTS need USDC_RECEIVE_ADDRESS (a Solana address)');
   if (env.USDC_MINT !== undefined && !isAddress(env.USDC_MINT)) throw new Error('USDC_MINT is not a Solana address');
   if (env.NODE_ENV === 'production') {
-    if (!env.SOLANA_RPC_URL.startsWith('https://')) throw new Error('SOLANA_RPC_URL must be https in production');
+    if (env.SOLANA_RPC_URL && !env.SOLANA_RPC_URL.split(',').every((u) => u.trim().startsWith('https://'))) throw new Error('SOLANA_RPC_URL must be https in production');
     if (env.USDC_RECEIVE_ADDRESS !== ALTITUDE_USDC_OWNER) {
       throw new Error(`USDC_RECEIVE_ADDRESS must be ${ALTITUDE_USDC_OWNER} (pinned in packages/core/src/payments/solana.ts); it is ${env.USDC_RECEIVE_ADDRESS}`);
     }

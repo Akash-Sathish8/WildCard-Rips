@@ -11,6 +11,8 @@ const load = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/solan
 const legacy = load('legacy');
 const squads = load('squads_payout');
 const failed = load('failed');
+// A version 1 transaction (the format added in 2026: no lookup tables, accountKeys carry `source`).
+const v1 = load('v1');
 
 describe('reading real mainnet transactions', () => {
   it('a USDC transfer, seen from a receiving account and from the sending one', () => {
@@ -33,6 +35,15 @@ describe('reading real mainnet transactions', () => {
     expect(checkPayout(squads.signature, squads.tx, { ...w, account: 'EURU1frrsam7reAP6ugpAgEakri9YTMVzkiEEJ3Cw7TX', owner: 'RCQnqnF5zhotUEByBL5KMtXwib6Bx2DGj9UDqCVyNpu' }, { to: 'CtpiSKetAQM4fce9GBNTbq8ez1Nnizgcefi4BrspJcLB', amountMicro: 647_310_000n })).toMatchObject({ ok: false });
     // Another token named in place of USDC: nothing moved.
     expect(parseTransfer(squads.signature, squads.tx, { ...w, mint: 'So11111111111111111111111111111111111111112' })).toMatchObject({ direction: 'none' });
+  });
+
+  it('a version 1 transaction reads like the others; an unknown version is refused, not guessed', () => {
+    expect(v1.tx.version).toBe(1);
+    const w = { account: 'EgewZEt58TFvMBKKXpfoCT2Vg7JBUAtXXLdzcgmMvh5U', owner: 'ECJGrTZ6QYMEwiEAnL4oReWF126uc22e9Lojy9qyCjHT', mint: USDC_MINT_MAINNET };
+    expect(parseTransfer(v1.signature, v1.tx, w)).toMatchObject({ failed: false, direction: 'in', amountMicro: 4_837_177n, counterparty: 'DigcuCZjSTfG7T1UuVoNxwf3t9Um7WLsfUX68kuqoe5R', counterpartyTokenAccount: 'EVYeZncLRsKQv21iKeggmpj598meuiqfTVBVPrnCMpXg' });
+    expect(parseTransfer(v1.signature, v1.tx, { account: 'EVYeZncLRsKQv21iKeggmpj598meuiqfTVBVPrnCMpXg', owner: 'DigcuCZjSTfG7T1UuVoNxwf3t9Um7WLsfUX68kuqoe5R', mint: USDC_MINT_MAINNET })).toMatchObject({ direction: 'out', amountMicro: 5_010_000n });
+    expect(() => parseTransfer(v1.signature, { ...v1.tx, version: 2 }, w)).toThrow(/version 2/);
+    expect(checkPayout(v1.signature, { ...v1.tx, version: 2 }, w, { to: 'x', amountMicro: 1n })).toMatchObject({ ok: false });
   });
 
   it('a failed transaction moved nothing, and a signature that is not the transaction is refused', () => {

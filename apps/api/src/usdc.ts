@@ -19,6 +19,7 @@ import {
   type UsdcInstructions,
 } from '@rip/core';
 import { list, type Env } from './env';
+import { PUBLIC_SOLANA_RPCS } from './solana-rpc';
 
 export interface UsdcConfig {
   /** The wallet players send to (Altitude's vault). */
@@ -45,7 +46,7 @@ export function usdcConfigFromEnv(env: Env): UsdcConfig | null {
     account: associatedTokenAddress(owner, mint),
     mint,
     display: env.USDC_DISPLAY,
-    rpcUrl: env.SOLANA_RPC_URL!,
+    rpcUrl: env.SOLANA_RPC_URL ?? PUBLIC_SOLANA_RPCS,
     ignoreSenders: new Set(list(env.USDC_IGNORE_SENDERS)),
     deposits: env.USDC_DEPOSITS,
     payouts: env.USDC_PAYOUTS,

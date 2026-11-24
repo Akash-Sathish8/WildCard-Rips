@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { inTransaction, openReplicated, rawAll, schema, type DbHandle } from '../src/index';
+import { inTransaction, openReplicated, rawAll, schema, verifyAgainstD1, type DbHandle } from '../src/index';
 import { tables } from '../src/ddl';
 import { LedgerUnbalanced, type Db } from '../src/runtime';
 import { NotApplied, ReplicationFatal } from '../src/replication';
@@ -266,6 +266,16 @@ describe('local copy + D1', () => {
     await h.close();
   });
 
+  it('verifyAgainstD1 says equal when equal, and names the table that drifted', async () => {
+    const d1 = new FakeD1();
+    const h = await boot(d1);
+    await h.db.insert(schema.users).values({ email: 'v@e.r' });
+    expect(await verifyAgainstD1(h.runtime, d1)).toMatchObject({ ok: true, mismatches: [] });
+    d1.db.prepare(`UPDATE users SET display_name = 'x'`).run();
+    expect(await verifyAgainstD1(h.runtime, d1)).toMatchObject({ ok: false, mismatches: [{ table: 'users', localRows: 1, d1Rows: 1 }] });
+    await h.close();
+  });
+
   it('random writes across tables, with faults: D1 always equals the local copy', async () => {
     const d1 = new FakeD1();
     const fatal: Error[] = [];
@@ -297,6 +307,7 @@ describe('local copy + D1', () => {
       d1.fault = 'none';
     }
     same(d1, h);
+    expect(await verifyAgainstD1(h.runtime, d1)).toMatchObject({ ok: true });
     expect(fatal).toEqual([]);
     await h.close();
   });

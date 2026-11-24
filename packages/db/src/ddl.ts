@@ -152,6 +152,25 @@ export function applyTriggers(ts = tables()): string[] {
   return out;
 }
 
+/** A table's rows as JSON text (stored columns, every value exact). */
+export function rowJsonSql(t: TableInfo): string {
+  return `json_object(${t.columns.map((c) => `${lit(c)}, ${q(c)}`).join(', ')})`;
+}
+
+/**
+ * Rows per page when reading a table out of D1: D1 refuses responses over 50 MB, and a row can be
+ * large (a pull keeps its pool snapshot), so pages are sized from the table's largest row.
+ */
+export async function pageSizeFor(
+  query: <T>(sql: string, params?: Array<string | number | null>) => Promise<T[]>,
+  t: TableInfo,
+  budgetBytes = 8_000_000,
+): Promise<number> {
+  const [r] = await query<{ m: number | null }>(`SELECT max(length(${rowJsonSql(t)})) AS m FROM ${q(t.name)}`);
+  const largest = Number(r?.m ?? 0);
+  return Math.max(1, Math.min(5_000, Math.floor(budgetBytes / Math.max(largest * 2, 64))));
+}
+
 /** D1 bookkeeping: the single-writer fence, and which migrations have run. */
 export const D1_BOOTSTRAP = [
   `CREATE TABLE IF NOT EXISTS _writer (id integer PRIMARY KEY CHECK (id = 1), epoch text NOT NULL, seq integer NOT NULL, last_batch text, version_ts integer NOT NULL, claimed_at integer NOT NULL)`,

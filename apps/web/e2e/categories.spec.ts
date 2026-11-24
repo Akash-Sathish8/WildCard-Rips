@@ -10,7 +10,7 @@ import { expectPacks } from './support/ui';
 import { API_URL, DEV_REGION } from './env';
 
 const flag = (user: TestUser, category: string) =>
-  sql(`insert into feature_flag_users (flag, user_id, enabled) values ('category:${category}', '${user.id}', true)`);
+  sql(`insert into feature_flag_users (flag, user_id, enabled) values ('category:${category}', '${user.id}', 1)`);
 
 const categoryRow = (page: Page) => page.getByRole('radiogroup', { name: 'Category' });
 

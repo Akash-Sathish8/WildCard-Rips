@@ -11,8 +11,13 @@ COPY apps/api/package.json apps/api/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
 COPY packages/fairness/package.json packages/fairness/
-COPY packages/categories/fragrances/package.json packages/categories/fragrances/
+# Every category package (apps/api/test/dockerfile.test.ts fails if one is missing).
 COPY packages/categories/_template/package.json packages/categories/_template/
+COPY packages/categories/bags/package.json packages/categories/bags/
+COPY packages/categories/fragrances/package.json packages/categories/fragrances/
+COPY packages/categories/gold/package.json packages/categories/gold/
+COPY packages/categories/makeup/package.json packages/categories/makeup/
+COPY packages/categories/retail/package.json packages/categories/retail/
 RUN pnpm install --frozen-lockfile --filter rip-platform --filter "@rip/api..."
 
 COPY . .
@@ -20,5 +25,5 @@ COPY . .
 ENV NODE_ENV=production
 EXPOSE 4000
 # node as PID 1 (no sh/pnpm wrapper) so SIGTERM reaches the server's graceful shutdown.
-# main.ts applies pending migrations under an advisory lock, then starts the API.
+# The API claims D1, migrates it and loads its working copy before it listens (see @rip/db).
 CMD ["node", "--import", "tsx", "apps/api/src/main.ts"]

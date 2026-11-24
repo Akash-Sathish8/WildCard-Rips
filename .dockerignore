@@ -14,3 +14,6 @@ docs/*
 !docs/bottle-images.json
 **/*.log
 **/.wrangler
+**/.data
+**/test-results
+**/pg-archive

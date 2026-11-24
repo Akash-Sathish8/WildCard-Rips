@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
 import { createUser, deposit, signIn, sql, type TestUser } from './support/backend';
 import { expectPacks } from './support/ui';
 
-const flag = (user: TestUser, f: string) => sql(`insert into feature_flag_users (flag, user_id, enabled) values ('${f}', '${user.id}', true)`);
+const flag = (user: TestUser, f: string) => sql(`insert into feature_flag_users (flag, user_id, enabled) values ('${f}', '${user.id}', 1)`);
 const shelfSwitch = (page: import('@playwright/test').Page) => page.getByRole('radiogroup', { name: 'Shelf' });
 
 test('the Vault tab: hidden by default, everything in one place for a flagged tester', async ({ page, context }, testInfo) => {

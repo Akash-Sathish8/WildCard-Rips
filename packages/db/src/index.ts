@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHANGELOG_TABLE, LEDGER_UNBALANCED, LIST_GENERATED_TRIGGERS, LOCAL_LEDGER, captureTriggers, dropTrigger, guardTriggers, quoteIdent, tables } from './ddl';
+import { CHANGELOG_TABLE, LEDGER_UNBALANCED, LIST_GENERATED_TRIGGERS, LOCAL_LEDGER, captureTriggers, dropTrigger, guardTriggers, pageSizeFor, quoteIdent, rowJsonSql, tables } from './ddl';
 import { D1Replicator, ReplicationFatal, type D1ReplicatorOptions, type D1Transport, type Replicator } from './replication';
 import { Runtime, type Db } from './runtime';
 
@@ -16,6 +16,7 @@ export { DbBusy, LedgerUnbalanced, inTransaction, rawAll, rawRun, runtimeOf, Run
 export { D1Rejected, D1Replicator, NotApplied, ReplicationFatal, type D1Transport, type Replicator, type Statement } from './replication';
 export { NOW_MS, UUID_SQL } from './schema';
 export { gatewayTransport } from './gateway-client';
+export { verifyAgainstD1, type VerifyReport } from './verify';
 
 export interface DbHandle {
   db: Db;
@@ -72,7 +73,6 @@ export function openLocal(opts: { file: string; persist?: boolean; replicator?: 
 }
 
 const D1_ONLY_TABLES = new Set(['_writer', '_migrations', '_apply']);
-const PAGE = 2000;
 
 /**
  * Production: claim D1 as its only writer, bring its schema up to date, copy every row into a
@@ -111,18 +111,20 @@ export async function openReplicated(opts: {
   const insert = w.transaction((table: string, columns: string[], chunk: string) => {
     w.prepare(`INSERT INTO ${quoteIdent(table)} (${columns.map(quoteIdent).join(', ')}) SELECT ${columns.map((c) => `json_extract(value, '$.${JSON.stringify(c).replace(/'/g, "''")}')`).join(', ')} FROM json_each(?)`).run(chunk);
   });
+  const query = opts.transport.query.bind(opts.transport);
   for (const t of tables()) {
+    const pageSize = await pageSizeFor(query, t);
     let after = 0;
     for (;;) {
       const page = await opts.transport.query<{ r: number; j: string }>(
-        `SELECT rowid AS r, json_object(${t.columns.map((c) => `'${c}', ${quoteIdent(c)}`).join(', ')}) AS j FROM ${quoteIdent(t.name)} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`,
+        `SELECT rowid AS r, ${rowJsonSql(t)} AS j FROM ${quoteIdent(t.name)} WHERE rowid > ? ORDER BY rowid LIMIT ${pageSize}`,
         [after],
       );
       if (page.length === 0) break;
       insert(t.name, t.columns, `[${page.map((p) => p.j).join(',')}]`);
       rows += page.length;
       after = Number(page[page.length - 1]!.r);
-      if (page.length < PAGE) break;
+      if (page.length < pageSize) break;
     }
   }
   for (const o of keep.filter((o) => o.type === 'index')) w.exec(o.sql);

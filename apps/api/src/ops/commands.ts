@@ -64,6 +64,7 @@
  *                                             an unmatched transfer was sent back from Altitude (checked on-chain: same
  *                                             amount, out of our account; to the sender unless --to-other-address)
  *   usdc:reconcile                            on-chain balance vs recorded transfers vs credited deposits (read-only)
+ *   db:verify                                 D1 holds exactly the API's working copy (row counts and a hash per table)
  *   (usdc:* read SOLANA_RPC_URL, else Solana's public RPC; addresses are the pinned production ones
  *   unless USDC_RECEIVE_ADDRESS/USDC_MINT say otherwise outside production)
  *
@@ -107,6 +108,7 @@ import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import type { Env } from '../env';
+import { verifyDatabase } from '../database';
 import { ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET, associatedTokenAddress, microToUsdcString } from '@rip/core';
 import { PUBLIC_SOLANA_RPCS, httpSolanaRpc, rpcHost } from '../solana-rpc';
 import { usdcConfigFromEnv, usdcPayments, type UsdcConfig } from '../usdc';
@@ -657,6 +659,13 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         await writeAudit(tx, { actor, action: 'ops.user_role', entityType: 'user', entityId: u.id, before: u.role, after: role });
       });
       io.out(`${u.email} is now ${role}.`);
+    },
+
+    async 'db:verify'() {
+      if (!verifyDatabase) throw new Error('no D1 here (DB_MODE=local): nothing to compare');
+      const r = await verifyDatabase();
+      io.out(r.ok ? `D1 matches the working copy: ${r.tables} tables, ${r.rows} rows (${r.ms} ms).` : `MISMATCH: ${JSON.stringify(r.mismatches)}`);
+      if (!r.ok) throw new Error('D1 and the working copy differ');
     },
 
     async 'pack:pause'(args) {

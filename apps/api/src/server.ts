@@ -17,12 +17,12 @@ import { nmiConfigFromEnv, nmiPayments } from './nmi';
 import { manualPayouts } from './manual-payouts';
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
-import { runTick, runUsdcTick } from './jobs';
+import { runDbVerifyTick, runTick, runUsdcTick } from './jobs';
 import { usdcConfigFromEnv, usdcPayments } from './usdc';
 import { usdcWatcher, type UsdcWatcher } from './usdc-watcher';
 import { httpSolanaRpc, rpcHost } from './solana-rpc';
 import { checkWebhookCoverage } from './deposit-credit';
-import { openDatabase } from './database';
+import { openDatabase, verifyDatabase } from './database';
 import { opsRunner } from './ops/run';
 
 const env = loadEnv();
@@ -106,6 +106,7 @@ const app = await buildApp({
         secret: env.JOB_SECRET,
         tick: async () => {
           if (usdc?.watcher) await runUsdcTick(ctx, usdc.watcher).catch((err: unknown) => app.log.error({ err }, 'USDC tick failed'));
+          if (verifyDatabase) await runDbVerifyTick(ctx, verifyDatabase).catch((err: unknown) => app.log.error({ err }, 'database check failed'));
           return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC });
         },
       }

@@ -207,6 +207,17 @@ export class Runtime {
     }
   }
 
+  /** Run `fn` holding the writer (no transaction): nothing commits meanwhile. */
+  async exclusive<T>(fn: () => Promise<T>, timeoutMs = 60_000): Promise<T> {
+    if (this.als.getStore()?.open) throw new Error('exclusive() inside a transaction');
+    const release = await this.mutex.acquire(timeoutMs);
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
   private rollback() {
     if (this.writer.inTransaction) this.writer.exec('ROLLBACK');
   }

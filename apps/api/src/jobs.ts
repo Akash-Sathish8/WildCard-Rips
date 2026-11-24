@@ -156,6 +156,29 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
  * USDC (when on): every tick reads the chain as a backstop to the watcher's own loop, and once a day
  * (after `hourUtc`) reconciles the account against what was recorded and credited; it alerts itself.
  */
+/**
+ * Once a day (after `hourUtc`): check D1 holds exactly what the API's copy holds (see @rip/db
+ * verify.ts). A difference means a write went missing somewhere: ops must look before anything else.
+ */
+export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ ok: boolean; mismatches: unknown[]; rows: number; ms: number }>, hourUtc = 9): Promise<{ ran: boolean; ok?: boolean }> {
+  const now = ctx.now();
+  if (now.getUTCHours() < hourUtc) return { ran: false };
+  const lease = await takeLease(ctx, 'db_verify', now.toISOString().slice(0, 10));
+  if (!lease) return { ran: false };
+  try {
+    const r = await verify();
+    await finishLease(ctx, lease, 'succeeded', r as unknown as RebalanceReport, r.ok ? null : JSON.stringify(r.mismatches).slice(0, 1000));
+    if (!r.ok) {
+      await ctx.alerts.send({ severity: 'critical', code: 'DB_DRIFT', message: `D1 and the API's working copy differ: ${JSON.stringify(r.mismatches)}. Writes may be refused; check before restarting.`, data: { mismatches: r.mismatches } });
+    }
+    return { ran: true, ok: r.ok };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await finishLease(ctx, lease, 'failed', null, message);
+    return { ran: true, ok: false };
+  }
+}
+
 export async function runUsdcTick(
   ctx: CoreContext,
   watcher: { pass(): Promise<unknown>; reconcile(): Promise<{ ok: boolean; problems: string[] }> },

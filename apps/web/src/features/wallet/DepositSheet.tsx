@@ -85,7 +85,7 @@ function DepositGate(props: DepositSheetProps & { askDetails: (request: DetailsR
           </svg>
         </div>
         <p className="deposits-closed-title">Adding funds opens soon</p>
-        <p className="ios-sheet-note">Card payments are almost ready. Until then, look around: every pack, its bottles and its odds are open.</p>
+        <p className="ios-sheet-note">Card payments are almost ready. Until then, look around: every pack, what's in it and its odds are open.</p>
         <div className="sheet-cta">
           <PrimaryButton type="button" onClick={props.onClose}>
             Got it

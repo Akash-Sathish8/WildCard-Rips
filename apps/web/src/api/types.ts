@@ -70,6 +70,8 @@ export interface ItemDisplay {
   scale: number;
   /** Real height in cm, for AR. */
   heightCm: number | null;
+  /** Width / height of the item as drawn (its photo): frames size to it. Null or missing (older servers): a bottle's shape. */
+  aspect?: number | null;
   /** Art kind and its hints (bottle: seed, family, fill, travel). */
   art: { kind: ItemArtKind; hints: Record<string, string | number | boolean> };
 }

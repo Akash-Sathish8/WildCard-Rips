@@ -105,6 +105,8 @@ struct ItemDisplay: Codable, Hashable, Sendable {
     /// Real height in cm (AR).
     var heightCm: Double?
     var art: ItemArt
+    /// Width / height as drawn (its photo): frames size to it. Nil (older servers, bottles): a bottle's shape.
+    var aspect: Double? = nil
 }
 
 /// The art kind and its hints. 'object' is any product's photo; 'bottle' adds the drawn bottle,

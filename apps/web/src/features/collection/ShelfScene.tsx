@@ -11,7 +11,7 @@ import { cents, formatMoney } from '../../lib/money';
 import { RARITY_LABEL } from '../../lib/rarity';
 import { ShelfBoard, type ShelfPalette } from './ShelfArt';
 import { useNoun } from '../../lib/categories';
-import { itemScale, shelfCount, shelves, type ShelfMetrics } from './shelfLayout';
+import { itemScale, placesOf, shelfCount, shelves, spanOf, type ShelfMetrics } from './shelfLayout';
 
 const FILL: CSSProperties = { width: '100%', height: '100%' };
 
@@ -50,8 +50,8 @@ export function CollectionShelves<T extends ShelfEntry>({
   }, [pulls.length]);
 
   const per = metrics.perShelf;
-  const rows = shelves(pulls, per);
-  const count = shelfCount(pulls.length, per);
+  const rows = shelves(pulls, per, spanFor);
+  const count = shelfCount(pulls.length, per, rows.length);
   return (
     <div className="shelves" style={{ width: metrics.width }}>
       {Array.from({ length: count }, (_, index) => (
@@ -86,6 +86,9 @@ export function CollectionShelves<T extends ShelfEntry>({
   );
 }
 
+/** Places an item takes on the shelf: two for a wide one (a tote, a palette). */
+const spanFor = (pull: ShelfEntry) => spanOf(pull.item.display.aspect);
+
 /** One shelf, the wall above it, and the bottles standing on it. */
 function ShelfRow<T extends ShelfEntry>({
   pulls,
@@ -106,6 +109,7 @@ function ShelfRow<T extends ShelfEntry>({
   describe?: (pull: T) => string;
   children?: ReactNode;
 }) {
+  const places = placesOf(pulls, spanFor);
   return (
     <div className="shelf-row" style={{ width: m.width, height: m.rowHeight }}>
       {/* Display light: the wall behind the bottles glows, warmest at the board. */}
@@ -117,11 +121,13 @@ function ShelfRow<T extends ShelfEntry>({
       <ShelfBoard metrics={m} palette={palette} seed={index * 7} top={m.bay} />
       {/* Reflections stop at the board's front edge. */}
       <div className="shelf-bottles" style={{ height: m.bay + m.topDepth }}>
-        {pulls.map((pull, place) => {
+        {pulls.map((pull, i) => {
+          const place = places[i]!;
+          const span = spanFor(pull);
           const scale = itemScale(pull.item.display.scale);
-          const w = m.bottleWidth(scale);
+          const w = m.bottleWidth(scale, pull.item.display.aspect, span);
           const h = m.height(scale);
-          const c = m.center(place, scale);
+          const c = m.center(place, scale, span);
           return (
             <ShelfBottle
               key={pull.id}

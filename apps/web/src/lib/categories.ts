@@ -14,6 +14,21 @@ export interface Shelf {
   categoryId: string;
   shelf: string;
   label: string;
+  /** The category's name, for the category row on a shared shelf ("Fragrances", "Makeup", "Bags"). */
+  category: string;
+}
+
+/**
+ * One tab of the top switch: a shelf id (For Him, For Her) and every category on it. Categories
+ * share a shelf by naming the same shelf id (makeup and bags sit on fragrance's "her"): the
+ * switch shows the shelf once, and a category row under it picks the category. A category with
+ * no shelves is a group of its own.
+ */
+export interface ShelfGroup {
+  /** The shelf id ("her"), or the tab key for a one-shelf category. */
+  id: string;
+  label: string;
+  tabs: Shelf[];
 }
 
 export const shelfKey = (p: Pick<PackSummary, 'categoryId' | 'shelf'>) => `${p.categoryId}:${p.shelf}`;
@@ -26,10 +41,22 @@ export function shelvesFor(categories: readonly CategoryManifest[], packs: reado
     const own = c.shelves.length ? c.shelves.map((s) => ({ shelf: s.id, label: s.label })) : [{ shelf: '', label: c.displayName }];
     for (const s of own) {
       const key = `${c.id}:${s.shelf}`;
-      if (used.has(key)) tabs.push({ key, categoryId: c.id, ...s });
+      if (used.has(key)) tabs.push({ key, categoryId: c.id, ...s, category: c.displayName });
     }
   }
   return tabs;
+}
+
+/** The top switch's groups, in first-seen order; each group's tabs keep manifest order. */
+export function shelfGroups(tabs: readonly Shelf[]): ShelfGroup[] {
+  const groups: ShelfGroup[] = [];
+  for (const t of tabs) {
+    const id = t.shelf || t.key;
+    const g = groups.find((x) => x.id === id);
+    if (g) g.tabs.push(t);
+    else groups.push({ id, label: t.label, tabs: [t] });
+  }
+  return groups;
 }
 
 export { aNoun, capitalized, countOf, ITEM_NOUN, nounFor, type Noun } from './noun';
@@ -42,6 +69,12 @@ export function useCategories() {
 /** What items are called in copy, e.g. { one: 'bottle', many: 'bottles' }. "item" until the categories are in. */
 export function useNoun(): Noun {
   return nounFor(useCategories().data);
+}
+
+/** What one item of `categoryId` is called ("bag", "product"), for screens about that item; the app-wide noun otherwise. */
+export function useCategoryNoun(categoryId: string | null | undefined): Noun {
+  const categories = useCategories().data;
+  return categories?.find((c) => c.id === categoryId)?.noun ?? nounFor(categories);
 }
 
 /** The pack list with the manifests it came with (one cache entry for every screen that lists packs). */

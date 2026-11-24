@@ -161,7 +161,7 @@ struct CollectionItemSheet: View {
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 
                     VStack(spacing: 10) {
-                        Text("Sell back pays \(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it. Shipping is free on \(app.noun.many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
+                        Text("Sell back pays \(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it. Shipping is free on \(app.noun(for: pull.item.categoryId).many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
@@ -173,7 +173,7 @@ struct CollectionItemSheet: View {
                                     if let file = await ARBottle.file(for: [ARSource(imageUrl: url, heightCm: pull.item.display.heightCm)], shelf: false) {
                                         bottleAR = ARFile(url: file)
                                     } else {
-                                        error = "Couldn’t open AR for this \(app.noun.one)."
+                                        error = "Couldn’t open AR for this \(app.noun(for: pull.item.categoryId).one)."
                                     }
                                     buildingAR = false
                                 }
@@ -207,7 +207,7 @@ struct CollectionItemSheet: View {
                 .padding(.bottom, 12)
                 .background(Theme.background)
             }
-            .sheetChrome("Your \(app.noun.one)", role: .info) { dismiss() }
+            .sheetChrome("Your \(app.noun(for: pull.item.categoryId).one)", role: .info) { dismiss() }
             .sheet(isPresented: $showProof) { PullFairnessSheet(pull: pull) }
             .fullScreenCover(item: $bottleAR) { file in ARQuickLookView(url: file.url).ignoresSafeArea() }
             .task { if Demo.sheet == "ship", Demo.once("ship-sheet") { try? await Task.sleep(for: .milliseconds(500)); shipping = true } }

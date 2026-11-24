@@ -19,14 +19,42 @@ nonisolated enum ShelfLayout {
         return min(maxScale, max(0.1, CGFloat(scale)))
     }
 
-    /// Splits a collection into shelves, in order.
-    static func shelves<T>(_ items: [T]) -> [[T]] {
-        stride(from: 0, to: items.count, by: perShelf).map { Array(items[$0..<min($0 + perShelf, items.count)]) }
+    /// Places a wide item (a tote, a palette: wider than tall) takes on a shelf; anything else takes one.
+    static func span(aspect: Double?) -> Int {
+        if let aspect, aspect > 1.05 { return 2 }
+        return 1
     }
 
-    /// How many shelves the wall shows for a collection of `count` bottles.
-    static func shelfCount(bottles count: Int) -> Int {
-        max(minimumShelves, (max(count, 0) + perShelf - 1) / perShelf)
+    /// Splits a collection into shelves, in order, each holding `perShelf` places (a wide item
+    /// takes two; one that doesn't fit starts the next shelf). Port of shelves() in the web's
+    /// shelfLayout.ts.
+    static func shelves<T>(_ items: [T], span: (T) -> Int = { _ in 1 }) -> [[T]] {
+        var out: [[T]] = []
+        var used = perShelf
+        for item in items {
+            let s = min(perShelf, max(1, span(item)))
+            if used + s > perShelf {
+                out.append([])
+                used = 0
+            }
+            out[out.count - 1].append(item)
+            used += s
+        }
+        return out
+    }
+
+    /// Where each item of a shelf starts, in places.
+    static func places<T>(_ row: [T], span: (T) -> Int = { _ in 1 }) -> [Int] {
+        var at = 0
+        return row.map { item in
+            defer { at += max(1, span(item)) }
+            return at
+        }
+    }
+
+    /// How many shelves the wall shows for a collection of `count` bottles (or `rows` filled shelves).
+    static func shelfCount(bottles count: Int, rows: Int? = nil) -> Int {
+        max(minimumShelves, rows ?? (max(count, 0) + perShelf - 1) / perShelf)
     }
 }
 
@@ -56,12 +84,13 @@ nonisolated struct ShelfMetrics: Equatable, Sendable {
 
     func height(scale: CGFloat) -> CGFloat { unit * scale }
 
-    func bottleWidth(scale: CGFloat) -> CGFloat {
-        min(slotWidth * 0.94, height(scale: scale) * 0.74)
+    func bottleWidth(scale: CGFloat, aspect: Double? = nil, span: Int = 1) -> CGFloat {
+        let shape = aspect.flatMap { $0 > 0 ? CGFloat($0) : nil } ?? 0.74
+        return min(slotWidth * CGFloat(span) * 0.94, height(scale: scale) * shape)
     }
 
-    /// Centre of the bottle's frame in place `index` along a shelf.
-    func center(place index: Int, scale: CGFloat) -> CGPoint {
-        CGPoint(x: inset + endClearance + slotWidth * (CGFloat(index) + 0.5), y: base - height(scale: scale) / 2)
+    /// Centre of the item's frame starting at place `index` along a shelf, `span` places wide.
+    func center(place index: Int, scale: CGFloat, span: Int = 1) -> CGPoint {
+        CGPoint(x: inset + endClearance + slotWidth * (CGFloat(index) + CGFloat(span) / 2), y: base - height(scale: scale) / 2)
     }
 }

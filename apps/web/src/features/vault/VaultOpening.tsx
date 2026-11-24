@@ -42,7 +42,7 @@ import {
   drawWash,
   type DoorState,
 } from './draw';
-import { Brand, FINISHES, kitGlow, rgba, vaultLight, VaultMetrics, VanityStage, type RGB, type StageLight, type VaultFinish } from './metrics';
+import { Brand, FINISHES, kitGlow, revealBox, rgba, vaultLight, VaultMetrics, VanityStage, type RGB, type StageLight, type VaultFinish } from './metrics';
 import { VaultFlags } from './flags';
 import { buildTimeline, CHAIN_STAGGER, lastHit, type TrackName, type VaultExit, type VaultTimeline } from './script';
 import { AirLayer } from './shaders';
@@ -290,6 +290,9 @@ export function VaultOpening(props: VaultOpeningProps) {
     const j = stageTint(item);
     return [j.r, j.g, j.b];
   }, [item]);
+
+  /** The item's box: a bottle's, or its own shape (a lipstick, a tote). */
+  const box = useMemo(() => revealBox(item?.display.aspect), [item]);
 
   // The pull lands: the countdown can let go.
   useLayoutEffect(() => {
@@ -649,7 +652,7 @@ export function VaultOpening(props: VaultOpeningProps) {
         // mouth radii), comes up with the reveal, and leaves with the bottle.
         const fwd = v('forward');
         const footScale = 0.82 + (VaultMetrics.hero - 0.82) * fwd;
-        const floor = 2 * (0.05 - 0.062 * fwd) + VaultMetrics.bottle.height * footScale;
+        const floor = 2 * (0.05 - 0.062 * fwd) + box.height * footScale;
         const caustic = reduced ? 0 : Math.max(0, Math.min(1, v('revealed'))) * (0.3 + 0.12 * (rank ?? 0)) * (1 - v('exit'));
         if (glowOn) a.glow.draw({ ...frame, caustic, juice, floor }, W);
         else a.glow.clear();
@@ -667,8 +670,8 @@ export function VaultOpening(props: VaultOpeningProps) {
     if (bottle) {
       // The box is drawD-sized (it changes only when the layout does, so the photo isn't redrawn
       // each frame of a layout spring); d / drawD folds into the transform.
-      const bw = drawD * VaultMetrics.bottle.width;
-      const bh = drawD * VaultMetrics.bottle.height;
+      const bw = drawD * box.width;
+      const bh = drawD * box.height;
       const f = v('forward');
       const hero = VaultMetrics.hero + (VaultMetrics.heroTight - VaultMetrics.hero) * tightK;
       const fScale = 0.82 + (hero - 0.82) * f;

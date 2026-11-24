@@ -1,6 +1,6 @@
 // Port of ShelfLayoutTests (apps/ios/RipTests/RipTests.swift).
 import { describe, expect, it } from 'vitest';
-import { itemScale, MAX_SCALE, MINIMUM_SHELVES, perShelfFor, ShelfMetrics, shelfCount, shelves } from './shelfLayout';
+import { itemScale, MAX_SCALE, MINIMUM_SHELVES, perShelfFor, placesOf, ShelfMetrics, shelfCount, shelves, spanOf } from './shelfLayout';
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
@@ -71,5 +71,31 @@ describe('ShelfLayout', () => {
         previousRight = right;
       }
     }
+  });
+});
+
+describe('ShelfLayout with wide items', () => {
+  const wide = (id: number) => ({ id, aspect: 1.3 });
+  const tall = (id: number) => ({ id, aspect: 0.4 });
+  const span = (x: { aspect: number }) => spanOf(x.aspect);
+
+  it('a wide item takes two places; one that does not fit starts the next shelf', () => {
+    const rows = shelves([tall(1), wide(2), tall(3), wide(4)], 4, span);
+    expect(rows.map((r) => r.map((x) => x.id))).toEqual([[1, 2, 3], [4]]);
+    expect(placesOf(rows[0]!, span)).toEqual([0, 1, 3]);
+  });
+
+  it('adding an item never moves the ones already shelved', () => {
+    const items = [wide(1), tall(2), wide(3), tall(4), tall(5), wide(6)];
+    const before = shelves(items.slice(0, 4), 4, span);
+    const after = shelves(items, 4, span);
+    before.forEach((row, i) => expect(after[i]!.slice(0, row.length)).toEqual(row));
+  });
+
+  it('a wide item fills its two places instead of shrinking to a bottle slot', () => {
+    const m = new ShelfMetrics(402);
+    expect(m.bottleWidth(0.85, 1.3, 2)).toBeGreaterThan(m.bottleWidth(0.85, 1.3, 1));
+    expect(m.bottleWidth(0.85)).toBe(m.bottleWidth(0.85, null, 1));
+    expect(m.center(1, 0.85, 2).x - m.center(1, 0.85).x).toBeCloseTo(m.slotWidth / 2);
   });
 });

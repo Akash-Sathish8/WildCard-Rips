@@ -16,7 +16,7 @@ import { useStableCallback } from './chrome';
 import { ItemFrontCard } from '../../art/Cards';
 import { canQuickLook, viewBottleInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
-import { useNoun } from '../../lib/categories';
+import { useCategoryNoun } from '../../lib/categories';
 
 /** Where the pull is, beside its kit status badge (Vaulted, Shipped, Sold Back). */
 const STATUS_TEXT: Record<PullStatus, string> = {
@@ -27,8 +27,8 @@ const STATUS_TEXT: Record<PullStatus, string> = {
   sold: 'Sold back',
 };
 
-/** Facts the card's label already shows (brand, name, concentration, size): not repeated in the table. */
-const CARD_FACTS = new Set(['Brand', 'Fragrance', 'Concentration', 'Size']);
+/** Facts the card's label already shows (brand, name and the detail line): not repeated in the table. */
+const CARD_FACTS = new Set(['Brand', 'Fragrance', 'Product', 'Model', 'Concentration', 'Size']);
 
 export function CollectionItemSheet({
   initial,
@@ -45,9 +45,9 @@ export function CollectionItemSheet({
   /** `?sheet=ship`: open the ship sheet once, half a second after this one. */
   openShipAfter?: number;
 }) {
-  const noun = useNoun();
   const app = useApp();
   const [pull, setPull] = useState(initial);
+  const noun = useCategoryNoun(pull.item.categoryId);
   const [selling, setSelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showProof, setShowProof] = useState(false);

@@ -41,6 +41,15 @@ enum VaultMetrics {
     static let mine: CGFloat = 0.17
     /// The bottle's box inside the vault, as fractions of the door's diameter.
     static let bottle = CGSize(width: 0.46, height: 0.66)
+    /// The pulled item's box: a bottle (no aspect) keeps `bottle`; anything else fits its own
+    /// shape in a box up to 0.62 wide and as tall as a bottle, so a lipstick stands as tall as a
+    /// bottle and a tote comes out wide instead of shrunk. Port of revealBox (web metrics.ts).
+    static func revealBox(aspect: Double?) -> CGSize {
+        guard let aspect, aspect.isFinite, aspect > 0 else { return bottle }
+        let maxW: CGFloat = 0.62, maxH = bottle.height
+        let a = CGFloat(aspect)
+        return a * maxH <= maxW ? CGSize(width: a * maxH, height: maxH) : CGSize(width: maxW, height: maxW / a)
+    }
     /// How much larger the bottle stands once it has come forward out of the vault.
     static let hero: CGFloat = 1.75
     /// And once the panel has taken half the screen: larger again against a smaller vault.

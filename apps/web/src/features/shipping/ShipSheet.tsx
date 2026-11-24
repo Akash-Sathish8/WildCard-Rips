@@ -18,7 +18,7 @@ import { AddressForm } from './AddressForm';
 import '../collection/collection.css';
 import '../wallet/wallet.css';
 import './shipping.css';
-import { useNoun } from '../../lib/categories';
+import { useCategoryNoun } from '../../lib/categories';
 
 export interface ShipSheetProps {
   pull: PullView;
@@ -157,7 +157,7 @@ function Confirm({
   onShip: () => void;
   onDone: () => void;
 }) {
-  const noun = useNoun();
+  const noun = useCategoryNoun(pull.item.categoryId);
   const fee = cents(quote.feeCents);
   const free = fee === 0n;
   const freeFrom = formatMoneyCompact(FREE_SHIPPING_FROM_CENTS);

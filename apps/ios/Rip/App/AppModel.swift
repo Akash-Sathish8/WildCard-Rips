@@ -26,6 +26,8 @@ final class AppModel {
     private(set) var categories: [Category] = []
     /// What items are called in copy: the category's ("bottle") when there's one, else "item".
     var noun: Noun { Noun.app(categories) }
+    /// What one item of `categoryId` is called ("bag", "product"), for screens about that item.
+    func noun(for categoryId: String?) -> Noun { categories.first { $0.id == categoryId }?.noun ?? noun }
 
     init(api: APIClient) {
         self.api = api

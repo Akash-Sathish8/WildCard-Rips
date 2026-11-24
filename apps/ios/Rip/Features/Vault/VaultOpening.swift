@@ -249,7 +249,7 @@ struct VaultOpeningView: View {
                           caustic: reduceMotion || !revealed || exit != nil ? 0 : 0.3 + 0.12 * Double(rank),
                           // The light through a bottle's juice, or off a product's colour; anything else throws plain light.
                           juice: pulled.flatMap { $0.display.art.kind == ItemArt.object ? nil : $0.stageTint } ?? .white,
-                          floorY: 2 * (forward ? -0.012 : 0.05) + 0.66 * (forward ? (reserved.bottom > 0 ? VaultMetrics.heroTight : VaultMetrics.hero) : 0.82))
+                          floorY: 2 * (forward ? -0.012 : 0.05) + VaultMetrics.revealBox(aspect: pulled?.display.aspect).height * (forward ? (reserved.bottom > 0 ? VaultMetrics.heroTight : VaultMetrics.hero) : 0.82))
             }
 
             bottle(d: d, tint: tint)
@@ -310,7 +310,8 @@ struct VaultOpeningView: View {
             ItemVisual(item: item, glint: reduceMotion ? nil : glint,
                        glass: GlassStyle(env: tint.color, envStrength: (revealed ? 1 : 0.35) * (0.8 + 0.12 * Double(rank)),
                                          dispersion: rank == 4 ? 1 : rank == 3 ? 0.6 : 0))
-                .frame(width: d * VaultMetrics.bottle.width, height: d * VaultMetrics.bottle.height)
+                .frame(width: d * VaultMetrics.revealBox(aspect: item.display.aspect).width,
+                       height: d * VaultMetrics.revealBox(aspect: item.display.aspect).height)
                 .brightness(revealed ? 0 : -1)
                 // The vault's light wrapping around its edges.
                 .shadow(color: tint.color.opacity(revealed ? 0.42 : 0.9), radius: d * (revealed ? 0.07 : 0.03))

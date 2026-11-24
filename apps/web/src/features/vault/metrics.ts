@@ -44,6 +44,18 @@ export const VaultMetrics = {
   },
 };
 
+/**
+ * The box the pulled item is drawn in, in door diameters. A bottle (no aspect) keeps the
+ * original 0.46 × 0.66; anything else fits its own shape in a box up to 0.62 wide and 0.66 tall,
+ * so a lipstick stands as tall as a bottle and a tote comes out wide instead of shrunk.
+ */
+export function revealBox(aspect: number | null | undefined): { width: number; height: number } {
+  if (!aspect || !Number.isFinite(aspect) || aspect <= 0) return VaultMetrics.bottle;
+  const maxW = 0.62;
+  const maxH = VaultMetrics.bottle.height;
+  return aspect * maxH <= maxW ? { width: aspect * maxH, height: maxH } : { width: maxW, height: maxW / aspect };
+}
+
 /** How far out from the door's center the vault's air is drawn, in door diameters. */
 export const ATMOSPHERE_SPAN = 3.4;
 

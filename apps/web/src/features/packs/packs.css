@@ -171,6 +171,14 @@
 .pk-segmented button:focus-visible {
   outline-offset: -2px;
 }
+/* The category row on a shared shelf (For Her: Fragrances, Makeup, Bags): under the shelf switch, a step quieter. */
+.pk-segmented.pk-categories {
+  height: 28px;
+  margin-top: 8px;
+}
+.pk-segmented.pk-categories button {
+  font-size: 12.5px;
+}
 
 .pk-shelf {
   animation: pk-fade var(--dur-standard) var(--spring-standard);

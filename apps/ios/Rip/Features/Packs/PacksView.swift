@@ -23,28 +23,57 @@ struct PacksView: View {
     /// The tab on show: the remembered one if it's still there, else the first.
     private var tab: ShelfTab? { tabs.first { $0.key == shelfKey } ?? tabs.first }
     private var shelf: [PackSummary] { packs.filter { $0.shelfKey == tab?.key } }
+    /// The top switch: one tab per shelf (For Him, For Her); a shared shelf adds a category row.
+    private var groups: [ShelfGroup] { ShelfGroup.groups(tabs) }
+    private var group: ShelfGroup? { groups.first { g in g.tabs.contains { $0.key == tab?.key } } }
+    /// The category last picked on each shared shelf.
+    static func categoryKey(_ group: String) -> String { "packs.category.\(group)" }
+
+    /// Shows shelf `key`, fading the look across when it changes (For Him <-> For Her).
+    private func pick(_ key: String) {
+        if PackLook.scheme(palette(of: key)) != PackLook.scheme(tab.flatMap { palette(of: $0.key) }) {
+            LookCrossfade.run()
+        }
+        shelfKey = key
+        if let g = groups.first(where: { g in g.tabs.contains { $0.key == key } }), g.tabs.count > 1 {
+            UserDefaults.standard.set(key, forKey: Self.categoryKey(g.id))
+        }
+    }
     private var current: PackSummary? { shelf.first { $0.id == focused } ?? shelf.first }
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 0) {
-                    if tabs.count > 1 {
-                        Picker("Shelf", selection: Binding(get: { tab?.key ?? "" }, set: { key in
-                            // For Him <-> For Her changes the whole look: fade it across, never flip it.
-                            if PackLook.scheme(palette(of: key)) != PackLook.scheme(tab.flatMap { palette(of: $0.key) }) {
-                                LookCrossfade.run()
-                            }
-                            shelfKey = key
+                    if groups.count > 1, let group {
+                        Picker("Shelf", selection: Binding(get: { group.id }, set: { id in
+                            guard let next = groups.first(where: { $0.id == id }) else { return }
+                            // Back to the category last picked on that shelf.
+                            let remembered = UserDefaults.standard.string(forKey: Self.categoryKey(next.id))
+                            pick((next.tabs.first { $0.key == remembered } ?? next.tabs[0]).key)
                         })) {
-                            ForEach(tabs) { t in
-                                Text(t.label).tag(t.key)
+                            ForEach(groups) { g in
+                                Text(g.label).tag(g.id)
                             }
                         }
                         .pickerStyle(.segmented)
-                        .hapticFeedback(.selection, trigger: shelfKey)
+                        .hapticFeedback(.selection, trigger: group.id)
                         .padding(.horizontal, Theme.margin)
                         .padding(.top, 4)
+                    }
+                    // A shelf several categories share (For Her: Fragrances, Makeup, Bags).
+                    if let group, group.tabs.count > 1 {
+                        Picker("Category", selection: Binding(get: { tab?.key ?? "" }, set: { pick($0) })) {
+                            ForEach(group.tabs) { t in
+                                Text(t.category).tag(t.key)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .hapticFeedback(.selection, trigger: shelfKey)
+                        .padding(.horizontal, Theme.margin)
+                        .padding(.top, 8)
+                        .accessibilityIdentifier("packs.categories")
                     }
 
                     if let error, packs.isEmpty {

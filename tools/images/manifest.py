@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Build docs/bottle-images.json: which catalog bottles have a photo, where it is served, and its credit.
+"""Build docs/bottle-images.json: which catalog products have a photo, where it is served, and its credit.
+
+Covers every catalog: docs/fragrance-catalog.json and each packages/categories/<id>/data/catalog.json
+(makeup, bags, ...; their dev photos are written to the same BottlesDev folder by
+tools/catalog/build_category.py).
 
 Licensed photos (apps/ios/Rip/Resources/Bottles, docs/image-credits.md) win over dev placeholders
 (apps/ios/Rip/Resources/BottlesDev: unlicensed, gitignored). Served paths are content-addressed
@@ -35,7 +39,11 @@ def digest(path: pathlib.Path) -> str:
 
 def main() -> int:
     catalog = json.loads(CATALOG.read_text())
-    keys = sorted({item["key"] for pool in catalog["pools"].values() for item in pool})
+    keys = {item["key"] for pool in catalog["pools"].values() for item in pool}
+    for other in sorted(ROOT.glob("packages/categories/*/data/catalog.json")):
+        data = json.loads(other.read_text())
+        keys |= set(data.get("products", {}))
+    keys = sorted(keys)
     if not DEV_DIR.is_dir():
         print(f"missing {DEV_DIR}: fetch the dev placeholders first (tools/dev-images)", file=sys.stderr)
         return 1
@@ -61,7 +69,7 @@ def main() -> int:
         "images": images,
     }, indent=1, sort_keys=False) + "\n")
     missing = len(keys) - len(images)
-    print(f"{len(images)} of {len(keys)} catalog bottles have a photo ({sum(1 for v in images.values() if v['path'].startswith('licensed/'))} licensed); {missing} will be drawn.")
+    print(f"{len(images)} of {len(keys)} catalog products have a photo ({sum(1 for v in images.values() if v['path'].startswith('licensed/'))} licensed); {missing} will be drawn.")
     return 0
 
 

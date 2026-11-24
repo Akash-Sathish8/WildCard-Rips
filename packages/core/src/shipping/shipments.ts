@@ -122,7 +122,7 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
           .for('update');
         if (!pull) throw new DomainError('NOT_FOUND', 'Pull not found');
         if (pull.status !== 'revealed' && pull.status !== 'vaulted') {
-          throw new DomainError('INVALID_STATE', `This bottle can't be shipped (it is ${pull.status})`, { status: pull.status });
+          throw new DomainError('INVALID_STATE', `This can't be shipped (it is ${pull.status})`, { status: pull.status });
         }
         const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, pull.itemId)).for('update');
         if (!item || item.status !== 'owned' || item.ownerUserId !== input.userId) {

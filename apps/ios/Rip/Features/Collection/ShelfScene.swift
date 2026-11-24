@@ -29,9 +29,9 @@ struct CollectionShelves<Entry: ShelfEntry>: View {
     @State private var appeared = false
 
     var body: some View {
-        let shelves = ShelfLayout.shelves(pulls)
+        let shelves = ShelfLayout.shelves(pulls) { ShelfLayout.span(aspect: $0.item.display.aspect) }
         LazyVStack(spacing: 0) {
-            ForEach(0..<ShelfLayout.shelfCount(bottles: pulls.count), id: \.self) { index in
+            ForEach(0..<ShelfLayout.shelfCount(bottles: pulls.count, rows: shelves.count), id: \.self) { index in
                 ShelfRow(pulls: index < shelves.count ? shelves[index] : [], index: index, metrics: metrics, palette: palette,
                          visible: index > 1 || appeared, reduceMotion: reduceMotion, onSelect: onSelect)
                     .overlay(alignment: .top) {
@@ -79,12 +79,15 @@ private struct ShelfRow<Entry: ShelfEntry>: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(Array(pulls.enumerated()), id: \.element.id) { place, pull in
+            let places = ShelfLayout.places(pulls) { ShelfLayout.span(aspect: $0.item.display.aspect) }
+            ForEach(Array(pulls.enumerated()), id: \.element.id) { i, pull in
+                let place = places[i]
+                let span = ShelfLayout.span(aspect: pull.item.display.aspect)
                 let scale = ShelfLayout.scale(pull.item.display.scale)
                 ShelfBottle(pull: pull, palette: palette) { onSelect(pull) }
-                    .frame(width: metrics.bottleWidth(scale: scale), height: metrics.height(scale: scale))
+                    .frame(width: metrics.bottleWidth(scale: scale, aspect: pull.item.display.aspect, span: span), height: metrics.height(scale: scale))
                     .entrance(visible, index: index * ShelfLayout.perShelf + place, reduceMotion: reduceMotion)
-                    .position(metrics.center(place: place, scale: scale))
+                    .position(metrics.center(place: place, scale: scale, span: span))
             }
         }
         .frame(width: metrics.width, height: metrics.rowHeight, alignment: .topLeading)

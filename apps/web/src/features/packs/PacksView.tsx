@@ -24,7 +24,7 @@ import {
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { ItemCard, PackSummary } from '../../api/types';
-import { shelfKey, shelvesFor, usePacks } from '../../lib/categories';
+import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
 import { DeskCarousel } from './DeskCarousel';
@@ -41,6 +41,8 @@ import { featuredBottles, VanityShelfBack, VanitySlot, vanityGeometry } from './
 import './packs.css';
 
 const SHELF_KEY = 'packs.shelf';
+/** The category last picked on each shared shelf (packs.category.her = "makeup:her"). */
+const categoryKey = (group: string) => `packs.category.${group}`;
 /** Before shelves came from categories, the tab was "him" or "her" under this key (and ?audience=). */
 const LEGACY_KEY = 'packs.audience';
 /** The pack in the middle, kept while the tab is open so coming back from a pack lands on it (as the NavigationStack does). */
@@ -120,6 +122,29 @@ export default function PacksView() {
   const all = useMemo(() => packs.data?.packs ?? [], [packs.data]);
   const tabs = useMemo(() => shelvesFor(packs.data?.categories ?? [], all), [packs.data, all]);
   const tab = tabs.find((t) => t.key === picked) ?? tabs[0] ?? null;
+  // The top switch is one tab per shelf (For Him, For Her); a shelf several categories share
+  // gets a category row under it (Fragrances, Makeup, Bags).
+  const groups = useMemo(() => shelfGroups(tabs), [tabs]);
+  const group = groups.find((g) => g.tabs.some((t) => t.key === tab?.key)) ?? null;
+  useEffect(() => {
+    if (!group || group.tabs.length < 2 || !tab) return;
+    try {
+      localStorage.setItem(categoryKey(group.id), tab.key);
+    } catch {
+      // Private mode: not remembered.
+    }
+  }, [group, tab]);
+  const pickGroup = (id: string) => {
+    const g = groups.find((x) => x.id === id);
+    if (!g || g === group) return;
+    let remembered: string | null = null;
+    try {
+      remembered = localStorage.getItem(categoryKey(g.id));
+    } catch {
+      remembered = null;
+    }
+    pickShelf((g.tabs.find((t) => t.key === remembered) ?? g.tabs[0]!).key);
+  };
   const shelf = useMemo(() => (tab ? all.filter((p) => shelfKey(p) === tab.key) : []), [all, tab]);
   const current = shelf.find((p) => p.id === focused) ?? shelf[0] ?? null;
   const index = current ? shelf.indexOf(current) : 0;
@@ -150,7 +175,10 @@ export default function PacksView() {
         <BalancePill balance={app.balance} onClick={() => setAddingFunds(true)} />
       </div>
 
-      {tabs.length > 1 && tab ? <Segmented tabs={tabs} value={tab.key} onChange={pickShelf} label="Shelf" /> : null}
+      {groups.length > 1 && group ? <Segmented tabs={groups.map((g) => ({ key: g.id, label: g.label }))} value={group.id} onChange={pickGroup} label="Shelf" /> : null}
+      {group && group.tabs.length > 1 && tab ? (
+        <Segmented className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={tab.key} onChange={pickShelf} label="Category" />
+      ) : null}
 
       {packs.error && all.length === 0 ? (
         <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />

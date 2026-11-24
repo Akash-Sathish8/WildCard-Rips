@@ -26,19 +26,44 @@ export function itemScale(scale: number | null | undefined): number {
   return typeof scale === 'number' && Number.isFinite(scale) ? Math.min(MAX_SCALE, Math.max(0.1, scale)) : 0.85;
 }
 
+/** Places a wide item (a tote, a palette: wider than tall) takes on a shelf; anything else takes one. */
+export function spanOf(aspect: number | null | undefined): number {
+  return typeof aspect === 'number' && aspect > 1.05 ? 2 : 1;
+}
+
 /**
- * Splits a collection into shelves, in order. A bottle's place depends only on its position in
- * the collection, so nothing already on a shelf moves when a new bottle arrives.
+ * Splits a collection into shelves, in order, each holding `perShelf` places (a wide item takes
+ * two; one that doesn't fit starts the next shelf). A bottle's place depends only on what came
+ * before it, so nothing already on a shelf moves when a new one arrives.
  */
-export function shelves<T>(items: readonly T[], perShelf = PER_SHELF_PHONE): T[][] {
+export function shelves<T>(items: readonly T[], perShelf = PER_SHELF_PHONE, span: (item: T) => number = () => 1): T[][] {
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += perShelf) out.push(items.slice(i, i + perShelf));
+  let used = perShelf;
+  for (const item of items) {
+    const s = Math.min(perShelf, Math.max(1, span(item)));
+    if (used + s > perShelf) {
+      out.push([]);
+      used = 0;
+    }
+    out[out.length - 1]!.push(item);
+    used += s;
+  }
   return out;
 }
 
-/** How many shelves the wall shows for a collection of `count` bottles. */
-export function shelfCount(count: number, perShelf = PER_SHELF_PHONE): number {
-  return Math.max(MINIMUM_SHELVES, Math.ceil(Math.max(count, 0) / perShelf));
+/** Where each item of a shelf starts, in places (the running total of the spans before it). */
+export function placesOf<T>(row: readonly T[], span: (item: T) => number = () => 1): number[] {
+  let at = 0;
+  return row.map((item) => {
+    const start = at;
+    at += Math.max(1, span(item));
+    return start;
+  });
+}
+
+/** How many shelves the wall shows for a collection of `count` bottles (or `rows` filled shelves, when items can be wide). */
+export function shelfCount(count: number, perShelf = PER_SHELF_PHONE, rows?: number): number {
+  return Math.max(MINIMUM_SHELVES, rows ?? Math.ceil(Math.max(count, 0) / perShelf));
 }
 
 /** Sizes for the shelves, all derived from the width they are given (ShelfMetrics). */
@@ -94,12 +119,13 @@ export class ShelfMetrics {
     return this.unit * scale;
   }
 
-  bottleWidth(scale: number): number {
-    return Math.min(this.slotWidth * 0.94, this.height(scale) * 0.74);
+  bottleWidth(scale: number, aspect?: number | null, span = 1): number {
+    const shape = typeof aspect === 'number' && aspect > 0 ? aspect : 0.74;
+    return Math.min(this.slotWidth * span * 0.94, this.height(scale) * shape);
   }
 
-  /** Centre of the bottle's frame in place `index` along a shelf. */
-  center(index: number, scale: number): { x: number; y: number } {
-    return { x: this.inset + this.endClearance + this.slotWidth * (index + 0.5), y: this.base - this.height(scale) / 2 };
+  /** Centre of the item's frame starting at place `index` along a shelf, `span` places wide. */
+  center(index: number, scale: number, span = 1): { x: number; y: number } {
+    return { x: this.inset + this.endClearance + this.slotWidth * (index + span / 2), y: this.base - this.height(scale) / 2 };
   }
 }

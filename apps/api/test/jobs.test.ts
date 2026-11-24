@@ -98,6 +98,20 @@ describe('runTick', () => {
     expect(await feed!.load()).toMatchObject([{ productKey: 'k', retailCents: 1999n }]);
     expect(feedFromConfig(undefined)).toBeNull();
   });
+
+  it('reads several feeds, each for its own categories', async () => {
+    const bodies: Record<string, string> = {
+      'https://a.example.com/f.csv': 'product_key,retail_cents,cost_cents,in_stock,source,as_of\nfrag,1999,,,a,2026-11-20\n',
+      'https://b.example.com/f.csv': 'product_key,retail_cents,cost_cents,in_stock,source,as_of\nlip,2500,,,b,2026-11-20\n',
+    };
+    const fetchImpl = (async (url: string) => new Response(bodies[url]!)) as unknown as typeof fetch;
+    const feed = feedFromConfig('fragrances=csv:https://a.example.com/f.csv, makeup+bags=csv:https://b.example.com/f.csv', fetchImpl)!;
+    expect(feed.categories).toEqual(['fragrances', 'makeup', 'bags']);
+    expect((await feed.load()).map((r) => r.productKey)).toEqual(['frag', 'lip']);
+    // An untagged source prices every category.
+    expect(feedFromConfig('csv:https://a.example.com/f.csv,makeup=csv:https://b.example.com/f.csv', fetchImpl)!.categories).toBeUndefined();
+    expect(() => feedFromConfig('makeup=ftp://x')).toThrow(/PRICE_FEED entry/);
+  });
 });
 
 describe('summarize', () => {

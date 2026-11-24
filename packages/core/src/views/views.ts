@@ -307,16 +307,16 @@ async function loadPools(db: DbOrTx, packIds: string[]): Promise<Map<string, Poo
 }
 
 /** Manifests of the categories enabled in `region`, in registration order. */
-export async function listCategories(ctx: CoreContext, region: string | null): Promise<CategoryManifest[]> {
-  return (await enabledCategoriesFor(ctx, region)).map((p) => categoryManifest(p));
+export async function listCategories(ctx: CoreContext, region: string | null, userId?: string | null): Promise<CategoryManifest[]> {
+  return (await enabledCategoriesFor(ctx, region, userId)).map((p) => categoryManifest(p));
 }
 
 /** Packs on sale (or paused) for categories enabled in `region`. */
 export async function listPacks(
   ctx: CoreContext,
-  opts: { categoryId?: string; region: string | null },
+  opts: { categoryId?: string; region: string | null; userId?: string | null },
 ): Promise<PackSummaryDto[]> {
-  const enabled = new Set((await enabledCategoriesFor(ctx, opts.region)).map((c) => c.id));
+  const enabled = new Set((await enabledCategoriesFor(ctx, opts.region, opts.userId)).map((c) => c.id));
   const packs = (
     await ctx.db
       .select()
@@ -342,11 +342,14 @@ export async function listPacks(
   });
 }
 
-export async function getPackDetail(ctx: CoreContext, packId: string, userId: string | null): Promise<PackDetailDto> {
+export async function getPackDetail(ctx: CoreContext, packId: string, userId: string | null, opts: { region?: string | null } = {}): Promise<PackDetailDto> {
   const [pack] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
   if (!pack || (pack.status !== 'active' && pack.status !== 'paused')) {
     throw new DomainError('NOT_FOUND', 'Pack not found');
   }
+  // A hidden category's packs don't exist for this viewer, even by a direct link.
+  const enabled = await enabledCategoriesFor(ctx, opts.region ?? null, userId);
+  if (!enabled.some((c) => c.id === pack.categoryId)) throw new DomainError('NOT_FOUND', 'Pack not found');
   const pool = (await loadPools(ctx.db, [pack.id])).get(pack.id) ?? [];
   const summary = summarize(ctx, pack, pool);
   const { totalWeight, rows } = oddsFor(pool);

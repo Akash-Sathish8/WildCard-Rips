@@ -32,6 +32,13 @@ export interface CategoryPlugin<TAttrs = unknown> {
   /** Regions where this category may not be sold at all, on top of global geofencing. */
   restrictedRegions?: string[];
 
+  /**
+   * Whether the category is on when no `category:<id>` feature flag row says otherwise.
+   * Default true. A new category ships with false: hidden everywhere except to admins and
+   * users given the flag (`ops flag:user`), until `ops flag:set category:<id> '*' on`.
+   */
+  defaultEnabled?: boolean;
+
   /** Optional presentation hints so generic UIs can render an item card. */
   presentItem?(attrs: TAttrs): ItemPresentation;
 
@@ -166,6 +173,11 @@ export interface ItemDisplay {
   scale: number;
   /** Real height in centimetres (AR, true-size views), if known. */
   heightCm: number | null;
+  /**
+   * Width / height of the item as drawn (its photo cutout, else its kind's usual shape): frames
+   * that hold it (reveal, shelves, slots) size to this. 0.2…3; null = the apps' bottle default.
+   */
+  aspect: number | null;
   /** Art kind and its hints. Hints are opaque to the core; each art kind documents its own. */
   art: { kind: ItemArtKind; hints: Record<string, string | number | boolean> };
 }

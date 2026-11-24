@@ -99,6 +99,13 @@
       "when": 1795300159779,
       "tag": "0013_money_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795488932557,
+      "tag": "0014_category_flags",
+      "breakpoints": true
     }
   ]
 }

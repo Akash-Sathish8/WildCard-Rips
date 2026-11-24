@@ -18,6 +18,8 @@ export interface FeedRow {
 /** Where the daily job gets prices. A supplier adapter implements this and emits FeedRows. */
 export interface PriceFeed {
   readonly name: string;
+  /** The categories this feed prices; undefined = every category. */
+  readonly categories?: readonly string[];
   load(): Promise<FeedRow[]>;
 }
 

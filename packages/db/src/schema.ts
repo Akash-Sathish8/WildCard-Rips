@@ -759,6 +759,23 @@ export const featureFlags = pgTable(
   (t) => [primaryKey({ columns: [t.flag, t.region] })],
 );
 
+/**
+ * One flag switched for one user, over whatever the region rows say: how a hidden category
+ * (default off) is tested in production by named people before it launches.
+ */
+export const featureFlagUsers = pgTable(
+  'feature_flag_users',
+  {
+    flag: text('flag').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.flag, t.userId] }), index('feature_flag_users_user_idx').on(t.userId)],
+);
+
 /** Runtime-editable policy values (JSON), so policy changes need no deploy. */
 export const settings = pgTable('settings', {
   key: text('key').primaryKey(),

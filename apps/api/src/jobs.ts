@@ -31,16 +31,37 @@ export interface JobsConfig {
   repriceHourUtc: number;
 }
 
-/** PRICE_FEED as a feed, or null when none is configured. */
+/**
+ * PRICE_FEED as a feed, or null when none is configured. A comma-separated list of sources, each
+ * `csv:<url>` (prices every category) or `<category>[+<category>]=csv:<url>` (only those
+ * categories' packs; e.g. `fragrances=csv:https://a.example/feed.csv,makeup+bags=csv:https://b.example/x.csv`).
+ * Categories no source covers are re-solved on their current prices.
+ */
 export function feedFromConfig(spec: string | undefined, fetchImpl: typeof fetch = fetch): PriceFeed | null {
-  if (!spec) return null;
-  const url = spec.replace(/^csv:/, '');
-  const name = new URL(url).hostname;
-  return csvFeed(name, async () => {
-    const res = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) });
-    if (!res.ok) throw new Error(`Price feed ${url} answered ${res.status}`);
-    return res.text();
-  });
+  const sources = (spec ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const m = /^(?:([a-z0-9+_-]+)=)?(?:csv:)?(https?:\/\/.+)$/.exec(entry);
+      if (!m) throw new Error(`PRICE_FEED entry "${entry}" must be csv:<url> or <category>=csv:<url>`);
+      const url = m[2]!;
+      return { categories: m[1] ? m[1].split('+') : undefined, feed: csvFeed(new URL(url).hostname, async () => {
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) });
+        if (!res.ok) throw new Error(`Price feed ${url} answered ${res.status}`);
+        return res.text();
+      }) };
+    });
+  if (!sources.length) return null;
+  if (sources.length === 1 && !sources[0]!.categories) return sources[0]!.feed;
+  const everyCategory = sources.some((s) => !s.categories);
+  return {
+    name: sources.map((s) => (s.categories ? `${s.feed.name} (${s.categories.join('+')})` : s.feed.name)).join(', '),
+    categories: everyCategory ? undefined : [...new Set(sources.flatMap((s) => s.categories!))],
+    async load() {
+      return (await Promise.all(sources.map((s) => s.feed.load()))).flat();
+    },
+  };
 }
 
 /** Take today's lease for `job`, or return null if it already ran today or is running. */
@@ -81,7 +102,7 @@ export async function runTick(ctx: CoreContext, config: JobsConfig, feed: PriceF
   if (!lease) return { resumed, daily: { ran: false } };
   try {
     const rows = feed ? await feed.load() : null;
-    const report = await repriceAndRebalance(ctx, ACTOR, { feed: feed && rows ? { name: feed.name, rows } : null });
+    const report = await repriceAndRebalance(ctx, ACTOR, { feed: feed && rows ? { name: feed.name, rows, categories: feed.categories } : null });
     // An abort is a data problem (the feed covers too little, bottles aren't linked): retrying won't help, and it already alerted.
     await finishLease(ctx, lease, report.aborted ? 'aborted' : 'succeeded', report, report.aborted);
     const summary = summarize(report);

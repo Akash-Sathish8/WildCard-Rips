@@ -4,6 +4,9 @@ export const ITEM_ART_KINDS: readonly ItemArtKind[] = ['object', 'bottle', 'watc
 export const SHELF_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 /** The tallest an item stands on the collection shelves (the apps' shelf layout is sized for it). */
 export const MAX_ITEM_SCALE = 1.1;
+/** How narrow (a lipstick) and how wide (a palette, a tote) an item's frame may be. */
+export const MIN_ITEM_ASPECT = 0.2;
+export const MAX_ITEM_ASPECT = 3;
 
 /** The plugin's manifest with defaults filled in: "item"/"items", one shelf, photo art. */
 export function categoryManifest(plugin: Pick<CategoryPlugin, 'id' | 'displayName' | 'manifest'>): CategoryManifest {
@@ -54,6 +57,7 @@ export function itemDisplay(
     highlight: d.highlight ?? null,
     scale,
     heightCm: d.heightCm ?? null,
+    aspect: typeof d.aspect === 'number' && Number.isFinite(d.aspect) && d.aspect > 0 ? Math.min(MAX_ITEM_ASPECT, Math.max(MIN_ITEM_ASPECT, d.aspect)) : null,
     art: { kind: d.art?.kind ?? art, hints: d.art?.hints ?? {} },
   };
 }

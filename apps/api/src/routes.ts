@@ -535,16 +535,19 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // -------------------------------------------------------------------------
 
   // Each category's manifest (noun, shelves, art kind): everything the apps need to show it.
-  app.get('/categories', async (req) => ({ categories: await listCategories(ctx, deps.geo.regionFor(req)) }));
+  app.get('/categories', async (req) => ({ categories: await listCategories(ctx, deps.geo.regionFor(req), req.user?.id ?? null) }));
 
   app.get('/packs', { schema: { querystring: z.object({ category: z.string().max(32).optional() }) } }, async (req) => {
     const region = deps.geo.regionFor(req);
-    const [packs, categories] = await Promise.all([listPacks(ctx, { categoryId: req.query.category, region }), listCategories(ctx, region)]);
+    const userId = req.user?.id ?? null;
+    const [packs, categories] = await Promise.all([listPacks(ctx, { categoryId: req.query.category, region, userId }), listCategories(ctx, region, userId)]);
     // The manifests ride along so the Packs screen builds its shelves from one request.
     return { packs, categories };
   });
 
-  app.get('/packs/:id', { schema: { params: IdParams } }, async (req) => getPackDetail(ctx, req.params.id, req.user?.id ?? null));
+  app.get('/packs/:id', { schema: { params: IdParams } }, async (req) =>
+    getPackDetail(ctx, req.params.id, req.user?.id ?? null, { region: deps.geo.regionFor(req) }),
+  );
 
   app.post(
     '/packs/:id/purchase',

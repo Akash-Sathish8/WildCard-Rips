@@ -221,6 +221,20 @@ describe('repriceAndRebalance', () => {
     expect(env.alerts.some((a) => a.code === 'reprice_aborted')).toBe(true);
   });
 
+  it("a feed scoped to other categories leaves this category's prices alone and still re-solves its odds", async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const feed = { ...feedOf({ k0: 999n }), categories: ['makeup'] };
+    const r = await repriceAndRebalance(env.ctx, env.admin, { feed });
+    expect(r.aborted).toBeNull();
+    expect(r.packs[0]).toMatchObject({ packId, pricesChanged: 0, pulled: [] });
+    const items = await env.ctx.db.select().from(schema.items).where(inArray(schema.items.id, ids));
+    expect(items.every((i) => i.oracleFmvSource === 'test_oracle')).toBe(true);
+    expect((await ratio(packId)).ok).toBe(true);
+    // The same feed scoped to this category is held to the coverage rail.
+    const scoped = await repriceAndRebalance(env.ctx, env.admin, { feed: { ...feed, categories: ['widgets'] } });
+    expect(scoped.aborted).toMatch(/20\.0%/);
+  });
+
   it('aborts when a pooled bottle is not linked to a product', async () => {
     const { ids } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
     await env.ctx.db.update(schema.items).set({ productKey: null }).where(eq(schema.items.id, ids[0]!));

@@ -1,4 +1,6 @@
 import { schema, type DbOrTx } from '@rip/db';
+import { eq } from 'drizzle-orm';
+import type { CategoryPlugin } from '../categories/plugin';
 import type { CoreContext } from '../context';
 import { DomainError } from '../errors';
 
@@ -45,8 +47,11 @@ export interface FlagRow {
   enabled: boolean;
 }
 
-/** Most specific row wins: subdivision, then country, then "*", then the code default. */
-export function resolveFlag(rows: readonly FlagRow[], flag: string, region: string | null): boolean {
+/**
+ * Most specific row wins: subdivision, then country, then "*", then the code default
+ * (`fallback` when given, else FEATURE_DEFAULTS; categories default on, unknown flags off).
+ */
+export function resolveFlag(rows: readonly FlagRow[], flag: string, region: string | null, fallback?: boolean): boolean {
   const forFlag = rows.filter((r) => r.flag === flag);
   if (region) {
     const exact = forFlag.find((r) => r.region === region);
@@ -56,6 +61,7 @@ export function resolveFlag(rows: readonly FlagRow[], flag: string, region: stri
   }
   const global = forFlag.find((r) => r.region === '*');
   if (global) return global.enabled;
+  if (fallback !== undefined) return fallback;
   if (flag in FEATURE_DEFAULTS) return FEATURE_DEFAULTS[flag]!;
   return flag.startsWith('category:'); // categories default on; unknown flags default off
 }
@@ -71,6 +77,49 @@ export async function loadComplianceSnapshot(db: DbOrTx): Promise<ComplianceSnap
     db.select({ flag: schema.featureFlags.flag, region: schema.featureFlags.region, enabled: schema.featureFlags.enabled }).from(schema.featureFlags),
   ]);
   return { blockedRegions: blocked.map((b) => b.code), flags };
+}
+
+/**
+ * Who is asking, for flags that can be switched on per person: admins see every category, and
+ * a `feature_flag_users` row turns one flag on (or off) for one user, whatever the region rows say.
+ * Region blocks and a category's restrictedRegions still win.
+ */
+export interface ViewerFlags {
+  admin: boolean;
+  /** flag -> enabled, from feature_flag_users. */
+  overrides: ReadonlyMap<string, boolean>;
+}
+
+export const NO_VIEWER: ViewerFlags = { admin: false, overrides: new Map() };
+
+export async function loadViewerFlags(db: DbOrTx, userId: string | null | undefined): Promise<ViewerFlags> {
+  if (!userId) return NO_VIEWER;
+  const [[user], rows] = await Promise.all([
+    db.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, userId)),
+    db
+      .select({ flag: schema.featureFlagUsers.flag, enabled: schema.featureFlagUsers.enabled })
+      .from(schema.featureFlagUsers)
+      .where(eq(schema.featureFlagUsers.userId, userId)),
+  ]);
+  return { admin: user?.role === 'admin', overrides: new Map(rows.map((r) => [r.flag, r.enabled])) };
+}
+
+/**
+ * Whether `plugin` is on for this viewer in `region` (null = unknown region: only the "*" rows
+ * and the default apply). Restricted regions always win.
+ */
+export function categoryEnabled(
+  plugin: Pick<CategoryPlugin, 'id' | 'restrictedRegions' | 'defaultEnabled'>,
+  flags: readonly FlagRow[],
+  region: string | null,
+  viewer: ViewerFlags = NO_VIEWER,
+): boolean {
+  if (region && isRegionListed(plugin.restrictedRegions ?? [], region)) return false;
+  const flag = categoryFlag(plugin.id);
+  const own = viewer.overrides.get(flag);
+  if (own !== undefined) return own;
+  if (viewer.admin) return true;
+  return resolveFlag(flags, flag, region, plugin.defaultEnabled ?? true);
 }
 
 /** Where the request is coming from. Both must pass when present. */
@@ -92,10 +141,13 @@ function regionsToCheck(geo: GeoContext): string[] {
 export async function assertRegionAllows(
   ctx: CoreContext,
   geo: GeoContext,
-  opts: { feature: string; categoryId?: string },
+  opts: { feature: string; categoryId?: string; userId?: string | null },
 ): Promise<void> {
   const regions = regionsToCheck(geo);
-  const snap = await loadComplianceSnapshot(ctx.db);
+  const [snap, viewer] = await Promise.all([
+    loadComplianceSnapshot(ctx.db),
+    opts.categoryId ? loadViewerFlags(ctx.db, opts.userId) : Promise.resolve(NO_VIEWER),
+  ]);
   for (const region of regions) {
     if (isRegionListed(snap.blockedRegions, region)) {
       throw new DomainError('REGION_BLOCKED', 'This service is not available in your region', { region });
@@ -108,7 +160,7 @@ export async function assertRegionAllows(
     }
     if (opts.categoryId) {
       const plugin = ctx.registry.get(opts.categoryId);
-      if (isRegionListed(plugin.restrictedRegions ?? [], region) || !resolveFlag(snap.flags, categoryFlag(opts.categoryId), region)) {
+      if (!categoryEnabled(plugin, snap.flags, region, viewer)) {
         throw new DomainError('FEATURE_DISABLED', `${plugin.displayName} is not available in your region`, {
           region,
           categoryId: opts.categoryId,
@@ -118,12 +170,10 @@ export async function assertRegionAllows(
   }
 }
 
-/** Categories a user in `region` may see. */
-export async function enabledCategoriesFor(ctx: CoreContext, region: string | null) {
-  const snap = await loadComplianceSnapshot(ctx.db);
+/** Categories a user in `region` may see (`userId` adds their admin role and per-user flags). */
+export async function enabledCategoriesFor(ctx: CoreContext, region: string | null, userId?: string | null) {
+  const [snap, viewer] = await Promise.all([loadComplianceSnapshot(ctx.db), loadViewerFlags(ctx.db, userId)]);
   const r = normalizeRegion(region);
   if (r && isRegionListed(snap.blockedRegions, r)) return [];
-  return ctx.registry
-    .list()
-    .filter((p) => !r || (!isRegionListed(p.restrictedRegions ?? [], r) && resolveFlag(snap.flags, categoryFlag(p.id), r)));
+  return ctx.registry.list().filter((p) => categoryEnabled(p, snap.flags, r, viewer));
 }

@@ -32,7 +32,7 @@ export async function sellBack(ctx: CoreContext, input: SellBackInput): Promise<
     .innerJoin(schema.items, eq(schema.items.id, schema.pulls.itemId))
     .where(and(eq(schema.pulls.id, input.pullId), eq(schema.pulls.userId, input.userId)));
   if (!meta) throw new DomainError('NOT_FOUND', 'Pull not found');
-  await assertRegionAllows(ctx, input.geo, { feature: 'buyback', categoryId: meta.categoryId });
+  await assertRegionAllows(ctx, input.geo, { feature: 'buyback', categoryId: meta.categoryId, userId: input.userId });
 
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>
     withIdempotency(

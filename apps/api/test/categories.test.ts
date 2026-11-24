@@ -144,6 +144,7 @@ describe('plug-and-play categories', () => {
       highlight: null,
       scale: 0.85,
       heightCm: null,
+      aspect: null,
       art: { kind: 'object', hints: {} },
     });
   });

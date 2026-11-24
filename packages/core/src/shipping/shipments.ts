@@ -99,7 +99,7 @@ export interface RequestShipmentInput {
  */
 export async function requestShipment(ctx: CoreContext, input: RequestShipmentInput): Promise<{ shipment: ShipmentRow; replayed: boolean }> {
   const { item: peek } = await loadPullForShipping(ctx.db, input.userId, input.pullId);
-  await assertRegionAllows(ctx, input.geo, { feature: 'shipping', categoryId: peek.categoryId });
+  await assertRegionAllows(ctx, input.geo, { feature: 'shipping', categoryId: peek.categoryId, userId: input.userId });
   const blocked = blockedRegions(ctx, peek.categoryId);
 
   const { result, replayed } = await inTransaction(ctx.db, (tx) =>

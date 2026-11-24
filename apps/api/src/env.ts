@@ -73,7 +73,11 @@ const EnvSchema = z.object({
    * Where the daily reprice gets prices: `csv:<https url>` (our feed format, see
    * packages/core/src/pricing/feed.ts). Unset: the daily run only rebalances odds on current prices.
    */
-  PRICE_FEED: optional(z.string().regex(/^csv:https:\/\/\S+$/, 'PRICE_FEED must look like csv:https://...')),
+  PRICE_FEED: optional(
+    z
+      .string()
+      .regex(/^((?:[a-z0-9+_-]+=)?csv:https:\/\/[^\s,]+)(\s*,\s*(?:[a-z0-9+_-]+=)?csv:https:\/\/[^\s,]+)*$/, 'PRICE_FEED must look like csv:https://... (comma-separated; optionally <category>=csv:https://...)'),
+  ),
   /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
   REPRICE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(13),
   /** Sign in with Apple audience: the iOS bundle id. */

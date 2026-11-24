@@ -21,8 +21,12 @@ export type JobRemovalReason = (typeof JOB_REMOVAL_REASONS)[number];
 const AUTO_PAUSES = new Set(['ev_guard', 'rebalance']);
 
 export interface RebalanceOptions {
-  /** Quotes from the price feed. Null: rebalance on current prices only, and pull nothing as unpriced. */
-  feed: { name: string; rows: readonly FeedRow[] } | null;
+  /**
+   * Quotes from the price feed. Null: rebalance on current prices only, and pull nothing as unpriced.
+   * `categories` limits the feed to those categories' packs (a supplier that only sells makeup);
+   * packs of other categories are re-solved on current prices, as with no feed. Omitted: every pack.
+   */
+  feed: { name: string; rows: readonly FeedRow[]; categories?: readonly string[] } | null;
   /** Run everything, then roll each pack back. No alerts. */
   dryRun?: boolean;
   /** Apply price moves beyond ±50% (once, after correcting made-up prices). */
@@ -142,15 +146,20 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
   const packFilter = opts.packIds?.length ? inArray(schema.packs.id, [...opts.packIds]) : undefined;
   const packs = await ctx.db.select().from(schema.packs).where(packFilter).orderBy(asc(schema.packs.slug));
 
+  // Which packs the feed prices: all of them, or only its categories' (the others re-solve on current prices).
+  const feedScope = opts.feed?.categories ? new Set(opts.feed.categories) : null;
+  const priced = (pack: PackRow) => !!feed && (!feedScope || feedScope.has(pack.categoryId));
+  const pricedPacks = packs.filter(priced);
+
   // Rails, before anything is written.
-  if (feed) {
+  if (feed && pricedPacks.length) {
     const pooled = await ctx.db
       .select({ productKey: schema.items.productKey, status: schema.poolEntries.status })
       .from(schema.poolEntries)
       .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
       .where(
         and(
-          inArray(schema.poolEntries.packId, packs.map((p) => p.id)),
+          inArray(schema.poolEntries.packId, pricedPacks.map((p) => p.id)),
           sql`(${schema.poolEntries.status} = 'active' OR (${schema.poolEntries.status} = 'removed' AND ${schema.poolEntries.removedReason} IN ('unpriced','out_of_stock','held')))`,
         ),
       );
@@ -168,14 +177,14 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
       alerts.push({ severity: 'critical', code: 'reprice_aborted', message: report.aborted });
       return finish();
     }
-    if (!opts.dryRun) await upsertProductPrices(ctx, opts.feed!.rows);
   }
+  if (feed && !opts.dryRun) await upsertProductPrices(ctx, opts.feed!.rows);
 
   const heldKeys = new Map<string, { productKey: string; fromCents: string; toCents: string }>();
   for (const pack of packs) {
     try {
       const { packReport, packAlerts } = await inTransaction(ctx.db, async (tx) => {
-        const out = await rebalancePack(tx, ctx.now(), actor, pack.id, feed, opts, heldKeys);
+        const out = await rebalancePack(tx, ctx.now(), actor, pack.id, priced(pack) ? feed : null, opts, heldKeys);
         if (opts.dryRun) throw new DryRunRollback(out.packReport);
         return out;
       });

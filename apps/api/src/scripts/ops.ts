@@ -33,7 +33,8 @@
  *                                            out of the balance, the rest owed; holds the user
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
- *   reprice --feed <csv> [--dry-run] [--accept-moves]
+ *   reprice --feed <csv> [--category <id>[,<id>]] [--dry-run] [--accept-moves]
+ *                                             (--category: the feed prices only those categories' packs)
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
  *                                             unpriced ones, and re-solve every pack's odds to its target. --accept-moves
  *                                             applies price moves over ±50% (otherwise those bottles are held out)
@@ -43,6 +44,15 @@
  *                                             whose unit is back in inventory, restock (new unit + intake, same weights)
  *                                             the ones a player still holds. Then run `ops rebalance` to re-solve the
  *                                             odds and lift the automatic pauses
+ *
+ *   flag:list                                  feature flag rows (region and per-user) and each category's default
+ *   flag:set <flag> <region|*> <on|off|clear> switch a flag for a region ("*" = everywhere), e.g.
+ *                                             flag:set category:makeup '*' on   (launches a hidden category, no deploy)
+ *   flag:user <username|email> <flag> <on|off|clear>
+ *                                             switch a flag for one person (test a hidden category in production)
+ *   user:role <username|email> <admin|user>   admins see every category, hidden or not
+ *   pack:pause <slug> <reason...>             stop sales of one pack (never lifted automatically)
+ *   pack:activate <slug>                      put a paused or draft pack on sale (its odds must be in band)
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
@@ -62,6 +72,10 @@ import {
   markShipmentDelivered,
   markShipmentShipped,
   markWithdrawalPaid,
+  activatePack,
+  categoryFlag,
+  pausePack,
+  REGION_RE,
   setKycStatus,
   parseSeedKey,
   rejectWithdrawal,
@@ -348,10 +362,13 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
   async reprice(args) {
     const at = args.indexOf('--feed');
     const file = at >= 0 ? args[at + 1] : undefined;
-    if (!file) throw new Error('Usage: reprice --feed <csv> [--dry-run] [--accept-moves]');
+    if (!file) throw new Error('Usage: reprice --feed <csv> [--category <id>[,<id>]] [--dry-run] [--accept-moves]');
     const rows = parseFeedCsv(await readFile(file, 'utf8'));
+    const ci = args.indexOf('--category');
+    const categories = ci >= 0 ? args[ci + 1]?.split(',').filter(Boolean) : undefined;
+    for (const c of categories ?? []) if (!ctx.registry.has(c)) throw new Error(`No installed category "${c}"`);
     const report = await repriceAndRebalance(ctx, await adminActor(), {
-      feed: { name: basename(file).replace(/\.csv$/, ''), rows },
+      feed: { name: basename(file).replace(/\.csv$/, ''), rows, categories },
       dryRun: args.includes('--dry-run'),
       acceptMoves: args.includes('--accept-moves'),
     });
@@ -436,6 +453,94 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
     }
     console.log(`${report.packs.length} packs: ${reactivated} entries reactivated, ${restocked} restocked, ${usd(intake)} booked into inventory.`);
     if (!report.dryRun && reactivated + restocked > 0) console.log('Now run "ops rebalance" to re-solve the odds and lift the automatic pauses.');
+  },
+
+  async 'flag:list'() {
+    const [rows, perUser] = await Promise.all([
+      db.select().from(schema.featureFlags).orderBy(schema.featureFlags.flag, schema.featureFlags.region),
+      db
+        .select({ flag: schema.featureFlagUsers.flag, enabled: schema.featureFlagUsers.enabled, email: schema.users.email })
+        .from(schema.featureFlagUsers)
+        .innerJoin(schema.users, eq(schema.users.id, schema.featureFlagUsers.userId))
+        .orderBy(schema.featureFlagUsers.flag),
+    ]);
+    console.log('Categories (code default):');
+    for (const p of ctx.registry.list()) console.log(`  ${categoryFlag(p.id).padEnd(24)} ${p.defaultEnabled === false ? 'off (hidden until launched)' : 'on'}`);
+    console.log(rows.length ? 'Region rows:' : 'No region rows.');
+    for (const r of rows) console.log(`  ${r.flag.padEnd(24)} ${r.region.padEnd(8)} ${r.enabled ? 'on' : 'off'}  ${day(r.updatedAt)}`);
+    console.log(perUser.length ? 'Per-user rows:' : 'No per-user rows.');
+    for (const r of perUser) console.log(`  ${r.flag.padEnd(24)} ${r.enabled ? 'on ' : 'off'} ${r.email}`);
+    const admins = await db.select({ email: schema.users.email }).from(schema.users).where(and(eq(schema.users.role, 'admin'), isNull(schema.users.deletedAt)));
+    console.log(`Admins (see every category): ${admins.map((a) => a.email).join(', ') || 'none'}`);
+  },
+
+  async 'flag:set'(args) {
+    need(args, 3, "flag:set <flag> <region|*> <on|off|clear>");
+    const [flag, region, value] = [args[0]!, args[1]!.toUpperCase(), args[2]!];
+    if (region !== '*' && !REGION_RE.test(region)) throw new Error(`Bad region "${args[1]}": use "*", a country (US) or a state (US-WA)`);
+    if (!['on', 'off', 'clear'].includes(value)) throw new Error('Value must be on, off or clear');
+    if (flag.startsWith('category:') && !ctx.registry.has(flag.slice('category:'.length))) throw new Error(`No installed category "${flag.slice(9)}"`);
+    const actor = await adminActor();
+    await db.transaction(async (tx) => {
+      const where = and(eq(schema.featureFlags.flag, flag), eq(schema.featureFlags.region, region));
+      const [before] = await tx.select().from(schema.featureFlags).where(where);
+      if (value === 'clear') await tx.delete(schema.featureFlags).where(where);
+      else
+        await tx
+          .insert(schema.featureFlags)
+          .values({ flag, region, enabled: value === 'on' })
+          .onConflictDoUpdate({ target: [schema.featureFlags.flag, schema.featureFlags.region], set: { enabled: value === 'on', updatedAt: new Date() } });
+      await writeAudit(tx, { actor, action: 'ops.flag_set', entityType: 'feature_flag', entityId: `${flag}@${region}`, before: before ?? null, after: value });
+    });
+    console.log(`${flag} for ${region}: ${value}.`);
+  },
+
+  async 'flag:user'(args) {
+    need(args, 3, 'flag:user <username|email> <flag> <on|off|clear>');
+    const u = await findUser(args[0]!);
+    const [flag, value] = [args[1]!, args[2]!];
+    if (!['on', 'off', 'clear'].includes(value)) throw new Error('Value must be on, off or clear');
+    const actor = await adminActor();
+    await db.transaction(async (tx) => {
+      const where = and(eq(schema.featureFlagUsers.flag, flag), eq(schema.featureFlagUsers.userId, u.id));
+      if (value === 'clear') await tx.delete(schema.featureFlagUsers).where(where);
+      else
+        await tx
+          .insert(schema.featureFlagUsers)
+          .values({ flag, userId: u.id, enabled: value === 'on' })
+          .onConflictDoUpdate({ target: [schema.featureFlagUsers.flag, schema.featureFlagUsers.userId], set: { enabled: value === 'on', updatedAt: new Date() } });
+      await writeAudit(tx, { actor, action: 'ops.flag_user', entityType: 'user', entityId: u.id, after: { flag, value } });
+    });
+    console.log(`${flag} for ${u.email}: ${value}.`);
+  },
+
+  async 'user:role'(args) {
+    need(args, 2, 'user:role <username|email> <admin|user>');
+    const u = await findUser(args[0]!);
+    const role = args[1]!;
+    if (role !== 'admin' && role !== 'user') throw new Error('Role must be admin or user');
+    const actor = await adminActor();
+    await db.transaction(async (tx) => {
+      await tx.update(schema.users).set({ role }).where(eq(schema.users.id, u.id));
+      await writeAudit(tx, { actor, action: 'ops.user_role', entityType: 'user', entityId: u.id, before: u.role, after: role });
+    });
+    console.log(`${u.email} is now ${role}.`);
+  },
+
+  async 'pack:pause'(args) {
+    need(args, 2, 'pack:pause <slug> <reason...>');
+    const [p] = await db.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, args[0]!));
+    if (!p) throw new Error(`No pack ${args[0]}`);
+    const pack = await pausePack(ctx, await adminActor(), p.id, args.slice(1).join(' '));
+    console.log(`${pack.slug} is ${pack.status}.`);
+  },
+
+  async 'pack:activate'(args) {
+    need(args, 1, 'pack:activate <slug>');
+    const [p] = await db.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, args[0]!));
+    if (!p) throw new Error(`No pack ${args[0]}`);
+    const pack = await activatePack(ctx, await adminActor(), p.id);
+    console.log(`${pack.slug} is ${pack.status}.`);
   },
 };
 

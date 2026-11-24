@@ -1,46 +1,67 @@
 /**
- * Database schema. Money columns are always integer cents in `bigint`,
- * surfaced to TypeScript as `bigint` (never `number`).
+ * Database schema (SQLite: a local working copy in the API container, Cloudflare D1 as the durable
+ * store; see packages/db/src/runtime). Money columns are always integer cents, surfaced to
+ * TypeScript as `bigint` (never `number`), and must stay within ±(2^53 - 1).
  *
- * Invariants enforced in SQL (see migrations/*_ledger_guards.sql):
- *  - ledger entries per transaction sum to zero (deferred constraint trigger)
+ * Invariants enforced in SQL (see src/ddl.ts):
+ *  - ledger entries per transaction sum to zero and number at least two (checked at every commit)
  *  - ledger entries/transactions are immutable
  *  - ledger_accounts.balance can only change via the entry-insert trigger
  *  - user cash balances can never be overdrawn (CHECK)
  *  - audit_log is append-only
+ *  - enum-like text columns only take their listed values (generated triggers)
  */
+import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import {
-  bigint,
-  bigserial,
-  boolean,
-  check,
-  date,
-  index,
-  integer,
-  jsonb,
-  pgEnum,
-  pgTable,
-  primaryKey,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { check, customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
-const money = (name: string) => bigint(name, { mode: 'bigint' });
-const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const SAFE = 9007199254740991n;
+
+/** Integer cents (or other exact integers) as `bigint`. SQLite INTEGER, within ±(2^53 - 1). */
+const money = customType<{ data: bigint; driverData: number | bigint | string }>({
+  dataType: () => 'integer',
+  toDriver: (v) => {
+    if (typeof v !== 'bigint') throw new TypeError(`expected a bigint, got ${typeof v}`);
+    if (v > SAFE || v < -SAFE) throw new RangeError(`integer out of range: ${v}`);
+    return v;
+  },
+  fromDriver: (v) => {
+    if (typeof v === 'bigint') return v;
+    if (typeof v === 'string') return BigInt(v);
+    if (!Number.isSafeInteger(v)) throw new RangeError(`integer out of range: ${v}`);
+    return BigInt(v);
+  },
+});
+
+/** Milliseconds since the epoch, surfaced as Date. */
+const ts = (name: string) => integer(name, { mode: 'timestamp_ms' });
+/** The current time in ms, evaluated by SQLite (the local copy; D1 receives the stored value). */
+export const NOW_MS = sql`(cast(unixepoch('subsec') * 1000 as integer))`;
+/** A random v4 UUID, for rows inserted by raw SQL without an id. */
+export const UUID_SQL = sql`(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))))`;
+const uuid = (name: string) => text(name);
+const id = () => text('id').primaryKey().$defaultFn(() => randomUUID()).default(UUID_SQL);
+const json = <T>(name: string) => text(name, { mode: 'json' }).$type<T>();
+const bool = (name: string) => integer(name, { mode: 'boolean' });
+/** A Postgres `date` (YYYY-MM-DD) kept as text: compares correctly as a string. */
+const date = (name: string) => text(name);
+
+/** The allowed values of an enum-like text column (checked by generated triggers, see ddl.ts). */
+function enumOf<const T extends readonly [string, ...string[]]>(values: T) {
+  const column = (name: string) => text(name, { enum: values as unknown as [T[number], ...T[number][]] });
+  return Object.assign(column, { enumValues: values });
+}
 
 // ---------------------------------------------------------------------------
 // Users and auth
 // ---------------------------------------------------------------------------
 
-export const userRole = pgEnum('user_role', ['user', 'admin']);
-export const kycStatus = pgEnum('kyc_status', ['none', 'pending', 'verified', 'rejected']);
-export const emailCodePurpose = pgEnum('email_code_purpose', ['login', 'password_reset']);
+export const userRole = enumOf(['user', 'admin'] as const);
+export const kycStatus = enumOf(['none', 'pending', 'verified', 'rejected'] as const);
+export const emailCodePurpose = enumOf(['login', 'password_reset'] as const);
 
-export const users = pgTable('users', {
-  id: uuid('id').primaryKey().defaultRandom(),
+export const users = sqliteTable('users', {
+  id: id(),
   /** Always stored lower-cased and trimmed. */
   email: text('email').notNull().unique(),
   displayName: text('display_name'),
@@ -48,14 +69,14 @@ export const users = pgTable('users', {
   kycStatus: kycStatus('kyc_status').notNull().default('none'),
   kycVerifiedAt: ts('kyc_verified_at'),
   /** Set from the KYC provider; never self-reported. */
-  dateOfBirth: date('date_of_birth', { mode: 'string' }),
+  dateOfBirth: date('date_of_birth'),
   /**
    * Self-reported at onboarding. KYC checks these against the government ID
    * before the first withdrawal or shipment; they are never treated as verified.
    */
   legalFirstName: text('legal_first_name'),
   legalLastName: text('legal_last_name'),
-  claimedDateOfBirth: date('claimed_date_of_birth', { mode: 'string' }),
+  claimedDateOfBirth: date('claimed_date_of_birth'),
   /** Set when the user finishes the onboarding flow. */
   onboardedAt: ts('onboarded_at'),
   /** argon2id (PHC string) for email sign-in. Null for Apple/Google-only accounts. */
@@ -73,7 +94,7 @@ export const users = pgTable('users', {
   /** Public handle, stored lower-case; unique case-insensitively. Null until chosen. */
   username: text('username'),
   /** Whether other signed-in users can see this user's collection by username. */
-  collectionPublic: boolean('collection_public').notNull().default(false),
+  collectionPublic: bool('collection_public').notNull().default(false),
   /**
    * Deposited money not yet spent on packs. Withdrawable cash = balance - this (floored at 0):
    * a deposit has to be played through before any of it can be withdrawn. Maintained under the
@@ -92,7 +113,7 @@ export const users = pgTable('users', {
    * at it and are append-only) but every personal field on it has been blanked.
    */
   deletedAt: ts('deleted_at'),
-  createdAt: ts('created_at').notNull().defaultNow(),
+  createdAt: ts('created_at').notNull().default(NOW_MS),
   /**
    * Payments hold: set by ops, by a refund or chargeback of a credited deposit, or by repeated card
    * declines. No withdrawal, payout, shipment or card charge goes through until ops release it.
@@ -101,13 +122,13 @@ export const users = pgTable('users', {
   holdReason: text('hold_reason'),
 }, (t) => [uniqueIndex('users_username_uq').on(sql`lower(${t.username})`)]);
 
-export const authProvider = pgEnum('auth_provider', ['apple', 'google']);
+export const authProvider = enumOf(['apple', 'google'] as const);
 
 /** A Sign in with Apple / Google account linked to a user. */
-export const authIdentities = pgTable(
+export const authIdentities = sqliteTable(
   'auth_identities',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
@@ -122,13 +143,13 @@ export const authIdentities = pgTable(
      * when the account is deleted.
      */
     refreshTokenEnc: text('refresh_token_enc'),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [uniqueIndex('auth_identities_provider_subject_idx').on(t.provider, t.subject), index('auth_identities_user_idx').on(t.userId)],
 );
 
 /** The user's home address. Self-reported; `verifiedAt` is set by KYC. One per user for now. */
-export const addresses = pgTable('addresses', {
+export const addresses = sqliteTable('addresses', {
   userId: uuid('user_id')
     .primaryKey()
     .references(() => users.id),
@@ -143,21 +164,21 @@ export const addresses = pgTable('addresses', {
   /** ISO 3166-1 alpha-2. US only for now. */
   country: text('country').notNull().default('US'),
   verifiedAt: ts('verified_at'),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().default(NOW_MS),
 });
 
-export const sessions = pgTable(
+export const sessions = sqliteTable(
   'sessions',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     /** sha256 of the opaque session token. The raw token is never stored. */
     tokenHash: text('token_hash').notNull().unique(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
     expiresAt: ts('expires_at').notNull(),
-    lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
+    lastSeenAt: ts('last_seen_at').notNull().default(NOW_MS),
     revokedAt: ts('revoked_at'),
     userAgent: text('user_agent'),
     ip: text('ip'),
@@ -165,10 +186,10 @@ export const sessions = pgTable(
   (t) => [index('sessions_user_idx').on(t.userId)],
 );
 
-export const emailLoginCodes = pgTable(
+export const emailLoginCodes = sqliteTable(
   'email_login_codes',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     email: text('email').notNull(),
     codeHash: text('code_hash').notNull(),
     /**
@@ -181,7 +202,7 @@ export const emailLoginCodes = pgTable(
     attempts: integer('attempts').notNull().default(0),
     expiresAt: ts('expires_at').notNull(),
     consumedAt: ts('consumed_at'),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [index('email_login_codes_email_idx').on(t.email, t.createdAt)],
 );
@@ -190,12 +211,12 @@ export const emailLoginCodes = pgTable(
  * Invite-only launch: with INVITE_ONLY on, only these emails can create an account
  * (existing accounts are unaffected). Added with `ops invite:add` / `invite:import`.
  */
-export const invites = pgTable('invites', {
+export const invites = sqliteTable('invites', {
   /** Lower-cased and trimmed, like users.email. */
   email: text('email').primaryKey(),
   /** Who added it (an ops actor email, or `import:<file>`). */
   invitedBy: text('invited_by').notNull(),
-  createdAt: ts('created_at').notNull().defaultNow(),
+  createdAt: ts('created_at').notNull().default(NOW_MS),
   /** When the invited person first created their account. */
   acceptedAt: ts('accepted_at'),
   revokedAt: ts('revoked_at'),
@@ -205,18 +226,18 @@ export const invites = pgTable('invites', {
 // Double-entry ledger
 // ---------------------------------------------------------------------------
 
-export const ledgerAccountType = pgEnum('ledger_account_type', [
+export const ledgerAccountType = enumOf([
   'asset',
   'liability',
   'equity',
   'revenue',
   'expense',
-]);
+] as const);
 
-export const ledgerAccounts = pgTable(
+export const ledgerAccounts = sqliteTable(
   'ledger_accounts',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     /** Stable unique code, e.g. "system:platform_revenue" or "user:<uuid>:cash". */
     code: text('code').notNull().unique(),
     /** Account role, e.g. "user_cash", "platform_revenue". */
@@ -229,7 +250,7 @@ export const ledgerAccounts = pgTable(
      * Maintained only by the ledger_entries insert trigger.
      */
     balance: money('balance').notNull().default(sql`0`),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [
     uniqueIndex('ledger_accounts_user_kind_uq')
@@ -243,20 +264,20 @@ export const ledgerAccounts = pgTable(
   ],
 );
 
-export const ledgerTransactions = pgTable('ledger_transactions', {
-  id: uuid('id').primaryKey().defaultRandom(),
+export const ledgerTransactions = sqliteTable('ledger_transactions', {
+  id: id(),
   kind: text('kind').notNull(),
   /** Globally unique. Re-posting the same key is a no-op at the app layer. */
   idempotencyKey: text('idempotency_key').notNull().unique(),
   description: text('description'),
-  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
-  createdAt: ts('created_at').notNull().defaultNow(),
+  metadata: json<Record<string, unknown>>('metadata').notNull().default(sql`'{}'`),
+  createdAt: ts('created_at').notNull().default(NOW_MS),
 });
 
-export const ledgerEntries = pgTable(
+export const ledgerEntries = sqliteTable(
   'ledger_entries',
   {
-    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
+    id: money('id').primaryKey(),
     transactionId: uuid('transaction_id')
       .notNull()
       .references(() => ledgerTransactions.id),
@@ -265,7 +286,7 @@ export const ledgerEntries = pgTable(
       .references(() => ledgerAccounts.id),
     /** Signed cents. Positive = debit, negative = credit. Never zero. */
     amount: money('amount').notNull(),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [
     index('ledger_entries_txn_idx').on(t.transactionId),
@@ -278,12 +299,12 @@ export const ledgerEntries = pgTable(
 // Payments
 // ---------------------------------------------------------------------------
 
-export const depositStatus = pgEnum('deposit_status', ['pending', 'succeeded', 'failed']);
+export const depositStatus = enumOf(['pending', 'succeeded', 'failed'] as const);
 
-export const deposits = pgTable(
+export const deposits = sqliteTable(
   'deposits',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
@@ -300,8 +321,8 @@ export const deposits = pgTable(
      * (and a late transfer still matches) for longer: see USDC_MATCH_WINDOW_MS.
      */
     expiresAt: ts('expires_at'),
-    createdAt: ts('created_at').notNull().defaultNow(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [
     uniqueIndex('deposits_user_idem_uq').on(t.userId, t.idempotencyKey),
@@ -319,19 +340,19 @@ export const deposits = pgTable(
  * Every transaction that touched Wildcard's USDC account on Solana (the Altitude vault's token
  * account), recorded by the watcher before anything is credited. One row per transaction.
  */
-export const chainTransfers = pgTable(
+export const chainTransfers = sqliteTable(
   'chain_transfers',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     signature: text('signature').notNull().unique(),
     /** The token account watched (ALTITUDE_USDC_ATA). */
     account: text('account').notNull(),
-    slot: bigint('slot', { mode: 'bigint' }).notNull(),
+    slot: money('slot').notNull(),
     blockTime: ts('block_time'),
     /** in: USDC arrived; out: USDC left; none: nothing moved (failed transaction, other token). */
     direction: text('direction').notNull(),
     /** How much USDC moved, in base units (6 decimals), always >= 0. */
-    amountMicro: bigint('amount_micro', { mode: 'bigint' }).notNull(),
+    amountMicro: money('amount_micro').notNull(),
     /** Who sent it (in) or who received it (out): the token account owner on the other side. */
     counterparty: text('counterparty'),
     counterpartyTokenAccount: text('counterparty_token_account'),
@@ -340,9 +361,9 @@ export const chainTransfers = pgTable(
     depositId: uuid('deposit_id').references(() => deposits.id),
     withdrawalId: uuid('withdrawal_id').references(() => withdrawals.id),
     note: text('note'),
-    raw: jsonb('raw').$type<Record<string, unknown>>(),
-    createdAt: ts('created_at').notNull().defaultNow(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    raw: json<Record<string, unknown>>('raw'),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [
     index('chain_transfers_status_idx').on(t.status, t.createdAt),
@@ -358,11 +379,11 @@ export const chainTransfers = pgTable(
 );
 
 /** How far the watcher has read each account, and who holds the right to read it now (a lease). */
-export const chainCursors = pgTable('chain_cursors', {
+export const chainCursors = sqliteTable('chain_cursors', {
   account: text('account').primaryKey(),
   /** The newest signature fully processed; the next pass reads only what came after it. */
   lastSignature: text('last_signature'),
-  lastSlot: bigint('last_slot', { mode: 'bigint' }),
+  lastSlot: money('last_slot'),
   /** The last pass that finished without an error. */
   lastSuccessAt: ts('last_success_at'),
   lastError: text('last_error'),
@@ -370,11 +391,11 @@ export const chainCursors = pgTable('chain_cursors', {
   leaseUntil: ts('lease_until'),
   /** The pass holding the lease (a random token): writes that need the lease name it. */
   leaseOwner: text('lease_owner'),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().default(NOW_MS),
 });
 
 /** Where a player's withdrawals go. No row: a bank transfer (details by email), as before. */
-export const payoutDestinations = pgTable(
+export const payoutDestinations = sqliteTable(
   'payout_destinations',
   {
     userId: uuid('user_id')
@@ -383,7 +404,7 @@ export const payoutDestinations = pgTable(
     /** usdc_solana: USDC to `address` on Solana; bank: a bank transfer, details by email. */
     method: text('method').notNull(),
     address: text('address'),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [
     check('payout_destinations_method_known', sql`${t.method} IN ('usdc_solana', 'bank')`),
@@ -396,10 +417,10 @@ export const payoutDestinations = pgTable(
  * payment for a deleted account). The refund webhook looks here so it doesn't treat our own refund
  * as the cardholder taking a credited deposit back, and a retry doesn't refund twice.
  */
-export const depositRefunds = pgTable(
+export const depositRefunds = sqliteTable(
   'deposit_refunds',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     depositId: uuid('deposit_id')
       .notNull()
       .references(() => deposits.id),
@@ -410,7 +431,7 @@ export const depositRefunds = pgTable(
     providerRef: text('provider_ref').notNull(),
     kind: text('kind').notNull(),
     amountCents: money('amount_cents').notNull(),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [
     uniqueIndex('deposit_refunds_provider_ref_uq').on(t.provider, t.providerRef),
@@ -421,17 +442,17 @@ export const depositRefunds = pgTable(
 );
 
 /** Every declined card charge, kept server-side with the processor's raw reason (card-testing caps). */
-export const paymentDeclines = pgTable(
+export const paymentDeclines = sqliteTable(
   'payment_declines',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
     depositId: uuid('deposit_id').references(() => deposits.id),
     provider: text('provider').notNull(),
     reason: text('reason'),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [index('payment_declines_user_idx').on(t.userId, t.createdAt), index('payment_declines_deposit_idx').on(t.depositId)],
 );
@@ -440,7 +461,7 @@ export const paymentDeclines = pgTable(
 // Inventory and pricing
 // ---------------------------------------------------------------------------
 
-export const itemStatus = pgEnum('item_status', [
+export const itemStatus = enumOf([
   'pending_auth', // intake started, authentication not yet passed
   'auth_failed', // authentication failed; never sellable
   'available', // platform-owned, in vault, may be placed in a pool
@@ -448,12 +469,12 @@ export const itemStatus = pgEnum('item_status', [
   'ship_requested',
   'shipped',
   'retired',
-]);
+] as const);
 
-export const items = pgTable(
+export const items = sqliteTable(
   'items',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     categoryId: text('category_id').notNull(),
     title: text('title').notNull(),
     /**
@@ -462,7 +483,7 @@ export const items = pgTable(
      */
     productKey: text('product_key'),
     /** Category-specific fields, validated by the plugin's itemSchema. */
-    attributes: jsonb('attributes').$type<Record<string, unknown>>().notNull(),
+    attributes: json<Record<string, unknown>>('attributes').notNull(),
     status: itemStatus('status').notNull().default('pending_auth'),
     ownerUserId: uuid('owner_user_id').references(() => users.id),
     /** What the platform paid (or bought it back for). Drives inventory book value. */
@@ -476,16 +497,17 @@ export const items = pgTable(
     /** Effective FMV: a manual override wins over the oracle. */
     fmvCents: money('fmv_cents').generatedAlwaysAs(
       sql`COALESCE(fmv_override_cents, oracle_fmv_cents)`,
+      { mode: 'virtual' },
     ),
-    authResult: jsonb('auth_result').$type<Record<string, unknown>>(),
+    authResult: json<Record<string, unknown>>('auth_result'),
     authenticatedAt: ts('authenticated_at'),
     vaultProvider: text('vault_provider').notNull().default('internal'),
     storageLocation: text('storage_location'),
-    photos: jsonb('photos').$type<string[]>().notNull().default([]),
+    photos: json<string[]>('photos').notNull().default(sql`'[]'`),
     /** Attribution or status for photos[0] (license credit, or a placeholder notice). */
     photoCredit: text('photo_credit'),
-    createdAt: ts('created_at').notNull().defaultNow(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [
     index('items_category_status_idx').on(t.categoryId, t.status),
@@ -499,10 +521,10 @@ export const items = pgTable(
   ],
 );
 
-export const priceQuotes = pgTable(
+export const priceQuotes = sqliteTable(
   'price_quotes',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     itemId: uuid('item_id')
       .notNull()
       .references(() => items.id),
@@ -510,11 +532,11 @@ export const priceQuotes = pgTable(
     floorCents: money('floor_cents'),
     source: text('source').notNull(),
     asOf: ts('as_of').notNull(),
-    components: jsonb('components').$type<Record<string, unknown>>().notNull().default({}),
-    isOverride: boolean('is_override').notNull().default(false),
+    components: json<Record<string, unknown>>('components').notNull().default(sql`'{}'`),
+    isOverride: bool('is_override').notNull().default(false),
     reason: text('reason'),
     createdBy: uuid('created_by').references(() => users.id),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [index('price_quotes_item_idx').on(t.itemId, t.createdAt)],
 );
@@ -524,17 +546,17 @@ export const priceQuotes = pgTable(
  * retail_cents is the supplier's own selling price; items show it rounded up to the dollar.
  * cost_cents is what the supplier charges us (margin checks only; never an item's cost basis).
  */
-export const productPrices = pgTable(
+export const productPrices = sqliteTable(
   'product_prices',
   {
     productKey: text('product_key').primaryKey(),
     retailCents: money('retail_cents').notNull(),
     costCents: money('cost_cents'),
     /** Null when the feed doesn't say. */
-    inStock: boolean('in_stock'),
+    inStock: bool('in_stock'),
     source: text('source').notNull(),
     asOf: ts('as_of').notNull(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [check('product_prices_retail_positive', sql`${t.retailCents} > 0`)],
 );
@@ -543,12 +565,12 @@ export const productPrices = pgTable(
 // Packs, pools, fairness, pulls
 // ---------------------------------------------------------------------------
 
-export const packStatus = pgEnum('pack_status', ['draft', 'active', 'paused', 'archived']);
+export const packStatus = enumOf(['draft', 'active', 'paused', 'archived'] as const);
 
-export const packs = pgTable(
+export const packs = sqliteTable(
   'packs',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     slug: text('slug').notNull().unique(),
     name: text('name').notNull(),
     description: text('description'),
@@ -567,8 +589,8 @@ export const packs = pgTable(
     pausedBy: text('paused_by'),
     pausedAt: ts('paused_at'),
     imageUrl: text('image_url'),
-    createdAt: ts('created_at').notNull().defaultNow(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [
     check('packs_price_positive', sql`${t.priceCents} > 0`),
@@ -579,12 +601,12 @@ export const packs = pgTable(
   ],
 );
 
-export const poolEntryStatus = pgEnum('pool_entry_status', ['active', 'pulled', 'removed']);
+export const poolEntryStatus = enumOf(['active', 'pulled', 'removed'] as const);
 
-export const poolEntries = pgTable(
+export const poolEntries = sqliteTable(
   'pool_entries',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     packId: uuid('pack_id')
       .notNull()
       .references(() => packs.id),
@@ -597,7 +619,7 @@ export const poolEntries = pgTable(
     weightSteady: integer('weight_steady'),
     weightWild: integer('weight_wild'),
     status: poolEntryStatus('status').notNull().default('active'),
-    addedAt: ts('added_at').notNull().defaultNow(),
+    addedAt: ts('added_at').notNull().default(NOW_MS),
     removedAt: ts('removed_at'),
     /**
      * Why the rebalance job took it out: 'unpriced' (not in the price feed), 'out_of_stock', or
@@ -619,12 +641,12 @@ export const poolEntries = pgTable(
   ],
 );
 
-export const fairnessSeedStatus = pgEnum('fairness_seed_status', ['active', 'revealed']);
+export const fairnessSeedStatus = enumOf(['active', 'revealed'] as const);
 
-export const fairnessSeeds = pgTable(
+export const fairnessSeeds = sqliteTable(
   'fairness_seeds',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
@@ -637,7 +659,7 @@ export const fairnessSeeds = pgTable(
     clientSeed: text('client_seed').notNull(),
     nextNonce: integer('next_nonce').notNull().default(0),
     status: fairnessSeedStatus('status').notNull().default('active'),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
     revealedAt: ts('revealed_at'),
   },
   (t) => [
@@ -647,18 +669,18 @@ export const fairnessSeeds = pgTable(
   ],
 );
 
-export const pullStatus = pgEnum('pull_status', [
+export const pullStatus = enumOf([
   'revealed', // drawn and shown; user has not chosen yet (item is held in vault)
   'vaulted',
   'sold',
   'ship_requested',
   'shipped',
-]);
+] as const);
 
-export const pulls = pgTable(
+export const pulls = sqliteTable(
   'pulls',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
@@ -673,7 +695,7 @@ export const pulls = pgTable(
     fmvAtRevealCents: money('fmv_at_reveal_cents').notNull(),
     fmvSource: text('fmv_source').notNull(),
     /** Snapshot of the category buyback policy at reveal time. */
-    buybackPolicy: jsonb('buyback_policy').$type<unknown>().notNull(),
+    buybackPolicy: json<unknown>('buyback_policy').notNull(),
     // Fairness proof
     seedId: uuid('seed_id')
       .notNull()
@@ -684,9 +706,9 @@ export const pulls = pgTable(
     /** HMAC_SHA256(serverSeed, clientSeed:nonce), hex. */
     hmacHex: text('hmac_hex').notNull(),
     roll: text('roll').notNull(),
-    totalWeight: bigint('total_weight', { mode: 'bigint' }).notNull(),
+    totalWeight: money('total_weight').notNull(),
     /** Pool at draw time in canonical order: [{ entryId, itemId, weight }]. */
-    poolSnapshot: jsonb('pool_snapshot').$type<unknown>().notNull(),
+    poolSnapshot: json<unknown>('pool_snapshot').notNull(),
     selectedIndex: integer('selected_index').notNull(),
     /** The odds the player picked: 'steady' | 'classic' | 'wild'. poolSnapshot holds that level's weights. */
     volatility: text('volatility').notNull().default('classic'),
@@ -697,7 +719,7 @@ export const pulls = pgTable(
     decidedAt: ts('decided_at'),
     soldForCents: money('sold_for_cents'),
     soldAt: ts('sold_at'),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [
     uniqueIndex('pulls_seed_nonce_uq').on(t.seedId, t.nonce),
@@ -715,13 +737,13 @@ export const pulls = pgTable(
 // Shipping and withdrawals
 // ---------------------------------------------------------------------------
 
-export const shipmentStatus = pgEnum('shipment_status', ['requested', 'shipped', 'delivered', 'canceled']);
+export const shipmentStatus = enumOf(['requested', 'shipped', 'delivered', 'canceled'] as const);
 
 /** A bottle the user asked us to ship. Fulfilled by hand (ops CLI) for now. */
-export const shipments = pgTable(
+export const shipments = sqliteTable(
   'shipments',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
@@ -747,7 +769,7 @@ export const shipments = pgTable(
     shippedAt: ts('shipped_at'),
     deliveredAt: ts('delivered_at'),
     canceledAt: ts('canceled_at'),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [
     uniqueIndex('shipments_pull_live_uq')
@@ -760,13 +782,13 @@ export const shipments = pgTable(
 );
 
 /** returned: paid, then the payout bounced or failed and the money went back to the balance. */
-export const withdrawalStatus = pgEnum('withdrawal_status', ['requested', 'paid', 'rejected', 'returned']);
+export const withdrawalStatus = enumOf(['requested', 'paid', 'rejected', 'returned'] as const);
 
 /** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */
-export const withdrawals = pgTable(
+export const withdrawals = sqliteTable(
   'withdrawals',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
@@ -781,7 +803,7 @@ export const withdrawals = pgTable(
     requestTransactionId: uuid('request_transaction_id').references(() => ledgerTransactions.id),
     settleTransactionId: uuid('settle_transaction_id').references(() => ledgerTransactions.id),
     decidedAt: ts('decided_at'),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [
     uniqueIndex('withdrawals_user_idem_uq').on(t.userId, t.idempotencyKey),
@@ -796,57 +818,57 @@ export const withdrawals = pgTable(
 // Idempotency, audit, compliance config
 // ---------------------------------------------------------------------------
 
-export const idempotencyKeys = pgTable(
+export const idempotencyKeys = sqliteTable(
   'idempotency_keys',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     /** "user:<uuid>" or "system". */
     principal: text('principal').notNull(),
     scope: text('scope').notNull(),
     key: text('key').notNull(),
     requestHash: text('request_hash').notNull(),
     responseStatus: integer('response_status').notNull(),
-    responseBody: jsonb('response_body').$type<unknown>().notNull(),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    responseBody: json<unknown>('response_body').notNull(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [uniqueIndex('idempotency_keys_uq').on(t.principal, t.scope, t.key)],
 );
 
-export const auditLog = pgTable(
+export const auditLog = sqliteTable(
   'audit_log',
   {
-    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
+    id: money('id').primaryKey(),
     actorUserId: uuid('actor_user_id').references(() => users.id),
     actorType: text('actor_type').notNull(), // 'admin' | 'user' | 'system'
     action: text('action').notNull(),
     entityType: text('entity_type').notNull(),
     entityId: text('entity_id').notNull(),
-    before: jsonb('before').$type<unknown>(),
-    after: jsonb('after').$type<unknown>(),
+    before: json<unknown>('before'),
+    after: json<unknown>('after'),
     reason: text('reason'),
-    createdAt: ts('created_at').notNull().defaultNow(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [index('audit_log_entity_idx').on(t.entityType, t.entityId)],
 );
 
 /** ISO 3166-1 alpha-2 ("KP") or ISO 3166-2 ("US-WA") codes where the product is blocked. */
-export const blockedRegions = pgTable('blocked_regions', {
+export const blockedRegions = sqliteTable('blocked_regions', {
   code: text('code').primaryKey(),
   reason: text('reason'),
-  createdAt: ts('created_at').notNull().defaultNow(),
+  createdAt: ts('created_at').notNull().default(NOW_MS),
 });
 
 /**
  * Per-jurisdiction feature switches. region "*" is the global default;
  * a more specific region row (country, then subdivision) overrides it.
  */
-export const featureFlags = pgTable(
+export const featureFlags = sqliteTable(
   'feature_flags',
   {
     flag: text('flag').notNull(),
     region: text('region').notNull(),
-    enabled: boolean('enabled').notNull(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    enabled: bool('enabled').notNull(),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [primaryKey({ columns: [t.flag, t.region] })],
 );
@@ -855,42 +877,42 @@ export const featureFlags = pgTable(
  * One flag switched for one user, over whatever the region rows say: how a hidden category
  * (default off) is tested in production by named people before it launches.
  */
-export const featureFlagUsers = pgTable(
+export const featureFlagUsers = sqliteTable(
   'feature_flag_users',
   {
     flag: text('flag').notNull(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    enabled: boolean('enabled').notNull(),
-    updatedAt: ts('updated_at').notNull().defaultNow(),
+    enabled: bool('enabled').notNull(),
+    updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [primaryKey({ columns: [t.flag, t.userId] }), index('feature_flag_users_user_idx').on(t.userId)],
 );
 
 /** Runtime-editable policy values (JSON), so policy changes need no deploy. */
-export const settings = pgTable('settings', {
+export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
-  value: jsonb('value').$type<unknown>().notNull(),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
+  value: json<unknown>('value').notNull(),
+  updatedAt: ts('updated_at').notNull().default(NOW_MS),
 });
 
 /**
  * Scheduled job runs: a lease so a job runs once per day (and never twice at once), plus the
  * report of what it did.
  */
-export const jobRuns = pgTable(
+export const jobRuns = sqliteTable(
   'job_runs',
   {
-    id: uuid('id').primaryKey().defaultRandom(),
+    id: id(),
     job: text('job').notNull(),
     /** The UTC day this run is for. */
-    runDate: date('run_date', { mode: 'string' }).notNull(),
+    runDate: date('run_date').notNull(),
     status: text('status').notNull(), // running | succeeded | failed
     attempts: integer('attempts').notNull().default(1),
-    startedAt: ts('started_at').notNull().defaultNow(),
+    startedAt: ts('started_at').notNull().default(NOW_MS),
     finishedAt: ts('finished_at'),
-    report: jsonb('report').$type<Record<string, unknown>>(),
+    report: json<Record<string, unknown>>('report'),
     error: text('error'),
   },
   (t) => [uniqueIndex('job_runs_job_day_uq').on(t.job, t.runDate)],

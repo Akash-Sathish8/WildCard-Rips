@@ -1,51 +1,145 @@
-import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import postgres from 'postgres';
-import * as schema from './schema';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CHANGELOG_TABLE, LEDGER_UNBALANCED, LOCAL_LEDGER, captureTriggers, guardTriggers, quoteIdent, tables } from './ddl';
+import { D1Replicator, ReplicationFatal, type D1ReplicatorOptions, type D1Transport, type Replicator } from './replication';
+import { Runtime, type Db } from './runtime';
 
 export * as schema from './schema';
-export type Schema = typeof schema;
-export type Db = PostgresJsDatabase<Schema>;
-/** A Drizzle transaction handle. */
-export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
-/** Anything that can run queries: the root db or an open transaction. */
-export type DbOrTx = Db | Tx;
+export type Schema = typeof import('./schema');
+export type { Db };
+/** A transaction handle: the same object as the database (statements are routed by context). */
+export type Tx = Db;
+/** Anything that can run queries. */
+export type DbOrTx = Db;
+export { DbBusy, LedgerUnbalanced, inTransaction, rawAll, rawRun, runtimeOf, Runtime } from './runtime';
+export { D1Rejected, D1Replicator, NotApplied, ReplicationFatal, type D1Transport, type Replicator, type Statement } from './replication';
+export { NOW_MS, UUID_SQL } from './schema';
 
 export interface DbHandle {
   db: Db;
+  runtime: Runtime;
   close: () => Promise<void>;
 }
 
-export interface DbOptions {
-  max?: number;
-  /** Give up waiting for a row lock after this long (a queue of buyers on one pack, say) instead of holding a connection. */
-  lockTimeoutMs?: number;
-  /** Cancel any single statement that runs longer than this. */
-  statementTimeoutMs?: number;
+const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+
+/** The SQLite migrations in order, split into statements. */
+export function migrations(dir = MIGRATIONS_DIR): Array<{ name: string; statements: string[] }> {
+  const journal = JSON.parse(readFileSync(join(dir, 'meta', '_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> };
+  return journal.entries.map((e) => ({
+    name: e.tag,
+    statements: readFileSync(join(dir, `${e.tag}.sql`), 'utf8')
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter((s) => s.replace(/--[^\n]*\n?/g, '').trim().length > 0),
+  }));
+}
+
+function fresh(file: string) {
+  if (file === ':memory:') throw new Error('the database needs a file (a reader and a writer share it)');
+  for (const f of [file, `${file}-wal`, `${file}-shm`]) if (existsSync(f)) rmSync(f);
+}
+
+function addLocalTriggers(rt: Runtime) {
+  rt.writer.exec([...LOCAL_LEDGER, CHANGELOG_TABLE, ...captureTriggers()].join(';\n') + ';');
 }
 
 /**
- * Session settings as the startup `options` parameter (`-c name=value ...`). Neon's proxy drops
- * other startup parameters (lock_timeout sent on its own reads back as 0 there), but passes
- * `options` through, and plain Postgres accepts it too.
+ * A standalone database built from the migrations (tests, local development): no D1. Pass a
+ * replicator to ship commits somewhere anyway (tests of replication).
  */
-export function sessionOptions(opts: DbOptions): string | undefined {
-  const settings: string[] = [];
-  if (opts.lockTimeoutMs) settings.push(`lock_timeout=${opts.lockTimeoutMs}`);
-  if (opts.statementTimeoutMs) {
-    settings.push(`statement_timeout=${opts.statementTimeoutMs}`);
-    settings.push(`idle_in_transaction_session_timeout=${opts.statementTimeoutMs * 2}`);
-  }
-  return settings.length ? settings.map((s) => `-c ${s}`).join(' ') : undefined;
+export function openLocal(opts: { file: string; replicator?: Replicator | null; busyTimeoutMs?: number; onFatal?: (e: Error) => void }): DbHandle {
+  fresh(opts.file);
+  const rt = new Runtime({ file: opts.file, replicator: opts.replicator ?? null, busyTimeoutMs: opts.busyTimeoutMs, onFatal: opts.onFatal });
+  const w = rt.writer;
+  w.transaction(() => {
+    for (const m of migrations()) for (const s of m.statements) w.exec(s);
+    for (const s of guardTriggers()) w.exec(s);
+  })();
+  addLocalTriggers(rt);
+  return { db: rt.db, runtime: rt, close: async () => rt.close() };
 }
 
-export function createDb(url: string, opts: DbOptions = {}): DbHandle {
-  const options = sessionOptions(opts);
-  const client = postgres(url, {
-    max: opts.max ?? 10,
-    connection: options ? { options } : {},
-    // int8 comes back as string by default; Drizzle bigint columns convert to BigInt.
-    onnotice: () => {},
+const D1_ONLY_TABLES = new Set(['_writer', '_migrations', '_apply']);
+const PAGE = 2000;
+
+/**
+ * Production: claim D1 as its only writer, bring its schema up to date, copy every row into a
+ * fresh local file, check it, and ship every later commit back to D1.
+ */
+export async function openReplicated(opts: {
+  file: string;
+  transport: D1Transport;
+  /** The deploy's timestamp: an older deploy can never take D1 back. */
+  versionTs: number;
+  busyTimeoutMs?: number;
+  onFatal?: (e: Error) => void;
+  replicatorOptions?: D1ReplicatorOptions;
+  log?: (msg: string) => void;
+}): Promise<DbHandle & { replicator: D1Replicator }> {
+  const log = opts.log ?? ((m: string) => console.error(`[db] ${m}`));
+  const replicator = new D1Replicator(opts.transport, { log, ...opts.replicatorOptions });
+  await replicator.claim(opts.versionTs);
+  const ran = await replicator.migrate(migrations());
+  if (ran.length > 0) log(`D1 migrated: ${ran.join(', ')}`);
+
+  fresh(opts.file);
+  const rt = new Runtime({ file: opts.file, replicator, busyTimeoutMs: opts.busyTimeoutMs, onFatal: opts.onFatal });
+  const w = rt.writer;
+  const objects = await opts.transport.query<{ type: string; name: string; tbl_name: string; sql: string }>(
+    `SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY rowid`,
+  );
+  const keep = objects.filter(
+    (o) => !o.name.startsWith('sqlite_') && !o.name.startsWith('_cf_') && !D1_ONLY_TABLES.has(o.name) && !D1_ONLY_TABLES.has(o.tbl_name) && !o.name.startsWith('_g_apply_'),
+  );
+  w.exec('PRAGMA foreign_keys = OFF');
+  for (const o of keep.filter((o) => o.type === 'table')) w.exec(o.sql);
+
+  const started = Date.now();
+  let rows = 0;
+  const insert = w.transaction((table: string, columns: string[], chunk: string) => {
+    w.prepare(`INSERT INTO ${quoteIdent(table)} (${columns.map(quoteIdent).join(', ')}) SELECT ${columns.map((c) => `json_extract(value, '$.${JSON.stringify(c).replace(/'/g, "''")}')`).join(', ')} FROM json_each(?)`).run(chunk);
   });
-  const db = drizzle(client, { schema });
-  return { db, close: () => client.end({ timeout: 5 }) };
+  for (const t of tables()) {
+    let after = 0;
+    for (;;) {
+      const page = await opts.transport.query<{ r: number; j: string }>(
+        `SELECT rowid AS r, json_object(${t.columns.map((c) => `'${c}', ${quoteIdent(c)}`).join(', ')}) AS j FROM ${quoteIdent(t.name)} WHERE rowid > ? ORDER BY rowid LIMIT ${PAGE}`,
+        [after],
+      );
+      if (page.length === 0) break;
+      insert(t.name, t.columns, `[${page.map((p) => p.j).join(',')}]`);
+      rows += page.length;
+      after = Number(page[page.length - 1]!.r);
+      if (page.length < PAGE) break;
+    }
+  }
+  for (const o of keep.filter((o) => o.type === 'index')) w.exec(o.sql);
+  for (const o of keep.filter((o) => o.type === 'trigger')) w.exec(o.sql);
+  w.exec('PRAGMA foreign_keys = ON');
+  addLocalTriggers(rt);
+  verifyLocalCopy(rt);
+  log(`local copy loaded: ${rows} rows in ${Date.now() - started} ms`);
+  return { db: rt.db, runtime: rt, replicator, close: async () => rt.close() };
+}
+
+/** Refuse to serve from a copy that isn't internally consistent. */
+export function verifyLocalCopy(rt: Runtime): void {
+  const w = rt.writer;
+  const fk = w.prepare('PRAGMA foreign_key_check').all();
+  if (fk.length > 0) throw new ReplicationFatal(`foreign key check failed: ${JSON.stringify(fk.slice(0, 3))}`);
+  const ok = w.prepare('PRAGMA quick_check').pluck().get();
+  if (ok !== 'ok') throw new ReplicationFatal(`integrity check failed: ${ok}`);
+  const drift = w
+    .prepare(`SELECT a.id FROM ledger_accounts a WHERE a.balance <> (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e WHERE e.account_id = a.id) LIMIT 1`)
+    .all();
+  if (drift.length > 0) throw new ReplicationFatal(`ledger account ${JSON.stringify(drift[0])} balance isn't the sum of its entries`);
+  const unbalanced = w
+    .prepare(
+      `SELECT t.id FROM ledger_transactions t WHERE (SELECT count(*) FROM ledger_entries e WHERE e.transaction_id = t.id) < 2 OR (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e WHERE e.transaction_id = t.id) <> 0 LIMIT 1`,
+    )
+    .all();
+  if (unbalanced.length > 0) throw new ReplicationFatal(`ledger transaction ${JSON.stringify(unbalanced[0])} is unbalanced`);
+  void LEDGER_UNBALANCED;
 }

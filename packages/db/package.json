@@ -7,19 +7,20 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./testing": "./src/testing.ts",
-    "./migrate": "./src/migrate.ts"
+    "./ddl": "./src/ddl.ts",
+    "./replication": "./src/replication.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",
-    "migrate": "tsx --env-file-if-exists=../../.env src/migrate-cli.ts",
-    "migrate:test": "tsx --env-file-if-exists=../../.env src/migrate-cli.ts --test",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "dependencies": {
-    "drizzle-orm": "0.45.4",
-    "postgres": "^4.1.0"
+    "better-sqlite3": "^12.11.1",
+    "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "drizzle-kit": "0.31.11"
   }
 }

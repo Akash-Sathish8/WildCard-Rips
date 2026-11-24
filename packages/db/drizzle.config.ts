@@ -1,9 +1,9 @@
 import { defineConfig } from 'drizzle-kit';
 
+// SQLite (the API's local working copy and Cloudflare D1). The Postgres history is in pg-archive/.
 export default defineConfig({
-  dialect: 'postgresql',
+  dialect: 'sqlite',
   schema: './src/schema.ts',
   out: './migrations',
-  dbCredentials: { url: process.env.DATABASE_URL ?? 'postgres://localhost:5432/rip_dev' },
   strict: true,
 });

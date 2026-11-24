@@ -1,25 +1,47 @@
-import postgres from 'postgres';
-import { createDb, type DbHandle } from './index';
-import { resetDatabase } from './migrate';
+/**
+ * Test databases: each is a fresh local SQLite file (no D1). `truncateAll` empties every database
+ * this process created, as TRUNCATE did on Postgres (append-only guards included).
+ */
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openLocal, type DbHandle } from './index';
+import type { Replicator } from './replication';
+import type { Runtime } from './runtime';
 
-export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/rip_test';
+const live = new Set<Runtime>();
 
-export { resetDatabase };
-
-/** Every table except migration bookkeeping, in an order TRUNCATE ... CASCADE accepts. */
-export async function truncateAll(url = TEST_DATABASE_URL): Promise<void> {
-  const client = postgres(url, { max: 1, onnotice: () => {} });
-  try {
-    const rows = await client<{ tablename: string }[]>`
-      SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
-    if (rows.length === 0) return;
-    const list = rows.map((r) => `"public"."${r.tablename}"`).join(', ');
-    await client.unsafe(`TRUNCATE ${list} RESTART IDENTITY CASCADE`);
-  } finally {
-    await client.end({ timeout: 5 });
-  }
+export function testDbFile(): string {
+  return join(mkdtempSync(join(tmpdir(), 'rip-test-')), 'db.sqlite');
 }
 
-export function createTestDb(opts: { max?: number } = {}): DbHandle {
-  return createDb(TEST_DATABASE_URL, opts);
+export function createTestDb(opts: { replicator?: Replicator | null; busyTimeoutMs?: number } = {}): DbHandle {
+  const h = openLocal({ file: testDbFile(), replicator: opts.replicator ?? null, busyTimeoutMs: opts.busyTimeoutMs ?? 30_000 });
+  live.add(h.runtime);
+  return {
+    ...h,
+    close: async () => {
+      live.delete(h.runtime);
+      await h.close();
+    },
+  };
+}
+
+/** Empty every table of every open test database (system accounts included, as before). */
+export async function truncateAll(): Promise<void> {
+  for (const rt of live) emptyAll(rt);
+}
+
+export function emptyAll(rt: Runtime): void {
+  const w = rt.writer;
+  const triggers = w.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger'`).all() as Array<{ name: string; sql: string }>;
+  const tables = w.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'`).pluck().all() as string[];
+  w.pragma('foreign_keys = OFF');
+  w.transaction(() => {
+    for (const t of triggers) w.exec(`DROP TRIGGER "${t.name}"`);
+    for (const t of tables) w.exec(`DELETE FROM "${t}"`);
+    if (w.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'`).get()) w.exec(`DELETE FROM sqlite_sequence`);
+    for (const t of triggers) w.exec(t.sql);
+  })();
+  w.pragma('foreign_keys = ON');
 }

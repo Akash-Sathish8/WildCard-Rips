@@ -1,117 +1,19 @@
 {
   "version": "7",
-  "dialect": "postgresql",
+  "dialect": "sqlite",
   "entries": [
     {
       "idx": 0,
-      "version": "7",
-      "when": 1794020973930,
+      "version": "6",
+      "when": 1795562303438,
       "tag": "0000_init",
       "breakpoints": true
     },
     {
       "idx": 1,
-      "version": "7",
-      "when": 1794020994146,
-      "tag": "0001_ledger_guards",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1794247521216,
-      "tag": "0002_pack_audience",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1794252667695,
-      "tag": "0003_onboarding",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1794256733583,
-      "tag": "0004_account_deletion",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1794367174649,
-      "tag": "0005_signup_and_usernames",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1794510495549,
-      "tag": "0006_shipping_withdrawals",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1794541913556,
-      "tag": "0007_web_launch",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1794542327443,
-      "tag": "0008_item_photo_credit",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1794780058414,
-      "tag": "0009_payout_provider_account",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "7",
-      "when": 1795217324357,
-      "tag": "0010_product_prices",
-      "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "7",
-      "when": 1795285785249,
-      "tag": "0011_pack_shelf",
-      "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "7",
-      "when": 1795292913271,
-      "tag": "0012_volatility",
-      "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "7",
-      "when": 1795300159779,
-      "tag": "0013_money_integrity",
-      "breakpoints": true
-    },
-    {
-      "idx": 14,
-      "version": "7",
-      "when": 1795488932557,
-      "tag": "0014_category_flags",
-      "breakpoints": true
-    },
-    {
-      "idx": 15,
-      "version": "7",
-      "when": 1795544536841,
-      "tag": "0015_usdc_rail",
+      "version": "6",
+      "when": 1795562339801,
+      "tag": "0001_guards",
       "breakpoints": true
     }
   ]

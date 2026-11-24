@@ -17,6 +17,7 @@ const REGION = { 'x-dev-region': 'US-NC' };
 const stats = new Map<string, number>();
 const bump = (k: string) => stats.set(k, (stats.get(k) ?? 0) + 1);
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose JSON from many endpoints
 async function call(token: string | null, method: string, path: string, body?: unknown, idem?: string): Promise<{ status: number; json: any }> {
   const headers: Record<string, string> = { ...REGION };
   if (token) headers.authorization = `Bearer ${token}`;

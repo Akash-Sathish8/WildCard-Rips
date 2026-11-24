@@ -5,7 +5,7 @@ import { schema } from '@rip/db';
 import { inTransaction, runtimeOf } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';

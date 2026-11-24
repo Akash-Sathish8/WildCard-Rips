@@ -88,7 +88,7 @@ describe('parseFeedCsv', () => {
 });
 
 describe('repriceAndRebalance', () => {
-  const env = makeEnv({ poolSize: 20 });
+  const env = makeEnv();
   afterAll(() => env.handle.close());
   beforeEach(async () => {
     await resetData(env);

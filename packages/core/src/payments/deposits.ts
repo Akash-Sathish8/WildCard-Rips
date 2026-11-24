@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { and, eq, gt, gte, isNull, lt, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
@@ -229,7 +230,7 @@ const OFFSETS = Array.from({ length: 99 }, (_, i) => BigInt(i + 1));
  * closed: a player who sends twice must never pay into someone else's deposit). Serialized by a
  * transaction lock, and the partial unique index on open USDC amounts backs it up.
  */
-export async function allocateUniqueAmount(tx: Tx, requested: Cents, now: Date, random: () => number = Math.random): Promise<Cents> {
+export async function allocateUniqueAmount(tx: Tx, requested: Cents, now: Date, random: () => number = () => randomInt(0, 2 ** 32) / 2 ** 32): Promise<Cents> {
   // No lock needed: transactions run one at a time (see @rip/db), so no two allocate at once.
   const since = new Date(now.getTime() - USDC_MATCH_WINDOW_MS);
   let base = ((requested + 99n) / 100n) * 100n;

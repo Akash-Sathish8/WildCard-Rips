@@ -16,7 +16,7 @@ import {
 } from '../src/index';
 import { GEO_NC, createActivePack, createItems, createUser, idem, makeEnv, resetData } from './helpers';
 
-const env = makeEnv({ poolSize: 10 });
+const env = makeEnv();
 afterAll(() => env.handle.close());
 beforeEach(() => resetData(env));
 

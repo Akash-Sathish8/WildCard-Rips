@@ -71,7 +71,7 @@
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
-import { rawAll, rawRun, schema } from '@rip/db';
+import { rawRun, schema } from '@rip/db';
 import {
   assertNoHold,
   blockUser,

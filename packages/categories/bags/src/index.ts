@@ -117,8 +117,8 @@ export function createBagsPlugin(deps: BagsPluginDeps = {}): CategoryPlugin<BagA
     buybackPolicy: DEFAULT_BUYBACK_POLICY,
 
     shippingRules: {
-      insuranceRequired: true,
-      signatureRequiredAboveCents: 50_000n,
+      insuranceRequired: false,
+      signatureRequiredAboveCents: null,
       hazmat: false,
       blockedShipRegions: [],
     },

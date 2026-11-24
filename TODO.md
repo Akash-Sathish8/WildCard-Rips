@@ -92,8 +92,7 @@ To ship dark (in this order, once the database is back):
 
 To launch one: `ops flag:set category:makeup '*' on` (no deploy). `ops flag:list` shows the state.
 Prices: `ops reprice --feed tools/catalog/data/makeup-feed.csv --category makeup` (a fresh harvest
-writes a new feed). Fulfilment = buy at the retailer on demand and ship to the winner; bags
-insured, signature over $500.
+writes a new feed). Fulfilment = buy at the retailer on demand and ship to the winner (no insurance or signature rule).
 
 ## Plug-and-play categories (built 2026-11-21, uncommitted on `feat/vault-v4`)
 

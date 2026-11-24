@@ -29,11 +29,11 @@ runCategoryPluginContract(() => createBagsPlugin({ blockedSkus: ['BLOCKED-1'] })
 });
 
 describe('bags', () => {
-  it('ships hidden, on the For Her shelf, insured with a signature over $500', () => {
+  it('ships hidden, on the For Her shelf, with no insurance or signature rule', () => {
     const plugin = createBagsPlugin();
     expect(plugin.defaultEnabled).toBe(false);
     expect(categoryManifest(plugin).shelves).toEqual([{ id: 'her', label: 'For Her', palette: 'rose' }]);
-    expect(plugin.shippingRules).toMatchObject({ insuranceRequired: true, signatureRequiredAboveCents: 50_000n, hazmat: false });
+    expect(plugin.shippingRules).toMatchObject({ insuranceRequired: false, signatureRequiredAboveCents: null, hazmat: false });
   });
 
   it('lays out a wide card from the photo and draws a tote until it loads', () => {

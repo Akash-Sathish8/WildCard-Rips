@@ -63,6 +63,38 @@ is the original solver, unchanged). Weights in `pool_entries.weight` / `weight_s
 - [ ] Counsel: a player-chosen risk level is the kind of thing they flagged as slot-like (ships on, Akash's call 2026-11-21).
 - [ ] Web e2e not re-run; unit/API/iOS tests pass.
 
+## Makeup + Bags (built 2026-11-24, branch `feat/categories`, hidden behind flags)
+
+Code is done and tested locally (web, iOS, API). NOT in production yet: the prod database
+(Neon) was over its plan quota on 2026-11-24 (api.ripwildcard.com answered 503), so nothing
+was deployed.
+
+- Makeup: 258 products (Sephora + Ulta), packs $15 / $25 / $50 / $100. Bags: 233 new designer
+  bags and small leather goods (Nordstrom), packs $100 / $250 / $1,000 / $2,500 (Deuce raised
+  from $50: no designer piece under $68). All 8 packs solve Classic 90 / Steady 88 / Wild 92.
+- Both ship hidden (`defaultEnabled: false`): only admins and people given the flag see them.
+  For Her gets a category row (Fragrances · Makeup · Bags) once someone has a second category.
+- Rebuild a catalog: `python3 tools/catalog/build_category.py makeup|bags` (harvests in
+  tools/catalog/data/, gitignored; photos into BottlesDev, then `tools/images/manifest.py`).
+- iOS mock mode only knows fragrances: test the new categories against a local API
+  (`RIP_API_MODE=live RIP_API_BASE_URL=http://localhost:4420`, see CategoryRowUITests).
+
+To ship dark (in this order, once the database is back):
+1. Back up prod (CSV per table, as on 11/23).
+2. `pnpm db:migrate` against prod (0014: feature_flag_users, additive).
+3. Deploy the API (`apps/api/deploy`, wrangler). Before seeding: the old API doesn't know these
+   categories and its reprice job would error on their packs.
+4. Upload only the new photos to R2 (`dev/makeup-*`, `dev/bags-*` in docs/bottle-images.json).
+5. `IMAGE_BASE_URL=https://img.ripwildcard.com/bottles pnpm db:seed` against prod (adds only the
+   8 new pack slugs).
+6. `tools/deploy/web.sh`; TestFlight build with the category row.
+7. `ops user:role <akash's email> admin` (or `ops flag:user <email> category:makeup on`) to see them.
+
+To launch one: `ops flag:set category:makeup '*' on` (no deploy). `ops flag:list` shows the state.
+Prices: `ops reprice --feed tools/catalog/data/makeup-feed.csv --category makeup` (a fresh harvest
+writes a new feed). Fulfilment = buy at the retailer on demand and ship to the winner; bags
+insured, signature over $500.
+
 ## Plug-and-play categories (built 2026-11-21, uncommitted on `feat/vault-v4`)
 
 Adding a product type = `pnpm new:category <id> "<Name>" <noun> <nouns>`, fill in the new folder,

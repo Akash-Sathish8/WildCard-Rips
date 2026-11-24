@@ -93,7 +93,7 @@ private func settle() {
     Thread.sleep(forTimeInterval: 0.8)
 }
 
-private extension XCUIApplication {
+extension XCUIApplication {
     /// The state menu builds its rows lazily, so scroll until the state shows up.
     func pickState(_ name: String) {
         let row = buttons[name]
@@ -108,7 +108,7 @@ private extension XCUIApplication {
     }
 }
 
-private extension XCUIElementQuery {
+extension XCUIElementQuery {
     /// An element by its label, ignoring case: the brand's buttons set their titles in caps
     /// (Russo One, `.textCase(.uppercase)`), and SwiftUI reports the label as drawn.
     func named(_ label: String) -> XCUIElement {
@@ -116,7 +116,7 @@ private extension XCUIElementQuery {
     }
 }
 
-private extension XCUIElement {
+extension XCUIElement {
     /// A Form switch: tap the switch itself (its right end), not the label.
     func turnOn() {
         XCTAssertTrue(waitForExistence(timeout: 5))

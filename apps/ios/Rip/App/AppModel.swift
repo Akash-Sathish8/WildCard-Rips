@@ -75,6 +75,7 @@ final class AppModel {
         guard phase == .signedIn || phase == .onboarding || phase == .unreachable else { return }
         user = nil
         balance = .zero
+        categories = []
         phase = .signedOut
     }
 
@@ -115,7 +116,10 @@ final class AppModel {
 
     func didSignIn(_ user: User) async {
         self.user = user
+        // Categories are per person now (a hidden category is on for testers and admins).
+        async let manifests: Void = loadCategories(force: true)
         await refresh()
+        await manifests
         if phase == .signedOut || phase == .launching { phase = Self.phase(for: user) }
     }
 

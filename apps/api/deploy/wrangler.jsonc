@@ -56,8 +56,8 @@
     // USDC on Solana into Wildcard Inc.'s Altitude account (Account 1). The address is pinned in
     // packages/core/src/payments/solana.ts and must match it here. tools/launch/usdc-on.sh flips
     // USDC_DEPOSITS/USDC_PAYOUTS to "on" via tools/launch/usdc-on.sh.
-    "USDC_DEPOSITS": "off",
-    "USDC_PAYOUTS": "off",
+    "USDC_DEPOSITS": "on",
+    "USDC_PAYOUTS": "on",
     "USDC_RECEIVE_ADDRESS": "RCQnqnF5zhotUEByBL5KMtXwib6Bx2DGj9UDqCVyNpu",
     "USDC_DISPLAY": "owner",
     "COINFLOW_ENV": "production",
@@ -102,8 +102,8 @@
         "PAYOUTS_PROVIDER": "fake",
         "KYC_PROVIDER": "fake",
         "WITHDRAWALS_ENABLED": "true",
-        "USDC_DEPOSITS": "off",
-        "USDC_PAYOUTS": "off"
+        "USDC_DEPOSITS": "on",
+        "USDC_PAYOUTS": "on"
       }
     }
   }

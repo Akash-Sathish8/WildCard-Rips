@@ -394,6 +394,48 @@ export const chainCursors = sqliteTable('chain_cursors', {
   updatedAt: ts('updated_at').notNull().default(NOW_MS),
 });
 
+/**
+ * Solana wallets a player proved they hold (signed a message with the wallet's key). USDC sent from a
+ * linked wallet is credited to that player whatever the amount, so they skip the exact-amount step.
+ * Only self-custody wallets can link: an exchange or Cash App can't sign, and their shared sending
+ * addresses must never be tied to one player.
+ */
+export const linkedWallets = sqliteTable(
+  'linked_wallets',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** The wallet (owner) address, base58. One player per wallet. */
+    address: text('address').notNull().unique(),
+    /** The signed message and signature that proved it (kept as evidence). */
+    message: text('message').notNull(),
+    signature: text('signature').notNull(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
+  },
+  (t) => [index('linked_wallets_user_idx').on(t.userId)],
+);
+
+/**
+ * One attempt to link a wallet: a single-use code (stored hashed) that lets a page without the
+ * player's session (a wallet's in-app browser, opened from the iOS app) ask for and return a
+ * signature for that player. Expires after 15 minutes.
+ */
+export const walletLinkRequests = sqliteTable('wallet_link_requests', {
+  id: id(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  tokenHash: text('token_hash').notNull().unique(),
+  /** Set when the page names the wallet; the message it must sign. */
+  address: text('address'),
+  message: text('message'),
+  expiresAt: ts('expires_at').notNull(),
+  usedAt: ts('used_at'),
+  createdAt: ts('created_at').notNull().default(NOW_MS),
+});
+
 /** Where a player's withdrawals go. No row: a bank transfer (details by email), as before. */
 export const payoutDestinations = sqliteTable(
   'payout_destinations',

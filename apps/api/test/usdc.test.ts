@@ -1,4 +1,5 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID, sign as nodeSign } from 'node:crypto';
+import { base58 } from '@scure/base';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { eq, sql } from 'drizzle-orm';
@@ -28,7 +29,7 @@ import { creditUnmatched, ignoreUnmatched, markRefunded } from '../src/usdc-ops'
 import { noPayments } from '../src/providers';
 import { PUBLIC_SOLANA_RPCS, httpSolanaRpc, rpcHost } from '../src/solana-rpc';
 import { testIdentity } from './identity-keys';
-import { FakeCluster, randomAddress, randomSignature } from './solana-fakes';
+import { FakeCluster, makeTx, randomAddress, randomSignature } from './solana-fakes';
 
 // USDC on Solana into the Altitude account: unique amounts, the watcher, ops by hand, USDC payouts.
 
@@ -120,6 +121,8 @@ beforeAll(async () => {
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
     web: { origins: ['http://localhost:5173'], secure: false },
+    // Many sign-ups from one test IP.
+    emailAuthPerIp: 1000,
     logger: false,
   });
   const [admin] = await handle.db.insert(schema.users).values({ email: 'admin@rip.local', role: 'admin' }).returning();
@@ -652,5 +655,147 @@ describe('USDC settings', () => {
     expect(hits.at(-1)).toBe('up.example');
     expect(hits.length).toBe(4);
     expect(rpcHost('https://mainnet.helius-rpc.com/?api-key=secret,https://solana-rpc.publicnode.com')).toBe('mainnet.helius-rpc.com,solana-rpc.publicnode.com');
+  });
+});
+
+describe('Linked wallets: sign once, then any amount from that wallet is yours', () => {
+  /** A real ed25519 wallet (node:crypto), like Phantom holds. */
+  function wallet() {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+    return { address: base58.encode(raw), sign: (msg: string) => nodeSign(null, Buffer.from(msg, 'utf8'), privateKey).toString('base64') };
+  }
+  async function link(p: Player, w = wallet()) {
+    const start = await app.inject({ method: 'POST', url: '/wallet/linked-wallets/start', headers: p.h() });
+    expect(start.statusCode, start.body).toBe(200);
+    const { token, url } = start.json() as { token: string; url: string };
+    expect(url).toBe(`http://localhost:5173/link-wallet#t=${token}`);
+    const ch = await app.inject({ method: 'POST', url: '/wallet/link/challenge', payload: { token, address: w.address } });
+    expect(ch.statusCode, ch.body).toBe(200);
+    const { message } = ch.json() as { message: string };
+    expect(message).toContain(`Wallet: ${w.address}`);
+    const done = await app.inject({ method: 'POST', url: '/wallet/link/complete', payload: { token, signature: w.sign(message) } });
+    expect(done.statusCode, done.body).toBe(200);
+    return { ...w, token };
+  }
+
+  it('links a wallet with a valid signature, and lists it on the wallet', async () => {
+    const p = await signUp();
+    const w = await link(p);
+    const wal = (await app.inject({ method: 'GET', url: '/wallet', headers: p.h() })).json();
+    expect(wal.walletLinking).toBe(true);
+    expect(wal.linkedWallets.map((x: { address: string }) => x.address)).toEqual([w.address]);
+    expect(wal.usdcReceive).toEqual({ network: 'solana', token: 'USDC', mint: USDC_MINT_MAINNET, address: ALTITUDE_USDC_OWNER });
+    // The code is single-use.
+    const again = await app.inject({ method: 'POST', url: '/wallet/link/challenge', payload: { token: w.token, address: w.address } });
+    expect(again.statusCode).toBe(409);
+  });
+
+  it('refuses a wrong signature, a stale code, a vault address and a wallet linked elsewhere', async () => {
+    const p = await signUp();
+    const w = wallet();
+    const other = wallet();
+    const start = async () => (await app.inject({ method: 'POST', url: '/wallet/linked-wallets/start', headers: p.h() })).json().token as string;
+    // Signed by a different key.
+    let token = await start();
+    let { message } = (await app.inject({ method: 'POST', url: '/wallet/link/challenge', payload: { token, address: w.address } })).json();
+    let res = await app.inject({ method: 'POST', url: '/wallet/link/complete', payload: { token, signature: other.sign(message) } });
+    expect(res.statusCode).toBe(400);
+    // Right key, different message.
+    res = await app.inject({ method: 'POST', url: '/wallet/link/complete', payload: { token, signature: w.sign(`${message}\nextra`) } });
+    expect(res.statusCode).toBe(400);
+    // Expired.
+    token = await start();
+    ({ message } = (await app.inject({ method: 'POST', url: '/wallet/link/challenge', payload: { token, address: w.address } })).json());
+    now = new Date(now.getTime() + 16 * 60_000);
+    res = await app.inject({ method: 'POST', url: '/wallet/link/complete', payload: { token, signature: w.sign(message) } });
+    expect(res.statusCode).toBe(409);
+    // Wildcard's own vault (off the curve: nobody holds a key) and garbage.
+    token = await start();
+    res = await app.inject({ method: 'POST', url: '/wallet/link/challenge', payload: { token, address: ALTITUDE_USDC_OWNER } });
+    expect(res.statusCode).toBe(400);
+    res = await app.inject({ method: 'POST', url: '/wallet/link/challenge', payload: { token, address: 'x'.repeat(40) } });
+    expect(res.statusCode).toBe(400);
+    // Someone else's wallet.
+    const q = await signUp();
+    await link(q, other);
+    res = await app.inject({ method: 'POST', url: '/wallet/link/challenge', payload: { token, address: other.address } });
+    expect(res.statusCode).toBe(409);
+    expect((await app.inject({ method: 'GET', url: '/wallet', headers: p.h() })).json().linkedWallets).toEqual([]);
+  });
+
+  it('credits any amount sent from a linked wallet, once', async () => {
+    const p = await signUp();
+    const w = await link(p);
+    const before = await balance(p);
+    const sig = chain.send(3700n * 10_000n, { from: w.address });
+    // "I've sent it" reads the chain now.
+    const check = await app.inject({ method: 'POST', url: '/wallet/usdc/check', headers: p.h() });
+    expect(BigInt(check.json().balanceCents)).toBe(before + 3700n);
+    await watcher.pass();
+    expect(await balance(p)).toBe(before + 3700n);
+    const t = (await transfer(sig))!;
+    expect(t.status).toBe('credited');
+    const d = await dep(t.depositId!);
+    expect(d).toMatchObject({ userId: p.id, provider: 'usdc', amountCents: 3700n, status: 'succeeded', providerRef: sig });
+    expect(alerts.filter((a) => a.code === 'USDC_UNMATCHED')).toEqual([]);
+    await invariantsOk();
+  });
+
+  it("a linked wallet paying its own player's exact amount credits that deposit", async () => {
+    const p = await signUp();
+    const w = await link(p);
+    const d = await depositUsdc(p, '2500');
+    const sig = chain.send(micro(d.deposit.amountCents), { from: w.address });
+    await watcher.pass();
+    expect((await transfer(sig))!.depositId).toBe(d.deposit.id);
+    expect((await dep(d.deposit.id)).status).toBe('succeeded');
+  });
+
+  it("a linked wallet sending another player's exact amount, or a pooled transfer, goes to a person", async () => {
+    const p = await signUp();
+    const q = await signUp();
+    const w = await link(p);
+    const before = await balance(p);
+    const d = await depositUsdc(q, '1500');
+    const sig = chain.send(micro(d.deposit.amountCents), { from: w.address });
+    await watcher.pass();
+    expect((await transfer(sig))!.status).toBe('unmatched');
+    expect((await dep(d.deposit.id)).status).toBe('pending');
+    expect(alerts.some((a) => a.code === 'USDC_UNMATCHED' && /another player's open deposit/.test(a.message))).toBe(true);
+
+    // Two senders in one transaction (the linked wallet and a stranger): not credited by sender.
+    const before2 = chain.balance();
+    const pooled = chain.add(
+      makeTx({
+        signature: randomSignature(),
+        slot: 99_999,
+        blockTime: now,
+        moves: [
+          { account: randomAddress(), owner: w.address, mint: cfg.mint, pre: 10_000_000_000n, post: 10_000_000_000n - 20_000_000n },
+          { account: randomAddress(), owner: randomAddress(), mint: cfg.mint, pre: 10_000_000_000n, post: 10_000_000_000n - 30_000_000n },
+          { account: cfg.account, owner: cfg.owner, mint: cfg.mint, pre: before2, post: before2 + 50_000_000n },
+        ],
+      }),
+      [cfg.account],
+    );
+    await watcher.pass();
+    expect((await transfer(pooled))!.status).toBe('unmatched');
+    expect(await balance(p)).toBe(before);
+  });
+
+  it('over the per-deposit maximum goes to a person; after unlinking, the wallet is a stranger again', async () => {
+    const p = await signUp();
+    const w = await link(p);
+    const big = chain.send(250_001n * 10_000n, { from: w.address });
+    await watcher.pass();
+    expect((await transfer(big))!.status).toBe('unmatched');
+    const un = await app.inject({ method: 'DELETE', url: `/wallet/linked-wallets/${w.address}`, headers: p.h() });
+    expect(un.statusCode, un.body).toBe(200);
+    const before = await balance(p);
+    const sig = chain.send(4200n * 10_000n, { from: w.address });
+    await watcher.pass();
+    expect((await transfer(sig))!.status).toBe('unmatched');
+    expect(await balance(p)).toBe(before);
   });
 });

@@ -25,6 +25,11 @@ import {
   sellBack,
   setClientSeed,
   startDeposit,
+  startWalletLink,
+  walletLinkChallenge,
+  completeWalletLink,
+  listLinkedWallets,
+  unlinkWallet,
   vaultPull,
   shipQuote,
   requestShipment,
@@ -707,6 +712,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       // Where withdrawals can go: 'bank' always; 'usdc_solana' when USDC payouts are on.
       payoutMethods: payoutMethods(),
       payoutDestination: await payoutDestinationDto(user.id),
+      // Wallets the player linked (signed for): USDC sent from them is credited at any amount.
+      walletLinking: usdcDeposits !== null,
+      // Where USDC goes (the same address every deposit shows): for sending from a linked wallet.
+      usdcReceive: usdcDeposits ? { network: 'solana', token: 'USDC', mint: usdcDeposits.cfg.mint, address: usdcDeposits.cfg.display === 'ata' ? usdcDeposits.cfg.account : usdcDeposits.cfg.owner } : null,
+      linkedWallets: usdcDeposits ? (await listLinkedWallets(ctx, user.id)).map((w) => ({ address: w.address, linkedAt: w.createdAt.toISOString() })) : [],
       // How withdrawals are paid: 'manual' means ops send a bank transfer.
       payoutMode: payouts.name,
       // Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' means ops check it by email.
@@ -820,6 +830,57 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
     return { url: await payouts.payoutAccountLinkUrl(user.id, clientKind(req)) };
+  });
+
+  // Link a self-custody wallet (Phantom, Solflare, …) by signing a message with it; after that, USDC
+  // sent from it is credited at any amount (see packages/core/src/payments/linked-wallets.ts).
+  // 1. Signed in: a single-use code and the page that asks the wallet to sign (opened in place on
+  //    the web, or inside the wallet app's browser from the iOS app).
+  const linkRules = () => {
+    const cfg = usdcDeposits!.cfg;
+    const site = web.origins[0] ? new URL(web.origins[0]).host : 'app.ripwildcard.com';
+    return { site, refuse: new Set([cfg.owner, cfg.account, ...cfg.ignoreSenders]) };
+  };
+  const linkPerIp = ipLimit('wallet-link');
+  app.post('/wallet/linked-wallets/start', async (req) => {
+    const user = requireUser(req);
+    if (!usdcDeposits) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
+    await requireProfile(ctx.db, user);
+    requireCurrentTerms(user);
+    await assertNoHold(ctx.db, user.id, 'self');
+    await assertRegionAllows(ctx, await geoOf(req), { feature: 'deposits' });
+    const missing = await detailsNeededToDeposit(ctx.db, user, await addressFor(ctx.db, user.id));
+    if (missing.length > 0) throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
+    const { token, expiresAt } = await startWalletLink(ctx, user.id);
+    const origin = web.origins[0] ?? 'https://app.ripwildcard.com';
+    // The code rides in the fragment: never sent to a server, so never in a log.
+    return { token, expiresAt: expiresAt.toISOString(), url: `${origin}/link-wallet#t=${token}` };
+  });
+  // 2. The page (no session needed: the code is the authority) names the wallet, gets the message.
+  app.post(
+    '/wallet/link/challenge',
+    { schema: { body: z.object({ token: z.string().min(20).max(100), address: z.string().trim().min(32).max(44) }) } },
+    async (req) => {
+      await linkPerIp(req);
+      if (!usdcDeposits) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
+      return walletLinkChallenge(ctx, linkRules(), req.body.token, req.body.address);
+    },
+  );
+  // 3. The wallet's signature of that message: links the wallet.
+  app.post(
+    '/wallet/link/complete',
+    { schema: { body: z.object({ token: z.string().min(20).max(100), signature: z.string().min(80).max(100) }) } },
+    async (req) => {
+      await linkPerIp(req);
+      if (!usdcDeposits) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
+      const w = await completeWalletLink(ctx, linkRules(), req.body.token, req.body.signature);
+      return { address: w.address, linkedAt: w.createdAt.toISOString() };
+    },
+  );
+  app.delete('/wallet/linked-wallets/:address', { schema: { params: z.object({ address: z.string().min(32).max(44) }) } }, async (req) => {
+    const user = requireUser(req);
+    await unlinkWallet(ctx, user.id, req.params.address);
+    return { ok: true };
   });
 
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.enum(['card', 'usdc']).optional() }) } }, async (req) => {
@@ -961,6 +1022,19 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     }
     const [fresh] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, dep.id));
     return { deposit: depositDto(fresh!), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+  });
+
+  // "I've sent it" from a linked wallet (no deposit to name): read the chain now, answer the balance.
+  app.post('/wallet/usdc/check', async (req) => {
+    const user = requireUser(req);
+    const watcher = usdcDeposits?.watcher;
+    const now = Date.now();
+    if (watcher && now - (lastCheck.get(user.id) ?? 0) > 5_000) {
+      lastCheck.set(user.id, now);
+      if (lastCheck.size > 10_000) lastCheck.clear();
+      await Promise.race([watcher.pass().catch(() => null), new Promise((r) => setTimeout(r, 8_000))]);
+    }
+    return { balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
 
   // Whether the USDC watcher is keeping up (no secrets: for the launch script and uptime checks).

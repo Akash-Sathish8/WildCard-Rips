@@ -184,6 +184,10 @@ final class LiveAPIClient: APIClient {
 
     func checkDeposit(id: String) async throws -> DepositStatusResponse { try await send("POST", "/wallet/deposits/\(id)/check") }
 
+    func startWalletLink() async throws -> WalletLinkStart { try await send("POST", "/wallet/linked-wallets/start") }
+
+    func checkUsdc() async throws -> BalanceResponse { try await send("POST", "/wallet/usdc/check") }
+
     func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination {
         var body = ["method": method]
         if let address { body["address"] = address }

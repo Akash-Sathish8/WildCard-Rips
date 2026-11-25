@@ -15,6 +15,13 @@
       "when": 1795562908798,
       "tag": "0001_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795571836721,
+      "tag": "0002_linked_wallets",
+      "breakpoints": true
     }
   ]
 }

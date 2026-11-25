@@ -13,6 +13,7 @@ import type {
   DepositMethod,
   PayoutMethod,
   UsdcInstructions,
+  LinkedWallet,
   IdentitySession,
   ItemCard,
   Me,
@@ -187,6 +188,15 @@ export const api = {
       body: method ? { amountCents, method } : { amountCents },
       idempotencyKey,
     }),
+  /** Link a wallet, step 1 (signed in): a single-use code and the page that asks the wallet to sign. */
+  startWalletLink: () => send<{ token: string; expiresAt: string; url: string }>('POST', '/wallet/linked-wallets/start', { body: {} }),
+  /** Step 2 (the code is the authority): the exact message this wallet must sign. */
+  walletLinkChallenge: (token: string, address: string) => send<{ message: string }>('POST', '/wallet/link/challenge', { body: { token, address } }),
+  /** Step 3: the signature (base64). Links the wallet. */
+  walletLinkComplete: (token: string, signature: string) => send<LinkedWallet>('POST', '/wallet/link/complete', { body: { token, signature } }),
+  unlinkWallet: (address: string) => send<{ ok: true }>('DELETE', `/wallet/linked-wallets/${address}`),
+  /** "I've sent it" from a linked wallet: the server reads the chain now; answers the balance. */
+  checkUsdc: () => send<{ balanceCents: string }>('POST', '/wallet/usdc/check', { body: {} }),
   /** "I've sent it": the server reads the chain now; answers with the deposit as it stands. */
   checkDeposit: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('POST', `/wallet/deposits/${id}/check`, { body: {} }),
   /** Where withdrawals go. Needs a recent sign-in (REAUTH_REQUIRED otherwise). */

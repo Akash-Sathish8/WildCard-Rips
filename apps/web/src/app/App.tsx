@@ -20,6 +20,7 @@ const WalletView = lazy(() => import('../features/wallet/WalletView'));
 const WalletReturn = lazy(() => import('../features/wallet/WalletReturn'));
 const ProfileView = lazy(() => import('../features/profile/ProfileView'));
 const GoogleCallback = lazy(() => import('../features/auth/GoogleCallback'));
+const LinkWalletPage = lazy(() => import('../features/wallet/LinkWalletPage'));
 
 /** RipApp.swift RootView: one screen per session phase. */
 export function App() {
@@ -29,6 +30,14 @@ export function App() {
     return (
       <Lazy>
         <GoogleCallback />
+      </Lazy>
+    );
+  }
+  // Linking a wallet works without a session (it may open inside a wallet app's browser).
+  if (location.pathname === '/link-wallet') {
+    return (
+      <Lazy>
+        <LinkWalletPage />
       </Lazy>
     );
   }

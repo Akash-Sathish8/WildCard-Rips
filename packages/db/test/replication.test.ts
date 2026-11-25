@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { inTransaction, openReplicated, rawAll, schema, verifyAgainstD1, type DbHandle } from '../src/index';
+import { inTransaction, migrations, openReplicated, rawAll, schema, verifyAgainstD1, type DbHandle } from '../src/index';
 import { tables } from '../src/ddl';
 import { LedgerUnbalanced, type Db } from '../src/runtime';
 import { NotApplied, ReplicationFatal } from '../src/replication';
@@ -62,9 +62,26 @@ describe('local copy + D1', () => {
     const d1 = new FakeD1();
     const h = await boot(d1);
     const names = (d1.db.prepare(`SELECT name FROM _migrations ORDER BY name`).pluck().all() as string[]);
-    expect(names).toEqual(['0000_init', '0001_guards']);
+    expect(names).toEqual(migrations().map((m) => m.name));
     expect((await h.db.select().from(schema.ledgerAccounts)).length).toBe(6);
     same(d1, h);
+    await h.close();
+  });
+
+  it('a deploy with a new migration upgrades a D1 that has data, and the new tables replicate', async () => {
+    const d1 = new FakeD1();
+    let h = await boot(d1, 1);
+    const [user] = await h.db.insert(schema.users).values({ email: `${randomUUID()}@test.local` }).returning();
+    await h.close();
+    // D1 as the previous deploy left it: without 0002 (dropping a table drops its triggers too).
+    d1.db.exec(`DROP TABLE linked_wallets; DROP TABLE wallet_link_requests; DELETE FROM _migrations WHERE name = '0002_linked_wallets'`);
+    h = await boot(d1, 2);
+    expect(d1.db.prepare(`SELECT name FROM _migrations ORDER BY name`).pluck().all()).toEqual(migrations().map((m) => m.name));
+    await h.db.insert(schema.linkedWallets).values({ userId: user!.id, address: 'So1anaWa11et111111111111111111111111111111', message: 'm', signature: 's' });
+    await h.db.insert(schema.walletLinkRequests).values({ userId: user!.id, tokenHash: 'h', expiresAt: new Date() });
+    same(d1, h);
+    // The unique wallet is enforced in D1 too.
+    expect(() => d1.db.prepare(`INSERT INTO linked_wallets (id, user_id, address, message, signature) VALUES ('x', ?, 'So1anaWa11et111111111111111111111111111111', 'm', 's')`).run(user!.id)).toThrow(/UNIQUE/);
     await h.close();
   });
 

@@ -15,8 +15,8 @@ import { useApp } from '../../app/model';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
 import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
 import { CardFields, type CardFieldsHandle } from './CardFields';
-import type { CardForm, DepositMethod, UsdcInstructions } from '../../api/types';
-import { UsdcDeposit } from './UsdcDeposit';
+import type { CardForm, DepositMethod, UsdcInstructions, Wallet } from '../../api/types';
+import { LinkedUsdcDeposit, UsdcDeposit } from './UsdcDeposit';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
 import { missingDetails, type IdentityDetail } from './identityDetails';
 import './wallet.css';
@@ -75,7 +75,7 @@ export function DepositSheet(props: DepositSheetProps) {
 /** No payment processor yet (the API's PAYMENTS_PROVIDER=none): say so instead of asking for an amount. */
 function DepositGate(props: DepositSheetProps & { askDetails: (request: DetailsRequest) => void }) {
   const flags = useQuery({ queryKey: ['wallet-flags'], queryFn: () => api.wallet(), staleTime: 60_000 });
-  if (flags.data?.depositsEnabled !== false) return <DepositBody {...props} methods={flags.data?.depositMethods} />;
+  if (flags.data?.depositsEnabled !== false) return <DepositBody {...props} methods={flags.data?.depositMethods} wallet={flags.data} />;
   const title = props.title ?? 'Add funds';
   return (
     <>
@@ -108,8 +108,13 @@ function DepositBody({
   title = 'Add funds',
   askDetails,
   methods,
-}: DepositSheetProps & { askDetails: (request: DetailsRequest) => void; methods?: DepositMethod[] }) {
+  wallet,
+}: DepositSheetProps & { askDetails: (request: DetailsRequest) => void; methods?: DepositMethod[]; wallet?: Wallet }) {
   const app = useApp();
+  // Wallets the player linked: sending from them needs no exact amount.
+  const linked = wallet?.linkedWallets ?? [];
+  const [exactInstead, setExactInstead] = useState(false);
+  const [linking, setLinking] = useState(false);
   // Older APIs don't list methods: cards only, and the request carries no method.
   const [method, setMethod] = useState<DepositMethod | undefined>(methods?.[0]);
   useEffect(() => {
@@ -244,7 +249,42 @@ function DepositBody({
     }
   };
 
+  /** Link a wallet: the link page asks the wallet to sign (here, or inside the wallet app on a phone). */
+  const linkWallet = async () => {
+    setLinking(true);
+    setError(null);
+    try {
+      const { url } = await api.startWalletLink();
+      window.location.assign(url);
+    } catch (e) {
+      setLinking(false);
+      if (e instanceof ApiError && e.code === 'IDENTITY_DETAILS_REQUIRED') {
+        askDetails({ missing: missingDetails(e.details.missing, app.user), resume: () => void linkWallet() });
+        return;
+      }
+      setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
+    }
+  };
+
   const locked = working || paidAwaitingCredit || card !== null;
+
+  if (method === 'usdc' && linked.length > 0 && wallet?.usdcReceive && fixedAmount === undefined && !exactInstead && !usdc) {
+    return (
+      <>
+        <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>Close</GlassButton>} />
+        <div className="ios-sheet-body">
+          <LinkedUsdcDeposit
+            receive={wallet.usdcReceive}
+            from={linked.map((w) => w.address)}
+            startBalance={cents(wallet.balanceCents)}
+            onCredited={finish}
+            onExact={() => setExactInstead(true)}
+            onClose={onClose}
+          />
+        </div>
+      </>
+    );
+  }
 
   if (usdc) {
     return (
@@ -356,7 +396,14 @@ function DepositBody({
           ) : (
             <>
               {method === 'usdc' ? (
-                <p className="t-footnote tertiary" style={{ margin: 0 }}>Pay with USDC on Solana, from Cash App or any wallet.</p>
+                <>
+                  <p className="t-footnote tertiary" style={{ margin: 0 }}>Pay with USDC on Solana, from Cash App or any wallet.</p>
+                  {wallet?.walletLinking && linked.length === 0 && (
+                    <button type="button" className="usdc-switch t-footnote" disabled={linking} onClick={() => void linkWallet()}>
+                      Using Phantom or another wallet? Link it and skip the exact amount
+                    </button>
+                  )}
+                </>
               ) : (
                 import.meta.env.DEV && <p className="t-footnote tertiary" style={{ margin: 0 }}>Test mode. No real card is charged.</p>
               )}

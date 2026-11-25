@@ -37,6 +37,7 @@ export * from './payments/deposits';
 export * from './payments/withdrawals';
 export * from './payments/reversals';
 export * from './payments/solana';
+export * from './payments/linked-wallets';
 export * from './shipping/shipments';
 export * from './compliance/regions';
 export * from './views/views';

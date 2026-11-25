@@ -101,6 +101,10 @@ protocol APIClient: AnyObject {
     func checkDeposit(id: String) async throws -> DepositStatusResponse
     /// Where withdrawals go: USDC to `address`, or a bank transfer (address nil). Needs a recent sign-in.
     func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination
+    /// Link a wallet: a single-use code and the page (opened in a wallet app's browser) that asks it to sign.
+    func startWalletLink() async throws -> WalletLinkStart
+    /// "I've sent it" from a linked wallet: the server reads the chain now; returns the balance.
+    func checkUsdc() async throws -> BalanceResponse
     /// Checked after paying at the checkout, until the server has credited the deposit.
     func depositStatus(id: String) async throws -> DepositStatusResponse
     /// Charges the card fields' single-use token for this deposit (NMI). A decline is PAYMENT_DECLINED.
@@ -130,6 +134,10 @@ extension APIClient {
     func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination {
         throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "USDC withdrawals aren't open yet")
     }
+    func startWalletLink() async throws -> WalletLinkStart {
+        throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Linking a wallet isn't open yet")
+    }
+    func checkUsdc() async throws -> BalanceResponse { BalanceResponse(balanceCents: try await wallet().balanceCents) }
 }
 
 extension APIClient {

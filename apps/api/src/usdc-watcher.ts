@@ -7,8 +7,9 @@
  * the transaction signature as the payment id, so re-reading a transaction can never pay twice.
  * The cursor (the last signature fully handled) only moves after a transaction is done.
  *
- * A transfer is credited automatically only when it is unambiguous: the exact amount of exactly one
- * open USDC deposit made in the 72 hours before it, from a sender we don't ignore. Everything else
+ * A transfer is credited automatically only when it is unambiguous: from a wallet a player linked
+ * (proved with a signature; any amount), or the exact amount of exactly one open USDC deposit made in
+ * the 72 hours before it, from a sender we don't ignore. Everything else
  * is recorded as `unmatched` and emailed to ops, who credit it by hand (`ops usdc:credit`) or send it
  * back from Altitude.
  */
@@ -16,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { expireUsdcDeposits, microToCents, microToUsdcString, usdcDepositsMatching, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { MAX_DEPOSIT_CENTS, expireUsdcDeposits, linkedWalletOwner, microToCents, microToUsdcString, usdcDepositsMatching, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment } from './deposit-credit';
 import { parseTransfer, type ParsedTransfer, type Watched } from './usdc-chain';
 import type { SolanaRpc } from './solana-rpc';
@@ -239,6 +240,17 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
       return unmatched(t, `the amount isn't a whole number of cents (${microToUsdcString(t.amountMicro)})`);
     }
     const candidates = await usdcDepositsMatching(ctx, cents, t.blockTime ?? ctx.now(), deps.payments.name);
+    const linked = await linkedSender(t);
+    if (linked) {
+      // From a wallet a player proved is theirs: theirs, whatever the amount. Unless it's also the
+      // exact amount of someone else's open deposit (paying for a friend, or chance): a person decides.
+      const others = candidates.filter((c) => c.userId !== linked.userId);
+      if (others.length > 0) {
+        report.unmatched++;
+        return unmatched(t, `sent from a wallet linked to player ${linked.userId}, but it is also the exact amount of another player's open deposit ${others[0]!.id}`);
+      }
+      if (candidates.length === 0) return creditLinked(t, cents, linked.userId, report);
+    }
     if (candidates.length !== 1) {
       report.unmatched++;
       return unmatched(t, candidates.length === 0 ? 'no open deposit asked for exactly this amount' : `${candidates.length} open deposits ask for this amount`);
@@ -253,6 +265,47 @@ export function usdcWatcher(deps: { ctx: CoreContext; rpc: SolanaRpc; payments: 
     // Claimed by another payment, or closed (account deleted): not credited; ops send it back.
     report.unmatched++;
     return unmatched(t, `deposit ${dep.id} could not take it (${result?.status ?? 'missing'}${result?.failureReason ? `: ${result.failureReason}` : ''}); send it back by hand`);
+  }
+
+  /**
+   * The player a transfer's sender is linked to, when the transfer has exactly one sender outside
+   * our account (a transaction pooling several wallets' USDC isn't credited by sender).
+   */
+  async function linkedSender(t: ParsedTransfer) {
+    if (!t.counterparty) return null;
+    const sources = t.moves.filter((m) => m.tokenAccount !== cfg.account && m.owner !== cfg.owner && m.delta < 0n);
+    if (sources.length !== 1 || sources[0]!.owner !== t.counterparty) return null;
+    return linkedWalletOwner(ctx, t.counterparty);
+  }
+
+  /** A transfer from a linked wallet: a new USDC deposit for exactly what arrived, credited once. */
+  async function creditLinked(t: ParsedTransfer, cents: bigint, userId: string, report: PassReport) {
+    if (cents > MAX_DEPOSIT_CENTS) {
+      report.unmatched++;
+      return unmatched(t, `sent from a wallet linked to player ${userId}, but over the $${MAX_DEPOSIT_CENTS / 100n} per-deposit maximum`);
+    }
+    // provider_ref is the claim (unique): one deposit per transaction. A pass that stops after this
+    // insert finishes the credit next time (the `already` branch above).
+    const [dep] = await ctx.db
+      .insert(schema.deposits)
+      .values({
+        userId,
+        provider: deps.payments.name,
+        amountCents: cents,
+        providerRef: t.signature,
+        idempotencyKey: `linked-usdc:${t.signature}`,
+        createdAt: ctx.now(),
+        updatedAt: ctx.now(),
+      })
+      .returning();
+    const result = await creditDepositPayment(ctx, deps.payments, log, { depositId: dep!.id, paymentId: t.signature, amountCents: cents, currency: 'USD' });
+    if (result?.status === 'succeeded' && result.providerRef === t.signature) {
+      if (await setStatus(t.signature, 'credited', { depositId: dep!.id, note: `from linked wallet ${t.counterparty}` })) report.credited++;
+      log.info({ signature: t.signature, depositId: dep!.id, cents: cents.toString() }, 'USDC deposit from a linked wallet credited');
+      return;
+    }
+    report.unmatched++;
+    return unmatched(t, `linked-wallet deposit ${dep!.id} could not be credited (${result?.status ?? 'missing'}${result?.failureReason ? `: ${result.failureReason}` : ''})`, dep!.id);
   }
 
   async function runPass(): Promise<PassReport> {

@@ -307,6 +307,22 @@ struct DepositSheet: View {
     @State private var method = "card"
     /// A USDC deposit waiting for its transfer: what to send and where.
     @State private var usdcPayment: UsdcPayment?
+    /// The wallet as Add funds opened (linked wallets, where USDC goes).
+    @State private var walletInfo: WalletResponse?
+    /// Linked, but sending from Cash App this time: the exact-amount deposit.
+    @State private var exactInstead = false
+    @State private var showingLinked = false
+    /// Linking a wallet: the code and page, while the player picks their wallet app.
+    @State private var linkStart: WalletLinkStart?
+    @State private var linking = false
+    /// The details sheet was opened by "Link it": carry on linking once they're saved.
+    @State private var resumeLink = false
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var linked: [LinkedWallet] { walletInfo?.linkedWallets ?? [] }
+    /// Sending from a linked wallet: no amount to pick.
+    private var linkedMode: Bool { method == "usdc" && fixedAmount == nil && !exactInstead && !linked.isEmpty && walletInfo?.usdcReceive != nil }
 
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
     private var amountAllowed: Bool { (Cents.minDeposit...Cents.maxDeposit).contains(amount) }
@@ -323,35 +339,51 @@ struct DepositSheet: View {
     var body: some View {
         NavigationStack {
             SheetScaffold(onHeight: { fittedHeight = $0 }) {
-                // A static amount (picked, not counted): the kit's price face.
-                Text(amount.formatted)
-                    .brandPrice(34, relativeTo: .largeTitle)
-                    .foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText(value: Double(amount.value)))
-                    .animation(Motion.snappy, value: amount)
-                    .numberFit()
-                if !breakdown.isEmpty {
-                    VStack(spacing: 0) {
-                        ForEach(Array(breakdown.enumerated()), id: \.offset) { i, line in
-                            LabeledContent {
-                                Text(line.value)
-                                    .font(.ripSubheadline.weight(line.emphasized ? .semibold : .regular).monospacedDigit())
-                                    .foregroundStyle(Theme.textPrimary)
-                            } label: {
-                                Text(line.label).font(.ripSubheadline).foregroundStyle(line.emphasized ? Theme.textPrimary : Theme.textSecondary)
-                            }
-                            .padding(.vertical, 12)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(line.label), \(line.value.replacingOccurrences(of: "−", with: "minus "))")
-                            if i < breakdown.count - 1 { Hairline() }
-                        }
+                if linkedMode {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("From your linked wallet").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                        Text(linked.map(\.short).joined(separator: ", "))
+                            .font(.system(.headline, design: .monospaced))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Send any amount of USDC on Solana. No exact amount needed.")
+                            .font(.ripSubheadline).foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .surfaceCard()
-                }
-                if let note {
-                    Text(note).font(breakdown.isEmpty ? .ripSubheadline : .ripFootnote).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    // A static amount (picked, not counted): the kit's price face.
+                    Text(amount.formatted)
+                        .brandPrice(34, relativeTo: .largeTitle)
+                        .foregroundStyle(Theme.textPrimary)
+                        .contentTransition(.numericText(value: Double(amount.value)))
+                        .animation(Motion.snappy, value: amount)
+                        .numberFit()
+                    if !breakdown.isEmpty {
+                        VStack(spacing: 0) {
+                            ForEach(Array(breakdown.enumerated()), id: \.offset) { i, line in
+                                LabeledContent {
+                                    Text(line.value)
+                                        .font(.ripSubheadline.weight(line.emphasized ? .semibold : .regular).monospacedDigit())
+                                        .foregroundStyle(Theme.textPrimary)
+                                } label: {
+                                    Text(line.label).font(.ripSubheadline).foregroundStyle(line.emphasized ? Theme.textPrimary : Theme.textSecondary)
+                                }
+                                .padding(.vertical, 12)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("\(line.label), \(line.value.replacingOccurrences(of: "−", with: "minus "))")
+                                if i < breakdown.count - 1 { Hairline() }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .surfaceCard()
+                    }
+                    if let note {
+                        Text(note).font(breakdown.isEmpty ? .ripSubheadline : .ripFootnote).foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if let methods, methods.count > 1 {
                     Picker("Pay with", selection: $method) {
@@ -360,7 +392,7 @@ struct DepositSheet: View {
                     .pickerStyle(.segmented)
                     .disabled(working || paidAwaitingCredit)
                 }
-                if fixedAmount == nil { picker }
+                if fixedAmount == nil && !linkedMode { picker }
                 if let error {
                     Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
                 } else if !custom.isEmpty && amount < Cents.minDeposit {
@@ -374,6 +406,18 @@ struct DepositSheet: View {
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
+                } else if linkedMode {
+                    Button("Show where to send") {
+                        Task {
+                            await loadWallet()
+                            showingLinked = true
+                        }
+                    }
+                    .buttonStyle(.primary)
+                    Button("Sending from Cash App or an exchange? Use an exact amount") { exactInstead = true }
+                        .buttonStyle(.textAction)
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textSecondary)
                 } else if method == "usdc" {
                     Text("Pay with USDC on Solana, from Cash App or any wallet.")
                         .font(.ripFootnote)
@@ -381,6 +425,13 @@ struct DepositSheet: View {
                     Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await submit() } }
                         .buttonStyle(.primary(loading: working))
                         .disabled(working || !amountAllowed)
+                    if walletInfo?.walletLinking == true && linked.isEmpty {
+                        Button("Using Phantom or another wallet? Link it and skip the exact amount") { Task { await startLink() } }
+                            .buttonStyle(.textAction)
+                            .font(.ripFootnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .disabled(linking || working)
+                    }
                 } else {
                     #if DEBUG
                     Text("Test mode. No real card is charged.")
@@ -402,15 +453,27 @@ struct DepositSheet: View {
         .fittedDetent(fittedHeight, selection: $detent)
         .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
         .onChange(of: method) { key = IdempotencyKey.make("deposit"); error = nil }
-        .task {
-            // Which ways to pay this API offers (USDC first when it's there).
-            if let listed = try? await app.api.wallet().depositMethods, let first = listed.first {
-                methods = listed
-                method = first
-            }
+        .task { await loadWallet() }
+        // Back from the wallet app after linking: pick up the new wallet.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await loadWallet() } }
         }
         .sheet(item: $usdcPayment) { p in
             UsdcDepositSheet(payment: p, requested: amount) { finish(balance: $0) }
+        }
+        .sheet(isPresented: $showingLinked) {
+            if let receive = walletInfo?.usdcReceive {
+                LinkedUsdcSheet(receive: receive, from: linked, startBalance: walletInfo?.balanceCents ?? Cents(0)) { finish(balance: $0) }
+            }
+        }
+        .confirmationDialog("Link your wallet", isPresented: Binding(get: { linkStart != nil }, set: { if !$0 { linkStart = nil } }), titleVisibility: .visible) {
+            ForEach(["Phantom", "Solflare"], id: \.self) { name in
+                Button("Open in \(name)") { openLink(in: name) }
+            }
+            Button("Another wallet (open in Safari)") { openLink(in: "Safari") }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your wallet asks you to sign once. Signing doesn't send anything or cost a fee. Cash App and exchanges can't be linked.")
         }
         .sheet(item: $checkout) { c in
             CoinflowCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { onCheckout($0, depositId: c.depositId) }
@@ -497,9 +560,48 @@ struct DepositSheet: View {
 
     /// The details sheet is gone: saved, so carry on with the deposit (same key). Cancelled: nothing happened.
     private func onDetailsSheetGone() {
-        guard detailsSaved else { return }
+        guard detailsSaved else {
+            resumeLink = false
+            return
+        }
         detailsSaved = false
+        if resumeLink {
+            resumeLink = false
+            Task { await startLink() }
+            return
+        }
         Task { await submit() }
+    }
+
+    /// The wallet as it stands: ways to pay (USDC first when it's there), linked wallets, where USDC goes.
+    private func loadWallet() async {
+        guard let w = try? await app.api.wallet() else { return }
+        walletInfo = w
+        if methods == nil, let listed = w.depositMethods, let first = listed.first {
+            methods = listed
+            method = first
+        }
+    }
+
+    /// Link a wallet: a code from the server, then the player picks the wallet app that signs.
+    private func startLink() async {
+        linking = true
+        error = nil
+        do {
+            linkStart = try await app.api.startWalletLink()
+        } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
+            resumeLink = true
+            askingDetails = true
+        } catch {
+            self.error = error.localizedDescription
+        }
+        linking = false
+    }
+
+    private func openLink(in wallet: String) {
+        guard let start = linkStart, let url = UsdcTarget.openInWallet(wallet, start.url) else { return }
+        linkStart = nil
+        openURL(url)
     }
 
     private func onCheckout(_ outcome: CoinflowCheckoutSheet.Outcome, depositId: String) {

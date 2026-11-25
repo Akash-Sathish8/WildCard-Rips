@@ -612,6 +612,9 @@ export async function deleteAccount(ctx: CoreContext, userId: string, expect: De
       .returning({ provider: schema.authIdentities.provider, refreshTokenEnc: schema.authIdentities.refreshTokenEnc });
     await tx.delete(schema.addresses).where(eq(schema.addresses.userId, userId));
     await tx.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
+    // A wallet linked to a deleted account must not keep claiming transfers (and can link elsewhere).
+    await tx.delete(schema.linkedWallets).where(eq(schema.linkedWallets.userId, userId));
+    await tx.delete(schema.walletLinkRequests).where(eq(schema.walletLinkRequests.userId, userId));
     await tx.delete(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, user.email));
     await tx
       .update(schema.users)

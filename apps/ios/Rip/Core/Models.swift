@@ -495,7 +495,37 @@ struct WalletResponse: Codable, Sendable {
     /// Where withdrawals can go: "usdc_solana" and/or "bank". Older APIs: missing (= bank).
     var payoutMethods: [String]? = nil
     var payoutDestination: PayoutDestination? = nil
+    /// Whether a Solana wallet can be linked (USDC deposits on). Older APIs: missing (= no).
+    var walletLinking: Bool? = nil
+    /// Wallets this player linked: USDC sent from them is credited at any amount.
+    var linkedWallets: [LinkedWallet]? = nil
+    /// Where USDC goes, for sending from a linked wallet. Nil while USDC deposits are off.
+    var usdcReceive: UsdcReceive? = nil
 }
+
+/// A Solana wallet the player proved is theirs (signed a message with it).
+struct LinkedWallet: Codable, Hashable, Sendable {
+    let address: String
+    let linkedAt: Date
+    var short: String { "\(address.prefix(4))…\(address.suffix(4))" }
+}
+
+/// Wildcard's USDC address (the same one every deposit shows).
+struct UsdcReceive: Codable, Hashable, Sendable {
+    let network: String
+    let token: String
+    let mint: String
+    let address: String
+}
+
+/// A single-use code for linking a wallet, and the page that asks the wallet to sign.
+struct WalletLinkStart: Codable, Sendable {
+    let token: String
+    let url: URL
+    let expiresAt: Date
+}
+
+struct BalanceResponse: Codable, Sendable { let balanceCents: Cents }
 
 /// Where a player's withdrawals go: USDC on Solana to `address`, or a bank transfer (`address` nil).
 struct PayoutDestination: Codable, Hashable, Sendable {

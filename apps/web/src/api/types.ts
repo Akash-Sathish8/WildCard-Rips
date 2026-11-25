@@ -258,11 +258,22 @@ export interface Wallet {
   /** Where withdrawals can go. Older APIs: missing (= bank). */
   payoutMethods?: PayoutMethod[];
   payoutDestination?: { method: PayoutMethod; address: string | null };
+  /** Whether players can link a Solana wallet (USDC deposits on). Older APIs: missing (= no). */
+  walletLinking?: boolean;
+  /** Wallets this player linked: USDC sent from them is credited at any amount. */
+  linkedWallets?: LinkedWallet[];
+  /** Where USDC goes (for sending from a linked wallet). Null while USDC deposits are off. */
+  usdcReceive?: { network: 'solana'; token: 'USDC'; mint: string; address: string } | null;
   /** How withdrawals are paid: 'manual' = we send a bank transfer. */
   payoutMode?: string;
   /** Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' = we check it by email. Older APIs: use payoutMode. */
   kycMode?: string;
   withdrawals: Withdrawal[];
+}
+
+export interface LinkedWallet {
+  address: string;
+  linkedAt: string;
 }
 
 export interface Deposit {

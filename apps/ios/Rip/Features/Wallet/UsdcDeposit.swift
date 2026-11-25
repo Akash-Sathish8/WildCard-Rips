@@ -12,6 +12,14 @@ enum UsdcTarget {
     static let mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 
     static func isTrusted(_ u: UsdcInstructions) -> Bool {
+        isTrusted(address: u.address, mint: u.mint) && u.network == "solana" && u.token == "USDC"
+    }
+
+    static func isTrusted(_ r: UsdcReceive) -> Bool {
+        isTrusted(address: r.address, mint: r.mint) && r.network == "solana" && r.token == "USDC"
+    }
+
+    private static func isTrusted(address: String, mint: String) -> Bool {
         var addresses = [owner, tokenAccount]
         var mints = [mint]
         #if DEBUG
@@ -22,7 +30,18 @@ enum UsdcTarget {
             mints = [m]
         }
         #endif
-        return addresses.contains(u.address) && mints.contains(u.mint) && u.network == "solana" && u.token == "USDC"
+        return addresses.contains(address) && mints.contains(mint)
+    }
+
+    /// Open a page inside a wallet app's own browser (it has the wallet; Safari doesn't).
+    static func openInWallet(_ wallet: String, _ page: URL) -> URL? {
+        let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
+        let origin = "\(page.scheme ?? "https")://\(page.host ?? "")"
+        switch wallet {
+        case "Phantom": return URL(string: "https://phantom.app/ul/browse/\(enc(page.absoluteString))?ref=\(enc(origin))")
+        case "Solflare": return URL(string: "https://solflare.com/ul/v1/browse/\(enc(page.absoluteString))?ref=\(enc(origin))")
+        default: return page
+        }
     }
 
     /// A Solana address as people paste it: base58, 32 to 44 characters.
@@ -220,6 +239,146 @@ struct UsdcDepositSheet: View {
         guard let image = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
               let cg = CIContext().createCGImage(image, from: image.extent) else { return nil }
         return UIImage(cgImage: cg)
+    }
+}
+
+/// Add funds from a linked wallet: no amount to pick and nothing exact to type. The player sends any
+/// amount of USDC from a wallet they linked; the server credits it to them. Waits for the balance to rise.
+struct LinkedUsdcSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let receive: UsdcReceive
+    let from: [LinkedWallet]
+    let startBalance: Cents
+    let onCredited: (Cents) -> Void
+    @State private var checking = false
+    @State private var checkedOnce = false
+    @State private var copied = false
+    @State private var credited = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if UsdcTarget.isTrusted(receive) {
+                    content
+                } else {
+                    SheetScaffold {
+                        Text("Something is wrong with this deposit address, so we won't show it. Don't send anything. Write to support@ripwildcard.com.")
+                            .font(.ripSubheadline)
+                            .foregroundStyle(Theme.negative)
+                    } footer: {
+                        Button("Close") { dismiss() }.buttonStyle(.primary)
+                    }
+                }
+            }
+            .sheetChrome("Send USDC", role: .info) { dismiss() }
+        }
+        .presentationDetents([.large])
+        .task { await poll() }
+    }
+
+    private var content: some View {
+        SheetScaffold {
+            card("From your linked wallet") {
+                Text(from.map(\.short).joined(separator: ", "))
+                    .font(.system(.subheadline, design: .monospaced))
+                    .foregroundStyle(Theme.textPrimary)
+                    .accessibilityIdentifier("usdc-linked-from")
+                Text("Send any amount. No exact amount needed.")
+                    .font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+            }
+            card("To this Solana address") {
+                HStack(alignment: .center, spacing: 12) {
+                    let half = receive.address.count / 2
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(receive.address.prefix(half)).foregroundStyle(Theme.textSecondary)
+                        Text(receive.address.dropFirst(half).dropLast(6)).foregroundStyle(Theme.textSecondary)
+                            + Text(receive.address.suffix(6)).foregroundStyle(Theme.textPrimary).bold()
+                    }
+                    .font(.system(.subheadline, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(receive.address)
+                    .accessibilityIdentifier("usdc-address")
+                    Button(copied ? "Copied" : "Copy") {
+                        UIPasteboard.general.string = receive.address
+                        Haptics.shared.select()
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
+                        }
+                    }
+                    .buttonStyle(.secondaryCompact)
+                    .fixedSize()
+                    .accessibilityLabel("Copy address")
+                }
+                Text("USDC on the Solana network only. Anything else can't be recovered.")
+                    .font(.ripFootnote.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let qr = UsdcDepositSheet.qr(receive.address) {
+                Image(uiImage: qr)
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 148, height: 148)
+                    .padding(8)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("QR code of the address")
+            }
+        } footer: {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Waiting for your transfer")
+            }
+            .font(.ripFootnote)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity)
+            if checkedOnce {
+                Text("Not on-chain yet. Transfers can take a minute or two.")
+                    .font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+            }
+            Button("I've sent it") { Task { await sent() } }
+                .buttonStyle(.primary(loading: checking))
+                .disabled(checking)
+        }
+    }
+
+    private func card(_ label: String, @ViewBuilder _ body: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+            body()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .surfaceCard()
+    }
+
+    private func poll() async {
+        while !Task.isCancelled && !credited {
+            try? await Task.sleep(for: .seconds(5))
+            if let w = try? await app.api.wallet() { arrived(w.balanceCents) }
+        }
+    }
+
+    private func sent() async {
+        checking = true
+        if let res = try? await app.api.checkUsdc() { arrived(res.balanceCents) }
+        checkedOnce = true
+        checking = false
+    }
+
+    private func arrived(_ balance: Cents) {
+        guard !credited, balance > startBalance else { return }
+        credited = true
+        onCredited(balance)
+        dismiss()
     }
 }
 

@@ -10,7 +10,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 1. **Adding money is hard.** The only way in is USDC on Solana (cards are off: `PAYMENTS_PROVIDER=none`).
    Most people have never bought USDC. Cash App can send it, but reportedly caps it around
    $2k/day, and nobody has tested a Cash App → Wildcard transfer yet.
-2. **"Send exactly $50.40" confuses people.** Cash App sends carry no memo or reference, so each
+2. **"Send exactly $50.40" confuses people.** (Wallet users can now link their wallet and skip it; Cash App users can't.) Cash App sends carry no memo or reference, so each
    deposit gets a unique amount (the dollar above the request plus 1–99 cents) and the watcher
    matches on it. Testers already asked for "a better way to distinguish accounts". Wrong amount,
    a fee taken out, or a send after 72 h → not credited until a person fixes it.
@@ -44,7 +44,9 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Money in (deposits)
 
-- [ ] Wallet users still have to send an exact odd amount. Fix in progress (2026-11-25): link a wallet once by signing a message, then any amount sent from it credits automatically. Cash App senders still need the exact amount, because Cash App sends from shared addresses.
+- [x] ~~Wallet users had to send an exact odd amount.~~ Fixed 2026-11-25: link a wallet once by signing a message (web + iOS); any amount sent from it credits automatically.
+- [ ] Cash App and exchange senders still need the exact amount (they send from shared wallets and can't sign). Real fix: per-player deposit addresses, or a provider with references/memos.
+- [ ] Linking from iOS opens Phantom/Solflare's in-app browser; never tried with a real wallet app. Neither has the web flow with a real Phantom extension (tested with a stand-in wallet that signs with a real key).
 - [ ] First real USDC deposit never done. Unknowns:
   - does Cash App accept Altitude's vault address? If not, switch to `USDC_DISPLAY=ata`;
   - does Cash App take a network fee out of the amount, so it arrives short and goes unmatched?

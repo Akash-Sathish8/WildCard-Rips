@@ -1,5 +1,7 @@
 # Wildcard to-do
 
+> **Every known gap, and why Wildcard will struggle to grow: [docs/gaps.md](docs/gaps.md). Come back and fix those.**
+
 ## LIVE since 2026-11-23
 
 - app.ripwildcard.com + api.ripwildcard.com are live with open sign-up (Apple, Google, email) and **deposits off** (`PAYMENTS_PROVIDER=none`: Add funds says it opens soon). ripwildcard.com is `data-phase="live"` with the waitlist forms removed from the HTML.

@@ -68,7 +68,7 @@ is the original solver, unchanged). Weights in `pool_entries.weight` / `weight_s
 - [ ] Counsel: a player-chosen risk level is the kind of thing they flagged as slot-like (ships on, Akash's call 2026-11-21).
 - [ ] Web e2e not re-run; unit/API/iOS tests pass.
 
-## Makeup + Bags (built 2026-11-24, branch `feat/categories`, hidden behind flags)
+## Makeup + Bags (built 2026-11-24; LIVE 2026-11-25, not rippable yet)
 
 Code is done and tested locally (web, iOS, API). NOT in production yet: the prod database
 (Neon) was over its plan quota on 2026-11-24 (api.ripwildcard.com answered 503), so nothing
@@ -77,14 +77,17 @@ was deployed.
 - Makeup: 258 products (Sephora + Ulta), packs $15 / $25 / $50 / $100. Bags: 233 new designer
   bags and small leather goods (Nordstrom), packs $100 / $250 / $1,000 / $2,500 (Deuce raised
   from $50: no designer piece under $68). All 8 packs solve Classic 90 / Steady 88 / Wild 92.
-- Both ship hidden (`defaultEnabled: false`): only admins and people given the flag see them.
-  For Her gets a category row (Fragrances · Makeup · Bags) once someone has a second category.
+- 2026-11-25 (Akash): the hide flag is gone, every category is live for everyone; only fragrances
+  open. Every other plug-in has `rippable: false`: its packs, odds and pool show, and the buy button
+  says "Not available yet" (the API refuses with 409 PACK_UNAVAILABLE). To sell one, drop the line.
+  For Her has a category row (Fragrances · Makeup · Bags).
 - Rebuild a catalog: `python3 tools/catalog/build_category.py makeup|bags` (harvests in
   tools/catalog/data/, gitignored; photos into BottlesDev, then `tools/images/manifest.py`).
 - iOS mock mode only knows fragrances: test the new categories against a local API
   (`RIP_API_MODE=live RIP_API_BASE_URL=http://localhost:4420`, see CategoryRowUITests).
 
-To ship dark (in this order, once the database is back):
+Shipped 2026-11-25 on D1: API deploy, missing photos to R2, `ops catalog:stock --images
+https://img.ripwildcard.com/bottles` (stocks only new slugs). The steps below are the old Postgres plan:
 1. Back up prod (CSV per table, as on 11/23).
 2. `pnpm db:migrate` against prod (0014: feature_flag_users, additive).
 3. Deploy the API (`apps/api/deploy`, wrangler). Before seeding: the old API doesn't know these
@@ -95,16 +98,16 @@ To ship dark (in this order, once the database is back):
 6. `tools/deploy/web.sh`; TestFlight build with the category row.
 7. `ops user:role <akash's email> admin` (or `ops flag:user <email> category:makeup on`) to see them.
 
-To launch one: `ops flag:set category:makeup '*' on` (no deploy). `ops flag:list` shows the state.
+Hide one again in a region: `ops flag:set category:makeup US-WA off` (no deploy). `ops flag:list` shows the state.
 Prices: `ops reprice --feed tools/catalog/data/makeup-feed.csv --category makeup` (a fresh harvest
 writes a new feed). Fulfilment = buy at the retailer on demand and ship to the winner (no insurance or signature rule).
 
-## Vault tab + Tech, Golf, LEGO, Gold & Silver, Men's Wallets (built 2026-11-24, `feat/categories`, hidden)
+## Vault tab + Tech, Golf, LEGO, Gold & Silver, Men's Wallets (built 2026-11-24; LIVE 2026-11-25, not rippable yet)
 
 - Top switch `[For Him | For Her | Vault]`. Vault = every pack of every category the viewer sees,
   category chips + an Everyone / For Him / For Her filter (unisex categories show under both).
-  Behind the `vault` feature flag (default off; `GET /packs` -> `features.vault`).
-- New categories, each `defaultEnabled: false`, unisex shelf `vault`:
+  On for everyone since 2026-11-25 (`vault` flag defaults on; `GET /packs` -> `features.vault`).
+- New categories, each `rippable: false` ("Not available yet"), unisex shelf `vault`:
   Tech $50/$200/$500/$1,500 (36 products: Target + apple.com), Golf $50/$150/$500/$2,000
   (154, PGA Tour Superstore), LEGO $25/$75/$250/$750 (129, lego.com, retail only),
   Gold & Silver $50/$250/$1,000/$2,500 (42, JM Bullion). Men's Wallets `wallets` on For Him,
@@ -114,9 +117,7 @@ writes a new feed). Fulfilment = buy at the retailer on demand and ship to the w
   (`CategoryPlugin.livePrices`). `SPOT_PRICES=off` keeps harvest values (tests, offline).
 - Tech is thin (36 products; B&H blocks with a human check, Best Buy disallows robots, Target's
   internal API is off-limits). Gold Ace has 9 products. Widen both before launch.
-- Launch: `ops flag:set vault '*' on`, then `ops flag:set category:<id> '*' on` per category.
-  Testers: `ops flag:user <email> vault on` (+ each category). `ops flag:list` shows the state.
-- Ship dark in the same order as Makeup + Bags below (waiting on the Neon quota).
+- To sell one: remove its `rippable: false`, deploy the API (the apps follow `GET /categories`).
 
 ## Plug-and-play categories (built 2026-11-21, uncommitted on `feat/vault-v4`)
 

@@ -122,6 +122,7 @@ interface CategoryManifest {
   noun: { one: string; many: string };  // app copy: "3 bottles", "Ship a bottle". "item" once several categories show
   shelves: { id: string; label: string; palette?: 'standard' | 'rose' }[];  // Packs-screen tabs; [] = one tab (displayName)
   art: ArtKind;                // the category's default art kind
+  rippable: boolean;           // false: packs show, but buying says "Not available yet" (409 PACK_UNAVAILABLE)
 }
 
 // The odds a player picks before a rip. Same pack, price and pool; only the shape changes.

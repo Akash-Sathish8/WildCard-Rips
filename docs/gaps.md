@@ -84,7 +84,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Catalog, packs, categories
 
-- [ ] Makeup, Bags, Tech, Golf, LEGO, Gold & Silver and Wallets are built but not in the production data (seed and flags). Tech (36 products) and Gold (9) are too thin to launch.
+- [ ] Makeup, Bags, Tech, Golf, LEGO, Gold & Silver and Wallets are live on the shelves (2026-11-25) but not rippable ("Not available yet"): no fulfilment, pricing feed or inventory for them yet. Tech (36 products) and Gold (9) are too thin to sell.
 - [ ] There's no dropship / price feed account (FragranceX), so the daily reprice only rebalances current prices. 29 pulled products are unpriced.
 - [ ] Retail prices: `retail_cents` is unfilled, so the app shows FragranceNet's price.
 - [ ] "No repeats" was decided on 11/14 but never specified or built.

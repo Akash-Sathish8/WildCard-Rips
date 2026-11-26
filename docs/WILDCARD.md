@@ -122,6 +122,14 @@ Eight packs are live, For Him and For Her, each priced for about 90% EV on shown
   sending a code (`INVITE_REQUIRED`). Invites are managed with `ops invite:add|import|list|revoke`.
   The waitlist from the site can be imported.
 - Forgot password: separate emailed code; a reset ends every other session.
+- Browse first (2026-11-25, Robby: "a user can't even see the boxes without signing up"): web and iOS open
+  on Packs for everyone. Shelves, pack pages, odds, volatility and Provable Odds need no account
+  (`GET /categories`, `/packs`, `/packs/:id` are public). The account gate (web
+  `features/auth/AccountGate.tsx`, iOS `App/AccountGate.swift`) asks for one only at Rip, Add funds and the
+  Collection/Wallet/Profile tabs: a sheet over the current page with account, then state + 18+ if missing,
+  then back on the same page. No tour in sign-up (How it works is in Profile). After the gate nothing is
+  bought by itself: a short balance opens Pay and rip; otherwise Rip pack is one more tap. The site's
+  CTAs open `app.ripwildcard.com/packs` and each pack card its own pack.
 - Sign-up: self-attested "I'm 18 or older and agree to the Terms". Legal name, DOB and home address are
   collected at the first deposit (Akash, 2026-11-21; older accounts are asked at the ID check) and
   confirmed by the ID check before the first withdrawal.
@@ -304,7 +312,7 @@ cd apps/site && npx -y wrangler@4.40.0 pages deploy /tmp/wc-site --project-name 
 Production is the only environment (staging was removed 2026-11-23). Test with pretend money on a local
 API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI sandbox keys.
 
-- **Web:** app.ripwildcard.com live, open sign-up (Apple, Google, email).
+- **Web:** app.ripwildcard.com live, browse without an account; sign-up (Apple, Google, email) at Rip or Add funds.
 - **API:** api.ripwildcard.com live. Deposits off (`PAYMENTS_PROVIDER=none`); payouts and ID checks manual.
   Left before taking money: banking and the processor (NMI via PayKings live keys).
 - **Database:** migrated to 0013.

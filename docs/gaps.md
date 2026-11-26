@@ -80,6 +80,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 - [ ] No uptime or health alerts in Cloudflare on `/health/ready`. Alerts are email only (Resend; domain verification is still on the list).
 - [ ] Deploys cause about 15 s or more of 503s, and that grows with the data.
 - [ ] Workers Paid plan and R2 not confirmed on the Cloudflare account. *(from TODO.md)*
+- [ ] Anonymous browsing (2026-11-25) sends every visitor's `GET /packs` and `/packs/:id` to the one container, uncached (`no-store`) and without a rate limit; `/packs` loads every pack's pool and the compliance snapshot three times per call. Add a generous per-IP limit on the public catalog reads and a short cache keyed by region before driving traffic.
 
 ## Catalog, packs, categories
 
@@ -92,7 +93,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Apps (web and iOS)
 
-- [ ] iOS: no TestFlight build with USDC, D1 or the categories. Before April 2027 it must build with the Xcode 27 SDK.
+- [ ] iOS: no TestFlight build with USDC, D1, the categories or browse-first sign-up (2026-11-25). Before April 2027 it must build with the Xcode 27 SDK.
 - [ ] The web port isn't at pixel parity yet. *(from TODO.md)*
 - [ ] AR is off behind a flag: never checked on a real iPhone, and no Android AR.
 - [ ] Nobody has listened to the sound.

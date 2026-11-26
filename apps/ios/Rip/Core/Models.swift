@@ -361,6 +361,8 @@ struct Category: Codable, Hashable, Sendable, Identifiable {
     /// Tabs on the Packs screen. Empty: one tab, labelled with displayName.
     var shelves: [Shelf]? = nil
     var art: String? = nil
+    /// False: its packs can't be opened yet ("Not available yet"). Missing (an older API) means true.
+    var rippable: Bool? = nil
 
     struct Shelf: Codable, Hashable, Sendable {
         let id: String

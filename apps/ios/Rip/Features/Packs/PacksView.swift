@@ -99,18 +99,6 @@ struct PacksView: View {
                         VaultView(packs: packs, categories: app.categories, open: open)
                     } else if let error, packs.isEmpty {
                         ErrorState(message: error) { Task { await load() } }
-                    } else if let current, PackLook.isVanity(current.palette) {
-                        // For Her: the bottles on a mirrored vanity shelf.
-                        VanityStage(packs: shelf, featured: app.featured, focused: $focused, zoom: zoom, open: open)
-                            .padding(.top, 4)
-                            .id(tab?.key)
-                            .transition(.opacity)
-                        VanityPicker(packs: shelf, featured: app.featured, focused: $focused)
-                            .padding(.horizontal, Theme.margin)
-                            .padding(.top, 10)
-                        VanityInfo(pack: current) { open(current) }
-                            .padding(.horizontal, Theme.margin)
-                            .padding(.top, 18)
                     } else if let current {
                         PackCarousel(packs: shelf, focused: $focused, zoom: zoom, open: open)
                             .padding(.top, 8)
@@ -180,14 +168,6 @@ struct PacksView: View {
             // The shelf sets the tab's look: For Her is the vanity look, For Him the brand's dark.
             .onChange(of: inVault ? nil : shelf.first?.palette, initial: true) { _, palette in
                 app.packsLook = PackLook.scheme(palette)
-            }
-            // Each For Her pack's own bottle, for the shelf, the tiles and the pack's page.
-            .onChange(of: packs, initial: true) { _, all in
-                var featured: [String: ItemCard] = [:]
-                for key in Set(all.map(\.shelfKey)) {
-                    featured.merge(Vanity.featured(all.filter { $0.shelfKey == key && PackLook.isVanity($0.palette) })) { a, _ in a }
-                }
-                app.featured = featured
             }
         }
     }

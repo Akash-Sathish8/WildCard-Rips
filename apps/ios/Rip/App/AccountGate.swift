@@ -100,7 +100,7 @@ private struct AccountGateSheet: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { SheetDismissItem(role: .task) { dismiss() } }
+            .toolbar { SheetCloseItem { dismiss() } }
         }
         .animation(Motion.fade, value: stage)
         .task(id: stage) {

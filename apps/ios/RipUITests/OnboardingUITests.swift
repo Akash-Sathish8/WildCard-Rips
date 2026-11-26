@@ -80,13 +80,13 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertFalse(app.buttons["account-sign-in"].exists)
     }
 
-    /// Cancel halfway (account made, no state yet): still browsing, signed in, and Profile can sign out.
+    /// Close halfway (account made, no state yet): still browsing, signed in, and Profile can sign out.
     func testCancelMidSignUpThenSignOut() {
         app.buttons["account-sign-in"].waitAndTap()
         app.buttons["Continue with Google"].waitAndTap()
         XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
         settle()
-        app.buttons.named("Cancel").waitAndTap()
+        app.buttons.named("Close").waitAndTap()
         XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Profile"].tap()
         let signOut = app.buttons["Sign out"]

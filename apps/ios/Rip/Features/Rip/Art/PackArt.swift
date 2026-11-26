@@ -30,9 +30,14 @@ struct PackTheme {
     /// The light round the pack and on its edges (the shelf glow), in the tier's colour.
     var glowLight: Color = Brand.accent
     var glowBase: Color = Brand.accent
-    /// A cartoon finish: an ink outline round every edge, flat cel shading and a
-    /// hard offset shadow, like a sticker. Nil keeps the brand's smooth black box.
-    var ink: Color? = nil
+    /// What the box is shaded with: black on the brand's dark box, berry on the vanity box
+    /// (black shadows on blush read as grime).
+    var shade: Color = .black
+    /// The numeral pressed into the seal; defaults to the box's shadow colour.
+    var stamp: Color? = nil
+    /// The vanity box (For Her): the wordmark is drawn in rose gold, since the bone-and-holo one
+    /// vanishes on blush.
+    var vanity = false
     /// Rose-gold foil (the For Her Ace) instead of the holo or a flat colour.
     var goldFoil = false
     /// The arched window behind the bottle; defaults to the box's shadow colour.
@@ -72,26 +77,26 @@ struct PackTheme {
 }
 
 extension PackTheme {
-    /// For Her: the vanity look (blush, berry ink, rose gold). The shelf and the pack page show the
-    /// pack's best bottle on a mirrored shelf or in a vanity mirror (VanityShelf.swift) instead of the
-    /// box; these colours name the tier and light the page. Tier colours are dual so a name reads on
-    /// blush and on the rip's dark stage alike. Web: apps/web/src/art/packTheme.ts (same values).
+    /// For Her: the brand's gift box in blush (the vanity look), lit in the tier's vanity colour:
+    /// Deuce mauve, Jack rose, King champagne, Ace rose gold. Shaded in berry instead of black.
+    /// Tier colours are dual so a name reads on blush and on the rip's dark stage alike.
+    /// Web: apps/web/src/art/packTheme.ts VANITY_TIERS (same values).
     static func vanity(_ tier: String) -> PackTheme {
-        // tier colour (dark stage | blush), numeral, rose-gold foil.
-        let m: (dark: UInt32, light: UInt32, numeral: String, roseGold: Bool) =
+        // tier colour (dark stage | blush), foil, foilLight, band, bandLight, glow, glowBase, strength, numeral, rose gold.
+        let m: (dark: UInt32, light: UInt32, foil: UInt32, foilLight: UInt32, band: UInt32, bandLight: UInt32, glow: UInt32, glowBase: UInt32, strength: Double, numeral: String, roseGold: Bool) =
             switch tier.lowercased() {
-            case "minis": (0xD9C3C9, 0x7D6870, "2", false) // Deuce: mauve
-            case "core": (0xE8C48C, 0xA87A3E, "K", false) // King: champagne gold
-            case "elite": (0xF3D6CF, 0x8E4B55, "A", true) // Ace: rose-gold foil
-            default: (0xF0A9B3, 0x9E4F5B, "J", false) // Jack: rose
+            case "minis": (0xD9C3C9, 0x7D6870, 0xA8929B, 0xEBDDE1, 0x9C8590, 0xD9C3C9, 0xD9C3C9, 0xEEDFE2, 0.5, "2", false) // Deuce: mauve
+            case "core": (0xE8C48C, 0xA87A3E, 0xC39752, 0xF3E2C0, 0xB8925A, 0xE8C48C, 0xE8C48C, 0xF3E2C8, 0.75, "K", false) // King: champagne gold
+            case "elite": (0xF3D6CF, 0x8E4B55, 0xB9767A, 0xF6DDD6, 0x7E3E49, 0xE6B3AC, 0xF3D6CF, 0xE9C2BE, 0.9, "A", true) // Ace: rose-gold foil
+            default: (0xF0A9B3, 0x9E4F5B, 0xD27F8D, 0xF8D3D8, 0xC27380, 0xF0A9B3, 0xF0A9B3, 0xF5D5D9, 0.6, "J", false) // Jack: rose
             }
-        let tier = Theme.dual(m.dark, m.light)
-        return PackTheme(light: Color(hex: 0xFFF7F5), base: Color(hex: 0xF7E9E6), deep: Color(hex: 0xE7C9C4),
-                         foil: Color(hex: 0xC98E8E), foilLight: Color(hex: 0xF3D6CF),
-                         tier: tier, holo: false,
+        return PackTheme(light: Color(hex: 0xFFFBFA), base: Color(hex: 0xF7E9E6), deep: Color(hex: 0xE7C9C4),
+                         foil: Color(hex: m.foil), foilLight: Color(hex: m.foilLight),
+                         tier: Theme.dual(m.dark, m.light), holo: false,
                          panelTop: Color(hex: 0xFFF7F5), panelBottom: Color(hex: 0xF2DFDB), numeral: m.numeral,
-                         ribbon: Color(hex: 0xB5737C), ribbonLight: Color(hex: 0xF3D6CF),
-                         glowStrength: m.roseGold ? 0.9 : 0.6, glowLight: Color(hex: 0xFFFFFF), glowBase: Color(hex: 0xF3D6CF),
+                         ribbon: Color(hex: m.band), ribbonLight: Color(hex: m.bandLight),
+                         glowStrength: m.strength, glowLight: Color(hex: m.glow), glowBase: Color(hex: m.glowBase),
+                         shade: Color(hex: 0x6E323E), stamp: Color(hex: m.light).mix(with: Color(hex: 0x3B1F2A), by: 0.45), vanity: true,
                          goldFoil: m.roseGold, plateColor: Color(hex: 0xF2DFDB))
     }
 }
@@ -148,6 +153,8 @@ struct FoilSeal: View {
     let stamp: Color
     /// Ace: the metal is the holo foil.
     var holo = false
+    /// The emboss shadow's colour (berry on the vanity box).
+    var shade: Color = .black
 
     var body: some View {
         GeometryReader { geo in
@@ -159,7 +166,7 @@ struct FoilSeal: View {
             let disc = GuillocheRosette(loops: 22, layers: 1, inner: 0.9, amplitude: 0.1)
             ZStack {
                 // Embossing: the same shape pressed a hair down-right in shadow, up-left in light.
-                disc.fill(Color.black.opacity(0.45)).offset(x: lift, y: lift * 1.4)
+                disc.fill(shade.opacity(0.45)).offset(x: lift, y: lift * 1.4)
                 disc.fill(Color.white.opacity(0.5)).offset(x: -lift * 0.6, y: -lift * 0.6)
                 disc.fill(metal)
                 Circle().strokeBorder(stamp.opacity(0.55), lineWidth: max(d / 110, 0.5)).padding(d * 0.13)
@@ -298,12 +305,6 @@ struct PackArt: View {
         GeometryReader { geo in
             let size = geo.size
             ZStack {
-                if let ink = theme.ink {
-                    // The cartoon's hard offset shadow, like a sticker lifted off the page.
-                    BoxSilhouette()
-                        .fill(ink.opacity(0.88))
-                        .offset(x: size.width * 0.028, y: size.width * 0.034)
-                }
                 PackFace(theme: theme, name: name, hero: hero, drawsHero: !cycling, size: size)
                     // One flat layer, so leaning and scrolling the box never redraws it.
                     .drawingGroup()
@@ -361,18 +362,15 @@ private struct PackFace: View {
                 WildMark()
                     .stroke(t.tierStyle, style: StrokeStyle(lineWidth: f.width * 0.075 * WildMark.stroke, lineCap: .round, lineJoin: .round))
                     .frame(width: f.width * 0.075, height: f.width * 0.075 * WildMark.aspect)
-                if let ink = t.ink {
-                    // The bone-and-holo wordmark would vanish on ivory: WILD in ink, CARD in gold.
-                    let size = f.width * 0.074
-                    HStack(spacing: 0) {
-                        Text("WILD").foregroundStyle(ink)
-                        Text("CARD").foregroundStyle(PackLook.goldFoil)
-                    }
-                    .font(Font(Brand.russoOne(size)))
-                    .tracking(size * 0.03)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .frame(width: f.width * 0.42, height: f.width * 0.0876)
+                if t.vanity {
+                    // The bone-and-holo wordmark would vanish on blush: its shape in rose gold.
+                    Image("Wordmark")
+                        .renderingMode(.template)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .foregroundStyle(PackLook.goldFoil)
+                        .frame(width: f.width * 0.42, height: f.width * 0.0876)
                 } else {
                     Image("Wordmark")
                         .resizable()
@@ -402,12 +400,12 @@ private struct PackFace: View {
             // A ring round the seal in the tier's colour (holo on Ace), glowing with it.
             let sealD = f.width * (hero == nil ? 0.46 : 0.22)
             Circle()
-                .stroke(t.goldFoil ? AnyShapeStyle(PackLook.goldRing) : t.holo ? AnyShapeStyle(Brand.holoRing) : AnyShapeStyle(t.tier), lineWidth: max(sealD * (t.ink == nil ? 0.022 : 0.05), 0.75))
+                .stroke(t.goldFoil ? AnyShapeStyle(PackLook.goldRing) : t.holo ? AnyShapeStyle(Brand.holoRing) : AnyShapeStyle(t.tier), lineWidth: max(sealD * 0.022, 0.75))
                 .frame(width: sealD * 1.08, height: sealD * 1.08)
                 .shadow(color: t.glowLight.opacity(0.6 * t.glowStrength), radius: sealD * 0.06)
                 .opacity(0.55 + 0.4 * t.glowStrength)
                 .position(x: f.midX, y: bandY)
-            FoilSeal(numeral: t.numeral, foil: t.foil, foilLight: t.foilLight, stamp: t.ink ?? t.deep.mix(with: .black, by: 0.2), holo: t.holo)
+            FoilSeal(numeral: t.numeral, foil: t.foil, foilLight: t.foilLight, stamp: t.stamp ?? t.deep.mix(with: .black, by: 0.2), holo: t.holo, shade: t.shade)
                 .frame(width: sealD, height: sealD)
                 .position(x: f.midX, y: bandY)
         }
@@ -428,60 +426,57 @@ private struct BoxBody: View {
         Canvas { ctx, size in
             let f = box.front
             let line = max(size.width / 200, 0.6)
-            if let ink = t.ink {
-                Self.drawCartoon(ctx: ctx, size: size, t: t, box: box, bandY: bandY, ink: ink)
-                return
-            }
+            let sh = t.shade
 
             // Front: colour falling into shade toward the foot, with a soft roll of light
             // across it (coated paper, not metal).
             ctx.fill(Path(f), with: .linearGradient(Gradient(colors: [t.base, t.deep]), startPoint: CGPoint(x: 0, y: f.minY), endPoint: CGPoint(x: 0, y: f.maxY)))
             ctx.fill(Path(f), with: .linearGradient(Gradient(stops: [
-                .init(color: .black.opacity(0.22), location: 0),
+                .init(color: sh.opacity(0.22), location: 0),
                 .init(color: t.light.opacity(0), location: 0.14),
                 .init(color: t.light.opacity(0.34), location: 0.40),
                 .init(color: t.light.opacity(0.03), location: 0.62),
-                .init(color: .black.opacity(0.20), location: 1),
+                .init(color: sh.opacity(0.20), location: 1),
             ]), startPoint: CGPoint(x: f.minX, y: 0), endPoint: CGPoint(x: f.maxX, y: 0)))
 
             // Top: the lid, facing the light.
             ctx.fill(box.top, with: .linearGradient(Gradient(colors: [t.light, t.base.mix(with: t.light, by: 0.45)]), startPoint: CGPoint(x: box.dx, y: 0), endPoint: CGPoint(x: f.maxX, y: box.dy)))
             ctx.fill(box.top, with: .color(.white.opacity(0.10)))
             // Side: turned away from it.
-            ctx.fill(box.side, with: .linearGradient(Gradient(colors: [t.deep, t.deep.mix(with: .black, by: 0.45)]), startPoint: CGPoint(x: 0, y: f.minY), endPoint: CGPoint(x: 0, y: f.maxY)))
+            ctx.fill(box.side, with: .linearGradient(Gradient(colors: [t.deep, t.deep.mix(with: sh, by: 0.45)]), startPoint: CGPoint(x: 0, y: f.minY), endPoint: CGPoint(x: 0, y: f.maxY)))
 
             // The lid: a shade lighter, its lower edge catching light, its shadow on the base.
             let lid = box.band(from: f.minY, to: box.seam)
             ctx.fill(lid.front, with: .color(.white.opacity(0.07)))
             ctx.fill(lid.side, with: .color(.white.opacity(0.05)))
             let shadow = box.band(from: box.seam, to: box.seam + f.height * 0.045)
-            let shade = GraphicsContext.Shading.linearGradient(Gradient(colors: [.black.opacity(0.36), .black.opacity(0)]), startPoint: CGPoint(x: 0, y: box.seam), endPoint: CGPoint(x: 0, y: box.seam + f.height * 0.045))
+            let shade = GraphicsContext.Shading.linearGradient(Gradient(colors: [sh.opacity(0.36), sh.opacity(0)]), startPoint: CGPoint(x: 0, y: box.seam), endPoint: CGPoint(x: 0, y: box.seam + f.height * 0.045))
             ctx.fill(shadow.front, with: shade)
             ctx.fill(shadow.side, with: shade)
             let lip = box.band(from: box.seam - line, to: box.seam)
             ctx.fill(lip.front, with: .color(.white.opacity(0.30)))
             ctx.fill(lip.side, with: .color(.white.opacity(0.12)))
             let cut = box.band(from: box.seam, to: box.seam + line)
-            ctx.fill(cut.front, with: .color(.black.opacity(0.5)))
-            ctx.fill(cut.side, with: .color(.black.opacity(0.5)))
+            ctx.fill(cut.front, with: .color(sh.opacity(0.5)))
+            ctx.fill(cut.side, with: .color(sh.opacity(0.5)))
 
             // Satin band round the box: bright along its crown, darker at the edges.
             let half = f.height * 0.036
             let band = box.band(from: bandY - half, to: bandY + half)
             let satin = GraphicsContext.Shading.linearGradient(Gradient(stops: [
-                .init(color: t.band.mix(with: .black, by: 0.30), location: 0),
+                .init(color: t.band.mix(with: sh, by: 0.30), location: 0),
                 .init(color: t.band, location: 0.22),
                 .init(color: t.bandLight, location: 0.46),
                 .init(color: t.band, location: 0.72),
-                .init(color: t.band.mix(with: .black, by: 0.38), location: 1),
+                .init(color: t.band.mix(with: sh, by: 0.38), location: 1),
             ]), startPoint: CGPoint(x: 0, y: bandY - half), endPoint: CGPoint(x: 0, y: bandY + half))
             ctx.fill(band.front, with: satin)
             ctx.fill(band.side, with: satin)
-            ctx.fill(band.side, with: .color(.black.opacity(0.38)))
+            ctx.fill(band.side, with: .color(sh.opacity(0.38)))
             // Its shadow on the box, just under it.
             let under = box.band(from: bandY + half, to: bandY + half + line * 2)
-            ctx.fill(under.front, with: .color(.black.opacity(0.28)))
-            ctx.fill(under.side, with: .color(.black.opacity(0.28)))
+            ctx.fill(under.front, with: .color(sh.opacity(0.28)))
+            ctx.fill(under.side, with: .color(sh.opacity(0.28)))
 
             // Edges glow the tier's colour: the lid's front edge brightest, the near corner fading
             // down, and a fine rim round the whole box.
@@ -492,58 +487,6 @@ private struct BoxBody: View {
             ctx.stroke(box.silhouette, with: .color(glow.opacity(0.12 + 0.2 * g)), lineWidth: line * 0.8)
         }
         .frame(width: box.size.width, height: box.size.height)
-    }
-}
-
-extension BoxBody {
-    /// The ivory look: flat cel-shaded faces (lit top, mid front, shaded side), one hard stripe of
-    /// light, a chunky satin band and an ink line round every edge.
-    static func drawCartoon(ctx: GraphicsContext, size: CGSize, t: PackTheme, box: BoxGeometry, bandY: CGFloat, ink: Color) {
-        let f = box.front
-        let heavy = max(size.width / 62, 1.2)
-        let thin = heavy * 0.55
-
-        ctx.fill(Path(f), with: .color(t.base))
-        // One hard stripe of light across the front, the way a cartoon draws gloss.
-        let stripe = Path { p in
-            p.move(to: CGPoint(x: f.minX + f.width * 0.16, y: f.minY))
-            p.addLine(to: CGPoint(x: f.minX + f.width * 0.30, y: f.minY))
-            p.addLine(to: CGPoint(x: f.minX + f.width * 0.12, y: f.maxY))
-            p.addLine(to: CGPoint(x: f.minX - f.width * 0.02, y: f.maxY))
-            p.closeSubpath()
-        }
-        var clipped = ctx
-        clipped.clip(to: Path(f))
-        clipped.fill(stripe, with: .color(t.light.opacity(0.9)))
-        ctx.fill(box.top, with: .color(t.light))
-        ctx.fill(box.side, with: .color(t.deep))
-
-        // The lid: a step lighter, a crisp shadow line under it.
-        let lid = box.band(from: f.minY, to: box.seam)
-        ctx.fill(lid.front, with: .color(t.light.opacity(0.55)))
-        let drop = box.band(from: box.seam, to: box.seam + f.height * 0.03)
-        ctx.fill(drop.front, with: .color(t.deep.opacity(0.7)))
-        ctx.fill(drop.side, with: .color(ink.opacity(0.12)))
-
-        // Satin band: flat colour, one highlight line along its crown, darker on the side.
-        let half = f.height * 0.045
-        let band = box.band(from: bandY - half, to: bandY + half)
-        ctx.fill(band.front, with: .color(t.band))
-        ctx.fill(band.side, with: .color(t.band.mix(with: .black, by: 0.3)))
-        let crown = box.band(from: bandY - half * 0.45, to: bandY - half * 0.15)
-        ctx.fill(crown.front, with: .color(t.bandLight.opacity(0.85)))
-
-        // Ink: inner edges thin, the outline heavy.
-        let edges = Path { p in
-            p.move(to: CGPoint(x: f.minX, y: f.minY)); p.addLine(to: CGPoint(x: f.maxX, y: f.minY))
-            p.move(to: CGPoint(x: f.maxX, y: f.minY)); p.addLine(to: CGPoint(x: f.maxX, y: f.maxY))
-        }
-        ctx.stroke(edges, with: .color(ink), style: StrokeStyle(lineWidth: thin, lineCap: .round, lineJoin: .round))
-        ctx.stroke(lid.front, with: .color(ink), lineWidth: thin)
-        ctx.stroke(lid.side, with: .color(ink), lineWidth: thin)
-        ctx.stroke(band.front, with: .color(ink), lineWidth: thin)
-        ctx.stroke(band.side, with: .color(ink), lineWidth: thin)
-        ctx.stroke(box.silhouette, with: .color(ink), style: StrokeStyle(lineWidth: heavy, lineCap: .round, lineJoin: .round))
     }
 }
 
@@ -575,8 +518,8 @@ private struct HeroPlate: View {
         ZStack {
             // Pressed in: shadow on the upper-left lip, light on the lower-right.
             arch.fill(Color.white.opacity(0.28)).offset(x: line, y: line)
-            arch.fill(Color.black.opacity(0.45)).offset(x: -line * 0.7, y: -line * 0.7)
-            arch.fill(LinearGradient(colors: [t.plate, t.plate.mix(with: .black, by: 0.35)], startPoint: .top, endPoint: .bottom))
+            arch.fill(t.shade.opacity(0.45)).offset(x: -line * 0.7, y: -line * 0.7)
+            arch.fill(LinearGradient(colors: [t.plate, t.plate.mix(with: t.shade, by: 0.35)], startPoint: .top, endPoint: .bottom))
             RadialGradient(colors: [t.glowLight.opacity(0.1 + 0.12 * t.glowStrength), t.glowLight.opacity(0.04), .clear], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: plateW * 0.62)
                 .clipShape(arch)
             arch.strokeBorder(LinearGradient(colors: [t.foil.opacity(0.9), t.foilLight, t.foil.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: line)

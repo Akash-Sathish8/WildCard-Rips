@@ -16,9 +16,6 @@ final class AppModel {
     private(set) var balance: Cents = .zero
     /// The Packs tab's look: light while the For Her shelf is on show (PackLook), else dark.
     var packsLook: ColorScheme = .dark
-    /// The bottle each For Her pack is shown as (Vanity.featured), so its page shows the bottle
-    /// its shelf did.
-    var featured: [String: ItemCard] = [:]
     private(set) var fairness: FairnessState?
     /// Bumped after anything that changes holdings, so lists can refresh.
     private(set) var holdingsVersion = 0
@@ -28,6 +25,8 @@ final class AppModel {
     var noun: Noun { Noun.app(categories) }
     /// What one item of `categoryId` is called ("bag", "product"), for screens about that item.
     func noun(for categoryId: String?) -> Noun { categories.first { $0.id == categoryId }?.noun ?? noun }
+    /// Whether packs of this category can be opened: only fragrances so far (the API refuses the rest).
+    func rippable(_ categoryId: String?) -> Bool { categories.first { $0.id == categoryId }?.rippable != false }
 
     init(api: APIClient) {
         self.api = api

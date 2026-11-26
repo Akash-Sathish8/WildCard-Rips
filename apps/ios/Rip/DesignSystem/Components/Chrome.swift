@@ -65,6 +65,33 @@ struct SheetDismissItem: ToolbarContent {
     }
 }
 
+/// A small close (x) at the top right, for a sheet that only asks something of the user (the
+/// sign-in gate): iOS 26's own close button, a plain xmark before it.
+struct SheetCloseItem: ToolbarContent {
+    let dismiss: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            if #available(iOS 26.0, *) {
+                Button(role: .close, action: dismiss)
+                    .accessibilityLabel("Close")
+            } else {
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 30, height: 30)
+                        .background(Theme.surfaceRaised, in: .circle)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("Close")
+            }
+        }
+    }
+}
+
 /// Any other bar button (Back, View), without the system glass.
 struct BarButtonItem: ToolbarContent {
     let placement: ToolbarItemPlacement

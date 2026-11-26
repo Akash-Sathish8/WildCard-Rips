@@ -118,7 +118,7 @@ struct PackDetailView: View {
         .sheet(isPresented: $paying, onDismiss: {
             if openAfterPay {
                 openAfterPay = false
-                ripping = true
+                if let detail, app.rippable(detail.categoryId) { ripping = true }
             }
         }) {
             if let detail {
@@ -136,11 +136,7 @@ struct PackDetailView: View {
     @ViewBuilder
     private func content(_ d: PackDetail) -> some View {
         VStack(alignment: .leading, spacing: 24) {
-            if PackLook.isVanity(d.palette) {
-                VanityMirror(detail: d, featured: app.featured[d.id])
-            } else {
-                PackHero(detail: d)
-            }
+            PackHero(detail: d)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(d.name)
@@ -216,6 +212,7 @@ struct PackDetailView: View {
         // Signed out there's no balance yet: just the price and Rip pack, which asks for an account.
         let signedOut = app.phase == .signedOut
         let affordable = signedOut || app.balance >= d.priceCents
+        let rippable = app.rippable(d.categoryId)
         return VStack(spacing: 0) {
             Hairline()
             AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
@@ -225,12 +222,14 @@ struct PackDetailView: View {
                         .foregroundStyle(Theme.textPrimary)
                         .numberFit()
                     // The balance itself is in the pill up top; say something here only when it falls short.
-                    if !affordable {
+                    if rippable, !affordable {
                         Text("Balance too low").font(.ripFootnote).foregroundStyle(Theme.caution).numberFit()
                     }
                 }
                 .fixedSize(horizontal: true, vertical: false)
-                if d.status == .paused {
+                if !rippable {
+                    Button("Not available yet") {}.buttonStyle(.primary).disabled(true)
+                } else if d.status == .paused {
                     Button("Restocking") {}.buttonStyle(.primary).disabled(true)
                 } else if affordable {
                     Button("Rip pack") { rip(d) }
@@ -250,6 +249,7 @@ struct PackDetailView: View {
     /// covering one comes back to this page for a second tap on Rip pack: a rip spends money, so
     /// it never starts on its own behind a sign-in.
     private func rip(_ d: PackDetail) {
+        guard app.rippable(d.categoryId) else { return }
         if app.phase == .signedIn {
             if app.balance >= d.priceCents { ripping = true } else { paying = true }
             return

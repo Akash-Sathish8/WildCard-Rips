@@ -1,51 +1,45 @@
 import XCTest
 
-/// For Her's vanity shelf: switching shelves swaps the box carousel for the mirrored shelf and
-/// back, the pack tiles move the shelf, and leaving and returning to the tab keeps the look.
+/// For Her's vanity look: the shelf turns blush and shows the same Deuce/Jack/King/Ace boxes as
+/// For Him (their names open them), leaving and returning to the tab keeps the look, and a pack
+/// opens on its box.
 @MainActor
 final class VanityUITests: XCTestCase {
-    func testShelfSwitchesAndPicker() {
+    func testForHerShowsTheSameBoxes() {
         let app = XCUIApplication()
         app.launchEnvironment = ["RIP_API_MODE": "mock", "DEMO_SCREEN": "packs", "DEMO_AUDIENCE": "him"]
         app.launchArguments += ["-packs.volatility", "classic"]
         app.launch()
 
-        let viewPack = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'View pack, '")).firstMatch
         let forHer = app.buttons["For Her"]
         XCTAssertTrue(forHer.waitForExistence(timeout: 15))
-        // For Him: the box carousel (its View pack button is hidden from VoiceOver; the name opens it).
-        XCTAssertFalse(viewPack.exists)
+        XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5), "For Him: the boxes")
 
         forHer.tap()
-        XCTAssertTrue(viewPack.waitForExistence(timeout: 5), "For Her shows the vanity shelf")
-        XCTAssertEqual(viewPack.label, "View pack, $15.00")
+        // The same shelf: the box and its name under it (no vanity tiles).
+        XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5), "For Her: the same boxes")
+        XCTAssertFalse(app.buttons["Ace, $250.00"].isHittable)
         pause()
 
-        // A tile brings its pack to the middle of the shelf.
-        app.buttons["Ace, $250.00"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["View pack, $250.00"].waitForExistence(timeout: 5))
-        pause()
-
-        // Away and back: the For Her look comes back with the tab.
+        // Away and back: the For Her shelf comes back with the tab.
         app.tabBars.buttons["Wallet"].tap()
         pause()
         app.tabBars.buttons["Packs"].tap()
-        XCTAssertTrue(app.buttons["View pack, $250.00"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5))
         pause()
 
-        // Into the pack: the mirror page, then back.
-        app.buttons["View pack, $250.00"].tap()
+        // Into the pack: its box on the page, then back.
+        app.buttons["Deuce, $15.00"].firstMatch.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Rip'")).firstMatch.waitForExistence(timeout: 8))
         pause()
         app.navigationBars.buttons.firstMatch.tap()
         pause()
 
         app.buttons["For Him"].tap()
-        XCTAssertTrue(viewPack.waitForNonExistence(timeout: 5), "For Him goes back to the box carousel")
-        pause()
+        XCTAssertTrue(app.buttons["Deuce, $15.00"].firstMatch.waitForExistence(timeout: 5))
     }
 
-    /// Long enough to see each step settle when recording (TEST_RUNNER_VANITY_PAUSE seconds).
+    /// Long enough to see each step settle when recording (VANITY_PAUSE seconds).
     private func pause() {
         let s = ProcessInfo.processInfo.environment["VANITY_PAUSE"].flatMap(Double.init) ?? 0.4
         Thread.sleep(forTimeInterval: s)

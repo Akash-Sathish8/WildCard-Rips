@@ -1,17 +1,17 @@
 import XCTest
 
-/// Hidden categories against a real local API (the mock only knows fragrances). The signed-in
-/// demo user has Makeup and Bags switched on (`ops flag:user demo@rip.local category:makeup on`):
-/// For Her gets a category row, each category its own vanity shelf, and a makeup pack rips.
+/// Every category against a real local API (the mock only knows fragrances): For Her gets a
+/// category row, each category its own shelf of boxes, the Vault tab lists everything, and a
+/// makeup pack says "Not available yet" (only fragrances open so far).
 ///
 ///   TEST_RUNNER_RIP_LIVE_API=http://localhost:4420 xcodebuild test ... -only-testing:RipUITests/CategoryRowUITests
 ///
 /// Skipped without TEST_RUNNER_RIP_LIVE_API. Screenshots are kept as attachments.
 @MainActor
 final class CategoryRowUITests: XCTestCase {
-    func testForHerCategoryRowAndAMakeupRip() throws {
+    func testForHerCategoryRowAndMakeupNotAvailable() throws {
         guard let api = ProcessInfo.processInfo.environment["RIP_LIVE_API"] else {
-            throw XCTSkip("Set TEST_RUNNER_RIP_LIVE_API to a local API with Makeup and Bags flagged on for demo@rip.local")
+            throw XCTSkip("Set TEST_RUNNER_RIP_LIVE_API to a seeded local API")
         }
         let app = XCUIApplication()
         // DEMO_SHELF, not a -packs.shelf launch argument: an argument would pin the stored shelf.
@@ -36,11 +36,11 @@ final class CategoryRowUITests: XCTestCase {
         keep(app, "for-her-fragrances")
 
         app.buttons["Makeup"].tap()
-        XCTAssertTrue(app.buttons["View pack, $15.00"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Deuce, $15.00"].waitForExistence(timeout: 5))
         keep(app, "makeup-shelf")
 
         app.buttons["Bags"].tap()
-        XCTAssertTrue(app.buttons["View pack, $100.00"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Deuce, $100.00"].waitForExistence(timeout: 5))
         keep(app, "bags-shelf")
 
         // The Vault tab: every category, a For Him filter, one category's packs.
@@ -64,17 +64,13 @@ final class CategoryRowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Wallets"].waitForExistence(timeout: 5))
         app.buttons["For Her"].tap()
 
-        // A makeup Deuce: open it, rip it, and see the reveal.
+        // A makeup Deuce: its page, where Rip pack is "Not available yet".
         app.buttons["Makeup"].tap()
-        app.buttons["View pack, $15.00"].waitAndTap()
-        let rip = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Rip'")).firstMatch
-        XCTAssertTrue(rip.waitForExistence(timeout: 8))
+        app.buttons["Deuce, $15.00"].waitAndTap()
+        let notYet = app.buttons["Not available yet"]
+        XCTAssertTrue(notYet.waitForExistence(timeout: 8))
+        XCTAssertFalse(notYet.isEnabled)
         keep(app, "makeup-pack")
-        rip.tap()
-        Thread.sleep(forTimeInterval: 6)
-        keep(app, "makeup-opening")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Keep'")).firstMatch.waitForExistence(timeout: 40))
-        keep(app, "makeup-reveal")
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {

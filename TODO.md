@@ -225,6 +225,7 @@ Everything between today's internal TestFlight and a public App Store launch, in
 
 App Store Connect app **"Wildcard Rips"** (id 6833111378; renamed from "WildCard Rips" 2026-11-21), bundle `dev.akash.Rip`, SKU `wildcard-ios`.
 Internal group "WildCard team" with automatic distribution. Build 1.0 (1) uploaded 2026-11-10; latest 1.0 (9) on 2026-11-22 (design review round 4, branch polish/round-4).
+**Build 1.0 (11) (feat/d1, 2026-11-26: browse-first, linked wallets, For Her boxes, every category live, "Not available yet") is archived at `apps/ios/build/Wildcard-Beta-11.xcarchive` but NOT uploaded:** `-exportArchive` fails with "Failed to Use Accounts" (Xcode's Apple ID session expired). Sign in again in Xcode > Settings > Accounts, then run the export command below (or Organizer > Distribute App).
 
 The **Beta** configuration (what Archive builds) runs LIVE against production (api.ripwildcard.com) since 2026-11-23 (from build 8 until then it ran against staging, now removed):
 real Apple, Google and email sign-in, open sign-up (`INVITE_ONLY` false; `ops invite:*` only matter if it's switched back on), deposits off until payments are turned on. Builds 1-7 ran the in-app mock server. Release stays prod.

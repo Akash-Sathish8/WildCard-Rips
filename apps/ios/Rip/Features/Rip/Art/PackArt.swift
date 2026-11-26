@@ -52,6 +52,19 @@ struct PackTheme {
         return holo ? AnyShapeStyle(Brand.holo) : AnyShapeStyle(tier)
     }
 
+    /// The name on the box: the tier's colour, hot-foil stamped (a sheen of the foil across it)
+    /// on the vanity box.
+    var nameStyle: AnyShapeStyle {
+        guard vanity, !goldFoil else { return tierStyle }
+        return AnyShapeStyle(LinearGradient(stops: [
+            .init(color: tier, location: 0),
+            .init(color: tier.mix(with: foil, by: 0.55), location: 0.42),
+            .init(color: foil.mix(with: foilLight, by: 0.3), location: 0.5),
+            .init(color: tier.mix(with: foil, by: 0.55), location: 0.58),
+            .init(color: tier, location: 1),
+        ], startPoint: .leading, endPoint: .trailing))
+    }
+
     /// The printed plate behind the bottle on the front.
     var plate: Color { plateColor ?? deep.mix(with: .black, by: 0.3) }
 
@@ -87,7 +100,7 @@ extension PackTheme {
             switch tier.lowercased() {
             case "minis": (0xD9C3C9, 0x7D6870, 0xA8929B, 0xEBDDE1, 0x9C8590, 0xD9C3C9, 0xD9C3C9, 0xEEDFE2, 0.5, "2", false) // Deuce: mauve
             case "core": (0xE8C48C, 0xA87A3E, 0xC39752, 0xF3E2C0, 0xB8925A, 0xE8C48C, 0xE8C48C, 0xF3E2C8, 0.75, "K", false) // King: champagne gold
-            case "elite": (0xF3D6CF, 0x8E4B55, 0xB9767A, 0xF6DDD6, 0x7E3E49, 0xE6B3AC, 0xF3D6CF, 0xE9C2BE, 0.9, "A", true) // Ace: rose-gold foil
+            case "elite": (0xF3D6CF, 0x8E4B55, 0xC27F7E, 0xF8DCD2, 0xA85D66, 0xF6D3C8, 0xF0B8B0, 0xE9C2BE, 1, "A", true) // Ace: rose gold everywhere, an opal seal
             default: (0xF0A9B3, 0x9E4F5B, 0xD27F8D, 0xF8D3D8, 0xC27380, 0xF0A9B3, 0xF0A9B3, 0xF5D5D9, 0.6, "J", false) // Jack: rose
             }
         return PackTheme(light: Color(hex: 0xFFFBFA), base: Color(hex: 0xF7E9E6), deep: Color(hex: 0xE7C9C4),
@@ -97,7 +110,7 @@ extension PackTheme {
                          ribbon: Color(hex: m.band), ribbonLight: Color(hex: m.bandLight),
                          glowStrength: m.strength, glowLight: Color(hex: m.glow), glowBase: Color(hex: m.glowBase),
                          shade: Color(hex: 0x6E323E), stamp: Color(hex: m.light).mix(with: Color(hex: 0x3B1F2A), by: 0.45), vanity: true,
-                         goldFoil: m.roseGold, plateColor: Color(hex: 0xF2DFDB))
+                         goldFoil: m.roseGold, plateColor: Color(hex: 0x6E3341)) // lined in berry velvet
     }
 }
 
@@ -111,13 +124,18 @@ enum PackLook {
     /// Rose gold, run across like the holo. Deeper on blush, where the pale highlight would vanish.
     static let goldStops: [Gradient.Stop] = [
         .init(color: Color(hex: 0x8E4B55), location: 0),
-        .init(color: Theme.dual(0xC98E8E, 0xA8646E), location: 0.3),
-        .init(color: Theme.dual(0xF3D6CF, 0xC98E8E), location: 0.5),
-        .init(color: Theme.dual(0xC98E8E, 0xA8646E), location: 0.7),
+        .init(color: Theme.dual(0xC98E8E, 0xB06A6E), location: 0.28),
+        .init(color: Theme.dual(0xF3D6CF, 0xE2A99F), location: 0.5),
+        .init(color: Theme.dual(0xC98E8E, 0xB06A6E), location: 0.72),
         .init(color: Color(hex: 0x8E4B55), location: 1),
     ]
     static var goldFoil: LinearGradient {
         LinearGradient(stops: goldStops, startPoint: UnitPoint(x: -0.0915, y: 0.1585), endPoint: UnitPoint(x: 1.0915, y: 0.8415))
+    }
+    /// Opal: blush, peach, lilac and mint turning round the vanity Ace's seal, For Her's answer to
+    /// the holo. Web: drawPack.ts OPAL_RING.
+    static var opalRing: AngularGradient {
+        AngularGradient(colors: [0xF6C4D2, 0xFBE1C8, 0xDCCBF2, 0xCDEEE0, 0xF9D6E6, 0xE9C6F0, 0xF6C4D2].map { Color(hex: $0) }, center: .center, angle: .degrees(-35))
     }
     static var goldRing: AngularGradient {
         AngularGradient(colors: [Color(hex: 0x8E4B55), Color(hex: 0xF3D6CF), Color(hex: 0xC98E8E), Color(hex: 0xF3D6CF), Color(hex: 0x8E4B55)], center: .center)
@@ -155,14 +173,16 @@ struct FoilSeal: View {
     var holo = false
     /// The emboss shadow's colour (berry on the vanity box).
     var shade: Color = .black
+    /// A metal of its own (the vanity Ace's opal) in place of the foil or the holo.
+    var ring: AngularGradient? = nil
 
     var body: some View {
         GeometryReader { geo in
             let d = min(geo.size.width, geo.size.height)
             let lift = max(d / 90, 0.5)
-            let metal = holo
+            let metal = ring ?? (holo
                 ? Brand.holoRing
-                : AngularGradient(colors: [foil, foilLight, foil, foilLight.opacity(0.9), foil, foilLight, foil], center: .center, angle: .degrees(-35))
+                : AngularGradient(colors: [foil, foilLight, foil, foilLight.opacity(0.9), foil, foilLight, foil], center: .center, angle: .degrees(-35)))
             let disc = GuillocheRosette(loops: 22, layers: 1, inner: 0.9, amplitude: 0.1)
             ZStack {
                 // Embossing: the same shape pressed a hair down-right in shadow, up-left in light.
@@ -352,7 +372,7 @@ private struct PackFace: View {
 
             // Security print pressed into the front, below the lid.
             GuillocheRosette(loops: 11, layers: 6, inner: 0.30, amplitude: 0.16)
-                .stroke(t.glowLight.opacity(0.07), lineWidth: max(f.width / 240, 0.5))
+                .stroke((t.vanity ? t.shade : t.glowLight).opacity(0.07), lineWidth: max(f.width / 240, 0.5))
                 .frame(width: f.width * 1.15, height: f.width * 1.15)
                 .position(x: f.midX, y: f.minY + f.height * 0.5)
                 .mask { Rectangle().frame(width: f.width, height: f.height - box.lid).position(x: f.midX, y: (box.seam + f.maxY) / 2) }
@@ -391,7 +411,9 @@ private struct PackFace: View {
             Text(name.uppercased())
                 .font(Font(Brand.russoOne(nameSize)))
                 .tracking(nameSize * Brand.Tracking.packName)
-                .foregroundStyle(t.tierStyle)
+                .foregroundStyle(t.nameStyle)
+                // Debossed into the blush: a berry shadow under the foil keeps even its palest stop whole.
+                .shadow(color: t.vanity ? t.shade.opacity(0.4) : .clear, radius: nameSize * 0.025, y: nameSize * 0.035)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .frame(width: f.width * 0.88)
@@ -405,7 +427,7 @@ private struct PackFace: View {
                 .shadow(color: t.glowLight.opacity(0.6 * t.glowStrength), radius: sealD * 0.06)
                 .opacity(0.55 + 0.4 * t.glowStrength)
                 .position(x: f.midX, y: bandY)
-            FoilSeal(numeral: t.numeral, foil: t.foil, foilLight: t.foilLight, stamp: t.stamp ?? t.deep.mix(with: .black, by: 0.2), holo: t.holo, shade: t.shade)
+            FoilSeal(numeral: t.numeral, foil: t.foil, foilLight: t.foilLight, stamp: t.stamp ?? t.deep.mix(with: .black, by: 0.2), holo: t.holo, shade: t.shade, ring: t.goldFoil ? PackLook.opalRing : nil)
                 .frame(width: sealD, height: sealD)
                 .position(x: f.midX, y: bandY)
         }
@@ -438,6 +460,16 @@ private struct BoxBody: View {
                 .init(color: t.light.opacity(0.03), location: 0.62),
                 .init(color: sh.opacity(0.20), location: 1),
             ]), startPoint: CGPoint(x: f.minX, y: 0), endPoint: CGPoint(x: f.maxX, y: 0)))
+
+            // Vanity: mother-of-pearl, blush turning champagne and lilac across the front.
+            if t.vanity {
+                ctx.fill(Path(f), with: .linearGradient(Gradient(stops: [
+                    .init(color: Color(hex: 0xFFD9E4).opacity(0.32), location: 0),
+                    .init(color: Color(hex: 0xF7E6CF).opacity(0.26), location: 0.38),
+                    .init(color: Color(hex: 0xE6DCF4).opacity(0.28), location: 0.7),
+                    .init(color: Color(hex: 0xFFD9E4).opacity(0.22), location: 1),
+                ]), startPoint: CGPoint(x: f.minX, y: f.minY), endPoint: CGPoint(x: f.maxX, y: f.maxY)))
+            }
 
             // Top: the lid, facing the light.
             ctx.fill(box.top, with: .linearGradient(Gradient(colors: [t.light, t.base.mix(with: t.light, by: 0.45)]), startPoint: CGPoint(x: box.dx, y: 0), endPoint: CGPoint(x: f.maxX, y: box.dy)))
@@ -522,6 +554,13 @@ private struct HeroPlate: View {
             arch.fill(LinearGradient(colors: [t.plate, t.plate.mix(with: t.shade, by: 0.35)], startPoint: .top, endPoint: .bottom))
             RadialGradient(colors: [t.glowLight.opacity(0.1 + 0.12 * t.glowStrength), t.glowLight.opacity(0.04), .clear], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: plateW * 0.62)
                 .clipShape(arch)
+            if t.vanity {
+                // Velvet under a vitrine light: a soft pool from above, darker toward the floor.
+                RadialGradient(colors: [Color(hex: 0xFFC9D6).opacity(0.26), Color(hex: 0xFFC9D6).opacity(0.08), .clear], center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: plateW * 0.75)
+                    .clipShape(arch)
+                LinearGradient(stops: [.init(color: t.shade.opacity(0), location: 0.7), .init(color: t.shade.opacity(0.35), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .clipShape(arch)
+            }
             arch.strokeBorder(LinearGradient(colors: [t.foil.opacity(0.9), t.foilLight, t.foil.opacity(0.7)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: line)
             arch.inset(by: line * 3).strokeBorder(t.foil.opacity(0.35), lineWidth: line * 0.6)
             if let image {

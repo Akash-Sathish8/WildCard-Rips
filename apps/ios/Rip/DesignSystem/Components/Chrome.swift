@@ -74,6 +74,8 @@ struct SheetCloseItem: ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             if #available(iOS 26.0, *) {
                 Button(role: .close, action: dismiss)
+                    // Quiet: the accent would make closing the loudest thing on the sheet.
+                    .tint(Theme.textSecondary)
                     .accessibilityLabel("Close")
             } else {
                 Button(action: dismiss) {
@@ -164,12 +166,23 @@ struct IconButtonStyle: ButtonStyle {
     var onStage = false
 
     func makeBody(configuration: Configuration) -> some View {
+        IconButtonBody(configuration: configuration, onStage: onStage)
+    }
+}
+
+private struct IconButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let onStage: Bool
+    /// A For Her rip: the stage's plum, not the kit's green.
+    @Environment(\.vanityStage) private var vanity
+
+    var body: some View {
         configuration.label
             .font(.system(.subheadline, weight: .semibold))
             .foregroundStyle(onStage ? Theme.stageText : Theme.textPrimary)
             .frame(width: 44, height: 44)
-            .background(onStage ? Color(hex: 0x111A15) : Theme.surfaceRaised, in: .circle)
-            .overlay { Circle().strokeBorder(onStage ? Color(hex: 0x1E2E25) : Theme.line) }
+            .background(onStage ? (vanity ? VanityStageLight.panel : Color(hex: 0x111A15)) : Theme.surfaceRaised, in: .circle)
+            .overlay { Circle().strokeBorder(onStage ? (vanity ? VanityStageLight.rose.opacity(0.14) : Color(hex: 0x1E2E25)) : Theme.line) }
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(Motion.press, value: configuration.isPressed)
             .contentShape(.circle)

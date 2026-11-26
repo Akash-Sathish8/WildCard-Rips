@@ -67,9 +67,8 @@ final class CategoryRowUITests: XCTestCase {
         // A makeup Deuce: its page, where Rip pack is "Not available yet".
         app.buttons["Makeup"].tap()
         app.buttons["Deuce, $15.00"].waitAndTap()
-        let notYet = app.buttons["Not available yet"]
-        XCTAssertTrue(notYet.waitForExistence(timeout: 8))
-        XCTAssertFalse(notYet.isEnabled)
+        XCTAssertTrue(app.staticTexts["Not available yet"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Rip'")).firstMatch.exists)
         keep(app, "makeup-pack")
     }
 

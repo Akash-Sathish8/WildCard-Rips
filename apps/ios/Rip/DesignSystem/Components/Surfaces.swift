@@ -77,6 +77,8 @@ struct BalancePill: View {
     var framed = true
     var action: (() -> Void)? = nil
     @Environment(\.colorScheme) private var scheme
+    /// On a For Her rip the pill takes the stage's plum, not the kit's green surface.
+    @Environment(\.vanityStage) private var vanity
 
     var body: some View {
         if let action {
@@ -104,8 +106,8 @@ struct BalancePill: View {
         .frame(minHeight: 44)
         // Resolved here from the look, not left to the bar's host: a bar item can keep the old
         // look after the window switches (For Him <-> For Her) until something redraws the bar.
-        .background(Theme.surfaceRaised.fixed(scheme), in: .capsule)
-        .overlay { Capsule().strokeBorder(Theme.line.fixed(scheme)) }
+        .background(vanity ? VanityStageLight.panel : Theme.surfaceRaised.fixed(scheme), in: .capsule)
+        .overlay { Capsule().strokeBorder(vanity ? VanityStageLight.rose.opacity(0.14) : Theme.line.fixed(scheme)) }
         .animation(Motion.standard, value: balance)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Balance \(balance.formatted)")

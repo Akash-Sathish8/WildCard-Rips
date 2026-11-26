@@ -35,7 +35,7 @@ const VANITY: Record<string, PackColors> = {
   minis: { light: '#D9C3C9', base: '#EEDFE2', foil: '#B9A3AB', ...VANITY_PANEL },
   starter: { light: '#F0A9B3', base: '#F5D5D9', foil: '#D98C98', ...VANITY_PANEL },
   core: { light: '#E8C48C', base: '#F3E2C8', foil: '#C9A063', ...VANITY_PANEL },
-  elite: { light: '#F3D6CF', base: '#E9C2BE', foil: '#C98E8E', ...VANITY_PANEL },
+  elite: { light: '#F0B8B0', base: '#E9C2BE', foil: '#C27F7E', ...VANITY_PANEL },
 };
 
 /** PackTheme.forTier: by tier, For Him in the brand's colours, For Her (palette "rose") in the vanity ones. An unknown tier is Jack, as on iOS. */

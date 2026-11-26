@@ -32,7 +32,7 @@ test('every category on the shelves; only fragrances open', async ({ page, conte
   // A makeup pack: its odds and pool are there, but it doesn't open yet.
   await page.goto('/packs/makeup-deuce');
   await expect(page.getByRole('heading', { name: 'Deuce', level: 2 })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Not available yet' })).toBeDisabled();
+  await expect(page.getByRole('status').filter({ hasText: 'Not available yet' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Rip pack' })).toHaveCount(0);
 
 });

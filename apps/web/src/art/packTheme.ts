@@ -55,9 +55,9 @@ export interface PackTheme {
 /** Rose gold, run across like the holo, deep enough to read on blush (PackLook.goldStops on iOS). */
 export const GOLD_STOPS: [RGBA, number][] = [
   [hex(0x8e4b55), 0],
-  [hex(0xa8646e), 0.3],
-  [hex(0xc98e8e), 0.5],
-  [hex(0xa8646e), 0.7],
+  [hex(0xb06a6e), 0.28],
+  [hex(0xe2a99f), 0.5],
+  [hex(0xb06a6e), 0.72],
   [hex(0x8e4b55), 1],
 ];
 
@@ -155,8 +155,8 @@ export const VANITY_TIERS: Record<string, VanityTier> = {
   starter: { ink: 0x9e4f5b, foil: 0xd27f8d, foilLight: 0xf8d3d8, band: 0xc27380, bandLight: 0xf0a9b3, glow: 0xf0a9b3, numeral: 'J', glowStrength: 0.6, roseGold: false },
   // King: champagne gold
   core: { ink: 0xa87a3e, foil: 0xc39752, foilLight: 0xf3e2c0, band: 0xb8925a, bandLight: 0xe8c48c, glow: 0xe8c48c, numeral: 'K', glowStrength: 0.75, roseGold: false },
-  // Ace: rose-gold foil on a deep berry band
-  elite: { ink: 0x8e4b55, foil: 0xb9767a, foilLight: 0xf6ddd6, band: 0x7e3e49, bandLight: 0xe6b3ac, glow: 0xf3d6cf, numeral: 'A', glowStrength: 0.9, roseGold: true },
+  // Ace: rose gold everywhere, the brightest glow (For Him's Ace is the holo)
+  elite: { ink: 0x8e4b55, foil: 0xc27f7e, foilLight: 0xf8dcd2, band: 0xa85d66, bandLight: 0xf6d3c8, glow: 0xf0b8b0, numeral: 'A', glowStrength: 1, roseGold: true },
 };
 
 /** Berry: the vanity look's ink and shadow (tokens.css data-look="vanity"). */
@@ -183,7 +183,8 @@ function vanityTheme(tier: string): PackTheme {
     numeral: m.numeral,
     band: hex(m.band),
     bandLight: hex(m.bandLight),
-    plate: hex(0xf2dfdb),
+    // Lined in berry velvet, like a real gift box: the bottle stands out on it.
+    plate: hex(0x6e3341),
     glow: hex(m.glow),
     glowStrength: m.glowStrength,
     holo: false,

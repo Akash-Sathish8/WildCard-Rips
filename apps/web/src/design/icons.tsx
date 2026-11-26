@@ -81,6 +81,14 @@ export const CloseIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** clock */
+export const ClockIcon = (p: IconProps) => (
+  <Svg {...p} strokeWidth={1.9}>
+    <circle cx="12" cy="12" r="8.25" />
+    <path d="M12 7.5V12l3 1.75" />
+  </Svg>
+);
+
 export const CheckIcon = (p: IconProps) => (
   <Svg {...p} strokeWidth={2.2}>
     <path d="m5.5 12.5 4.25 4.25L18.5 7.5" />

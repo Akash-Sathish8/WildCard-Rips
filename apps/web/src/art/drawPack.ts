@@ -216,6 +216,11 @@ const BONE = hex(0xf2f5f3);
 
 /** The holo foil's stops, repeated round a circle for a conic gradient. */
 const HOLO_RING: RGBA[] = [...HOLO, HOLO[0]!];
+/**
+ * Opal: blush, peach, lilac and mint turning round the vanity Ace's seal. For Her's answer to the
+ * holo (PackLook.opalRing on iOS).
+ */
+export const OPAL_RING: RGBA[] = [hex(0xf6c4d2), hex(0xfbe1c8), hex(0xdccbf2), hex(0xcdeee0), hex(0xf9d6e6), hex(0xe9c6f0), hex(0xf6c4d2)];
 /** Rose gold round a circle (the vanity Ace's seal ring; PackLook.goldRing on iOS). */
 const GOLD_RING: RGBA[] = [hex(0x8e4b55), hex(0xf3d6cf), hex(0xc98e8e), hex(0xf3d6cf), hex(0x8e4b55)];
 
@@ -223,7 +228,7 @@ const GOLD_RING: RGBA[] = [hex(0x8e4b55), hex(0xf3d6cf), hex(0xc98e8e), hex(0xf3
  * A stamped foil medallion: scalloped edge, raised rim, the tier numeral pressed into it in the
  * kit's stamp face. `holo`: the Ace's, its metal the holo foil.
  */
-export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foil: RGBA, foilLight: RGBA, stamp: RGBA, cx: number, cy: number, d: number, holoFoil = false, shade: RGBA = BLACK) {
+export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foil: RGBA, foilLight: RGBA, stamp: RGBA, cx: number, cy: number, d: number, holoFoil = false, shade: RGBA = BLACK, ringStops?: RGBA[]) {
   const lift = Math.max(d / 90, 0.5);
   const box: Rect = { x: cx - d / 2, y: cy - d / 2, w: d, h: d };
   const disc = guillocheRosette(box, { loops: 22, layers: 1, inner: 0.9, amplitude: 0.1 });
@@ -239,7 +244,7 @@ export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foi
   ctx.fill(disc);
   ctx.restore();
   const metal = ctx.createConicGradient((-35 * Math.PI) / 180, cx, cy);
-  const stops = holoFoil ? HOLO_RING : [foil, foilLight, foil, alpha(foilLight, 0.9), foil, foilLight, foil];
+  const stops = ringStops ?? (holoFoil ? HOLO_RING : [foil, foilLight, foil, alpha(foilLight, 0.9), foil, foilLight, foil]);
   stops.forEach((c, i) => metal.addColorStop(i / (stops.length - 1), css(c)));
   ctx.fillStyle = metal;
   ctx.fill(disc);
@@ -291,6 +296,19 @@ function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeomet
     ]),
   );
 
+  // Vanity: mother-of-pearl, blush turning champagne and lilac across the front.
+  if (t.vanity) {
+    fill(
+      frontPath,
+      linear(ctx, f.x, f.y, fMaxX, fMaxY, [
+        [alpha(hex(0xffd9e4), 0.32), 0],
+        [alpha(hex(0xf7e6cf), 0.26), 0.38],
+        [alpha(hex(0xe6dcf4), 0.28), 0.7],
+        [alpha(hex(0xffd9e4), 0.22), 1],
+      ]),
+    );
+  }
+
   // Top: the lid, facing the light.
   fill(box.top, linear(ctx, box.dx, 0, fMaxX, box.dy, even([t.light, mix(t.base, t.light, 0.45)])));
   fill(box.top, css(alpha(WHITE, 0.1)));
@@ -338,6 +356,17 @@ function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeomet
   ctx.lineWidth = line * 0.8;
   ctx.strokeStyle = css(alpha(t.glow, 0.12 + 0.2 * g));
   ctx.stroke(box.silhouette);
+}
+
+/** The vanity box's name: hot-foil stamped in the tier's colour, a sheen of its foil across it. */
+function stamped(ctx: CanvasRenderingContext2D, t: PackTheme, x0: number, x1: number): CanvasGradient {
+  return linear(ctx, x0, 0, x1, 0, [
+    [t.ink, 0],
+    [mix(t.ink, t.foil, 0.55), 0.42],
+    [mix(t.foil, t.foilLight, 0.3), 0.5],
+    [mix(t.ink, t.foil, 0.55), 0.58],
+    [t.ink, 1],
+  ]);
 }
 
 /** Rose gold across a span (the vanity Ace's name). */
@@ -426,6 +455,13 @@ function drawHeroPlate(ctx: CanvasRenderingContext2D, t: PackTheme, image: Canva
   ctx.clip(arch);
   ctx.fillStyle = radial(ctx, r.x + r.w * 0.5, r.y + r.h * 0.62, r.w * 0.62, even([alpha(t.glow, 0.1 + 0.12 * t.glowStrength), alpha(t.glow, 0.04), alpha(t.glow, 0)]));
   ctx.fillRect(r.x, r.y, r.w, r.h);
+  if (t.vanity) {
+    // Velvet under a vitrine light: a soft pool from above, the nap catching it at the arch.
+    ctx.fillStyle = radial(ctx, r.x + r.w * 0.5, r.y + r.h * 0.18, r.w * 0.75, even([alpha(hex(0xffc9d6), 0.26), alpha(hex(0xffc9d6), 0.08), alpha(hex(0xffc9d6), 0)]));
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.fillStyle = linear(ctx, 0, r.y + r.h * 0.7, 0, r.y + r.h, even([alpha(t.shade, 0), alpha(t.shade, 0.35)]));
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
   ctx.restore();
   ctx.lineWidth = line;
   ctx.strokeStyle = linear(ctx, r.x, r.y, r.x + r.w, r.y + r.h, even([alpha(t.foil, 0.9), t.foilLight, alpha(t.foil, 0.7)]));
@@ -467,7 +503,8 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
     ctx.rect(f.x, box.seam, f.w, f.h - box.lid);
     ctx.clip();
     ctx.lineWidth = Math.max(f.w / 240, 0.5);
-    ctx.strokeStyle = css(alpha(t.glow, 0.07));
+    // Vanity: blush on blush would vanish; pressed in, a berry line.
+    ctx.strokeStyle = css(t.vanity ? alpha(t.shade, 0.07) : alpha(t.glow, 0.07));
     ctx.stroke(guillocheRosette({ x: midX - s / 2, y: cy - s / 2, w: s, h: s }, { loops: 11, layers: 6, inner: 0.3, amplitude: 0.16 }));
     ctx.restore();
   }
@@ -479,11 +516,19 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
   // The name in the kit's display face and pack-name tracking, in the tier's colour (Ace: holo).
   ctx.fillStyle = css(t.ink);
   const nameSize = f.w * (hero ? 0.088 : 0.1);
-  centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (hero ? 0.716 : 0.8), `400 ${DISPLAY}`, nameSize, nameSize * 0.06, f.w * 0.88, 0.6, t.goldFoil ? (a, b) => gold(ctx, a, b) : t.holo ? (a, b) => holo(ctx, a, b) : undefined);
+  ctx.save();
+  if (t.vanity) {
+    // Debossed into the blush: a berry shadow under the foil keeps even its palest stop whole.
+    ctx.shadowColor = css(alpha(t.shade, 0.4));
+    ctx.shadowOffsetY = nameSize * 0.035;
+    ctx.shadowBlur = nameSize * 0.05;
+  }
+  centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (hero ? 0.716 : 0.8), `400 ${DISPLAY}`, nameSize, nameSize * 0.06, f.w * 0.88, 0.6, t.goldFoil ? (a, b) => gold(ctx, a, b) : t.holo ? (a, b) => holo(ctx, a, b) : t.vanity ? (a, b) => stamped(ctx, t, a, b) : undefined);
+  ctx.restore();
 
   const d = f.w * (hero ? 0.22 : 0.46);
   drawSealRing(ctx, t, midX, bandY, d);
-  drawFoilSeal(ctx, t.numeral, t.foil, t.foilLight, t.stamp, midX, bandY, d, t.holo, t.shade);
+  drawFoilSeal(ctx, t.numeral, t.foil, t.foilLight, t.stamp, midX, bandY, d, t.holo, t.shade, t.goldFoil ? OPAL_RING : undefined);
 }
 
 /** A ring round the seal in the tier's foil, glowing its colour: the Ace's in holo. */

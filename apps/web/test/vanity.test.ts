@@ -21,7 +21,7 @@ describe('the For Her box', () => {
   });
 
   it('lights each tier of the shelf in its own colour', () => {
-    expect(['minis', 'starter', 'core', 'elite'].map((t) => packColors(t, 'rose').light)).toEqual(['#D9C3C9', '#F0A9B3', '#E8C48C', '#F3D6CF']);
+    expect(['minis', 'starter', 'core', 'elite'].map((t) => packColors(t, 'rose').light)).toEqual(['#D9C3C9', '#F0A9B3', '#E8C48C', '#F0B8B0']);
   });
 });
 

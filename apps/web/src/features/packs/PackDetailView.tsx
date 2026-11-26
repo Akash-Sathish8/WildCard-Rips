@@ -28,7 +28,7 @@ import { RipStage } from '../rip/RipStage';
 import { DepositSheet, type PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
 import { BackChevron, BottleThumb, ErrorState, loadMessage } from './shared';
-import { ChevronRight } from '../../design/icons';
+import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import './packs.css';
@@ -478,7 +478,11 @@ function BuyBar({
           {signedIn && rippable && !affordable && <span className="pk-buybar-balance short">Balance too low</span>}
         </div>
         {!rippable ? (
-          <PrimaryButton disabled>Not available yet</PrimaryButton>
+          // Not a dimmed Rip button: a calm status, so the page reads "coming", not "broken".
+          <div className="pk-soon" role="status">
+            <ClockIcon size={18} aria-hidden="true" />
+            Not available yet
+          </div>
         ) : detail.status === 'paused' ? (
           <PrimaryButton disabled>Restocking</PrimaryButton>
         ) : affordable || !signedIn ? (

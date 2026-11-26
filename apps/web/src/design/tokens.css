@@ -234,7 +234,7 @@
   --tier-jack: #9e4f5b;
   --tier-king: #a87a3e;
   /* Ace: rose-gold foil. */
-  --holo: linear-gradient(120deg, #8e4b55 0%, #c98e8e 30%, #f3d6cf 50%, #c98e8e 70%, #8e4b55 100%);
+  --holo: linear-gradient(120deg, #8e4b55 0%, #b06a6e 28%, #e2a99f 50%, #b06a6e 72%, #8e4b55 100%);
   --glow: 0 0 24px rgb(201 142 142 / 0.3);
   --glow-strong: 0 0 48px rgb(201 142 142 / 0.45);
   --accent-soft: rgb(158 79 91 / 0.1);

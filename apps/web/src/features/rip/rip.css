@@ -182,6 +182,20 @@
   --positive-stage: #e8b4a0;
   --sell: #e8b4a0;
 }
+/* The stage's chrome (close, balance) on the plum panel colour, not the kit's green glass. */
+.rip.rip-vanity .rip-close,
+.rip.rip-vanity .rip-pill {
+  background: #1f161c;
+  box-shadow: inset 0 0 0 1px rgb(242 184 192 / 0.14);
+}
+/* The pack's name over the stage: a For Her Ace is rose gold, not the kit's holo (as on iOS). */
+.rip.rip-vanity .tier-ace {
+  color: #f3d6cf;
+  background: linear-gradient(110deg, #c98e8e, #f3d6cf 45%, #e2a99f 60%, #c98e8e);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
 
 .decision {
   position: relative;

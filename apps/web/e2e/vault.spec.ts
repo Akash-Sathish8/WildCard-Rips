@@ -31,5 +31,5 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Tech (Deuce|Jack|King|Ace), / })).toHaveCount(4);
   await page.getByRole('button', { name: /^Tech Deuce, / }).click();
   await expect(page.getByRole('heading', { name: 'Deuce', level: 2 })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Not available yet' })).toBeDisabled();
+  await expect(page.getByRole('status').filter({ hasText: 'Not available yet' })).toBeVisible();
 });

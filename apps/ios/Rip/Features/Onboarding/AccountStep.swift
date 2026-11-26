@@ -6,6 +6,11 @@ import SwiftUI
 /// password is reported only after the code (the server never says up front whether an email
 /// has an account). "Forgot password?" takes an email, then an 8-digit code and a new password.
 struct AccountStep: View {
+    /// `.screen`: the full page. `.sheet`: the sign-in sheet that opens over a pack (AccountGate),
+    /// which says why it's asking.
+    enum Presentation { case screen, sheet }
+    var presentation: Presentation = .screen
+
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var mode: Mode = AccountStep.demoMode
@@ -126,7 +131,7 @@ struct AccountStep: View {
 
     private var title: String {
         switch mode {
-        case .providers: "Pull your next\nsignature scent."
+        case .providers: presentation == .sheet ? "Sign in to rip" : "Pull your next\nsignature scent."
         case .email: "Sign in with email"
         case .code: "Check your email"
         case .forgot: "Reset your password"
@@ -136,7 +141,7 @@ struct AccountStep: View {
 
     private var subtitle: String {
         switch mode {
-        case .providers: "Keep, sell back, or ship."
+        case .providers: presentation == .sheet ? "New here? It takes a minute." : "Keep, sell back, or ship."
         case .email: "Sign in or create an account."
         case .code: "Check \(normalizedEmail) for a 6-digit code."
         case .forgot: "We'll email you a code to set a new password."

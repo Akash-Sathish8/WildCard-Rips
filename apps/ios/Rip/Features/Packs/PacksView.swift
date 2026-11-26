@@ -17,6 +17,8 @@ struct PacksView: View {
     @State private var focused: String?
     /// Shelf -> pack page zoom: the pack you tapped is the page that opens.
     @Namespace private var zoom
+    /// How it works, from the bar while browsing signed out (sign-up no longer walks through it).
+    @State private var showHowItWorks = false
     @State private var addingFunds = false
 
     /// The Vault tab is on for this viewer (GET /packs -> features).
@@ -133,9 +135,20 @@ struct PacksView: View {
             .brandScreen()
             .brandNavigationTitle("Packs")
             .toolbar {
+                if app.phase == .signedOut {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("How it works", systemImage: "questionmark.circle") { showHowItWorks = true }
+                    }
+                }
                 BalanceToolbarItem(balance: app.balance, action: { addingFunds = true }, scheme: app.packsLook)
             }
             .sheet(isPresented: $addingFunds) { DepositSheet() }
+            .sheet(isPresented: $showHowItWorks) {
+                NavigationStack {
+                    HowItWorksView(presentation: .sheet) { showHowItWorks = false }
+                }
+                .preferredColorScheme(.dark)
+            }
             .navigationDestination(for: String.self) { id in
                 PackDetailView(packId: id)
                     .navigationTransition(.zoom(sourceID: id, in: zoom))

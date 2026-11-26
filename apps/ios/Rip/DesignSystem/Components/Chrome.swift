@@ -88,7 +88,8 @@ struct BarButtonItem: ToolbarContent {
     }
 }
 
-/// The balance pill in a navigation bar: our own pill, not the system glass around it.
+/// The balance pill in a navigation bar: our own pill, not the system glass around it. Signed
+/// out it's "Sign in" (AccountPill).
 struct BalanceToolbarItem: ToolbarContent {
     let balance: Cents
     var action: (() -> Void)? = nil
@@ -107,7 +108,7 @@ struct BalanceToolbarItem: ToolbarContent {
     private var item: some ToolbarContent {
         // A new item (not just new content) when the look changes: the bar redraws it at once.
         ToolbarItem(id: "balance-\(scheme.map { "\($0)" } ?? "")", placement: .topBarTrailing) {
-            BalancePill(balance: balance, action: action)
+            AccountPill(balance: balance, action: action)
                 .transformEnvironment(\.colorScheme) { if let scheme { $0 = scheme } }
         }
     }

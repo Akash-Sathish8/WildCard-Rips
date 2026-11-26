@@ -27,13 +27,15 @@ final class ScreenTourUITests: XCTestCase {
 
     private static let screens: [Screen] = {
         var s: [Screen] = [
-            Screen(name: "signin", env: [:]),
+            // A first launch: Packs, signed out (browsing needs no account).
+            Screen(name: "browse", env: [:]),
+            Screen(name: "signin", env: ["DEMO_SCREEN": "signin"]),
             Screen(name: "signin-email", env: ["DEMO_SCREEN": "signin", "DEMO_SIGNIN_STEP": "email"]),
             Screen(name: "signin-code", env: ["DEMO_SCREEN": "signin", "DEMO_SIGNIN_STEP": "code"]),
             Screen(name: "eligibility", env: ["DEMO_SCREEN": "onboarding", "DEMO_ONBOARDING_STEP": "eligibility"]),
         ]
         for page in 0...4 {
-            s.append(Screen(name: "explainer-\(page)", env: ["DEMO_SCREEN": "onboarding", "DEMO_ONBOARDING_STEP": "explainer", "DEMO_EXPLAINER_PAGE": "\(page)"], wait: 3))
+            s.append(Screen(name: "explainer-\(page)", env: ["DEMO_SCREEN": "how-it-works", "DEMO_EXPLAINER_PAGE": "\(page)"], wait: 3))
         }
         s += [
             Screen(name: "terms", env: ["DEMO_SCREEN": "packs", "DEMO_TERMS": "outdated"]),

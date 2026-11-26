@@ -16,12 +16,7 @@ final class UsdcDepositUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment = ["RIP_API_MODE": "live", "RIP_API_BASE_URL": api, "RIP_USDC_ADDRESS": address, "RIP_USDC_MINT": mint]
         app.launch()
-        if app.buttons["Continue with email"].waitForExistence(timeout: 8) {
-            app.buttons["Continue with email"].waitAndTap()
-            app.textFields["Email"].fill("user\n")
-            app.typeText("pwd")
-            app.buttons.named("Continue").waitAndTap()
-        }
+        app.signInWithDevAccount()
         XCTAssertTrue(app.tabBars.buttons["Wallet"].waitForExistence(timeout: 15))
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for notNow in [app.buttons["Not Now"], springboard.buttons["Not Now"]] where notNow.waitForExistence(timeout: 3) {

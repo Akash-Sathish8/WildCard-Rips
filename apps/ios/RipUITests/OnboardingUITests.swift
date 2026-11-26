@@ -11,11 +11,31 @@ final class OnboardingUITests: XCTestCase {
         app.launch()
     }
 
-    func testAppleSignUpThroughToPacks() {
-        // 1. Account
+    /// A first launch browses: Packs, a pack and its odds need no account. Rip asks for one in a
+    /// sheet (account, then state + 18+, no tour) and comes back to the same pack.
+    func testBrowseSignedOutThenSignUpFromRip() {
+        XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["account-sign-in"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Continue with Apple"].exists)
+
+        // The personal tabs say what they're for, with Sign in.
+        app.tabBars.buttons["Collection"].tap()
+        XCTAssertTrue(app.staticTexts["Everything you pull lands here."].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Packs"].tap()
+
+        // Open the middle pack; its page and odds are open to everyone.
+        let pack = app.buttons.matching(NSPredicate(format: "label CONTAINS ', $'")).firstMatch
+        XCTAssertTrue(pack.waitForExistence(timeout: 5))
+        openMiddlePack()
+        let rip = app.buttons.named("Rip pack")
+        XCTAssertTrue(rip.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Balance too low"].exists)
+
+        // 1. Account, in a sheet over the pack.
+        rip.tap()
         app.buttons["Continue with Apple"].waitAndTap()
 
-        // 2. Before you rip: your state and one switch for 18+ and the Terms. No name, birthday or address.
+        // 2. Before you rip: your state and one switch for 18+ and the Terms.
         XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons.named("Continue").isEnabled)
         app.buttons["State, Choose"].waitAndTap()
@@ -28,19 +48,16 @@ final class OnboardingUITests: XCTestCase {
         app.pickState("Virginia")
         app.buttons.named("Continue").waitAndTap()
 
-        // 4. How it works: five pages, including the authenticity receipt.
-        XCTAssertTrue(app.staticTexts["Pick a pack"].waitForExistence(timeout: 5))
-        for _ in 0..<3 { app.buttons.named("Next").waitAndTap() }
-        XCTAssertTrue(app.staticTexts["Verified real"].waitForExistence(timeout: 3))
-        app.buttons.named("Next").waitAndTap()
-        XCTAssertTrue(app.staticTexts["Provable Odds"].waitForExistence(timeout: 3))
-        app.buttons.named("Start ripping").waitAndTap()
-
-        // 5. Packs
-        XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
+        // 3. Straight back to the same pack (no tour), signed in: the bar shows the balance.
+        XCTAssertTrue(app.buttons.named("Rip pack").waitForExistence(timeout: 8) || app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'and rip'")).firstMatch.exists)
+        XCTAssertFalse(app.navigationBars["BEFORE YOU RIP"].exists)
+        XCTAssertFalse(app.staticTexts["Pick a pack"].exists)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Balance'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["account-sign-in"].exists)
     }
 
     func testEmailSignUpLandsOnBeforeYouRip() {
+        app.buttons["account-sign-in"].waitAndTap()
         app.buttons["Continue with email"].waitAndTap()
         app.textFields["Email"].fill("new@example.com\n") // return moves on to the password
         XCTAssertTrue(app.secureTextFields["Password"].hasFocus)
@@ -50,41 +67,47 @@ final class OnboardingUITests: XCTestCase {
         app.secureTextFields["Password"].fill("-and-now-long-enough")
         app.buttons.named("Continue").tap()
         XCTAssertTrue(app.staticTexts["Check your email"].waitForExistence(timeout: 5))
-        // Debug builds fill the dev code in.
-        app.buttons.named("Sign in").waitAndTap()
+        // Debug builds fill the dev code in. (Not the bar's Sign in, under the sheet.)
+        app.buttons.matching(NSPredicate(format: "label ==[c] 'Sign in' AND identifier != 'account-sign-in'")).firstMatch.waitAndTap()
         XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
     }
 
-    /// Debug shortcut: "user" / "pwd" goes straight to the app, no code, no onboarding.
+    /// Debug shortcut: "user" / "pwd" is a finished account, so the sheet just closes.
     func testDevLoginGoesStraightIn() {
-        app.buttons["Continue with email"].waitAndTap()
-        app.textFields["Email"].fill("user\n")
-        app.typeText("pwd")
-        app.buttons.named("Continue").waitAndTap()
-        XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
+        app.signInWithDevAccount()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Balance'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Check your email"].exists)
+        XCTAssertFalse(app.buttons["account-sign-in"].exists)
     }
 
-    func testSignOutMidFlowReturnsToAccount() {
+    /// Cancel halfway (account made, no state yet): still browsing, signed in, and Profile can sign out.
+    func testCancelMidSignUpThenSignOut() {
+        app.buttons["account-sign-in"].waitAndTap()
         app.buttons["Continue with Google"].waitAndTap()
         XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
         settle()
-        app.buttons["More"].tap()
-        app.buttons["Sign out"].waitAndTap()
-        XCTAssertTrue(app.buttons["Continue with Apple"].waitForExistence(timeout: 5))
+        app.buttons.named("Cancel").waitAndTap()
+        XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Profile"].tap()
+        let signOut = app.buttons["Sign out"]
+        for _ in 0..<4 where !signOut.isHittable { app.swipeUp() }
+        signOut.waitAndTap()
+        app.tabBars.buttons["Packs"].tap()
+        XCTAssertTrue(app.buttons["account-sign-in"].waitForExistence(timeout: 5))
     }
 
-    func testDeleteAccountMidFlowAsksFirstThenReturnsToAccount() {
-        app.buttons["Continue with Google"].waitAndTap()
-        XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
-        settle()
-        app.buttons["More"].tap()
-        app.buttons["Delete account"].waitAndTap()
-        // The system dialog says what is given up; a new mock account starts with a balance.
-        XCTAssertTrue(app.staticTexts["Delete your account?"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "This can't be undone.")).firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Delete account"].waitAndTap()
-        XCTAssertTrue(app.buttons["Continue with Apple"].waitForExistence(timeout: 5))
+    /// The shelf's middle pack: its name under the shelf is the second button with its label.
+    private func openMiddlePack() {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let labels = app.buttons.matching(NSPredicate(format: "label CONTAINS ', $'")).allElementsBoundByIndex.map { $0.label }
+            if let middle = labels.first(where: { l in labels.filter { $0 == l }.count >= 2 }) {
+                app.buttons[middle].firstMatch.tap()
+                return
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        XCTFail("no pack in the middle of the shelf")
     }
 }
 
@@ -94,6 +117,17 @@ private func settle() {
 }
 
 extension XCUIApplication {
+    /// Debug sign-in from the bar's Sign in: "user" / "pwd" is the seeded, finished demo account.
+    func signInWithDevAccount() {
+        let signIn = buttons["account-sign-in"]
+        guard signIn.waitForExistence(timeout: 8) else { return }
+        signIn.tap()
+        buttons["Continue with email"].waitAndTap()
+        textFields["Email"].fill("user\n")
+        typeText("pwd")
+        buttons.named("Continue").waitAndTap()
+    }
+
     /// The state menu builds its rows lazily, so scroll until the state shows up.
     func pickState(_ name: String) {
         let row = buttons[name]

@@ -90,13 +90,11 @@ struct RootView: View {
                 switch model.phase {
                 case .launching:
                     ProgressView().tint(Theme.textTertiary)
-                // One case for both, so signing in carries on inside the same flow.
-                case .signedOut, .onboarding:
-                    OnboardingFlow()
-                        .transition(.opacity)
-                case .signedIn:
+                // Browsing is open signed out: one case for all three, so signing in (from the
+                // sheet over a pack) keeps the tabs and the pushed pack where they are.
+                case .signedOut, .onboarding, .signedIn:
                     // The Terms changed since this user accepted them: ask again before anything else.
-                    if model.user?.needsTermsUpdate == true {
+                    if model.phase == .signedIn, model.user?.needsTermsUpdate == true {
                         TermsUpdateView()
                             .transition(.opacity)
                     } else {
@@ -132,16 +130,18 @@ struct MainTabs: View {
             Tab("Packs", systemImage: "square.stack.3d.up", value: TabID.packs) {
                 PacksView()
             }
+            // The personal tabs need an account; signed out they say so, with Sign in.
             Tab("Collection", systemImage: "cabinet", value: TabID.collection) {
-                CollectionView()
+                if app.phase == .signedOut { SignedOutTab(kind: .collection) } else { CollectionView() }
             }
             Tab("Wallet", systemImage: "wallet.bifold", value: TabID.wallet) {
-                WalletView()
+                if app.phase == .signedOut { SignedOutTab(kind: .wallet) } else { WalletView() }
             }
             Tab("Profile", systemImage: "person.crop.circle", value: TabID.profile) {
-                ProfileView()
+                if app.phase == .signedOut { SignedOutTab(kind: .profile) } else { ProfileView() }
             }
         }
+        .accountGate()
         .hapticFeedback(.selection, trigger: selection)
         // The selected tab in Signal Green, the kit's active state.
         .tint(Theme.positive)

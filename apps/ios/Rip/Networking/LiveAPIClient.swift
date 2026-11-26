@@ -259,7 +259,9 @@ final class LiveAPIClient: APIClient {
             req.httpBody = Data("{}".utf8)
         }
         if let idempotencyKey { req.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key") }
-        if authed, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        // Whether this request carried a session: only then can a 401 mean that session ended.
+        let sentToken = authed ? token : nil
+        if let sentToken { req.setValue("Bearer \(sentToken)", forHTTPHeaderField: "Authorization") }
         if let devRegion { req.setValue(devRegion, forHTTPHeaderField: "X-Dev-Region") }
         // Which app is asking, and that it can show card fields (CardFormSheet). Older builds sent
         // neither, so the server tells them to add funds on the web instead of taking a card it can't.
@@ -274,12 +276,15 @@ final class LiveAPIClient: APIClient {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            // A 401 on an authed call means the session is gone. On sign-in calls
-            // (wrong or expired code) it's an ordinary error to show inline.
+            // A 401 on a call that carried the session means the session is gone. Signed out
+            // (browsing) there's no session to end; on sign-in calls (wrong or expired code)
+            // it's an ordinary error to show inline.
             if status == 401, authed {
-                token = nil
-                keychain.delete("token")
-                NotificationCenter.default.post(name: .ripSessionExpired, object: nil)
+                if let sentToken, token == sentToken {
+                    token = nil
+                    keychain.delete("token")
+                    NotificationCenter.default.post(name: .ripSessionExpired, object: nil)
+                }
                 throw APIError.unauthenticated
             }
             if let env = try? Self.decoder.decode(APIErrorBody.self, from: data) {

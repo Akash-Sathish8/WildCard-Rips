@@ -31,6 +31,7 @@ private struct PackHero: View {
 struct PackDetailView: View {
     let packId: String
     @Environment(AppModel.self) private var app
+    @Environment(\.requireAccount) private var requireAccount
     @State private var detail: PackDetail?
     @State private var error: String?
     @State private var ripping = false
@@ -74,7 +75,8 @@ struct PackDetailView: View {
         .safeAreaInset(edge: .bottom) { if let detail { buyBar(detail) } }
         .task { await load() }
         // A balance that went stale (a rip or deposit elsewhere) must not send a short balance into the rip.
-        .task { await app.refresh() }
+        // Signed out there's no balance to read.
+        .task { if app.api.isAuthenticated { await app.refresh() } }
         .task {
             #if DEBUG
             if let v = Demo.value("DEMO_VOLATILITY").flatMap(Volatility.init(rawValue:)) { demoLevel = v }
@@ -211,7 +213,9 @@ struct PackDetailView: View {
     }
 
     private func buyBar(_ d: PackDetail) -> some View {
-        let affordable = app.balance >= d.priceCents
+        // Signed out there's no balance yet: just the price and Rip pack, which asks for an account.
+        let signedOut = app.phase == .signedOut
+        let affordable = signedOut || app.balance >= d.priceCents
         return VStack(spacing: 0) {
             Hairline()
             AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
@@ -229,18 +233,30 @@ struct PackDetailView: View {
                 if d.status == .paused {
                     Button("Restocking") {}.buttonStyle(.primary).disabled(true)
                 } else if affordable {
-                    Button("Rip pack") {
-                        ripping = true
-                    }
-                    .buttonStyle(.primary)
+                    Button("Rip pack") { rip(d) }
+                        .buttonStyle(.primary)
                 } else {
-                    Button("Pay \(payAmount(d).formatted) and rip") { paying = true }.buttonStyle(.primary)
+                    Button("Pay \(payAmount(d).formatted) and rip") { rip(d) }.buttonStyle(.primary)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
         .background(Theme.background)
+    }
+
+    /// Rip, or pay the shortfall and rip. Without an account the sign-in sheet comes first; after
+    /// it, on the balance the new session reads, a short balance goes on to the pay sheet, and a
+    /// covering one comes back to this page for a second tap on Rip pack: a rip spends money, so
+    /// it never starts on its own behind a sign-in.
+    private func rip(_ d: PackDetail) {
+        if app.phase == .signedIn {
+            if app.balance >= d.priceCents { ripping = true } else { paying = true }
+            return
+        }
+        requireAccount {
+            if app.balance < d.priceCents { paying = true }
+        }
     }
 
     /// What's missing for this box, at least the $10 minimum payment.

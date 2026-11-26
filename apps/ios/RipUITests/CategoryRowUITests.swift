@@ -19,12 +19,7 @@ final class CategoryRowUITests: XCTestCase {
         app.launch()
 
         // Debug sign-in: user / pwd is the seeded demo account.
-        if app.buttons["Continue with email"].waitForExistence(timeout: 8) {
-            app.buttons["Continue with email"].waitAndTap()
-            app.textFields["Email"].fill("user\n")
-            app.typeText("pwd")
-            app.buttons.named("Continue").waitAndTap()
-        }
+        app.signInWithDevAccount()
         XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 15))
         // The simulator offers to save the (test) password: decline it.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

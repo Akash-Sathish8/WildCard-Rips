@@ -3,13 +3,14 @@ import Foundation
 /// Launch flags for simulator QA and screenshots. Debug builds only; every
 /// accessor returns nil in Release, so none of this can affect a shipped app.
 ///
-///   DEMO_SCREEN       onboarding | signin | packs | pack | rip | collection | wallet | profile | fairness
+///   DEMO_SCREEN       onboarding | signin (the sign-in sheet over Packs) | packs | pack | rip | collection | wallet | profile | fairness
 ///                     | username | shipments (pushed from Profile)
 ///                     | vault-open (the vault sequence on its own; DEMO_ITEM picks the bottle inside,
 ///                       DEMO_RARITY overrides its tier)
 ///                     | how-it-works (the explainer as the Profile sheet)
-///   DEMO_ONBOARDING_STEP  account | email | code | eligibility | explainer (with onboarding;
-///                     signin is the same as onboarding at the account step)
+///   DEMO_ONBOARDING_STEP  account | email | code | eligibility (with onboarding; signin is the
+///                     same as onboarding at the account step). The explainer is no longer part of
+///                     sign-up: use DEMO_SCREEN=how-it-works with DEMO_EXPLAINER_PAGE.
 ///   DEMO_EXPLAINER_PAGE   0-4: which explainer page to open on
 ///   DEMO_ADDRESS      search | manual: open the address step searching or with fields filled;
 ///                     named: the mock address has a recipient, so Ship goes straight to confirm
@@ -27,6 +28,7 @@ import Foundation
 ///   DEMO_SHEET        item | ship | collector (collection) | deposit (wallet) | pay | odds |
 ///                     fairness (pack page; pay starts with a $20 balance) | proof (Provable Odds)
 ///   DEMO_COLLECTOR    a username (scent.hunter, oud_queen): with DEMO_SHEET=collector, open it
+///   DEMO_SIGNED_OUT   1 = any screen above, browsing signed out (packs, pack)
 ///   DEMO_TERMS        outdated: the Terms changed since the user accepted them
 ///   DEMO_BALANCE      cents, e.g. 9999999: start with that balance (stress-test money layouts)
 ///   DEMO_NO_DEV_PHOTOS 1 = hide the dev placeholder photos, to see what a Release build shows
@@ -89,7 +91,7 @@ enum Demo {
     /// Where the mock account starts: signed out for the account step, partway through
     /// onboarding for the later steps, fully set up for every other screen.
     static var mockStart: MockAPIClient.Start {
-        guard let screen else { return .signedOut }
+        guard let screen, value("DEMO_SIGNED_OUT") != "1" else { return .signedOut }
         guard screen == "onboarding" || screen == "signin" else { return .onboarded }
         switch onboardingStep {
         case "about", "eligibility": return .fresh

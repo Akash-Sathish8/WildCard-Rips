@@ -8,7 +8,8 @@
   // Runs first so the reveal, join and dock code below see the swapped markup.
   const applyPhase = () => {
     if (document.documentElement.dataset.phase !== 'live') return;
-    const app = 'https://app.ripwildcard.com';
+    // Straight to the packs: anyone can look around; an account is asked for at Rip.
+    const app = 'https://app.ripwildcard.com/packs';
     document.querySelectorAll('a[href$="#join"]').forEach((a) => {
       a.href = app;
       a.removeAttribute('data-join');
@@ -59,7 +60,8 @@
     [...tick.children].forEach((c) => { const k = c.cloneNode(true); k.setAttribute('aria-hidden', 'true'); tick.appendChild(k); });
   }
 
-  // Packs: For Him / For Her.
+  // Packs: For Him / For Her. Each card's Rip button opens that pack in the app (For Her's are her-*).
+  const SLUGS = { deuce: 'minis', jack: 'daily-wear', king: 'designer-edit', ace: 'niche-reserve' };
   const packs = {
     him: {
       deuce: ['$15', 'Travel sprays and minis from the houses everyone knows.', 'Nishane Wulong Cha Extrait 15 ml', '$91'],
@@ -90,6 +92,8 @@
           card.querySelector('.desc').textContent = desc;
           card.querySelector('.tb').textContent = top;
           card.querySelector('.val').textContent = `${val} value`;
+          const rip = card.querySelector('a.btn');
+          if (rip) rip.href = `https://app.ripwildcard.com/packs/${shelf === 'her' ? 'her-' : ''}${SLUGS[card.dataset.pack]}`;
         });
         row.classList.remove('swap');
       };

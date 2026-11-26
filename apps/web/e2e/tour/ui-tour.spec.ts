@@ -78,14 +78,34 @@ async function ripToDecision(c: Ctx, slug: string): Promise<void> {
   await c.page.waitForTimeout(2_500);
 }
 
+/** Signed out on a page, then Sign in: the account gate's sheet. */
+async function openGate(c: Ctx, path: string, ready: (p: Page) => Promise<unknown>): Promise<void> {
+  await go(c, path, heading('Packs'));
+  await c.page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await ready(c.page);
+  await settle(c.page);
+}
+
 const STATES: State[] = [
-  // Signed out
-  { name: 'signin', open: (c) => go(c, '/', heading(/signature scent/i)) },
-  { name: 'signin-email', open: (c) => go(c, '/?step=email', (p) => expect(p.getByRole('textbox', { name: 'Email' })).toBeVisible()) },
+  // Signed out: the app to browse, and the account gate's sheet
+  { name: 'packs-signed-out', open: (c) => go(c, '/packs', heading('Packs')) },
+  { name: 'pack-signed-out', open: (c) => go(c, '/packs/designer-edit', (p) => expect(p.getByRole('button', { name: 'Rip pack' })).toBeVisible()) },
+  { name: 'collection-signed-out', open: (c) => go(c, '/collection', (p) => expect(p.getByText('Sign in to see your collection.')).toBeVisible()) },
+  { name: 'profile-signed-out', open: (c) => go(c, '/profile', (p) => expect(p.getByText('Sign in to see your account.')).toBeVisible()) },
+  {
+    name: 'signin',
+    open: async (c) => {
+      await go(c, '/packs/designer-edit', (p) => expect(p.getByRole('button', { name: 'Rip pack' })).toBeVisible());
+      await c.page.getByRole('button', { name: 'Rip pack' }).click();
+      await dialog('Sign in')(c.page);
+      await settle(c.page);
+    },
+  },
+  { name: 'signin-email', open: (c) => openGate(c, '/packs?step=email', (p) => expect(p.getByRole('textbox', { name: 'Email' })).toBeVisible()) },
   {
     name: 'signin-forgot',
     open: async (c) => {
-      await go(c, '/?step=email', (p) => expect(p.getByRole('textbox', { name: 'Email' })).toBeVisible());
+      await openGate(c, '/packs?step=email', (p) => expect(p.getByRole('textbox', { name: 'Email' })).toBeVisible());
       await c.page.getByRole('button', { name: 'Forgot password?' }).click();
       await settle(c.page);
     },
@@ -93,7 +113,7 @@ const STATES: State[] = [
   {
     name: 'signin-invite-only',
     open: async (c) => {
-      await go(c, '/?step=email', (p) => expect(p.getByRole('textbox', { name: 'Email' })).toBeVisible());
+      await openGate(c, '/packs?step=email', (p) => expect(p.getByRole('textbox', { name: 'Email' })).toBeVisible());
       await c.page.getByRole('textbox', { name: 'Email' }).fill(`tour-new-${Date.now()}-a-rather-long-address@example-university.edu`);
       await c.page.getByLabel('Password', { exact: true }).fill('a-long-enough-password');
       await c.page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -101,12 +121,15 @@ const STATES: State[] = [
     },
   },
 
-  // Onboarding and Terms
+  // The state + 18+ step (in the sheet, at Rip)
   {
     name: 'onboarding-eligibility',
     open: async (c) => {
       await signIn(c.context, createUser({ tag: 'tour-ob', onboarded: false }));
-      await go(c, '/', heading(/before you/i));
+      await go(c, '/packs/designer-edit', (p) => expect(p.getByRole('button', { name: /Rip pack|and rip$/ })).toBeVisible());
+      await c.page.getByRole('button', { name: /Rip pack|and rip$/ }).click();
+      await heading(/before you/i)(c.page);
+      await settle(c.page);
     },
   },
   {

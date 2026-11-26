@@ -30,6 +30,8 @@ export interface PendingGoogle {
   /** Popup, or the whole tab when the browser blocked the popup. */
   mode: 'popup' | 'redirect';
   at: number;
+  /** Redirect only: the page to come back to (the pack the visitor was on), a same-origin path. */
+  returnTo?: string;
 }
 
 /** What Google put in the callback URL's fragment. */
@@ -147,6 +149,21 @@ export function takeOutcome(storage: Storage): GoogleOutcome | null {
   } catch {
     return null;
   }
+}
+
+/** A redirect-mode sign-in left something for the account step (without taking it). */
+export function hasOutcome(storage: Storage): boolean {
+  try {
+    return storage.getItem(GOOGLE_OUTCOME_KEY) != null;
+  } catch {
+    return false;
+  }
+}
+
+/** Where a redirect-mode sign-in goes back to: the saved path when it is one of ours, else the app's root. */
+export function returnPath(pending: Pick<PendingGoogle, 'returnTo'> | null): string {
+  const to = pending?.returnTo;
+  return typeof to === 'string' && to.startsWith('/') && !to.startsWith('//') && !to.startsWith('/auth/') ? to : '/';
 }
 
 export function leaveOutcome(storage: Storage, outcome: GoogleOutcome): void {

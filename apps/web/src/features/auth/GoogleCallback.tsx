@@ -19,6 +19,7 @@ import {
   leaveOutcome,
   parseGoogleCallback,
   readPending,
+  returnPath,
   type GoogleCallbackMessage,
 } from './google';
 
@@ -62,7 +63,8 @@ export default function GoogleCallback() {
         } else if (result.kind === 'failed' && store) {
           leaveOutcome(store, { kind: 'error', message: GOOGLE_FAILED });
         }
-        location.replace('/');
+        // Back to the page sign-in started on (the pack), not the root.
+        location.replace(returnPath(pending));
       })();
       return;
     }

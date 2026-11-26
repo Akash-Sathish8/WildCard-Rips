@@ -29,9 +29,9 @@ import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
 import { VaultView } from './VaultView';
 import { DeskCarousel } from './DeskCarousel';
-import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
-import { BalancePill, SecondaryButton } from '../../design/components';
+import { SecondaryButton } from '../../design/components';
+import { AccountPill } from '../auth/AccountGate';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { ItemVisual } from '../../art/ItemVisual';
@@ -110,7 +110,6 @@ function useWide(): boolean {
 }
 
 export default function PacksView() {
-  const app = useApp();
   const navigate = useNavigate();
   const [picked, setPicked] = useShelfKey();
   const [focused, setFocusedState] = useState<string | null>(rememberedFocus);
@@ -184,7 +183,7 @@ export default function PacksView() {
       <ShelfGlow shelf={all} current={current} />
       <h1 className="page-title">Packs</h1>
       <div className="page-toolbar pk-toolbar">
-        <BalancePill balance={app.balance} onClick={() => setAddingFunds(true)} />
+        <AccountPill onAddFunds={() => setAddingFunds(true)} />
       </div>
 
       {groups.length + (vaultOn ? 1 : 0) > 1 && (group || inVault) ? (

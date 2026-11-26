@@ -4,7 +4,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { OLD_PASSWORD, ageSession, createSession, createUser, deposit, revokeSession, signIn, sql, tokenHash } from './support/backend';
-import { enterCode, expectPacks, expectSignedIn, expectSignedOut, openTab, submitEmailAndPassword } from './support/ui';
+import { enterCode, expectPacks, expectSignedIn, expectSignedOut, gate, openEmailSignIn, openTab, submitEmailAndPassword } from './support/ui';
 
 const NEW_PASSWORD = 'e2e-brand-new-password';
 
@@ -20,8 +20,8 @@ test('forgot password: reset with the emailed code, signed in; the old password 
   await openTab(page, 'Profile');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expectSignedOut(page);
-  await page.getByRole('button', { name: 'Continue with email' }).click();
-  await page.getByRole('textbox', { name: 'Email' }).fill(user.email);
+  await openEmailSignIn(page);
+  await gate(page).getByRole('textbox', { name: 'Email' }).fill(user.email);
 
   // Forgot → the address carries over → Send code.
   await page.getByRole('button', { name: 'Forgot password?' }).click();
@@ -54,7 +54,7 @@ test('forgot password: reset with the emailed code, signed in; the old password 
   await openTab(page, 'Profile');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expectSignedOut(page);
-  await page.getByRole('button', { name: 'Continue with email' }).click();
+  await openEmailSignIn(page);
   const started1 = await submitEmailAndPassword(page, user.email, OLD_PASSWORD);
   expect(started1.status()).toBe(200);
   expect(await started1.json()).toEqual({ ok: true, devCode: expect.stringMatching(/^\d{6}$/) });

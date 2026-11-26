@@ -1,79 +1,119 @@
 /**
- * Journey 1: invite-only sign-up. An email without an invite gets the same answer as any other (its
- * inbox hears it is invite-only); once ops invites it, it signs up with a password and the emailed code,
- * says where it lives and that it's 18+, reads How it works, and lands on Packs. Plus: a blocked
- * state is refused at "Before you rip".
+ * Journey 1: browse first, sign up at Rip. A visitor sees every pack, opens one and reads its odds
+ * without an account; Rip pack asks for one in a sheet over the pack. Invite-only here: an email
+ * without an invite gets the same answer as any other (its inbox hears it is invite-only); once ops
+ * invites it, it signs up with a password and the emailed code, says where it lives and that it's
+ * 18+, and is back on the pack with the payment open (no balance yet). No tour. Plus: a blocked
+ * state is refused at "Before you rip", and an account that never did that step browses freely
+ * and does it at Rip.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { createUser, ops, signIn, uniqueEmail } from './support/backend';
-import { enterCode, expectPacks, expectSignedOut, submitEmailAndPassword } from './support/ui';
+import { enterCode, expectPacks, expectSignedOut, gate, openTab, submitEmailAndPassword } from './support/ui';
 
 const PASSWORD = 'e2e-new-account-1';
+const PACK = { slug: 'her-niche-reserve', name: 'Ace' };
 
-test('invite gate, then sign-up, eligibility and How it works land on Packs', async ({ page }) => {
-  const email = uniqueEmail('invite');
+/** The state + 18+ step in the sheet: a state and the one checkbox, then Continue. */
+async function eligibility(page: Page, state: string): Promise<void> {
+  const sheet = gate(page);
+  await expect(sheet.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
+  const cont = sheet.getByRole('button', { name: 'Continue', exact: true });
+  await expect(cont).toBeDisabled();
+  await sheet.getByRole('combobox', { name: /State/ }).selectOption({ label: state });
+  await sheet.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
+  await cont.click();
+}
+
+test('signed out: browse packs and odds, personal tabs ask to sign in', async ({ page }) => {
+  const calls: string[] = [];
+  page.on('response', (r) => {
+    if (r.status() === 401) calls.push(new URL(r.url()).pathname);
+  });
   await page.goto('/');
+  await expectPacks(page);
   await expectSignedOut(page);
 
+  // A pack page: the box, its odds, Rip pack (no "Balance too low" without an account).
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('button', { name: 'Rip pack' })).toBeVisible();
+  await expect(page.getByText('Balance too low')).toBeHidden();
+  await expect(page.getByText(/Every item/i).first()).toBeVisible();
+
+  // The personal tabs: one line and Sign in, nothing loaded.
+  await page.goto('/packs');
+  for (const [tab, line] of [
+    ['Collection', 'Sign in to see your collection.'],
+    ['Wallet', 'Sign in to see your balance.'],
+    ['Profile', 'Sign in to see your account.'],
+  ] as const) {
+    await openTab(page, tab);
+    await expect(page.getByText(line)).toBeVisible();
+  }
+  // Only /me answers 401 for a visitor (how the app learns it's signed out).
+  expect(calls.filter((p) => p !== '/me')).toEqual([]);
+});
+
+test('invite gate, then sign-up at Rip and back on the pack with the payment open', async ({ page }) => {
+  const email = uniqueEmail('invite');
+  await page.goto(`/packs/${PACK.slug}`);
+  await expectSignedOut(page);
+
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const sheet = gate(page);
+  await expect(sheet.getByRole('heading', { name: 'Sign in to rip' })).toBeVisible();
+
   // No invite yet: the API answers as for anyone (the inbox gets the invite-only note, no code).
-  await page.getByRole('button', { name: 'Continue with email' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in with email' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Continue with email' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Sign in with email' })).toBeVisible();
   const uninvited = await submitEmailAndPassword(page, email, PASSWORD);
   expect(uninvited.status()).toBe(200);
   expect(await uninvited.json()).toEqual({ ok: true });
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await expect(page.getByText(`Check ${email} for a 6-digit code.`)).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 
   // Ops invites the address.
   expect(ops('invite:add', email)).toContain('Invited 1 new');
 
   // Back to email: the same address now gets a code.
-  await page.getByRole('button', { name: 'Change email' }).click();
+  await sheet.getByRole('button', { name: 'Change email' }).click();
   const started = await submitEmailAndPassword(page, email, PASSWORD);
   expect(started.status()).toBe(200);
   await enterCode(page, email, started);
 
-  // Before you rip: the state and the one switch for 18+ and the Terms.
-  await expect(page.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
-  const cont = page.getByRole('button', { name: 'Continue', exact: true });
-  await expect(cont).toBeDisabled();
-  await page.getByRole('combobox', { name: /State/ }).selectOption({ label: 'North Carolina' });
-  await page.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
-  await cont.click();
+  await eligibility(page, 'North Carolina');
 
-  // How it works: five pages, Next through them, then Start ripping.
-  const titles = ['Pick a pack', 'Rip it open', 'Keep, sell back, or ship', 'Verified real', 'Provable Odds'];
-  for (const [i, title] of titles.entries()) {
-    await expect(page.getByRole('button', { name: `Page ${i + 1} of 5: ${title}` })).toHaveAttribute('aria-current', 'true');
-    await expect(page.getByRole('heading', { name: title })).toBeVisible();
-    if (i < titles.length - 1) await page.getByRole('button', { name: 'Next', exact: true }).click();
-  }
-  await page.getByRole('button', { name: 'Start ripping' }).click();
+  // Back on the same pack, the sheet gone, the payment for the pack open (the balance is $0).
+  await expect(gate(page)).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`/packs/${PACK.slug}`));
+  await expect(page.getByRole('dialog', { name: PACK.name })).toBeVisible();
 
-  await expectPacks(page);
-  // The session survives a reload (the httpOnly cookie), still past onboarding.
+  // The session survives a reload (the httpOnly cookie), past sign-up.
   await page.reload();
-  await expectPacks(page);
+  await expect(page.getByRole('button', { name: /^Balance / })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
 });
 
 test('a blocked state is refused at Before you rip (REGION_BLOCKED)', async ({ page, context }) => {
   const user = createUser({ tag: 'region', onboarded: false });
   await signIn(context, user);
+  // An account without a state browses like anyone; Rip asks for the state.
   await page.goto('/');
-
-  await expect(page.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
-  await page.getByRole('combobox', { name: /State/ }).selectOption({ label: 'Washington' });
-  await page.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
-  const saved = page.waitForResponse((r) => r.url().endsWith('/me/eligibility'));
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  expect((await saved).status()).toBe(451);
-  await expect(page.getByRole('alert')).toHaveText('Not available in Washington yet.');
-  // Still here; another state goes through.
-  await expect(page.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
-  await page.getByRole('combobox', { name: /State/ }).selectOption({ label: 'North Carolina' });
-  await expect(page.getByText('Not available in Washington yet.')).toBeHidden();
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Pick a pack' })).toBeVisible();
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await expectPacks(page);
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: /Rip pack|and rip$/ }).click();
+
+  const sheet = gate(page);
+  await expect(sheet.getByRole('heading', { name: 'Before you rip' })).toBeVisible();
+  await sheet.getByRole('combobox', { name: /State/ }).selectOption({ label: 'Washington' });
+  await sheet.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
+  const saved = page.waitForResponse((r) => r.url().endsWith('/me/eligibility'));
+  await sheet.getByRole('button', { name: 'Continue', exact: true }).click();
+  expect((await saved).status()).toBe(451);
+  await expect(sheet.getByRole('alert')).toHaveText('Not available in Washington yet.');
+  // Still here; another state goes through.
+  await sheet.getByRole('combobox', { name: /State/ }).selectOption({ label: 'North Carolina' });
+  await expect(sheet.getByText('Not available in Washington yet.')).toBeHidden();
+  await sheet.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(gate(page)).toBeHidden();
+  await expect(page.getByRole('dialog', { name: PACK.name })).toBeVisible();
 });

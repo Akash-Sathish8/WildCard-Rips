@@ -1,10 +1,25 @@
 /** Steps several journeys share, in the words the screens use. */
 import { expect, type Page, type Response } from '@playwright/test';
 
-/** The signed-out account screen (AccountStep, first mode). */
+/**
+ * Signed out: the app is still there to browse, with Sign in where the balance
+ * goes (the header pill, or a personal tab's panel).
+ */
 export async function expectSignedOut(page: Page): Promise<void> {
-  await expect(page.getByRole('heading', { name: /^Pull your next\s*signature scent\.$/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue with email' })).toBeVisible();
+  // (A pushed screen, like a pack, hides the tab bar on phones.)
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeVisible();
+}
+
+/** The account gate's sheet (AccountGate.tsx): sign in or sign up, then the state + 18+ step. */
+export function gate(page: Page) {
+  return page.getByRole('dialog', { name: /^(Sign in|Before you rip)$/ });
+}
+
+/** Signed out: Sign in (the pill or a panel), then the email step in the sheet. */
+export async function openEmailSignIn(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
+  await gate(page).getByRole('button', { name: 'Continue with email' }).click();
+  await expect(gate(page).getByRole('heading', { name: 'Sign in with email' })).toBeVisible();
 }
 
 /** A tab in the main navigation (the floating tab bar on phones, the top bar on desktop). */
@@ -22,10 +37,11 @@ export async function openTab(page: Page, name: 'Packs' | 'Collection' | 'Wallet
 
 /** The email step: email and password, then Continue. Resolves with the API's answer. */
 export async function submitEmailAndPassword(page: Page, email: string, password: string): Promise<Response> {
-  await page.getByRole('textbox', { name: 'Email' }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  const sheet = gate(page);
+  await sheet.getByRole('textbox', { name: 'Email' }).fill(email);
+  await sheet.getByLabel('Password', { exact: true }).fill(password);
   const started = page.waitForResponse((r) => r.url().endsWith('/auth/email/start') && r.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Continue', exact: true }).click();
   return started;
 }
 
@@ -34,9 +50,10 @@ export async function submitEmailAndPassword(page: Page, email: string, password
  * fills in the code the API returns; otherwise type that code), then Sign in.
  */
 export async function enterCode(page: Page, email: string, started: Response): Promise<void> {
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await expect(page.getByText(`Check ${email} for a 6-digit code.`)).toBeVisible();
-  const field = page.getByRole('textbox', { name: '6-digit code' });
+  const sheet = gate(page);
+  await expect(sheet.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await expect(sheet.getByText(`Check ${email} for a 6-digit code.`)).toBeVisible();
+  const field = sheet.getByRole('textbox', { name: '6-digit code' });
   const { devCode } = (await started.json()) as { devCode?: string };
   expect(devCode, 'EMAIL_PROVIDER=console returns the code').toMatch(/^\d{6}$/);
   if ((await field.inputValue()) === '') {
@@ -44,14 +61,15 @@ export async function enterCode(page: Page, email: string, started: Response): P
     await field.fill(devCode!);
   } else {
     await expect(field).toHaveValue(devCode!);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await sheet.getByRole('button', { name: 'Sign in', exact: true }).click();
   }
 }
 
 /** Signed in and past onboarding: the main tabs, on whatever page the URL names. */
 export async function expectSignedIn(page: Page): Promise<void> {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue with email' })).toBeHidden();
+  await expect(gate(page)).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
 }
 
 /** The Packs tab, the first thing a signed-in user sees. */

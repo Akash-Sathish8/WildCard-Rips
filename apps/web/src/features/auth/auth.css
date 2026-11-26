@@ -387,3 +387,109 @@
     text-align: left;
   }
 }
+
+/*
+ * The account gate (AccountGate.tsx): the same account step, inside a large sheet over the page
+ * the visitor was on. No hero; the column fills the sheet with the options at the bottom.
+ */
+.gate-sheet {
+  display: flex;
+  flex-direction: column;
+}
+.gate-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.acct.in-sheet {
+  flex: 1;
+  min-height: 0;
+  padding-top: 0;
+  background: transparent;
+}
+.acct.in-sheet .acct-title {
+  margin-top: 8px;
+}
+.gate-eligibility {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.gate-eligibility .ob-footer {
+  background: transparent;
+}
+.gate-finishing {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 48px 16px;
+}
+@media (min-width: 768px) {
+  .acct.in-sheet {
+    align-items: stretch;
+    justify-content: flex-start;
+    padding: 0 24px 24px;
+  }
+  .acct.in-sheet .acct-column {
+    width: auto;
+  }
+}
+
+/* Signed out: where the balance pill sits once signed in. */
+.sign-in-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--text-primary);
+  color: var(--background);
+  font: inherit;
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* A personal tab (Collection, Wallet, Profile) while signed out. */
+.signed-out-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  max-width: 440px;
+  margin: 24px 0 0;
+  padding: 20px 16px;
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.signed-out-line {
+  margin: 0;
+  font-size: var(--text-body);
+  color: var(--text-secondary);
+}
+.signed-out-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 440px;
+  margin-top: 24px;
+}
+.signed-out-links a,
+.signed-out-links button {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-body);
+  color: var(--text-primary);
+  text-decoration: none;
+  cursor: pointer;
+}

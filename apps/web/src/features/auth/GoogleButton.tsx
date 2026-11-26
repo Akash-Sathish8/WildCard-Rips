@@ -106,7 +106,7 @@ export function GoogleButton({
 
     if (!win) {
       // Popup blocked: the whole tab goes to Google, and the callback page finishes the sign-in.
-      const r: PendingGoogle = { ...p, mode: 'redirect' };
+      const r: PendingGoogle = { ...p, mode: 'redirect', returnTo: location.pathname + location.search };
       pending.current = r;
       if (store) savePending(store, r);
       setWaiting(true);

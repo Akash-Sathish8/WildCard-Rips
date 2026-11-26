@@ -10,8 +10,8 @@ import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from '
 import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
+import { AccountGate, SignedOutPanel } from '../features/auth/AccountGate';
 
-const OnboardingFlow = lazy(() => import('../features/onboarding/OnboardingFlow'));
 const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
 const PackDetailView = lazy(() => import('../features/packs/PackDetailView'));
@@ -19,6 +19,7 @@ const CollectionView = lazy(() => import('../features/collection/CollectionView'
 const WalletView = lazy(() => import('../features/wallet/WalletView'));
 const WalletReturn = lazy(() => import('../features/wallet/WalletReturn'));
 const ProfileView = lazy(() => import('../features/profile/ProfileView'));
+const SignedOutProfile = lazy(() => import('../features/profile/SignedOutProfile'));
 const GoogleCallback = lazy(() => import('../features/auth/GoogleCallback'));
 const LinkWalletPage = lazy(() => import('../features/wallet/LinkWalletPage'));
 
@@ -44,13 +45,6 @@ export function App() {
   switch (phase) {
     case 'launching':
       return <div className="center-screen" aria-busy="true"><span className="spinner tertiary" /></div>;
-    case 'signedOut':
-    case 'onboarding':
-      return (
-        <Lazy>
-          <OnboardingFlow />
-        </Lazy>
-      );
     case 'unreachable':
       return (
         <div className="center-screen">
@@ -62,17 +56,35 @@ export function App() {
           </div>
         </div>
       );
-    case 'signedIn':
+    default:
       // The Terms changed since this user accepted them: ask again before anything else.
-      if (user?.termsCurrent === false) {
+      if (phase === 'signedIn' && user?.termsCurrent === false) {
         return (
           <Lazy>
             <TermsUpdate />
           </Lazy>
         );
       }
-      return <MainTabs />;
+      // Signed in or not, the same app: everything is open to look at, and the account gate asks
+      // for an account only to rip, add funds or open a personal tab.
+      return (
+        <AccountGate>
+          <MainTabs />
+        </AccountGate>
+      );
   }
+}
+
+/** A personal tab: its screen once there's an account, a Sign in panel before. */
+function Personal({ title, line, children }: { title: string; line: string; children: ReactNode }) {
+  const { phase } = useApp();
+  return phase === 'signedOut' ? <SignedOutPanel title={title} line={line} /> : <>{children}</>;
+}
+
+/** Profile: the account's screen, or Sign in and How it works before there is one. */
+function ProfileRoute() {
+  const { phase } = useApp();
+  return phase === 'signedOut' ? <SignedOutProfile /> : <ProfileView />;
 }
 
 /** A lazy screen: blank while its chunk loads, Reload if it can't (reset by moving to another route). */
@@ -133,10 +145,24 @@ function MainTabs() {
           <Route path="/" element={<Navigate to="/packs" replace />} />
           <Route path="/packs" element={<PacksView />} />
           <Route path="/packs/:slug" element={<PackDetailView />} />
-          <Route path="/collection" element={<CollectionView />} />
-          <Route path="/wallet" element={<WalletView />} />
+          <Route
+            path="/collection"
+            element={
+              <Personal title="Collection" line="Sign in to see your collection.">
+                <CollectionView />
+              </Personal>
+            }
+          />
+          <Route
+            path="/wallet"
+            element={
+              <Personal title="Wallet" line="Sign in to see your balance.">
+                <WalletView />
+              </Personal>
+            }
+          />
           <Route path="/wallet/return" element={<WalletReturn />} />
-          <Route path="/profile/*" element={<ProfileView />} />
+          <Route path="/profile/*" element={<ProfileRoute />} />
           <Route path="*" element={<Navigate to="/packs" replace />} />
         </Routes>
       </Lazy>

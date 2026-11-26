@@ -4,6 +4,7 @@
  * is whatever GET /me says.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
@@ -49,6 +50,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [fairness, setFairness] = useState<FairnessState | null>(null);
   const [holdingsVersion, setHoldingsVersion] = useState(0);
   const depositWatch = useRef<AbortController | null>(null);
+  const qc = useQueryClient();
+
+  // Signing in or out changes what the catalog shows: an admin or a flagged tester sees more
+  // categories, and a pack's fairness seed is the user's. The browsing lists load again for
+  // whoever is here now. Not at launch, and not on the repeated 401s of a visitor's refresh.
+  const viewer = user?.id ?? null;
+  const lastViewer = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (phase === 'launching') return;
+    const before = lastViewer.current;
+    lastViewer.current = viewer;
+    if (before === undefined || before === viewer) return;
+    const catalog = ['packs', 'pack', 'categories'];
+    // Anything personal (collection, wallet, pulls) belonged to whoever was here before.
+    qc.removeQueries({ predicate: (q) => !catalog.includes(String(q.queryKey[0])) });
+    for (const key of catalog) void qc.invalidateQueries({ queryKey: [key] });
+  }, [viewer, phase, qc]);
 
   const clearSession = useCallback(() => {
     setUser(null);

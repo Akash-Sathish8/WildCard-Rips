@@ -15,7 +15,8 @@ import { api } from '../../api/client';
 import type { FairnessState, ItemCard, OddsRow, PackDetail, Volatility } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
-import { BalancePill, Hairline, PrimaryButton, SecondaryButton, SectionHeader } from '../../design/components';
+import { Hairline, PrimaryButton, SecondaryButton, SectionHeader } from '../../design/components';
+import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { shelfKey, usePacks } from '../../lib/categories';
 import { effectiveLevel, useVolatility } from '../../lib/volatility';
@@ -91,6 +92,18 @@ export default function PackDetailView() {
 
   const price = detail ? cents(detail.priceCents) : 0n;
   const affordable = app.balance >= price;
+  const ready = useAccountReady();
+  const requireAccount = useRequireAccount();
+  // Rip tapped before there was an account: once the gate is done (balance loaded), carry on to
+  // the step the tap meant. Pay-and-rip opens its sheet; with enough balance, Rip pack is a tap
+  // away (nothing is bought without one).
+  const [afterGate, setAfterGate] = useState(false);
+  useEffect(() => {
+    if (!afterGate || !ready || !detail) return;
+    setAfterGate(false);
+    if (detail.status !== 'paused' && app.balance < price) setPaying(true);
+  }, [afterGate, ready, detail, app.balance, price]);
+  const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip'));
 
   // Back from Coinflow: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
@@ -177,7 +190,7 @@ export default function PackDetailView() {
         </button>
         <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}${detail && headOnScreen ? ' away' : ''}`}>{detail?.name ?? summary?.name ?? ''}</h1>
         <div className="pk-toolbar">
-          <BalancePill balance={app.balance} onClick={() => setDepositing(true)} />
+          <AccountPill onAddFunds={() => setDepositing(true)} />
         </div>
       </header>
 
@@ -195,9 +208,10 @@ export default function PackDetailView() {
             <BuyBar
               detail={detail}
               affordable={affordable}
+              signedIn={app.phase !== 'signedOut'}
               payAmount={payAmount}
-              onOpen={openRip}
-              onPay={() => setPaying(true)}
+              onOpen={() => rip(openRip)}
+              onPay={() => rip(() => setPaying(true))}
             />
           }
         />
@@ -224,7 +238,8 @@ export default function PackDetailView() {
       <DepositSheet open={depositing} onClose={() => setDepositing(false)} />
       {detail && (
         <DepositSheet
-          open={paying}
+          // Only with an account (a ?sheet=pay link from a signed-out visitor waits for the gate).
+          open={paying && ready}
           onClose={closePay}
           fixedAmount={payAmount}
           breakdown={payBreakdown}
@@ -443,12 +458,15 @@ function OddsRowView({ row, count }: { row: OddsRow; count: number }) {
 function BuyBar({
   detail,
   affordable,
+  signedIn,
   payAmount,
   onOpen,
   onPay,
 }: {
   detail: PackDetail;
   affordable: boolean;
+  /** Signed out: no balance to compare, just Rip pack (which asks for an account). */
+  signedIn: boolean;
   payAmount: Cents;
   onOpen: () => void;
   onPay: () => void;
@@ -461,11 +479,11 @@ function BuyBar({
       <div className="pk-buybar-row">
         <div className="pk-buybar-price">
           <span className="pk-buybar-amount">{formatMoney(cents(detail.priceCents))}</span>
-          {!affordable && <span className="pk-buybar-balance short">Balance too low</span>}
+          {signedIn && !affordable && <span className="pk-buybar-balance short">Balance too low</span>}
         </div>
         {detail.status === 'paused' ? (
           <PrimaryButton disabled>Restocking</PrimaryButton>
-        ) : affordable ? (
+        ) : affordable || !signedIn ? (
           <PrimaryButton onClick={onOpen}>Rip pack</PrimaryButton>
         ) : (
           <PrimaryButton onClick={onPay}>Pay {formatMoney(payAmount)} and rip</PrimaryButton>

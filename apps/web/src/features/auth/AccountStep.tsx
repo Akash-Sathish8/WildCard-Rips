@@ -55,7 +55,15 @@ const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
-export function AccountStep() {
+/** Sheet titles by what the visitor was doing when it asked. */
+const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', account: 'Sign in' } as const;
+
+/**
+ * `variant="sheet"`: inside the account gate (AccountGate.tsx) over the page the visitor was on,
+ * without the full-screen hero.
+ */
+export function AccountStep({ variant = 'page', reason = 'account' }: { variant?: 'page' | 'sheet'; reason?: keyof typeof SHEET_TITLE } = {}) {
+  const sheet = variant === 'sheet';
   const { didSignIn } = useApp();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState(() => (initialMode() === 'code' ? 'you@example.com' : ''));
@@ -290,7 +298,9 @@ export function AccountStep() {
   // MARK: View
 
   const title = {
-    providers: (
+    providers: sheet ? (
+      SHEET_TITLE[reason]
+    ) : (
       <>
         Pull your next
         <br />
@@ -305,7 +315,7 @@ export function AccountStep() {
   }[mode];
 
   const subtitle = {
-    providers: 'Keep, sell back, or ship.',
+    providers: sheet ? 'New here? This creates your account.' : 'Keep, sell back, or ship.',
     email: 'Sign in or create an account.',
     code: `Check ${normalizedEmail} for a 6-digit code.`,
     forgot: "We'll email you a code to set a new password.",
@@ -314,8 +324,8 @@ export function AccountStep() {
   }[mode];
 
   return (
-    <div className={`acct ${mode === 'providers' ? 'has-hero' : ''}`}>
-      {(mode === 'providers' || heroLeaving) && (
+    <div className={`acct ${sheet ? 'in-sheet' : mode === 'providers' ? 'has-hero' : ''}`}>
+      {!sheet && (mode === 'providers' || heroLeaving) && (
         <div
           ref={heroRef}
           className={`acct-hero-frame${heroLeaving ? ' leaving' : heroReturning ? ' returning' : ''}`}

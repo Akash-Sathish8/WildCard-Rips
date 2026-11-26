@@ -114,6 +114,16 @@ describe('API main flow', () => {
     expect(summary.topItems).toHaveLength(3);
     expect(summary.topItems[0].fmvCents).toBe('9000');
 
+    // Signed out, a pack page is open to anyone (browse first, sign up at Rip): the odds, no seed.
+    const visitor = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: REGION });
+    expect(visitor.statusCode).toBe(200);
+    expect(visitor.json().odds).toHaveLength(6);
+    expect(visitor.json().volatilities).toHaveLength(3);
+    expect(visitor.json().fairness).toBeNull();
+    // …and ripping it is not.
+    const anonBuy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: { ...REGION, 'idempotency-key': 'buy-anon-0001' }, payload: {} });
+    expect(anonBuy.statusCode).toBe(401);
+
     const detail = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) });
     expect(detail.json().odds).toHaveLength(6);
     expect(detail.json().odds[0]).toMatchObject({ rarity: 'epic', weight: 1, probabilityPpm: 166_666 });

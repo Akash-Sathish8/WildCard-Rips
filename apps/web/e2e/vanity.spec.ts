@@ -1,7 +1,8 @@
 /**
  * The For Her shelf's vanity look: switching shelves turns the whole page (cross-faded, never a
- * flash), the picker brings a pack to the middle, its price opens the pack in the mirror, and
- * leaving for another tab goes back to the brand's dark. With reduced motion the look just changes.
+ * flash), the shelf is the same Deuce/Jack/King/Ace boxes as For Him (in blush), a box opens its
+ * pack, and leaving for another tab goes back to the brand's dark. With reduced motion the look
+ * just changes.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
@@ -31,7 +32,7 @@ async function start(page: Page, context: Parameters<typeof signIn>[0], tag: str
   await expectPacks(page);
 }
 
-test('For Her: the vanity look, the picker, the mirror, and back to dark', async ({ page, context }) => {
+test('For Her: the vanity look, the same boxes as For Him, and back to dark', async ({ page, context }) => {
   await start(page, context, 'vanity');
   expect(await look(page)).toBe('dark');
   const crossFades = await page.evaluate(() => typeof document.startViewTransition === 'function');
@@ -41,25 +42,23 @@ test('For Her: the vanity look, the picker, the mirror, and back to dark', async
   await expect.poll(() => themeColor(page)).toBe('#F7E9E6');
   if (crossFades) expect(await fades(page)).toBe(1);
 
-  // The picker: every pack as a tile; a tap brings it to the middle.
-  const picker = page.getByRole('group', { name: 'Packs' });
-  await expect(picker.getByRole('button')).toHaveCount(4);
-  await expect(picker.getByRole('button', { name: /^Deuce, 2 · \$15$/ })).toHaveAttribute('aria-pressed', 'true');
-  await picker.getByRole('button', { name: /^King, K · \$100$/ }).click();
-  await expect(picker.getByRole('button', { name: /^King/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('heading', { level: 2, name: 'King' })).toBeVisible();
+  // The same boxes as For Him, Deuce in the middle.
+  await expect(page.locator('.pk-box-btn')).toHaveCount(4);
+  await expect(page.getByRole('img', { name: 'Deuce pack' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Ace pack' })).toBeAttached();
   // No average return or payout anywhere on the shelf.
   await expect(page.locator('main')).not.toContainText(/average return|payout|expected value/i);
 
-  // Its price opens the pack, in the mirror; the look stays.
-  await page.getByRole('button', { name: 'View pack, King, $100.00' }).click();
-  await expect(page.getByRole('img', { name: 'King pack' })).toBeVisible();
+  // View pack opens it, its box on the page; the look stays.
+  await page.getByRole('button', { name: 'View pack, Deuce' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Deuce' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Deuce pack' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Rip pack/ })).toBeVisible();
   expect(await look(page)).toBe('vanity');
 
-  // Back on the shelf, on the same pack; then another tab is dark again.
+  // Back on the shelf; then another tab is dark again.
   await page.getByRole('button', { name: 'Back to packs' }).click();
-  await expect(picker.getByRole('button', { name: /^King/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'View pack, Deuce' })).toBeVisible();
   const before = await fades(page);
   await openTab(page, 'Collection');
   await expect.poll(() => look(page)).toBe('dark');

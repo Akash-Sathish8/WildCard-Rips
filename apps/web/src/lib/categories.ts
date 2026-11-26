@@ -77,6 +77,11 @@ export function useCategoryNoun(categoryId: string | null | undefined): Noun {
   return categories?.find((c) => c.id === categoryId)?.noun ?? nounFor(categories);
 }
 
+/** Whether packs of `categoryId` can be opened. True until the categories are in (the API refuses anyway). */
+export function useRippable(categoryId: string | null | undefined): boolean {
+  return useCategories().data?.find((c) => c.id === categoryId)?.rippable !== false;
+}
+
 /** The pack list with the manifests it came with (one cache entry for every screen that lists packs). */
 export function usePacks() {
   return useQuery({ queryKey: ['packs'], queryFn: () => api.packs() });

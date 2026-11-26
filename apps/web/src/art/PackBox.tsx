@@ -60,13 +60,6 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
     >
       {W > 0 ? (
         <>
-          {theme.cartoonInk ? (
-            // The ivory look's hard offset shadow, like a sticker lifted off the page.
-            <div
-              aria-hidden="true"
-              style={{ position: 'absolute', left: 0, top: 0, width: W, height: H, clipPath: BOX_CLIP, background: css(alpha(theme.cartoonInk, 0.88)), transform: `translate(${W * 0.028}px, ${W * 0.034}px)` }}
-            />
-          ) : null}
           {/* The photo arriving: the box with it fades in over the box without it (Motion.fade). */}
           {hero && !instant ? <PackFace key="plain" theme={theme} name={pack.name} hero={null} drawsHero w={W} h={H} fade={false} /> : null}
           <PackFace key={hero ? 'hero' : 'plain'} theme={theme} name={pack.name} hero={hero} drawsHero={!cycling} w={W} h={H} fade={!!hero && !instant} />

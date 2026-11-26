@@ -13,6 +13,7 @@ import { api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
 import { BalancePill, GlassButton, Sheet, SheetBar } from '../../design/components';
+import { XMark } from '../rip/icons';
 import { EligibilityStep } from '../onboarding/EligibilityStep';
 import { AccountStep } from './AccountStep';
 import { hasOutcome } from './google';
@@ -123,7 +124,14 @@ export function AccountGate({ children }: { children: ReactNode }) {
     <Ctx.Provider value={require}>
       {children}
       <Sheet open={open} onClose={close} onExited={exited} label={step === 'eligibility' ? 'Before you rip' : 'Sign in'} className="gate-sheet">
-        <SheetBar leading={<GlassButton onClick={close}>Cancel</GlassButton>} />
+        <SheetBar
+          className="gate-bar"
+          trailing={
+            <GlassButton icon className="gate-close" aria-label="Close" onClick={close}>
+              <XMark size={15} />
+            </GlassButton>
+          }
+        />
         <div className="gate-body">
           {step === 'account' ? (
             <AccountStep variant="sheet" reason={reason} />

@@ -971,3 +971,17 @@
   color: var(--text-tertiary);
   cursor: default;
 }
+
+/*
+ * For Her (the vanity look, design/tokens.css data-look="vanity"): the same boxes as For Him, in
+ * blush (art/packTheme.ts vanityTheme). The box's shadow on the ground is berry, not black.
+ */
+:root[data-look='vanity'] .pk-ground {
+  background: radial-gradient(circle calc(var(--box) * 0.45) at 50% 50%, rgb(110 50 62 / 0.26), rgb(110 50 62 / 0));
+}
+/* Ace's rose-gold foil: a hairline of its deep stop keeps the word whole where the foil is palest. */
+:root[data-look='vanity'] .pk-info-name.tier-ace,
+:root[data-look='vanity'] .pk-detail-head .tier-ace,
+:root[data-look='vanity'] .pk-navbar-title.tier-ace {
+  -webkit-text-stroke: 0.6px rgb(142 75 85 / 0.5);
+}

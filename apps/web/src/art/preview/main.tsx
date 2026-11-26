@@ -117,19 +117,26 @@ function Bottles() {
 }
 
 function Boxes() {
-  return (
-    <div style={{ background: '#000', padding: 20, display: 'flex', flexWrap: 'wrap', gap: 16 }}>
-      {packs.map((p) => (
+  // Each shelf on its own page colour: For Him on Vault Black, For Her on blush.
+  const row = (list: typeof packs, background: string) => (
+    <div style={{ background, padding: 20, display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+      {list.map((p) => (
         <div key={p.id} style={{ width: 150 }}>
           <PackBox pack={p} front={p.topItems[0]} sheen={{ idleDelay: 0 }} />
         </div>
       ))}
-      {packs.map((p) => (
+      {list.map((p) => (
         <div key={`n-${p.id}`} style={{ width: 150 }}>
           <PackBox pack={p} />
         </div>
       ))}
     </div>
+  );
+  return (
+    <>
+      {row(packs.filter((p) => p.palette !== 'rose'), '#000')}
+      {row(packs.filter((p) => p.palette === 'rose'), '#F7E9E6')}
+    </>
   );
 }
 

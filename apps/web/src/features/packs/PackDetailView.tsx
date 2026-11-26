@@ -12,15 +12,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { FairnessState, ItemCard, OddsRow, PackDetail, Volatility } from '../../api/types';
+import type { FairnessState, OddsRow, PackDetail, Volatility } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, SectionHeader } from '../../design/components';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
-import { shelfKey, usePacks } from '../../lib/categories';
+import { usePacks, useRippable } from '../../lib/categories';
 import { effectiveLevel, useVolatility } from '../../lib/volatility';
-import { isVanity, usePackLook } from '../../lib/look';
+import { usePackLook } from '../../lib/look';
 import { VolatilityPanel, VolatilitySheet } from './VolatilityBoard';
 import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
@@ -31,7 +31,6 @@ import { BackChevron, BottleThumb, ErrorState, loadMessage } from './shared';
 import { ChevronRight } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
-import { featuredBottles, VanityMirror } from './Vanity';
 import './packs.css';
 
 type SheetName = 'odds' | 'fairness' | 'pay';
@@ -46,11 +45,6 @@ export default function PackDetailView() {
   // The route names the pack by slug; the API by id. The shelf's list (usually cached) maps one to the other.
   const packs = usePacks();
   const summary = packs.data?.packs.find((p) => p.slug === slug) ?? null;
-  // The bottle its shelf features for it (For Her's mirror holds the same one).
-  const featured = useMemo(() => {
-    if (!summary || !packs.data) return null;
-    return featuredBottles(packs.data.packs.filter((p) => shelfKey(p) === shelfKey(summary))).get(summary.id) ?? null;
-  }, [summary, packs.data]);
   const detailQuery = useQuery({
     queryKey: ['pack', summary?.id],
     queryFn: () => api.pack(summary!.id),
@@ -60,6 +54,8 @@ export default function PackDetailView() {
   const [chosen, setChosen] = useVolatility();
   const level: Volatility = detail ? effectiveLevel(detail, chosen) : 'classic';
   const missing = packs.isSuccess && !summary;
+  // Only fragrance packs open so far: the others say "Not available yet".
+  const rippable = useRippable(detail?.categoryId ?? summary?.categoryId);
   // A For Her pack is in the vanity look, like its shelf.
   usePackLook(detail?.palette ?? summary?.palette);
   const error = packs.error ?? detailQuery.error;
@@ -101,8 +97,8 @@ export default function PackDetailView() {
   useEffect(() => {
     if (!afterGate || !ready || !detail) return;
     setAfterGate(false);
-    if (detail.status !== 'paused' && app.balance < price) setPaying(true);
-  }, [afterGate, ready, detail, app.balance, price]);
+    if (detail.status !== 'paused' && rippable && app.balance < price) setPaying(true);
+  }, [afterGate, ready, detail, rippable, app.balance, price]);
   const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip'));
 
   // Back from Coinflow: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
@@ -114,13 +110,13 @@ export default function PackDetailView() {
     }
     // One use: captured in state, so the token goes now.
     clearResumeToken();
-    if (!detail || detail.status === 'paused') return;
+    if (!detail || detail.status === 'paused' || !rippable) return;
     if (app.balance >= price) {
       setResume(false);
       clearParam('resume');
       setRipping(true);
     }
-  }, [resume, detail, app.balance, price, params, clearParam]);
+  }, [resume, detail, rippable, app.balance, price, params, clearParam]);
 
   const openRip = () => {
     setResume(false);
@@ -197,7 +193,6 @@ export default function PackDetailView() {
       {detail ? (
         <PackContent
           detail={detail}
-          front={featured}
           level={level}
           onLevel={setChosen}
           paused={ripping}
@@ -207,6 +202,7 @@ export default function PackDetailView() {
           buyBar={
             <BuyBar
               detail={detail}
+              rippable={rippable}
               affordable={affordable}
               signedIn={app.phase !== 'signedOut'}
               payAmount={payAmount}
@@ -239,7 +235,7 @@ export default function PackDetailView() {
       {detail && (
         <DepositSheet
           // Only with an account (a ?sheet=pay link from a signed-out visitor waits for the gate).
-          open={paying && ready}
+          open={paying && ready && rippable}
           onClose={closePay}
           fixedAmount={payAmount}
           breakdown={payBreakdown}
@@ -275,7 +271,6 @@ export default function PackDetailView() {
 
 function PackContent({
   detail,
-  front,
   level,
   onLevel,
   onVolatility,
@@ -285,8 +280,6 @@ function PackContent({
   onHeadOnScreen,
 }: {
   detail: PackDetail;
-  /** The bottle the shelf showed for this pack, so the mirror holds the same one. */
-  front: ItemCard | null;
   level: Volatility;
   onLevel: (v: Volatility) => void;
   onVolatility: () => void;
@@ -313,7 +306,7 @@ function PackContent({
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
-        {isVanity(detail.palette) ? <VanityMirror detail={detail} front={front} /> : <PackHero detail={detail} paused={paused} />}
+        <PackHero detail={detail} paused={paused} />
         <div className="pk-detail-head">
           <h2 ref={headRef} className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
           {detail.description && <p>{detail.description}</p>}
@@ -457,6 +450,7 @@ function OddsRowView({ row, count }: { row: OddsRow; count: number }) {
 /** The bar under the page: price and balance, and the one action. */
 function BuyBar({
   detail,
+  rippable,
   affordable,
   signedIn,
   payAmount,
@@ -464,6 +458,8 @@ function BuyBar({
   onPay,
 }: {
   detail: PackDetail;
+  /** False: this category's packs can't be opened yet. */
+  rippable: boolean;
   affordable: boolean;
   /** Signed out: no balance to compare, just Rip pack (which asks for an account). */
   signedIn: boolean;
@@ -479,9 +475,11 @@ function BuyBar({
       <div className="pk-buybar-row">
         <div className="pk-buybar-price">
           <span className="pk-buybar-amount">{formatMoney(cents(detail.priceCents))}</span>
-          {signedIn && !affordable && <span className="pk-buybar-balance short">Balance too low</span>}
+          {signedIn && rippable && !affordable && <span className="pk-buybar-balance short">Balance too low</span>}
         </div>
-        {detail.status === 'paused' ? (
+        {!rippable ? (
+          <PrimaryButton disabled>Not available yet</PrimaryButton>
+        ) : detail.status === 'paused' ? (
           <PrimaryButton disabled>Restocking</PrimaryButton>
         ) : affordable || !signedIn ? (
           <PrimaryButton onClick={onOpen}>Rip pack</PrimaryButton>

@@ -85,6 +85,8 @@ export interface CategoryManifest {
   /** Tabs on the Packs screen. Empty: one tab, labelled with displayName. */
   shelves: { id: string; label: string; palette?: PackPalette }[];
   art: ItemArtKind;
+  /** False: its packs can't be opened yet ("Not available yet"). Missing (an older API) means true. */
+  rippable?: boolean;
 }
 
 /** Pack box colours by shelf. Unknown names draw as 'standard'. */

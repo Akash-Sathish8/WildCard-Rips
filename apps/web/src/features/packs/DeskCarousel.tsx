@@ -10,9 +10,6 @@
  * Moves: drag (the release velocity carries into a spring, Motion.momentum), a horizontal trackpad
  * swipe, the arrows, ← →, or a click on a side pack, which brings it to the middle. Reduced motion:
  * no lean, and the row jumps rather than springs.
- *
- * The vanity look (For Her) puts bottles on a glass shelf instead of boxes (Vanity.tsx): they stand
- * up straight on its edge (scaled from their feet, no lean).
  */
 import {
   useCallback,
@@ -27,11 +24,10 @@ import {
   type PointerEvent,
   type RefObject,
 } from 'react';
-import type { ItemCard, PackSummary } from '../../api/types';
+import type { PackSummary } from '../../api/types';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney } from '../../lib/money';
 import { springState } from '../vault/curves';
-import { VanityShelfBack, VanitySlot, vanityGeometry } from './Vanity';
 
 /** Motion.momentum: spring(response 0.42, damping 0.78), softened a touch for a row of boxes. */
 const RESPONSE = 0.42;
@@ -48,10 +44,6 @@ interface Props {
   onOpen: (p: PackSummary) => void;
   /** The box drawn in each slot; `rotates` while it rests in the middle. */
   Box: ComponentType<{ pack: PackSummary; rotates: boolean }>;
-  /** Boxes, or bottles on the vanity's glass shelf. */
-  variant?: 'box' | 'vanity';
-  /** The vanity's featured bottle for each pack id. */
-  featured?: Map<string, ItemCard | null>;
   /** The picker's handle: bring pack `i` to the middle. */
   apiRef?: RefObject<{ go: (i: number) => void } | null>;
 }
@@ -67,12 +59,11 @@ function lengthTo(d: number, reach: number): number {
   return Math.sign(d) * s;
 }
 
-export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, variant = 'box', featured, apiRef }: Props) {
+export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLDivElement | null)[]>([]);
   const [width, setWidth] = useState(0);
   const reduceMotion = useReducedMotion();
-  const vanity = variant === 'vanity';
 
   useLayoutEffect(() => {
     const el = frame.current;
@@ -86,9 +77,8 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, variant = '
   // Geometry: five across from 960px, else three (the old slots), the box as before.
   const five = width >= 960;
   const slot = width / (five ? 5 : 3);
-  const geo = vanityGeometry(width, true);
-  const box = vanity ? Math.min(slot, 240) : Math.min(slot * 1.08, 250);
-  const height = vanity ? geo.height : (box / 0.8) * 1.14;
+  const box = Math.min(slot * 1.08, 250);
+  const height = (box / 0.8) * 1.14;
   const reach = five ? 2 : 1;
   const gap = Math.max(16, box * 0.12);
 
@@ -121,8 +111,8 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, variant = '
       const x = gap * d + box * lengthTo(d, reach);
       // Past the reach the boxes fade out rather than crowd the edges.
       const beyond = Math.max(0, Math.min(1, reach + 1 - Math.abs(d)));
-      el.style.transform = `translate3d(${x}px, 0, 0) scale(${scaleAt(d, reach)}) rotate(${reduceMotion || vanity ? 0 : phase * 4}deg)`;
-      el.style.opacity = String((1 - (vanity ? 0.55 : 0.58) * away) * (Math.abs(d) <= reach ? 1 : beyond));
+      el.style.transform = `translate3d(${x}px, 0, 0) scale(${scaleAt(d, reach)}) rotate(${reduceMotion ? 0 : phase * 4}deg)`;
+      el.style.opacity = String((1 - 0.58 * away) * (Math.abs(d) <= reach ? 1 : beyond));
       el.style.zIndex = String(100 - Math.round(Math.abs(d) * 10));
       el.style.visibility = Math.abs(d) > reach + 1 ? 'hidden' : 'visible';
     });
@@ -132,7 +122,7 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, variant = '
       setCentre(nearest);
       onFocus(packs[nearest]!.id);
     }
-  }, [box, gap, reach, reduceMotion, vanity, last, packs, onFocus]);
+  }, [box, gap, reach, reduceMotion, last, packs, onFocus]);
   const paintRef = useRef(paint);
   paintRef.current = paint;
 
@@ -277,9 +267,9 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, variant = '
 
   return (
     <div
-      className={vanity ? 'pk-carousel pk-desk vn-stage' : 'pk-carousel pk-desk'}
+      className="pk-carousel pk-desk"
       ref={frame}
-      style={{ height: height || undefined, ...(vanity ? { '--plank': `${geo.plank}px`, '--bottle': `${geo.bottle}px` } : null) } as CSSProperties}
+      style={{ height: height || undefined }}
       onKeyDown={onKey}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -294,7 +284,6 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, variant = '
         }
       }}
     >
-      {vanity && <VanityShelfBack />}
       {width > 0 &&
         packs.map((p, i) => {
           const middle = i === centre;
@@ -307,22 +296,18 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, variant = '
               }}
               style={{ width: box, height, marginLeft: -box / 2 } as CSSProperties}
             >
-              {vanity ? (
-                <VanitySlot pack={p} front={featured?.get(p.id) ?? null} width={box * 0.9} bottle={geo.bottle} top={geo.top} middle={middle} onClick={() => (middle ? onOpen(p) : go(i))} />
-              ) : (
-                <button
-                  type="button"
-                  className="pk-box-btn pressable"
-                  style={{ width: box, '--box': `${box}px` } as CSSProperties}
-                  tabIndex={middle ? 0 : -1}
-                  aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}`}
-                  aria-description={middle ? 'Opens the pack' : 'Shows this pack'}
-                  onClick={() => (middle ? onOpen(p) : go(i))}
-                >
-                  <span className="pk-ground" aria-hidden="true" />
-                  <Box pack={p} rotates={middle && i === resting} />
-                </button>
-              )}
+              <button
+                type="button"
+                className="pk-box-btn pressable"
+                style={{ width: box, '--box': `${box}px` } as CSSProperties}
+                tabIndex={middle ? 0 : -1}
+                aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}`}
+                aria-description={middle ? 'Opens the pack' : 'Shows this pack'}
+                onClick={() => (middle ? onOpen(p) : go(i))}
+              >
+                <span className="pk-ground" aria-hidden="true" />
+                <Box pack={p} rotates={middle && i === resting} />
+              </button>
             </div>
           );
         })}

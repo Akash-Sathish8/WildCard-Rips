@@ -216,21 +216,21 @@ const BONE = hex(0xf2f5f3);
 
 /** The holo foil's stops, repeated round a circle for a conic gradient. */
 const HOLO_RING: RGBA[] = [...HOLO, HOLO[0]!];
-/** The gold foil round a circle (the ivory Ace's seal ring). */
-const GOLD_RING: RGBA[] = [hex(0x8c6a2a), hex(0xf3e2b0), hex(0xc9a24e), hex(0xf3e2b0), hex(0x8c6a2a)];
+/** Rose gold round a circle (the vanity Ace's seal ring; PackLook.goldRing on iOS). */
+const GOLD_RING: RGBA[] = [hex(0x8e4b55), hex(0xf3d6cf), hex(0xc98e8e), hex(0xf3d6cf), hex(0x8e4b55)];
 
 /**
  * A stamped foil medallion: scalloped edge, raised rim, the tier numeral pressed into it in the
  * kit's stamp face. `holo`: the Ace's, its metal the holo foil.
  */
-export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foil: RGBA, foilLight: RGBA, stamp: RGBA, cx: number, cy: number, d: number, holoFoil = false) {
+export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foil: RGBA, foilLight: RGBA, stamp: RGBA, cx: number, cy: number, d: number, holoFoil = false, shade: RGBA = BLACK) {
   const lift = Math.max(d / 90, 0.5);
   const box: Rect = { x: cx - d / 2, y: cy - d / 2, w: d, h: d };
   const disc = guillocheRosette(box, { loops: 22, layers: 1, inner: 0.9, amplitude: 0.1 });
   // Embossing: the same shape pressed a hair down-right in shadow, up-left in light.
   ctx.save();
   ctx.translate(lift, lift * 1.4);
-  ctx.fillStyle = css(alpha(BLACK, 0.45));
+  ctx.fillStyle = css(alpha(shade, 0.45));
   ctx.fill(disc);
   ctx.restore();
   ctx.save();
@@ -267,10 +267,7 @@ export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foi
 
 /** The box itself: front, top and side, the lid's seam and the satin band. */
 function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeometry, bandY: number) {
-  if (t.cartoonInk) {
-    drawCartoonBody(ctx, t, box, bandY, t.cartoonInk);
-    return;
-  }
+  const SH = t.shade;
   const f = box.front;
   const fMaxX = f.x + f.w;
   const fMaxY = f.y + f.h;
@@ -286,11 +283,11 @@ function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeomet
   fill(
     frontPath,
     linear(ctx, f.x, 0, fMaxX, 0, [
-      [alpha(BLACK, 0.22), 0],
+      [alpha(SH, 0.22), 0],
       [alpha(t.light, 0), 0.14],
       [alpha(t.light, 0.34), 0.4],
       [alpha(t.light, 0.03), 0.62],
-      [alpha(BLACK, 0.2), 1],
+      [alpha(SH, 0.2), 1],
     ]),
   );
 
@@ -298,40 +295,40 @@ function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeomet
   fill(box.top, linear(ctx, box.dx, 0, fMaxX, box.dy, even([t.light, mix(t.base, t.light, 0.45)])));
   fill(box.top, css(alpha(WHITE, 0.1)));
   // Side: turned away from it.
-  fill(box.side, linear(ctx, 0, f.y, 0, fMaxY, even([t.deep, mix(t.deep, BLACK, 0.45)])));
+  fill(box.side, linear(ctx, 0, f.y, 0, fMaxY, even([t.deep, mix(t.deep, SH, 0.45)])));
 
   // The lid: a shade lighter, its lower edge catching light, its shadow on the base.
   const lid = box.band(f.y, box.seam);
   fill(lid.front, css(alpha(WHITE, 0.07)));
   fill(lid.side, css(alpha(WHITE, 0.05)));
   const shadow = box.band(box.seam, box.seam + f.h * 0.045);
-  const shade = linear(ctx, 0, box.seam, 0, box.seam + f.h * 0.045, even([alpha(BLACK, 0.36), alpha(BLACK, 0)]));
+  const shade = linear(ctx, 0, box.seam, 0, box.seam + f.h * 0.045, even([alpha(SH, 0.36), alpha(SH, 0)]));
   fill(shadow.front, shade);
   fill(shadow.side, shade);
   const lip = box.band(box.seam - line, box.seam);
   fill(lip.front, css(alpha(WHITE, 0.3)));
   fill(lip.side, css(alpha(WHITE, 0.12)));
   const cut = box.band(box.seam, box.seam + line);
-  fill(cut.front, css(alpha(BLACK, 0.5)));
-  fill(cut.side, css(alpha(BLACK, 0.5)));
+  fill(cut.front, css(alpha(SH, 0.5)));
+  fill(cut.side, css(alpha(SH, 0.5)));
 
   // Satin band round the box: bright along its crown, darker at the edges.
   const half = f.h * 0.036;
   const band = box.band(bandY - half, bandY + half);
   const satin = linear(ctx, 0, bandY - half, 0, bandY + half, [
-    [mix(t.band, BLACK, 0.3), 0],
+    [mix(t.band, SH, 0.3), 0],
     [t.band, 0.22],
     [t.bandLight, 0.46],
     [t.band, 0.72],
-    [mix(t.band, BLACK, 0.38), 1],
+    [mix(t.band, SH, 0.38), 1],
   ]);
   fill(band.front, satin);
   fill(band.side, satin);
-  fill(band.side, css(alpha(BLACK, 0.38)));
+  fill(band.side, css(alpha(SH, 0.38)));
   // Its shadow on the box, just under it.
   const under = box.band(bandY + half, bandY + half + line * 2);
-  fill(under.front, css(alpha(BLACK, 0.28)));
-  fill(under.side, css(alpha(BLACK, 0.28)));
+  fill(under.front, css(alpha(SH, 0.28)));
+  fill(under.side, css(alpha(SH, 0.28)));
 
   // Edges glow the tier's colour: the lid's front edge brightest, the near corner fading down,
   // and a fine rim round the whole box.
@@ -343,72 +340,7 @@ function drawBoxBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeomet
   ctx.stroke(box.silhouette);
 }
 
-/**
- * The ivory look's box (BoxBody.drawCartoon on iOS): flat cel-shaded faces (lit top, mid front,
- * shaded side), one hard stripe of light, a chunky satin band and an ink line round every edge.
- */
-function drawCartoonBody(ctx: CanvasRenderingContext2D, t: PackTheme, box: BoxGeometry, bandY: number, ink: RGBA) {
-  const f = box.front;
-  const fMaxX = f.x + f.w;
-  const fMaxY = f.y + f.h;
-  const heavy = Math.max(box.w / 62, 1.2);
-  const thin = heavy * 0.55;
-  const fill = (p: Path2D, c: RGBA) => {
-    ctx.fillStyle = css(c);
-    ctx.fill(p);
-  };
-  const frontPath = rectPath(f);
-  fill(frontPath, t.base);
-  // One hard stripe of light across the front, the way a cartoon draws gloss.
-  ctx.save();
-  ctx.clip(frontPath);
-  fill(
-    polygon([
-      [f.x + f.w * 0.16, f.y],
-      [f.x + f.w * 0.3, f.y],
-      [f.x + f.w * 0.12, fMaxY],
-      [f.x - f.w * 0.02, fMaxY],
-    ]),
-    alpha(t.light, 0.9),
-  );
-  ctx.restore();
-  fill(box.top, t.light);
-  fill(box.side, t.deep);
-
-  // The lid: a step lighter, a crisp shadow line under it.
-  const lid = box.band(f.y, box.seam);
-  fill(lid.front, alpha(t.light, 0.55));
-  const drop = box.band(box.seam, box.seam + f.h * 0.03);
-  fill(drop.front, alpha(t.deep, 0.7));
-  fill(drop.side, alpha(ink, 0.12));
-
-  // Satin band: flat colour, one highlight line along its crown, darker on the side.
-  const half = f.h * 0.045;
-  const band = box.band(bandY - half, bandY + half);
-  fill(band.front, t.band);
-  fill(band.side, mix(t.band, BLACK, 0.3));
-  const crown = box.band(bandY - half * 0.45, bandY - half * 0.15);
-  fill(crown.front, alpha(t.bandLight, 0.85));
-
-  // Ink: inner edges thin, the outline heavy.
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = css(ink);
-  ctx.lineWidth = thin;
-  const edges = new Path2D();
-  edges.moveTo(f.x, f.y);
-  edges.lineTo(fMaxX, f.y);
-  edges.moveTo(fMaxX, f.y);
-  edges.lineTo(fMaxX, fMaxY);
-  ctx.stroke(edges);
-  for (const p of [lid.front, lid.side, band.front, band.side]) ctx.stroke(p);
-  ctx.lineWidth = heavy;
-  ctx.stroke(box.silhouette);
-  ctx.restore();
-}
-
-/** Brushed gold across a span (the ivory look's foil). */
+/** Rose gold across a span (the vanity Ace's name). */
 function gold(ctx: CanvasRenderingContext2D, x0: number, x1: number): CanvasGradient {
   return linear(ctx, x0, 0, x1, 0, GOLD_STOPS);
 }
@@ -425,16 +357,16 @@ function holo(ctx: CanvasRenderingContext2D, x0: number, x1: number, a = 1): Can
 
 /**
  * The lid's mark: the W in the tier's colour (the Ace's in holo), then the kit's WILDCARD
- * wordmark as drawn (WILD in Bone, CARD in holo). Until the image is in, or if it fails, the
- * same in Russo One.
+ * wordmark as drawn (WILD in Bone, CARD in holo); on the vanity box the wordmark is tinted rose
+ * gold. Until the image is in, or if it fails, the same in Russo One.
  */
 function drawLidMark(ctx: CanvasRenderingContext2D, t: PackTheme, f: Rect, cy: number) {
   const size = f.w * 0.05;
   const markW = size * 1.5;
   const gap = size * 0.7;
   const capH = size * 0.78;
-  // The bone-and-holo wordmark would vanish on ivory: there it is set as WILD in ink, CARD in gold.
-  const image = !t.cartoonInk && wordmark && wordmark.complete && wordmark.naturalWidth > 0 ? wordmark : null;
+  const loaded = wordmark && wordmark.complete && wordmark.naturalWidth > 0 ? wordmark : null;
+  const image = loaded && t.vanity ? roseWordmark(loaded) : loaded;
   const tracking = size * 0.04;
   // The fallback's two halves, measured as centredText sets them (tracking after every glyph).
   ctx.font = `400 ${DISPLAY.replace('{size}', `${size}px`)}`;
@@ -442,16 +374,35 @@ function drawLidMark(ctx: CanvasRenderingContext2D, t: PackTheme, f: Rect, cy: n
   const cardW = ctx.measureText('CARD').width + tracking * 4;
   const textW = image ? capH * (WORDMARK_INK.w / WORDMARK_INK.h) : wildW + cardW;
   const x0 = f.x + f.w / 2 - (markW + gap + textW) / 2;
-  drawWildMark(ctx, x0 + markW / 2, cy, markW, t.holo ? holo(ctx, x0, x0 + markW) : css(t.mark));
+  drawWildMark(ctx, x0 + markW / 2, cy, markW, t.holo ? holo(ctx, x0, x0 + markW) : t.goldFoil ? gold(ctx, x0, x0 + markW) : css(t.mark));
   const tx = x0 + markW + gap;
   if (image) {
     const i = WORDMARK_INK;
     ctx.drawImage(image, i.x, i.y, i.w, i.h, tx, cy - capH / 2, textW, capH);
     return;
   }
-  ctx.fillStyle = css(t.cartoonInk ?? BONE);
+  ctx.fillStyle = css(t.vanity ? t.ink : BONE);
   centredText(ctx, 'WILD', tx + wildW / 2, cy, `400 ${DISPLAY}`, size, tracking);
-  centredText(ctx, 'CARD', tx + wildW + cardW / 2, cy, `400 ${DISPLAY}`, size, tracking, undefined, 1, (a, b) => (t.cartoonInk ? gold(ctx, a, b) : holo(ctx, a, b)));
+  centredText(ctx, 'CARD', tx + wildW + cardW / 2, cy, `400 ${DISPLAY}`, size, tracking, undefined, 1, (a, b) => (t.vanity ? gold(ctx, a, b) : holo(ctx, a, b)));
+}
+
+/** The wordmark's shape filled with rose gold (once, at the image's size): the vanity box's lid. */
+let roseMark: HTMLCanvasElement | null = null;
+function roseWordmark(img: HTMLImageElement): CanvasImageSource {
+  if (roseMark) return roseMark;
+  if (typeof document === 'undefined') return img;
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext('2d');
+  if (!g) return img;
+  g.drawImage(img, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  const i = WORDMARK_INK;
+  g.fillStyle = linear(g, i.x, 0, i.x + i.w, 0, GOLD_STOPS);
+  g.fillRect(0, 0, c.width, c.height);
+  roseMark = c;
+  return c;
 }
 
 /** The pack's best bottle, printed on the front in an arched plate. `image` null keeps the empty plate. */
@@ -466,10 +417,10 @@ function drawHeroPlate(ctx: CanvasRenderingContext2D, t: PackTheme, image: Canva
   ctx.restore();
   ctx.save();
   ctx.translate(-line * 0.7, -line * 0.7);
-  ctx.fillStyle = css(alpha(BLACK, 0.45));
+  ctx.fillStyle = css(alpha(t.shade, 0.45));
   ctx.fill(arch);
   ctx.restore();
-  ctx.fillStyle = linear(ctx, 0, r.y, 0, r.y + r.h, even([t.plate, mix(t.plate, BLACK, 0.35)]));
+  ctx.fillStyle = linear(ctx, 0, r.y, 0, r.y + r.h, even([t.plate, mix(t.plate, t.shade, 0.35)]));
   ctx.fill(arch);
   ctx.save();
   ctx.clip(arch);
@@ -532,7 +483,7 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
 
   const d = f.w * (hero ? 0.22 : 0.46);
   drawSealRing(ctx, t, midX, bandY, d);
-  drawFoilSeal(ctx, t.numeral, t.foil, t.foilLight, t.cartoonInk ?? mix(t.deep, BLACK, 0.2), midX, bandY, d, t.holo);
+  drawFoilSeal(ctx, t.numeral, t.foil, t.foilLight, t.stamp, midX, bandY, d, t.holo, t.shade);
 }
 
 /** A ring round the seal in the tier's foil, glowing its colour: the Ace's in holo. */
@@ -548,7 +499,7 @@ function drawSealRing(ctx: CanvasRenderingContext2D, t: PackTheme, cx: number, c
   ctx.globalAlpha = 0.55 + 0.4 * strength;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.lineWidth = Math.max(d * (t.cartoonInk ? 0.05 : 0.022), 0.75);
+  ctx.lineWidth = Math.max(d * 0.022, 0.75);
   ctx.strokeStyle = ring;
   ctx.stroke();
   ctx.restore();

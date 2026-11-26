@@ -4,9 +4,9 @@
  * Every pack is the same black box; its edge, seal, band and glow are in the tier's colour, more
  * glow and more foil up the tiers: Deuce #8FA89A, Jack #5CE1E6, King #E9FF8A, and Ace in holo foil
  * (the only holo pack). The lid carries the W and the kit's WILDCARD wordmark. For Her (palette
- * "rose") is the vanity look (lib/look.ts): its screens show the packs as bottles on a mirrored
- * shelf and in an oval mirror (features/packs/Vanity.tsx), never as a box. The ivory gift box
- * below (PackTheme.ivory on iOS) is only drawn by the art preview now.
+ * "rose") is the vanity look (lib/look.ts): the same gift box in blush, lit in the tier's vanity
+ * colour (Deuce mauve, Jack rose, King champagne, Ace rose gold), shaded in berry instead of black,
+ * with the wordmark in rose gold. iOS PackTheme.vanity has the same values.
  */
 import type { PackPalette } from '../api/types';
 import { BLACK, hex, mix, type RGBA } from './color';
@@ -40,21 +40,25 @@ export interface PackTheme {
   /** The top tier (Ace): its seal, ring and name are drawn in the holo foil. */
   holo: boolean;
   /**
-   * The ivory look (For Her): an ink line round every edge, flat cel shading and a hard offset
-   * shadow, like a sticker. Absent on the brand's black box.
+   * What the box is shaded with: black on the brand's dark box, berry on the vanity box (black
+   * shadows on blush read as grime).
    */
-  cartoonInk?: RGBA;
-  /** Brushed gold foil (the ivory Ace) for the name, the seal ring and CARD. */
+  shade: RGBA;
+  /** The numeral pressed into the seal. */
+  stamp: RGBA;
+  /** The vanity box: the wordmark is drawn in rose gold (the bone-and-holo one vanishes on blush). */
+  vanity?: boolean;
+  /** Rose-gold foil (the vanity Ace) for the name and the seal ring. */
   goldFoil?: boolean;
 }
 
-/** Brushed gold, run across like the holo (the ivory look's foil). */
+/** Rose gold, run across like the holo, deep enough to read on blush (PackLook.goldStops on iOS). */
 export const GOLD_STOPS: [RGBA, number][] = [
-  [hex(0x8c6a2a), 0],
-  [hex(0xc9a24e), 0.3],
-  [hex(0xf3e2b0), 0.5],
-  [hex(0xc9a24e), 0.7],
-  [hex(0x8c6a2a), 1],
+  [hex(0x8e4b55), 0],
+  [hex(0xa8646e), 0.3],
+  [hex(0xc98e8e), 0.5],
+  [hex(0xa8646e), 0.7],
+  [hex(0x8e4b55), 1],
 ];
 
 /** Which look a shelf's palette asks for: "rose" (For Her) is vanity; everything else the brand's dark. */
@@ -102,7 +106,7 @@ const cache = new Map<string, PackTheme>();
 
 /** `PackTheme.forTier(tier, palette:)`. Tiers: minis (2), starter (J, the default), core (K), elite (A). */
 export function packTheme(tier: string, palette: PackPalette = 'standard'): PackTheme {
-  if (isVanity(palette)) return ivoryTheme(tier);
+  if (isVanity(palette)) return vanityTheme(tier);
   const key = tier.toLowerCase();
   const hit = cache.get(key);
   if (hit) return hit;
@@ -122,55 +126,72 @@ export function packTheme(tier: string, palette: PackPalette = 'standard'): Pack
     glow: hex(m.glowLight),
     glowStrength: m.glowStrength,
     holo: key === 'elite',
+    shade: BLACK,
+    stamp: mix(BODY.deep, BLACK, 0.2),
   };
   cache.set(key, t);
   return t;
 }
 
-interface IvoryTier {
+interface VanityTier {
+  /** The name and the W (on blush). */
   ink: number;
+  foil: number;
+  foilLight: number;
   band: number;
   bandLight: number;
+  /** The light round the box and on its edges (the shelf's too, features/packs/theme.ts). */
+  glow: number;
   numeral: string;
-  gold: boolean;
+  glowStrength: number;
+  roseGold: boolean;
 }
 
-/** PackTheme.ivory: tier colour, band, numeral; Ace in gold foil with a gold band. */
-const IVORY: Record<string, IvoryTier> = {
-  minis: { ink: 0x5e7f69, band: 0x7e9a86, bandLight: 0xb9cdbe, numeral: '2', gold: false },
-  starter: { ink: 0x1f5c40, band: 0x1f5c40, bandLight: 0x4f8a6c, numeral: 'J', gold: false },
-  core: { ink: 0xa27c2e, band: 0x0f4a31, bandLight: 0x2f7353, numeral: 'K', gold: false },
-  elite: { ink: 0x0f4a31, band: 0xa27c2e, bandLight: 0xe6cf97, numeral: 'A', gold: true },
+/** The vanity tier table (iOS PackTheme.vanity, value for value). */
+export const VANITY_TIERS: Record<string, VanityTier> = {
+  // Deuce: mauve
+  minis: { ink: 0x7d6870, foil: 0xa8929b, foilLight: 0xebdde1, band: 0x9c8590, bandLight: 0xd9c3c9, glow: 0xd9c3c9, numeral: '2', glowStrength: 0.5, roseGold: false },
+  // Jack: rose (the default)
+  starter: { ink: 0x9e4f5b, foil: 0xd27f8d, foilLight: 0xf8d3d8, band: 0xc27380, bandLight: 0xf0a9b3, glow: 0xf0a9b3, numeral: 'J', glowStrength: 0.6, roseGold: false },
+  // King: champagne gold
+  core: { ink: 0xa87a3e, foil: 0xc39752, foilLight: 0xf3e2c0, band: 0xb8925a, bandLight: 0xe8c48c, glow: 0xe8c48c, numeral: 'K', glowStrength: 0.75, roseGold: false },
+  // Ace: rose-gold foil on a deep berry band
+  elite: { ink: 0x8e4b55, foil: 0xb9767a, foilLight: 0xf6ddd6, band: 0x7e3e49, bandLight: 0xe6b3ac, glow: 0xf3d6cf, numeral: 'A', glowStrength: 0.9, roseGold: true },
 };
 
-const ivoryCache = new Map<string, PackTheme>();
+/** Berry: the vanity look's ink and shadow (tokens.css data-look="vanity"). */
+const BERRY = hex(0x6e323e);
 
-/** For Her: the ivory gift box, drawn like a cartoon (ink outlines, forest window, gold foil). */
-function ivoryTheme(tier: string): PackTheme {
+const vanityCache = new Map<string, PackTheme>();
+
+/** For Her: the brand's gift box in blush, lit in the tier's vanity colour. */
+function vanityTheme(tier: string): PackTheme {
   const key = tier.toLowerCase();
-  const hit = ivoryCache.get(key);
+  const hit = vanityCache.get(key);
   if (hit) return hit;
-  const m = IVORY[key] ?? IVORY.starter!;
+  const m = VANITY_TIERS[key] ?? VANITY_TIERS.starter!;
   const t: PackTheme = {
-    light: hex(0xfffdf7),
-    base: hex(0xf6eedd),
-    deep: hex(0xe3d3b2),
-    foil: hex(0xc9a24e),
-    foilLight: hex(0xf3e2b0),
+    light: hex(0xfffbfa),
+    base: hex(0xf7e9e6),
+    deep: hex(0xe7c9c4),
+    foil: hex(m.foil),
+    foilLight: hex(m.foilLight),
     ink: hex(m.ink),
     mark: hex(m.ink),
-    panelTop: hex(0xfbf6ea),
-    panelBottom: hex(0xebddc1),
+    panelTop: hex(0xfff7f5),
+    panelBottom: hex(0xf2dfdb),
     numeral: m.numeral,
     band: hex(m.band),
     bandLight: hex(m.bandLight),
-    plate: hex(0x0f3d2b),
-    glow: hex(0xc9a24e),
-    glowStrength: m.gold ? 0.9 : 0.6,
+    plate: hex(0xf2dfdb),
+    glow: hex(m.glow),
+    glowStrength: m.glowStrength,
     holo: false,
-    cartoonInk: hex(0x0e2a1d),
-    goldFoil: m.gold,
+    shade: BERRY,
+    stamp: mix(hex(m.ink), hex(0x3b1f2a), 0.45),
+    vanity: true,
+    goldFoil: m.roseGold,
   };
-  ivoryCache.set(key, t);
+  vanityCache.set(key, t);
   return t;
 }

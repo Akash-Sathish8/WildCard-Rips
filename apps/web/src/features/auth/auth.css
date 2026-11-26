@@ -396,6 +396,23 @@
   display: flex;
   flex-direction: column;
 }
+/* Close: a small (x) in the tile's top right (Akash, 2026-11-25: no Cancel pill), still a 44pt tap. */
+.gate-bar {
+  height: 48px;
+  padding: 12px 12px 0;
+}
+.glass-btn.glass-icon.gate-close {
+  position: relative;
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  color: var(--text-secondary);
+}
+.gate-close::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
 .gate-body {
   flex: 1;
   min-height: 0;

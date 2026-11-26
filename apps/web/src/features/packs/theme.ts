@@ -29,13 +29,19 @@ const TIERS: Record<string, PackColors> = {
   elite: { light: '#39FF7A', base: '#0B2216', foil: '#7CFFC4', ...PANEL },
 };
 
-/** The vanity look (For Her): a blush panel, lit in white with a rose-gold foil. */
-const VANITY: PackColors = { light: '#FFFFFF', base: '#EED6D1', foil: '#C98E8E', panelTop: '#FFF7F5', panelBottom: '#F2DFDB' };
+/** The vanity look (For Her): a blush panel, lit in the tier's vanity colour (art/packTheme.ts VANITY_TIERS). */
+const VANITY_PANEL = { panelTop: '#FFF7F5', panelBottom: '#F2DFDB' };
+const VANITY: Record<string, PackColors> = {
+  minis: { light: '#D9C3C9', base: '#EEDFE2', foil: '#B9A3AB', ...VANITY_PANEL },
+  starter: { light: '#F0A9B3', base: '#F5D5D9', foil: '#D98C98', ...VANITY_PANEL },
+  core: { light: '#E8C48C', base: '#F3E2C8', foil: '#C9A063', ...VANITY_PANEL },
+  elite: { light: '#F3D6CF', base: '#E9C2BE', foil: '#C98E8E', ...VANITY_PANEL },
+};
 
-/** PackTheme.forTier: For Him by tier; For Her (palette "rose") the vanity panel. An unknown tier is Jack, as on iOS. */
+/** PackTheme.forTier: by tier, For Him in the brand's colours, For Her (palette "rose") in the vanity ones. An unknown tier is Jack, as on iOS. */
 export function packColors(tier: string, palette: PackPalette): PackColors {
-  if (palette === 'rose') return VANITY;
-  return TIERS[tier.toLowerCase()] ?? TIERS.starter!;
+  const table = palette === 'rose' ? VANITY : TIERS;
+  return table[tier.toLowerCase()] ?? table.starter!;
 }
 
 /** The tier's card mark: 2, J, K, A (an unknown tier is Jack). */

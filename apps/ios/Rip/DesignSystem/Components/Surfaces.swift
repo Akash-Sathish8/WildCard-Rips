@@ -76,6 +76,7 @@ struct BalancePill: View {
     /// Kept for call sites; the pill always draws its own capsule now.
     var framed = true
     var action: (() -> Void)? = nil
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if let action {
@@ -91,18 +92,20 @@ struct BalancePill: View {
         HStack(spacing: 6) {
             Image(systemName: "wallet.bifold")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.textSecondary)
+                .foregroundStyle(Theme.textSecondary.fixed(scheme))
             Text(balance.formatted)
                 .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Theme.textPrimary)
+                .foregroundStyle(Theme.textPrimary.fixed(scheme))
                 .contentTransition(.numericText(value: Double(balance.value)))
                 .lineLimit(1)
                 .fixedSize()
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
-        .background(Theme.surfaceRaised, in: .capsule)
-        .overlay { Capsule().strokeBorder(Theme.line) }
+        // Resolved here from the look, not left to the bar's host: a bar item can keep the old
+        // look after the window switches (For Him <-> For Her) until something redraws the bar.
+        .background(Theme.surfaceRaised.fixed(scheme), in: .capsule)
+        .overlay { Capsule().strokeBorder(Theme.line.fixed(scheme)) }
         .animation(Motion.standard, value: balance)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Balance \(balance.formatted)")

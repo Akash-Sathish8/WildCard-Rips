@@ -26,6 +26,7 @@ struct DecisionPanel: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.vanityStage) private var vanityStage
     /// The value has started counting up, and then arrived.
     @State private var counting = false
     @State private var landed = false
@@ -58,7 +59,7 @@ struct DecisionPanel: View {
         .frame(maxHeight: maxHeight, alignment: .bottom)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { PanelSurface(rarity: rarity) }
+        .background { PanelSurface(rarity: rarity, vanity: vanityStage) }
         .animation(Motion.standard, value: decision)
         .task { await countUp() }
     }
@@ -157,12 +158,14 @@ struct DecisionPanel: View {
     private func deltaChip(won: Bool, text: String) -> some View {
         Text(text)
             .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-            .foregroundStyle(won ? Theme.positive : Theme.stageSecondary)
+            .foregroundStyle(won ? winColor : Theme.stageSecondary)
             .numberFit(0.75)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background((won ? Theme.positive : Color.white).opacity(won ? 0.13 : 0.06), in: .capsule)
+            .background((won ? winColor : Color.white).opacity(won ? 0.13 : 0.06), in: .capsule)
     }
+
+    private var winColor: Color { vanityStage ? VanityStageLight.roseGold : Theme.positive }
 
     private var metaLine: String {
         // The detail line plus the first badge (fragrance: "Eau de Parfum · 100 ml · Sealed").
@@ -307,16 +310,22 @@ struct DecisionPanel: View {
 /// The panel's surface: the kit's raised surface, lit from the top edge in the rarity color.
 private struct PanelSurface: View {
     let rarity: Rarity
+    var vanity = false
+
+    private var light: Color {
+        if vanity { return rarity >= .epic ? VanityStageLight.champagne : VanityStageLight.rose }
+        return rarity >= .epic ? Color(hex: 0xE9FF8A) : Color(hex: 0x7CFFC4)
+    }
 
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
         shape
-            .fill(Theme.surfaceRaised)
+            .fill(vanity ? VanityStageLight.panel : Theme.surfaceRaised)
             .overlay {
                 // Glow spilling down from the reveal above.
                 // The kit's light (volt for the top tiers, mint below), not a rarity flood.
                 shape.fill(RadialGradient(
-                    colors: [(rarity >= .epic ? Color(hex: 0xE9FF8A) : Color(hex: 0x7CFFC4)).opacity(rarity.isHit ? 0.14 : 0.06), .clear],
+                    colors: [light.opacity(rarity.isHit ? 0.14 : 0.06), .clear],
                     center: UnitPoint(x: 0.5, y: 0), startRadius: 0, endRadius: 320
                 ))
             }
@@ -369,6 +378,9 @@ private struct SellButton: View {
 
     /// Length of the full-value window, matching the server's buyback policy.
     private let window: TimeInterval = 120
+    @Environment(\.vanityStage) private var vanityStage
+    /// Ice on the kit's stage; rose gold on a For Her rip.
+    private var band: Color { vanityStage ? VanityStageLight.roseGold : Theme.ice }
 
     var body: some View {
         Button(action: action) {
@@ -393,8 +405,8 @@ private struct SellButton: View {
                     // Ice, muted where the full-value window has drained away.
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Theme.ice.mix(with: Theme.textSecondary, by: 0.5)
-                            Theme.ice
+                            band.mix(with: Theme.textSecondary, by: 0.5)
+                            band
                                 .frame(width: geo.size.width * fraction)
                                 .animation(Animation.linear(duration: 1).paced, value: fraction)
                         }

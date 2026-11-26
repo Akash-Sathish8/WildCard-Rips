@@ -4,8 +4,9 @@
  * Every pack is the same black box; its edge, seal, band and glow are in the tier's colour, more
  * glow and more foil up the tiers: Deuce #8FA89A, Jack #5CE1E6, King #E9FF8A, and Ace in holo foil
  * (the only holo pack). The lid carries the W and the kit's WILDCARD wordmark. For Her (palette
- * "rose") is the ivory look instead: a cartoon ivory gift box banded in forest and gold
- * (PackTheme.ivory on iOS).
+ * "rose") is the vanity look (lib/look.ts): its screens show the packs as bottles on a mirrored
+ * shelf and in an oval mirror (features/packs/Vanity.tsx), never as a box. The ivory gift box
+ * below (PackTheme.ivory on iOS) is only drawn by the art preview now.
  */
 import type { PackPalette } from '../api/types';
 import { BLACK, hex, mix, type RGBA } from './color';
@@ -56,8 +57,8 @@ export const GOLD_STOPS: [RGBA, number][] = [
   [hex(0x8c6a2a), 1],
 ];
 
-/** Which look a shelf's palette asks for: "rose" (For Her) is ivory; everything else the brand's dark. */
-export const isIvory = (palette: PackPalette | null | undefined): boolean => palette === 'rose';
+/** Which look a shelf's palette asks for: "rose" (For Her) is vanity; everything else the brand's dark. */
+export const isVanity = (palette: PackPalette | null | undefined): boolean => palette === 'rose';
 
 /** The kit's colours: Signal Green, and the holo foil's stops (mint, green, volt, ice, deep green). */
 export const BRAND_GREEN = hex(0x39ff7a);
@@ -101,7 +102,7 @@ const cache = new Map<string, PackTheme>();
 
 /** `PackTheme.forTier(tier, palette:)`. Tiers: minis (2), starter (J, the default), core (K), elite (A). */
 export function packTheme(tier: string, palette: PackPalette = 'standard'): PackTheme {
-  if (isIvory(palette)) return ivoryTheme(tier);
+  if (isVanity(palette)) return ivoryTheme(tier);
   const key = tier.toLowerCase();
   const hit = cache.get(key);
   if (hit) return hit;

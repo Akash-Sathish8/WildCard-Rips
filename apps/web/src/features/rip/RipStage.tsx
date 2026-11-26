@@ -24,6 +24,7 @@ import { Haptics } from '../vault/haptics';
 import { Sounds } from '../vault/sounds';
 import { VaultOpening, type VaultExit, type VaultHandle } from '../vault/VaultOpening';
 import { vaultFinishFor } from '../vault/metrics';
+import { isVanity } from '../../lib/look';
 import { tierClass } from '../packs/theme';
 import { DecisionPanel } from './DecisionPanel';
 import { Wallet, XMark } from './icons';
@@ -71,6 +72,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const wide = useMedia('(min-width: 768px)');
   /** The pack's vault (finish ids steel, bronze, gold, obsidian): Deuce, Jack, King, Ace. */
   const finish = vaultFinishFor(pack);
+  // A For Her pack: the same dark stage, lit in the vanity's colours.
+  const vanity = isVanity(pack.palette);
   const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility);
   /** Bumped by "Rip another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
@@ -234,7 +237,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   }, [choicesOpen, keep, onClose, pull, sell, shipping, showPanel, verifying]);
 
   return (
-    <div ref={rootRef} className={`rip${wide ? ' rip-wide' : ''}${wide && showPanel ? ' rip-docked' : ''}`} role="dialog" aria-modal="true" aria-label={`Opening ${pack.name}`} tabIndex={-1}>
+    <div ref={rootRef} className={`rip${vanity ? ' rip-vanity' : ''}${wide ? ' rip-wide' : ''}${wide && showPanel ? ' rip-docked' : ''}`} role="dialog" aria-modal="true" aria-label={`Opening ${pack.name}`} tabIndex={-1}>
       <div className="rip-stage">
         <VaultOpening
           key={run}
@@ -242,6 +245,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
           item={pull?.item ?? null}
           rarity={pull?.rarity ?? null}
           finish={finish}
+          light={vanity ? 'vanity' : 'kit'}
           failed={error !== null}
           reserved={{ top: TOP_BAR, bottom: showPanel && !wide ? panelHeight : 0, right: showPanel && wide ? DOCK : 0 }}
           exit={exit}
@@ -296,6 +300,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             onDismissError={model.clearDecisionError}
             onOfferExpired={() => void model.refreshOffer()}
             reduced={reduced}
+            light={vanity ? 'vanity' : 'kit'}
             context={
               wide ? (
                 <>

@@ -405,20 +405,26 @@ private struct CapView: View {
 // MARK: - Thumbnail
 
 /// Small product tile for lists and odds: a bottle on a dark plate (like a product photo); on the
-/// ivory look the plate is the box window's forest green, rimmed in gold.
+/// vanity look (For Her) a powder-rose tile lit from above, rimmed in blush.
 struct BottleThumb: View {
     let item: ItemCard
     var corner: CGFloat = 8
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
-            Theme.dual(0x16161A, 0x0F3D2B)
-            RadialGradient(colors: [item.stageTint.opacity(0.22), .clear], center: UnitPoint(x: 0.5, y: 0.6), startRadius: 0, endRadius: 40)
+            if scheme == .light {
+                LinearGradient(colors: [Color(hex: 0xFFF7F5), Color(hex: 0xF2DFDB)], startPoint: .top, endPoint: .bottom)
+                RadialGradient(colors: [.white.opacity(0.9), .clear], center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: 30)
+            } else {
+                Color(hex: 0x16161A)
+                RadialGradient(colors: [item.stageTint.opacity(0.22), .clear], center: UnitPoint(x: 0.5, y: 0.6), startRadius: 0, endRadius: 40)
+            }
             ItemVisual(item: item).padding(.vertical, 5)
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(.rect(cornerRadius: corner, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Theme.dual(0xFFFFFF, 0xC9A24E, dark: 0.08, light: 0.6)) }
+        .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Theme.dual(0xFFFFFF, 0xEBCFCB, dark: 0.08, light: 1)) }
         .accessibilityHidden(true)
     }
 }

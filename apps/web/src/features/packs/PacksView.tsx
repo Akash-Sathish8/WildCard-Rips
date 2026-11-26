@@ -2,12 +2,17 @@
  * The Packs tab (PacksView.swift): one shelf (For Him or For Her) shown a pack at a time. The
  * pack in the middle is large; its neighbours peek in at the edges, smaller and dimmer. Swipe, or
  * tap a neighbour, to bring it to the middle; tap the middle pack to open it.
+ *
+ * For Her is the vanity look (lib/look.ts, Vanity.tsx): the packs are bottles on a mirrored glass
+ * shelf, with a picker of every pack under it (in place of the page dots) and the middle pack's
+ * name, what it is, and its price as the way in.
  */
 import {
   memo,
   startTransition,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,17 +25,19 @@ import {
 import { useNavigate, useSearchParams } from 'react-router';
 import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfKey, shelvesFor, usePacks } from '../../lib/categories';
-import { usePackLook } from '../../lib/look';
+import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
 import { DeskCarousel } from './DeskCarousel';
 import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
 import { BalancePill, SecondaryButton } from '../../design/components';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
-import { cents, formatMoney } from '../../lib/money';
+import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
+import { ItemVisual } from '../../art/ItemVisual';
 import { DepositSheet } from '../wallet/DepositSheet';
 import { BottleThumb, ErrorState, NoPacks, loadMessage } from './shared';
-import { packColors, tierClass } from './theme';
+import { packColors, tierClass, tierNumeral } from './theme';
+import { featuredBottles, VanityShelfBack, VanitySlot, vanityGeometry } from './Vanity';
 import './packs.css';
 
 const SHELF_KEY = 'packs.shelf';
@@ -116,14 +123,22 @@ export default function PacksView() {
   const shelf = useMemo(() => (tab ? all.filter((p) => shelfKey(p) === tab.key) : []), [all, tab]);
   const current = shelf.find((p) => p.id === focused) ?? shelf[0] ?? null;
   const index = current ? shelf.indexOf(current) : 0;
-  // For Her turns the tab ivory; For Him stays the brand's dark.
+  // For Her turns the tab to the vanity look; For Him stays the brand's dark.
   usePackLook(shelf[0]?.palette);
+  const vanity = isVanity(shelf[0]?.palette);
+  const carousel = useRef<CarouselApi | null>(null);
+  // For Her: each pack's own bottle on the shelf, the picker and the mirror (no two alike).
+  const featured = useMemo(() => featuredBottles(shelf), [shelf]);
 
   const pickShelf = (key: string) => {
     if (key === tab?.key) return;
-    // A new shelf starts at its first pack.
-    setFocused(null);
-    setPicked(key);
+    const next = all.find((p) => shelfKey(p) === key);
+    // The old shelf cross-fades into the new one when the look changes with it.
+    changeLook(isVanity(next?.palette) ? 'vanity' : 'dark', () => {
+      // A new shelf starts at its first pack.
+      setFocused(null);
+      setPicked(key);
+    });
   };
   const open = (p: PackSummary) => navigate(`/packs/${p.slug}`);
 
@@ -140,9 +155,16 @@ export default function PacksView() {
       {packs.error && all.length === 0 ? (
         <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
       ) : current ? (
-        <div className="pk-shelf" key={tab?.key}>
-          <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} />
-          <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
+        <div className={vanity ? 'pk-shelf vn-shelf' : 'pk-shelf'} key={tab?.key}>
+          <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} variant={vanity ? 'vanity' : 'box'} featured={featured} apiRef={carousel} />
+          {vanity ? (
+            <>
+              <VanityPicker packs={shelf} featured={featured} index={index} onPick={(i) => (carousel.current ? carousel.current.go(i) : setFocused(shelf[i]!.id))} />
+              <VanityShelfInfo pack={current} onOpen={() => open(current)} />
+            </>
+          ) : (
+            <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
+          )}
         </div>
       ) : packs.isPending ? (
         <div className="pk-loading" aria-busy="true">
@@ -204,8 +226,25 @@ function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   return [ref, width];
 }
 
+/** What the shelf's picker drives: bring pack `i` to the middle. */
+export interface CarouselApi {
+  go: (i: number) => void;
+}
+
+interface CarouselProps {
+  packs: PackSummary[];
+  focused: string;
+  onFocus: (id: string) => void;
+  onOpen: (p: PackSummary) => void;
+  /** Boxes (For Him), or bottles on the vanity's glass shelf (For Her). */
+  variant: 'box' | 'vanity';
+  /** The vanity's featured bottle for each pack id (featuredBottles). */
+  featured: Map<string, ItemCard | null>;
+  apiRef: RefObject<CarouselApi | null>;
+}
+
 /** PackCarousel: native scroll-snap on phones, a transform-driven row on wide screens (DeskCarousel). */
-function PackCarousel(props: { packs: PackSummary[]; focused: string; onFocus: (id: string) => void; onOpen: (p: PackSummary) => void }) {
+function PackCarousel(props: CarouselProps) {
   return useWide() ? <DeskCarousel {...props} Box={ShelfBox} /> : <PhoneCarousel {...props} />;
 }
 
@@ -213,27 +252,20 @@ function PackCarousel(props: { packs: PackSummary[]; focused: string; onFocus: (
  * The phone carousel: the packs side by side, snapping a pack at a time. Each pack gets half the
  * width, so its neighbours show at the edges; the ones either side sit smaller and dimmer, leaning away.
  */
-function PhoneCarousel({
-  packs,
-  focused,
-  onFocus,
-  onOpen,
-}: {
-  packs: PackSummary[];
-  focused: string;
-  onFocus: (id: string) => void;
-  onOpen: (p: PackSummary) => void;
-}) {
+function PhoneCarousel({ packs, focused, onFocus, onOpen, variant, featured, apiRef }: CarouselProps) {
   const wide = useWide();
   const [frame, width] = useWidth<HTMLDivElement>();
   const scroller = useRef<HTMLDivElement>(null);
   const slots = useRef<(HTMLDivElement | null)[]>([]);
   const reduceMotion = useReducedMotion();
+  const vanity = variant === 'vanity';
 
   // Geometry (PacksView.swift: slot = width * 0.5, box = min(width * 0.54, 250), height = width / 1.3).
-  const slot = wide ? width / (width >= 960 ? 5 : 3) : width * 0.5;
+  // The vanity's bottles are narrower than boxes: closer together, so both neighbours stand in view.
+  const geo = vanityGeometry(width, false);
+  const slot = vanity ? width * 0.36 : wide ? width / (width >= 960 ? 5 : 3) : width * 0.5;
   const box = Math.min(wide ? slot * 1.08 : width * 0.54, 250);
-  const height = wide ? (box / 0.8) * 1.14 : width / 1.3;
+  const height = vanity ? geo.height : wide ? (box / 0.8) * 1.14 : width / 1.3;
   /** How many slots away a pack is fully shrunk: 1 on phones, 2 when five show. */
   const reach = wide && width >= 960 ? 2 : 1;
   const focusedIndex = Math.max(
@@ -249,6 +281,13 @@ function PhoneCarousel({
   const [restingIndex, setRestingIndex] = useState(focusedIndex);
   const restTimer = useRef(0);
   useEffect(() => () => clearTimeout(restTimer.current), []);
+  /**
+   * The pack the picker sent the shelf to: until the shelf gets there, the packs it glides past
+   * don't take the middle (the picker's ring goes straight to its pick). A touch takes over.
+   */
+  const heading = useRef<number | null>(null);
+  const headingTimer = useRef(0);
+  useEffect(() => () => clearTimeout(headingTimer.current), []);
 
   /**
    * scrollTransition: scale 1 − 0.38·away, opacity 1 − 0.58·away, lean 4° per slot. Where the
@@ -264,18 +303,21 @@ function PhoneCarousel({
       if (!s) return;
       const phase = Math.max(-1, Math.min(1, (i - pos) / reach));
       const away = Math.abs(phase);
-      s.style.transform = `scale(${1 - 0.38 * away}) rotate(${reduceMotion ? 0 : phase * 4}deg)`;
-      s.style.opacity = String(1 - 0.58 * away);
+      // Bottles stand up straight on the shelf; boxes lean away.
+      s.style.transform = `scale(${1 - 0.38 * away}) rotate(${reduceMotion || vanity ? 0 : phase * 4}deg)`;
+      s.style.opacity = String(1 - (vanity ? 0.55 : 0.58) * away);
     });
     const nearest = Math.max(0, Math.min(packs.length - 1, Math.round(pos)));
-    if (nearest !== focusedRef.current) {
+    if (heading.current !== null) {
+      if (nearest === heading.current && Math.abs(pos - nearest) < 0.01) heading.current = null;
+    } else if (nearest !== focusedRef.current) {
       focusedRef.current = nearest;
       onFocus(packs[nearest]!.id);
     }
     clearTimeout(restTimer.current);
     if (Math.abs(pos - nearest) < 0.01) setRestingIndex(nearest);
     else restTimer.current = window.setTimeout(paintRef.current, 140);
-  }, [slot, reach, reduceMotion, packs, onFocus]);
+  }, [slot, reach, reduceMotion, vanity, packs, onFocus]);
   const paintRef = useRef(paint);
   paintRef.current = paint;
 
@@ -298,9 +340,17 @@ function PhoneCarousel({
           paint();
         });
     };
+    // A finger on the shelf takes over from the picker.
+    const takeOver = () => {
+      heading.current = null;
+    };
     el.addEventListener('scroll', onScroll, { passive: true });
+    el.addEventListener('pointerdown', takeOver, { passive: true });
+    el.addEventListener('wheel', takeOver, { passive: true });
     return () => {
       el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('pointerdown', takeOver);
+      el.removeEventListener('wheel', takeOver);
       cancelAnimationFrame(raf);
     };
   }, [paint]);
@@ -312,6 +362,25 @@ function PhoneCarousel({
     });
   };
 
+  useImperativeHandle(apiRef, () => ({
+    go(i: number) {
+      const el = scroller.current;
+      const to = Math.max(0, Math.min(packs.length - 1, i));
+      if (!el || slot <= 0) return;
+      if (Math.abs(el.scrollLeft / slot - to) >= 0.01) {
+        heading.current = to;
+        clearTimeout(headingTimer.current);
+        headingTimer.current = window.setTimeout(() => {
+          heading.current = null;
+          paintRef.current();
+        }, 1500);
+      }
+      focusedRef.current = to;
+      onFocus(packs[to]!.id);
+      scrollTo(to);
+    },
+  }));
+
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
@@ -322,7 +391,12 @@ function PhoneCarousel({
 
   const pad = Math.max(0, (width - slot) / 2);
   return (
-    <div className="pk-carousel" ref={frame} style={{ height: height || undefined }}>
+    <div
+      className={vanity ? 'pk-carousel vn-stage' : 'pk-carousel'}
+      ref={frame}
+      style={{ height: height || undefined, ...(vanity ? { '--plank': `${geo.plank}px`, '--bottle': `${geo.bottle}px` } : null) } as CSSProperties}
+    >
+      {vanity && <VanityShelfBack />}
       <div
         className="pk-carousel-scroll"
         ref={scroller}
@@ -341,18 +415,22 @@ function PhoneCarousel({
                   }}
                   style={{ zIndex: middle ? 1 : 0 }}
                 >
-                  <button
-                    type="button"
-                    className="pk-box-btn pressable"
-                    style={{ width: box, '--box': `${box}px` } as CSSProperties}
-                    tabIndex={middle ? 0 : -1}
-                    aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}`}
-                    aria-description={middle ? 'Opens the pack' : 'Shows this pack'}
-                    onClick={() => (middle ? onOpen(p) : scrollTo(i))}
-                  >
-                    <span className="pk-ground" aria-hidden="true" />
-                    <ShelfBox pack={p} rotates={middle && i === restingIndex} />
-                  </button>
+                  {vanity ? (
+                    <VanitySlot pack={p} front={featured.get(p.id) ?? null} width={slot * 0.9} bottle={geo.bottle} top={geo.top} middle={middle} onClick={() => (middle ? onOpen(p) : scrollTo(i))} />
+                  ) : (
+                    <button
+                      type="button"
+                      className="pk-box-btn pressable"
+                      style={{ width: box, '--box': `${box}px` } as CSSProperties}
+                      tabIndex={middle ? 0 : -1}
+                      aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}`}
+                      aria-description={middle ? 'Opens the pack' : 'Shows this pack'}
+                      onClick={() => (middle ? onOpen(p) : scrollTo(i))}
+                    >
+                      <span className="pk-ground" aria-hidden="true" />
+                      <ShelfBox pack={p} rotates={middle && i === restingIndex} />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -533,5 +611,93 @@ function TopPulls({ pack }: { pack: PackSummary }) {
         })}
       </ul>
     </section>
+  );
+}
+
+/**
+ * The vanity shelf's picker: every pack as a tile (its bottle, tier mark and price). The ring
+ * slides to the pack in the middle; a tap brings that pack there.
+ */
+function VanityPicker({ packs, featured, index, onPick }: { packs: PackSummary[]; featured: Map<string, ItemCard | null>; index: number; onPick: (i: number) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  const ring = useRef<HTMLSpanElement>(null);
+  // The ring sits over the picked tile, measured, so it fits any count of tiles and any width.
+  const place = useCallback(() => {
+    const tile = row.current?.children[index + 1] as HTMLElement | undefined;
+    const r = ring.current;
+    if (!tile || !r) return;
+    r.style.width = `${tile.offsetWidth}px`;
+    r.style.height = `${tile.offsetHeight}px`;
+    r.style.transform = `translate(${tile.offsetLeft}px, ${tile.offsetTop}px)`;
+  }, [index]);
+  useLayoutEffect(place, [place]);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const r = ring.current;
+      // A resize jumps; only a change of pick slides.
+      if (r) r.style.transition = 'none';
+      place();
+      void r?.offsetWidth;
+      if (r) r.style.transition = '';
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [place]);
+  return (
+    <div className="vn-picker" ref={row} role="group" aria-label="Packs" style={{ '--n': packs.length } as CSSProperties}>
+      <span className="vn-picker-ring" ref={ring} aria-hidden="true" />
+      {packs.map((p, i) => {
+        const price = cents(p.priceCents);
+        const front = featured.get(p.id) ?? null;
+        return (
+          <button
+            key={p.id}
+            type="button"
+            className="vn-tile pressable"
+            data-on={i === index || undefined}
+            aria-pressed={i === index}
+            onClick={() => onPick(i)}
+          >
+            <span className="vn-tile-art" aria-hidden="true">
+              {front ? <ItemVisual item={front} style={{ position: 'absolute', inset: 0 }} /> : null}
+            </span>
+            {/* Read as "Deuce, 2 · $15": the name, then what the tile shows. */}
+            <span className="visually-hidden">{p.name}, </span>
+            <span className="vn-tile-label">
+              {tierNumeral(p.tier)} · {formatMoneyCompact(price)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Under the vanity picker: the middle pack's name and what it is, its price (the way in), and its best bottles. */
+function VanityShelfInfo({ pack, onOpen }: { pack: PackSummary; onOpen: () => void }) {
+  const price = cents(pack.priceCents);
+  return (
+    <div className="pk-info vn-info">
+      <Crossfade id={pack.id} className="vn-xfade-head">
+        <div className="vn-head">
+          <div className="vn-head-text">
+            {pack.status === 'paused' && <span className="pk-restocking">Restocking</span>}
+            <h2 className="vn-name-line">
+              <FitText className={`vn-name ${tierClass(pack.tier)}`}>{pack.name}</FitText>
+            </h2>
+            {pack.description && <p className="vn-desc">{pack.description}</p>}
+          </div>
+          <button type="button" className="vn-open pressable" onClick={onOpen} aria-label={`View pack, ${pack.name}, ${formatMoney(price)}`}>
+            <span>{formatMoney(price)}</span>
+            <ChevronRight size={14} />
+          </button>
+        </div>
+      </Crossfade>
+      <Crossfade id={pack.id} className="pk-xfade-top">
+        <TopPulls pack={pack} />
+      </Crossfade>
+    </div>
   );
 }

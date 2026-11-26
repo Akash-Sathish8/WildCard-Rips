@@ -92,6 +92,9 @@ struct BarButtonItem: ToolbarContent {
 struct BalanceToolbarItem: ToolbarContent {
     let balance: Cents
     var action: (() -> Void)? = nil
+    /// The look the pill must draw in, where a screen sets its own (the Packs tab: For Her is
+    /// light). A bar item's host can miss the window's switch, so it is told, not left to inherit.
+    var scheme: ColorScheme? = nil
 
     var body: some ToolbarContent {
         if #available(iOS 26.0, *) {
@@ -102,7 +105,11 @@ struct BalanceToolbarItem: ToolbarContent {
     }
 
     private var item: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) { BalancePill(balance: balance, action: action) }
+        // A new item (not just new content) when the look changes: the bar redraws it at once.
+        ToolbarItem(id: "balance-\(scheme.map { "\($0)" } ?? "")", placement: .topBarTrailing) {
+            BalancePill(balance: balance, action: action)
+                .transformEnvironment(\.colorScheme) { if let scheme { $0 = scheme } }
+        }
     }
 }
 

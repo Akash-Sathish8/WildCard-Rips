@@ -142,7 +142,7 @@ private struct TierRow: View {
                 AdaptiveSpacer()
                 Text(boardPercent(ppm))
                     .font(.system(.title2, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(ppm == 0 ? Theme.textTertiary : isTop ? range.rarity.color : Theme.textPrimary)
+                    .foregroundStyle(ppm == 0 ? Theme.textTertiary : isTop ? range.rarity.ink : Theme.textPrimary)
                     .contentTransition(.numericText(value: Double(ppm)))
                     .numberFit()
                     .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)

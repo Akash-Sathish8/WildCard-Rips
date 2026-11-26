@@ -1,5 +1,9 @@
-import { Suspense, useEffect, type ReactNode } from 'react';
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router';
+import { Suspense, useEffect, type MouseEvent, type ReactNode } from 'react';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
+import type { PackSummary } from '../api/types';
+import { changeLook, currentLook, isVanity, type Look } from '../lib/look';
+import { shelfKey } from '../lib/categories';
 import { PrimaryButton } from '../design/components';
 import { OfflineIcon } from '../design/icons';
 import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
@@ -90,6 +94,29 @@ const PUSHED = /^\/(packs\/[^/]+|profile\/(username|fairness|shipments|address))
 function MainTabs() {
   useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView]), []);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  /** The look a tab will be in: Packs is in its remembered shelf's (when the shelf is known), the rest dark. */
+  const lookOf = (to: string): Look | null => {
+    if (!to.startsWith('/packs')) return 'dark';
+    if (pathname.startsWith('/packs')) return null;
+    let key: string | null = null;
+    try {
+      key = localStorage.getItem('packs.shelf');
+    } catch {
+      // Private mode: no remembered shelf.
+    }
+    const pack = qc.getQueryData<{ packs: PackSummary[] }>(['packs'])?.packs.find((p) => shelfKey(p) === key);
+    return pack ? (isVanity(pack.palette) ? 'vanity' : 'dark') : null;
+  };
+  /** A tab that changes the look (into or out of For Her): the old screen cross-fades into the new one. */
+  const tabLook = (to: string) => (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const look = lookOf(to);
+    if (look === null || look === currentLook()) return;
+    e.preventDefault();
+    changeLook(look, () => navigate(to));
+  };
   return (
     <div className={PUSHED.test(pathname) ? 'app pushed-route' : 'app'}>
       <Lazy>
@@ -113,7 +140,7 @@ function MainTabs() {
             width={133}
             height={36}
           />
-          {/* The ivory look (For Her): the lockup set in ink and gold, since the holo one is drawn for black. */}
+          {/* The vanity look (For Her): the lockup set in berry and rose gold, since the holo one is drawn for black. */}
           <span className="tabbar-brand-ivory" aria-hidden="true">
             <span className="tabbar-brand-card">W</span>
             <span>WILD</span>
@@ -121,7 +148,7 @@ function MainTabs() {
           </span>
         </span>
         {TABS.map(({ to, label, Icon }) => (
-          <NavLink key={to} to={to} className="tab">
+          <NavLink key={to} to={to} className="tab" onClick={tabLook(to)}>
             <Icon />
             <span>{label}</span>
           </NavLink>

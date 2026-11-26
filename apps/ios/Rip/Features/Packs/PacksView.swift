@@ -30,7 +30,13 @@ struct PacksView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     if tabs.count > 1 {
-                        Picker("Shelf", selection: Binding(get: { tab?.key ?? "" }, set: { shelfKey = $0 })) {
+                        Picker("Shelf", selection: Binding(get: { tab?.key ?? "" }, set: { key in
+                            // For Him <-> For Her changes the whole look: fade it across, never flip it.
+                            if PackLook.scheme(palette(of: key)) != PackLook.scheme(tab.flatMap { palette(of: $0.key) }) {
+                                LookCrossfade.run()
+                            }
+                            shelfKey = key
+                        })) {
                             ForEach(tabs) { t in
                                 Text(t.label).tag(t.key)
                             }
@@ -43,6 +49,18 @@ struct PacksView: View {
 
                     if let error, packs.isEmpty {
                         ErrorState(message: error) { Task { await load() } }
+                    } else if let current, PackLook.isVanity(current.palette) {
+                        // For Her: the bottles on a mirrored vanity shelf.
+                        VanityStage(packs: shelf, featured: app.featured, focused: $focused, zoom: zoom, open: open)
+                            .padding(.top, 4)
+                            .id(tab?.key)
+                            .transition(.opacity)
+                        VanityPicker(packs: shelf, featured: app.featured, focused: $focused)
+                            .padding(.horizontal, Theme.margin)
+                            .padding(.top, 10)
+                        VanityInfo(pack: current) { open(current) }
+                            .padding(.horizontal, Theme.margin)
+                            .padding(.top, 18)
                     } else if let current {
                         PackCarousel(packs: shelf, focused: $focused, zoom: zoom, open: open)
                             .padding(.top, 8)
@@ -67,7 +85,7 @@ struct PacksView: View {
             .brandScreen()
             .brandNavigationTitle("Packs")
             .toolbar {
-                BalanceToolbarItem(balance: app.balance) { addingFunds = true }
+                BalanceToolbarItem(balance: app.balance, action: { addingFunds = true }, scheme: app.packsLook)
             }
             .sheet(isPresented: $addingFunds) { DepositSheet() }
             .navigationDestination(for: String.self) { id in
@@ -98,9 +116,17 @@ struct PacksView: View {
                 // A new shelf starts at its first pack (unless a pack on it was just picked).
                 if !shelf.contains(where: { $0.id == focused }) { focused = shelf.first?.id }
             }
-            // The shelf sets the tab's look: For Her is ivory, For Him the brand's dark.
+            // The shelf sets the tab's look: For Her is the vanity look, For Him the brand's dark.
             .onChange(of: shelf.first?.palette, initial: true) { _, palette in
                 app.packsLook = PackLook.scheme(palette)
+            }
+            // Each For Her pack's own bottle, for the shelf, the tiles and the pack's page.
+            .onChange(of: packs, initial: true) { _, all in
+                var featured: [String: ItemCard] = [:]
+                for key in Set(all.map(\.shelfKey)) {
+                    featured.merge(Vanity.featured(all.filter { $0.shelfKey == key && PackLook.isVanity($0.palette) })) { a, _ in a }
+                }
+                app.featured = featured
             }
         }
     }
@@ -124,6 +150,11 @@ struct PacksView: View {
         .animation(Motion.standard, value: current?.id)
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+
+    /// The palette of a shelf's packs (For Her: "rose").
+    private func palette(of key: String) -> String? {
+        packs.first { $0.shelfKey == key }?.palette
     }
 
     private func open(_ pack: PackSummary) {
@@ -288,7 +319,7 @@ private struct PageDots: View {
 }
 
 /// The pack's three most valuable bottles.
-private struct TopPulls: View {
+struct TopPulls: View {
     let pack: PackSummary
 
     var body: some View {

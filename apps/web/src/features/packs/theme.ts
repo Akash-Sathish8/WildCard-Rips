@@ -29,13 +29,23 @@ const TIERS: Record<string, PackColors> = {
   elite: { light: '#39FF7A', base: '#0B2216', foil: '#7CFFC4', ...PANEL },
 };
 
-/** The ivory look (For Her): a cream panel, lit in brushed gold. */
-const IVORY: PackColors = { light: '#C9A24E', base: '#E6CF97', foil: '#C9A24E', panelTop: '#FBF6EA', panelBottom: '#EBDDC1' };
+/** The vanity look (For Her): a blush panel, lit in white with a rose-gold foil. */
+const VANITY: PackColors = { light: '#FFFFFF', base: '#EED6D1', foil: '#C98E8E', panelTop: '#FFF7F5', panelBottom: '#F2DFDB' };
 
-/** PackTheme.forTier: For Him by tier; For Her (palette "rose") the ivory panel. An unknown tier is Jack, as on iOS. */
+/** PackTheme.forTier: For Him by tier; For Her (palette "rose") the vanity panel. An unknown tier is Jack, as on iOS. */
 export function packColors(tier: string, palette: PackPalette): PackColors {
-  if (palette === 'rose') return IVORY;
+  if (palette === 'rose') return VANITY;
   return TIERS[tier.toLowerCase()] ?? TIERS.starter!;
+}
+
+/** The tier's card mark: 2, J, K, A (an unknown tier is Jack). */
+export function tierNumeral(tier: string): string {
+  return { minis: '2', starter: 'J', core: 'K', elite: 'A' }[tier.toLowerCase()] ?? 'J';
+}
+
+/** The tier's name: Deuce, Jack, King, Ace (an unknown tier is Jack). */
+export function tierName(tier: string): string {
+  return { minis: 'Deuce', starter: 'Jack', core: 'King', elite: 'Ace' }[tier.toLowerCase()] ?? 'Jack';
 }
 
 /** The class that sets a pack's name in its tier's colour (design/base.css .tier-*): Ace is holo. */

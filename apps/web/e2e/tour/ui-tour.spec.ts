@@ -130,7 +130,7 @@ const STATES: State[] = [
   { name: 'packs', open: async (c) => { await player(c); await go(c, '/packs', heading('Packs')); } },
   { name: 'packs-her', open: async (c) => { await player(c); await go(c, '/packs?shelf=fragrances:her', heading('Packs')); } },
   { name: 'packs-broke', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs', heading('Packs')); } },
-  ...['minis', 'daily-wear', 'designer-edit', 'niche-reserve'].map((slug) => ({
+  ...['minis', 'daily-wear', 'designer-edit', 'niche-reserve', 'her-minis', 'her-daily-wear', 'her-designer-edit', 'her-niche-reserve'].map((slug) => ({
     name: `pack-${slug}`,
     open: async (c: Ctx) => {
       await player(c);
@@ -142,6 +142,11 @@ const STATES: State[] = [
   { name: 'pack-odds', open: async (c) => { await player(c); await go(c, '/packs/niche-reserve?sheet=odds', dialog(/volatility/i)); } },
   { name: 'pack-fairness', open: async (c) => { await player(c); await go(c, '/packs/niche-reserve?sheet=fairness', dialog(/provabl|fair/i)); } },
   { name: 'pack-pay', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/daily-wear?sheet=pay', dialog(/./)); } },
+  // For Her: the vanity look on the pack page and every sheet it opens.
+  { name: 'pack-her-broke', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/her-daily-wear', (p) => expect(p.getByRole('button', { name: /pay .* and rip/i }).first()).toBeVisible()); } },
+  { name: 'pack-her-odds', open: async (c) => { await player(c); await go(c, '/packs/her-niche-reserve?sheet=odds', dialog(/volatility/i)); } },
+  { name: 'pack-her-fairness', open: async (c) => { await player(c); await go(c, '/packs/her-niche-reserve?sheet=fairness', dialog(/provabl|fair/i)); } },
+  { name: 'pack-her-pay', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/her-daily-wear?sheet=pay', dialog(/./)); } },
 
   // Rip
   { name: 'rip-decision', noAxe: true, open: (c) => ripToDecision(c, 'niche-reserve') },
@@ -163,6 +168,28 @@ const STATES: State[] = [
       await settle(c.page);
     },
   },
+
+  // For Her's rip, on the dev preview's stand-in server (nothing bought): the vanity's stage
+  // light at the reveal and once the panel is up (the vault frozen at that moment).
+  ...(
+    [
+      ['common', 'her-minis', 7.6],
+      ['epic', 'her-niche-reserve', 8.9],
+    ] as const
+  ).flatMap(([tier, pack, reveal]) =>
+    [
+      { name: `rip-her-${tier}-reveal`, freeze: reveal, ready: (p: Page) => expect(p.getByRole('dialog', { name: /^Opening / })).toBeVisible({ timeout: 30_000 }) },
+      { name: `rip-her-${tier}`, freeze: 12, ready: (p: Page) => expect(p.getByText('Market value')).toBeVisible({ timeout: 30_000 }) },
+    ].map(({ name, freeze, ready }) => ({
+      name,
+      noAxe: true,
+      open: async (c: Ctx) => {
+        await player(c, { dollars: 0 });
+        await go(c, `/src/features/rip/preview/index.html?pack=${pack}&rarity=${tier}&freeze=${freeze}`, ready);
+        await c.page.waitForTimeout(3_000);
+      },
+    })),
+  ),
 
   // Collection
   { name: 'collection-empty', open: async (c) => { await player(c); await go(c, '/collection', heading('Collection')); } },

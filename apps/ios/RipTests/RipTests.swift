@@ -755,3 +755,39 @@ import UIKit
         #expect(!PackTheme.forTier("core").holo)
     }
 }
+
+@Suite struct VanityFeaturedTests {
+    private func item(_ brand: String, _ name: String, ml: Int = 100) -> ItemCard {
+        ItemCard(id: "\(brand)-\(name)-\(ml)", categoryId: "fragrances", title: "\(brand) \(name)", subtitle: "\(ml) ml",
+                 badges: [], facts: [], imageUrl: nil, fmvCents: Cents(100),
+                 displayInfo: ItemDisplay(brand: brand, name: name, detail: nil, highlight: nil, scale: 1, heightCm: nil,
+                                          art: ItemArt(kind: ItemArt.bottle, hints: [:])))
+    }
+
+    private func pack(_ id: String, price: Int64, _ items: [ItemCard]) -> PackSummary {
+        PackSummary(id: id, slug: id, name: id, description: nil, categoryId: "fragrances", tier: "core", shelf: "her", palette: "rose",
+                    priceCents: Cents(price), imageUrl: nil, status: .active, evCents: .zero, evRatioBps: 0, poolSize: 3,
+                    chanceAtLeastPricePpm: 0, topItems: items)
+    }
+
+    @Test func eachPackGetsItsOwnBottle() {
+        let honour = item("Amouage", "Honour"), carmina = item("Creed", "Carmina"), delina = item("PDM", "Delina")
+        // Listed out of price order: the cheaper pack keeps its top bottle, the dearer one moves on.
+        let f = Vanity.featured([pack("ace", price: 25_000, [honour, carmina]), pack("king", price: 10_000, [honour, delina])])
+        #expect(f["king"]?.id == honour.id)
+        #expect(f["ace"]?.id == carmina.id)
+    }
+
+    @Test func sizesOfOnePerfumeCountAsOneBottle() {
+        let f = Vanity.featured([pack("deuce", price: 1_500, [item("Creed", "Queen of Silk", ml: 8)]),
+                                 pack("jack", price: 2_500, [item("Creed", "Queen of Silk", ml: 75), item("Dior", "J'adore")])])
+        #expect(f["jack"]?.display.name == "J'adore")
+    }
+
+    @Test func allTakenFallsBackToTheFirst() {
+        let honour = item("Amouage", "Honour")
+        let f = Vanity.featured([pack("king", price: 10_000, [honour]), pack("ace", price: 25_000, [honour]), pack("empty", price: 50_000, [])])
+        #expect(f["ace"]?.id == honour.id)
+        #expect(f["empty"] == nil)
+    }
+}

@@ -62,13 +62,15 @@ struct PackDetailView: View {
             }
         }
         .background(Theme.background)
+        // The page behind the zoom from the shelf: the look's own ground, never the system's white.
+        .containerBackground(Theme.background, for: .navigation)
         .demoScrollAnchor()
         .hardTopScrollEdge()
         .brandNavigationTitle(headingVisible ? "" : detail?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         // A pushed page with its own bottom bar: the tab bar would stack under the buy bar.
         .toolbar(.hidden, for: .tabBar)
-        .toolbar { BalanceToolbarItem(balance: app.balance) { depositing = true } }
+        .toolbar { BalanceToolbarItem(balance: app.balance, action: { depositing = true }, scheme: app.packsLook) }
         .safeAreaInset(edge: .bottom) { if let detail { buyBar(detail) } }
         .task { await load() }
         // A balance that went stale (a rip or deposit elsewhere) must not send a short balance into the rip.
@@ -132,7 +134,11 @@ struct PackDetailView: View {
     @ViewBuilder
     private func content(_ d: PackDetail) -> some View {
         VStack(alignment: .leading, spacing: 24) {
-            PackHero(detail: d)
+            if PackLook.isVanity(d.palette) {
+                VanityMirror(detail: d, featured: app.featured[d.id])
+            } else {
+                PackHero(detail: d)
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(d.name)

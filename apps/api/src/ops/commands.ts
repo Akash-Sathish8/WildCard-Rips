@@ -35,6 +35,10 @@
  *                                            out of the balance, the rest owed; holds the user
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
+ *   catalog:stock [--images <https base>] [--dry-run]
+ *                                             stock every catalog pack the database doesn't have yet (new category or
+ *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
+ *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles
  *   reprice --feed <csv> [--category <id>[,<id>]] [--dry-run] [--accept-moves]
  *                                             (--category: the feed prices only those categories' packs)
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
@@ -49,10 +53,10 @@
  *
  *   flag:list                                  feature flag rows (region and per-user) and each category's default
  *   flag:set <flag> <region|*> <on|off|clear> switch a flag for a region ("*" = everywhere), e.g.
- *                                             flag:set category:makeup '*' on   (launches a hidden category, no deploy)
+ *                                             flag:set category:makeup US-WA off   (hides a category in one state, no deploy)
  *   flag:user <username|email> <flag> <on|off|clear>
- *                                             switch a flag for one person (test a hidden category in production)
- *   user:role <username|email> <admin|user>   admins see every category, hidden or not
+ *                                             switch a flag for one person
+ *   user:role <username|email> <admin|user>   admins see every category, even one switched off
  *   pack:pause <slug> <reason...>             stop sales of one pack (never lifted automatically)
  *   pack:activate <slug>                      put a paused or draft pack on sale (its odds must be in band)
  *
@@ -104,6 +108,7 @@ import { coinflowConfigFromEnv, coinflowPayouts, fakePayouts } from '../coinflow
 import { manualPayouts } from '../manual-payouts';
 import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysByTitle } from '../catalog';
+import { stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
@@ -509,6 +514,20 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (report.aborted) process.exitCode = 1;
     },
 
+    async 'catalog:stock'(args) {
+      const at = args.indexOf('--images');
+      const imageBaseUrl = at >= 0 ? args[at + 1] : process.env.IMAGE_BASE_URL;
+      if (at >= 0 && !imageBaseUrl?.startsWith('https://')) throw new Error('Usage: catalog:stock [--images https://...] [--dry-run]');
+      const dryRun = args.includes('--dry-run');
+      const report = await stockCatalogPacks(ctx, await adminActor(), {
+        imageBaseUrl,
+        hidePlaceholderCredit: env.NODE_ENV === 'production',
+        dryRun,
+        log: (line) => io.out(line),
+      });
+      io.out(`${dryRun ? 'Would stock' : 'Stocked'} ${report.created.length} pack(s); ${report.skipped} already there.${imageBaseUrl ? '' : ' No --images or IMAGE_BASE_URL: items get no photos.'}`);
+    },
+
     async rebalance(args) {
       const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, dryRun: args.includes('--dry-run') });
       io.out(summarize(report).text);
@@ -597,9 +616,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
           .innerJoin(schema.users, eq(schema.users.id, schema.featureFlagUsers.userId))
           .orderBy(schema.featureFlagUsers.flag),
       ]);
-      io.out(`Vault tab (code default): ${FEATURE_DEFAULTS.vault ? 'on' : 'off (hidden until launched)'}`);
+      io.out(`Vault tab (code default): ${FEATURE_DEFAULTS.vault ? 'on' : 'off'}`);
       io.out('Categories (code default):');
-      for (const p of ctx.registry.list()) io.out(`  ${categoryFlag(p.id).padEnd(24)} ${p.defaultEnabled === false ? 'off (hidden until launched)' : 'on'}`);
+      for (const p of ctx.registry.list()) io.out(`  ${categoryFlag(p.id).padEnd(24)} on${p.rippable === false ? ' (not rippable yet)' : ''}`);
       io.out(rows.length ? 'Region rows:' : 'No region rows.');
       for (const r of rows) io.out(`  ${r.flag.padEnd(24)} ${r.region.padEnd(8)} ${r.enabled ? 'on' : 'off'}  ${day(r.updatedAt)}`);
       io.out(perUser.length ? 'Per-user rows:' : 'No per-user rows.');

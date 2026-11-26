@@ -9,7 +9,7 @@ export const MIN_ITEM_ASPECT = 0.2;
 export const MAX_ITEM_ASPECT = 3;
 
 /** The plugin's manifest with defaults filled in: "item"/"items", one shelf, photo art. */
-export function categoryManifest(plugin: Pick<CategoryPlugin, 'id' | 'displayName' | 'manifest'>): CategoryManifest {
+export function categoryManifest(plugin: Pick<CategoryPlugin, 'id' | 'displayName' | 'manifest' | 'rippable'>): CategoryManifest {
   const m = plugin.manifest ?? {};
   return {
     id: plugin.id,
@@ -17,6 +17,7 @@ export function categoryManifest(plugin: Pick<CategoryPlugin, 'id' | 'displayNam
     noun: m.noun ?? { one: 'item', many: 'items' },
     shelves: m.shelves ?? [],
     art: m.art ?? 'object',
+    rippable: plugin.rippable !== false,
   };
 }
 

@@ -106,7 +106,16 @@ describe('API main flow', () => {
     expect(depAgain.json().balanceCents).toBe('10000');
 
     const cats = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
-    expect(cats.json().categories.map((c: { id: string; displayName: string }) => [c.id, c.displayName])).toEqual([['fragrances', 'Fragrances']]);
+    expect(cats.json().categories.map((c: { id: string; rippable: boolean }) => [c.id, c.rippable])).toEqual([
+      ['fragrances', true],
+      ['makeup', false],
+      ['bags', false],
+      ['wallets', false],
+      ['tech', false],
+      ['golf', false],
+      ['lego', false],
+      ['gold', false],
+    ]);
 
     const list = await app.inject({ method: 'GET', url: '/packs', headers: REGION });
     const summary = list.json().packs.find((p: { id: string }) => p.id === packId);

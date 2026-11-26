@@ -113,7 +113,11 @@ describe('plug-and-play categories', () => {
   it('serves every category manifest, with defaults for what a category leaves out', async () => {
     const res = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
     expect(res.statusCode).toBe(200);
-    expect(res.json().categories).toEqual([
+    const all = res.json().categories as Array<{ id: string; rippable: boolean }>;
+    // Every installed category is live; only fragrances can be opened so far.
+    expect(all.map((c) => c.id)).toEqual(INSTALLED.map((c) => c.id));
+    expect(all.filter((c) => c.rippable).map((c) => c.id)).toEqual(['fragrances', 'watches']);
+    expect(all.filter((c) => ['fragrances', 'watches'].includes(c.id))).toEqual([
       {
         id: 'fragrances',
         displayName: 'Fragrances',
@@ -123,15 +127,16 @@ describe('plug-and-play categories', () => {
           { id: 'her', label: 'For Her', palette: 'rose' },
         ],
         art: 'bottle',
+        rippable: true,
       },
-      { id: 'watches', displayName: 'Watches', noun: { one: 'watch', many: 'watches' }, shelves: [], art: 'object' },
+      { id: 'watches', displayName: 'Watches', noun: { one: 'watch', many: 'watches' }, shelves: [], art: 'object', rippable: true },
     ]);
   });
 
   it('lists the new category’s packs with its manifest, a shelf and display fields', async () => {
     const res = await app.inject({ method: 'GET', url: '/packs', headers: REGION });
     const body = res.json();
-    expect(body.categories.map((c: { id: string }) => c.id)).toEqual(['fragrances', 'watches']);
+    expect(body.categories.map((c: { id: string }) => c.id)).toEqual(INSTALLED.map((c) => c.id));
     const pack = body.packs.find((p: { slug: string }) => p.slug === 'watch-starter');
     expect(pack).toMatchObject({ categoryId: 'watches', shelf: '', audience: 'him' });
     expect(pack).toMatchObject({ shelfLabel: 'Watches', palette: 'standard' });

@@ -37,8 +37,8 @@ export const FEATURE_DEFAULTS: Record<string, boolean> = {
   withdrawals: true,
   deposits: true,
   battles: false,
-  /** The Vault tab (every category in one place, filtered For Him / For Her). Off until launched. */
-  vault: false,
+  /** The Vault tab (every category in one place, filtered For Him / For Her). */
+  vault: true,
 };
 
 /** Features the apps ask about for the viewer (GET /packs -> features). */
@@ -115,13 +115,13 @@ export async function loadViewerFlags(db: DbOrTx, userId: string | null | undefi
  * and the default apply). Restricted regions always win.
  */
 export function categoryEnabled(
-  plugin: Pick<CategoryPlugin, 'id' | 'restrictedRegions' | 'defaultEnabled'>,
+  plugin: Pick<CategoryPlugin, 'id' | 'restrictedRegions'>,
   flags: readonly FlagRow[],
   region: string | null,
   viewer: ViewerFlags = NO_VIEWER,
 ): boolean {
   if (region && isRegionListed(plugin.restrictedRegions ?? [], region)) return false;
-  return featureEnabled(categoryFlag(plugin.id), flags, region, viewer, plugin.defaultEnabled ?? true);
+  return featureEnabled(categoryFlag(plugin.id), flags, region, viewer, true);
 }
 
 /**

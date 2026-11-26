@@ -115,7 +115,7 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
     displayName: 'Makeup',
     itemSchema: makeupAttributesSchema,
     // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
-    defaultEnabled: false,
+    rippable: false,
 
     manifest: {
       noun: { one: 'product', many: 'products' },

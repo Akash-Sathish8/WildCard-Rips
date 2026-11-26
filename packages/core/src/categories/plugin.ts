@@ -33,11 +33,11 @@ export interface CategoryPlugin<TAttrs = unknown> {
   restrictedRegions?: string[];
 
   /**
-   * Whether the category is on when no `category:<id>` feature flag row says otherwise.
-   * Default true. A new category ships with false: hidden everywhere except to admins and
-   * users given the flag (`ops flag:user`), until `ops flag:set category:<id> '*' on`.
+   * Whether packs in this category can be opened (bought and ripped). Default true. False: the
+   * packs are on the shelves with their odds, but buying is refused ("Not available yet") and
+   * the apps show that instead of the rip button. Selling back and shipping are unaffected.
    */
-  defaultEnabled?: boolean;
+  rippable?: boolean;
 
   /**
    * Prices that move every day on their own (bullion follows spot). The daily reprice asks
@@ -54,7 +54,7 @@ export interface CategoryPlugin<TAttrs = unknown> {
    * and how an item is drawn. Optional; `categoryManifest()` fills the gaps with defaults that
    * work for any product (items, one shelf, photo art).
    */
-  manifest?: Partial<CategoryManifest>;
+  manifest?: Partial<Omit<CategoryManifest, 'rippable'>>;
 }
 
 /**
@@ -81,6 +81,11 @@ export interface CategoryManifest {
    * Apps that don't know a kind fall back to 'object'.
    */
   art: ItemArtKind;
+  /**
+   * From `CategoryPlugin.rippable`: false shows "Not available yet" in place of the rip button.
+   * Older apps don't read it; the server refuses the purchase with the same message.
+   */
+  rippable: boolean;
 }
 
 export type ItemArtKind = 'object' | 'bottle' | 'watch' | 'bag' | 'lipstick' | 'compact' | 'sneaker' | 'ring';

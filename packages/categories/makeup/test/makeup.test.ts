@@ -32,7 +32,7 @@ runCategoryPluginContract(() => createMakeupPlugin({ blockedSkus: ['BLOCKED-1'] 
 describe('makeup', () => {
   it('ships hidden, on the For Her shelf', () => {
     const plugin = createMakeupPlugin();
-    expect(plugin.defaultEnabled).toBe(false);
+    expect(plugin.rippable).toBe(false);
     expect(categoryManifest(plugin).shelves).toEqual([{ id: 'her', label: 'For Her', palette: 'rose' }]);
   });
 

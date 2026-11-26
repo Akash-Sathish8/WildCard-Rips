@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { rawAll, schema } from '@rip/db';
 import {
+  categoryManifest,
   checkLedgerInvariants,
   enabledCategoriesFor,
   viewerFeatures,
@@ -348,53 +349,49 @@ describe('compliance', () => {
     expect(await listPacks(env.ctx, { region: 'US-TX' })).toEqual([]);
   });
 
-  it('a category that ships hidden (defaultEnabled false) is seen only by admins and flagged users', async () => {
+  it('every category is on by default; flag rows switch one off by region or person, admins see all', async () => {
     const { user, packId } = await setup();
     const other = await createUser(env, 5000n);
-    widgetsPlugin.defaultEnabled = false;
-    try {
-      // Hidden from everyone by default, including requests with no known region.
-      expect(await enabledCategoriesFor(env.ctx, 'US-NC', user)).toEqual([]);
-      expect(await enabledCategoriesFor(env.ctx, null)).toEqual([]);
-      expect(await listPacks(env.ctx, { region: 'US-NC', userId: user })).toEqual([]);
-      await expectCode(getPackDetail(env.ctx, packId, user, { region: 'US-NC' }), 'NOT_FOUND');
-      await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }), 'FEATURE_DISABLED');
+    // On for everyone, including requests with no known region.
+    expect((await enabledCategoriesFor(env.ctx, 'US-NC', user)).map((c) => c.id)).toEqual(['widgets']);
+    expect((await enabledCategoriesFor(env.ctx, null)).map((c) => c.id)).toEqual(['widgets']);
 
-      // A per-user row turns it on for that user only.
-      await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: user, enabled: true });
-      expect((await listPacks(env.ctx, { region: 'US-NC', userId: user })).map((p) => p.id)).toEqual([packId]);
-      expect((await getPackDetail(env.ctx, packId, user, { region: 'US-NC' })).id).toBe(packId);
-      await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
-      expect(await listPacks(env.ctx, { region: 'US-NC', userId: other })).toEqual([]);
-
-      // Admins see every category; restricted regions still win over both.
-      await env.ctx.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.id, other));
-      expect((await enabledCategoriesFor(env.ctx, 'US-NC', other)).map((c) => c.id)).toEqual(['widgets']);
-      expect(await enabledCategoriesFor(env.ctx, 'CA-QC', other)).toEqual([]);
-      expect(await enabledCategoriesFor(env.ctx, 'CA-QC', user)).toEqual([]);
-
-      // A "*" row launches it for everyone; a user row can still switch one person off.
-      await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: '*', enabled: true });
-      const third = await createUser(env, 0n);
-      expect((await enabledCategoriesFor(env.ctx, 'US-NC', third)).map((c) => c.id)).toEqual(['widgets']);
-      expect((await enabledCategoriesFor(env.ctx, null)).map((c) => c.id)).toEqual(['widgets']);
-      await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: third, enabled: false });
-      expect(await enabledCategoriesFor(env.ctx, 'US-NC', third)).toEqual([]);
-    } finally {
-      delete widgetsPlugin.defaultEnabled;
-    }
+    // A "*" off row hides it; a per-user row turns it back on for one person; admins still see it.
+    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: '*', enabled: false });
+    expect(await listPacks(env.ctx, { region: 'US-NC', userId: other })).toEqual([]);
+    await expectCode(getPackDetail(env.ctx, packId, other, { region: 'US-NC' }), 'NOT_FOUND');
+    await expectCode(purchasePack(env.ctx, { userId: other, packId, idempotencyKey: idem(), geo: GEO_NC }), 'FEATURE_DISABLED');
+    await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: user, enabled: true });
+    expect((await listPacks(env.ctx, { region: 'US-NC', userId: user })).map((p) => p.id)).toEqual([packId]);
+    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    await env.ctx.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.id, other));
+    expect((await enabledCategoriesFor(env.ctx, 'US-NC', other)).map((c) => c.id)).toEqual(['widgets']);
+    // Restricted regions win over both.
+    expect(await enabledCategoriesFor(env.ctx, 'CA-QC', other)).toEqual([]);
+    expect(await enabledCategoriesFor(env.ctx, 'CA-QC', user)).toEqual([]);
   });
 
-  it('the Vault tab is off for everyone until switched on, and on for admins and flagged users', async () => {
+  it('a category that is not rippable shows its packs but refuses to open them', async () => {
+    const { user, packId } = await setup();
+    widgetsPlugin.rippable = false;
+    try {
+      expect((await listPacks(env.ctx, { region: 'US-NC', userId: user })).map((p) => p.id)).toEqual([packId]);
+      const err = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'PACK_UNAVAILABLE', message: 'Not available yet' });
+      expect(categoryManifest(widgetsPlugin).rippable).toBe(false);
+    } finally {
+      delete widgetsPlugin.rippable;
+    }
+    expect(categoryManifest(widgetsPlugin).rippable).toBe(true);
+  });
+
+  it('the Vault tab is on by default and can be switched off by region or person', async () => {
     const { user } = await setup();
-    expect(await viewerFeatures(env.ctx, 'US-NC', user)).toEqual({ vault: false });
+    expect(await viewerFeatures(env.ctx, 'US-NC', user)).toEqual({ vault: true });
+    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'vault', region: 'US-NC', enabled: false });
+    expect((await viewerFeatures(env.ctx, 'US-NC', null)).vault).toBe(false);
     await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'vault', userId: user, enabled: true });
     expect(await viewerFeatures(env.ctx, 'US-NC', user)).toEqual({ vault: true });
-    const admin = await createUser(env, 0n);
-    await env.ctx.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.id, admin));
-    expect((await viewerFeatures(env.ctx, null, admin)).vault).toBe(true);
-    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'vault', region: '*', enabled: true });
-    expect((await viewerFeatures(env.ctx, 'US-NC', null)).vault).toBe(true);
   });
 
   it('buyback can be switched off per region', async () => {

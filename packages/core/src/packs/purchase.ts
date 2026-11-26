@@ -56,6 +56,9 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
     .from(schema.packs)
     .where(eq(schema.packs.id, input.packId));
   if (!packMeta) throw new DomainError('NOT_FOUND', 'Pack not found');
+  if (ctx.registry.has(packMeta.categoryId) && ctx.registry.get(packMeta.categoryId).rippable === false) {
+    throw new DomainError('PACK_UNAVAILABLE', 'Not available yet', { categoryId: packMeta.categoryId });
+  }
   await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId, userId: input.userId });
 
   const level: Volatility = input.volatility ?? 'classic';

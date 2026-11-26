@@ -32,7 +32,7 @@ runCategoryPluginContract(() => createBagsPlugin({ blockedSkus: ['BLOCKED-1'] })
 describe('bags', () => {
   it('ships hidden, on the For Her shelf, with no insurance or signature rule', () => {
     const plugin = createBagsPlugin();
-    expect(plugin.defaultEnabled).toBe(false);
+    expect(plugin.rippable).toBe(false);
     expect(categoryManifest(plugin).shelves).toEqual([{ id: 'her', label: 'For Her', palette: 'rose' }]);
     expect(plugin.shippingRules).toMatchObject({ insuranceRequired: false, signatureRequiredAboveCents: null, hazmat: false });
   });
@@ -71,7 +71,7 @@ describe("men's wallets", () => {
   it('is its own hidden category on the For Him shelf', () => {
     const plugin = createWalletsPlugin();
     expect(plugin.id).toBe('wallets');
-    expect(plugin.defaultEnabled).toBe(false);
+    expect(plugin.rippable).toBe(false);
     expect(categoryManifest(plugin)).toMatchObject({ displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'For Him' }] });
     const catalog = parseBagsCatalog(walletsJson);
     expect(catalog.categoryId).toBe('wallets');

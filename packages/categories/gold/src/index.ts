@@ -89,7 +89,7 @@ export function createGoldPlugin(deps: GoldPluginDeps): CategoryPlugin<GoldAttri
     id: 'gold',
     displayName: 'Gold & Silver',
     itemSchema: goldAttributesSchema,
-    defaultEnabled: false,
+    rippable: false,
     livePrices: deps.spot !== null,
 
     manifest: { noun: { one: 'piece', many: 'pieces' }, shelves: [{ id: 'vault', label: 'Vault' }], art: 'compact' },

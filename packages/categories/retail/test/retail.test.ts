@@ -33,7 +33,7 @@ describe('retail categories', () => {
   it('ship hidden, on the Vault shelf, with their own nouns', () => {
     for (const c of [TECH, GOLF, LEGO]) {
       const plugin = createRetailPlugin(c);
-      expect(plugin.defaultEnabled).toBe(false);
+      expect(plugin.rippable).toBe(false);
       expect(categoryManifest(plugin).shelves).toEqual([{ id: 'vault', label: 'Vault' }]);
     }
     expect(categoryManifest(createRetailPlugin(LEGO)).noun).toEqual({ one: 'set', many: 'sets' });

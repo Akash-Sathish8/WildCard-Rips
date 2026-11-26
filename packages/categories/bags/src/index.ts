@@ -109,7 +109,7 @@ export function createBagsPlugin(deps: BagsPluginDeps = {}, category: LeatherGoo
     displayName: category.displayName,
     itemSchema: bagAttributesSchema,
     // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
-    defaultEnabled: false,
+    rippable: false,
 
     manifest: {
       noun: category.noun,

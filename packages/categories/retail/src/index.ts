@@ -1,8 +1,8 @@
 /**
  * New retail goods bought at list price from an authorized retailer and dropshipped to the winner:
  * Tech, Golf and LEGO. One plug-in factory, three categories (each its own id, flag and catalog).
- * All three ship hidden (`defaultEnabled: false`) and sit on the Vault shelf (unisex): the apps
- * show them in the Vault tab. See packages/categories/README.md.
+ * All three are on the shelves but not rippable yet (`rippable: false`: "Not available yet") and
+ * sit on the Vault shelf (unisex): the apps show them in the Vault tab. See packages/categories/README.md.
  */
 import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin, type ItemArtKind } from '@rip/core';
@@ -62,7 +62,7 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
     displayName: category.displayName,
     itemSchema: retailAttributesSchema,
     // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
-    defaultEnabled: false,
+    rippable: false,
 
     manifest: { noun: category.noun, shelves: [VAULT_SHELF], art: category.art },
 

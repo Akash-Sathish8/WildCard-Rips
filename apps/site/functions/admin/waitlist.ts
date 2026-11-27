@@ -15,7 +15,8 @@
 // operations per request; any beyond that are shown without a date or country, with a notice.
 //
 // Entries with a `tag` (e.g. "target", written by scripts/seed-targets.mjs) were added by us, not
-// signed up through the site: they get a tag badge and their own count, apart from real sign-ups.
+// signed up through the site. The page shows them plain; real sign-ups (no tag) are the ones with a
+// "signed up" badge, each with their own count.
 // No timestamps are shown on the page or in the CSV; the list is still ordered newest first.
 
 interface Env {
@@ -264,7 +265,7 @@ function renderPage({ signups, undated, incomplete }: SignupList, nonce: string)
   const rows = signups
     .map(
       (s) =>
-        `<tr><td>${esc(s.email)}${s.tag ? ` <span class="tag">${esc(s.tag)}</span>` : ''}</td>` +
+        `<tr><td>${esc(s.email)}${s.tag ? '' : ' <span class="tag">signed up</span>'}</td>` +
         (s.country ? `<td>${esc(s.country)}</td>` : '<td class="muted">—</td>') +
         '</tr>',
     )
@@ -334,7 +335,7 @@ tbody tr:last-child td { border-bottom: 0; }
     <div>
       <p class="eyebrow">Wildcard admin</p>
       <h1>Waitlist</h1>
-      <p class="count"><strong>${real.toLocaleString('en-US')}</strong> sign-up${real === 1 ? '' : 's'}${tagged ? ` · <strong>${tagged.toLocaleString('en-US')}</strong> tagged` : ''}</p>
+      <p class="count"><strong>${tagged.toLocaleString('en-US')}</strong> added${real ? ` · <strong>${real.toLocaleString('en-US')}</strong> signed up` : ''}</p>
     </div>
     <a class="btn" href="/admin/waitlist?format=csv">Download CSV</a>
   </header>

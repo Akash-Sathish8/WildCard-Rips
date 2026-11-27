@@ -14,9 +14,8 @@
 // Older ones (written before the metadata) are read one by one, within Workers' limit of 1,000 KV
 // operations per request; any beyond that are shown without a date or country, with a notice.
 //
-// Entries with a `tag` (e.g. "target", written by scripts/seed-targets.mjs) were added by us, not
-// signed up through the site. The page shows them plain; real sign-ups (no tag) are the ones with a
-// "signed up" badge, each with their own count.
+// Real sign-ups through the site carry the tag "signup" (functions/api/waitlist.ts) and show it as a
+// badge. Entries we added (scripts/seed-targets.mjs) carry no tag. The two are counted apart.
 // No timestamps are shown on the page or in the CSV; the list is still ordered newest first.
 
 interface Env {
@@ -29,10 +28,11 @@ interface Signup {
   email: string;
   createdAt: string | null; // ISO 8601, UTC
   country: string | null;
-  tag: string | null; // set on entries we added (e.g. "target"); null for real sign-ups
+  tag: string | null; // "signup" on real sign-ups; null on entries we added
 }
 
 const PREFIX = 'email:';
+const SIGNUP_TAG = 'signup';
 const FAIL_LIMIT = 10;
 const FAIL_WINDOW = 600; // seconds
 const KV_BUDGET = 990; // Workers allow 1,000 KV operations per invocation; the auth check uses up to 2
@@ -260,12 +260,12 @@ const esc = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]!);
 // it would rewrite them to "[email protected]" and rely on a decoder script the CSP blocks.
 function renderPage({ signups, undated, incomplete }: SignupList, nonce: string): string {
   const total = signups.length;
-  const tagged = signups.filter((s) => s.tag).length;
-  const real = total - tagged;
+  const real = signups.filter((s) => s.tag === SIGNUP_TAG).length;
+  const added = total - real;
   const rows = signups
     .map(
       (s) =>
-        `<tr><td>${esc(s.email)}${s.tag ? '' : ' <span class="tag">signed up</span>'}</td>` +
+        `<tr><td>${esc(s.email)}${s.tag ? ` <span class="tag">${esc(s.tag)}</span>` : ''}</td>` +
         (s.country ? `<td>${esc(s.country)}</td>` : '<td class="muted">—</td>') +
         '</tr>',
     )
@@ -335,7 +335,7 @@ tbody tr:last-child td { border-bottom: 0; }
     <div>
       <p class="eyebrow">Wildcard admin</p>
       <h1>Waitlist</h1>
-      <p class="count"><strong>${tagged.toLocaleString('en-US')}</strong> added${real ? ` · <strong>${real.toLocaleString('en-US')}</strong> signed up` : ''}</p>
+      <p class="count"><strong>${real.toLocaleString('en-US')}</strong> signed up${added ? ` · <strong>${added.toLocaleString('en-US')}</strong> added` : ''}</p>
     </div>
     <a class="btn" href="/admin/waitlist?format=csv">Download CSV</a>
   </header>

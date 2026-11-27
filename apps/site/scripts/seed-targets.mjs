@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Add a list of emails to the waitlist KV as tagged entries, all dated now.
+// Add a list of emails to the waitlist KV as untagged entries, all dated now.
 //
-//   node scripts/seed-targets.mjs <export.csv> [--tag target] [--apply] [--local]
+//   node scripts/seed-targets.mjs <export.csv> [--tag <name>] [--apply] [--local]
 //
 // - Reads the `Email` column of a CSV (e.g. a Substack subscriber export); `Country` is kept if present.
-// - Skips invalid addresses, duplicates, and real sign-ups already on the waitlist (never touched).
-//   Entries that already carry a tag are rewritten (re-running the script re-dates them to now).
-// - /admin/waitlist shows each with a badge for its tag and counts them apart from real sign-ups.
+// - Skips invalid addresses, duplicates, and real sign-ups already on the waitlist (tag "signup",
+//   never touched). Other entries are rewritten (re-running the script re-dates them to now).
+// - Real sign-ups carry the tag "signup"; seeded entries carry none unless --tag gives one (never
+//   "signup"). /admin/waitlist counts seeded entries apart from real sign-ups.
 // - If a seeded person later signs up through the site, their sign-up replaces the seeded entry.
 // - Dry run by default: prints the plan. --apply writes to production KV (--local: the local dev KV).
 //
@@ -29,12 +30,13 @@ const option = (name, fallback) => {
   return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : fallback;
 };
 const csvPath = args.find((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--') && !['--apply', '--local'].includes(args[i - 1])));
-const tag = option('--tag', 'target');
+const SIGNUP_TAG = 'signup'; // real sign-ups, written by functions/api/waitlist.ts
+const tag = option('--tag', null);
 const apply = flag('--apply');
 const local = flag('--local');
 
-if (!csvPath || !tag) {
-  console.error('usage: node scripts/seed-targets.mjs <export.csv> [--tag target] [--apply] [--local]');
+if (!csvPath || tag === SIGNUP_TAG) {
+  console.error('usage: node scripts/seed-targets.mjs <export.csv> [--tag <name>] [--apply] [--local]  (the tag may not be "signup")');
   process.exit(1);
 }
 
@@ -93,11 +95,12 @@ function wrangler(cmd) {
   });
 }
 
-// Real sign-ups on the waitlist (entries without a tag); tagged entries may be rewritten.
+// Real sign-ups on the waitlist (tag "signup"; keys without metadata predate seeding, so they are
+// real too). Every other entry may be rewritten.
 function realSignups() {
   const out = wrangler(['kv', 'key', 'list', '--prefix', 'email:']);
   const keys = JSON.parse(out.slice(out.indexOf('[')));
-  return new Set(keys.filter((k) => !k.metadata?.tag).map((k) => k.name.slice('email:'.length)));
+  return new Set(keys.filter((k) => !k.metadata || k.metadata.tag === SIGNUP_TAG).map((k) => k.name.slice('email:'.length)));
 }
 
 // ---------- Plan ----------
@@ -127,12 +130,12 @@ for (const r of records) {
 
 const createdAt = new Date().toISOString();
 const entries = chosen.map((c) => {
-  const record = { createdAt, country: c.country, tag };
+  const record = tag ? { createdAt, country: c.country, tag } : { createdAt, country: c.country };
   return { key: `email:${c.email}`, value: JSON.stringify(record), metadata: record };
 });
 
 console.log(`CSV rows:             ${records.length}`);
-console.log(`To seed (tag "${tag}"):  ${entries.length}`);
+console.log(`To seed${tag ? ` (tag "${tag}")` : ' (untagged)'}: ${entries.length}`);
 console.log(`Skipped, invalid:     ${skipped.invalid.length}${skipped.invalid.length ? `  (${skipped.invalid.slice(0, 5).join(', ')}${skipped.invalid.length > 5 ? ', …' : ''})` : ''}`);
 console.log(`Skipped, duplicate:   ${skipped.duplicate}`);
 console.log(`Skipped, on waitlist: ${skipped.existing.length}${skipped.existing.length ? `  (${skipped.existing.join(', ')})` : ''}`);

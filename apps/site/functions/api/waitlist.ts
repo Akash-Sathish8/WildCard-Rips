@@ -1,6 +1,7 @@
 // POST /api/waitlist  { email, company? }
-// Stores one KV entry per email: `email:<addr>`, with { createdAt, country } as both the value and
-// the key's metadata (read by functions/admin/waitlist.ts). Always answers { ok: true } for a
+// Stores one KV entry per email: `email:<addr>`, with { createdAt, country, tag: "signup" } as both
+// the value and the key's metadata (read by functions/admin/waitlist.ts). The "signup" tag marks a
+// real sign-up through the site; entries we seeded (scripts/seed-targets.mjs) carry no tag. Always answers { ok: true } for a
 // well-formed email, so the endpoint never reveals who is already on the list. `company` is a
 // honeypot: bots fill it, people never see it.
 
@@ -11,6 +12,7 @@ interface Env {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const LIMIT = 8; // submissions per IP
 const WINDOW = 600; // seconds
+const SIGNUP_TAG = 'signup'; // also in functions/admin/waitlist.ts and scripts/seed-targets.mjs
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -38,10 +40,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   await env.WAITLIST.put(rateKey, String(hits + 1), { expirationTtl: WINDOW });
 
   const key = `email:${email}`;
-  // A seeded entry (one with a tag, e.g. "target") is replaced by the person's own sign-up.
+  // A seeded entry (anything not tagged "signup") is replaced by the person's own sign-up.
   const existing = await env.WAITLIST.get(key);
-  if (!existing || isTagged(existing)) {
-    const record = { createdAt: new Date().toISOString(), country: request.cf?.country ?? null };
+  if (!existing || !isSignup(existing)) {
+    const record = { createdAt: new Date().toISOString(), country: request.cf?.country ?? null, tag: SIGNUP_TAG };
     // The value stays as it always was; the same fields as metadata let /admin/waitlist list every
     // sign-up from list() alone, without a read per key.
     await env.WAITLIST.put(key, JSON.stringify(record), { metadata: record });
@@ -49,10 +51,10 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   return json({ ok: true });
 };
 
-function isTagged(value: string): boolean {
+function isSignup(value: string): boolean {
   try {
     const record = JSON.parse(value) as { tag?: unknown };
-    return typeof record?.tag === 'string' && record.tag !== '';
+    return record?.tag === SIGNUP_TAG;
   } catch {
     return false;
   }

@@ -14,8 +14,8 @@
 // Older ones (written before the metadata) are read one by one, within Workers' limit of 1,000 KV
 // operations per request; any beyond that are shown without a date or country, with a notice.
 //
-// Real sign-ups through the site carry the tag "signup" (functions/api/waitlist.ts) and show it as a
-// badge. Entries we added (scripts/seed-targets.mjs) carry no tag. The headline counts everyone.
+// Real sign-ups through the site carry the tag "signup" (functions/api/waitlist.ts) and show a
+// "tagged" badge (the CSV's tag column says "tagged" too). Entries we added (scripts/seed-targets.mjs) carry no tag. The headline counts everyone.
 // No timestamps are shown on the page or in the CSV; the list is still ordered newest first.
 
 interface Env {
@@ -245,7 +245,7 @@ function csvCell(value: string): string {
 
 function toCsv(signups: Signup[]): string {
   const rows = signups.map((s) =>
-    [s.email, s.country ?? '', s.tag ?? ''].map(csvCell).join(','),
+    [s.email, s.country ?? '', s.tag ? 'tagged' : ''].map(csvCell).join(','),
   );
   return ['email,country,tag', ...rows].join('\r\n') + '\r\n';
 }
@@ -262,7 +262,7 @@ function renderPage({ signups, undated, incomplete }: SignupList, nonce: string)
   const rows = signups
     .map(
       (s) =>
-        `<tr><td>${esc(s.email)}${s.tag ? ` <span class="tag">${esc(s.tag)}</span>` : ''}</td>` +
+        `<tr><td>${esc(s.email)}${s.tag ? ' <span class="tag">tagged</span>' : ''}</td>` +
         (s.country ? `<td>${esc(s.country)}</td>` : '<td class="muted">—</td>') +
         '</tr>',
     )

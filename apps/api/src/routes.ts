@@ -204,7 +204,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     'POST /wallet/deposits/:id/check',
     'POST /wallet/usdc/check',
   ]);
-  app.addHook('preHandler', async (req) => {
+  // preValidation: refused before the body is even checked.
+  app.addHook('preValidation', async (req) => {
     if (!req.user || !DEMO_LOCKED_ROUTES.has(`${req.method} ${req.routeOptions.url}`)) return;
     if (await isDemoUser(ctx.db, req.user.id)) throw demoLocked();
   });

@@ -157,6 +157,8 @@ describe('demo accounts', () => {
       ['POST', '/me/identity/session', { ssnLast4: '1234' }],
       ['POST', '/wallet/linked-wallets/start', {}],
       ['POST', '/wallet/usdc/check', {}],
+      ['PUT', '/me/payout-destination', {}],
+      ['POST', '/me/payout-account/link', {}],
       ['DELETE', '/me', {}],
     ];
     for (const [method, url, payload] of locked) {

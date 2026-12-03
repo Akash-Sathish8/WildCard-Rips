@@ -3,6 +3,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { and, eq, sql } from 'drizzle-orm';
 import { rawAll, schema } from '@rip/db';
+import { DEMO_GEO, demoLocked, isDemoUser, signInDemo, topUpDemo } from './demo';
 import {
   DomainError,
   assertIdempotencyKey,
@@ -173,9 +174,39 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   const app = root.withTypeProvider<ZodTypeProvider>();
   const { ctx } = deps;
   // Spec §8: both the IP region and the address region must be allowed.
-  const geoOf = async (req: FastifyRequest): Promise<GeoContext> => ({
-    ipRegion: deps.geo.regionFor(req),
-    addressRegion: req.user ? await addressRegionFor(ctx.db, req.user.id) : null,
+  const geoOf = async (req: FastifyRequest): Promise<GeoContext> =>
+    req.user && (await isDemoUser(ctx.db, req.user.id))
+      ? DEMO_GEO
+      : {
+          ipRegion: deps.geo.regionFor(req),
+          addressRegion: req.user ? await addressRegionFor(ctx.db, req.user.id) : null,
+        };
+  /** Demo accounts (src/demo.ts): their balance never runs out. */
+  const demoTopUp = async (req: FastifyRequest) => {
+    if (req.user && (await isDemoUser(ctx.db, req.user.id))) {
+      await topUpDemo(ctx, req.user.id);
+      return true;
+    }
+    return false;
+  };
+  // What demo accounts can't do: anything that moves real money or real bottles, or ends the account.
+  const DEMO_LOCKED_ROUTES = new Set([
+    'DELETE /me',
+    'POST /pulls/:id/ship',
+    'POST /wallet/withdrawals',
+    'POST /me/identity/session',
+    'PUT /me/payout-destination',
+    'POST /me/payout-account/link',
+    'POST /wallet/linked-wallets/start',
+    'DELETE /wallet/linked-wallets/:address',
+    'POST /wallet/deposit',
+    'POST /wallet/deposits/:id/pay',
+    'POST /wallet/deposits/:id/check',
+    'POST /wallet/usdc/check',
+  ]);
+  app.addHook('preHandler', async (req) => {
+    if (!req.user || !DEMO_LOCKED_ROUTES.has(`${req.method} ${req.routeOptions.url}`)) return;
+    if (await isDemoUser(ctx.db, req.user.id)) throw demoLocked();
   });
   const clientIp = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
   // What rate limits count against: the IP, with IPv6 cut to its /64.
@@ -251,7 +282,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.post(
     '/auth/email/start',
     {
-      schema: { body: z.object({ email: z.string().email().max(254), password: z.string().min(1).max(PASSWORD_MAX) }) },
+      // `email` is an email address, or a demo account's login name (src/demo.ts).
+      schema: { body: z.object({ email: z.string().trim().min(1).max(254), password: z.string().min(1).max(PASSWORD_MAX) }) },
       // Password guesses: 10 per address per IP per 15 minutes (@fastify/rate-limit).
       config: {
         rateLimit: {
@@ -262,9 +294,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         },
       },
     },
-    async (req) => {
+    async (req, reply) => {
       await startPerIp(req);
       await passwordChecksPerEmail(req);
+      if (!req.body.email.includes('@')) {
+        // A demo login signs in here and now: no code, no onboarding.
+        const demo = await signInDemo(ctx, req.body.email, req.body.password, sessionMeta(req));
+        if (!demo) throw new DomainError('VALIDATION', 'Enter a valid email address.', { field: 'email' });
+        return { ok: true, ...(await issueSession(req, reply, demo.token, demo.user)) };
+      }
+      if (!z.string().email().safeParse(req.body.email).success) {
+        throw new DomainError('VALIDATION', 'Enter a valid email address.', { field: 'email' });
+      }
       // App Review's account gets its fixed code and no email; the password check is the same.
       const review = deps.reviewAccount;
       const fixedCode = review && normalizeEmail(req.body.email) === normalizeEmail(review.email) ? review.code : undefined;
@@ -385,6 +426,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.get('/me', async (req) => {
     const user = requireUser(req);
+    await demoTopUp(req);
     const [balance, seed] = await Promise.all([getUserCashBalance(ctx.db, user.id), getActiveSeed(ctx, user.id)]);
     return { user: await loadUserDto(ctx.db, user), balanceCents: balance.toString(), fairness: fairnessStateDto(seed) };
   });
@@ -571,8 +613,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional() }) } },
     async (req) => {
       const user = requireUser(req);
-      await requireProfile(ctx.db, user);
-      requireCurrentTerms(user);
+      if (!(await demoTopUp(req))) {
+        await requireProfile(ctx.db, user);
+        requireCurrentTerms(user);
+      }
       const { pullId, replayed } = await purchasePack(ctx, {
         userId: user.id,
         packId: req.params.id,
@@ -694,6 +738,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.get('/wallet', async (req) => {
     const user = requireUser(req);
+    await demoTopUp(req);
     const [wallet, limits, withdrawals] = await Promise.all([
       getWallet(ctx, user.id),
       withdrawalLimits(ctx.db, user.id),

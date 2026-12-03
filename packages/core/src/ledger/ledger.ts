@@ -9,7 +9,8 @@ export type SystemAccountKind =
   | 'pending_withdrawals' // liability: cash owed to users, payout in progress
   | 'platform_capital' // equity: funding for inventory purchases
   | 'platform_revenue' // revenue: pack sales
-  | 'cost_of_pulls'; // expense: book value of items handed to users
+  | 'cost_of_pulls' // expense: book value of items handed to users
+  | 'demo_funding'; // equity: play money given to demo accounts (never real cash)
 
 export const SYSTEM_ACCOUNT_TYPES: Record<SystemAccountKind, 'asset' | 'liability' | 'equity' | 'revenue' | 'expense'> = {
   processor_clearing: 'asset',
@@ -18,6 +19,7 @@ export const SYSTEM_ACCOUNT_TYPES: Record<SystemAccountKind, 'asset' | 'liabilit
   platform_capital: 'equity',
   platform_revenue: 'revenue',
   cost_of_pulls: 'expense',
+  demo_funding: 'equity',
 };
 
 export const systemAccountCode = (kind: SystemAccountKind) => `system:${kind}`;

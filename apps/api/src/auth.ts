@@ -99,7 +99,7 @@ export async function loadUserDto(db: DbOrTx, user: UserRow) {
   return userDto(user, await addressFor(db, user.id));
 }
 
-interface SessionMeta {
+export interface SessionMeta {
   region: string | null;
   userAgent: string | null;
   ip: string | null;
@@ -168,7 +168,7 @@ async function createUser(
   return user!;
 }
 
-async function openSession(tx: DbOrTx, userId: string, now: Date, meta: SessionMeta): Promise<string> {
+export async function openSession(tx: DbOrTx, userId: string, now: Date, meta: SessionMeta): Promise<string> {
   const [u] = await tx.select({ blockedAt: schema.users.blockedAt }).from(schema.users).where(eq(schema.users.id, userId));
   if (u?.blockedAt) throw new DomainError('ACCOUNT_BLOCKED', 'This account has been blocked. Contact support@ripwildcard.com.');
   await ensureUserCashAccount(tx, userId);

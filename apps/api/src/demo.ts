@@ -1,0 +1,161 @@
+/**
+ * Demo accounts: a login name and password (no email, no code) that goes straight in, skips
+ * onboarding, the Terms prompt and the region checks, and never runs out of money. "Locked": the
+ * money is play money (ledger `system:demo_funding`), so nothing can leave the platform. No
+ * shipping, withdrawals, deposits, payout or ID setup, wallet linking or account deletion.
+ *
+ * Made and reset with `ops demo:add <name> <password>`; removed with `ops user:block <email> <reason>`.
+ * The account is a user row with the per-user flag `demo_account` on; its email is
+ * `<name>@demo.ripwildcard.com` (the domain has no mailbox, and nothing is ever sent to it).
+ */
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
+import { schema, type DbOrTx } from '@rip/db';
+import {
+  DomainError,
+  ensureUserCashAccount,
+  inTransaction,
+  lockUserCash,
+  postDemoFunding,
+  systemAccountCode,
+  writeAudit,
+  type Actor,
+  type CoreContext,
+  type GeoContext,
+} from '@rip/core';
+import { openSession, PASSWORD_MIN, type SessionMeta, type UserRow } from './auth';
+import { TERMS_VERSION } from './terms';
+
+export const DEMO_FLAG = 'demo_account';
+export const DEMO_EMAIL_DOMAIN = 'demo.ripwildcard.com';
+/** The balance is topped back up to this whenever it is below it. */
+export const DEMO_BALANCE_CENTS = 1_000_000n; // $10,000
+/** The state a demo account plays from, whatever its IP says. */
+export const DEMO_HOME_REGION = 'NC';
+export const DEMO_GEO: GeoContext = { ipRegion: `US-${DEMO_HOME_REGION}`, addressRegion: `US-${DEMO_HOME_REGION}` };
+
+const LOGIN_RE = /^[a-z0-9_.-]{3,40}$/;
+
+export function normalizeDemoLogin(raw: string): string {
+  const login = raw.trim().toLowerCase();
+  if (!LOGIN_RE.test(login)) throw new DomainError('VALIDATION', 'Use 3 to 40 letters, numbers, _ . or -', { field: 'login' });
+  return login;
+}
+
+export const demoEmail = (login: string) => `${normalizeDemoLogin(login)}@${DEMO_EMAIL_DOMAIN}`;
+
+export async function isDemoUser(db: DbOrTx, userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ enabled: schema.featureFlagUsers.enabled })
+    .from(schema.featureFlagUsers)
+    .where(and(eq(schema.featureFlagUsers.flag, DEMO_FLAG), eq(schema.featureFlagUsers.userId, userId)));
+  return row?.enabled === true;
+}
+
+/** Refused for demo accounts: what would move real money or real bottles, or end the account. */
+export function demoLocked(): DomainError {
+  return new DomainError('FORBIDDEN', "This is a demo account: shipping, withdrawals, deposits and account changes are off.", { demo: true });
+}
+
+async function ensureDemoFundingAccount(db: DbOrTx): Promise<void> {
+  await db
+    .insert(schema.ledgerAccounts)
+    .values({ code: systemAccountCode('demo_funding'), kind: 'demo_funding', type: 'equity' })
+    .onConflictDoNothing({ target: schema.ledgerAccounts.code });
+}
+
+/** Top the balance back up to DEMO_BALANCE_CENTS if it is below it. Only call for demo users. */
+export async function topUpDemo(ctx: CoreContext, userId: string): Promise<void> {
+  await inTransaction(ctx.db, async (tx) => {
+    await ensureDemoFundingAccount(tx);
+    const cash = await lockUserCash(tx, userId);
+    const short = DEMO_BALANCE_CENTS - cash.available;
+    if (short > 0n) await postDemoFunding(tx, { userId, amount: short, seq: randomUUID() });
+  });
+}
+
+/** Keep the account past every sign-up step, whatever changed since it was made. */
+const onboardedFields = (now: Date) => ({
+  homeRegion: DEMO_HOME_REGION,
+  termsAcceptedAt: now,
+  termsVersion: TERMS_VERSION,
+  onboardedAt: now,
+});
+
+/**
+ * Sign in with a demo login (not an email). Null when the login isn't a demo account, so the
+ * caller answers as it would for any other bad email. A wrong password says so straight away.
+ */
+export async function signInDemo(
+  ctx: CoreContext,
+  rawLogin: string,
+  password: string,
+  meta: SessionMeta,
+): Promise<{ token: string; user: UserRow } | null> {
+  let email: string;
+  try {
+    email = demoEmail(rawLogin);
+  } catch {
+    return null;
+  }
+  const [user] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, email));
+  if (!user || user.deletedAt || !user.passwordHash || !(await isDemoUser(ctx.db, user.id))) return null;
+  if (!(await verifyPassword(user.passwordHash, password))) {
+    throw new DomainError('WRONG_PASSWORD', 'Wrong password. Try again.', { field: 'password' });
+  }
+  const now = ctx.now();
+  const signedIn = await inTransaction(ctx.db, async (tx) => {
+    const needsRefresh = user.termsVersion !== TERMS_VERSION || !user.onboardedAt || user.homeRegion !== DEMO_HOME_REGION;
+    const [fresh] = needsRefresh
+      ? await tx.update(schema.users).set(onboardedFields(now)).where(eq(schema.users.id, user.id)).returning()
+      : [user];
+    const token = await openSession(tx, user.id, now, meta);
+    return { token, user: fresh! };
+  });
+  await topUpDemo(ctx, user.id);
+  return signedIn;
+}
+
+/** Make a demo account, or reset its password (and unblock it) if it exists. */
+export async function upsertDemoAccount(
+  ctx: CoreContext,
+  actor: Actor,
+  rawLogin: string,
+  password: string,
+): Promise<{ user: UserRow; created: boolean }> {
+  const login = normalizeDemoLogin(rawLogin);
+  if (password.length < PASSWORD_MIN) throw new DomainError('VALIDATION', `Password needs at least ${PASSWORD_MIN} characters.`);
+  const email = demoEmail(login);
+  const passwordHash = await hashPassword(password);
+  const now = ctx.now();
+  const result = await inTransaction(ctx.db, async (tx) => {
+    const [existing] = await tx.select().from(schema.users).where(eq(schema.users.email, email));
+    if (existing?.deletedAt) throw new DomainError('VALIDATION', `${login} was a deleted account; pick another name`);
+    const [user] = existing
+      ? await tx
+          .update(schema.users)
+          .set({ passwordHash, blockedAt: null, ...onboardedFields(now) })
+          .where(eq(schema.users.id, existing.id))
+          .returning()
+      : await tx
+          .insert(schema.users)
+          .values({ email, displayName: login, passwordHash, signupRegion: `US-${DEMO_HOME_REGION}`, ...onboardedFields(now) })
+          .returning();
+    await tx
+      .insert(schema.featureFlagUsers)
+      .values({ flag: DEMO_FLAG, userId: user!.id, enabled: true })
+      .onConflictDoUpdate({ target: [schema.featureFlagUsers.flag, schema.featureFlagUsers.userId], set: { enabled: true, updatedAt: now } });
+    await ensureUserCashAccount(tx, user!.id);
+    await writeAudit(tx, {
+      actor,
+      action: existing ? 'ops.demo_account_reset' : 'ops.demo_account_created',
+      entityType: 'user',
+      entityId: user!.id,
+      after: { login },
+    });
+    return { user: user!, created: !existing };
+  });
+  await topUpDemo(ctx, result.user.id);
+  return result;
+}

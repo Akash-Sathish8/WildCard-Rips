@@ -244,7 +244,8 @@ struct AccountStep: View {
         #if DEBUG
         if DevLogin.matches(email: email, password: password) { return true }
         #endif
-        return email.contains("@") && !password.isEmpty
+        // Any name is let through: a demo account signs in with a login name instead of an email.
+        return !email.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty
     }
 
     private var codeForm: some View {
@@ -435,6 +436,12 @@ struct AccountStep: View {
         #endif
         do {
             let res = try await app.api.startEmailAuth(email: normalizedEmail, password: password)
+            if let user = res.user {
+                // A demo account: signed in already, no code to enter.
+                Haptics.shared.success()
+                await app.didSignIn(user)
+                return
+            }
             #if DEBUG || DEMO_BUILD
             // The mock (and the local API) hand back the code; TestFlight demo builds have no inbox.
             if let dev = res.devCode { code = dev }

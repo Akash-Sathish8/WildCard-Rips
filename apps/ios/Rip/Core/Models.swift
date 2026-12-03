@@ -396,6 +396,9 @@ struct AuthStartResponse: Codable, Sendable {
     let ok: Bool
     /// The local API and the mock hand back the code (no inbox in development). Never sent in production.
     let devCode: String?
+    /// A demo account (a login name, not an email) is signed in at once: no code step.
+    var token: String? = nil
+    var user: User? = nil
 }
 struct AuthVerifyResponse: Codable, Sendable { let token: String; let user: User }
 struct UserResponse: Codable, Sendable { let user: User }

@@ -118,7 +118,7 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
 export const api = {
   // Auth
   startEmailAuth: (email: string, password: string) =>
-    send<{ ok: true; devCode?: string }>('POST', '/auth/email/start', { body: { email, password }, authed: false }),
+    send<{ ok: true; devCode?: string; user?: User }>('POST', '/auth/email/start', { body: { email, password }, authed: false }),
   verifyEmailAuth: (email: string, code: string) => send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code }, authed: false }),
   signInWithApple: (body: { identityToken: string; rawNonce: string; authorizationCode: string; redirectUri: string; firstName?: string; lastName?: string }) =>
     send<{ user: User }>('POST', '/auth/apple', { body, authed: false }),

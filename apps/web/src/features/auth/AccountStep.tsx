@@ -217,7 +217,8 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
   // MARK: Email
 
   const canSendCode =
-    DevLogin.matches(email, password) || (email.includes('@') && password.length > 0);
+    // Any name is let through: a demo account signs in with a login name instead of an email.
+    DevLogin.matches(email, password) || (email.trim().length > 0 && password.length > 0);
 
   const sendCode = async () => {
     if (workingRef.current || !canSendCode) return;
@@ -228,6 +229,11 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         return;
       }
       const res = await api.startEmailAuth(normalizedEmail, password);
+      // A demo account is signed in straight away: there's no code to enter.
+      if (res.user) {
+        await signedIn(res.user);
+        return;
+      }
       // The local API hands back the code (no inbox in development).
       setCode(res.devCode ?? '');
       switchTo('code');

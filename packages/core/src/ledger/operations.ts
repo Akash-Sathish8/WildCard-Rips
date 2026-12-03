@@ -90,6 +90,20 @@ export function postBalanceForfeited(tx: Tx, p: { userId: string; amount: Cents 
   });
 }
 
+/**
+ * Play money for a demo account (apps/api/src/demo.ts): no cash moves anywhere. Demo accounts
+ * can't withdraw, ship or deposit, so nothing funded this way ever leaves the platform.
+ */
+export function postDemoFunding(tx: Tx, p: { userId: string; amount: Cents; seq: string }): Promise<PostedTransaction> {
+  return postTransaction(tx, {
+    kind: 'demo_funding',
+    idempotencyKey: `demo_funding:${p.userId}:${p.seq}`,
+    description: 'Demo funds',
+    metadata: { userId: p.userId, demo: true },
+    lines: [debit(sys('demo_funding'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],
+  });
+}
+
 /** User asks to withdraw: cash moves to pending until the payout settles. */
 export function postWithdrawalRequested(
   tx: Tx,

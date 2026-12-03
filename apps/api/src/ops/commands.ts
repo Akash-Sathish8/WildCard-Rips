@@ -114,6 +114,7 @@ import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite,
 import { setUsername } from '../community';
 import type { Env } from '../env';
 import { verifyDatabase } from '../database';
+import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, upsertDemoAccount } from '../demo';
 import { ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET, associatedTokenAddress, microToUsdcString } from '@rip/core';
 import { PUBLIC_SOLANA_RPCS, httpSolanaRpc, rpcHost } from '../solana-rpc';
 import { usdcConfigFromEnv, usdcPayments, type UsdcConfig } from '../usdc';
@@ -665,6 +666,22 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         await writeAudit(tx, { actor, action: 'ops.flag_user', entityType: 'user', entityId: u.id, after: { flag, value } });
       });
       io.out(`${flag} for ${u.email}: ${value}.`);
+    },
+
+    async 'demo:add'(args) {
+      need(args, 2, 'demo:add <login> <password>  (makes the demo account, or resets its password)');
+      const { user, created } = await upsertDemoAccount(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      io.out(`${created ? 'Created' : 'Reset'} demo account ${args[0]!.toLowerCase()} (${user.email}). It signs in with that login and password, no code.`);
+    },
+
+    async 'demo:list'() {
+      const rows = await db
+        .select({ email: schema.users.email, blockedAt: schema.users.blockedAt, createdAt: schema.users.createdAt })
+        .from(schema.featureFlagUsers)
+        .innerJoin(schema.users, eq(schema.users.id, schema.featureFlagUsers.userId))
+        .where(and(eq(schema.featureFlagUsers.flag, DEMO_FLAG), eq(schema.featureFlagUsers.enabled, true)));
+      for (const r of rows) io.out(`${r.email.replace(`@${DEMO_EMAIL_DOMAIN}`, '').padEnd(24)} made ${day(r.createdAt)}${r.blockedAt ? '  BLOCKED' : ''}`);
+      io.out(`${rows.length} demo account(s). Remove one with: user:block <login>@${DEMO_EMAIL_DOMAIN} <reason>`);
     },
 
     async 'user:role'(args) {

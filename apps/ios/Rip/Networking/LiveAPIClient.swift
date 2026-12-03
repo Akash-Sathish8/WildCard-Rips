@@ -44,7 +44,10 @@ final class LiveAPIClient: APIClient {
     // MARK: Auth
 
     func startEmailAuth(email: String, password: String) async throws -> AuthStartResponse {
-        try await send("POST", "/auth/email/start", body: ["email": email, "password": password], authed: false)
+        let res: AuthStartResponse = try await send("POST", "/auth/email/start", body: ["email": email, "password": password], authed: false)
+        // A demo account comes back signed in.
+        if let token = res.token, let user = res.user { _ = signedIn(AuthVerifyResponse(token: token, user: user)) }
+        return res
     }
 
     func verifyEmailAuth(email: String, code: String) async throws -> AuthVerifyResponse {

@@ -328,6 +328,12 @@ sell-back offer; sales tax on bottles delivered through packs and treatment of s
 
 ## 6. Payments: the whole story
 
+> **Update 2026-12-07: Whop approved Wildcard in writing** for deposits and payouts, and is now the
+> only rail in the code (branch `feat/whop`): Whop's checkout for deposits (card, Apple Pay, Google
+> Pay), automatic Whop recipient payouts to the player's own bank for withdrawals. NMI, Coinflow
+> and the Altitude USDC rail were removed. The rest of this section is the history up to then;
+> TODO-payments.md is current.
+
 ### Why it's hard
 
 Mainstream processors (Stripe, Square, PayPal, Whop, and Slash's processing) classify "pay money for a
@@ -490,7 +496,7 @@ processor is the fastest route to frozen funds and the MATCH list, and is legall
 |---|---|
 | `apps/api` | Fastify API, Drizzle ORM, Postgres. Contract: `docs/api-contract.md`. Ops CLI: `src/scripts/ops.ts` |
 | `apps/api/deploy` | Cloudflare Worker fronting the API Container; cron; env passthrough |
-| `apps/web` | Vite + React SPA, a screen-for-screen port of iOS (`PORTING.md`, `parity/` screenshot diffs) |
+| `apps/web` | Vite + React SPA, a screen-for-screen port of iOS |
 | `apps/ios` | SwiftUI, iOS 18+, Swift 6, XcodeGen (`project.yml`); Metal shaders for the vault; mock server for Debug/Beta |
 | `apps/site` | Static marketing site (`public/`) + waitlist function (`functions/`, KV `WAITLIST`) |
 | `packages/core` | Ledger, pack engine, fairness, buyback policy (`buyback/policy.ts`), compliance, payments, shipping |
@@ -517,7 +523,6 @@ no user overdraft. Every money endpoint takes an `Idempotency-Key`. Pack row loc
 | `docs/api-contract.md` | API contract |
 | `docs/fragrance-catalog.json`, `docs/catalog-prices.csv` | Catalog and prices |
 | `docs/image-permissions.md`, `docs/image-credits.md`, `docs/bottle-images.json` | Photo licensing |
-| `docs/plans/testflight-1.0-feedback.md` | Robby's TestFlight feedback plan |
 
 ### Outside the repo
 

@@ -6,8 +6,7 @@
 
 - app.ripwildcard.com + api.ripwildcard.com are live with open sign-up (Apple, Google, email) and **deposits off** (`PAYMENTS_PROVIDER=none`: Add funds says it opens soon). ripwildcard.com is `data-phase="live"` with the waitlist forms removed from the HTML.
 - Prod DB migrated 0010 -> 0013 and `ops rebalance` run on 2026-11-23 (CSV backup in `~/.config/wildcard/backups/2026-11-23-pre-launch`). `JOB_SECRET` set (also in prod.env).
-- [ ] **USDC deposits + withdrawals via Altitude (built 2026-11-24, branch `feat/altitude-usdc`, runbook in [TODO-payments.md](TODO-payments.md) "Altitude USDC")**: D1 live (see "Database: D1" below) → `tools/launch/usdc-on.sh` (Enter = public RPC, no Helius needed) → `tools/deploy/web.sh` → first real deposit → `ops usdc:reconcile`. Mainnet replay test (no money) passes.
-- [ ] Turn deposits on: NMI live keys as secrets (`NMI_SECURITY_KEY`, `NMI_TOKENIZATION_KEY`, `NMI_WEBHOOK_SIGNING_KEY`), `PAYMENTS_PROVIDER` back to `nmi` in apps/api/deploy/wrangler.jsonc, deploy the API. The apps need no change.
+- [ ] **Launch Whop** (deposits + automatic bank withdrawals; approved 2026-12-07, branch `feat/whop`): Whop dashboard API key + webhook, then `tools/launch/whop-on.sh` (checks the USDC rail is settled first), then a real $10 deposit, withdrawal and refund. Runbook: [TODO-payments.md](TODO-payments.md) "Launch".
 - [x] MapKit JS token for production address suggestions: existing token "WildCard web address search" (Apple Maps tokens page), in prod.env as VITE_MAPKIT_TOKEN; pass it on every production web build.
 - Test accounts (Claude's launch QA): akakash.sathish+wcprod1123@gmail.com and +wcprod1123b, password in prod.env.
 
@@ -37,7 +36,7 @@ Engineering, in order:
 - [ ] Finish the web port to pixel parity (in progress: art, packs, collection, wallet + shipping, profile + fairness, onboarding, rip).
 - [ ] R2 bucket `wildcard-img` on img.ripwildcard.com; `tools/images/upload.sh`; seed with `IMAGE_BASE_URL`.
 - [ ] Health checks / alerts in Cloudflare on `/health/ready`.
-- [ ] Launch day site copy (apps/site): flip the launch switch (see Marketing site below); drop "on iPhone" (meta description, OG, hero eyebrow and note, closing line, FAQ "Adults 18+ on iPhone", "Apple Pay or card"). Terms/Privacy: the website, cookies, Coinflow and Neon as processors, the Delaware C corp as operator (lawyer reviews), bump `TERMS_VERSION`.
+- [ ] Launch day site copy (apps/site): flip the launch switch (see Marketing site below); drop "on iPhone" (meta description, OG, hero eyebrow and note, closing line, FAQ "Adults 18+ on iPhone", "Apple Pay or card"). Terms/Privacy: the website, cookies, Whop and Cloudflare as processors, the Delaware C corp as operator (lawyer reviews), bump `TERMS_VERSION`.
 
 Open items after the sign-in work of 2026-11-09 (commits `50b03aa`, `a0d00c9` on `feat/onboarding`).
 
@@ -48,7 +47,7 @@ All 49 non-pricing findings of [docs/reviews/2026-11-21-local-ultra-review.md](d
 - [x] Staging: DB migrated to 0013, `ops pools:restore` + `ops rebalance` run, API + web deployed (2026-11-21).
 - [x] Site redeployed (dark brand, "Wildcard", `data-phase="waitlist"` launch switch).
 - [x] TestFlight build 1.0 (6) uploaded; ASC app renamed "Wildcard Rips"; SIWA S2S endpoint set to https://api.ripwildcard.com/auth/apple/notifications.
-- [ ] Money smoke by a person on a local API with NMI sandbox keys: deposit, 30+ minis rips, sell, withdraw (details step → `ops user:kyc`), then refund the deposit in the NMI sandbox and check the reversal + hold.
+- [ ] Money smoke by a person on a local API with Whop sandbox keys: deposit, 30+ minis rips, sell, withdraw (details step → `ops user:kyc`), then refund the deposit in the Whop sandbox and check the reversal + hold.
 - [ ] Production DB: still at 0010 with no pulled entries; run migrations + `pools:restore --dry-run` with the production API deploy.
 - [ ] Robby's favicon file (the site's icon stands in).
 - [ ] Before April 2027: build with Xcode 27 / iOS 27 SDK (Apple warning ITMS-90725 on build 6).
@@ -174,13 +173,13 @@ Everything between today's internal TestFlight and a public App Store launch, in
 
 **1. Go / no-go gates (nothing else matters until these are yes)**
 - [ ] Legal opinion on paid random pulls with cash sell-back: App Store guidelines 5.3 / 3.1.1 and state gambling / sweepstakes law. Output: allowed or not, which states to block, required copy and disclosures. (→ Still blocks App Review)
-- [ ] Coinflow merchant account in the company's name (sales call, underwriting, signed MSA with fees), then sandbox keys → end-to-end test → live keys. Payments moved from Stripe to Coinflow on 2026-11-12. (→ TODO-payments.md)
+- [x] Payment processor: Whop approved Wildcard in writing for deposits and payouts (2026-12-07). (→ TODO-payments.md)
 - [ ] Trademark search for "WildCard" in retail / apps (the App Store name "WildCard" was already taken by someone). File if clear, or pick the final name now.
 - [ ] Lawyer review of the Terms and Privacy Policy, with the company named as the operator. (→ Legal)
 
 **2. Company and money**
 - [ ] 83(b)s, EIN, NC registration, bank account, D-U-N-S, Apple organization account. (→ Company and Apple account)
-- [ ] Sales tax: where we must collect it on bottles sold through packs, and how sell-backs are treated. Ask Coinflow what it handles, otherwise an accountant or a tax service.
+- [ ] Sales tax: Whop adds and remits sales tax on deposits; still open is how bottles sold through packs and sell-backs are treated (an accountant or a tax service).
 - [ ] Accounting for user balances (they are liabilities), plus a cash reserve that covers every outstanding sell-back offer.
 - [ ] Business insurance (general + product liability; inventory in storage).
 
@@ -193,13 +192,13 @@ Everything between today's internal TestFlight and a public App Store launch, in
 - [ ] Licensed photos for every bottle: the app, the site (`apps/site/public/img/dev-*`, `media/dev-the-rip.mp4`), the promo videos and the App Store screenshots. Production intentionally serves the unlicensed ones for now (Akash, 2026-11-20, after a family lawyer said it's okay for the time being; see docs/decisions.md). (→ Marketing site)
 
 **4. Product features still missing**
-- [ ] Withdrawals are built and switched off (`WITHDRAWALS_ENABLED=false`): play-through rule, Coinflow KYC, bank/debit-card linking on Coinflow's page, `ops wd:send` payout from the Coinflow balance. Turn on only after the lawyer and Coinflow agree; set `PAYOUTS_PROVIDER=coinflow` and subscribe the webhook to the KYC and Withdraw events. (→ Still blocks App Review, TestFlight 1.0 feedback)
+- [ ] Withdrawals: Whop recipient payouts to the player's bank, sent automatically after the ID check (manual) and the play-through rule. Live once `tools/launch/whop-on.sh` runs. (→ Still blocks App Review)
 - [x] Forgot password: web and iOS (email, then an 8-digit code and a new password). iOS added 2026-11-21.
 - [x] Moderation for usernames and public collections: ops CLI (`pnpm --filter @rip/api ops reports | user:rename | user:clear-username | user:block`), plus email alerts to `ALERT_EMAIL`. A web admin screen can come later. (→ TestFlight 1.0 feedback)
 - [ ] Fix the open once-over issues, at least: `DELETE /me` re-auth, purchase-in-flight on close, stale sell offer, 3-D Secure return URL. (→ Once-over of 2026-11-10)
 
 **5. Production backend**
-- [ ] Deploy the API (Railway + Postgres), Resend email, Cloudflare headers. (→ Production server) Put it on `api.ripwildcard.com` (that zone is in the ripswildcard Cloudflare account) instead of `wildcard-api.akashsathish.com`, The iOS Release and Beta API URL in `apps/ios/project.yml` is `https://api.ripwildcard.com` (2026-11-21); the Apple notification URL still has to match (see Production server).
+- [x] Deploy the API: Cloudflare Containers + D1 at `api.ripwildcard.com` (2026-11-25). Still open: Resend email and Cloudflare headers (→ Production server); the Apple notification URL has to match.
 - [ ] Database backups (daily, tested restore), error tracking and uptime alerts on the API and the money flows.
 - [ ] Production seed with real packs and odds; review account funded from a promo grant, not the fake provider. (→ Once-over)
 - [ ] Git remote (private GitHub) so the code isn't only on this Mac. (→ Once-over)
@@ -246,7 +245,7 @@ Once the API is deployed, switch Beta to live (drop `RIP_API_MODE: mock`) or arc
 
 ## TestFlight 1.0 feedback (Robby, 2026-11-10)
 
-Built on `feat/onboarding`. Build 1.0 (5) uploaded 2026-11-12 with everything below that's checked. Plan and decisions: [docs/plans/testflight-1.0-feedback.md](docs/plans/testflight-1.0-feedback.md).
+Built on `feat/onboarding`. Build 1.0 (5) uploaded 2026-11-12 with everything below that's checked.
 
 - [ ] **Ask Robby to re-test build 5.** New since build 4: Ship works (free $100+, else $9.99), "Pay $X and open" on a pack you can't afford, tapping the balance opens Add funds, Profile > Shipments.
 - [ ] **Retail prices.** Fill `retail_cents` in `docs/catalog-prices.csv` (MSRP, whole cents), run `python3 tools/catalog/prices.py apply`, reseed. Until then the app still shows FragranceNet's price. `cost_cents` is prefilled from FragranceNet; correct it when you buy for less. Checked 2026-11-12: FragranceNet's product data has a `retailPrice` field, but it is empty for most designer houses (Dior, Creed, Versace, Lancome) and sometimes below FN's own price, so it can't be used. Needs another source (brand sites, Sephora/Ulta list prices) or manual entry for the bottles actually stocked.
@@ -284,10 +283,7 @@ Lives in the **ripswildcard@gmail.com Cloudflare account** (ac70971995455ea01359
 
 ## Production server
 
-- [ ] **Railway account** (paid). Sign up and log in in Chrome.
 - [ ] **Resend account.** Sign up and log in in Chrome.
-- [ ] Deploy the API to Railway with Postgres (`Dockerfile`, `railway.json`; the Docker build has never been run). Set the production env vars listed in the README, then seed once.
-- [ ] Point `wildcard-api.akashsathish.com` at Railway through Cloudflare (proxied).
 - [ ] Cloudflare: turn on "Add visitor location headers" and add a Transform Rule that sets `X-Origin-Secret` to `ORIGIN_SECRET`.
 - [ ] Resend: verify the sender domain (DNS records in Cloudflare), set `EMAIL_FROM`.
 - [ ] Apple Developer → Services → Sign in with Apple for Email Communication: register the sender domain and address, so codes reach Hide My Email users.
@@ -304,7 +300,7 @@ Lives in the **ripswildcard@gmail.com Cloudflare account** (ac70971995455ea01359
 
 - [ ] Legal opinion on paid random pulls with cash sell-back (guidelines 5.3 and 3.1.1, state law).
 - [ ] Licensed bottle photos; the current ones are dev placeholders excluded from Release. They now also show on the pack boxes (best bottle on the front), the Collection dresser and the How it works vault; Release falls back to the seal-only box and drawn bottles.
-- [ ] Live payments (Coinflow: card + Apple Pay through its hosted checkout). Built against Coinflow's docs, not yet run against their sandbox; what's left is in **[TODO-payments.md](TODO-payments.md)** (account, keys, webhook, sandbox E2E, phone tests).
+- [ ] Live payments (Whop: card, Apple Pay, Google Pay). Built and tested with mocks, not yet run against Whop's sandbox; what's left is in **[TODO-payments.md](TODO-payments.md)**.
 - [ ] Identity verification (KYC). Sign-up no longer asks for the legal name or birthday: collect them here, before the first withdrawal (`PUT /me/profile` still exists for it).
 - [ ] Shipping and withdrawals.
 - [ ] Authenticity receipt promised in "How it works".
@@ -335,7 +331,6 @@ Lives in the **ripswildcard@gmail.com Cloudflare account** (ac70971995455ea01359
 - [ ] Collection with a big collection: `DEMO_SEED_PULLS=200`, scroll end to end, watch memory (fallback: downsample in `ImagePipeline`).
 - [ ] Collection: selling a bottle shifts the bottles after it along the shelves (positions aren't saved). Decide if that's fine.
 - [x] Profile: "Home address" opens an editor but has no arrow. Now "Shipping address", with the arrow (11/10).
-- [ ] `apps/ios/scripts/sweep.sh` still uses removed rip stages (`sealed`, `tearing`, `building`, `revealed`); update it to `decision|sold|vaulted|error`.
 
 ## Switching Apple Developer accounts (planned)
 
@@ -354,8 +349,7 @@ manifest, version/build from project.yml, offline launch screen, session expiry,
 - [ ] Closing the rip while the purchase is in flight cancels the request; the server may have bought it. Own the purchase Task in the model, refresh balance and collection after close.
 - [ ] Sell offer goes stale after its step-down (first Sell fails with PRICE_CHANGED). Re-fetch the pull at `nextChangeAt`.
 - [ ] Production seed: the review account's $1,000 goes through the fake provider (no processor ever charged it) and would be withdrawable once withdrawals ship. Fund it with a promo grant account, and block withdrawals for it.
-- [ ] Coinflow 3-D Secure and bank redirects happen inside the checkout web view; check them in the sandbox (subtotals ending in 98/97/96).
-- [ ] Coinflow webhook key roll: only one `COINFLOW_WEBHOOK_KEY` is accepted, so rotating it can reject good events in between.
+- [ ] 3-D Secure and bank redirects happen inside Whop's checkout (web embed and iOS web view); check them with real cards.
 - [ ] `DELETE /me` needs no re-auth (a stolen token can wipe balance and collection).
 - [ ] Dockerfile `sh -c ... pnpm ... start`: SIGTERM may not reach node; Drizzle migrator has no lock if two replicas boot.
 - [ ] Bottle photos aren't downsampled; image cache caps count, not bytes.

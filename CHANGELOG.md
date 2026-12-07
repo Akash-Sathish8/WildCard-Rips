@@ -1,5 +1,25 @@
 # Changelog
 
+## Whop: the only money rail (2026-12-07, branch feat/whop)
+
+- **Deposits through Whop.** `PAYMENTS_PROVIDER=whop`: `POST /wallet/deposit` makes a Whop checkout
+  for exactly the amount (`checkoutId` + `checkoutUrl`). The web embeds it in Add funds (card,
+  Apple Pay, Google Pay; `@whop/elements`); iOS opens the hosted page in a web view. Only the
+  signed `payment.succeeded` webhook (`POST /webhooks/whop`) credits, once, on the pre-tax
+  subtotal. Refunds and disputes from Whop take the money back out and hold the account.
+- **Withdrawals paid automatically to the player's own bank.** `PAYOUTS_PROVIDER=whop`: the player
+  saves a US bank once (`PUT /me/payout-account/bank`, re-auth, emailed); Whop recipient payouts,
+  no Whop account needed. `POST /wallet/withdrawals` quotes and sends at once (idempotent per
+  withdrawal, retried by the jobs tick); `GET /wallet/withdrawals/quote` shows Whop's fee first.
+  Returned payouts put the money back.
+- **Removed**: NMI card fields, Coinflow (checkout, KYC, payouts), the Altitude USDC rail (watcher,
+  exact amounts, linked wallets, USDC payouts, `ops usdc:*`), the SSN step, `X-Rip-Card-Form`.
+  Tables and records stay. KYC is `manual` or `fake`.
+- **Cleanup**: Redis/Postgres/Railway/Expo leftovers, the web parity harness and art preview, dead
+  CSS, unused core functions, `prettier`, old QA screenshots and docs. TestFlight (Beta) builds
+  no longer ship the unlicensed dev photos.
+- Launch: `tools/launch/whop-on.sh` (production stays on USDC until then). See TODO-payments.md.
+
 ## Details at the first deposit; ID checks on their own provider
 
 - The first deposit collects the legal name, birthday and home address (`409 IDENTITY_DETAILS_REQUIRED`

@@ -4,7 +4,7 @@ Digital pack rips backed by real, vaulted fragrances. Buy a pack, rip it, get
 a real bottle: vault it, sell it back at a decaying share of fair market value,
 or ship it. Colognes first; categories are plug-ins.
 
-- `apps/web`: the web app (Vite + React), app.ripwildcard.com. A screen-for-screen port of the iOS app ([porting brief](apps/web/PORTING.md)); launches first
+- `apps/web`: the web app (Vite + React), app.ripwildcard.com. A screen-for-screen port of the iOS app; launches first
 - `apps/ios`: SwiftUI iOS app
 - `apps/api`: Fastify API server. The contract is [`docs/api-contract.md`](docs/api-contract.md)
 - `apps/site`: the marketing site, ripwildcard.com (static, Cloudflare Pages)
@@ -16,7 +16,6 @@ or ship it. Colognes first; categories are plug-ins.
 ## Setup (macOS)
 
 ```sh
-brew install redis && brew services start redis
 npm i -g pnpm@10 --prefix ~/.local     # corepack can't write /usr/local here; ~/.local/bin is on PATH
 pnpm install
 cp .env.example .env                    # then fill SESSION_SECRET and SEED_ENCRYPTION_KEY:
@@ -79,9 +78,9 @@ first on `PATH`) and the Workers Paid plan on the account. The API refuses to st
 |---|---|
 | `GEOIP_PROVIDER=cloudflare`, `ORIGIN_SECRET` | Location comes from Cloudflare (the Worker sets the headers). Requests without the secret get `403`. `/health` and `/health/ready` are exempt. |
 | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM` | Login and reset codes are emailed, never logged. Register the sender with Apple (Sign in with Apple for Email Communication) or codes won't reach Hide My Email addresses. |
-| `PAYMENTS_PROVIDER=coinflow` + `COINFLOW_*` | Fake payments are refused in production. |
+| `PAYMENTS_PROVIDER=whop` (or `none`) + `WHOP_*` | Fake payments are refused in production. |
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | Deleting an account revokes its Apple token. |
-| `WEB_ORIGINS`, `COINFLOW_RETURN_URL_WEB` | The web app's origin (CORS, cookie CSRF check) and where Coinflow sends web users back. |
+| `WEB_ORIGINS`, `WHOP_RETURN_URL_WEB` | The web app's origin (CORS, cookie CSRF check) and where Whop's checkout sends web users back. |
 | `GOOGLE_IOS_CLIENT_ID`, `GOOGLE_CLIENT_IDS` | Optional; the iOS and web OAuth clients. Unset turns Google sign-in off. |
 | `INVITE_ONLY` | `true` for the invite-only launch: only emails added with `ops invite:add` / `invite:import` can sign up. |
 | `REVIEW_ACCOUNT_EMAIL`, `REVIEW_ACCOUNT_CODE` | Optional; App Review's account signs in with a fixed code. `REVIEW_ACCOUNT_PASSWORD` is read by `pnpm db:seed`, which creates the account. |
@@ -99,9 +98,6 @@ with `tools/images/upload.sh`.
 pnpm --filter @rip/api dev        # API on :4000
 pnpm --filter @rip/web dev        # app on http://localhost:5173 (signs in against the local API)
 ```
-
-`apps/web/parity/` compares the web app with the iOS app screen by screen (simulator vs WebKit,
-same data): see [`apps/web/PORTING.md`](apps/web/PORTING.md).
 
 ## Checks
 
@@ -122,26 +118,18 @@ pnpm lint && pnpm typecheck && pnpm test   # each test file gets a fresh SQLite 
 
 ## Payments
 
-`PAYMENTS_PROVIDER=fake` settles deposits instantly. `coinflow` asks Coinflow for a hosted checkout
-link per deposit (`apps/api/src/coinflow.ts`, bound to the deposit, the user and the device's IP);
-the app shows it in a web view (cards + Apple Pay, `apps/ios/Rip/Features/Wallet/CoinflowCheckout.swift`)
-and then checks `GET /wallet/deposits/:id` until Coinflow's `Settled` webhook (`POST /webhooks/coinflow`,
-`apps/api/src/coinflow-webhook.ts`) has credited it. The webhook credits only the exact subtotal in USD
-(a mismatch raises a critical `DEPOSIT_AMOUNT_MISMATCH` alert), keeps a deposit open after a declined
-card so another card can pay it, refunds a second payment for the same deposit, and raises critical
-alerts for chargebacks and dashboard refunds. Deposits are $10 to $10,000.
+Whop is the only processor (see [TODO-payments.md](TODO-payments.md)). `PAYMENTS_PROVIDER=fake`
+settles deposits instantly; `none` closes them; `whop` makes a Whop checkout per deposit
+(`apps/api/src/whop.ts`): the web embeds it (`WhopCheckout.tsx`), iOS opens the hosted page in a web
+view (`HostedCheckout.swift`), and only Whop's signed `payment.succeeded` webhook
+(`POST /webhooks/whop`, `apps/api/src/whop-webhook.ts`) credits it, once, on the pre-tax subtotal.
+Refunds and disputes take the money back out. Deposits are $10 to $10,000. Needs `WHOP_API_KEY`,
+`WHOP_ACCOUNT_ID` and `WHOP_WEBHOOK_SECRET` (`WHOP_ENV=sandbox` against sandbox.whop.com).
 
-Needs `COINFLOW_API_KEY`, `COINFLOW_MERCHANT_ID` and `COINFLOW_WEBHOOK_KEY` (`COINFLOW_ENV=sandbox` until
-live). Webhooks are accepted with either the `Coinflow-Signature` HMAC or the validation key as the
-`Authorization` header. Checkout links only open from the IP they were made for: in development the
-API swaps a localhost IP for the machine's public one. Sandbox test card `4242 4242 4242 4242`, CVV
-`123`, any ZIP succeeds; ZIP `99999` is declined.
-
-Withdrawals (off until `WITHDRAWALS_ENABLED=true`) use `PAYOUTS_PROVIDER=coinflow` (and `KYC_PROVIDER`,
-which follows it unless set): Coinflow's KYC on the legal details from the first deposit plus the SSN's
-last four (`POST /me/identity/session`), a bank account or debit
-card linked on Coinflow's hosted page (`POST /me/payout-account/link`), and `ops wd:send <id>` to pay
-out from the Coinflow balance. Everything still open is in [TODO-payments.md](TODO-payments.md).
+Withdrawals: `PAYOUTS_PROVIDER=whop` sends a Whop recipient payout to the bank the player saved in
+the app (`PUT /me/payout-account/bank`) as soon as they withdraw, after the ID check
+(`KYC_PROVIDER=manual`: ops record it with `ops user:kyc`) and the play-through rule. `manual`:
+ops pay by hand and record it with `ops wd:pay`.
 
 ## iOS app (`apps/ios`)
 
@@ -162,6 +150,5 @@ xcodebuild -project Rip.xcodeproj -scheme Rip -destination 'platform=iOS Simulat
 - Screenshot/QA launch flags (Debug + mock only): `DEMO_SCREEN=packs|pack|rip|collection|wallet|profile|fairness|…`,
   `DEMO_PACK=<slug>`, `DEMO_RARITY=common|uncommon|rare|epic|legendary`, `DEMO_SHEET=…`; the full list
   is at the top of `apps/ios/Rip/App/Demo.swift`. Pass them with `SIMCTL_CHILD_` prefixes to
-  `xcrun simctl launch`. Every screen at once: `apps/ios/scripts/sweep.sh`, or the screen tour
-  (see [docs/qa/2026-11-21-ui-polish.md](docs/qa/2026-11-21-ui-polish.md)).
+  `xcrun simctl launch`. Every screen at once: the screen tour (`RipUITests/ScreenTourUITests.swift`).
 - `FairnessVerifier.swift` re-runs the server's draw with CryptoKit; tests pin it to vectors from node:crypto.

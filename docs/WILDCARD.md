@@ -235,7 +235,7 @@ pnpm + turbo monorepo, TypeScript everywhere except iOS.
 |---|---|
 | `apps/api` | Fastify API, drizzle ORM, Postgres. Contract: `docs/api-contract.md` |
 | `apps/api/deploy` | Cloudflare Worker that fronts the API Container; cron; passes env through |
-| `apps/web` | Vite + React SPA, a screen-for-screen port of iOS (`PORTING.md`, `parity/` compares screenshots) |
+| `apps/web` | Vite + React SPA, a screen-for-screen port of iOS |
 | `apps/ios` | SwiftUI, iOS 18+, Swift 6, XcodeGen; Metal shaders for the vault opening |
 | `apps/site` | Static marketing site + waitlist function (Pages + KV `WAITLIST`) |
 | `packages/core` | Ledger, pack engine, fairness, buyback, compliance, payments, shipping (no category code) |
@@ -342,7 +342,7 @@ API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI san
 - Holo design (2026-11-17, commit a7158bd on `site/holo-landing`): card logo, Archivo wide + Inter, holo
   gradient, separate phone (swipe packs, sticky join bar) and desktop (split hero, 4-up packs) layouts.
   Pack tops/values come from `docs/fragrance-catalog.json`; sell-back copy from `buyback/policy.ts`.
-  Logo source: `apps/site/brand/wildcard-card-source.png`.
+  Logo source: `brand/wildcard-kit-v1/01_Logo/PNG/Wildcard_Logo_Holo_2048.png`.
 - No bottle photos or example odds on the site any more (dev screenshots moved to `apps/site/img/raw/`).
 - Open: launch-day copy ("Request an invite",
   "Sign in", drop "on iPhone"); operator name in the footer; Refund and Shipping policy pages are drafted

@@ -7,21 +7,14 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Why Wildcard will struggle to grow (fix before pushing for users)
 
-1. **Adding money is hard.** The only way in is USDC on Solana (cards are off: `PAYMENTS_PROVIDER=none`).
-   Most people have never bought USDC. Cash App can send it, but reportedly caps it around
-   $2k/day, and nobody has tested a Cash App → Wildcard transfer yet.
-2. **"Send exactly $50.40" confuses people.** (Wallet users can now link their wallet and skip it; Cash App users can't.) Cash App sends carry no memo or reference, so each
-   deposit gets a unique amount (the dollar above the request plus 1–99 cents) and the watcher
-   matches on it. Testers already asked for "a better way to distinguish accounts". Wrong amount,
-   a fee taken out, or a send after 72 h → not credited until a person fixes it.
-3. **The exact-amount trick runs out of room.** Each whole-dollar amount has 99 cent slots, and a
-   slot stays reserved for 72 h. With deposits bunched on $25 / $50 / $100:
-   - ~100 deposits a day near $50 already push new ones to $52–53;
-   - ~1,000 a day push people to send around $80 for a "$50" deposit;
-   - past ~9,900 deposits near one amount in 72 h, Add funds fails (`allocateUniqueAmount` gives up after 100 dollars).
-4. **Money out and exceptions are by hand.**
-   - Every withdrawal is sent manually from Altitude, then recorded with `ops wd:pay`.
-   - Every unmatched deposit (`usdc:credit`) and every refund is also by hand.
+1. **Whop isn't switched on yet.** It's built (branch `feat/whop`, 2026-12-07): card, Apple Pay and
+   Google Pay in Whop's checkout, and withdrawals paid automatically to the player's own bank. Until
+   `tools/launch/whop-on.sh` runs, production still takes USDC only. Never run live: a real deposit,
+   a real payout, a refund and a dispute through Whop.
+2. ~~"Send exactly $50.40" confuses people.~~ Gone with USDC: Whop's checkout charges the amount asked for.
+3. ~~The exact-amount trick runs out of room.~~ Gone with USDC.
+4. **Exceptions are by hand.**
+   - ID checks are manual (`ops user:kyc`), by email, before a player's first withdrawal.
    - Shipping is manual (`ops ship:*`).
    - One person reads the alert emails. This doesn't scale past a few dozen active players.
 5. **One server, one writer.**
@@ -33,36 +26,28 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
    - Revisit with real traffic numbers, or move back to a managed Postgres on a paid plan.
 6. **No App Store app.** iOS is TestFlight only. App Review is blocked on the legal opinion (5.3 gambling), licensed photos, the authenticity process, and an organization account.
 7. **Legal and regulatory unknowns.** No counsel opinion yet on:
-   - money transmission (balances plus USDC payouts);
+   - money transmission (balances plus payouts to players' banks);
    - NC G.S. 14-306.4 and other states' sweepstakes and gambling law;
    - the player-chosen Steady / Classic / Wild risk level;
-   - Cash App / Coinbase terms;
-   - tax on USDC receipts and sales tax on bottles.
+   - sales tax on bottles (Whop adds and remits sales tax on deposits).
 
    Any of these can force blocking states or changing the product.
 8. **Inventory isn't real yet.** The bottles behind each pack's pool aren't bought or stored. There's no authentication process for incoming stock, and the photos aren't licensed.
 
 ## Money in (deposits)
 
-- [x] ~~Wallet users had to send an exact odd amount.~~ Fixed 2026-11-25: link a wallet once by signing a message (web + iOS); any amount sent from it credits automatically.
-- [ ] Cash App and exchange senders still need the exact amount (they send from shared wallets and can't sign). Real fix: per-player deposit addresses, or a provider with references/memos.
-- [ ] Linking from iOS opens Phantom/Solflare's in-app browser; never tried with a real wallet app. Neither has the web flow with a real Phantom extension (tested with a stand-in wallet that signs with a real key).
-- [ ] First real USDC deposit never done. Unknowns:
-  - does Cash App accept Altitude's vault address? If not, switch to `USDC_DISPLAY=ata`;
-  - does Cash App take a network fee out of the amount, so it arrives short and goes unmatched?
-- [ ] Card deposits are off: the NMI / PayKings application, live keys and webhook are all pending. Coinflow isn't signed: no merchant account and no MSA.
-- [ ] Apple Pay / Google Pay and 3-D Secure aren't built for NMI; the iOS card path is still Coinflow. *(from TODO-payments.md)*
-- [ ] Disputes and chargebacks: there's only an alert. There's no automatic clawback, because the ledger can't go negative and no receivable account exists. *(from TODO-payments.md)*
-- [ ] A refund of a credited deposit made from a processor dashboard doesn't debit the balance. *(from TODO-payments.md)*
+- [x] ~~Exact-amount USDC deposits, linked wallets, Cash App unknowns.~~ USDC, NMI and Coinflow were removed 2026-12-07: Whop is the only rail.
+- [ ] Whop live checks never done: a real card and Apple Pay deposit (web and iOS), the webhook reaching `/webhooks/whop`, a refund and a dispute from the Whop dashboard.
+- [ ] Apple Pay on the web needs app.ripwildcard.com registered for Apple Pay in Whop's dashboard; not done.
+- [ ] Old iOS builds (TestFlight 11 and before) open Whop's hosted page in the old Coinflow sheet: works, but upload a new build.
+- [x] ~~Refunds and chargebacks only alerted.~~ A Whop refund or dispute now takes the money back out of the balance (a receivable if it was spent) and holds the account.
 - [ ] Stolen-card loop (top up → rip → sell back → withdraw): only narrowed by the play-through rule and KYC. Counsel hasn't weighed in.
 - [ ] Deposit presets ($25 / 50 / 100 / 250) don't fit pack prices ($15, $500). *(from TODO.md)*
-- [ ] Solana RPC is the public, rate-limited endpoints (Helius optional and unset): the watcher can stall under load.
 
 ## Money out (withdrawals)
 
-- [ ] USDC payouts are sent by hand from Altitude. The first $10 test withdrawal plus `wd:pay` has never been run.
-- [ ] Bank payouts are manual. Coinflow payouts aren't set up.
-- [ ] KYC is `manual` (no vendor), and age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
+- [ ] Whop recipient payouts (to the player's bank, no Whop account) never run live. Payouts come out of Whop's balance for the business: if it runs dry, a withdrawal waits and `WITHDRAWAL_PAYOUT_STUCK` fires after an hour.
+- [ ] KYC is `manual` (no vendor), and age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough. Whop's own KYC needs a Whop account per player (a connected account), so it isn't used.
 - [ ] The review account's $1,000 came through the fake provider. Fund it with a promo grant and block it from withdrawals. *(from TODO.md, not re-checked)*
 
 ## Data and infrastructure
@@ -93,7 +78,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Apps (web and iOS)
 
-- [ ] iOS: no TestFlight build with USDC, D1, the categories or browse-first sign-up (2026-11-25). Before April 2027 it must build with the Xcode 27 SDK.
+- [ ] iOS: no TestFlight build with Whop, D1, the categories or browse-first sign-up (2026-12-07). Before April 2027 it must build with the Xcode 27 SDK.
 - [ ] The web port isn't at pixel parity yet. *(from TODO.md)*
 - [ ] AR is off behind a flag: never checked on a real iPhone, and no Android AR.
 - [ ] Nobody has listened to the sound.

@@ -1,4 +1,4 @@
-/** Small pieces the wallet and shipping screens share: SwiftUI's `.alert` and opening Coinflow's hosted pages. */
+/** Small pieces the wallet and shipping screens share: SwiftUI's `.alert` and opening a link in a new tab. */
 import { useEffect, useRef } from 'react';
 import { PrimaryButton, trapTab } from '../../design/components';
 import './wallet.css';
@@ -35,7 +35,7 @@ export function Alert({ title, message, onDismiss }: { title: string; message: s
 }
 
 /**
- * Coinflow's hosted pages (ID check, bank link) open in a new tab and come back to /wallet/return.
+ * A page outside the app (a verification link, the manual-payouts email) opens in a new tab.
  * When the browser blocks the tab (it was opened after an await), go there in this one instead.
  */
 export function openHosted(url: string): void {

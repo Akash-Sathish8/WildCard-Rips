@@ -4,7 +4,7 @@
  * when the balance is short.
  *
  * Deep links: `?sheet=odds` opens Choose your volatility, `?sheet=fairness` how pulls are
- * verified, `?sheet=pay` the payment. `?resume=open` (where Coinflow's checkout comes back to)
+ * verified, `?sheet=pay` the payment. `?resume=open` (where Whop's checkout comes back to)
  * opens the pack once the balance covers it, but only for a "Pay and rip" this tab paid for
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
  */
@@ -101,7 +101,7 @@ export default function PackDetailView() {
   }, [afterGate, ready, detail, rippable, app.balance, price]);
   const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip'));
 
-  // Back from Coinflow: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
+  // Back from Whop's checkout: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
     // A bare ?resume=open (a shared link, or a payment that wasn't credited here): drop it; Rip pack is a tap.
     if (!resume) {

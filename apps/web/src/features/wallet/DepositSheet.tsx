@@ -1,25 +1,23 @@
 /**
  * OWNER: wallet. Port of DepositSheet (apps/ios/Rip/Features/Wallet/WalletView.swift): presets and a
- * custom amount, POST /wallet/deposit, then either the processor's card fields in the sheet (NMI:
- * tokenize, then POST /wallet/deposits/:id/pay) or its hosted checkout as a full-page redirect
- * (Coinflow, back at /wallet/return). The fake provider settles on the spot. The first deposit asks
- * for the legal name, birthday and home address first (IDENTITY_DETAILS_REQUIRED), then carries on.
- * USDC (the wallet's depositMethods includes 'usdc'): the server picks a unique exact amount and the
- * sheet shows what to send and where (UsdcDeposit), until the transfer is credited.
+ * custom amount, POST /wallet/deposit, then Whop's checkout embedded in the sheet (WhopCheckout:
+ * card, Apple Pay, Google Pay). Paying ends on /wallet/return, which waits for the webhook to credit
+ * the deposit. The fake provider settles on the spot. The first deposit asks for the legal name,
+ * birthday and home address first (IDENTITY_DETAILS_REQUIRED), then carries on.
  */
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
 import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
-import { CardFields, type CardFieldsHandle } from './CardFields';
-import type { CardForm, DepositMethod, UsdcInstructions, Wallet } from '../../api/types';
-import { LinkedUsdcDeposit, UsdcDeposit } from './UsdcDeposit';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
 import { missingDetails, type IdentityDetail } from './identityDetails';
 import './wallet.css';
+
+// Only loads Whop's code (and its hosted script) once a checkout is shown.
+const WhopCheckout = lazy(() => import('./WhopCheckout'));
 
 export interface DepositSheetProps {
   open: boolean;
@@ -51,12 +49,24 @@ type DetailsRequest = { missing: IdentityDetail[]; resume: () => void };
 
 export function DepositSheet(props: DepositSheetProps) {
   const [details, setDetails] = useState<DetailsRequest | null>(null);
+  // The checkout needs the room: the sheet grows to the large detent while it shows.
+  const [checkingOut, setCheckingOut] = useState(false);
+  const { onExited } = props;
   // A fresh sheet (amount, key, errors) every time it opens, like a SwiftUI sheet's @State.
   return (
     <>
-      <Sheet open={props.open} onClose={props.onClose} onExited={props.onExited} label={props.title ?? 'Add funds'}>
+      <Sheet
+        open={props.open}
+        onClose={props.onClose}
+        onExited={() => {
+          setCheckingOut(false);
+          onExited?.();
+        }}
+        label={props.title ?? 'Add funds'}
+        detent={checkingOut ? 'large' : undefined}
+      >
         <div className="ios-sheet">
-          <DepositGate {...props} askDetails={setDetails} />
+          <DepositGate {...props} askDetails={setDetails} onCheckout={() => setCheckingOut(true)} />
         </div>
       </Sheet>
       <IdentityDetailsSheet
@@ -73,9 +83,11 @@ export function DepositSheet(props: DepositSheetProps) {
 }
 
 /** No payment processor yet (the API's PAYMENTS_PROVIDER=none): say so instead of asking for an amount. */
-function DepositGate(props: DepositSheetProps & { askDetails: (request: DetailsRequest) => void }) {
+type BodyProps = DepositSheetProps & { askDetails: (request: DetailsRequest) => void; onCheckout: () => void };
+
+function DepositGate(props: BodyProps) {
   const flags = useQuery({ queryKey: ['wallet-flags'], queryFn: () => api.wallet(), staleTime: 60_000 });
-  if (flags.data?.depositsEnabled !== false) return <DepositBody {...props} methods={flags.data?.depositMethods} wallet={flags.data} />;
+  if (flags.data?.depositsEnabled !== false) return <DepositBody {...props} />;
   const title = props.title ?? 'Add funds';
   return (
     <>
@@ -107,39 +119,17 @@ function DepositBody({
   resumeTo,
   title = 'Add funds',
   askDetails,
-  methods,
-  wallet,
-}: DepositSheetProps & { askDetails: (request: DetailsRequest) => void; methods?: DepositMethod[]; wallet?: Wallet }) {
+  onCheckout,
+}: BodyProps) {
   const app = useApp();
-  // Wallets the player linked: sending from them needs no exact amount.
-  const linked = wallet?.linkedWallets ?? [];
-  const [exactInstead, setExactInstead] = useState(false);
-  const [linking, setLinking] = useState(false);
-  // Older APIs don't list methods: cards only, and the request carries no method.
-  const [method, setMethod] = useState<DepositMethod | undefined>(methods?.[0]);
-  useEffect(() => {
-    if (method === undefined && methods?.length) setMethod(methods[0]);
-  }, [methods, method]);
-  // A USDC deposit waiting for its transfer: what to send and where.
-  const [usdc, setUsdc] = useState<{ depositId: string; usdc: UsdcInstructions } | null>(null);
-  const usdcRef = useRef(usdc);
-  usdcRef.current = usdc;
-  const credited = useRef(false);
-  // Closed before the transfer landed: keep watching, so the balance updates by itself.
-  useEffect(
-    () => () => {
-      if (usdcRef.current && !credited.current) app.watchDeposit(usdcRef.current.depositId);
-    },
-    [app],
-  );
   const [amount, setAmount] = useState<Cents>(fixedAmount ?? 10_000n);
   const [custom, setCustom] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [paidAwaitingCredit, setPaidAwaitingCredit] = useState(false);
-  // Card fields for this deposit (NMI), once the server has made the deposit.
-  const [card, setCard] = useState<{ form: CardForm; depositId: string } | null>(null);
-  const cardFields = useRef<CardFieldsHandle>(null);
+  // Whop's checkout for this deposit, once the server has made it.
+  const [checkout, setCheckout] = useState<{ id: string; depositId: string } | null>(null);
+  const [paying, setPaying] = useState(false);
   // One key per amount: a retry of the same amount reuses it, so the server never takes it twice.
   const key = useRef(newIdempotencyKey('deposit'));
   const alive = useRef(true);
@@ -164,7 +154,6 @@ function DepositBody({
   };
 
   const finish = (balance: Cents) => {
-    credited.current = true;
     setWorking(false);
     app.applyBalance(balance);
     onPaid?.(balance);
@@ -190,49 +179,30 @@ function DepositBody({
     app.watchDeposit(id);
   };
 
-  /** Card fields showing: tokenize the card, charge it for this deposit. A decline keeps the deposit open. */
-  const payWithCard = async () => {
-    if (!card) return;
-    setWorking(true);
-    setError(null);
-    try {
-      const { token, cardholderName, billingZip } = await cardFields.current!.tokenize();
-      const res = await api.payDeposit(card.depositId, token, { cardholderName, billingZip });
-      if (res.deposit.status === 'succeeded') return finish(cents(res.balanceCents));
-      return await waitForCredit(card.depositId);
-    } catch (e) {
-      fail(e instanceof Error ? e.message : FAILED);
-    }
-  };
-
   const submit = async () => {
-    if (card) return payWithCard();
     setWorking(true);
     setError(null);
     try {
-      const res = await api.deposit(amount.toString(), key.current, methods ? method : undefined);
+      const res = await api.deposit(amount.toString(), key.current);
       switch (res.deposit.status) {
         case 'succeeded':
           return finish(cents(res.balanceCents));
-        case 'pending':
-          if (res.usdc) {
-            setUsdc({ depositId: res.deposit.id, usdc: res.usdc });
-            setWorking(false);
-            return;
-          }
-          if (res.cardForm) {
-            // The amount is fixed now: the card fields charge this deposit.
-            setCard({ form: res.cardForm, depositId: res.deposit.id });
-            setWorking(false);
-            return;
-          }
-          if (!res.checkoutUrl) return await waitForCredit(res.deposit.id);
-          // Coinflow binds the link to this browser's IP: open it here, full page. /wallet/return picks it up.
+        case 'pending': {
+          // Nothing to pay any more (an earlier try paid it): wait for the credit.
+          if (!res.checkoutId && !res.checkoutUrl) return await waitForCredit(res.deposit.id);
+          // Paying ends on /wallet/return (a full page load), which resumes from here.
           savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
           // "Pay and rip": the pack page may open the box once /wallet/return sees this deposit credited.
           if (resumeTo) saveResumeToken(res.deposit.id, resumeTo);
-          window.location.assign(res.checkoutUrl);
+          if (!res.checkoutId) {
+            window.location.assign(res.checkoutUrl!);
+            return;
+          }
+          setWorking(false);
+          setCheckout({ id: res.checkoutId, depositId: res.deposit.id });
+          onCheckout();
           return;
+        }
         default:
           key.current = newIdempotencyKey('deposit');
           return fail(FAILED);
@@ -249,49 +219,33 @@ function DepositBody({
     }
   };
 
-  /** Link a wallet: the link page asks the wallet to sign (here, or inside the wallet app on a phone). */
-  const linkWallet = async () => {
-    setLinking(true);
-    setError(null);
-    try {
-      const { url } = await api.startWalletLink();
-      window.location.assign(url);
-    } catch (e) {
-      setLinking(false);
-      if (e instanceof ApiError && e.code === 'IDENTITY_DETAILS_REQUIRED') {
-        askDetails({ missing: missingDetails(e.details.missing, app.user), resume: () => void linkWallet() });
-        return;
-      }
-      setError(e instanceof Error ? e.message : 'Something went wrong. Try again.');
-    }
-  };
+  const locked = working || paidAwaitingCredit;
 
-  const locked = working || paidAwaitingCredit || card !== null;
-
-  if (method === 'usdc' && linked.length > 0 && wallet?.usdcReceive && fixedAmount === undefined && !exactInstead && !usdc) {
+  if (checkout) {
     return (
       <>
-        <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>Close</GlassButton>} />
-        <div className="ios-sheet-body">
-          <LinkedUsdcDeposit
-            receive={wallet.usdcReceive}
-            from={linked.map((w) => w.address)}
-            startBalance={cents(wallet.balanceCents)}
-            onCredited={finish}
-            onExact={() => setExactInstead(true)}
-            onClose={onClose}
-          />
-        </div>
-      </>
-    );
-  }
-
-  if (usdc) {
-    return (
-      <>
-        <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>Close</GlassButton>} />
-        <div className="ios-sheet-body">
-          <UsdcDeposit depositId={usdc.depositId} usdc={usdc.usdc} requested={amount} onCredited={finish} onClose={onClose} />
+        <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>{paying ? 'Close' : 'Cancel'}</GlassButton>} />
+        <div className="ios-sheet-body deposit-checkout">
+          <p className="t-subheadline secondary" style={{ margin: 0 }}>
+            {formatMoney(amount)} to your balance, plus sales tax where it applies.
+          </p>
+          <Suspense
+            fallback={
+              <div className="deposit-checkout-loading" aria-live="polite">
+                <span className="spinner" aria-hidden="true" />
+              </div>
+            }
+          >
+            <WhopCheckout
+              checkoutId={checkout.id}
+              email={app.user?.email}
+              onPaid={() => {
+                setPaying(true);
+                // The redirect to /wallet/return normally follows; keep watching in case it doesn't.
+                app.watchDeposit(checkout.depositId);
+              }}
+            />
+          </Suspense>
         </div>
       </>
     );
@@ -324,16 +278,7 @@ function DepositBody({
             {breakdown.footnote && <p className="ios-sheet-note">{breakdown.footnote}</p>}
           </div>
         )}
-        {methods && methods.length > 1 && !card && (
-          <div className="deposit-methods" role="radiogroup" aria-label="Pay with">
-            {methods.map((m) => (
-              <SecondaryButton key={m} type="button" compact role="radio" aria-checked={method === m} aria-pressed={method === m} disabled={locked} onClick={() => setMethod(m)}>
-                {m === 'usdc' ? 'USDC' : 'Card'}
-              </SecondaryButton>
-            ))}
-          </div>
-        )}
-        {fixedAmount === undefined && !card && (
+        {fixedAmount === undefined && (
           <>
             <div className="deposit-presets" role="group" aria-label="Amount">
               {PRESETS.map((p) => (
@@ -367,15 +312,6 @@ function DepositBody({
             />
           </>
         )}
-        {card && (
-          <CardFields
-            ref={cardFields}
-            form={card.form}
-            disabled={working}
-            defaultName={app.user?.legalName ? `${app.user.legalName.first} ${app.user.legalName.last}` : ''}
-            defaultZip={app.user?.address?.postalCode.slice(0, 5) ?? ''}
-          />
-        )}
         {error ? (
           <p className="ios-sheet-error" role="alert">
             {error}
@@ -395,20 +331,9 @@ function DepositBody({
             </>
           ) : (
             <>
-              {method === 'usdc' ? (
-                <>
-                  <p className="t-footnote tertiary" style={{ margin: 0 }}>Pay with USDC on Solana, from Cash App or any wallet.</p>
-                  {wallet?.walletLinking && linked.length === 0 && (
-                    <button type="button" className="usdc-switch t-footnote" disabled={linking} onClick={() => void linkWallet()}>
-                      Using Phantom or another wallet? Link it and skip the exact amount
-                    </button>
-                  )}
-                </>
-              ) : (
-                import.meta.env.DEV && <p className="t-footnote tertiary" style={{ margin: 0 }}>Test mode. No real card is charged.</p>
-              )}
+              <p className="t-footnote tertiary" style={{ margin: 0 }}>Card, Apple Pay or Google Pay.</p>
               <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
-                {fixedAmount === undefined && !card ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
+                {fixedAmount === undefined ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
               </PrimaryButton>
             </>
           )}

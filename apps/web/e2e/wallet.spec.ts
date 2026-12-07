@@ -21,7 +21,7 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: '$100', exact: true }).click();
   await expect(sheet.getByRole('button', { name: '$100', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(sheet.getByText('Test mode. No real card is charged.')).toBeVisible();
+  await expect(sheet.getByText('Card, Apple Pay or Google Pay.')).toBeVisible();
 
   const depositCall = () => page.waitForResponse((r) => r.url().endsWith('/wallet/deposit') && r.request().method() === 'POST');
   const asked = depositCall();

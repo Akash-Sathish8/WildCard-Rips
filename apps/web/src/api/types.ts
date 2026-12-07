@@ -223,27 +223,20 @@ export interface Withdrawal {
   status: 'requested' | 'paid' | 'rejected' | 'returned';
   createdAt: IsoDate;
   decidedAt: IsoDate | null;
-  /** Where it goes. Older APIs: missing (= bank). */
-  payoutMethod?: PayoutMethod;
-  payoutAddress?: string | null;
-  /** A paid USDC withdrawal's Solana transaction. */
-  payoutSignature?: string | null;
 }
 
-/** usdc_solana: USDC to an address the player saved; bank: a bank transfer, details by email. */
-export type PayoutMethod = 'usdc_solana' | 'bank';
-export type DepositMethod = 'usdc' | 'card';
-
-/** What to send for a USDC deposit (the server picks a unique exact amount). */
-export interface UsdcInstructions {
-  network: 'solana';
-  token: 'USDC';
-  mint: string;
-  address: string;
-  /** Exactly what to send, as typed: "50.07". */
-  amount: string;
+/** GET /wallet/withdrawals/quote: Whop's payout fee comes out of the amount. */
+export interface WithdrawalQuote {
   amountCents: CentsString;
-  expiresAt: IsoDate;
+  feeCents: CentsString;
+  receiveCents: CentsString;
+}
+
+/** A US bank account, typed in the app and sent straight to the API (never stored here). */
+export interface BankDetails {
+  routingNumber: string;
+  accountNumber: string;
+  accountType: 'checking' | 'savings';
 }
 
 export interface Wallet {
@@ -255,36 +248,19 @@ export interface Wallet {
   withdrawalsEnabled: boolean;
   /** False while there's no payment processor: Add funds says it opens soon. Missing from older APIs (= open). */
   depositsEnabled?: boolean;
-  /** How Add funds can be paid, in order. Older APIs: missing (= card). */
-  depositMethods?: DepositMethod[];
-  /** Where withdrawals can go. Older APIs: missing (= bank). */
-  payoutMethods?: PayoutMethod[];
-  payoutDestination?: { method: PayoutMethod; address: string | null };
-  /** Whether players can link a Solana wallet (USDC deposits on). Older APIs: missing (= no). */
-  walletLinking?: boolean;
-  /** Wallets this player linked: USDC sent from them is credited at any amount. */
-  linkedWallets?: LinkedWallet[];
-  /** Where USDC goes (for sending from a linked wallet). Null while USDC deposits are off. */
-  usdcReceive?: { network: 'solana'; token: 'USDC'; mint: string; address: string } | null;
-  /** How withdrawals are paid: 'manual' = we send a bank transfer. */
+  /** How withdrawals are paid: 'whop' = to the bank saved here, sent at once; 'manual' = we send a bank transfer. */
   payoutMode?: string;
-  /** Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' = we check it by email. Older APIs: use payoutMode. */
+  /** Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet. */
+  payoutAccount?: { label: string } | null;
+  /** Who checks IDs: 'manual' = we check it by email. */
   kycMode?: string;
   withdrawals: Withdrawal[];
-}
-
-export interface LinkedWallet {
-  address: string;
-  linkedAt: string;
 }
 
 export interface Deposit {
   id: string;
   status: 'pending' | 'succeeded' | 'failed';
   amountCents: CentsString;
-  method?: DepositMethod;
-  /** While a USDC deposit waits for its transfer. */
-  usdc?: UsdcInstructions | null;
 }
 
 export interface ShipQuote {
@@ -332,13 +308,6 @@ export interface Me {
   user: User;
   balanceCents: CentsString;
   fairness: FairnessState;
-}
-
-/** A processor's card fields to show in the Add funds sheet (NMI Collect.js). Public values only. */
-export interface CardForm {
-  provider: string;
-  tokenizationKey: string;
-  scriptUrl: string;
 }
 
 /** GET /me/deletion: what deleting the account gives up. DELETE /me sends balanceCents and items back. */

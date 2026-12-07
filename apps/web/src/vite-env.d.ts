@@ -11,6 +11,8 @@ interface ImportMetaEnv {
   readonly VITE_APPLE_SERVICES_ID?: string;
   /** MapKit JS token (domain-restricted). Unset: the address form has no suggestions. */
   readonly VITE_MAPKIT_TOKEN?: string;
+  /** Whop's checkout: `production` on app.ripwildcard.com, else sandbox (test cards). */
+  readonly VITE_WHOP_ENV?: 'production' | 'sandbox';
 }
 
 interface ImportMeta {

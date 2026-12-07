@@ -1,6 +1,6 @@
 /**
- * The deposit waiting on Coinflow's hosted checkout, kept for this tab across the full-page
- * redirect to Coinflow and back to /wallet/return. Ids only: nothing secret.
+ * The deposit being paid in Whop's checkout, kept for this tab across the full-page load of
+ * /wallet/return that ends it. Ids only: nothing secret.
  */
 export interface PendingDeposit {
   depositId: string;
@@ -41,7 +41,7 @@ export function clearPendingDeposit(): void {
 }
 
 /**
- * "Pay and rip" across Coinflow's redirect: the pack page opens the box by itself only when this
+ * "Pay and rip" across the checkout's redirect: the pack page opens the box by itself only when this
  * tab started that payment and /wallet/return saw it credited. A bare `?resume=open` link (someone
  * else's, or a stale one) never buys anything without a tap.
  */
@@ -99,4 +99,13 @@ export function clearResumeToken(): void {
   } catch {
     // Nothing to clear.
   }
+}
+
+/**
+ * What Whop's checkout says on the way back: it adds `status` (succeeded, failed or canceled) to
+ * /wallet/return. Only the webhook credits a deposit; this only says what to show while it lands.
+ */
+export function checkoutOutcome(search: string): 'succeeded' | 'failed' | 'canceled' | null {
+  const status = new URLSearchParams(search).get('status');
+  return status === 'succeeded' || status === 'failed' || status === 'canceled' ? status : null;
 }

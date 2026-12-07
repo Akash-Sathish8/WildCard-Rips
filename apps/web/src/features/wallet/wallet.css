@@ -257,70 +257,6 @@ button.ig-row:active:not(:disabled) {
   white-space: nowrap;
 }
 
-/* NMI's card fields (Collect.js frames) styled like the sheet's other fields. */
-.card-fields {
-  position: relative;
-  display: grid;
-  gap: 8px;
-}
-.card-fields.disabled {
-  opacity: 0.6;
-  pointer-events: none;
-}
-.card-fields-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.card-fields-row.three {
-  grid-template-columns: 1.2fr 1fr 1fr;
-}
-.card-field {
-  height: 48px;
-  padding: 0 14px;
-  border-radius: var(--radius);
-  /* Like the sheet's other fields (iOS surfaceCard). */
-  background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  display: flex;
-  align-items: center;
-}
-.card-field:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--focus-ring);
-}
-.card-field iframe {
-  width: 100% !important;
-  height: 28px !important;
-  /* NMI's frame documents are light-scheme. Matching that on the frame keeps the browser from
-     painting an opaque white backdrop behind them (it does when the schemes differ), so the
-     frames are transparent on our dark field and their text (CardFields.tsx css) is light. */
-  color-scheme: light;
-}
-/* Name and ZIP: our own inputs, drawn like the frames beside them. */
-.card-input {
-  width: 100%;
-  min-width: 0;
-  border: 0;
-  color: var(--text-primary);
-  font-size: 17px;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  outline: none;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.card-input::placeholder {
-  color: var(--text-tertiary);
-}
-.card-input:focus-visible {
-  box-shadow: inset 0 0 0 1.5px var(--hairline-strong);
-}
-.card-fields-spinner {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  color: var(--text-tertiary);
-}
-
 /* ---------------------------------------------------------------- Alert (SwiftUI .alert) */
 
 .ios-alert-backdrop {
@@ -359,7 +295,7 @@ button.ig-row:active:not(:disabled) {
   border-radius: 999px;
 }
 
-/* ---------------------------------------------------------------- Return from Coinflow */
+/* ---------------------------------------------------------------- Back from Whop's checkout */
 
 .wallet-return {
   min-height: 100dvh;
@@ -452,7 +388,7 @@ button.ig-row:active:not(:disabled) {
   align-self: stretch;
 }
 
-/* ---------------------------------------------------------------- USDC deposit */
+/* ---------------------------------------------------------------- Choice rows (account type) */
 
 .deposit-methods {
   display: grid;
@@ -467,173 +403,13 @@ button.ig-row:active:not(:disabled) {
 .deposit-methods .btn[aria-checked='true'] {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
-.usdc-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.usdc-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.usdc-label {
-  font-size: var(--text-footnote);
-  line-height: var(--lh-footnote);
-  color: var(--text-secondary);
-}
-.usdc-value-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.usdc-amount {
-  flex: 1;
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-.usdc-unit {
-  font-size: var(--text-headline);
-  color: var(--text-secondary);
-}
-.usdc-address {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-subheadline);
-  line-height: 1.45;
-  /* A Solana address has no spaces: let it wrap anywhere instead of overflowing on small phones. */
-  overflow-wrap: anywhere;
-  word-break: break-all;
-  color: var(--text-secondary);
-}
-.usdc-address strong {
-  color: var(--text-primary);
-  font-weight: 700;
-}
-.usdc-copy {
-  flex: none;
-  min-height: 36px;
-  min-width: 64px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: var(--text-subheadline);
-  font-weight: 600;
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-.usdc-hint,
-.usdc-warning {
-  margin: 0;
-  font-size: var(--text-footnote);
-  line-height: var(--lh-footnote);
-  color: var(--text-secondary);
-}
-.usdc-warning {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-.usdc-qr {
-  display: none;
-}
-/* A QR code helps on a computer (scan it with the phone's wallet); on the phone itself it's useless. */
-@media (min-width: 768px) {
-  .usdc-qr {
-    display: block;
-    align-self: center;
-    width: 168px;
-    height: 168px;
-    padding: 8px;
-    border-radius: 12px;
-    background: #fff;
-  }
-  .usdc-qr svg {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-}
-.usdc-steps {
-  margin: 0;
-  padding-left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: var(--text-subheadline);
-  line-height: var(--lh-subheadline);
-  color: var(--text-secondary);
-}
-.usdc-steps strong {
-  color: var(--text-primary);
-}
-.usdc-status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 0;
-  font-size: var(--text-subheadline);
-  color: var(--text-secondary);
-  text-align: center;
-}
-.spinner.small {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
 
-/* Link a wallet (/link-wallet) and sending from a linked wallet (Add funds). */
-.link-wallet {
-  padding: 24px;
+/* Whop's checkout in the Add funds sheet (its frame sizes itself). */
+.deposit-checkout {
+  min-height: 420px;
 }
-.link-wallet-card {
-  width: min(420px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  text-align: center;
-}
-.link-wallet-card h1 {
-  margin: 0;
-  font-size: 24px;
-}
-.link-wallet-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.link-wallet-list .btn span {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-.link-wallet-icon {
-  border-radius: 6px;
-}
-.link-wallet-done {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  color: var(--accent, #39ff7a);
-}
-.usdc-linked-from {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.usdc-switch {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: inherit;
-  text-decoration: underline;
-  font: inherit;
-  cursor: pointer;
-  opacity: 0.75;
+.deposit-checkout-loading {
+  display: grid;
+  place-items: center;
+  min-height: 320px;
 }

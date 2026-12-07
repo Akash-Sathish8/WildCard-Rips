@@ -1,8 +1,13 @@
 /**
- * Port of apps/ios/Rip/Features/Wallet/Withdraw.swift: the ID check before the first withdrawal,
- * and the withdrawal itself. Shown only while `withdrawalsEnabled`.
+ * Port of apps/ios/Rip/Features/Wallet/Withdraw.swift: the withdrawal, and the bank it goes to.
+ * Shown only while `withdrawalsEnabled`, after the ID check.
+ *
+ * With Whop payouts (`payoutMode` 'whop') the bank is typed here once (routing and account number,
+ * sent straight to the API, never kept in the page) and every withdrawal is sent at once; Whop's
+ * payout fee comes out of the amount, shown before the player confirms. With manual payouts we
+ * confirm the bank by email and send the transfer by hand.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
@@ -10,91 +15,26 @@ import { cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
 import { BankIcon } from './icons';
 import { openHosted } from './ui';
 import { Alert } from '../profile/DeleteAccount';
-import type { PayoutMethod } from '../../api/types';
+import type { BankDetails, WithdrawalQuote } from '../../api/types';
 import './wallet.css';
 
 const MIN_WITHDRAWAL: Cents = 1_000n;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
-/** Coinflow runs it on the sign-up details plus the SSN's last four; some people then get its photo-ID page. */
-export function IdentitySheet({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (ssn: string) => Promise<string | null> }) {
-  const [ssn, setSsn] = useState('');
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const valid = /^\d{4}$/.test(ssn);
-
-  const submit = async () => {
-    setWorking(true);
-    const err = await onSubmit(ssn);
-    setWorking(false);
-    setError(err);
-    if (err === null) onClose();
-  };
-
-  return (
-    <Sheet open={open} onClose={onClose} label="Verify your ID">
-      <div className="ios-sheet">
-        <SheetBar className="wallet-bar" title="Verify your ID" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
-        <form
-          className="ios-sheet-body"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (valid && !working) void submit();
-          }}
-        >
-          <p className="t-subheadline secondary" style={{ margin: 0 }}>
-            We check your ID once, before your first withdrawal.
-          </p>
-          <input
-            className="input"
-            type="password"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            placeholder="Last 4 of your SSN"
-            aria-label="Last 4 of your SSN"
-            value={ssn}
-            disabled={working}
-            onChange={(e) => {
-              setSsn(e.target.value.replace(/\D/g, '').slice(0, 4));
-              setError(null);
-            }}
-          />
-          {error && (
-            <p className="ios-sheet-error" role="alert">
-              {error}
-            </p>
-          )}
-          <p className="t-footnote tertiary" style={{ margin: 0 }}>
-            Checked by Coinflow, our payments partner. You may be asked for a photo ID.
-          </p>
-          <div className="sheet-cta">
-            <PrimaryButton type="submit" loading={working} disabled={!valid}>
-              Continue
-            </PrimaryButton>
-          </div>
-        </form>
-      </div>
-    </Sheet>
-  );
-}
-
 interface WithdrawSheetProps {
   open: boolean;
   onClose: () => void;
   withdrawable: Cents;
-  /** The payout provider's label for a bank transfer. */
-  destination: string;
-  /** Where withdrawals can go (with USDC payouts on: 'usdc_solana' too). Older APIs: bank only. */
-  payoutMethods?: PayoutMethod[];
-  payoutDestination?: { method: PayoutMethod; address: string | null };
+  /** Where it goes, e.g. "Chase ••6789". Null: no bank saved yet (the sheet asks for it first). */
+  account: { label: string } | null;
+  /** 'whop': bank typed here, sent at once. 'manual': we confirm the bank by email. */
+  payoutMode?: string;
 }
-
-const shortAddress = (a: string) => `${a.slice(0, 4)}…${a.slice(-6)}`;
 
 /** How much to withdraw. Only deposits used on rips (and sell-backs) can go. */
 export function WithdrawSheet(props: WithdrawSheetProps) {
-  // A fresh sheet (amount, key, Requested state) every time it opens, like a SwiftUI sheet's @State.
+  // A fresh sheet (amount, key, sent state) every time it opens, like a SwiftUI sheet's @State.
   return (
     <Sheet open={props.open} onClose={props.onClose} label="Withdraw">
       <div className="ios-sheet">
@@ -104,22 +44,42 @@ export function WithdrawSheet(props: WithdrawSheetProps) {
   );
 }
 
-function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payoutDestination }: WithdrawSheetProps) {
+type Outcome = { kind: 'sent' } | { kind: 'requested' };
+
+function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMode }: WithdrawSheetProps) {
   const app = useApp();
-  const canUsdc = payoutMethods?.includes('usdc_solana') === true;
-  const [dest, setDest] = useState(payoutDestination ?? { method: 'bank' as PayoutMethod, address: null });
-  const [editing, setEditing] = useState(false);
+  const automatic = payoutMode === 'whop';
+  const [account, setAccount] = useState(initialAccount);
+  const [editing, setEditing] = useState(automatic && !initialAccount);
   const [text, setText] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [key, setKey] = useState(() => newIdempotencyKey('withdraw'));
+  const [quote, setQuote] = useState<WithdrawalQuote | null>(null);
 
   const amount = parseMoney(text) ?? withdrawable;
   const allowed = amount >= MIN_WITHDRAWAL && amount <= withdrawable;
 
+  // The fee and what arrives, for the amount as typed (after a pause in typing).
+  useEffect(() => {
+    setQuote(null);
+    if (!automatic || !account || !allowed) return;
+    let live = true;
+    const t = setTimeout(() => {
+      api
+        .withdrawalQuote(amount.toString())
+        .then((q) => live && setQuote(q))
+        .catch(() => {});
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [automatic, account, allowed, amount]);
+
   const changeAccount = async () => {
-    if (canUsdc) {
+    if (automatic) {
       setEditing(true);
       return;
     }
@@ -138,7 +98,12 @@ function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payou
     try {
       const res = await api.withdraw(amount.toString(), key);
       app.applyBalance(cents(res.balanceCents));
-      setDone(true);
+      if (res.withdrawal.status === 'rejected') {
+        setKey(newIdempotencyKey('withdraw'));
+        setError('Your bank turned the transfer down, so the money is back in your balance. Check your bank details.');
+      } else {
+        setOutcome({ kind: res.withdrawal.status === 'paid' ? 'sent' : 'requested' });
+      }
     } catch (e) {
       // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
       if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
@@ -149,18 +114,16 @@ function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payou
 
   if (editing) {
     return (
-      <PayoutDestinationEditor
-        current={dest}
-        onCancel={() => setEditing(false)}
-        onSaved={(d) => {
-          setDest(d);
+      <BankForm
+        replacing={account !== null}
+        onCancel={() => (account ? setEditing(false) : onClose())}
+        onSaved={(a) => {
+          setAccount(a);
           setEditing(false);
         }}
       />
     );
   }
-
-  const label = dest.method === 'usdc_solana' && dest.address ? `USDC on Solana to ${shortAddress(dest.address)}` : destination;
 
   return (
     <>
@@ -169,7 +132,7 @@ function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payou
         className="ios-sheet-body"
         onSubmit={(e) => {
           e.preventDefault();
-          if (allowed && !working && !done) void submit();
+          if (allowed && !working && !outcome) void submit();
         }}
       >
         <div>
@@ -183,9 +146,9 @@ function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payou
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <BankIcon size={18} />
           <span className="t-subheadline" style={{ flex: 1 }} data-testid="withdraw-destination">
-            {label}
+            {account?.label ?? 'Bank transfer'}
           </span>
-          <button type="button" className="t-subheadline" disabled={working || done} onClick={() => void changeAccount()}>
+          <button type="button" className="t-subheadline" disabled={working || outcome !== null} onClick={() => void changeAccount()}>
             Change
           </button>
         </div>
@@ -195,7 +158,7 @@ function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payou
           placeholder="Amount"
           aria-label="Amount"
           value={text}
-          disabled={working || done}
+          disabled={working || outcome !== null}
           onChange={(e) => {
             setText(e.target.value);
             setKey(newIdempotencyKey('withdraw'));
@@ -208,11 +171,17 @@ function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payou
           </p>
         ) : text !== '' && amount < MIN_WITHDRAWAL ? (
           <p className="ios-sheet-note">Minimum $10.00</p>
+        ) : quote ? (
+          <p className="ios-sheet-note" data-testid="withdraw-quote">
+            {formatMoney(cents(quote.feeCents))} transfer fee. You receive {formatMoney(cents(quote.receiveCents))}.
+          </p>
         ) : null}
         <div className="sheet-cta">
-          {done ? (
+          {outcome ? (
             <>
-              <p className="ios-sheet-note">Requested. We’ll send it within a few business days.</p>
+              <p className="ios-sheet-note">
+                {outcome.kind === 'sent' ? 'Sent. It usually reaches your bank in 1–3 business days.' : 'Requested. We’ll send it within a few business days.'}
+              </p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
               </PrimaryButton>
@@ -228,31 +197,27 @@ function WithdrawBody({ onClose, withdrawable, destination, payoutMethods, payou
   );
 }
 
-/** Where withdrawals go: USDC to the player's own Solana address, or a bank transfer. */
-function PayoutDestinationEditor({
-  current,
-  onCancel,
-  onSaved,
-}: {
-  current: { method: PayoutMethod; address: string | null };
-  onCancel: () => void;
-  onSaved: (d: { method: PayoutMethod; address: string | null }) => void;
-}) {
+const ROUTING_RE = /^\d{9}$/;
+const ACCOUNT_RE = /^\d{4,17}$/;
+
+/** The bank withdrawals go to: a US checking or savings account in the player's legal name. */
+function BankForm({ replacing, onCancel, onSaved }: { replacing: boolean; onCancel: () => void; onSaved: (a: { label: string }) => void }) {
   const app = useApp();
-  const [method, setMethod] = useState<PayoutMethod>(current.method);
-  const [address, setAddress] = useState(current.address ?? '');
+  const [bank, setBank] = useState<BankDetails>({ routingNumber: '', accountNumber: '', accountType: 'checking' });
+  const [confirm, setConfirm] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reauth, setReauth] = useState<string | null>(null);
-  const trimmed = address.trim();
-  const valid = method === 'bank' || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(trimmed);
+  const mismatch = confirm !== '' && confirm !== bank.accountNumber;
+  const valid = ROUTING_RE.test(bank.routingNumber) && ACCOUNT_RE.test(bank.accountNumber) && confirm === bank.accountNumber;
+  const digits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
+  const name = app.user?.legalName ? `${app.user.legalName.first} ${app.user.legalName.last}` : null;
 
   const save = async () => {
     setWorking(true);
     setError(null);
     try {
-      const res = await api.setPayoutDestination(method === 'usdc_solana' ? { method, address: trimmed } : { method: 'bank' });
-      onSaved(res.payoutDestination);
+      onSaved(await api.saveBank(bank));
     } catch (e) {
       if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') setReauth(e.message);
       else setError(message(e));
@@ -262,63 +227,76 @@ function PayoutDestinationEditor({
 
   return (
     <>
-      <SheetBar className="wallet-bar" title="Send withdrawals to" leading={<GlassButton onClick={onCancel}>Back</GlassButton>} />
+      <SheetBar className="wallet-bar" title={replacing ? 'Change bank' : 'Your bank'} leading={<GlassButton onClick={onCancel}>{replacing ? 'Back' : 'Cancel'}</GlassButton>} />
       <form
         className="ios-sheet-body"
+        autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault();
           if (valid && !working) void save();
         }}
       >
-        <div className="deposit-methods" role="radiogroup" aria-label="Send withdrawals to">
-          {(['usdc_solana', 'bank'] as const).map((m) => (
+        <div className="deposit-methods" role="radiogroup" aria-label="Account type">
+          {(['checking', 'savings'] as const).map((t) => (
             <SecondaryButton
-              key={m}
+              key={t}
               type="button"
               compact
               role="radio"
-              aria-checked={method === m}
+              aria-checked={bank.accountType === t}
+              aria-pressed={bank.accountType === t}
               disabled={working}
-              onClick={() => {
-                setMethod(m);
-                setError(null);
-              }}
+              onClick={() => setBank((b) => ({ ...b, accountType: t }))}
             >
-              {m === 'usdc_solana' ? 'USDC' : 'Bank'}
+              {t === 'checking' ? 'Checking' : 'Savings'}
             </SecondaryButton>
           ))}
         </div>
-        {method === 'usdc_solana' ? (
-          <>
-            <input
-              className="input"
-              placeholder="Your Solana address"
-              aria-label="Your Solana address"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              value={address}
-              disabled={working}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setError(null);
-              }}
-            />
-            <p className="ios-sheet-note">
-              Your wallet's USDC receive address on Solana (in Cash App: receive USDC on Solana). We send USDC on Solana only. Check it: a wrong address can't be undone.
-            </p>
-          </>
-        ) : (
-          <p className="ios-sheet-note">We'll email you to confirm your bank details before the first transfer.</p>
-        )}
-        {error && (
+        <input
+          className="input"
+          inputMode="numeric"
+          placeholder="Routing number"
+          aria-label="Routing number"
+          value={bank.routingNumber}
+          disabled={working}
+          onChange={(e) => {
+            setBank((b) => ({ ...b, routingNumber: digits(e.target.value, 9) }));
+            setError(null);
+          }}
+        />
+        <input
+          className="input"
+          inputMode="numeric"
+          placeholder="Account number"
+          aria-label="Account number"
+          value={bank.accountNumber}
+          disabled={working}
+          onChange={(e) => {
+            setBank((b) => ({ ...b, accountNumber: digits(e.target.value, 17) }));
+            setError(null);
+          }}
+        />
+        <input
+          className="input"
+          inputMode="numeric"
+          placeholder="Confirm account number"
+          aria-label="Confirm account number"
+          value={confirm}
+          disabled={working}
+          onChange={(e) => setConfirm(digits(e.target.value, 17))}
+        />
+        {error ? (
           <p className="ios-sheet-error" role="alert">
             {error}
           </p>
+        ) : mismatch ? (
+          <p className="ios-sheet-note">The account numbers don’t match.</p>
+        ) : (
+          <p className="ios-sheet-note">{name ? `A US account in your name, ${name}.` : 'A US account in your name.'}</p>
         )}
         <div className="sheet-cta">
           <PrimaryButton type="submit" loading={working} disabled={!valid}>
-            Save
+            Save bank
           </PrimaryButton>
         </div>
       </form>

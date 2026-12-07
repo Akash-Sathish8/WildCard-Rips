@@ -24,7 +24,7 @@ import {
 } from './icons';
 import type { IdentitySession } from '../../api/types';
 import { Alert, openHosted } from './ui';
-import { IdentitySheet, WithdrawSheet } from './Withdraw';
+import { WithdrawSheet } from './Withdraw';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
 import { missingDetails, type IdentityDetail } from './identityDetails';
 import './wallet.css';
@@ -54,12 +54,11 @@ export default function WalletView() {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checkingId, setCheckingId] = useState(false);
-  const [askingSSN, setAskingSSN] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
-  const [payoutLabel, setPayoutLabel] = useState<string | null>(null);
+  const [payoutAccount, setPayoutAccount] = useState<{ label: string } | null>(null);
   const [idMessage, setIdMessage] = useState<string | null>(null);
-  // The ID check needs details sign-up skipped: ask for them, then run it again (with the SSN digits, if typed).
-  const [details, setDetails] = useState<{ missing: IdentityDetail[]; ssn: string | null } | null>(null);
+  // The ID check needs details sign-up skipped: ask for them, then run it again.
+  const [details, setDetails] = useState<{ missing: IdentityDetail[] } | null>(null);
 
   // `?sheet=deposit` opens Add funds once (a deep link, or Try again after a failed payment);
   // the sheet's own history entry makes Back close it.
@@ -95,8 +94,6 @@ export default function WalletView() {
   }, [load, holdingsVersion]);
 
   const withdrawable: Cents = wallet ? cents(wallet.withdrawableCents) : 0n;
-  // People check IDs by email (no SSN step). Older APIs only say how payouts work.
-  const manualKyc = (wallet?.kycMode ?? wallet?.payoutMode) === 'manual';
   const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
 
   const withdrawFooter = (() => {
@@ -106,9 +103,8 @@ export default function WalletView() {
     const parts: string[] = [];
     if (unplayed > 0n) parts.push(`Deposits go to packs first. ${formatMoney(unplayed)} to go before you can withdraw.`);
     if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
-    if (wallet.kycStatus === 'pending') parts.push('Tap Withdraw to finish it.');
     if (parts.length === 0) {
-      if (wallet.payoutMethods?.includes('usdc_solana')) return 'Sent in USDC on Solana, or by bank transfer.';
+      if (wallet.payoutMode === 'whop') return 'Sent straight to your bank.';
       return wallet.payoutMode === 'manual' ? 'Sent by bank transfer once we confirm your details by email.' : 'Sent to you within a few business days.';
     }
     return parts.join(' ');
@@ -117,58 +113,54 @@ export default function WalletView() {
   const afterIdentity = async (session: IdentitySession) => {
     switch (session.status) {
       case 'verified':
-        setIdMessage('You’re verified. Tap Withdraw to link where the money goes.');
+        setIdMessage('You’re verified. Tap Withdraw to add your bank.');
         break;
       case 'rejected':
         setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
         break;
       default:
         if (session.verificationUrl) openHosted(session.verificationUrl);
-        else if (manualKyc) setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
-        else setIdMessage('Thanks. We’re checking your ID, which usually takes a few minutes.');
+        else setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
     }
     await load();
   };
 
   /** Runs the ID check; when it still needs the legal name, birthday or address, asks for them first. */
-  const checkIdentity = async (ssn: string | null) => {
+  const checkIdentity = async () => {
     try {
-      await afterIdentity(await api.startIdentityCheck(ssn));
+      await afterIdentity(await api.startIdentityCheck());
     } catch (e) {
       if (!(e instanceof ApiError && e.code === 'IDENTITY_DETAILS_REQUIRED')) throw e;
-      setDetails({ missing: missingDetails(e.details.missing, app.user), ssn });
+      setDetails({ missing: missingDetails(e.details.missing, app.user) });
     }
   };
 
-  /** ID check first (once), then a bank account or debit card (once), then the amount. */
+  /** ID check first (once), then the bank (once), then the amount. */
   const startWithdraw = async () => {
     setCheckingId(true);
     try {
       switch (wallet?.kycStatus ?? 'none') {
         case 'none':
         case 'rejected':
-          if (manualKyc) {
-            // People check IDs by email: nothing to type here.
-            if (wallet?.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
-            else await checkIdentity(null);
-            return;
-          }
-          setAskingSSN(true);
+          // People check IDs by email: nothing to type here.
+          if (wallet?.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
+          else await checkIdentity();
           return;
         case 'pending':
-          // Still running, or the user hasn't finished the ID page (or the email check) yet.
-          await checkIdentity(null);
+          // Still waiting on the email check.
+          await checkIdentity();
           return;
         case 'verified':
           break;
       }
       const account = await api.payoutAccount();
+      setPayoutAccount(account);
       if (!account) {
-        // Linked on the payout provider's page; coming back reloads the wallet.
-        openHosted(await api.payoutAccountLinkURL());
+        // Whop payouts: the sheet asks for the bank first. Manual: we confirm it by email.
+        if (wallet?.payoutMode === 'whop') setWithdrawing(true);
+        else openHosted(await api.payoutAccountLinkURL());
         return;
       }
-      setPayoutLabel(account.label);
     } catch (e) {
       setIdMessage(message(e));
       return;
@@ -249,21 +241,8 @@ export default function WalletView() {
             open={withdrawing}
             onClose={closeAndReload(() => setWithdrawing(false))}
             withdrawable={withdrawable}
-            destination={payoutLabel ?? ''}
-            payoutMethods={wallet.payoutMethods}
-            payoutDestination={wallet.payoutDestination}
-          />
-          <IdentitySheet
-            open={askingSSN}
-            onClose={closeAndReload(() => setAskingSSN(false))}
-            onSubmit={async (ssn) => {
-              try {
-                await checkIdentity(ssn);
-                return null;
-              } catch (e) {
-                return message(e);
-              }
-            }}
+            account={payoutAccount}
+            payoutMode={wallet.payoutMode}
           />
         </>
       )}
@@ -272,10 +251,9 @@ export default function WalletView() {
         missing={details?.missing ?? null}
         onClose={() => setDetails(null)}
         onDone={() => {
-          const ssn = details?.ssn ?? null;
           setDetails(null);
           setCheckingId(true);
-          checkIdentity(ssn)
+          checkIdentity()
             .catch((e: unknown) => setIdMessage(message(e)))
             .finally(() => setCheckingId(false));
         }}

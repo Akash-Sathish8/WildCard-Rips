@@ -1,8 +1,9 @@
 /**
- * /wallet/return: where Coinflow's hosted pages send the browser back (COINFLOW_RETURN_URL_WEB).
- * After a deposit checkout it does what DepositSheet.waitForCredit does on iOS: check the deposit
- * every second for up to 20 tries, then hand it to the session model to keep watching. The ID
- * check and bank-link pages land here too, with no deposit pending: back to the wallet.
+ * /wallet/return: where Whop's checkout sends the tab when it's done (WHOP_RETURN_URL_WEB), with
+ * `status` succeeded, failed or canceled. Paid: it does what DepositSheet.waitForCredit does on
+ * iOS, checking the deposit every second for up to 20 tries, then handing it to the session model
+ * to keep watching. Declined: say so. Canceled, or no deposit pending in this tab: back where the
+ * player was.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -10,7 +11,7 @@ import { api } from '../../api/client';
 import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents } from '../../lib/money';
-import { clearPendingDeposit, markResumeCredited, readPendingDeposit } from './pendingDeposit';
+import { checkoutOutcome, clearPendingDeposit, markResumeCredited, readPendingDeposit } from './pendingDeposit';
 import './wallet.css';
 
 type Phase = { kind: 'checking' } | { kind: 'declined' } | { kind: 'waiting' };
@@ -25,10 +26,18 @@ export default function WalletReturn() {
   appRef.current = app;
 
   useEffect(() => {
-    if (!pending) {
-      // An ID check or bank link finished (or this tab has no deposit): the wallet reloads itself.
+    const outcome = checkoutOutcome(window.location.search);
+    if (!pending || outcome === 'canceled') {
+      // Nothing paid here (or this tab has no deposit): back, and the wallet reloads itself.
+      clearPendingDeposit();
       void appRef.current.refresh();
-      navigate('/wallet', { replace: true });
+      navigate(pending?.resumeTo ?? '/wallet', { replace: true });
+      return;
+    }
+    if (outcome === 'failed') {
+      // The checkout reopens for another card: start again from the sheet.
+      clearPendingDeposit();
+      setPhase({ kind: 'declined' });
       return;
     }
     if (started.current) return;
@@ -77,7 +86,7 @@ export default function WalletReturn() {
         </div>
       ) : phase.kind === 'declined' ? (
         <div role="alert">
-          <p className="t-headline">That card was declined.</p>
+          <p className="t-headline">That payment didn’t go through.</p>
           <p className="t-subheadline secondary">Try another card.</p>
           <div style={{ height: 8 }} />
           <PrimaryButton onClick={() => navigate('/wallet?sheet=deposit', { replace: true })}>Try again</PrimaryButton>

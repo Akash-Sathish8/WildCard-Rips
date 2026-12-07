@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { User } from '../src/api/types';
-import { cardFieldsValid } from '../src/features/wallet/CardFields';
 import { isAdultBirthday, latestAdultBirthday, missingDetails } from '../src/features/wallet/identityDetails';
-import { clearResumeToken, markResumeCredited, resumeAllowed, saveResumeToken } from '../src/features/wallet/pendingDeposit';
+import { checkoutOutcome, clearResumeToken, markResumeCredited, resumeAllowed, saveResumeToken } from '../src/features/wallet/pendingDeposit';
 
 describe('ID check details', () => {
   const user = (over: Partial<User>): User =>
@@ -28,12 +27,13 @@ describe('ID check details', () => {
   });
 });
 
-describe('card fields', () => {
-  it('need all three Collect.js fields to have reported valid', () => {
-    expect(cardFieldsValid({})).toBe(false);
-    expect(cardFieldsValid({ ccnumber: true, ccexp: true })).toBe(false);
-    expect(cardFieldsValid({ ccnumber: true, ccexp: true, cvv: false })).toBe(false);
-    expect(cardFieldsValid({ ccnumber: true, ccexp: true, cvv: true })).toBe(true);
+describe("Whop's checkout coming back", () => {
+  it('reads the status Whop adds to the return page, and nothing else', () => {
+    expect(checkoutOutcome('?payment=pay_1&status=succeeded')).toBe('succeeded');
+    expect(checkoutOutcome('?status=failed')).toBe('failed');
+    expect(checkoutOutcome('?status=canceled')).toBe('canceled');
+    expect(checkoutOutcome('?status=paid')).toBeNull();
+    expect(checkoutOutcome('')).toBeNull();
   });
 });
 

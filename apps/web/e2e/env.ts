@@ -33,7 +33,7 @@ export const API_ENV: Record<string, string> = {
   // Gold & Silver at their harvest values: no network in the run.
   SPOT_PRICES: 'off',
   WEB_ORIGINS: WEB_URL,
-  COINFLOW_RETURN_URL_WEB: `${WEB_URL}/wallet/return`,
+  WHOP_RETURN_URL_WEB: `${WEB_URL}/wallet/return`,
   GEOIP_PROVIDER: 'header',
   EMAIL_PROVIDER: 'console',
   PAYMENTS_PROVIDER: 'fake',

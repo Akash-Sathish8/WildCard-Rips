@@ -1,7 +1,7 @@
 /**
  * HTTP client for apps/api. The session is an httpOnly cookie the API sets at sign-in: this code
  * never sees it. Every request says it's the web app (`X-Rip-Client: web`), which is what makes
- * the API answer sign-in with the cookie and send Coinflow's pages back here.
+ * the API answer sign-in with the cookie and send Whop's checkout back here.
  */
 import { PARITY } from '../app/parity';
 import type {
@@ -9,11 +9,8 @@ import type {
   Volatility,
   Deposit,
   FairnessState,
-  CardForm,
-  DepositMethod,
-  PayoutMethod,
-  UsdcInstructions,
-  LinkedWallet,
+  BankDetails,
+  WithdrawalQuote,
   IdentitySession,
   ItemCard,
   Me,
@@ -183,35 +180,24 @@ export const api = {
 
   // Wallet
   wallet: () => send<Wallet>('GET', '/wallet'),
-  deposit: (amountCents: string, idempotencyKey: string, method?: DepositMethod) =>
-    send<{ deposit: Deposit; checkoutUrl: string | null; cardForm?: CardForm | null; usdc?: UsdcInstructions | null; balanceCents: string }>('POST', '/wallet/deposit', {
-      body: method ? { amountCents, method } : { amountCents },
+  /** A deposit and its Whop checkout: `checkoutId` is embedded on the page (`checkoutUrl` is the hosted page). */
+  deposit: (amountCents: string, idempotencyKey: string) =>
+    send<{ deposit: Deposit; checkoutUrl: string | null; checkoutId?: string | null; balanceCents: string }>('POST', '/wallet/deposit', {
+      body: { amountCents },
       idempotencyKey,
     }),
-  /** Link a wallet, step 1 (signed in): a single-use code and the page that asks the wallet to sign. */
-  startWalletLink: () => send<{ token: string; expiresAt: string; url: string }>('POST', '/wallet/linked-wallets/start', { body: {} }),
-  /** Step 2 (the code is the authority): the exact message this wallet must sign. */
-  walletLinkChallenge: (token: string, address: string) => send<{ message: string }>('POST', '/wallet/link/challenge', { body: { token, address } }),
-  /** Step 3: the signature (base64). Links the wallet. */
-  walletLinkComplete: (token: string, signature: string) => send<LinkedWallet>('POST', '/wallet/link/complete', { body: { token, signature } }),
-  unlinkWallet: (address: string) => send<{ ok: true }>('DELETE', `/wallet/linked-wallets/${address}`),
-  /** "I've sent it" from a linked wallet: the server reads the chain now; answers the balance. */
-  checkUsdc: () => send<{ balanceCents: string }>('POST', '/wallet/usdc/check', { body: {} }),
-  /** "I've sent it": the server reads the chain now; answers with the deposit as it stands. */
-  checkDeposit: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('POST', `/wallet/deposits/${id}/check`, { body: {} }),
-  /** Where withdrawals go. Needs a recent sign-in (REAUTH_REQUIRED otherwise). */
-  setPayoutDestination: (d: { method: 'usdc_solana'; address: string } | { method: 'bank' }) =>
-    send<{ payoutDestination: { method: PayoutMethod; address: string | null } }>('PUT', '/me/payout-destination', { body: d }),
-  /** Charge the card fields' single-use token for this deposit (NMI). A decline is a PAYMENT_DECLINED error. */
-  payDeposit: (id: string, paymentToken: string, billing?: { cardholderName: string; billingZip: string }) =>
-    send<{ deposit: Deposit; balanceCents: string }>('POST', `/wallet/deposits/${id}/pay`, { body: { paymentToken, ...billing } }),
   depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
   withdraw: (amountCents: string, idempotencyKey: string) =>
     send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents }, idempotencyKey }),
-  /** ID check before the first withdrawal: the SSN's last four the first time, nothing after. */
-  startIdentityCheck: (ssnLast4: string | null) => send<IdentitySession>('POST', '/me/identity/session', { body: ssnLast4 ? { ssnLast4 } : {} }),
+  /** What a withdrawal of this much costs and what arrives (null: no bank saved, or payouts are manual). */
+  withdrawalQuote: async (amountCents: string) =>
+    (await send<{ quote: WithdrawalQuote | null }>('GET', `/wallet/withdrawals/quote?amountCents=${encodeURIComponent(amountCents)}`)).quote,
+  /** Ask for the ID check before the first withdrawal (people check it; the answer is pending until then). */
+  startIdentityCheck: () => send<IdentitySession>('POST', '/me/identity/session', { body: {} }),
   payoutAccount: async () => (await send<{ account: { label: string } | null }>('GET', '/me/payout-account')).account,
-  /** Coinflow's hosted page for linking a bank account or debit card. */
+  /** Save (or replace) the bank withdrawals go to. Needs a recent sign-in (REAUTH_REQUIRED otherwise). */
+  saveBank: async (bank: BankDetails) => (await send<{ account: { label: string } }>('PUT', '/me/payout-account/bank', { body: bank })).account,
+  /** Manual payouts: where to send bank details (a mailto: link). */
   payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 
   // Fairness

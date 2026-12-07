@@ -1,10 +1,10 @@
 /**
- * Review 2026-11-21 #11 #15 #22 #25 #26 #36 #38 #39 #40 #41 #46 through the API: reversals of
- * refunded or charged-back deposits (and not of our own refunds), payments holds, card-decline caps,
- * returned payouts, Coinflow double payments, a payment for another processor's deposit, and
- * account deletion that forfeits exactly what was shown.
+ * Review 2026-11-21 #11 #15 #22 #26 #36 #38 #39 #40 #41 #46 through the API, on Whop: reversals of
+ * refunded or disputed deposits (and not of our own refunds), payments holds, payouts that bounce,
+ * double payments, a payment for another processor's deposit, and account deletion that forfeits
+ * exactly what was shown.
  */
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
@@ -20,14 +20,14 @@ import {
   type Alert,
   type CoreContext,
   type PaymentsProvider,
-  type TokenCharge,
 } from '@rip/core';
 import { buildApp } from '../src/app';
 import { checkWebhookCoverage } from '../src/deposit-credit';
-import { manualPayouts } from '../src/manual-payouts';
+import { manualPayouts } from '../src/payouts';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
+import { whopSignedHeaders } from './whop-sign';
 
 const handle = createTestDb();
 const alerts: Alert[] = [];
@@ -39,40 +39,21 @@ const ctx: CoreContext = {
   alerts: { send: (a) => void alerts.push(a) },
   now: () => clock.now,
 };
-const NMI_KEY = 'nmi-webhook-signing-key-test';
-const CF_KEY = 'cf-validation-key-for-tests';
+const WHOP_SECRET = 'ws_test_webhook_secret_for_tests';
 const REGION = { 'x-dev-region': 'US-NC' };
 const PASSWORD = 'correct horse battery';
 const OPS = { type: 'system', name: 'test' } as const;
 
 const refunded: string[] = [];
-/** What NMI would say about the credited sale when asked (a refund webhook names only itself). */
-let creditedSaleStands = false;
-const nmiLike: PaymentsProvider = {
-  name: 'nmi',
-  async createPayment() {
-    return { providerRef: null, checkoutUrl: null, cardForm: { provider: 'nmi', tokenizationKey: 'tok', scriptUrl: 'https://x/Collect.js' }, settled: false };
-  },
-  async chargeToken({ amount, token }): Promise<TokenCharge> {
-    if (token.startsWith('ok-token-')) return { approved: true, paymentId: token.slice('ok-token-'.length), amountCents: amount };
-    return { approved: false, reason: 'CVV2/CVC2 Mismatch', paymentId: null };
+/** Whop, answered locally: a checkout per deposit, refunds recorded. */
+const whopLike: PaymentsProvider = {
+  name: 'whop',
+  async createPayment({ depositId }) {
+    return { providerRef: null, checkoutId: `ch_${depositId.slice(0, 8)}`, checkoutUrl: `https://whop.test/checkout/${depositId}`, settled: false };
   },
   async refundPayment(id) {
     refunded.push(id);
-    return { kind: 'refund', refundId: `r-${id}`, amountCents: null };
-  },
-  async paymentStanding() {
-    return creditedSaleStands;
-  },
-};
-const coinflowLike: PaymentsProvider = {
-  name: 'coinflow',
-  async createPayment() {
-    return { providerRef: null, checkoutUrl: 'https://coinflow.test/pay', settled: false };
-  },
-  async refundPayment(id) {
-    refunded.push(id);
-    return { kind: 'refund', refundId: `rf_${id}`, amountCents: null };
+    return { kind: 'refund', refundId: `${id}:refund`, amountCents: null };
   },
 };
 
@@ -84,13 +65,11 @@ beforeAll(async () => {
   app = await buildApp({
     ctx,
     geo: headerGeoProvider,
-    // NMI takes new deposits; Coinflow's webhook still serves the deposits made with it before.
-    payments: nmiLike,
-    paymentProviders: [nmiLike, coinflowLike],
-    nmiWebhookKey: NMI_KEY,
-    coinflowWebhookKey: CF_KEY,
+    payments: whopLike,
+    paymentProviders: [whopLike],
+    whopWebhookSecrets: [WHOP_SECRET],
     withdrawalsEnabled: true,
-    payouts: manualPayouts({ alerts: ctx.alerts, supportEmail: 'support@test.local' }),
+    payouts: manualPayouts({ supportEmail: 'support@test.local' }),
     email: { name: 'test', async sendLoginCode() {} },
     identity: (await testIdentity()).verifier,
     sessionSecret: 'x'.repeat(48),
@@ -124,16 +103,31 @@ const userRow = async (id: string) => (await handle.db.select().from(schema.user
 const codes = () => alerts.map((a) => a.code);
 
 async function openDeposit(u: User, amountCents = '2500'): Promise<string> {
-  const res = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: u.h({ 'x-rip-client': 'ios', 'x-rip-card-form': '1', 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents } });
+  const res = await app.inject({ method: 'POST', url: '/wallet/deposit', headers: u.h({ 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents } });
   expect(res.statusCode).toBe(200);
+  expect(res.json().checkoutId).toMatch(/^ch_/);
   return res.json().deposit.id;
 }
-const pay = (u: User, id: string, paymentToken: string) => app.inject({ method: 'POST', url: `/wallet/deposits/${id}/pay`, headers: u.h(), payload: { paymentToken } });
 
-/** A credited NMI deposit paid with sale `sale`. */
-async function credited(u: User, sale: string, amountCents = '2500'): Promise<string> {
+function whopWebhook(type: string, data: Record<string, unknown>) {
+  const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, api_version: 'v1', timestamp: clock.now.toISOString(), account_id: 'biz_test', data });
+  return app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, WHOP_SECRET), payload: body });
+}
+const paid = (depositId: string, paymentId: string, amount = '25.00') => ({
+  id: paymentId,
+  status: 'paid',
+  currency: 'usd',
+  metadata: { deposit_id: depositId },
+  subtotal: { amount, currency: 'usd' },
+  // Whop adds sales tax on top: only the subtotal is the deposit.
+  total: { amount: (Number(amount) * 1.0725).toFixed(2), currency: 'usd' },
+});
+
+/** A credited Whop deposit paid with payment `paymentId`. */
+async function credited(u: User, paymentId: string, amountCents = '2500'): Promise<string> {
   const id = await openDeposit(u, amountCents);
-  expect((await pay(u, id, `ok-token-${sale}`)).json().deposit.status).toBe('succeeded');
+  expect((await whopWebhook('payment.succeeded', paid(id, paymentId, (Number(amountCents) / 100).toFixed(2)))).statusCode).toBe(200);
+  expect((await depositRow(id)).status).toBe('succeeded');
   return id;
 }
 
@@ -145,43 +139,59 @@ async function makeWithdrawable(u: User) {
 const withdraw = (u: User, amountCents: string) =>
   app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: u.h({ 'idempotency-key': `wd-${randomUUID()}` }), payload: { amountCents } });
 
-function nmiWebhook(event: Record<string, unknown>) {
-  const body = JSON.stringify(event);
-  const nonce = randomUUID();
-  const s = createHmac('sha256', NMI_KEY).update(`${nonce}.${body}`).digest('hex');
-  return app.inject({ method: 'POST', url: '/webhooks/nmi', headers: { 'content-type': 'application/json', 'webhook-signature': `t=${nonce},s=${s}` }, payload: body });
-}
-const nmiSale = (orderId: string, transactionId: string, amount = '25.00') => ({
-  event_type: 'transaction.sale.success',
-  event_body: { transaction_id: transactionId, order_id: orderId, requested_amount: amount, action: { amount, action_type: 'sale', success: '1' } },
-});
-
-function cfWebhook(eventType: string, data: Record<string, unknown>, category = 'Purchase') {
-  const body = JSON.stringify({ eventType, category, created: clock.now.toISOString(), data });
-  return app.inject({ method: 'POST', url: '/webhooks/coinflow', headers: { 'content-type': 'application/json', authorization: CF_KEY }, payload: body });
-}
-async function coinflowDeposit(u: User, amountCents = 2500n): Promise<string> {
-  const [row] = await handle.db.insert(schema.deposits).values({ userId: u.id, provider: 'coinflow', amountCents, idempotencyKey: `cf-${randomUUID()}` }).returning();
-  return row!.id;
-}
-const cfSettled = (depositId: string, paymentId: string, cents = 2500) => ({ id: paymentId, webhookInfo: { depositId }, subtotal: { cents, currency: 'USD' } });
-
 async function expectBalancedBooks() {
   expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
 }
 
-describe('Reversing refunded and charged-back deposits (#11, #15, #22)', () => {
-  it('a refund in the NMI portal takes the deposit back, the shortfall is owed, and the held payout cannot be paid', async () => {
+describe('Whop webhooks credit deposits', () => {
+  it('credits the pre-tax subtotal once, however often Whop delivers it, and refuses bad signatures', async () => {
     const u = await newUser();
-    const depositId = await credited(u, 'A100');
+    const id = await openDeposit(u);
+    const body = JSON.stringify({ id: 'evt_1', type: 'payment.succeeded', data: paid(id, 'pay_once') });
+    const headers = whopSignedHeaders(body, WHOP_SECRET);
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers, payload: body })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers, payload: body })).statusCode).toBe(200);
+    expect((await whopWebhook('payment.succeeded', paid(id, 'pay_once'))).statusCode).toBe(200);
+    expect(await balance(u)).toBe(2500n);
+    expect(await depositRow(id)).toMatchObject({ status: 'succeeded', providerRef: 'pay_once' });
+
+    const forged = whopSignedHeaders(body, 'ws_someone_else');
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: forged, payload: body })).statusCode).toBe(401);
+    const stale = whopSignedHeaders(body, WHOP_SECRET, Math.floor(Date.now() / 1000) - 600);
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: stale, payload: body })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: { 'content-type': 'application/json' }, payload: body })).statusCode).toBe(401);
+  });
+
+  it('a failed payment leaves the deposit open for another card', async () => {
+    const u = await newUser();
+    const id = await openDeposit(u);
+    await whopWebhook('payment.failed', { id: 'pay_fail', status: 'failed', metadata: { deposit_id: id }, failure_message: 'Your card was declined.' });
+    expect(await depositRow(id)).toMatchObject({ status: 'pending', failureReason: 'Your card was declined.' });
+    await whopWebhook('payment.succeeded', paid(id, 'pay_ok'));
+    expect(await balance(u)).toBe(2500n);
+  });
+
+  it('a payment whose amount differs from the deposit is not credited, and ops are told', async () => {
+    const u = await newUser();
+    const id = await openDeposit(u);
+    alerts.length = 0;
+    await whopWebhook('payment.succeeded', paid(id, 'pay_short', '20.00'));
+    expect(await balance(u)).toBe(0n);
+    expect(codes()).toEqual(['DEPOSIT_AMOUNT_MISMATCH']);
+  });
+});
+
+describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
+  it('a refund in the Whop dashboard takes the deposit back, the shortfall is owed, and the held payout cannot be paid', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_A100');
     await makeWithdrawable(u);
     const wd = await withdraw(u, '2000');
     expect(wd.statusCode).toBe(200);
     expect(await balance(u)).toBe(500n);
 
     alerts.length = 0;
-    creditedSaleStands = false;
-    expect((await nmiWebhook({ event_type: 'transaction.refund.success', event_body: { transaction_id: 'R900', order_id: depositId } })).statusCode).toBe(200);
+    expect((await whopWebhook('refund.created', { id: 'rf_900', payment_id: 'pay_A100', status: 'succeeded', amount: { amount: '25.00', currency: 'usd' } })).statusCode).toBe(200);
     expect(codes()).toEqual(['DEPOSIT_REVERSED']);
     expect(await balance(u)).toBe(0n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(2000n);
@@ -190,154 +200,133 @@ describe('Reversing refunded and charged-back deposits (#11, #15, #22)', () => {
     // Held: ops can't pay the queued withdrawal, the user can't ask for another or ship.
     await expect(markWithdrawalPaid(ctx, OPS, wd.json().withdrawal.id, 'ref')).rejects.toMatchObject({ code: 'PAYMENTS_HOLD' });
     expect((await withdraw(u, '1000')).json().error.code).toBe('PAYMENTS_HOLD');
-    // A chargeback for the same deposit later changes nothing more.
-    await nmiWebhook({ event_type: 'chargeback.batch.complete', event_body: { count: 1, chargebacks: [{ transaction_id: 'A100', reason: 'Fraud' }] } });
+    // The refund's update and a dispute for the same payment later change nothing more.
+    await whopWebhook('refund.updated', { id: 'rf_900', payment_id: 'pay_A100', status: 'succeeded', amount: { amount: '25.00', currency: 'usd' } });
+    await whopWebhook('dispute.created', { id: 'dspt_1', payment: { id: 'pay_A100' }, amount: 25, status: 'needs_response' });
     expect(codes()).toEqual(['DEPOSIT_REVERSED']);
     await expectBalancedBooks();
   });
 
-  it('our own refund of a second sale is not reversed, and a retried sale webhook neither refunds again nor alerts again (#36)', async () => {
+  it('a refund still pending reverses nothing until it succeeds', async () => {
     const u = await newUser();
-    const depositId = await credited(u, 'B100');
+    await credited(u, 'pay_P1');
     alerts.length = 0;
-    await nmiWebhook(nmiSale(depositId, 'B200'));
-    expect(refunded.filter((r) => r === 'B200')).toHaveLength(1);
-    expect(codes()).toEqual(['DEPOSIT_PAID_TWICE']);
-    const [rec] = await handle.db.select().from(schema.depositRefunds).where(eq(schema.depositRefunds.paymentRef, 'B200'));
-    expect(rec).toMatchObject({ provider: 'nmi', providerRef: 'r-B200', kind: 'refund', amountCents: 2500n, depositId });
+    await whopWebhook('refund.created', { id: 'rf_p', payment_id: 'pay_P1', status: 'pending', amount: { amount: '25.00', currency: 'usd' } });
+    expect(await balance(u)).toBe(2500n);
+    await whopWebhook('refund.updated', { id: 'rf_p', payment_id: 'pay_P1', status: 'succeeded', amount: { amount: '10.00', currency: 'usd' } });
+    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    expect(await balance(u)).toBe(1500n);
+    await releaseHold(ctx, OPS, u.id);
+  });
 
-    await nmiWebhook(nmiSale(depositId, 'B200')); // NMI retries the sale webhook
-    expect(refunded.filter((r) => r === 'B200')).toHaveLength(1);
-    // NMI reports our refund (and a void of the same sale): not the cardholder taking money back.
-    await nmiWebhook({ event_type: 'transaction.refund.success', event_body: { transaction_id: 'r-B200', order_id: depositId } });
-    await nmiWebhook({ event_type: 'transaction.void.success', event_body: { transaction_id: 'B200', order_id: depositId } });
-    // A refund webhook that beat our record: NMI says the credited sale still stands, so it wasn't refunded.
-    creditedSaleStands = true;
-    await nmiWebhook({ event_type: 'transaction.refund.success', event_body: { transaction_id: 'R-unknown', order_id: depositId } });
-    creditedSaleStands = false;
+  it('our own refund of a second payment is not reversed, and a retried webhook neither refunds again nor alerts again (#36)', async () => {
+    const u = await newUser();
+    const depositId = await credited(u, 'pay_B100');
+    alerts.length = 0;
+    await whopWebhook('payment.succeeded', paid(depositId, 'pay_B200'));
+    expect(refunded.filter((r) => r === 'pay_B200')).toHaveLength(1);
+    expect(codes()).toEqual(['DEPOSIT_PAID_TWICE']);
+    const [rec] = await handle.db.select().from(schema.depositRefunds).where(eq(schema.depositRefunds.paymentRef, 'pay_B200'));
+    expect(rec).toMatchObject({ provider: 'whop', providerRef: 'pay_B200:refund', kind: 'refund', amountCents: 2500n, depositId });
+
+    await whopWebhook('payment.succeeded', paid(depositId, 'pay_B200')); // Whop retries
+    expect(refunded.filter((r) => r === 'pay_B200')).toHaveLength(1);
+    // Whop reports our refund: not the cardholder taking money back.
+    await whopWebhook('refund.created', { id: 'rf_ours', payment_id: 'pay_B200', status: 'succeeded', amount: { amount: '25.00', currency: 'usd' } });
     expect(codes()).toEqual(['DEPOSIT_PAID_TWICE']);
     expect(await balance(u)).toBe(2500n);
     expect((await userRow(u.id)).paymentsHoldAt).toBeNull();
   });
 
-  it('Coinflow: a chargeback reverses the credited deposit once, a payout that bounces comes back (#39)', async () => {
+  it('a dispute reverses the credited deposit once; a won dispute only alerts (#39)', async () => {
     const u = await newUser();
-    const depositId = await coinflowDeposit(u, 5000n);
-    await cfWebhook('Settled', cfSettled(depositId, 'cf-pay-1', 5000));
-    expect(await balance(u)).toBe(5000n);
+    await credited(u, 'pay_D1', '5000');
+    alerts.length = 0;
+    await whopWebhook('dispute.created', { id: 'dspt_2', payment: { id: 'pay_D1' }, amount: 50, status: 'needs_response' });
+    await whopWebhook('dispute.created', { id: 'dspt_2', payment: { id: 'pay_D1' }, amount: 50, status: 'needs_response' });
+    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    expect(await balance(u)).toBe(0n);
+    await whopWebhook('dispute.updated', { id: 'dspt_2', payment: { id: 'pay_D1' }, amount: 50, status: 'won' });
+    expect(codes()).toEqual(['DEPOSIT_REVERSED', 'CHARGEBACK_WON']);
+    await releaseHold(ctx, OPS, u.id);
+    await expectBalancedBooks();
+  });
+
+  it('a dispute on a payment no deposit was credited with alerts ops', async () => {
+    alerts.length = 0;
+    await whopWebhook('dispute.created', { id: 'dspt_3', payment: { id: 'pay_unknown' }, amount: 10, status: 'needs_response' });
+    expect(codes()).toEqual(['CHARGEBACK_OPENED']);
+  });
+});
+
+describe('Whop payouts that bounce', () => {
+  it('a reversed or failed payout puts the money back in the balance, once', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_W1', '5000');
     await makeWithdrawable(u);
     const wd = (await withdraw(u, '3000')).json().withdrawal;
-    await markWithdrawalPaid(ctx, OPS, wd.id, 'cf-ref');
+    await markWithdrawalPaid(ctx, OPS, wd.id, 'wdrl_1');
     expect(await balance(u)).toBe(2000n);
 
     alerts.length = 0;
-    // A failure that beats the payout's commit is retried by Coinflow (non-200), not dropped.
-    const pending = (await withdraw(u, '1000')).json().withdrawal;
-    expect((await cfWebhook('Withdraw Failure', { idempotencyKey: `withdrawal:${pending.id}`, wallet: u.id }, 'Withdraw')).statusCode).toBe(409);
-    expect((await cfWebhook('Withdraw Failure', { idempotencyKey: `withdrawal:${wd.id}`, wallet: u.id, reason: 'account closed' }, 'Withdraw')).statusCode).toBe(200);
-    await cfWebhook('Withdraw Failure', { idempotencyKey: `withdrawal:${wd.id}`, wallet: u.id }, 'Withdraw'); // repeat
-    expect(codes().filter((c) => c !== 'WITHDRAWAL_REQUESTED')).toEqual(['PAYOUT_RETURNED']);
+    await whopWebhook('payout.updated', { id: 'wdrl_1', status: 'completed', metadata: { withdrawal_id: wd.id } });
+    expect(await balance(u)).toBe(2000n);
+    await whopWebhook('payout.reversed', { id: 'wdrl_1', status: 'reversed', metadata: { withdrawal_id: wd.id } });
+    await whopWebhook('payout.reversed', { id: 'wdrl_1', status: 'reversed', metadata: { withdrawal_id: wd.id } });
+    expect(codes().filter((c) => c === 'WITHDRAWAL_RETURNED')).toHaveLength(1);
     const [w] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, wd.id));
     expect(w!.status).toBe('returned');
-    expect(await balance(u)).toBe(4000n); // 2000 + 3000 back - 1000 still requested
+    expect(await balance(u)).toBe(5000n);
 
-    alerts.length = 0;
-    await cfWebhook('Card Payment Chargeback Opened', { id: 'cf-pay-1', webhookInfo: { depositId }, chargebackId: 'cb_1', reasonDescription: 'Fraud' });
-    await cfWebhook('Card Payment Chargeback Lost', { id: 'cf-pay-1', webhookInfo: { depositId }, chargebackId: 'cb_1' });
-    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
-    expect(await balance(u)).toBe(0n);
-    expect(await getUserReceivable(handle.db, u.id)).toBe(1000n);
-    await releaseHold(ctx, OPS, u.id);
+    // A payout that fails before it was recorded as paid: the request is rejected and refunded.
+    const pending = (await withdraw(u, '1000')).json().withdrawal;
+    expect(await balance(u)).toBe(4000n);
+    await whopWebhook('payout.updated', { id: 'wdrl_2', status: 'failed', metadata: { withdrawal_id: pending.id } });
+    const [p] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, pending.id));
+    expect(p!.status).toBe('rejected');
+    expect(await balance(u)).toBe(5000n);
     await expectBalancedBooks();
   });
 });
 
-describe('Coinflow deposits (#40, #41, #46)', () => {
-  it('two Settled payments racing for one deposit: one is credited, the other refunded', async () => {
+describe('Double payments and other processors (#40, #41, #46)', () => {
+  it('two payments racing for one deposit: one is credited, the other refunded', async () => {
     const u = await newUser();
-    const depositId = await coinflowDeposit(u);
+    const depositId = await openDeposit(u);
     alerts.length = 0;
-    const [a, b] = await Promise.all([cfWebhook('Settled', cfSettled(depositId, 'race-a')), cfWebhook('Settled', cfSettled(depositId, 'race-b'))]);
+    const [a, b] = await Promise.all([whopWebhook('payment.succeeded', paid(depositId, 'pay_race_a')), whopWebhook('payment.succeeded', paid(depositId, 'pay_race_b'))]);
     expect([a.statusCode, b.statusCode]).toEqual([200, 200]);
     expect(await balance(u)).toBe(2500n);
     const winner = (await depositRow(depositId)).providerRef!;
-    const loser = winner === 'race-a' ? 'race-b' : 'race-a';
+    const loser = winner === 'pay_race_a' ? 'pay_race_b' : 'pay_race_a';
     expect(refunded).toContain(loser);
     expect(refunded).not.toContain(winner);
     expect(codes()).toEqual(['DEPOSIT_PAID_TWICE']);
   });
 
-  it('a decline after Authorized releases the deposit for a new link', async () => {
+  it('a Whop payment for a deposit made with an older processor is never silently dropped', async () => {
     const u = await newUser();
-    const depositId = await coinflowDeposit(u);
-    await cfWebhook('Card Payment Authorized', { id: 'auth-1', webhookInfo: { depositId } });
-    expect((await depositRow(depositId)).providerRef).toBe('auth-1');
-    await cfWebhook('Card Payment Suspected Fraud', { id: 'auth-1', webhookInfo: { depositId }, reason: 'risk' });
-    expect(await depositRow(depositId)).toMatchObject({ status: 'pending', providerRef: null, failureReason: 'risk' });
-  });
-
-  it('a payment for a deposit made with the other processor is never silently dropped', async () => {
-    const u = await newUser();
-    const nmiDeposit = await openDeposit(u);
+    const [old] = await handle.db.insert(schema.deposits).values({ userId: u.id, provider: 'usdc', amountCents: 2500n, idempotencyKey: `old-${randomUUID()}` }).returning();
     alerts.length = 0;
-    await cfWebhook('Settled', cfSettled(nmiDeposit, 'cf-wrong'));
-    const cfDeposit = await coinflowDeposit(u);
-    await nmiWebhook(nmiSale(cfDeposit, 'N-wrong'));
-    expect(alerts.map((a) => [a.code, a.data?.depositId])).toEqual([
-      ['DEPOSIT_PROVIDER_MISMATCH', nmiDeposit],
-      ['DEPOSIT_PROVIDER_MISMATCH', cfDeposit],
-    ]);
+    await whopWebhook('payment.succeeded', paid(old!.id, 'pay_wrong'));
+    expect(alerts.map((a) => [a.code, a.data?.depositId])).toEqual([['DEPOSIT_PROVIDER_MISMATCH', old!.id]]);
     expect(await balance(u)).toBe(0n);
   });
 
-  it('at startup, alerts when a processor with pending deposits has its webhook off', async () => {
+  it('at startup, alerts when Whop has pending deposits and its webhook is off', async () => {
     const u = await newUser();
-    await coinflowDeposit(u);
+    await openDeposit(u);
     alerts.length = 0;
-    expect(await checkWebhookCoverage(ctx, { nmi: true, coinflow: false })).toEqual(['coinflow']);
+    expect(await checkWebhookCoverage(ctx, { whop: false })).toEqual(['whop']);
     expect(codes()).toEqual(['WEBHOOK_KEY_MISSING']);
-    expect(await checkWebhookCoverage(ctx, { nmi: true, coinflow: true })).toEqual([]);
-  });
-});
-
-describe('Card-testing caps (#25)', () => {
-  it('a generic decline; 3 on one deposit close it; 5 in a day stop cards, hold the user and alert', async () => {
-    const u = await newUser();
-    alerts.length = 0;
-    const first = await openDeposit(u);
-    for (let i = 1; i <= 3; i++) {
-      const res = await pay(u, first, `bad-card-${i}`);
-      expect(res.statusCode).toBe(402);
-      expect(res.json().error).toEqual({ code: 'PAYMENT_DECLINED', message: 'Card declined.', details: { depositId: first, depositClosed: i === 3 } });
-    }
-    expect((await depositRow(first)).status).toBe('failed');
-    const declines = await handle.db.select().from(schema.paymentDeclines).where(eq(schema.paymentDeclines.userId, u.id));
-    expect(declines.map((d) => d.reason)).toEqual(['CVV2/CVC2 Mismatch', 'CVV2/CVC2 Mismatch', 'CVV2/CVC2 Mismatch']);
-
-    const second = await openDeposit(u);
-    await pay(u, second, 'bad-card-4');
-    expect(codes()).toEqual([]);
-    await pay(u, second, 'bad-card-5');
-    expect(codes()).toEqual(['CARD_TESTING_SUSPECTED']);
-    expect((await userRow(u.id)).holdReason).toMatch(/card declines/);
-    expect((await pay(u, second, 'ok-token-C1')).json().error.code).toBe('PAYMENTS_HOLD');
-
-    // Released by ops: still no more card attempts until the day is over.
-    await releaseHold(ctx, OPS, u.id);
-    expect((await pay(u, second, 'ok-token-C1')).json().error.code).toBe('RATE_LIMITED');
-    clock.now = new Date(clock.now.getTime() + 25 * 3_600_000);
-    try {
-      expect((await pay(u, second, 'ok-token-C1')).json().deposit.status).toBe('succeeded');
-    } finally {
-      clock.now = new Date('2026-11-20T15:00:00.000Z');
-    }
+    expect(await checkWebhookCoverage(ctx, { whop: true })).toEqual([]);
   });
 });
 
 describe('Deleting an account (#26, #38)', () => {
   it('refuses while a withdrawal is on its way or money could be withdrawn, and shows both', async () => {
     const u = await newUser();
-    await credited(u, 'D100');
+    await credited(u, 'pay_D100');
     await makeWithdrawable(u);
     const wd = (await withdraw(u, '1000')).json().withdrawal;
 

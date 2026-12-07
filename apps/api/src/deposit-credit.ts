@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { ACCOUNT_DELETED_REASON, isDomainError, settleDeposit, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { ACCOUNT_DELETED_REASON, failDeposit, isDomainError, settleDeposit, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
 
 /**
  * A processor reports `paymentId` paid `amountCents` (USD) for a deposit: credit it exactly once.
@@ -138,7 +138,7 @@ export async function refundOrAlert(
   await ctx.alerts.send({
     severity: 'critical',
     code: p.code,
-    message: `${p.message}; ${refunded ? 'refunded' : payments.manualRefundHint ? `NOT REFUNDED: ${payments.manualRefundHint}` : `REFUND FAILED: refund it in the ${payments.name} dashboard`}`,
+    message: `${p.message}; ${refunded ? 'refunded' : `REFUND FAILED: refund it in the ${payments.name} dashboard`}`,
     data: { depositId: p.depositId, paymentId: p.paymentId, refunded },
   });
 }
@@ -164,4 +164,16 @@ export async function checkWebhookCoverage(ctx: CoreContext, webhooks: Record<st
     });
   }
   return missing.map((r) => r.provider);
+}
+
+/**
+ * Account deleted: close its unpaid deposits (with every processor, not just the current one) so a
+ * late payment is refunded instead of credited.
+ */
+export async function closeOpenDeposits(ctx: CoreContext, userId: string): Promise<void> {
+  const open = await ctx.db
+    .select({ id: schema.deposits.id })
+    .from(schema.deposits)
+    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'pending')));
+  for (const d of open) await failDeposit(ctx, d.id, ACCOUNT_DELETED_REASON);
 }

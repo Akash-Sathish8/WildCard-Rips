@@ -26,11 +26,6 @@ import {
   sellBack,
   setClientSeed,
   startDeposit,
-  startWalletLink,
-  walletLinkChallenge,
-  completeWalletLink,
-  listLinkedWallets,
-  unlinkWallet,
   vaultPull,
   shipQuote,
   requestShipment,
@@ -85,14 +80,10 @@ import {
 } from './profile';
 import { DEPOSITS_CLOSED_MESSAGE, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
-import { fakePayouts, verifyCoinflowWebhook, type CoinflowEvent } from './coinflow';
-import { closeOpenDeposits, handleCoinflowEvent } from './coinflow-webhook';
-import { verifyNmiWebhook, type NmiEvent } from './nmi';
-import { handleNmiEvent } from './nmi-webhook';
-import { creditDepositPayment } from './deposit-credit';
-import { assertCardAttemptsLeft, recordDecline } from './card-declines';
-import { usdcDto, usdcInstructions } from './usdc';
-import { checkPayoutAddress } from './usdc-payouts';
+import { fakePayouts, payWithdrawal, validRoutingNumber } from './payouts';
+import { verifyWhopWebhook, type WhopEvent } from './whop';
+import { handleWhopEvent } from './whop-webhook';
+import { closeOpenDeposits } from './deposit-credit';
 import { fakeKyc } from './kyc';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
@@ -133,10 +124,7 @@ function withdrawalDto(w: WithdrawalRow) {
     id: w.id,
     amountCents: w.amountCents.toString(),
     status: w.status,
-    payoutMethod: w.payoutMethod === 'usdc_solana' ? 'usdc_solana' : 'bank',
-    payoutAddress: w.payoutAddress ?? null,
-    // The Solana signature of a USDC payout, so the player can look it up.
-    payoutSignature: w.payoutMethod === 'usdc_solana' && w.status === 'paid' ? w.reference : null,
+    payoutMethod: 'bank',
     createdAt: w.createdAt.toISOString(),
     decidedAt: w.decidedAt?.toISOString() ?? null,
   };
@@ -153,21 +141,6 @@ function idempotencyKey(req: FastifyRequest): string {
   if (!key) throw new DomainError('VALIDATION', 'Idempotency-Key header is required');
   assertIdempotencyKey(key);
   return key;
-}
-
-/**
- * The name to charge: the legal name (collected at the first deposit) by default, and when the card
- * form still shows it, its own first/last split. A different name typed on the card form wins
- * ("Ann Marie Lee" -> Ann Marie / Lee).
- */
-export function cardholder(typed: string | undefined, user: Pick<UserRow, 'legalFirstName' | 'legalLastName'>): { firstName: string | null; lastName: string | null } {
-  const words = typed?.split(/\s+/).filter(Boolean) ?? [];
-  const legal = { firstName: user.legalFirstName, lastName: user.legalLastName };
-  if (words.length === 0) return legal;
-  const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
-  if (legal.firstName && legal.lastName && norm(words.join(' ')) === norm(`${legal.firstName} ${legal.lastName}`)) return legal;
-  if (words.length === 1) return { firstName: words[0]!, lastName: null };
-  return { firstName: words.slice(0, -1).join(' '), lastName: words[words.length - 1]! };
 }
 
 export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Promise<void> {
@@ -195,14 +168,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     'POST /pulls/:id/ship',
     'POST /wallet/withdrawals',
     'POST /me/identity/session',
-    'PUT /me/payout-destination',
+    'PUT /me/payout-account/bank',
     'POST /me/payout-account/link',
-    'POST /wallet/linked-wallets/start',
-    'DELETE /wallet/linked-wallets/:address',
+    'GET /wallet/withdrawals/quote',
     'POST /wallet/deposit',
-    'POST /wallet/deposits/:id/pay',
-    'POST /wallet/deposits/:id/check',
-    'POST /wallet/usdc/check',
   ]);
   // preValidation: refused before the body is even checked.
   app.addHook('preValidation', async (req) => {
@@ -239,11 +208,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const result = await passwordLimiter(req);
     if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
   };
-  // Charging card tokens: a cap per signed-in user, so the card form can't be used to test stolen cards.
-  const payLimiter = app.createRateLimit({ max: 10, timeWindow: '15 minutes', keyGenerator: (req) => `deposit-pay|${req.user?.id ?? limitIp(req)}` });
-  const payPerUser = async (req: FastifyRequest) => {
-    const result = await payLimiter(req);
-    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many card attempts. Try again in a few minutes.');
+  // Payout quotes and bank saves call Whop: a cap per signed-in user.
+  const payoutLimiter = app.createRateLimit({ max: 30, timeWindow: '15 minutes', keyGenerator: (req) => `payout|${req.user?.id ?? limitIp(req)}` });
+  const payoutPerUser = async (req: FastifyRequest) => {
+    const result = await payoutLimiter(req);
+    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
   };
   const reportPerIp = ipLimit('report');
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
@@ -714,27 +683,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Wallet
   // -------------------------------------------------------------------------
 
-  const usdc = deps.usdc ?? null;
-  const usdcDeposits = usdc?.cfg.deposits ? usdc : null;
-  const depositMethods = (): Array<'usdc' | 'card'> => [...(usdcDeposits ? (['usdc'] as const) : []), ...(deps.payments.name !== 'none' ? (['card'] as const) : [])];
-  const payoutMethods = (): Array<'usdc_solana' | 'bank'> => [...(usdc?.cfg.payouts ? (['usdc_solana'] as const) : []), 'bank'];
-  async function payoutDestination(userId: string): Promise<{ method: 'usdc_solana'; address: string } | { method: 'bank' }> {
-    const [row] = await ctx.db.select().from(schema.payoutDestinations).where(eq(schema.payoutDestinations.userId, userId));
-    // A saved USDC address only counts while USDC payouts are on.
-    if (row?.method === 'usdc_solana' && row.address && usdc?.cfg.payouts) return { method: 'usdc_solana', address: row.address };
-    return { method: 'bank' };
-  }
-  const payoutDestinationDto = async (userId: string) => {
-    const d = await payoutDestination(userId);
-    return d.method === 'usdc_solana' ? { method: d.method, address: d.address } : { method: d.method, address: null };
-  };
+  const depositsOpen = () => deps.payments.name !== 'none';
   const depositDto = (d: typeof schema.deposits.$inferSelect) => ({
     id: d.id,
     status: d.status,
     amountCents: d.amountCents.toString(),
-    method: d.provider === 'usdc' ? 'usdc' : 'card',
-    // What to send, while a USDC deposit waits for its transfer (so a reopened screen can show it again).
-    usdc: d.provider === 'usdc' && d.status === 'pending' && usdc ? usdcDto(usdcInstructions(usdc.cfg, d.amountCents, d.expiresAt ?? d.createdAt)) : null,
+    method: 'card',
   });
 
   app.get('/wallet', async (req) => {
@@ -745,27 +699,22 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       withdrawalLimits(ctx.db, user.id),
       listWithdrawals(ctx.db, user.id),
     ]);
+    const account = deps.withdrawalsEnabled && user.kycStatus === 'verified' ? await payouts.payoutAccount(user.id) : null;
     return {
       ...wallet,
       withdrawableCents: limits.withdrawableCents.toString(),
       unplayedCents: limits.unplayedCents.toString(),
       kycStatus: limits.kycStatus,
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
-      // False while there's no way to pay (no card processor, no USDC): Add funds says it opens soon.
-      depositsEnabled: depositMethods().length > 0,
-      // How Add funds can be paid, in the order to offer them: 'usdc' (send USDC on Solana) and/or 'card'.
-      depositMethods: depositMethods(),
-      // Where withdrawals can go: 'bank' always; 'usdc_solana' when USDC payouts are on.
-      payoutMethods: payoutMethods(),
-      payoutDestination: await payoutDestinationDto(user.id),
-      // Wallets the player linked (signed for): USDC sent from them is credited at any amount.
-      walletLinking: usdcDeposits !== null,
-      // Where USDC goes (the same address every deposit shows): for sending from a linked wallet.
-      usdcReceive: usdcDeposits ? { network: 'solana', token: 'USDC', mint: usdcDeposits.cfg.mint, address: usdcDeposits.cfg.display === 'ata' ? usdcDeposits.cfg.account : usdcDeposits.cfg.owner } : null,
-      linkedWallets: usdcDeposits ? (await listLinkedWallets(ctx, user.id)).map((w) => ({ address: w.address, linkedAt: w.createdAt.toISOString() })) : [],
-      // How withdrawals are paid: 'manual' means ops send a bank transfer.
+      // False while there's no processor: Add funds says it opens soon.
+      depositsEnabled: depositsOpen(),
+      depositMethods: depositsOpen() ? ['card'] : [],
+      // How withdrawals are paid: 'whop' = to the bank saved in the app, sent automatically;
+      // 'manual' = ops send a bank transfer (details by email).
       payoutMode: payouts.name,
-      // Who checks IDs: 'coinflow' asks for the SSN's last four, 'manual' means ops check it by email.
+      // Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet.
+      payoutAccount: account ? { label: account.label } : null,
+      // Who checks IDs: 'manual' means ops check it by email.
       kycMode: kyc.name,
       withdrawals: withdrawals.slice(0, 20).map(withdrawalDto),
     };
@@ -775,22 +724,39 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
-    if (user.kycStatus === 'verified' && !(await payouts.payoutAccount(user.id))) {
-      throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Link a bank account or debit card first');
+    const account = await payouts.payoutAccount(user.id);
+    if (user.kycStatus === 'verified' && !account) {
+      throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Add your bank account first');
     }
     const { withdrawal } = await requestWithdrawal(ctx, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),
       idempotencyKey: idempotencyKey(req),
       geo: await geoOf(req),
-      payout: await payoutDestination(user.id),
+      payout: payouts.auto && account ? { method: 'whop_bank', payoutMethodId: account.token } : { method: 'bank' },
     });
-    return { withdrawal: withdrawalDto(withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
+    // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
+    if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);
+    const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawal.id));
+    return { withdrawal: withdrawalDto(fresh ?? withdrawal), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
   });
 
-  // ID check before the first withdrawal. The first call needs the SSN's last four; later calls
-  // re-check and hand back the verification page if the user still has to finish it.
-  app.post('/me/identity/session', { schema: { body: z.object({ ssnLast4: z.string().regex(/^\d{4}$/).optional() }).nullish() } }, async (req) => {
+  // What a withdrawal of this much costs and what arrives in the bank (Whop's payout fee comes out of it).
+  app.get('/wallet/withdrawals/quote', { schema: { querystring: z.object({ amountCents: CentsString }) } }, async (req) => {
+    const user = requireUser(req);
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    await payoutPerUser(req);
+    const amount = BigInt(req.query.amountCents);
+    if (amount <= 0n) throw new DomainError('VALIDATION', 'Enter an amount');
+    const account = await payouts.payoutAccount(user.id);
+    if (!payouts.quote || !account) return { quote: null };
+    const q = await payouts.quote({ amount, account });
+    return { quote: { amountCents: q.amountCents.toString(), feeCents: q.feeCents.toString(), receiveCents: q.receiveCents.toString() } };
+  });
+
+  // ID check before the first withdrawal. Ops check IDs by hand (KYC_PROVIDER=manual): the first
+  // call alerts them, and the answer stays `pending` until they record the result.
+  app.post('/me/identity/session', async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
@@ -810,14 +776,13 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       lastName: user.legalLastName,
       dateOfBirth: user.claimedDateOfBirth,
       address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
-      ssnLast4: req.body?.ssnLast4 ?? null,
       client: clientKind(req),
     });
     await setKycStatus(ctx, user.id, result.status, `identity:${kyc.name}`);
     return { status: result.status, verificationUrl: result.url };
   });
 
-  // Where withdrawals go: a bank account or debit card linked on Coinflow's hosted page.
+  // Where withdrawals go.
   app.get('/me/payout-account', async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled || user.kycStatus !== 'verified') return { account: null };
@@ -825,123 +790,74 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { account: account ? { label: account.label } : null };
   });
 
-  // Where withdrawals go when USDC payouts are on: USDC to a Solana address the player owns, or a
-  // bank transfer (details by email). Changing it needs a recent sign-in, and the player is emailed.
+  // Save (or replace) the bank withdrawals go to (PAYOUTS_PROVIDER=whop). The numbers go straight to
+  // Whop and are never stored or logged here; the account is in the player's legal name. Changing it
+  // needs a recent sign-in, and the player is emailed.
   app.put(
-    '/me/payout-destination',
+    '/me/payout-account/bank',
     {
       schema: {
-        body: z.discriminatedUnion('method', [
-          z.object({ method: z.literal('usdc_solana'), address: z.string().trim().min(32).max(44) }),
-          z.object({ method: z.literal('bank') }),
-        ]),
+        body: z.object({
+          routingNumber: z.string().trim().regex(/^\d{9}$/, 'Enter the 9-digit routing number'),
+          accountNumber: z.string().trim().regex(/^\d{4,17}$/, 'Enter the account number (digits only)'),
+          accountType: z.enum(['checking', 'savings']),
+        }),
       },
     },
     async (req) => {
       const user = requireUser(req);
       if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+      if (!payouts.saveBank) throw new DomainError('FEATURE_DISABLED', 'Send your bank details by email for now.');
+      if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
       await requireProfile(ctx.db, user);
       assertRecentSignIn(req, ctx.now(), 'Sign in again to change where withdrawals go.');
-      const body = req.body;
-      if (body.method === 'usdc_solana') {
-        if (!usdc?.cfg.payouts) throw new DomainError('FEATURE_DISABLED', "USDC withdrawals aren't open yet");
-        await checkPayoutAddress(usdc.rpc, usdc.cfg, body.address);
+      await payoutPerUser(req);
+      if (!validRoutingNumber(req.body.routingNumber)) throw new DomainError('VALIDATION', "That routing number isn't valid", { field: 'routingNumber' });
+      const address = await addressFor(ctx.db, user.id);
+      if (!address || !user.legalFirstName || !user.legalLastName) {
+        throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name and address first.', { missing: missingIdentityDetails(user, address) });
       }
-      const values = { userId: user.id, method: body.method, address: body.method === 'usdc_solana' ? body.address : null, updatedAt: ctx.now() };
-      const [before] = await ctx.db.select().from(schema.payoutDestinations).where(eq(schema.payoutDestinations.userId, user.id));
-      await ctx.db
-        .insert(schema.payoutDestinations)
-        .values(values)
-        .onConflictDoUpdate({ target: schema.payoutDestinations.userId, set: { method: values.method, address: values.address, updatedAt: values.updatedAt } });
-      const changed = !before || before.method !== values.method || before.address !== values.address;
-      if (changed) {
-        await writeAudit(ctx.db, {
-          actor: { type: 'user', userId: user.id },
-          action: 'payout_destination.changed',
-          entityType: 'user',
-          entityId: user.id,
-          before: before ? { method: before.method, address: before.address } : null,
-          after: { method: values.method, address: values.address },
-        });
-        await deps.email
-          .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: values.method === 'usdc_solana' ? `USDC on Solana to ${values.address}` : 'a bank transfer' })
-          ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
-      }
-      return { payoutDestination: await payoutDestinationDto(user.id) };
+      const before = await payouts.payoutAccount(user.id);
+      const account = await payouts.saveBank({
+        userId: user.id,
+        bank: req.body,
+        recipient: {
+          firstName: user.legalFirstName,
+          lastName: user.legalLastName,
+          email: user.email,
+          address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
+        },
+      });
+      await writeAudit(ctx.db, {
+        actor: { type: 'user', userId: user.id },
+        action: 'payout_account.changed',
+        entityType: 'user',
+        entityId: user.id,
+        before: before ? { label: before.label } : null,
+        after: { label: account.label },
+      });
+      await deps.email
+        .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
+        ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
+      return { account: { label: account.label } };
     },
   );
 
+  // Manual payouts: where to send bank details (an email).
   app.post('/me/payout-account/link', async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
+    if (!payouts.payoutAccountLinkUrl) throw new DomainError('INVALID_STATE', 'Add your bank in the app');
     return { url: await payouts.payoutAccountLinkUrl(user.id, clientKind(req)) };
   });
 
-  // Link a self-custody wallet (Phantom, Solflare, …) by signing a message with it; after that, USDC
-  // sent from it is credited at any amount (see packages/core/src/payments/linked-wallets.ts).
-  // 1. Signed in: a single-use code and the page that asks the wallet to sign (opened in place on
-  //    the web, or inside the wallet app's browser from the iOS app).
-  const linkRules = () => {
-    const cfg = usdcDeposits!.cfg;
-    const site = web.origins[0] ? new URL(web.origins[0]).host : 'app.ripwildcard.com';
-    return { site, refuse: new Set([cfg.owner, cfg.account, ...cfg.ignoreSenders]) };
-  };
-  const linkPerIp = ipLimit('wallet-link');
-  app.post('/wallet/linked-wallets/start', async (req) => {
+  app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.literal('card').optional() }) } }, async (req) => {
     const user = requireUser(req);
-    if (!usdcDeposits) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
+    if (!depositsOpen()) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
+    const provider = deps.payments;
     await requireProfile(ctx.db, user);
     requireCurrentTerms(user);
-    await assertNoHold(ctx.db, user.id, 'self');
-    await assertRegionAllows(ctx, await geoOf(req), { feature: 'deposits' });
-    const missing = await detailsNeededToDeposit(ctx.db, user, await addressFor(ctx.db, user.id));
-    if (missing.length > 0) throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
-    const { token, expiresAt } = await startWalletLink(ctx, user.id);
-    const origin = web.origins[0] ?? 'https://app.ripwildcard.com';
-    // The code rides in the fragment: never sent to a server, so never in a log.
-    return { token, expiresAt: expiresAt.toISOString(), url: `${origin}/link-wallet#t=${token}` };
-  });
-  // 2. The page (no session needed: the code is the authority) names the wallet, gets the message.
-  app.post(
-    '/wallet/link/challenge',
-    { schema: { body: z.object({ token: z.string().min(20).max(100), address: z.string().trim().min(32).max(44) }) } },
-    async (req) => {
-      await linkPerIp(req);
-      if (!usdcDeposits) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
-      return walletLinkChallenge(ctx, linkRules(), req.body.token, req.body.address);
-    },
-  );
-  // 3. The wallet's signature of that message: links the wallet.
-  app.post(
-    '/wallet/link/complete',
-    { schema: { body: z.object({ token: z.string().min(20).max(100), signature: z.string().min(80).max(100) }) } },
-    async (req) => {
-      await linkPerIp(req);
-      if (!usdcDeposits) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
-      const w = await completeWalletLink(ctx, linkRules(), req.body.token, req.body.signature);
-      return { address: w.address, linkedAt: w.createdAt.toISOString() };
-    },
-  );
-  app.delete('/wallet/linked-wallets/:address', { schema: { params: z.object({ address: z.string().min(32).max(44) }) } }, async (req) => {
-    const user = requireUser(req);
-    await unlinkWallet(ctx, user.id, req.params.address);
-    return { ok: true };
-  });
-
-  app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.enum(['card', 'usdc']).optional() }) } }, async (req) => {
-    const user = requireUser(req);
-    // Older clients send no method: they only know cards.
-    const method = req.body.method ?? 'card';
-    const provider = method === 'usdc' ? usdcDeposits?.payments : deps.payments.name === 'none' ? null : deps.payments;
-    if (!provider) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
-    await requireProfile(ctx.db, user);
-    requireCurrentTerms(user);
-    // Card-field processors (NMI) need a client that can show the card fields. Older app builds
-    // can't, and would wait on a deposit nobody can pay, so they are told to use the web.
-    if (provider.chargeToken && clientKind(req) === 'app' && req.headers['x-rip-card-form'] !== '1') {
-      throw new DomainError('CARD_FORM_UNSUPPORTED', 'Add funds on the web for now.');
-    }
     await assertNoHold(ctx.db, user.id, 'self');
     const address = await addressFor(ctx.db, user.id);
     // The first deposit collects the legal name, birthday and home address, before any deposit
@@ -966,74 +882,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       },
       client: clientKind(req),
     });
-    if (provider.uniqueAmounts) usdcDeposits?.watcher?.kick();
     return {
       deposit: depositDto(res.deposit),
+      // Whop's checkout: the web app embeds it by id, the iOS app opens the page.
       checkoutUrl: res.checkoutUrl,
-      cardForm: res.cardForm,
-      usdc: usdcDto(res.usdc),
+      checkoutId: res.checkoutId,
       balanceCents: res.balanceCents.toString(),
     };
   });
-
-  // Card-field processors (NMI): the page's card fields made a single-use token; charge it for this
-  // deposit and credit the balance from the answer. A decline leaves the deposit open for another card.
-  app.post(
-    '/wallet/deposits/:id/pay',
-    {
-      schema: {
-        params: IdParams,
-        body: z.object({
-          paymentToken: z.string().min(8).max(512),
-          // Typed beside the card fields, for the processor's address check. Older clients send neither.
-          cardholderName: z.string().trim().min(2).max(80).optional(),
-          billingZip: z.string().trim().regex(POSTAL_CODE_RE, 'Enter a 5-digit ZIP').optional(),
-        }),
-      },
-    },
-    async (req) => {
-      const user = requireUser(req);
-      await payPerUser(req);
-      await assertNoHold(ctx.db, user.id, 'self');
-      await assertCardAttemptsLeft(ctx, user.id);
-      const charge = deps.payments.chargeToken?.bind(deps.payments);
-      if (!charge) throw new DomainError('INVALID_STATE', 'This deposit is paid on a hosted checkout');
-      const [dep] = await ctx.db
-        .select()
-        .from(schema.deposits)
-        .where(and(eq(schema.deposits.id, req.params.id), eq(schema.deposits.userId, user.id)));
-      if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
-      const balance = async () => (await getUserCashBalance(ctx.db, user.id)).toString();
-      const dto = (d: typeof dep) => ({ id: d.id, status: d.status, amountCents: d.amountCents.toString() });
-      if (dep.status === 'succeeded') return { deposit: dto(dep), balanceCents: await balance() };
-      if (dep.status === 'failed' || dep.provider !== deps.payments.name) throw new DomainError('INVALID_STATE', 'This deposit is closed. Start a new one.');
-      await assertRegionAllows(ctx, await geoOf(req), { feature: 'deposits' });
-      const address = await addressFor(ctx.db, user.id);
-      const result = await charge({
-        depositId: dep.id,
-        userId: user.id,
-        amount: dep.amountCents,
-        token: req.body.paymentToken,
-        payer: {
-          email: user.email,
-          ...cardholder(req.body.cardholderName, user),
-          address: address ? { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country } : null,
-          billingZip: req.body.billingZip ?? null,
-          ip: clientIp(req),
-        },
-      });
-      if (!result.approved) {
-        // The processor's reason stays server-side (it tells a card tester which cards are live).
-        await ctx.db
-          .update(schema.deposits)
-          .set({ failureReason: result.reason.slice(0, 500), updatedAt: ctx.now() })
-          .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending')));
-        throw await recordDecline(ctx, req.log, { userId: user.id, depositId: dep.id, provider: dep.provider, reason: result.reason });
-      }
-      const row = await creditDepositPayment(ctx, deps.payments, req.log, { depositId: dep.id, paymentId: result.paymentId, amountCents: result.amountCents, currency: 'USD' });
-      return { deposit: dto(row ?? dep), balanceCents: await balance() };
-    },
-  );
 
   // The app checks here after paying, until the webhook has credited the deposit.
   app.get('/wallet/deposits/:id', { schema: { params: IdParams } }, async (req) => {
@@ -1048,43 +904,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString(),
     };
   });
-
-  // "I've sent it": look at the chain now instead of on the next scheduled pass. One look per
-  // player every few seconds; the answer is the deposit as it stands after the look.
-  const lastCheck = new Map<string, number>();
-  app.post('/wallet/deposits/:id/check', { schema: { params: IdParams } }, async (req) => {
-    const user = requireUser(req);
-    const [dep] = await ctx.db
-      .select()
-      .from(schema.deposits)
-      .where(and(eq(schema.deposits.id, req.params.id), eq(schema.deposits.userId, user.id)));
-    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
-    const watcher = usdcDeposits?.watcher;
-    const now = Date.now();
-    if (dep.provider === 'usdc' && dep.status === 'pending' && watcher && now - (lastCheck.get(user.id) ?? 0) > 5_000) {
-      lastCheck.set(user.id, now);
-      if (lastCheck.size > 10_000) lastCheck.clear();
-      await Promise.race([watcher.pass().catch(() => null), new Promise((r) => setTimeout(r, 8_000))]);
-    }
-    const [fresh] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, dep.id));
-    return { deposit: depositDto(fresh!), balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
-  });
-
-  // "I've sent it" from a linked wallet (no deposit to name): read the chain now, answer the balance.
-  app.post('/wallet/usdc/check', async (req) => {
-    const user = requireUser(req);
-    const watcher = usdcDeposits?.watcher;
-    const now = Date.now();
-    if (watcher && now - (lastCheck.get(user.id) ?? 0) > 5_000) {
-      lastCheck.set(user.id, now);
-      if (lastCheck.size > 10_000) lastCheck.clear();
-      await Promise.race([watcher.pass().catch(() => null), new Promise((r) => setTimeout(r, 8_000))]);
-    }
-    return { balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString() };
-  });
-
-  // Whether the USDC watcher is keeping up (no secrets: for the launch script and uptime checks).
-  app.get('/health/usdc', async () => (usdcDeposits?.watcher ? await usdcDeposits.watcher.status() : { enabled: false }));
 
   // -------------------------------------------------------------------------
   // Fairness
@@ -1106,30 +925,28 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Webhooks
   // -------------------------------------------------------------------------
 
-  // Each processor's webhook works with that processor even after PAYMENTS_PROVIDER moved on, so its
-  // late payments are still credited or refunded.
-  const providerNamed = (name: string) => deps.paymentProviders?.find((x) => x.name === name) ?? deps.payments;
-
-  app.post('/webhooks/nmi', async (req, reply) => {
-    if (!deps.nmiWebhookKey) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'NMI is not configured', details: {} } });
-    const raw = req.headers['webhook-signature'];
-    if (!verifyNmiWebhook(req.rawBody ?? '', Array.isArray(raw) ? raw[0] : raw, deps.nmiWebhookKey)) {
-      return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Bad webhook signature', details: {} } });
-    }
-    await handleNmiEvent(ctx, providerNamed('nmi'), req.body as NmiEvent, req.log);
-    return { received: true };
-  });
-
-  app.post('/webhooks/coinflow', async (req, reply) => {
-    if (!deps.coinflowWebhookKey) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Coinflow is not configured', details: {} } });
+  // Whop: deposits paid, refunded or disputed, and payouts that bounced. Signed (Standard Webhooks);
+  // a 2xx tells Whop to stop retrying, so anything that fails answers 500 and comes again.
+  const whopProvider = () => deps.paymentProviders?.find((x) => x.name === 'whop') ?? deps.payments;
+  const handledWebhooks = new Set<string>();
+  app.post('/webhooks/whop', async (req, reply) => {
+    const secrets = deps.whopWebhookSecrets ?? [];
+    if (!secrets.length) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Whop is not configured', details: {} } });
     const h = (name: string) => {
       const v = req.headers[name];
       return Array.isArray(v) ? v[0] : v;
     };
-    if (!verifyCoinflowWebhook(req.rawBody ?? '', { signature: h('coinflow-signature'), authorization: h('authorization') }, deps.coinflowWebhookKey)) {
+    const id = h('webhook-id');
+    if (!verifyWhopWebhook(req.rawBody ?? '', { id, timestamp: h('webhook-timestamp'), signature: h('webhook-signature') }, secrets)) {
       return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Bad webhook signature', details: {} } });
     }
-    await handleCoinflowEvent(ctx, providerNamed('coinflow'), req.body as CoinflowEvent, req.log);
+    // A redelivery of one already handled (every branch is idempotent anyway; this skips the work).
+    if (id && handledWebhooks.has(id)) return { received: true };
+    await handleWhopEvent(ctx, whopProvider(), req.body as WhopEvent, req.log);
+    if (id) {
+      if (handledWebhooks.size > 5_000) handledWebhooks.clear();
+      handledWebhooks.add(id);
+    }
     return { received: true };
   });
 }

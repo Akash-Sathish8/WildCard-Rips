@@ -35,16 +35,12 @@ const PASSTHROUGH = [
   'PAYMENTS_PROVIDER',
   'PAYOUTS_PROVIDER',
   'WITHDRAWALS_ENABLED',
-  'NMI_GATEWAY_URL',
-  'NMI_SECURITY_KEY',
-  'NMI_TOKENIZATION_KEY',
-  'NMI_WEBHOOK_SIGNING_KEY',
-  'COINFLOW_ENV',
-  'COINFLOW_API_KEY',
-  'COINFLOW_MERCHANT_ID',
-  'COINFLOW_WEBHOOK_KEY',
-  'COINFLOW_RETURN_URL',
-  'COINFLOW_RETURN_URL_WEB',
+  'WHOP_ENV',
+  'WHOP_API_KEY',
+  'WHOP_ACCOUNT_ID',
+  'WHOP_WEBHOOK_SECRET',
+  'WHOP_RETURN_URL',
+  'WHOP_RETURN_URL_WEB',
   'APPLE_BUNDLE_ID',
   'APPLE_TEAM_ID',
   'APPLE_KEY_ID',
@@ -59,14 +55,6 @@ const PASSTHROUGH = [
   'SPOT_PRICES',
   'KYC_PROVIDER',
   'APPLE_WEB_CLIENT_ID',
-  // USDC on Solana into the Altitude account (apps/api/src/usdc.ts). USDC_MINT is deliberately not
-  // passed: production always uses Circle's USDC.
-  'USDC_DEPOSITS',
-  'USDC_PAYOUTS',
-  'USDC_RECEIVE_ADDRESS',
-  'USDC_DISPLAY',
-  'USDC_IGNORE_SENDERS',
-  'SOLANA_RPC_URL',
 ] as const;
 
 type Env = {
@@ -166,7 +154,7 @@ export class ApiContainer extends DurableObject<Env> {
       container.start({
         image: container.images.base,
         instance: this.env.INSTANCE_TYPE ?? 'standard-1',
-        // The API calls Resend, NMI or Coinflow, Apple, Google and Solana RPCs (D1 goes through the intercept).
+        // The API calls Resend, Whop, Apple and Google (D1 goes through the intercept).
         enableInternet: true,
         env,
       });

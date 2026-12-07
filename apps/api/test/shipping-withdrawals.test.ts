@@ -13,12 +13,11 @@ import {
   ensureSystemAccounts,
   intakeItem,
   markShipmentShipped,
-  markWithdrawalPaid,
-  rejectWithdrawal,
+  setKycStatus,
   type CoreContext,
 } from '@rip/core';
 import { buildApp } from '../src/app';
-import type { PayoutsProvider } from '../src/coinflow';
+import { PayoutRefused, retryWithdrawalPayouts, validRoutingNumber, type BankDetails, type PayoutsProvider } from '../src/payouts';
 import type { IdentityInfo, KycProvider } from '../src/kyc';
 import { fakePayments, headerGeoProvider, noPayments } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -32,7 +31,6 @@ const ctx: CoreContext = {
   alerts: { send() {} },
   now: () => new Date(),
 };
-const WEBHOOK_KEY = 'cf-validation-key-shipping';
 const REGION = { 'x-dev-region': 'US-NC' };
 const PASSWORD = 'correct horse battery';
 const admin = { type: 'system', name: 'test' } as const;
@@ -66,29 +64,42 @@ async function makePack(slug: string, values: number[]): Promise<string> {
   return pack.id;
 }
 
-// Like Coinflow: SSN last four 0000 needs the hosted ID + selfie step; anything else passes at once.
+// Verifies at once, and remembers what it was asked.
 const kycCalls: IdentityInfo[] = [];
-const linked = new Set<string>();
 const testKyc: KycProvider = {
-  name: 'coinflow',
+  name: 'fake',
   rejectionIsFinal: false,
   async start(info) {
     kycCalls.push(info);
-    return info.ssnLast4 === '0000' ? { status: 'pending', url: 'https://verify.example/selfie' } : { status: 'verified', url: null };
+    return { status: 'verified', url: null };
   },
 };
+/** Like Whop's recipient payouts: banks saved by user, a $2.50 fee, and payouts that can fail on demand. */
+const banks = new Map<string, { bank: BankDetails; holder: string }>();
+const sent: string[] = [];
+const payoutMode: { next: 'ok' | 'down' | 'refused' } = { next: 'ok' };
 const testPayouts: PayoutsProvider = {
-  name: 'test',
-  async payoutAccountLinkUrl(userId) {
-    return `https://bank-link.example/${userId}`;
-  },
+  name: 'whop',
+  auto: true,
   async payoutAccount(userId) {
-    return linked.has(userId) ? { token: 'bank_tok', label: 'Bank ••••1234', speed: 'standard' } : null;
+    const b = banks.get(userId);
+    return b ? { token: `potk_${userId.slice(0, 8)}`, label: `Test Bank ••${b.bank.accountNumber.slice(-4)}` } : null;
+  },
+  async saveBank({ userId, bank, recipient }) {
+    banks.set(userId, { bank, holder: `${recipient.firstName} ${recipient.lastName}` });
+    return (await this.payoutAccount(userId))!;
+  },
+  async quote({ amount }) {
+    return { amountCents: amount, feeCents: 250n, receiveCents: amount - 250n };
   },
   async sendPayout({ withdrawalId }) {
-    return { reference: `test:${withdrawalId}` };
+    if (payoutMode.next === 'down') throw new Error('Whop error 503');
+    if (payoutMode.next === 'refused') throw new PayoutRefused('account closed');
+    sent.push(withdrawalId);
+    return { reference: `wdrl_${withdrawalId.slice(0, 8)}` };
   },
 };
+const log = { error() {}, info() {}, warn() {} } as never;
 
 beforeAll(async () => {
   await truncateAll();
@@ -101,7 +112,6 @@ beforeAll(async () => {
     identity: (await testIdentity()).verifier,
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
-    coinflowWebhookKey: WEBHOOK_KEY,
     logger: false,
   };
   closed = await buildApp(base);
@@ -267,33 +277,36 @@ describe('Withdrawals', () => {
     expect((await closed.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token) })).json().error.code).toBe('FEATURE_DISABLED');
   });
 
-  it('need an ID check and only pay out money that has been played', async () => {
+  it('need an ID check and a saved bank, only pay out money that has been played, and go out at once', async () => {
     const token = await signIn(open);
     await completeProfile(open, token);
     await deposit(open, token, 5000);
     const withdraw = (cents: string, idem = key()) =>
       open.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': idem }), payload: { amountCents: cents } });
+    const saveBank = (body: Record<string, string>) => open.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: body });
+    const BANK = { routingNumber: '021000021', accountNumber: '000123456789', accountType: 'checking' };
 
     expect((await withdraw('1000')).json().error.code).toBe('KYC_REQUIRED');
-    // No bank linking before the ID check.
-    expect((await open.inject({ method: 'POST', url: '/me/payout-account/link', headers: auth(token) })).json().error.code).toBe('KYC_REQUIRED');
-    const id = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '1234' } });
+    // No bank before the ID check.
+    expect((await saveBank(BANK)).json().error.code).toBe('KYC_REQUIRED');
+    const id = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
     expect(id.json()).toMatchObject({ status: 'verified', verificationUrl: null });
-    // The check gets what sign-up collected, plus the SSN's last four.
-    expect(kycCalls.at(-1)).toMatchObject({ firstName: 'Test', lastName: 'User', dateOfBirth: '1990-04-12', ssnLast4: '1234', address: { region: 'NC', country: 'US' } });
+    // The check gets what sign-up collected.
+    expect(kycCalls.at(-1)).toMatchObject({ firstName: 'Test', lastName: 'User', dateOfBirth: '1990-04-12', address: { region: 'NC', country: 'US' } });
 
-    // Then a bank account or debit card, linked on the provider's page.
+    // Then the bank, typed in the app and saved at the processor in the legal name.
     const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
     expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
     expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: null });
-    const link = await open.inject({ method: 'POST', url: '/me/payout-account/link', headers: auth(token) });
-    expect(link.json()).toEqual({ url: `https://bank-link.example/${userId}` });
-    linked.add(userId);
-    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Bank ••••1234' } });
+    expect((await saveBank({ ...BANK, routingNumber: '021000022' })).json().error).toMatchObject({ code: 'VALIDATION', details: { field: 'routingNumber' } });
+    expect((await saveBank({ ...BANK, accountNumber: '12ab' })).statusCode).toBe(400);
+    expect((await saveBank(BANK)).json()).toEqual({ account: { label: 'Test Bank ••6789' } });
+    expect(banks.get(userId)).toMatchObject({ holder: 'Test User', bank: BANK });
+    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Test Bank ••6789' } });
 
     // Deposited money hasn't been played yet.
     let w = (await open.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
-    expect(w).toMatchObject({ withdrawalsEnabled: true, balanceCents: '5000', unplayedCents: '5000', withdrawableCents: '0', kycStatus: 'verified' });
+    expect(w).toMatchObject({ withdrawalsEnabled: true, balanceCents: '5000', unplayedCents: '5000', withdrawableCents: '0', kycStatus: 'verified', payoutMode: 'whop', payoutAccount: { label: 'Test Bank ••6789' } });
     expect((await withdraw('1000')).json().error.code).toBe('INSUFFICIENT_FUNDS');
 
     // Playing $25 leaves $25 still to play; selling the pull back makes the sale withdrawable.
@@ -306,49 +319,66 @@ describe('Withdrawals', () => {
     w = (await open.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
     expect(BigInt(w.withdrawableCents)).toBe(soldFor);
 
+    // The fee comes out of the amount.
+    const quote = await open.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=1000', headers: auth(token) });
+    expect(quote.json()).toEqual({ quote: { amountCents: '1000', feeCents: '250', receiveCents: '750' } });
+
     expect((await withdraw('999')).json().error.code).toBe('VALIDATION');
     expect((await withdraw((soldFor + 1n).toString())).json().error.code).toBe('INSUFFICIENT_FUNDS');
 
     const idem = key();
     const ok = await withdraw('1000', idem);
     expect(ok.statusCode).toBe(200);
-    expect(ok.json().withdrawal).toMatchObject({ status: 'requested', amountCents: '1000' });
-    expect((await withdraw('1000', idem)).json().withdrawal.id).toBe(ok.json().withdrawal.id);
+    // Paid straight away, to the bank saved when it was asked for.
+    expect(ok.json().withdrawal).toMatchObject({ status: 'paid', amountCents: '1000', payoutMethod: 'bank' });
+    expect(sent).toEqual([ok.json().withdrawal.id]);
+    const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
+    expect(row).toMatchObject({ payoutMethod: 'whop_bank', payoutAddress: `potk_${userId.slice(0, 8)}`, reference: `wdrl_${ok.json().withdrawal.id.slice(0, 8)}` });
+    const replay = await withdraw('1000', idem);
+    expect(replay.json().withdrawal.id).toBe(ok.json().withdrawal.id);
+    expect(sent).toHaveLength(1);
     expect(BigInt(ok.json().balanceCents)).toBe(2500n + soldFor - 1000n);
-
-    const paid = await markWithdrawalPaid(ctx, admin, ok.json().withdrawal.id, 'ach-123');
-    expect(paid.status).toBe('paid');
-
-    const second = await withdraw('1000');
-    await rejectWithdrawal(ctx, admin, second.json().withdrawal.id, 'test');
-    expect(BigInt(await balance(open, token))).toBe(2500n + soldFor - 1000n);
 
     const report = await checkLedgerInvariants(handle.db);
     expect(report).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 
-  it('sends the user to finish the ID check when it needs more, and records the result from the webhook', async () => {
+  it('a payout the processor could not send stays requested until the jobs tick sends it; one it refuses is refunded', async () => {
     const token = await signIn(open);
     await completeProfile(open, token);
+    await deposit(open, token, 5000);
     const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
-    const kyc = async () => (await handle.db.select({ k: schema.users.kycStatus }).from(schema.users).where(eq(schema.users.id, userId)))[0]!.k;
-    const bad = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '12a4' } });
-    expect(bad.statusCode).toBe(400);
-    const started = await open.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: { ssnLast4: '0000' } });
-    expect(started.json()).toEqual({ status: 'pending', verificationUrl: 'https://verify.example/selfie' });
-    expect(await kyc()).toBe('pending');
+    await setKycStatus(ctx, userId, 'verified', 'test');
+    await handle.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, userId));
+    await open.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '011000015', accountNumber: '55554444', accountType: 'savings' } });
+    const withdraw = (cents: string) =>
+      open.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } });
+    const statusOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!.status;
 
-    const send = (eventType: string) =>
-      open.inject({
-        method: 'POST',
-        url: '/webhooks/coinflow',
-        headers: { 'content-type': 'application/json', authorization: WEBHOOK_KEY },
-        payload: JSON.stringify({ eventType, category: 'KYC', created: new Date().toISOString(), data: { wallet: userId } }),
-      });
-    expect((await send('KYC Failure')).statusCode).toBe(200);
-    expect(await kyc()).toBe('rejected');
-    await send('KYC Success');
-    expect(await kyc()).toBe('verified');
+    payoutMode.next = 'down';
+    const down = (await withdraw('2000')).json().withdrawal;
+    expect(down.status).toBe('requested');
+    expect(await balance(open, token)).toBe('3000');
+    payoutMode.next = 'ok';
+    // The tick leaves fresh requests alone (the request itself is paying them), then sends it.
+    const later = { ...ctx, now: () => new Date(Date.now() + 2 * 60_000) };
+    expect(await retryWithdrawalPayouts(later, testPayouts, log)).toBe(1);
+    expect(await statusOf(down.id)).toBe('paid');
+
+    payoutMode.next = 'refused';
+    const refused = (await withdraw('1000')).json().withdrawal;
+    expect(refused.status).toBe('rejected');
+    expect(await balance(open, token)).toBe('3000');
+    payoutMode.next = 'ok';
+    expect(await retryWithdrawalPayouts(later, testPayouts, log)).toBe(0);
+  });
+
+  it('check routing numbers by their check digit', () => {
+    expect(validRoutingNumber('021000021')).toBe(true);
+    expect(validRoutingNumber('011000015')).toBe(true);
+    expect(validRoutingNumber('021000022')).toBe(false);
+    expect(validRoutingNumber('000000000')).toBe(false);
+    expect(validRoutingNumber('12345678')).toBe(false);
   });
 });
 

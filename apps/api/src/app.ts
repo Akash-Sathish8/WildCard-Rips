@@ -7,13 +7,10 @@ import { DomainError, dbErrorCode, isDomainError, type CoreContext, type Payment
 import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
 import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-session';
 import type { AppleTokenClient, IdentityVerifier } from './identity';
-import type { PayoutsProvider } from './coinflow';
+import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
 import { registerRoutes } from './routes';
-import type { UsdcConfig } from './usdc';
-import type { UsdcWatcher } from './usdc-watcher';
-import type { SolanaRpc } from './solana-rpc';
 
 export interface AppDeps {
   ctx: CoreContext;
@@ -34,10 +31,8 @@ export interface AppDeps {
   sessionSecret: string;
   /** Return login codes in the response (console email, non-production). */
   exposeDevCodes: boolean;
-  /** Coinflow's Webhook Validation Key. Unset: /webhooks/coinflow answers 404. */
-  coinflowWebhookKey?: string;
-  /** NMI's webhook signing key. Unset: /webhooks/nmi answers 404. */
-  nmiWebhookKey?: string;
+  /** Whop's webhook signing secrets (`ws_…`). Empty: /webhooks/whop answers 404. */
+  whopWebhookSecrets?: string[];
   /** Cash withdrawals switched on (WITHDRAWALS_ENABLED). Default off. */
   withdrawalsEnabled?: boolean;
   /** Payout accounts and payouts for withdrawals. Defaults to the fake provider. */
@@ -59,11 +54,6 @@ export interface AppDeps {
   /** Development only: allow the X-Dev-Region header through CORS. */
   devRegionHeader?: boolean;
   logger?: boolean;
-  /**
-   * USDC on Solana into the Altitude account (usdc.ts): deposits beside the card processor, and/or
-   * withdrawals paid in USDC. Absent: neither is offered.
-   */
-  usdc?: { cfg: UsdcConfig; payments: PaymentsProvider; watcher: UsdcWatcher | null; rpc: SolanaRpc } | null;
   /** Scheduled jobs (POST /internal/jobs/tick with X-Job-Secret). Absent: the route doesn't exist. */
   jobs?: { secret: string; tick: () => Promise<unknown> };
   /** The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. */

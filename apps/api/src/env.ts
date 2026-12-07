@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { ALTITUDE_USDC_ATA, ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET, associatedTokenAddress, isAddress } from '@rip/core';
 
 /** Who checks IDs before the first withdrawal (kyc.ts). */
-export const KYC_PROVIDERS = ['coinflow', 'manual', 'fake'] as const;
+export const KYC_PROVIDERS = ['manual', 'fake'] as const;
 export type KycProviderName = (typeof KYC_PROVIDERS)[number];
 
 /** An env var that may be absent or left empty in the file. */
@@ -24,40 +23,32 @@ const EnvSchema = z.object({
   D1_GATEWAY_SECRET: optional(z.string().min(32)),
   /** The deploy's timestamp (ms), from the Worker: an older deploy can never take D1 back. */
   DEPLOY_VERSION_TS: z.coerce.number().int().nonnegative().default(0),
-  /** Hosts like Railway set PORT; loadEnv copies it here when API_PORT is unset. */
+  /** Some hosts set PORT; loadEnv copies it here when API_PORT is unset. */
   API_PORT: z.coerce.number().int().default(4000),
   API_HOST: z.string().default('0.0.0.0'),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),
   SEED_ENCRYPTION_KEY: z.string().min(1),
-  /** `fake` settles deposits instantly (dev/test). `coinflow` takes cards and Apple Pay through Coinflow's hosted checkout. */
-  PAYMENTS_PROVIDER: z.enum(['fake', 'coinflow', 'nmi', 'none']).default('fake'),
-  /** NMI gateway origin (`nmi`). A reseller's white-label host works the same. */
-  NMI_GATEWAY_URL: z.string().url().default('https://secure.nmi.com'),
-  /** NMI private security key (Merchant Portal > Settings > Security Keys). */
-  NMI_SECURITY_KEY: optional(z.string().min(8)),
-  /** NMI public tokenization key for Collect.js (sent to the browser). */
-  NMI_TOKENIZATION_KEY: optional(z.string().min(8)),
   /**
-   * NMI webhook signing key (Settings > Webhooks). Unset: /webhooks/nmi answers 404. Keep it (and the
-   * NMI keys) set after switching PAYMENTS_PROVIDER away while NMI deposits are still pending; the
-   * API alerts at startup (WEBHOOK_KEY_MISSING) if a provider with pending deposits has none.
+   * `whop` takes cards, Apple Pay and Google Pay through Whop's checkout (whop.ts). `none` keeps Add
+   * funds closed ("opens soon"). `fake` settles deposits instantly (dev/test only).
    */
-  NMI_WEBHOOK_SIGNING_KEY: optional(z.string().min(8)),
-  /** `sandbox` (api-sandbox.coinflow.cash) or `production`. The API key and merchant must belong to the same one. */
-  COINFLOW_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
-  /** Merchant dashboard > API keys. Sent as-is in the Authorization header. */
-  COINFLOW_API_KEY: optional(z.string().min(8)),
-  COINFLOW_MERCHANT_ID: optional(z.string().min(1)),
-  /** Merchant dashboard > Developers > Webhooks > Webhook Validation Key. */
-  COINFLOW_WEBHOOK_KEY: optional(z.string().min(8)),
+  PAYMENTS_PROVIDER: z.enum(['fake', 'whop', 'none']).default('fake'),
+  /** `sandbox` (sandbox-api.whop.com) or `production`. The API key and account must belong to the same one. */
+  WHOP_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+  /** Account API key (Dashboard > Developer > API keys). A secret. */
+  WHOP_API_KEY: optional(z.string().min(8)),
+  /** Our Whop business, `biz_…`: deposits are paid to it, withdrawals are paid out of it. */
+  WHOP_ACCOUNT_ID: optional(z.string().regex(/^biz_[A-Za-z0-9]+$/, 'WHOP_ACCOUNT_ID must look like biz_…')),
   /**
-   * Where Coinflow sends the user back after checkout, ID verification or bank linking. The app
-   * registers the `wildcardrips` scheme. Must be allow-listed in the Coinflow dashboard.
+   * The webhook's signing secret(s) (`ws_…`), comma-separated while one rotates. Unset:
+   * /webhooks/whop answers 404. Keep it set while Whop deposits or payouts are still in flight.
    */
-  COINFLOW_RETURN_URL: z.string().url().default('wildcardrips://coinflow/return'),
-  /** The same for the web app (requests with `X-Rip-Client: web`): an https page that picks the flow back up. */
-  COINFLOW_RETURN_URL_WEB: optional(z.string().url()),
-  /** Shown on Coinflow's checkout as the address customers can contact. */
+  WHOP_WEBHOOK_SECRET: optional(z.string().min(8)),
+  /** Where Whop's checkout sends the iOS app back (the app registers the `wildcardrips` scheme). */
+  WHOP_RETURN_URL: z.string().url().default('wildcardrips://wallet/return'),
+  /** The same for the web app (requests with `X-Rip-Client: web`): an https page that picks the deposit back up. */
+  WHOP_RETURN_URL_WEB: optional(z.string().url()),
+  /** Where players send bank details when payouts are manual, and the support address in emails. */
   SUPPORT_EMAIL: optional(z.string().email()),
   /** `header` trusts X-Dev-Region (dev and tests only). `cloudflare` reads Cloudflare's visitor location headers. */
   GEOIP_PROVIDER: z.enum(['header', 'cloudflare']).default('header'),
@@ -132,44 +123,21 @@ const EnvSchema = z.object({
    */
   WITHDRAWALS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   /**
-   * ID checks, payout accounts and payouts for withdrawals. `coinflow` uses Coinflow's KYC, its hosted
-   * bank/debit-card linking and payouts from the Coinflow balance (same COINFLOW_* settings).
+   * How withdrawals are paid (payouts.ts). `whop`: to the player's bank, saved at Whop, paid out of
+   * our Whop balance as soon as it's requested (same WHOP_* settings). `manual`: ops send a bank
+   * transfer and record it (`ops wd:pay`). `fake`: dev/test.
    */
-  PAYOUTS_PROVIDER: z.enum(['fake', 'coinflow', 'manual']).default('fake'),
+  PAYOUTS_PROVIDER: z.enum(['fake', 'whop', 'manual']).default('fake'),
   /**
-   * Who checks IDs before the first withdrawal (kyc.ts), apart from who pays out. `coinflow` uses
-   * Coinflow's KYC (same COINFLOW_* settings), `manual` alerts ops to check the ID by email, `fake`
-   * verifies everyone (dev/test). Unset: the same as PAYOUTS_PROVIDER.
+   * Who checks IDs before the first withdrawal (kyc.ts): `manual` alerts ops to check the ID by
+   * email, `fake` verifies everyone (dev/test). Unset: `fake` with fake payouts, otherwise `manual`.
    */
   KYC_PROVIDER: optional(z.enum(KYC_PROVIDERS)),
   /** Where warning/critical alerts (reports, shipments, withdrawals) are emailed. Needs Resend. */
   ALERT_EMAIL: optional(z.string().email()),
-  /**
-   * USDC on Solana into the Altitude account (usdc.ts): `on` offers it in Add funds, beside the card
-   * processor (PAYMENTS_PROVIDER). Needs SOLANA_RPC_URL and USDC_RECEIVE_ADDRESS.
-   */
-  USDC_DEPOSITS: z.enum(['on', 'off']).default('off').transform((v) => v === 'on'),
-  /** Withdrawals can be paid in USDC to an address the player saves (sent by hand from Altitude, checked on-chain). */
-  USDC_PAYOUTS: z.enum(['on', 'off']).default('off').transform((v) => v === 'on'),
-  /**
-   * The wallet players send USDC to. In production it must be the address pinned in code
-   * (ALTITUDE_USDC_OWNER in packages/core/src/payments/solana.ts) or the API won't start.
-   */
-  USDC_RECEIVE_ADDRESS: optional(z.string()),
-  /** Development only (devnet tests): another USDC mint. Production always uses Circle's mainnet USDC. */
-  USDC_MINT: optional(z.string()),
-  /** What Add funds shows: the wallet (`owner`, as Altitude does) or its USDC token account (`ata`). */
-  USDC_DISPLAY: z.enum(['owner', 'ata']).default('owner'),
-  /** Senders whose USDC is never credited to a player, comma-separated (Coinflow's settlement wallet, our own). */
-  USDC_IGNORE_SENDERS: optional(z.string()),
-  /**
-   * Solana mainnet RPC URL(s), comma-separated, tried in order (a Helius URL carries its API key: a
-   * secret). Unset: Solana's keyless public endpoints (PUBLIC_SOLANA_RPCS).
-   */
-  SOLANA_RPC_URL: optional(z.string().refine((v) => v.split(',').every((u) => URL.canParse(u.trim())), 'SOLANA_RPC_URL: comma-separated URLs')),
 });
 
-/** KYC_PROVIDER is always set once loaded (it defaults to PAYOUTS_PROVIDER). */
+/** KYC_PROVIDER is always set once loaded (see its default above). */
 export type Env = Omit<z.infer<typeof EnvSchema>, 'KYC_PROVIDER'> & { KYC_PROVIDER: KycProviderName };
 
 /** A comma-separated setting as a list, blanks dropped. */
@@ -184,11 +152,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     const lines = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid environment:\n${lines}`);
   }
-  const env: Env = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? parsed.data.PAYOUTS_PROVIDER };
+  const env: Env = { ...parsed.data, KYC_PROVIDER: parsed.data.KYC_PROVIDER ?? (parsed.data.PAYOUTS_PROVIDER === 'fake' ? 'fake' : 'manual') };
   // The web app's dev server (apps/web) unless told otherwise; production must name its origins.
   if (env.NODE_ENV !== 'production') {
     env.WEB_ORIGINS ??= 'http://localhost:5173';
-    env.COINFLOW_RETURN_URL_WEB ??= 'http://localhost:5173/wallet/return';
+    env.WHOP_RETURN_URL_WEB ??= 'http://localhost:5173/wallet/return';
   }
   if (env.NODE_ENV === 'production' && env.DB_MODE !== 'd1') throw new Error('production needs DB_MODE=d1 (a local-only database would lose everything on restart)');
   if (env.DB_MODE === 'd1' && !env.D1_GATEWAY_SECRET) throw new Error('DB_MODE=d1 needs D1_GATEWAY_SECRET');
@@ -218,12 +186,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.NODE_ENV === 'production' && appleKey === 0) {
     throw new Error('APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are required in production (account deletion revokes Apple tokens)');
   }
-  const usesCoinflow = env.PAYMENTS_PROVIDER === 'coinflow' || env.PAYOUTS_PROVIDER === 'coinflow' || env.KYC_PROVIDER === 'coinflow';
-  if (usesCoinflow && (!env.COINFLOW_API_KEY || !env.COINFLOW_MERCHANT_ID || !env.COINFLOW_WEBHOOK_KEY)) {
-    throw new Error('Coinflow requires COINFLOW_API_KEY, COINFLOW_MERCHANT_ID and COINFLOW_WEBHOOK_KEY');
-  }
-  if (env.PAYMENTS_PROVIDER === 'nmi' && (!env.NMI_SECURITY_KEY || !env.NMI_TOKENIZATION_KEY || !env.NMI_WEBHOOK_SIGNING_KEY)) {
-    throw new Error('NMI requires NMI_SECURITY_KEY, NMI_TOKENIZATION_KEY and NMI_WEBHOOK_SIGNING_KEY');
+  const usesWhop = env.PAYMENTS_PROVIDER === 'whop' || env.PAYOUTS_PROVIDER === 'whop';
+  if (usesWhop && (!env.WHOP_API_KEY || !env.WHOP_ACCOUNT_ID || !env.WHOP_WEBHOOK_SECRET)) {
+    throw new Error('Whop requires WHOP_API_KEY, WHOP_ACCOUNT_ID and WHOP_WEBHOOK_SECRET');
   }
   if (env.PAYOUTS_PROVIDER === 'manual' && !env.SUPPORT_EMAIL) {
     throw new Error('PAYOUTS_PROVIDER=manual needs SUPPORT_EMAIL (where users send their bank details)');
@@ -244,45 +209,14 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (url.origin !== origin) throw new Error(`WEB_ORIGINS: write ${origin} as ${url.origin} (scheme://host[:port], no path)`);
     if (env.NODE_ENV === 'production' && url.protocol !== 'https:') throw new Error(`WEB_ORIGINS: ${origin} must be https in production`);
   }
-  if (list(env.WEB_ORIGINS).length > 0 && env.PAYMENTS_PROVIDER === 'coinflow' && !env.COINFLOW_RETURN_URL_WEB) {
-    throw new Error('COINFLOW_RETURN_URL_WEB is required when WEB_ORIGINS lets the web app take payments');
+  if (list(env.WEB_ORIGINS).length > 0 && env.PAYMENTS_PROVIDER === 'whop' && !env.WHOP_RETURN_URL_WEB) {
+    throw new Error('WHOP_RETURN_URL_WEB is required when WEB_ORIGINS lets the web app take payments');
   }
-  if (env.NODE_ENV === 'production' && env.COINFLOW_RETURN_URL_WEB && !env.COINFLOW_RETURN_URL_WEB.startsWith('https://')) {
-    throw new Error('COINFLOW_RETURN_URL_WEB must be https in production');
+  if (env.NODE_ENV === 'production' && env.WHOP_RETURN_URL_WEB && !env.WHOP_RETURN_URL_WEB.startsWith('https://')) {
+    throw new Error('WHOP_RETURN_URL_WEB must be https in production');
   }
   if (env.ALERT_EMAIL && (!env.RESEND_API_KEY || !env.EMAIL_FROM)) {
     throw new Error('ALERT_EMAIL requires RESEND_API_KEY and EMAIL_FROM');
   }
-  checkUsdc(env);
   return env;
-}
-
-/**
- * USDC settings. Production is held to the addresses pinned in code: a changed setting can't send
- * players' money anywhere else, and a typo stops the API instead of losing deposits.
- */
-function checkUsdc(env: Env): void {
-  for (const sender of list(env.USDC_IGNORE_SENDERS)) {
-    if (!isAddress(sender)) throw new Error(`USDC_IGNORE_SENDERS: ${sender} is not a Solana address`);
-  }
-  if (!env.USDC_DEPOSITS && !env.USDC_PAYOUTS) return;
-  if (!env.USDC_RECEIVE_ADDRESS || !isAddress(env.USDC_RECEIVE_ADDRESS)) throw new Error('USDC_DEPOSITS/USDC_PAYOUTS need USDC_RECEIVE_ADDRESS (a Solana address)');
-  if (env.USDC_MINT !== undefined && !isAddress(env.USDC_MINT)) throw new Error('USDC_MINT is not a Solana address');
-  if (env.NODE_ENV === 'production') {
-    if (env.SOLANA_RPC_URL && !env.SOLANA_RPC_URL.split(',').every((u) => u.trim().startsWith('https://'))) throw new Error('SOLANA_RPC_URL must be https in production');
-    if (env.USDC_RECEIVE_ADDRESS !== ALTITUDE_USDC_OWNER) {
-      throw new Error(`USDC_RECEIVE_ADDRESS must be ${ALTITUDE_USDC_OWNER} (pinned in packages/core/src/payments/solana.ts); it is ${env.USDC_RECEIVE_ADDRESS}`);
-    }
-    if (env.USDC_MINT !== undefined && env.USDC_MINT !== USDC_MINT_MAINNET) throw new Error('USDC_MINT can only be changed outside production');
-    if (associatedTokenAddress(ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET) !== ALTITUDE_USDC_ATA) {
-      throw new Error('the pinned USDC token account does not derive from the pinned owner (code is inconsistent)');
-    }
-    if (list(env.USDC_IGNORE_SENDERS).includes(ALTITUDE_USDC_OWNER)) throw new Error('USDC_IGNORE_SENDERS must not include our own receiving address');
-    // Coinflow settles USDC into the same Altitude account players send to. Its settlement wallet
-    // must be ignored, or a settlement that happens to equal an open deposit's amount would credit
-    // a player.
-    if (env.USDC_DEPOSITS && env.PAYMENTS_PROVIDER === 'coinflow' && list(env.USDC_IGNORE_SENDERS).length === 0) {
-      throw new Error("PAYMENTS_PROVIDER=coinflow with USDC deposits on needs Coinflow's settlement wallet in USDC_IGNORE_SENDERS (ask Coinflow which address settlements come from)");
-    }
-  }
 }

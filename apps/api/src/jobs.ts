@@ -153,10 +153,6 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
 }
 
 /**
- * USDC (when on): every tick reads the chain as a backstop to the watcher's own loop, and once a day
- * (after `hourUtc`) reconciles the account against what was recorded and credited; it alerts itself.
- */
-/**
  * Once a day (after `hourUtc`): check D1 holds exactly what the API's copy holds (see @rip/db
  * verify.ts). A difference means a write went missing somewhere: ops must look before anything else.
  */
@@ -176,27 +172,5 @@ export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ 
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
     return { ran: true, ok: false };
-  }
-}
-
-export async function runUsdcTick(
-  ctx: CoreContext,
-  watcher: { pass(): Promise<unknown>; reconcile(): Promise<{ ok: boolean; problems: string[] }> },
-  hourUtc = 14,
-): Promise<{ reconciled: boolean; ok?: boolean }> {
-  await watcher.pass().catch(() => {}); // a failed pass alerts by itself
-  const now = ctx.now();
-  if (now.getUTCHours() < hourUtc) return { reconciled: false };
-  const lease = await takeLease(ctx, 'usdc_reconcile', now.toISOString().slice(0, 10));
-  if (!lease) return { reconciled: false };
-  try {
-    const r = await watcher.reconcile();
-    await finishLease(ctx, lease, 'succeeded', r as unknown as RebalanceReport, r.ok ? null : r.problems.join('; ').slice(0, 1000));
-    return { reconciled: true, ok: r.ok };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    await finishLease(ctx, lease, 'failed', null, message);
-    await ctx.alerts.send({ severity: 'critical', code: 'USDC_RECONCILE_FAILED', message: `The daily USDC reconciliation could not run (it retries every 5 minutes): ${message}` });
-    return { reconciled: true, ok: false };
   }
 }

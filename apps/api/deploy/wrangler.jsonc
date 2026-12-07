@@ -4,9 +4,8 @@
 //   npx -y wrangler@4.156.0 deploy                  # api.ripwildcard.com (the only environment)
 //
 // Secrets (wrangler secret put <NAME>): D1_GATEWAY_SECRET, OPS_SECRET, SESSION_SECRET,
-// SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, NMI_SECURITY_KEY,
-// NMI_TOKENIZATION_KEY, NMI_WEBHOOK_SIGNING_KEY (or COINFLOW_API_KEY, COINFLOW_WEBHOOK_KEY), REVIEW_ACCOUNT_CODE,
-// JOB_SECRET, SOLANA_RPC_URL (optional: Helius URL(s), comma-separated; unset = keyless public endpoints). Non-secret settings are the vars below.
+// SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, WHOP_API_KEY,
+// WHOP_WEBHOOK_SECRET, REVIEW_ACCOUNT_CODE, JOB_SECRET. Non-secret settings are the vars below.
 // After changing a secret, deploy again: the running container keeps its old environment until
 // the Durable Object restarts. APPLE_TEAM_ID/APPLE_KEY_ID are set below, so APPLE_PRIVATE_KEY is
 // required too (the API refuses to start with only some of the three).
@@ -45,24 +44,19 @@
     "EMAIL_FROM": "Wildcard <hello@ripwildcard.com>",
     "ALERT_EMAIL": "ripswildcard@gmail.com",
     "SUPPORT_EMAIL": "support@ripwildcard.com",
-    // No card processor yet (launched 2026-11-23 with deposits off: Add funds says it opens soon).
-    // Switch to "nmi" (PayKings) once NMI_SECURITY_KEY, NMI_TOKENIZATION_KEY and NMI_WEBHOOK_SIGNING_KEY are secrets.
-    // Withdrawals are checked and paid by people until Coinflow.
+    // Whop is the money rail (apps/api/src/whop.ts): cards, Apple Pay and Google Pay in, payouts to
+    // players' banks out. tools/launch/whop-on.sh stores WHOP_API_KEY and WHOP_WEBHOOK_SECRET and
+    // flips both providers to "whop"; until then Add funds says it opens soon and ops pay
+    // withdrawals by hand.
     "PAYMENTS_PROVIDER": "none",
     "PAYOUTS_PROVIDER": "manual",
-    // ID checks by people too (kyc.ts). "coinflow" once there are Coinflow keys.
+    "WHOP_ENV": "production",
+    "WHOP_ACCOUNT_ID": "biz_nBo93Zj6DK3APi",
+    "WHOP_RETURN_URL": "wildcardrips://wallet/return",
+    "WHOP_RETURN_URL_WEB": "https://app.ripwildcard.com/wallet/return",
+    // ID checks by people (kyc.ts: ops check a photo ID, then `ops user:kyc`).
     "KYC_PROVIDER": "manual",
     "WITHDRAWALS_ENABLED": "true",
-    // USDC on Solana into Wildcard Inc.'s Altitude account (Account 1). The address is pinned in
-    // packages/core/src/payments/solana.ts and must match it here. tools/launch/usdc-on.sh flips
-    // USDC_DEPOSITS/USDC_PAYOUTS to "on" via tools/launch/usdc-on.sh.
-    "USDC_DEPOSITS": "on",
-    "USDC_PAYOUTS": "on",
-    "USDC_RECEIVE_ADDRESS": "RCQnqnF5zhotUEByBL5KMtXwib6Bx2DGj9UDqCVyNpu",
-    "USDC_DISPLAY": "owner",
-    "COINFLOW_ENV": "production",
-    "COINFLOW_RETURN_URL": "wildcardrips://coinflow/return",
-    "COINFLOW_RETURN_URL_WEB": "https://app.ripwildcard.com/wallet/return",
     "APPLE_BUNDLE_ID": "dev.akash.Rip",
     "APPLE_TEAM_ID": "6LUH3937N2",
     "APPLE_KEY_ID": "5T8SY7L7BF",
@@ -101,9 +95,7 @@
         "PAYMENTS_PROVIDER": "fake",
         "PAYOUTS_PROVIDER": "fake",
         "KYC_PROVIDER": "fake",
-        "WITHDRAWALS_ENABLED": "true",
-        "USDC_DEPOSITS": "on",
-        "USDC_PAYOUTS": "on"
+        "WITHDRAWALS_ENABLED": "true"
       }
     }
   }

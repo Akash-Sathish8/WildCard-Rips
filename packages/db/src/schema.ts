@@ -102,8 +102,8 @@ export const users = sqliteTable('users', {
    */
   unplayedDepositCents: money('unplayed_deposit_cents').notNull().default(sql`0`),
   /**
-   * The user's account at the payouts provider (Whop: a subaccount `biz_…` under ours), made at
-   * the first ID check. Withdrawals are transferred into it and paid out from it.
+   * The user's bank saved at the payouts provider (Whop: a recipient payout method `potk_…`, no
+   * Whop account of their own). Withdrawals are paid out to it from Wildcard's Whop balance.
    */
   payoutProviderAccountId: text('payout_provider_account_id').unique(),
   /** Set by ops when an account is blocked for abuse. Blocked users can't sign in. */
@@ -837,9 +837,12 @@ export const withdrawals = sqliteTable(
     amountCents: money('amount_cents').notNull(),
     status: withdrawalStatus('status').notNull().default('requested'),
     idempotencyKey: text('idempotency_key').notNull(),
-    /** Payout reference recorded by ops (bank trace, transfer id; a Solana signature for USDC). */
+    /** The payout's reference: Whop's payout id (`po_…`), or a bank trace recorded by ops. */
     reference: text('reference'),
-    /** Where it goes, fixed when requested: usdc_solana (to payout_address) or bank. Null: bank (older rows). */
+    /**
+     * Where it goes, fixed when requested: whop_bank (payout_address = the player's Whop payout
+     * method, `potk_…`), bank (paid by hand), or usdc_solana (older rows). Null: bank (older rows).
+     */
     payoutMethod: text('payout_method'),
     payoutAddress: text('payout_address'),
     requestTransactionId: uuid('request_transaction_id').references(() => ledgerTransactions.id),

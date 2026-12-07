@@ -1,7 +1,7 @@
 /**
  * Ops CLI: the team's admin tools until there's an admin screen.
  *
- *   pnpm --filter @rip/api ops <command> [args]   (prod: railway run pnpm --filter @rip/api ops ...)
+ *   pnpm --filter @rip/api ops <command> [args]   (prod: with OPS_URL + OPS_SECRET set, runs in the API)
  *
  *   reports [days=30]                         recent user reports
  *   user:rename <username|email> <new>        rename a username (e.g. after a report)
@@ -16,11 +16,10 @@
  *   ship:delivered <id>
  *   ship:cancel <id> <reason...>              before it leaves: refund the fee, bottle back to the collection
  *   wd:list [status=requested]                withdrawal requests
- *   wd:send <id>                              pay out through PAYOUTS_PROVIDER (Coinflow) to the linked account;
- *                                             with PAYOUTS_PROVIDER=manual, send the transfer yourself and use wd:pay
- *   wd:pay <id> <reference>                   paid some other way: record the reference. A USDC withdrawal takes the
- *                                             Solana transaction signature and is checked on-chain first (finalized,
- *                                             exactly the amount, to the saved address, from Altitude Account 1)
+ *   wd:send <id>                              pay a requested withdrawal through Whop to the player's saved bank now
+ *                                             (the API does this itself, and its jobs tick retries; this is by hand).
+ *                                             With PAYOUTS_PROVIDER=manual, send the transfer yourself and use wd:pay
+ *   wd:pay <id> <reference>                   paid some other way: record the bank transfer's reference
  *   wd:reject <id> <reason...>                refuse: money returns to the balance
  *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
  *   invite:import <file>                      invite every email in a file (lines, CSV, or the waitlist's
@@ -60,17 +59,7 @@
  *   pack:pause <slug> <reason...>             stop sales of one pack (never lifted automatically)
  *   pack:activate <slug>                      put a paused or draft pack on sale (its odds must be in band)
  *
- *   usdc:status                               the USDC watcher: cursor, last pass, transfers by status, open deposits
- *   usdc:list [unmatched|all|<status>]        USDC transfers into/out of the Altitude account (default unmatched)
- *   usdc:credit <signature> <username|email>  credit an unmatched transfer to a player (exact amount received)
- *   usdc:ignore <signature> <reason...>       not a player's money (ours, a test, a settlement): never credited
- *   usdc:refunded <signature> <refund signature> [--to-other-address]
- *                                             an unmatched transfer was sent back from Altitude (checked on-chain: same
- *                                             amount, out of our account; to the sender unless --to-other-address)
- *   usdc:reconcile                            on-chain balance vs recorded transfers vs credited deposits (read-only)
  *   db:verify                                 D1 holds exactly the API's working copy (row counts and a hash per table)
- *   (usdc:* read SOLANA_RPC_URL, else Solana's public RPC; addresses are the pinned production ones
- *   unless USDC_RECEIVE_ADDRESS/USDC_MINT say otherwise outside production)
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
@@ -104,8 +93,8 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { coinflowConfigFromEnv, coinflowPayouts, fakePayouts } from '../coinflow';
-import { manualPayouts } from '../manual-payouts';
+import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts';
+import { dbPayoutMethodStore, whopConfigFromEnv, whopPayouts } from '../whop';
 import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysByTitle } from '../catalog';
 import { stockCatalogPacks } from '../stock';
@@ -115,12 +104,6 @@ import { setUsername } from '../community';
 import type { Env } from '../env';
 import { verifyDatabase } from '../database';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, upsertDemoAccount } from '../demo';
-import { ALTITUDE_USDC_OWNER, USDC_MINT_MAINNET, associatedTokenAddress, microToUsdcString } from '@rip/core';
-import { PUBLIC_SOLANA_RPCS, httpSolanaRpc, rpcHost } from '../solana-rpc';
-import { usdcConfigFromEnv, usdcPayments, type UsdcConfig } from '../usdc';
-import { usdcWatcher } from '../usdc-watcher';
-import { payWithdrawalBySignature } from '../usdc-payouts';
-import { creditUnmatched, ignoreUnmatched, markRefunded } from '../usdc-ops';
 
 export interface OpsIO {
   out: (...parts: unknown[]) => void;
@@ -132,26 +115,6 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
   const db = ctx.db;
 
   const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
-
-  /** The USDC settings ops act on: the API's own when USDC is on, else the pinned production addresses. */
-  function usdcOps(): { cfg: UsdcConfig; rpc: ReturnType<typeof httpSolanaRpc> } {
-    const fromEnv = usdcConfigFromEnv(env);
-    const owner = fromEnv?.owner ?? ALTITUDE_USDC_OWNER;
-    const mint = fromEnv?.mint ?? USDC_MINT_MAINNET;
-    const rpcUrl = env.SOLANA_RPC_URL ?? PUBLIC_SOLANA_RPCS;
-    const cfg: UsdcConfig = fromEnv ?? {
-      owner,
-      mint,
-      account: associatedTokenAddress(owner, mint),
-      display: 'owner',
-      rpcUrl,
-      ignoreSenders: new Set(),
-      deposits: true,
-      payouts: true,
-    };
-    io.err(`(USDC account ${cfg.account}, RPC ${rpcHost(rpcUrl)})`);
-    return { cfg, rpc: httpSolanaRpc(rpcUrl) };
-  }
 
   const jsonSafe = (o: unknown) => (typeof o === 'object' ? JSON.stringify(o, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)) : String(o));
   const opsLog = {
@@ -168,10 +131,6 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
   } as unknown as import('fastify').FastifyBaseLogger;
 
-  function opsWatcher() {
-    const { cfg, rpc } = usdcOps();
-    return usdcWatcher({ ctx, rpc, payments: usdcPayments(ctx, cfg), cfg, log: opsLog });
-  }
   const day = (d: Date | null) => (d ? d.toISOString().slice(0, 16).replace('T', ' ') : '');
 
   const opsActorEmail = () => (actorEmail ?? process.env.OPS_ACTOR_EMAIL ?? 'admin@rip.local').toLowerCase();
@@ -377,104 +336,31 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:send'(args) {
       need(args, 1, 'wd:send <id>');
+      const whop = whopConfigFromEnv(env);
       const payouts =
-        env.PAYOUTS_PROVIDER === 'coinflow'
-          ? coinflowPayouts(coinflowConfigFromEnv(env)!)
+        env.PAYOUTS_PROVIDER === 'whop' && whop
+          ? whopPayouts(whop, dbPayoutMethodStore(ctx))
           : env.PAYOUTS_PROVIDER === 'manual'
-            ? manualPayouts({ alerts: ctx.alerts, supportEmail: env.SUPPORT_EMAIL ?? 'support@ripwildcard.com' })
+            ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL ?? 'support@ripwildcard.com' })
             : fakePayouts;
+      if (!payouts.auto) throw new Error(`Payouts are ${payouts.name}: send the transfer yourself, then wd:pay <id> <reference>`);
       const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
       if (!w) throw new Error('No such withdrawal');
       if (w.status !== 'requested') throw new Error(`Withdrawal is ${w.status}`);
       // Before any money moves: markWithdrawalPaid checks again, but the payout would already be sent.
       await assertNoHold(db, w.userId, 'ops');
-      const account = await payouts.payoutAccount(w.userId);
-      if (!account) throw new Error('The user has no linked bank account or debit card');
-      // Idempotent on Coinflow's side (key = withdrawal id), so re-running after a crash can't pay twice.
-      const { reference } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account });
-      const paid = await markWithdrawalPaid(ctx, await adminActor(), w.id, reference);
-      io.out(`Withdrawal ${paid.id}: ${usd(paid.amountCents)} sent to ${account.label} via ${payouts.name} (ref ${reference}).`);
+      if (!accountOf(w)) throw new Error('This withdrawal has no saved bank to pay (requested before Whop payouts): pay it by hand and use wd:pay');
+      // Idempotent at Whop (key = withdrawal id, and an earlier payout for it is found first): can't pay twice.
+      const result = await payWithdrawal(ctx, payouts, w.id, opsLog);
+      const [after] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
+      io.out(`Withdrawal ${w.id}: ${result} (now ${after?.status}${after?.reference ? `, ref ${after.reference}` : ''}).`);
+      if (result === 'retry') process.exitCode = 1;
     },
 
     async 'wd:pay'(args) {
       need(args, 2, 'wd:pay <id> <reference>');
-      const [w0] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
-      if (!w0) throw new Error(`No withdrawal ${args[0]}`);
-      if (w0.payoutMethod === 'usdc_solana') {
-        const { cfg, rpc } = usdcOps();
-        const w = await payWithdrawalBySignature(ctx, rpc, cfg, await adminActor(), w0.id, args[1]!);
-        io.out(`Withdrawal ${w.id} paid: ${usd(w.amountCents)} in USDC to ${w.payoutAddress}, checked on-chain (${w.reference}).`);
-        return;
-      }
       const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!);
       io.out(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
-    },
-
-    async 'usdc:status'() {
-      const { cfg } = usdcOps();
-      const [cur] = await db.select().from(schema.chainCursors).where(eq(schema.chainCursors.account, cfg.account));
-      io.out(`Account ${cfg.account} (owner ${cfg.owner})`);
-      io.out(`Last pass OK: ${cur?.lastSuccessAt?.toISOString() ?? 'never'}; last signature: ${cur?.lastSignature ?? 'none'}`);
-      if (cur?.lastError) io.out(`Last error (${cur.lastErrorAt?.toISOString()}): ${cur.lastError}`);
-      const byStatus = await db
-        .select({ status: schema.chainTransfers.status, n: sql<number>`count(*)`, micro: sql<string>`CAST(coalesce(sum(${schema.chainTransfers.amountMicro}),0) AS TEXT)` })
-        .from(schema.chainTransfers)
-        .groupBy(schema.chainTransfers.status);
-      for (const r of byStatus) io.out(`  ${r.status.padEnd(14)} ${String(r.n).padStart(5)}  ${microToUsdcString(BigInt(r.micro))} USDC`);
-      const open = await db
-        .select({ n: sql<number>`count(*)` })
-        .from(schema.deposits)
-        .where(and(eq(schema.deposits.provider, 'usdc'), eq(schema.deposits.status, 'pending')));
-      io.out(`Open USDC deposits: ${open[0]?.n ?? 0}`);
-    },
-
-    async 'usdc:list'(args) {
-      const status = args[0] ?? 'unmatched';
-      const rows = await db
-        .select()
-        .from(schema.chainTransfers)
-        .where(status === 'all' ? sql`1` : eq(schema.chainTransfers.status, status))
-        .orderBy(desc(schema.chainTransfers.slot))
-        .limit(200);
-      for (const t of rows) {
-        const side = t.direction === 'in' ? 'from' : 'to';
-        io.out(`${day(t.blockTime)}  ${t.direction.padEnd(4)} ${microToUsdcString(t.amountMicro).padStart(12)} USDC  ${t.status.padEnd(13)} ${side} ${t.counterparty ?? '?'}`);
-        io.out(`    ${t.signature}${t.depositId ? `  deposit ${t.depositId}` : ''}${t.withdrawalId ? `  withdrawal ${t.withdrawalId}` : ''}`);
-        if (t.note) io.out(`    ${t.note}`);
-      }
-      if (!rows.length) io.out(`No ${status} transfers.`);
-    },
-
-    async 'usdc:credit'(args) {
-      need(args, 2, 'usdc:credit <signature> <username|email>');
-      const user = await findUser(args[1]!);
-      const dep = await creditUnmatched(ctx, await adminActor(), args[0]!, user.id);
-      io.out(`Credited ${usd(dep.amountCents)} to ${user.email} (deposit ${dep.id}).`);
-    },
-
-    async 'usdc:ignore'(args) {
-      need(args, 2, 'usdc:ignore <signature> <reason...>');
-      await ignoreUnmatched(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
-      io.out(`Transfer ${args[0]} marked ignored.`);
-    },
-
-    async 'usdc:refunded'(args) {
-      need(args, 2, 'usdc:refunded <signature> <refund signature> [--to-other-address]');
-      const { cfg, rpc } = usdcOps();
-      const r = await markRefunded(ctx, rpc, cfg, await adminActor(), args[0]!, args[1]!, { toOtherAddress: args.includes('--to-other-address') });
-      io.out(`Transfer ${args[0]} marked refunded (sent back to ${r.to ?? 'unknown'}).`);
-    },
-
-    async 'usdc:reconcile'() {
-      // Read-only: the API's own watcher does every pass; ops never credit by amount from a laptop.
-      const r = await opsWatcher().reconcile({ readOnly: true });
-      io.out(`On-chain ${microToUsdcString(BigInt(r.onChainMicro))} USDC, recorded ${microToUsdcString(BigInt(r.recordedMicro))} USDC; credited ${usd(BigInt(r.creditedCents))}, matched ${usd(BigInt(r.matchedCents))}.`);
-      if (r.ok) io.out('OK: everything agrees.');
-      else {
-        io.out('PROBLEMS:');
-        for (const p of r.problems) io.out(`- ${p}`);
-        process.exitCode = 1;
-      }
     },
 
     async 'catalog:link'(args) {

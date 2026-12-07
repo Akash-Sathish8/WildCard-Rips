@@ -1,0 +1,396 @@
+/**
+ * Whop: the only money rail.
+ *
+ * Deposits: one checkout configuration per deposit (card, Apple Pay, Google Pay), embedded in the web
+ * app and opened as Whop's hosted page in the iOS app. A deposit is credited only by the
+ * `payment.succeeded` webhook (whop-webhook.ts), on the pre-tax subtotal (Whop adds sales tax on top).
+ *
+ * Withdrawals: the player's bank is saved at Whop as a recipient payout method of ours (no Whop
+ * account for the player), and each withdrawal is a payout from Wildcard's Whop balance to it. The
+ * player bears Whop's payout fee (it comes out of the amount).
+ *
+ * Docs: https://docs.whop.com (checkout configurations, payments, payouts, webhooks). Auth is an
+ * account API key as a Bearer token.
+ */
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { DomainError, type Cents, type ClientKind, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { eq } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import type { Env } from './env';
+import { PayoutRefused, type BankDetails, type PayoutAccount, type PayoutsProvider } from './payouts';
+
+export type WhopEnv = 'sandbox' | 'production';
+
+/** Every request is pinned to this API version, so response shapes stay put. Pin the webhook to it too. */
+export const WHOP_API_VERSION = '2026-12-04';
+
+export interface WhopConfig {
+  env: WhopEnv;
+  /** Account API key (Dashboard > Developer). */
+  apiKey: string;
+  /** Our business account, `biz_…`: deposits are paid to it and withdrawals are paid from it. */
+  accountId: string;
+  /** Where Whop's checkout sends the player back after an off-site step (3-D Secure, a bank page). */
+  returnUrls: Record<ClientKind, string>;
+  fetch?: typeof fetch;
+}
+
+/** Whop's settings when its keys are set (PAYMENTS_PROVIDER or PAYOUTS_PROVIDER whop, or still taking its webhooks), else null. */
+export function whopConfigFromEnv(env: Env): WhopConfig | null {
+  if (!env.WHOP_API_KEY || !env.WHOP_ACCOUNT_ID) return null;
+  return {
+    env: env.WHOP_ENV,
+    apiKey: env.WHOP_API_KEY,
+    accountId: env.WHOP_ACCOUNT_ID,
+    returnUrls: { app: env.WHOP_RETURN_URL, web: env.WHOP_RETURN_URL_WEB ?? env.WHOP_RETURN_URL },
+  };
+}
+
+export const whopApiBase = (env: WhopEnv) => (env === 'production' ? 'https://api.whop.com/api/v1' : 'https://sandbox-api.whop.com/api/v1');
+
+export class WhopError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    const b = body as { error?: { message?: string }; message?: string } | null;
+    const msg = b?.error?.message ?? b?.message;
+    super(`Whop error ${status}${msg ? `: ${msg}` : ''}`);
+  }
+  /** A 4xx other than rate limiting and conflicts: asking again won't help. */
+  get permanent(): boolean {
+    return this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 409 && this.status !== 429;
+  }
+}
+
+type Method = 'GET' | 'POST';
+
+export function whopClient(cfg: WhopConfig) {
+  const doFetch = cfg.fetch ?? fetch;
+  return async function call<T>(method: Method, path: string, opts: { body?: unknown; idempotencyKey?: string } = {}): Promise<T> {
+    const headers: Record<string, string> = {
+      authorization: `Bearer ${cfg.apiKey}`,
+      accept: 'application/json',
+      'api-version-date': WHOP_API_VERSION,
+    };
+    if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
+    if (opts.body !== undefined) headers['content-type'] = 'application/json';
+    const res = await doFetch(`${whopApiBase(cfg.env)}${path}`, {
+      method,
+      headers,
+      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const text = await res.text();
+    let json: unknown = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = { message: text.slice(0, 200) };
+    }
+    if (!res.ok) throw new WhopError(res.status, json);
+    return json as T;
+  };
+}
+
+/** Integer cents as Whop's decimal dollars (2500n → 25). */
+export const dollars = (cents: bigint): number => Number(cents) / 100;
+
+/** Whop's exact decimal string ("25.00", "25.5", "25") as integer cents; null for anything else. */
+export function centsFromDecimal(v: unknown): bigint | null {
+  if (typeof v === 'number' && Number.isFinite(v)) v = v.toFixed(2);
+  if (typeof v !== 'string') return null;
+  const m = /^(\d{1,12})(?:\.(\d{1,2}))?$/.exec(v.trim());
+  if (!m) return null;
+  return BigInt(m[1]!) * 100n + BigInt((m[2] ?? '').padEnd(2, '0'));
+}
+
+type Money = { amount?: string | number | null; currency?: string | null } | null | undefined;
+
+// ---------------------------------------------------------------------------
+// Deposits
+// ---------------------------------------------------------------------------
+
+/** Card, Apple Pay and Google Pay only: bank debits clear days later and can be pulled back. */
+export const DEPOSIT_PAYMENT_METHODS = ['card', 'apple_pay', 'google_pay'];
+
+export function whopPayments(cfg: WhopConfig): PaymentsProvider {
+  const call = whopClient(cfg);
+  return {
+    name: 'whop',
+    async createPayment({ depositId, userId, amount, client }) {
+      // Same key for the same deposit: asking again for an unpaid deposit returns the same checkout.
+      const config = await call<{ id?: string; purchase_url?: string | null }>('POST', '/checkout_configurations', {
+        idempotencyKey: `deposit:${depositId}`,
+        body: {
+          account_id: cfg.accountId,
+          mode: 'payment',
+          // Copied onto the payment and every webhook about it.
+          metadata: { deposit_id: depositId, user_id: userId },
+          redirect_url: cfg.returnUrls[client ?? 'app'],
+          payment_method_configuration: { enabled: DEPOSIT_PAYMENT_METHODS, disabled: [], include_platform_defaults: false },
+          variant: {
+            title: 'Wildcard balance',
+            description: 'Adds funds to your Wildcard balance.',
+            billing_type: 'one_time',
+            release_method: 'buy_now',
+            currency: 'usd',
+            initial_price: dollars(amount),
+          },
+        },
+      });
+      if (!config.id) throw new Error('Whop returned no checkout configuration');
+      return { providerRef: null, checkoutId: config.id, checkoutUrl: config.purchase_url ?? null, settled: false };
+    },
+    async refundPayment(paymentId) {
+      const path = `/payments/${encodeURIComponent(paymentId)}`;
+      const payment = await call<{ refunded_amount?: Money }>('GET', path);
+      if ((centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) > 0n) return null;
+      // The key stops a repeated webhook refunding twice.
+      await call('POST', `${path}/refund`, { idempotencyKey: `refund:${paymentId}`, body: {} });
+      // Whop answers with the payment, not the refund: our record is keyed by the payment.
+      return { kind: 'refund', refundId: `${paymentId}:refund`, amountCents: null };
+    },
+    async paymentStanding(paymentId) {
+      const payment = await call<{ refunded_amount?: Money; status?: string }>('GET', `/payments/${encodeURIComponent(paymentId)}`);
+      return payment.status === 'paid' && (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) === 0n;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Withdrawals: the player's bank as a recipient payout method, then a payout to it
+// ---------------------------------------------------------------------------
+
+/**
+ * The player's saved bank at Whop, kept in users.payout_provider_account_id as `potk_…|Label` (the
+ * label, e.g. "Chase ••1234", so showing it needs no call to Whop).
+ */
+export interface PayoutMethodStore {
+  get(userId: string): Promise<PayoutAccount | null>;
+  set(userId: string, account: PayoutAccount): Promise<void>;
+}
+
+export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
+  return {
+    async get(userId) {
+      const [u] = await ctx.db.select({ ref: schema.users.payoutProviderAccountId }).from(schema.users).where(eq(schema.users.id, userId));
+      const [token, ...label] = (u?.ref ?? '').split('|');
+      return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank' } : null;
+    },
+    async set(userId, account) {
+      await ctx.db
+        .update(schema.users)
+        .set({ payoutProviderAccountId: `${account.token}|${account.label}` })
+        .where(eq(schema.users.id, userId));
+    },
+  };
+}
+
+type RequiredField = { id?: string; type?: string; required?: boolean; options?: string[] | null; input_type?: string };
+type SupportedMethod = { id?: string; name?: string | null; delivery_type?: string; category?: string | null; rail?: string | null; required_fields?: RequiredField[] | null };
+type SavedMethod = { id?: string; institution_name?: string | null; account_reference?: string | null };
+
+/** "Chase ••1234": the bank's name and the account number's last four. */
+function labelOf(m: SavedMethod, accountNumber: string): string {
+  const name = (m.institution_name ?? 'Bank').replace(/\|/g, ' ').slice(0, 40);
+  const tail = (m.account_reference ?? accountNumber).replace(/[^0-9]/g, '').slice(-4);
+  return tail ? `${name} ••${tail}` : name;
+}
+
+/** Map our bank form onto a method's required fields; null names the field we can't fill. */
+export function bankFields(fields: RequiredField[], bank: BankDetails, holder: string): { values: Record<string, string>; missing: string | null } {
+  const values: Record<string, string> = {};
+  for (const f of fields) {
+    if (!f.id) continue;
+    const type = (f.type ?? f.id.replace(/^fld_/, '')).toLowerCase();
+    let v: string | null = null;
+    if (type.includes('routing') || type === 'aba' || type.includes('aba_')) v = bank.routingNumber;
+    else if (type.includes('account_type')) {
+      const want = bank.accountType;
+      v = f.options?.find((o) => o.toLowerCase().includes(want)) ?? want;
+    } else if (type.includes('account_number')) v = bank.accountNumber;
+    else if (type.includes('account_name') || type.includes('holder_name') || type === 'name') v = holder;
+    if (v !== null) values[f.id] = v;
+    else if (f.required) return { values, missing: f.id };
+  }
+  return { values, missing: null };
+}
+
+export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsProvider {
+  const call = whopClient(cfg);
+  const acct = encodeURIComponent(cfg.accountId);
+  let usBank: { id: string; fields: RequiredField[] } | null = null;
+
+  // The US bank (ACH) method recipients are saved under, and the fields it asks for. Cached.
+  const usBankMethod = async () => {
+    if (usBank) return usBank;
+    const { data } = await call<{ data?: SupportedMethod[] }>('GET', `/payouts/supported_methods?account_id=${acct}&country=US&generic_only=true&first=50`);
+    const banks = (data ?? []).filter((m) => m.id && (m.category === 'bank_deposit' || m.delivery_type === 'bank_deposit'));
+    const pick = banks.find((m) => m.rail === 'ach') ?? banks[0];
+    if (!pick?.id) throw new Error('Whop lists no US bank payout method for this account');
+    const detail = await call<{ data?: SupportedMethod[] }>(
+      'GET',
+      `/payouts/supported_methods?account_id=${acct}&supported_payout_method_id=${encodeURIComponent(pick.id)}&party_type=third_party&country=US`,
+    );
+    usBank = { id: pick.id, fields: detail.data?.[0]?.required_fields ?? [] };
+    return usBank;
+  };
+
+  return {
+    name: 'whop',
+    auto: true,
+
+    payoutAccount: (userId) => store.get(userId),
+
+    async saveBank({ userId, bank, recipient }) {
+      const method = await usBankMethod();
+      const holder = `${recipient.firstName} ${recipient.lastName}`.trim();
+      const { values, missing } = bankFields(method.fields, bank, holder);
+      if (missing) throw new Error(`Whop asks for a bank field the app doesn't collect: ${missing}`);
+      let saved: SavedMethod;
+      try {
+        saved = await call<SavedMethod>('POST', '/payouts/methods', {
+          body: {
+            account_id: cfg.accountId,
+            supported_payout_method_id: method.id,
+            destination_currency: 'usd',
+            fields: values,
+            nickname: `Wildcard player ${userId.slice(0, 8)}`,
+            recipient: {
+              first_name: recipient.firstName,
+              last_name: recipient.lastName,
+              email: recipient.email,
+              country: recipient.address.country || 'US',
+              address: {
+                line1: recipient.address.line1,
+                city: recipient.address.city,
+                state: recipient.address.region,
+                postal_code: recipient.address.postalCode,
+              },
+            },
+          },
+        });
+      } catch (err) {
+        // Whop's validation message names the bad field ("routing number is invalid").
+        if (err instanceof WhopError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+          throw new DomainError('VALIDATION', "Those bank details didn't work. Check the routing and account numbers.");
+        }
+        throw err;
+      }
+      if (!saved.id) throw new Error('Whop returned no payout method');
+      const account = { token: saved.id, label: labelOf(saved, bank.accountNumber) };
+      await store.set(userId, account);
+      return account;
+    },
+
+    async quote({ amount, account }) {
+      const q = await call<{ fee?: Money; net_amount?: Money }>('POST', '/payouts/quotes', {
+        idempotencyKey: `quote:${account.token}:${amount}:${Date.now()}`,
+        body: { account_id: cfg.accountId, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard' },
+      });
+      const fee = centsFromDecimal(q.fee?.amount) ?? 0n;
+      const net = centsFromDecimal(q.net_amount?.amount) ?? amount - fee;
+      return { amountCents: amount, feeCents: fee, receiveCents: net };
+    },
+
+    async sendPayout({ withdrawalId, userId, amount, account }) {
+      const payout = { account_id: cfg.accountId, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard' as const };
+      const settle = (p: { id?: string; status?: string }) => {
+        if (!p.id) throw new Error('Whop returned no payout');
+        if (p.status === 'failed' || p.status === 'denied' || p.status === 'canceled') throw new PayoutRefused(`payout ${p.id} is ${p.status}`);
+        return { reference: p.id };
+      };
+      try {
+        // A retry after an unclear answer: the payout may already exist. Never send a second one.
+        const { data } = await call<{ data?: { id?: string; status?: string; metadata?: Record<string, unknown> | null }[] }>(
+          'GET',
+          `/payouts?account_id=${acct}&payout_method_id=${encodeURIComponent(account.token)}&source=api&first=50`,
+        );
+        const earlier = (data ?? []).find((p) => p.metadata?.withdrawal_id === withdrawalId);
+        if (earlier) return settle(earlier);
+        // The amount includes the fee: the player receives the quote's net amount.
+        const q = await call<{ quote_token?: string }>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${withdrawalId}:quote:${Date.now()}`, body: payout });
+        if (!q.quote_token) throw new Error('Whop returned no payout quote');
+        const paid = await call<{ id?: string; status?: string }>('POST', '/payouts', {
+          idempotencyKey: `withdrawal:${withdrawalId}`,
+          body: {
+            ...payout,
+            quote_token: q.quote_token,
+            metadata: { withdrawal_id: withdrawalId, user_id: userId },
+            notes: `Wildcard withdrawal ${withdrawalId}`,
+            statement_descriptor: 'WILDCARD WITHDRAWAL',
+          },
+        });
+        return settle(paid);
+      } catch (err) {
+        if (err instanceof WhopError && err.permanent) throw new PayoutRefused(err.message);
+        throw err;
+      }
+    },
+  };
+}
+
+/** The account a quote or payout draws from, for ops checks: our Whop balance in USD. */
+export async function whopBalance(cfg: WhopConfig): Promise<{ availableCents: Cents | null }> {
+  const call = whopClient(cfg);
+  const a = await call<{ balances?: { currency?: string; breakdown?: { available?: string } }[] }>('GET', `/accounts/${encodeURIComponent(cfg.accountId)}`);
+  const usd = a.balances?.find((b) => (b.currency ?? '').toLowerCase() === 'usd');
+  return { availableCents: centsFromDecimal(usd?.breakdown?.available) };
+}
+
+// ---------------------------------------------------------------------------
+// Webhooks (Standard Webhooks)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whop signs `${webhook-id}.${webhook-timestamp}.${rawBody}` with HMAC-SHA256 and sends
+ * `webhook-signature: v1,<base64>` (several, space-separated, while a secret rotates). The key is the
+ * `ws_…` secret exactly as Whop shows it; a standard `whsec_<base64>` secret is decoded first. Any of
+ * `secrets` may match (rotation). Timestamps more than 5 minutes off are refused against replays.
+ */
+export function verifyWhopWebhook(
+  rawBody: string,
+  headers: { id?: string; timestamp?: string; signature?: string },
+  secrets: string[],
+  nowSec = Date.now() / 1000,
+  toleranceSec = 300,
+): boolean {
+  const { id, timestamp, signature } = headers;
+  if (!id || !timestamp || !signature || !/^\d+$/.test(timestamp)) return false;
+  if (Math.abs(nowSec - Number(timestamp)) > toleranceSec) return false;
+  const given = signature
+    .split(' ')
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith('v1,'))
+    .map((s) => Buffer.from(s.slice(3), 'base64'));
+  if (!given.length) return false;
+  const signed = `${id}.${timestamp}.${rawBody}`;
+  return secrets.some((secret) => {
+    const key = secret.startsWith('whsec_') ? Buffer.from(secret.slice(6), 'base64') : Buffer.from(secret, 'utf8');
+    const expected = createHmac('sha256', key).update(signed).digest();
+    return given.some((g) => g.length === expected.length && timingSafeEqual(g, expected));
+  });
+}
+
+/** The webhook envelope and the parts of `data` we read. Everything is optional: never trust the shape. */
+export interface WhopEvent {
+  id?: string;
+  type?: string;
+  account_id?: string | null;
+  company_id?: string | null;
+  data?: {
+    id?: string;
+    status?: string;
+    currency?: string;
+    metadata?: Record<string, unknown> | null;
+    subtotal?: Money;
+    failure_message?: string | null;
+    decline_code?: string | null;
+    /** Refunds: the payment refunded. */
+    payment_id?: string | null;
+    /** Disputes: the payment disputed. */
+    payment?: { id?: string } | null;
+    amount?: Money | number | string;
+  };
+}

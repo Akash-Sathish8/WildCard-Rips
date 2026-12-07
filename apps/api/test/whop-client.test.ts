@@ -1,0 +1,204 @@
+import { createHmac } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import type { Payer } from '@rip/core';
+import { PayoutRefused, type PayoutAccount } from '../src/payouts';
+import { bankFields, centsFromDecimal, verifyWhopWebhook, whopPayments, whopPayouts, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig } from '../src/whop';
+import { whopSignedHeaders } from './whop-sign';
+
+type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
+
+/** Records every request and answers from `respond` (a JSON body, or a Response). */
+function fakeFetch(respond: (r: Req) => unknown) {
+  const requests: Req[] = [];
+  const doFetch = (async (url: string, init: RequestInit) => {
+    const r: Req = { method: init.method ?? 'GET', url, headers: init.headers as Record<string, string>, body: init.body ? JSON.parse(init.body as string) : undefined };
+    requests.push(r);
+    const out = respond(r);
+    return out instanceof Response ? out : new Response(JSON.stringify(out ?? {}), { status: 200 });
+  }) as unknown as typeof fetch;
+  return { requests, doFetch };
+}
+
+const cfg = (doFetch: typeof fetch, over: Partial<WhopConfig> = {}): WhopConfig => ({
+  env: 'sandbox',
+  apiKey: 'whop_test_key',
+  accountId: 'biz_ours',
+  returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.example.com/wallet/return' },
+  fetch: doFetch,
+  ...over,
+});
+
+const payer: Payer = { email: 'a@b.co', firstName: 'Ann', lastName: 'Bee', address: null, ip: '203.0.113.5' };
+const path = (r: Req) => r.url.replace(/^https:\/\/(sandbox-)?api\.whop\.com\/api\/v1/, '');
+
+describe('Whop checkout', () => {
+  it('makes one checkout configuration per deposit, cards and wallets only, back to the right client', async () => {
+    const { requests, doFetch } = fakeFetch(() => ({ id: 'ch_123', purchase_url: 'https://whop.com/checkout/ch_123' }));
+    const payments = whopPayments(cfg(doFetch));
+    const res = await payments.createPayment({ depositId: 'dep-1', userId: 'user-1', amount: 2550n, payer, client: 'web' });
+    expect(res).toEqual({ providerRef: null, checkoutId: 'ch_123', checkoutUrl: 'https://whop.com/checkout/ch_123', settled: false });
+    const [r] = requests;
+    expect(r!.method).toBe('POST');
+    expect(r!.url).toBe('https://sandbox-api.whop.com/api/v1/checkout_configurations');
+    expect(r!.headers).toMatchObject({ authorization: 'Bearer whop_test_key', 'idempotency-key': 'deposit:dep-1', 'api-version-date': WHOP_API_VERSION });
+    expect(r!.body).toMatchObject({
+      account_id: 'biz_ours',
+      mode: 'payment',
+      metadata: { deposit_id: 'dep-1', user_id: 'user-1' },
+      redirect_url: 'https://app.example.com/wallet/return',
+      payment_method_configuration: { enabled: ['card', 'apple_pay', 'google_pay'], disabled: [], include_platform_defaults: false },
+      variant: { billing_type: 'one_time', release_method: 'buy_now', currency: 'usd', initial_price: 25.5 },
+    });
+    await payments.createPayment({ depositId: 'dep-2', userId: 'user-1', amount: 1000n, payer, client: 'app' });
+    expect((requests[1]!.body as { redirect_url: string }).redirect_url).toBe('wildcardrips://wallet/return');
+  });
+
+  it('uses the production host in production and surfaces Whop errors', async () => {
+    const { requests, doFetch } = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'bad price' } }), { status: 400 }));
+    await expect(whopPayments(cfg(doFetch, { env: 'production' })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 400: bad price/);
+    expect(requests[0]!.url).toBe('https://api.whop.com/api/v1/checkout_configurations');
+  });
+
+  it('refunds once: skips a payment that already has refunds', async () => {
+    let refundedAmount = '0.00';
+    const { requests, doFetch } = fakeFetch((r) => (r.method === 'GET' ? { id: 'pay_1', status: 'paid', refunded_amount: { amount: refundedAmount, currency: 'usd' } } : { id: 'pay_1' }));
+    const payments = whopPayments(cfg(doFetch));
+    expect(await payments.refundPayment!('pay_1', 'dep-1')).toEqual({ kind: 'refund', refundId: 'pay_1:refund', amountCents: null });
+    expect(requests.map((r) => `${r.method} ${path(r)}`)).toEqual(['GET /payments/pay_1', 'POST /payments/pay_1/refund']);
+    expect(requests[1]!.headers['idempotency-key']).toBe('refund:pay_1');
+    expect(await payments.paymentStanding!('pay_1', 'dep-1')).toBe(true);
+    refundedAmount = '25.00';
+    expect(await payments.refundPayment!('pay_1', 'dep-1')).toBeNull();
+    expect(await payments.paymentStanding!('pay_1', 'dep-1')).toBe(false);
+  });
+
+  it('reads Whop decimal strings as exact cents', () => {
+    expect(centsFromDecimal('25.00')).toBe(2500n);
+    expect(centsFromDecimal('25.5')).toBe(2550n);
+    expect(centsFromDecimal('25')).toBe(2500n);
+    expect(centsFromDecimal('0.07')).toBe(7n);
+    expect(centsFromDecimal(19.99)).toBe(1999n);
+    expect(centsFromDecimal('25.001')).toBeNull();
+    expect(centsFromDecimal('-5')).toBeNull();
+    expect(centsFromDecimal(null)).toBeNull();
+  });
+});
+
+describe("Whop payouts to a player's bank", () => {
+  const BANK = { routingNumber: '021000021', accountNumber: '000123456789', accountType: 'checking' as const };
+  const RECIPIENT = { firstName: 'Ann', lastName: 'Bee', email: 'a@b.co', address: { line1: '1 Main St', city: 'Durham', region: 'NC', postalCode: '27701', country: 'US' } };
+  const FIELDS = [
+    { id: 'fld_routing_number', type: 'routing_number', required: true },
+    { id: 'fld_bank_account_number', type: 'bank_account_number', required: true },
+    { id: 'fld_account_type', type: 'account_type', required: true, options: ['Checking', 'Savings'] },
+    { id: 'fld_bank_account_name', type: 'bank_account_name', required: false },
+  ];
+  const memoryStore = (): PayoutMethodStore & { saved: Map<string, PayoutAccount> } => {
+    const saved = new Map<string, PayoutAccount>();
+    return { saved, get: async (u) => saved.get(u) ?? null, set: async (u, a) => void saved.set(u, a) };
+  };
+
+  it('saves the bank as a recipient payout method in the legal name, filling the fields Whop asks for', async () => {
+    const { requests, doFetch } = fakeFetch((r) => {
+      if (path(r).startsWith('/payouts/supported_methods?') && !r.url.includes('supported_payout_method_id')) {
+        return { data: [{ id: 'podst_wire', category: 'bank_deposit', rail: 'wire' }, { id: 'podst_ach', category: 'bank_deposit', rail: 'ach' }] };
+      }
+      if (path(r).startsWith('/payouts/supported_methods?')) return { data: [{ id: 'podst_ach', required_fields: FIELDS }] };
+      return { id: 'potk_abc', institution_name: 'JPMorgan Chase', account_reference: '****6789' };
+    });
+    const store = memoryStore();
+    const payouts = whopPayouts(cfg(doFetch), store);
+    expect(payouts.auto).toBe(true);
+    expect(await payouts.saveBank!({ userId: 'user-1', bank: BANK, recipient: RECIPIENT })).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789' });
+    expect(store.saved.get('user-1')).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789' });
+    expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts/supported_methods', 'GET /payouts/supported_methods', 'POST /payouts/methods']);
+    expect(requests[1]!.url).toContain('supported_payout_method_id=podst_ach');
+    expect(requests[1]!.url).toContain('party_type=third_party');
+    expect(requests[2]!.body).toMatchObject({
+      account_id: 'biz_ours',
+      supported_payout_method_id: 'podst_ach',
+      fields: { fld_routing_number: '021000021', fld_bank_account_number: '000123456789', fld_account_type: 'Checking', fld_bank_account_name: 'Ann Bee' },
+      recipient: { first_name: 'Ann', last_name: 'Bee', email: 'a@b.co', country: 'US', address: { line1: '1 Main St', city: 'Durham', state: 'NC', postal_code: '27701' } },
+    });
+    // The method list is asked once per process.
+    await payouts.saveBank!({ userId: 'user-2', bank: BANK, recipient: RECIPIENT });
+    expect(requests.filter((r) => path(r).startsWith('/payouts/supported_methods'))).toHaveLength(2);
+  });
+
+  it('turns Whop refusing the details into a message for the player', async () => {
+    const { doFetch } = fakeFetch((r) =>
+      path(r).startsWith('/payouts/supported_methods')
+        ? { data: [{ id: 'podst_ach', category: 'bank_deposit', rail: 'ach', required_fields: FIELDS }] }
+        : new Response(JSON.stringify({ error: { message: 'routing number is invalid' } }), { status: 422 }),
+    );
+    await expect(whopPayouts(cfg(doFetch), memoryStore()).saveBank!({ userId: 'u', bank: BANK, recipient: RECIPIENT })).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+
+  it('refuses to save when Whop asks for a field the app does not collect', () => {
+    expect(bankFields([...FIELDS, { id: 'fld_swift', type: 'swift_code', required: true }], BANK, 'Ann Bee').missing).toBe('fld_swift');
+  });
+
+  it('quotes the fee, then pays with the quote, once per withdrawal', async () => {
+    let earlier: unknown[] = [];
+    const { requests, doFetch } = fakeFetch((r) => {
+      const p = path(r);
+      if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_1', fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '22.50', currency: 'usd' } };
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: earlier };
+      return { id: 'wdrl_1', status: 'requested' };
+    });
+    const payouts = whopPayouts(cfg(doFetch), memoryStore());
+    const account = { token: 'potk_abc', label: 'Chase ••6789' };
+    expect(await payouts.quote!({ amount: 2500n, account })).toEqual({ amountCents: 2500n, feeCents: 250n, receiveCents: 2250n });
+
+    requests.length = 0;
+    expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toEqual({ reference: 'wdrl_1' });
+    expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts', 'POST /payouts/quotes', 'POST /payouts']);
+    expect(requests[0]!.url).toContain('payout_method_id=potk_abc');
+    expect(requests[2]!.headers['idempotency-key']).toBe('withdrawal:wd-1');
+    expect(requests[2]!.body).toMatchObject({ account_id: 'biz_ours', payout_method_id: 'potk_abc', amount: 25, currency: 'usd', quote_token: 'qt_1', metadata: { withdrawal_id: 'wd-1', user_id: 'user-1' } });
+
+    // Retried after an unclear answer: the payout Whop already has is used, not a second one.
+    earlier = [{ id: 'wdrl_1', status: 'processing', metadata: { withdrawal_id: 'wd-1' } }];
+    requests.length = 0;
+    expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toEqual({ reference: 'wdrl_1' });
+    expect(requests.map((r) => r.method)).toEqual(['GET']);
+  });
+
+  it('says whether a failure is for good (refused) or worth retrying', async () => {
+    const account = { token: 'potk_abc', label: 'Bank' };
+    const failing = (status: number) =>
+      whopPayouts(cfg(fakeFetch((r) => (r.method === 'GET' ? { data: [] } : new Response(JSON.stringify({ error: { message: 'no' } }), { status }))).doFetch), memoryStore());
+    await expect(failing(422).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutRefused);
+    await expect(failing(503).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
+    await expect(failing(429).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
+  });
+});
+
+describe('Whop webhook signatures', () => {
+  const body = JSON.stringify({ type: 'payment.succeeded', data: { id: 'pay_1' } });
+  const now = Math.floor(Date.now() / 1000);
+  const headersOf = (h: Record<string, string>) => ({ id: h['webhook-id'], timestamp: h['webhook-timestamp'], signature: h['webhook-signature'] });
+
+  it('accepts the ws_ secret as Whop shows it, and either secret while one rotates', () => {
+    const h = headersOf(whopSignedHeaders(body, 'ws_current', now));
+    expect(verifyWhopWebhook(body, h, ['ws_current'], now)).toBe(true);
+    expect(verifyWhopWebhook(body, h, ['ws_next', 'ws_current'], now)).toBe(true);
+    expect(verifyWhopWebhook(body, h, ['ws_other'], now)).toBe(false);
+  });
+
+  it('accepts a standard whsec_ secret and several signatures in one header', () => {
+    const key = Buffer.from('a standard webhook key').toString('base64');
+    const id = 'msg_1';
+    const sig = createHmac('sha256', Buffer.from(key, 'base64')).update(`${id}.${now}.${body}`).digest('base64');
+    expect(verifyWhopWebhook(body, { id, timestamp: String(now), signature: `v1,bm9wZQ== v1,${sig}` }, [`whsec_${key}`], now)).toBe(true);
+  });
+
+  it('refuses a changed body, an old or future timestamp, and missing headers', () => {
+    const h = headersOf(whopSignedHeaders(body, 'ws_current', now));
+    expect(verifyWhopWebhook(`${body} `, h, ['ws_current'], now)).toBe(false);
+    expect(verifyWhopWebhook(body, h, ['ws_current'], now + 301)).toBe(false);
+    expect(verifyWhopWebhook(body, h, ['ws_current'], now - 301)).toBe(false);
+    expect(verifyWhopWebhook(body, { ...h, signature: undefined }, ['ws_current'], now)).toBe(false);
+    expect(verifyWhopWebhook(body, { ...h, signature: h.signature!.replace('v1,', 'v2,') }, ['ws_current'], now)).toBe(false);
+  });
+});

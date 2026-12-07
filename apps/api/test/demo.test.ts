@@ -154,15 +154,14 @@ describe('demo accounts', () => {
       ['POST', `/pulls/${pullId}/ship`, {}],
       ['POST', '/wallet/withdrawals', { amountCents: '1000' }],
       ['POST', '/wallet/deposit', { amountCents: '1000' }],
-      ['POST', '/me/identity/session', { ssnLast4: '1234' }],
-      ['POST', '/wallet/linked-wallets/start', {}],
-      ['POST', '/wallet/usdc/check', {}],
-      ['PUT', '/me/payout-destination', {}],
+      ['POST', '/me/identity/session', {}],
+      ['PUT', '/me/payout-account/bank', { routingNumber: '021000021', accountNumber: '123456789', accountType: 'checking' }],
+      ['GET', '/wallet/withdrawals/quote?amountCents=1000', undefined],
       ['POST', '/me/payout-account/link', {}],
       ['DELETE', '/me', {}],
     ];
     for (const [method, url, payload] of locked) {
-      const res = await app.inject({ method: method as 'POST', url, headers: auth(t, 'demo-lock-0000001'), payload: payload as object });
+      const res = await app.inject({ method: method as 'POST', url, headers: auth(t, 'demo-lock-0000001'), payload: payload as object | undefined });
       expect(res.statusCode, `${method} ${url}: ${res.body}`).toBe(403);
       expect(res.json().error.code).toBe('FORBIDDEN');
     }

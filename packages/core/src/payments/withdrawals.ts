@@ -52,8 +52,11 @@ export interface RequestWithdrawalInput {
   amountCents: Cents;
   idempotencyKey: string;
   geo: GeoContext;
-  /** Where it goes, fixed now: changing the saved destination later doesn't move this withdrawal. Default: bank. */
-  payout?: { method: 'usdc_solana'; address: string } | { method: 'bank' };
+  /**
+   * Where it goes, fixed now: changing the saved bank later doesn't move this withdrawal. `whop_bank`
+   * is the player's bank saved at Whop (its payout method id); `bank` is paid by hand. Default: bank.
+   */
+  payout?: { method: 'whop_bank'; payoutMethodId: string } | { method: 'bank' };
 }
 
 export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdrawalInput): Promise<{ withdrawal: WithdrawalRow; replayed: boolean }> {
@@ -95,7 +98,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             amountCents: input.amountCents,
             idempotencyKey: input.idempotencyKey,
             payoutMethod: input.payout?.method ?? 'bank',
-            payoutAddress: input.payout?.method === 'usdc_solana' ? input.payout.address : null,
+            payoutAddress: input.payout?.method === 'whop_bank' ? input.payout.payoutMethodId : null,
             createdAt: ctx.now(),
           })
           .returning();

@@ -1,7 +1,3 @@
-/* Packs tab and pack page (PacksView.swift, PackDetailView.swift). */
-
-/* ---------- Shared ---------- */
-
 /* Toolbar glass (iOS 26 nav bar items): the balance pill and the back button. */
 /* The same Surface-on-Line capsule as every other bar button and balance pill. */
 .pk-toolbar .balance-pill,
@@ -731,8 +727,7 @@
   white-space: nowrap;
 }
 
-.pk-odds-link,
-.pk-provable {
+.pk-odds-link {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -757,12 +752,6 @@
 }
 .pk-odds-link:active {
   background: var(--surface-pressed);
-}
-.pk-provable {
-  align-self: flex-start;
-}
-.pk-odds-inline {
-  display: none;
 }
 
 /* The buy bar at the bottom of the screen (safeAreaInset(edge: .bottom)); no tab bar under it here. */
@@ -836,64 +825,6 @@
   color: var(--signal-green);
 }
 
-/* Odds by tier (PackOddsSheet) */
-.pk-tiers {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.pk-rarity-bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-}
-.pk-rarity-bar span {
-  flex: none;
-}
-.pk-tier-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.pk-tier-rows li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-.pk-tier-nums {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.pk-tier-one-in {
-  font-size: var(--text-footnote);
-  line-height: var(--lh-footnote);
-  color: var(--text-tertiary);
-}
-.pk-tier-pct {
-  font-size: var(--text-subheadline);
-  line-height: var(--lh-subheadline);
-  font-weight: 600;
-}
-.pk-tier-note {
-  margin: 0;
-  font-size: var(--text-footnote);
-  line-height: var(--lh-footnote);
-  color: var(--text-tertiary);
-}
-
-.pk-odds-body {
-  padding: 26px 16px 16px;
-}
-
 /* Wide screens: box and buy bar on the left (they stay put), pool and odds on the right. */
 @media (min-width: 768px) {
   .pk-detail-page {
@@ -959,38 +890,8 @@
 .pk-buybar-rule .hairline {
   transform-origin: bottom;
 }
-/* One-line Text sets at the font's own height; the note wraps at the Dynamic Type line. */
-.pk-tier-rows .rarity-chip,
-.pk-tier-one-in,
-.pk-tier-pct {
-  line-height: 1.1934;
-}
-.pk-tier-note {
-  text-box: trim-both text;
-}
-
 /* Steady / Classic / Wild, above the buy bar. */
-.pk-vol {
-  margin: 4px 0 12px;
-}
-.pk-vol .pk-segmented {
-  margin-top: 0;
-}
-.pk-vol-caption {
-  margin: 8px 2px 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--text-secondary);
-  text-align: center;
-}
-.pk-vol-stats {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
+
 .pk-segmented button:disabled {
   color: var(--text-tertiary);
   cursor: default;

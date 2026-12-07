@@ -1,5 +1,3 @@
-/* Provable Odds: proof rows, checks, pull rows and the fairness sheets. */
-
 /* ProofRow: caption label (+ copy), then the value in 32-character mono lines. */
 .prf-row {
   position: relative;
@@ -274,12 +272,7 @@ button.ls-row:disabled {
   margin-left: 2.4px;
   color: var(--text-primary);
 }
-.fi-title {
-  margin: 0;
-  font-size: 30px;
-  line-height: 36px;
-  color: var(--text-primary);
-}
+
 .fi-lede {
   margin: 0;
   text-wrap: pretty;

@@ -244,19 +244,6 @@ export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entrie
   });
 }
 
-export function removeFromPool(ctx: CoreContext, actor: Actor, packId: string, itemIds: string[]): Promise<EvCheck> {
-  return mutatePool(ctx, actor, packId, 'pool.items_removed', async (tx) => {
-    for (const itemId of itemIds) {
-      const res = await tx
-        .update(schema.poolEntries)
-        .set({ status: 'removed', removedAt: ctx.now() })
-        .where(and(eq(schema.poolEntries.packId, packId), eq(schema.poolEntries.itemId, itemId), eq(schema.poolEntries.status, 'active')))
-        .returning({ id: schema.poolEntries.id });
-      if (res.length === 0) throw new DomainError('NOT_FOUND', 'Item is not in this pool', { itemId });
-    }
-  });
-}
-
 export function setPoolWeights(
   ctx: CoreContext,
   actor: Actor,

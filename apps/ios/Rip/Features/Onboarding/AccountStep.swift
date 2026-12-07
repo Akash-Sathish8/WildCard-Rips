@@ -442,8 +442,8 @@ struct AccountStep: View {
                 await app.didSignIn(user)
                 return
             }
-            #if DEBUG || DEMO_BUILD
-            // The mock (and the local API) hand back the code; TestFlight demo builds have no inbox.
+            #if DEBUG
+            // The mock (and the local API) hand back the code.
             if let dev = res.devCode { code = dev }
             #endif
             switchTo(.code)
@@ -484,8 +484,8 @@ struct AccountStep: View {
             let res = try await app.api.startPasswordReset(email: normalizedEmail)
             code = ""
             newPassword = ""
-            #if DEBUG || DEMO_BUILD
-            // The mock (and the local API) hand back the code; TestFlight demo builds have no inbox.
+            #if DEBUG
+            // The mock (and the local API) hand back the code.
             if let dev = res.devCode { code = dev }
             #endif
             switchTo(.reset)

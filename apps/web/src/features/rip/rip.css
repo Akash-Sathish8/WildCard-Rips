@@ -129,10 +129,6 @@
   line-height: normal;
   color: var(--stage-text);
 }
-.rip-error-buttons {
-  display: flex;
-  gap: 10px;
-}
 
 /* The decision panel rising from the bottom (phones), docked right (wide). */
 .rip-panel {

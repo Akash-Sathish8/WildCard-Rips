@@ -132,8 +132,6 @@ button.ig-row:active:not(:disabled) {
 .wallet-tx-amount.positive {
   color: var(--positive);
 }
-/* ---------------------------------------------------------------- Sheets */
-
 /* The sheets' inline navigation bar: content starts 68.4pt down (67.4pt at the large detent). */
 .wallet-bar {
   margin-bottom: 8.4px;
@@ -155,9 +153,7 @@ button.ig-row:active:not(:disabled) {
   gap: 20px;
   padding: 20px 16px 0;
 }
-.ios-sheet-body .spacer {
-  flex: 1;
-}
+
 .ios-sheet-error {
   margin: 0;
   font-size: var(--text-footnote);
@@ -169,33 +165,6 @@ button.ig-row:active:not(:disabled) {
   font-size: var(--text-footnote);
   line-height: var(--lh-footnote);
   color: var(--text-secondary);
-}
-
-/* A plain text field on a surface card (TextField + .surfaceCard()). */
-.field-card {
-  display: block;
-  width: 100%;
-  height: 48px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  color: var(--text-primary);
-  font-size: var(--text-body);
-  line-height: var(--lh-body);
-  outline: none;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.field-card::placeholder {
-  color: var(--text-tertiary);
-}
-.field-card:focus-visible {
-  box-shadow: inset 0 0 0 1.5px var(--focus-ring);
-}
-.field-card:disabled {
-  opacity: 0.6;
 }
 
 /* ---------------------------------------------------------------- Deposit */

@@ -54,11 +54,11 @@ targets:
           RIP_API_BASE_URL: https://api.ripwildcard.com
         Beta:
           # TestFlight: the live app against PRODUCTION (api.ripwildcard.com), the same server as the
-          # web app (there is no staging since 2026-11-23). Archive uses this config (scheme below).
-          # Builds 1-7 ran the in-memory mock (RIP_API_MODE: mock); 8-9 ran against the old staging.
+          # web app. Archive uses this config (scheme below). Like Release, it never ships the
+          # unlicensed dev photos.
+          EXCLUDED_SOURCE_FILE_NAMES: BottlesDev
           RIP_API_MODE: live
           RIP_API_BASE_URL: https://api.ripwildcard.com
-          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEMO_BUILD
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.akash.Rip
         PRODUCT_NAME: Rip

@@ -28,10 +28,6 @@
   aspect-ratio: 1;
   flex: none;
 }
-:where(.art-panel) {
-  position: absolute;
-  inset: 0;
-}
 
 /* Art layers (ItemVisual, PackBox). */
 .art-layer {

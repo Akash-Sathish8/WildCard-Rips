@@ -5,10 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema.ts",
-    "./testing": "./src/testing.ts",
-    "./ddl": "./src/ddl.ts",
-    "./replication": "./src/replication.ts"
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

@@ -1,7 +1,7 @@
 /**
  * The web app: CORS, httpOnly cookie sessions and their CSRF guard, invite-only sign-up,
  * forgot password, re-auth before account deletion, Google's web audience, and the
- * per-client Coinflow return.
+ * per-client checkout return.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -315,7 +315,7 @@ describe('Deleting an account needs a recent sign-in', () => {
   });
 });
 
-describe('Coinflow return per client', () => {
+describe('Checkout return per client', () => {
   it('tells the payments provider which app is asking', async () => {
     const { cookie } = await webSignIn();
     const eligible = await app.inject({ method: 'PUT', url: '/me/eligibility', headers: { ...WEB, cookie }, payload: { region: 'NC', acceptTerms: true } });

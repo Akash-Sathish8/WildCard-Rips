@@ -2,7 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 /**
  * Where the end-to-end run lives: its own database, API and web dev server, on ports nothing
- * else in this repo uses (4000/5173 are the everyday dev servers, 4100/5181 the parity loop).
+ * else in this repo uses (4000/5173 are the everyday dev servers).
  * Override with E2E_API_PORT, E2E_WEB_PORT or E2E_DB_FILE.
  */
 export const API_PORT = Number(process.env.E2E_API_PORT ?? 4200);

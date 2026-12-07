@@ -169,12 +169,3 @@ export async function rotateSeed(ctx: CoreContext, userId: string): Promise<Rota
     };
   });
 }
-
-/** Revealed seed for a pull's seed id, or null while the seed is still active. */
-export async function getRevealedSeed(db: DbOrTx, seedId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ s: schema.fairnessSeeds.serverSeedRevealed })
-    .from(schema.fairnessSeeds)
-    .where(eq(schema.fairnessSeeds.id, seedId));
-  return row?.s ?? null;
-}

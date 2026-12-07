@@ -95,26 +95,18 @@ protocol APIClient: AnyObject {
 
     func wallet() async throws -> WalletResponse
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse
-    /// `method`: "usdc" or "card" (APIs that list depositMethods). The plain call sends none (= card).
-    func deposit(amount: Cents, idempotencyKey: String, method: String?) async throws -> DepositResponse
-    /// "I've sent it": the server reads the chain now; returns the deposit as it stands.
-    func checkDeposit(id: String) async throws -> DepositStatusResponse
-    /// Where withdrawals go: USDC to `address`, or a bank transfer (address nil). Needs a recent sign-in.
-    func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination
-    /// Link a wallet: a single-use code and the page (opened in a wallet app's browser) that asks it to sign.
-    func startWalletLink() async throws -> WalletLinkStart
-    /// "I've sent it" from a linked wallet: the server reads the chain now; returns the balance.
-    func checkUsdc() async throws -> BalanceResponse
     /// Checked after paying at the checkout, until the server has credited the deposit.
     func depositStatus(id: String) async throws -> DepositStatusResponse
-    /// Charges the card fields' single-use token for this deposit (NMI). A decline is PAYMENT_DECLINED.
-    func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse
     func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse
-    /// Starts (with the SSN's last four, the first time) or re-checks the ID check needed before the first withdrawal.
-    func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse
-    /// The bank account or debit card withdrawals go to, if one is linked.
+    /// Whop's fee for a withdrawal of this much, and what reaches the bank. Nil: no fee to show.
+    func withdrawalQuote(amount: Cents) async throws -> WithdrawalQuote?
+    /// Starts or re-checks the ID check needed before the first withdrawal.
+    func startIdentityCheck() async throws -> IdentitySessionResponse
+    /// The bank account withdrawals go to, if one is saved.
     func payoutAccount() async throws -> PayoutAccountInfo?
-    /// Coinflow's page for linking a bank account or debit card.
+    /// Saves (or replaces) the bank withdrawals go to. Needs a recent sign-in (REAUTH_REQUIRED).
+    func saveBank(routingNumber: String, accountNumber: String, accountType: String) async throws -> PayoutAccountInfo
+    /// Manual payouts: where to send bank details (an email link).
     func payoutAccountLinkURL() async throws -> URL
 
     func setClientSeed(_ seed: String) async throws -> FairnessState
@@ -123,21 +115,6 @@ protocol APIClient: AnyObject {
 
 enum IdempotencyKey {
     static func make(_ scope: String) -> String { "\(scope)-\(UUID().uuidString.lowercased())" }
-}
-
-extension APIClient {
-    /// Clients without USDC (the mock, test doubles) take every deposit as a card one.
-    func deposit(amount: Cents, idempotencyKey: String, method: String?) async throws -> DepositResponse {
-        try await deposit(amount: amount, idempotencyKey: idempotencyKey)
-    }
-    func checkDeposit(id: String) async throws -> DepositStatusResponse { try await depositStatus(id: id) }
-    func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination {
-        throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "USDC withdrawals aren't open yet")
-    }
-    func startWalletLink() async throws -> WalletLinkStart {
-        throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Linking a wallet isn't open yet")
-    }
-    func checkUsdc() async throws -> BalanceResponse { BalanceResponse(balanceCents: try await wallet().balanceCents) }
 }
 
 extension APIClient {

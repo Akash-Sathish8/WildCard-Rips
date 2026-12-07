@@ -488,69 +488,15 @@ struct WalletResponse: Codable, Sendable {
     /// Withdrawals are switched off server-side until legal and payments sign off.
     var withdrawalsEnabled: Bool? = nil
     var withdrawals: [Withdrawal]? = nil
-    /// How withdrawals are paid: "manual" means people send bank transfers. "coinflow" otherwise.
+    /// How withdrawals are paid: "whop" = to the bank saved in the app, sent at once; "manual" =
+    /// people send a bank transfer (details by email).
     var payoutMode: String? = nil
-    /// Who checks IDs: "coinflow" asks for the SSN's last four, "manual" means people check it by email.
-    /// Older APIs leave it out: payoutMode says it then.
+    /// Who checks IDs: "manual" means people check it by email.
     var kycMode: String? = nil
     /// False while there's no way to pay: Add funds says it opens soon. Older APIs: missing (= open).
     var depositsEnabled: Bool? = nil
-    /// How Add funds can be paid, in order: "usdc" (send USDC on Solana) and/or "card". Older APIs: missing (= card).
-    var depositMethods: [String]? = nil
-    /// Where withdrawals can go: "usdc_solana" and/or "bank". Older APIs: missing (= bank).
-    var payoutMethods: [String]? = nil
-    var payoutDestination: PayoutDestination? = nil
-    /// Whether a Solana wallet can be linked (USDC deposits on). Older APIs: missing (= no).
-    var walletLinking: Bool? = nil
-    /// Wallets this player linked: USDC sent from them is credited at any amount.
-    var linkedWallets: [LinkedWallet]? = nil
-    /// Where USDC goes, for sending from a linked wallet. Nil while USDC deposits are off.
-    var usdcReceive: UsdcReceive? = nil
-}
-
-/// A Solana wallet the player proved is theirs (signed a message with it).
-struct LinkedWallet: Codable, Hashable, Sendable {
-    let address: String
-    let linkedAt: Date
-    var short: String { "\(address.prefix(4))…\(address.suffix(4))" }
-}
-
-/// Wildcard's USDC address (the same one every deposit shows).
-struct UsdcReceive: Codable, Hashable, Sendable {
-    let network: String
-    let token: String
-    let mint: String
-    let address: String
-}
-
-/// A single-use code for linking a wallet, and the page that asks the wallet to sign.
-struct WalletLinkStart: Codable, Sendable {
-    let token: String
-    let url: URL
-    let expiresAt: Date
-}
-
-struct BalanceResponse: Codable, Sendable { let balanceCents: Cents }
-
-/// Where a player's withdrawals go: USDC on Solana to `address`, or a bank transfer (`address` nil).
-struct PayoutDestination: Codable, Hashable, Sendable {
-    let method: String
-    let address: String?
-    var isUsdc: Bool { method == "usdc_solana" && address != nil }
-}
-struct PayoutDestinationResponse: Codable, Sendable { let payoutDestination: PayoutDestination }
-
-/// What to send for a USDC deposit: the server picks a unique exact amount, so the transfer finds its deposit.
-struct UsdcInstructions: Codable, Hashable, Sendable {
-    let network: String
-    let token: String
-    let mint: String
-    /// Wildcard's Altitude account (pinned in the app too: UsdcTarget).
-    let address: String
-    /// Exactly what to send, as typed: "50.07".
-    let amount: String
-    let amountCents: Cents
-    let expiresAt: Date
+    /// Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Nil: none saved yet.
+    var payoutAccount: PayoutAccountInfo? = nil
 }
 
 struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
@@ -561,21 +507,23 @@ struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
     let status: Status
     let createdAt: Date
     var decidedAt: Date? = nil
-    /// "usdc_solana" or "bank". Older APIs: missing (= bank).
-    var payoutMethod: String? = nil
-    var payoutAddress: String? = nil
-    /// A paid USDC withdrawal's Solana transaction.
-    var payoutSignature: String? = nil
 }
 struct WithdrawalResponse: Codable, Sendable { let withdrawal: Withdrawal; let balanceCents: Cents }
 /// `verified`: done. `pending`: the check is running, or the user still has to finish it at
-/// `verificationUrl` (Coinflow's ID + selfie page). `rejected`: it failed.
+/// `verificationUrl` (a page to finish it on, when the checker has one). `rejected`: it failed.
 struct IdentitySessionResponse: Codable, Sendable {
     let status: String
     let verificationUrl: String?
 }
-/// Where withdrawals are sent, e.g. "Chase ••••1234". Linked on Coinflow's page.
+/// Where withdrawals are sent, e.g. "Chase ••1234". Saved in the app (BankFormSheet).
 struct PayoutAccountInfo: Codable, Hashable, Sendable { let label: String }
+/// What a withdrawal costs: Whop's transfer fee comes out of it, and `receiveCents` reaches the bank.
+struct WithdrawalQuote: Codable, Hashable, Sendable {
+    let amountCents: Cents
+    let feeCents: Cents
+    let receiveCents: Cents
+}
+struct WithdrawalQuoteResponse: Codable, Sendable { let quote: WithdrawalQuote? }
 struct PayoutAccountResponse: Codable, Sendable { let account: PayoutAccountInfo? }
 struct LinkResponse: Codable, Sendable { let url: String }
 
@@ -630,27 +578,17 @@ struct DepositInfo: Codable, Sendable {
     let id: String
     let status: String
     let amountCents: Cents
-    /// "usdc" or "card". Older APIs: missing.
+    /// "card". Older APIs: missing.
     var method: String? = nil
-    /// While a USDC deposit waits for its transfer: what to send and where.
-    var usdc: UsdcInstructions? = nil
 }
-/// `checkoutUrl` is Coinflow's hosted checkout while the deposit still has to be paid; null when it
-/// settled at once (mock/fake) or is already paid and waiting to be credited.
+/// `checkoutUrl` is Whop's hosted checkout while the deposit still has to be paid; null when it
+/// settled at once (mock/fake) or is already paid and waiting to be credited. `checkoutId` is the
+/// same checkout for the web's embedded one.
 struct DepositResponse: Codable, Sendable {
     let deposit: DepositInfo
     let checkoutUrl: String?
     let balanceCents: Cents
-    /// Card fields to show instead of a checkout link (NMI's Collect.js); the token goes to `payDeposit`.
-    var cardForm: CardForm? = nil
-    /// USDC: what to send and where (UsdcDepositSheet), until the transfer is credited.
-    var usdc: UsdcInstructions? = nil
-}
-/// What the card fields need. Public values only: the processor's script and its browser-safe key.
-struct CardForm: Codable, Hashable, Sendable {
-    let provider: String
-    let tokenizationKey: String
-    let scriptUrl: String
+    var checkoutId: String? = nil
 }
 struct DepositStatusResponse: Codable, Sendable { let deposit: DepositInfo; let balanceCents: Cents }
 struct RevealedSeed: Codable, Sendable, Hashable { let serverSeed: String; let serverSeedHash: String; let clientSeed: String; let noncesUsed: Int }

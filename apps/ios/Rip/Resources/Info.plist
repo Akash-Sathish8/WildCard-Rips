@@ -28,7 +28,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>coinflow-return</string>
+			<string>checkout-return</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>wildcardrips</string>

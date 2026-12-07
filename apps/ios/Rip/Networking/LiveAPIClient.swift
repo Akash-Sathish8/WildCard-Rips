@@ -177,37 +177,25 @@ final class LiveAPIClient: APIClient {
         try await send("POST", "/wallet/deposit", body: ["amountCents": String(amount.value)], idempotencyKey: idempotencyKey)
     }
 
-    func deposit(amount: Cents, idempotencyKey: String, method: String?) async throws -> DepositResponse {
-        var body = ["amountCents": String(amount.value)]
-        if let method { body["method"] = method }
-        return try await send("POST", "/wallet/deposit", body: body, idempotencyKey: idempotencyKey)
-    }
-
     func depositStatus(id: String) async throws -> DepositStatusResponse { try await send("GET", "/wallet/deposits/\(id)") }
 
-    func checkDeposit(id: String) async throws -> DepositStatusResponse { try await send("POST", "/wallet/deposits/\(id)/check") }
-
-    func startWalletLink() async throws -> WalletLinkStart { try await send("POST", "/wallet/linked-wallets/start") }
-
-    func checkUsdc() async throws -> BalanceResponse { try await send("POST", "/wallet/usdc/check") }
-
-    func setPayoutDestination(method: String, address: String?) async throws -> PayoutDestination {
-        var body = ["method": method]
-        if let address { body["address"] = address }
-        return (try await send("PUT", "/me/payout-destination", body: body) as PayoutDestinationResponse).payoutDestination
+    func withdrawalQuote(amount: Cents) async throws -> WithdrawalQuote? {
+        (try await send("GET", "/wallet/withdrawals/quote?amountCents=\(amount.value)") as WithdrawalQuoteResponse).quote
     }
 
-    func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse {
-        try await send("POST", "/wallet/deposits/\(id)/pay", body: ["paymentToken": token, "cardholderName": cardholderName, "billingZip": billingZip])
+    func saveBank(routingNumber: String, accountNumber: String, accountType: String) async throws -> PayoutAccountInfo {
+        let body = ["routingNumber": routingNumber, "accountNumber": accountNumber, "accountType": accountType]
+        guard let account = (try await send("PUT", "/me/payout-account/bank", body: body) as PayoutAccountResponse).account else {
+            throw APIError.network("no account")
+        }
+        return account
     }
 
     func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse {
         try await send("POST", "/wallet/withdrawals", body: ["amountCents": String(amount.value)], idempotencyKey: idempotencyKey)
     }
 
-    func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse {
-        try await send("POST", "/me/identity/session", body: ssnLast4.map { ["ssnLast4": $0] } ?? [:])
-    }
+    func startIdentityCheck() async throws -> IdentitySessionResponse { try await send("POST", "/me/identity/session") }
 
     func payoutAccount() async throws -> PayoutAccountInfo? {
         (try await send("GET", "/me/payout-account") as PayoutAccountResponse).account
@@ -266,10 +254,8 @@ final class LiveAPIClient: APIClient {
         let sentToken = authed ? token : nil
         if let sentToken { req.setValue("Bearer \(sentToken)", forHTTPHeaderField: "Authorization") }
         if let devRegion { req.setValue(devRegion, forHTTPHeaderField: "X-Dev-Region") }
-        // Which app is asking, and that it can show card fields (CardFormSheet). Older builds sent
-        // neither, so the server tells them to add funds on the web instead of taking a card it can't.
+        // Which app is asking: the checkout comes back to the app's URL, not the web's.
         req.setValue("ios", forHTTPHeaderField: "X-Rip-Client")
-        req.setValue("1", forHTTPHeaderField: "X-Rip-Card-Form")
 
         let (data, response): (Data, URLResponse)
         do {

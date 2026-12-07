@@ -166,10 +166,10 @@ import UIKit
 
         // The ID check asks for what sign-up skipped (the legal name and birthday) before it runs.
         await #expect(throws: APIError.server(status: 409, code: "IDENTITY_DETAILS_REQUIRED", message: "Add your legal name, birthday and address first.")) {
-            _ = try await api.startIdentityCheck(ssnLast4: "1234")
+            _ = try await api.startIdentityCheck()
         }
         _ = try await api.updateProfile(ProfileUpdate(legalFirstName: "Jordan", legalLastName: "Ellis", dateOfBirth: "1990-04-12"))
-        _ = try await api.startIdentityCheck(ssnLast4: "1234")
+        _ = try await api.startIdentityCheck()
         let pack = try #require(try await api.packs().first)
         let bought = try await api.purchase(packId: pack.id, expectedPrice: nil, idempotencyKey: "buy-wd-12345")
         let sold = try await api.sell(pullId: bought.pull.id, expectedOffer: nil, idempotencyKey: "sell-wd-1234")
@@ -189,11 +189,33 @@ import UIKit
         #expect(try await api.deposit(amount: Cents(2_500), idempotencyKey: "dep-first-001").deposit.status == "succeeded")
     }
 
-    @Test func walletDecodesKycModeApartFromPayoutMode() throws {
-        let json = #"{"balanceCents":"0","transactions":[],"payoutMode":"manual","kycMode":"coinflow"}"#
+    @Test func walletDecodesPayoutModeAndTheSavedBank() throws {
+        let json = #"{"balanceCents":"0","transactions":[],"payoutMode":"whop","kycMode":"manual","payoutAccount":{"label":"Chase ••1234"}}"#
         let wallet = try JSONDecoder().decode(WalletResponse.self, from: Data(json.utf8))
-        #expect(wallet.payoutMode == "manual")
-        #expect(wallet.kycMode == "coinflow")
+        #expect(wallet.payoutMode == "whop")
+        #expect(wallet.kycMode == "manual")
+        #expect(wallet.payoutAccount?.label == "Chase ••1234")
+        // Older APIs (and an older USDC wallet) still decode.
+        let old = #"{"balanceCents":"0","transactions":[],"payoutMethods":["usdc_solana"],"linkedWallets":[]}"#
+        #expect(try JSONDecoder().decode(WalletResponse.self, from: Data(old.utf8)).payoutAccount == nil)
+    }
+
+    @Test func withdrawalQuoteDecodes() throws {
+        let json = #"{"quote":{"amountCents":"5000","feeCents":"150","receiveCents":"4850"}}"#
+        let quote = try #require(try JSONDecoder().decode(WithdrawalQuoteResponse.self, from: Data(json.utf8)).quote)
+        #expect(quote.receiveCents == Cents(4_850))
+        #expect(try JSONDecoder().decode(WithdrawalQuoteResponse.self, from: Data(#"{"quote":null}"#.utf8)).quote == nil)
+    }
+
+    @Test func checkoutReturnSaysHowItWent() throws {
+        let paid = try #require(URL(string: "wildcardrips://wallet/return?payment=pay_1&status=succeeded"))
+        #expect(CheckoutReturn.matches(paid))
+        #expect(CheckoutReturn.outcome(paid) == .paid)
+        let web = try #require(URL(string: "https://app.ripwildcard.com/wallet/return?status=failed"))
+        #expect(CheckoutReturn.matches(web))
+        #expect(CheckoutReturn.outcome(web) == .declined)
+        #expect(CheckoutReturn.outcome(try #require(URL(string: "wildcardrips://wallet/return?status=canceled"))) == .closed)
+        #expect(!CheckoutReturn.matches(try #require(URL(string: "https://whop.com/checkout/abc"))))
     }
 
     @Test func depositsStopAtTheServersCap() async throws {
@@ -204,12 +226,12 @@ import UIKit
         #expect(try await api.deposit(amount: Cents(250_000), idempotencyKey: "dep-87654321").deposit.status == "succeeded")
     }
 
-    @Test func depositDecodesTheCardForm() throws {
-        let json = #"{"deposit":{"id":"d1","status":"pending","amountCents":"2500"},"checkoutUrl":null,"cardForm":{"provider":"nmi","tokenizationKey":"tok","scriptUrl":"https://secure.nmi.com/token/Collect.js"},"balanceCents":"0"}"#
+    @Test func depositDecodesWhopsCheckout() throws {
+        let json = #"{"deposit":{"id":"d1","status":"pending","amountCents":"2500","method":"card"},"checkoutUrl":"https://whop.com/checkout/ch_1","checkoutId":"ch_1","balanceCents":"0"}"#
         let res = try JSONDecoder().decode(DepositResponse.self, from: Data(json.utf8))
-        #expect(res.cardForm?.tokenizationKey == "tok")
-        let old = #"{"deposit":{"id":"d1","status":"succeeded","amountCents":"2500"},"checkoutUrl":null,"balanceCents":"2500"}"#
-        #expect(try JSONDecoder().decode(DepositResponse.self, from: Data(old.utf8)).cardForm == nil)
+        #expect(res.checkoutId == "ch_1")
+        let settled = #"{"deposit":{"id":"d1","status":"succeeded","amountCents":"2500"},"checkoutUrl":null,"balanceCents":"2500"}"#
+        #expect(try JSONDecoder().decode(DepositResponse.self, from: Data(settled.utf8)).checkoutId == nil)
     }
 
     @Test func everyPackOffersThreeLevelsOnTheirOwnPayouts() async throws {
@@ -645,9 +667,10 @@ import UIKit
         func wallet() async throws -> WalletResponse { try offline() }
         func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse { try offline() }
         func depositStatus(id: String) async throws -> DepositStatusResponse { try offline() }
-        func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse { try offline() }
         func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse { try offline() }
-        func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse { try offline() }
+        func withdrawalQuote(amount: Cents) async throws -> WithdrawalQuote? { try offline() }
+        func startIdentityCheck() async throws -> IdentitySessionResponse { try offline() }
+        func saveBank(routingNumber: String, accountNumber: String, accountType: String) async throws -> PayoutAccountInfo { try offline() }
         func payoutAccount() async throws -> PayoutAccountInfo? { try offline() }
         func payoutAccountLinkURL() async throws -> URL { try offline() }
         func shipQuote(pullId: String) async throws -> ShipQuote { try offline() }

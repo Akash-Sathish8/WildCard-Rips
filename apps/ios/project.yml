@@ -74,7 +74,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_NSMotionUsageDescription: Tilting your phone moves the light across packs and cards.
-        # Coinflow's checkout runs in a web view; if it asks for the camera (card scanning) without
+        # Whop's checkout runs in a web view; if it asks for the camera (card scanning) without
         # this string, iOS terminates the app.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan a card to fill in its number at checkout.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
@@ -104,8 +104,8 @@ targets:
           - CFBundleURLName: google-sign-in
             CFBundleURLSchemes:
               - $(GOOGLE_REVERSED_CLIENT_ID)
-          # Coinflow's return URL (COINFLOW_RETURN_URL on the API) after checkout, ID check or bank linking.
-          - CFBundleURLName: coinflow-return
+          # Whop's checkout return URL (WHOP_RETURN_URL on the API, wildcardrips://wallet/return).
+          - CFBundleURLName: checkout-return
             CFBundleURLSchemes:
               - wildcardrips
         # Vault Black behind the launch, so the app opens without a flash.

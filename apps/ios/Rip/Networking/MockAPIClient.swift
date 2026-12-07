@@ -422,7 +422,7 @@ final class MockAPIClient: APIClient {
         return res
     }
 
-    func startIdentityCheck(ssnLast4: String?) async throws -> IdentitySessionResponse {
+    func startIdentityCheck() async throws -> IdentitySessionResponse {
         try await pause()
         guard withdrawalsEnabled else { throw APIError.server(status: 451, code: "FEATURE_DISABLED", message: "Withdrawals aren't open yet.") }
         if kyc != .verified {
@@ -444,6 +444,14 @@ final class MockAPIClient: APIClient {
     func payoutAccountLinkURL() async throws -> URL {
         throw APIError.server(status: 409, code: "INVALID_STATE", message: "The demo already has a bank linked.")
     }
+
+    func saveBank(routingNumber: String, accountNumber: String, accountType: String) async throws -> PayoutAccountInfo {
+        try await pause()
+        return PayoutAccountInfo(label: "Bank ••\(accountNumber.suffix(4))")
+    }
+
+    /// The demo charges no transfer fee: nothing to show.
+    func withdrawalQuote(amount: Cents) async throws -> WithdrawalQuote? { nil }
 
     // MARK: Money
 
@@ -561,11 +569,6 @@ final class MockAPIClient: APIClient {
         try await pause(short: true)
         guard let info = deposits[id] else { throw APIError.server(status: 404, code: "NOT_FOUND", message: "Deposit not found") }
         return DepositStatusResponse(deposit: info, balanceCents: balance)
-    }
-
-    /// The mock settles deposits on the spot, so there is never a card to charge: report the deposit as is.
-    func payDeposit(id: String, token: String, cardholderName: String, billingZip: String) async throws -> DepositStatusResponse {
-        try await depositStatus(id: id)
     }
 
     // MARK: Fairness

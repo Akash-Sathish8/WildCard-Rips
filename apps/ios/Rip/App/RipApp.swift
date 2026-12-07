@@ -42,8 +42,8 @@ struct RipApp: App {
                 .environment(model)
                 .task { await model.bootstrap() }
                 .onOpenURL { url in
-                    // Back from Coinflow's ID check or bank linking in Safari: show the new state.
-                    if CoinflowReturn.matches(url) { model.holdingsChanged(); return }
+                    // Back from a checkout or ID page opened in Safari: show the new state.
+                    if CheckoutReturn.matches(url) { model.holdingsChanged(); return }
                     _ = GoogleSignInFlow.handle(url)
                 }
                 .task {

@@ -1,82 +1,29 @@
 import SwiftUI
 
-/// The ID check before the first withdrawal. Coinflow runs it on the legal name, birthday and
-/// address from sign-up plus the SSN's last four; some people are then sent to Coinflow's page
-/// for a photo ID and selfie. The result reaches the server by webhook.
-struct IdentitySheet: View {
-    @Environment(\.dismiss) private var dismiss
-    /// Returns an error message, or nil when done.
-    let onSubmit: (String) async -> String?
-    @State private var ssn = ""
-    @State private var working = false
-    @State private var error: String?
-    @FocusState private var focused: Bool
-    @State private var detent: PresentationDetent = .medium
-
-    private var valid: Bool { ssn.count == 4 && ssn.allSatisfy(\.isNumber) }
-
-    var body: some View {
-        NavigationStack {
-            SheetScaffold {
-                Text("We check your ID once, before your first withdrawal.")
-                    .font(.ripSubheadline)
-                    .foregroundStyle(Theme.textSecondary)
-                SecureField("Last 4 of your SSN", text: $ssn)
-                    .keyboardType(.numberPad)
-                    .textContentType(.oneTimeCode)
-                    .focused($focused)
-                    .ripInput(focused: focused)
-                    .disabled(working)
-                    .onChange(of: ssn) { _, new in
-                        let digits = String(new.filter(\.isNumber).prefix(4))
-                        if digits != new { ssn = digits }
-                        error = nil
-                    }
-                if let error {
-                    Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
-                }
-            } footer: {
-                Text("Checked by Coinflow, our payments partner. You may be asked for a photo ID.")
-                    .font(.ripFootnote)
-                    .foregroundStyle(Theme.textSecondary)
-                Button("Continue") { Task { await submit() } }
-                    .buttonStyle(.primary(loading: working))
-                    .disabled(working || !valid)
-            }
-            .sheetChrome("Verify your ID", role: .task) { dismiss() }
-            .growsWhileEditing(focused, detent: $detent) { focused = false }
-        }
-        .presentationDetents([.medium, .large], selection: $detent)
-    }
-
-    private func submit() async {
-        working = true
-        error = await onSubmit(ssn)
-        working = false
-        if error == nil { dismiss() } else { Haptics.shared.error() }
-    }
-}
-
 /// How much to withdraw. Only money that has been used on rips (and sell-backs) can go.
+/// Whop payouts ("whop"): the bank is saved here once (BankFormSheet), the money is sent at once,
+/// and Whop's transfer fee comes out of it (the quote shows what arrives). Manual payouts: the
+/// request waits for people to send a bank transfer.
 struct WithdrawSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    let withdrawable: Cents
-    /// Where it goes, e.g. "Chase ••••1234".
-    let destination: String
-    /// With USDC payouts on, the player picks USDC (their own address) or bank here.
-    var payoutMethods: [String]? = nil
-    @State var payoutDestination: PayoutDestination? = nil
-    @State private var choosingDestination = false
     @Environment(\.openURL) private var openURL
+    let withdrawable: Cents
+    /// Where it goes, e.g. "Chase ••1234". Nil: no bank saved yet.
+    @State var account: PayoutAccountInfo?
+    /// "whop" or "manual", from the wallet.
+    let payoutMode: String?
     @State private var text = ""
     @State private var working = false
     @State private var error: String?
-    @State private var done = false
+    @State private var sent: Withdrawal.Status?
+    @State private var quote: WithdrawalQuote?
+    @State private var addingBank = false
     @State private var key = IdempotencyKey.make("withdraw")
     @FocusState private var focused: Bool
     @State private var detent: PresentationDetent = .medium
 
+    private var whop: Bool { payoutMode == "whop" }
     private var amount: Cents { Cents.parse(text) ?? withdrawable }
     private var allowed: Bool { amount >= Cents(1_000) && amount <= withdrawable }
 
@@ -90,36 +37,40 @@ struct WithdrawSheet: View {
                     .animation(Motion.snappy, value: amount)
                 Text("Up to \(withdrawable.formatted)").font(.ripSubheadline).foregroundStyle(Theme.textSecondary)
                 HStack {
-                    if let d = payoutDestination, d.isUsdc, let a = d.address {
-                        Label("USDC on Solana to \(a.prefix(4))…\(a.suffix(6))", systemImage: "dollarsign.circle")
-                            .font(.ripSubheadline).foregroundStyle(Theme.textPrimary)
-                            .accessibilityIdentifier("withdraw-destination")
-                    } else {
-                        Label(destination, systemImage: "building.columns").font(.ripSubheadline).foregroundStyle(Theme.textPrimary)
-                            .accessibilityIdentifier("withdraw-destination")
-                    }
-                    Spacer()
-                    Button("Change") { Task { await changeAccount() } }
+                    Label(account?.label ?? "No bank added", systemImage: "building.columns")
                         .font(.ripSubheadline)
-                        .disabled(working || done)
+                        .foregroundStyle(account == nil ? Theme.textSecondary : Theme.textPrimary)
+                        .accessibilityIdentifier("withdraw-destination")
+                    Spacer()
+                    Button(account == nil ? "Add" : "Change") { Task { await changeAccount() } }
+                        .font(.ripSubheadline)
+                        .disabled(working || sent != nil)
                 }
                 TextField("Amount", text: $text)
                     .keyboardType(.decimalPad)
                     .focused($focused)
                     .ripInput(focused: focused)
-                    .disabled(working || done)
+                    .disabled(working || sent != nil)
                     .onChange(of: text) { key = IdempotencyKey.make("withdraw"); error = nil }
                 if let error {
                     Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
                 } else if !text.isEmpty && amount < Cents(1_000) {
                     Text("Minimum $10.00").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                } else if let quote, quote.feeCents > .zero, sent == nil {
+                    Text("\(quote.feeCents.formatted) transfer fee. You receive \(quote.receiveCents.formatted).")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             } footer: {
-                if done {
-                    Text("Requested. We'll send it within a few business days.")
+                if let sent {
+                    Text(sent == .paid
+                        ? "Sent. It usually reaches your bank in 1–3 business days."
+                        : whop ? "Requested. We'll send it shortly." : "Requested. We'll send it within a few business days.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
+                } else if account == nil && whop {
+                    Button("Add your bank") { addingBank = true }.buttonStyle(.primary)
                 } else {
                     Button("Withdraw \(amount.formatted)") { Task { await submit() } }
                         .buttonStyle(.primary(loading: working))
@@ -130,15 +81,24 @@ struct WithdrawSheet: View {
             .growsWhileEditing(focused, detent: $detent) { focused = false }
         }
         .presentationDetents([.medium, .large], selection: $detent)
-        .sheet(isPresented: $choosingDestination) {
-            PayoutDestinationSheet(current: payoutDestination) { payoutDestination = $0 }
+        .onAppear { if account == nil && whop { addingBank = true } }
+        // Whop's fee for this amount, once typing settles.
+        .task(id: "\(amount.value)|\(account?.label ?? "")") {
+            quote = nil
+            guard whop, account != nil, allowed else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            if Task.isCancelled { return }
+            quote = try? await app.api.withdrawalQuote(amount: amount)
+        }
+        .sheet(isPresented: $addingBank) {
+            BankFormSheet { account = $0 }
         }
     }
 
-    /// Coinflow's page, in Safari; the wallet reloads when the user comes back.
+    /// Whop: the bank form, here. Manual: the email to send bank details to.
     private func changeAccount() async {
-        if payoutMethods?.contains("usdc_solana") == true {
-            choosingDestination = true
+        if whop {
+            addingBank = true
             return
         }
         do {
@@ -153,15 +113,124 @@ struct WithdrawSheet: View {
     private func submit() async {
         working = true
         error = nil
+        defer { working = false }
         do {
             let res = try await app.api.requestWithdrawal(amount: amount, idempotencyKey: key)
             app.apply(balance: res.balanceCents)
+            if res.withdrawal.status == .rejected {
+                // Whop turned the transfer down; the money is back in the balance.
+                key = IdempotencyKey.make("withdraw")
+                Haptics.shared.error()
+                error = "That transfer didn't go through. Check your bank details and try again."
+                return
+            }
             Haptics.shared.success()
-            done = true
+            sent = res.withdrawal.status
+        } catch let failure as APIError where failure.code == "PAYOUT_ACCOUNT_REQUIRED" {
+            addingBank = true
         } catch {
             Haptics.shared.error()
             self.error = error.localizedDescription
         }
-        working = false
+    }
+}
+
+/// The bank withdrawals go to: routing and account number, checking or savings. The numbers go to
+/// Whop, our payments partner, and aren't kept by Wildcard. The account must be in the player's
+/// legal name (the one from the ID check).
+struct BankFormSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let onSaved: (PayoutAccountInfo) -> Void
+    @State private var accountType = "checking"
+    @State private var routing = ""
+    @State private var account = ""
+    @State private var confirm = ""
+    @State private var working = false
+    @State private var error: String?
+    @State private var reauth: String?
+    @FocusState private var focus: Field?
+    @State private var detent: PresentationDetent = .large
+
+    private enum Field { case routing, account, confirm }
+
+    private var valid: Bool {
+        routing.count == 9 && (4...17).contains(account.count) && confirm == account
+    }
+
+    var body: some View {
+        NavigationStack {
+            SheetScaffold {
+                Picker("Account type", selection: $accountType) {
+                    Text("Checking").tag("checking")
+                    Text("Savings").tag("savings")
+                }
+                .pickerStyle(.segmented)
+                .disabled(working)
+                digits("Routing number", $routing, max: 9, field: .routing)
+                digits("Account number", $account, max: 17, field: .account)
+                digits("Confirm account number", $confirm, max: 17, field: .confirm, invalid: !confirm.isEmpty && confirm != account)
+                if let error {
+                    Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
+                } else if !confirm.isEmpty && confirm != account {
+                    Text("The account numbers don't match.").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
+                }
+            } footer: {
+                Text("A US bank account in your name. Sent securely to Whop, our payments partner.")
+                    .font(.ripFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+                Button("Save bank") { Task { await save() } }
+                    .buttonStyle(.primary(loading: working))
+                    .disabled(working || !valid)
+            }
+            .sheetChrome("Your bank", role: .task) { dismiss() }
+        }
+        .presentationDetents([.large], selection: $detent)
+        .task {
+            try? await Task.sleep(for: .milliseconds(250))
+            focus = .routing
+        }
+        .alert("Couldn't save your bank", isPresented: Binding(get: { reauth != nil }, set: { if !$0 { reauth = nil } })) {
+            Button("Sign in again") {
+                reauth = nil
+                Task { await app.signOut() }
+            }
+            Button("Cancel", role: .cancel) { reauth = nil }
+        } message: {
+            Text(reauth ?? "")
+        }
+    }
+
+    private func digits(_ title: String, _ value: Binding<String>, max: Int, field: Field, invalid: Bool = false) -> some View {
+        TextField(title, text: value)
+            .keyboardType(.numberPad)
+            .textContentType(.none)
+            .autocorrectionDisabled()
+            .focused($focus, equals: field)
+            .ripInput(focused: focus == field, invalid: invalid)
+            .disabled(working)
+            .onChange(of: value.wrappedValue) { _, new in
+                let clean = String(new.filter(\.isNumber).prefix(max))
+                if clean != new { value.wrappedValue = clean }
+                error = nil
+            }
+    }
+
+    private func save() async {
+        working = true
+        error = nil
+        defer { working = false }
+        do {
+            let saved = try await app.api.saveBank(routingNumber: routing, accountNumber: account, accountType: accountType)
+            Haptics.shared.success()
+            onSaved(saved)
+            dismiss()
+        } catch let e as APIError where e.code == "REAUTH_REQUIRED" {
+            Haptics.shared.error()
+            reauth = e.localizedDescription
+        } catch {
+            Haptics.shared.error()
+            self.error = error.localizedDescription
+        }
     }
 }

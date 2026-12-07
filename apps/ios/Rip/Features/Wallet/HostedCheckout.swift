@@ -1,15 +1,14 @@
 import SwiftUI
 import WebKit
 
-/// Coinflow's hosted checkout (card and Apple Pay) for a deposit. The server makes the link, bound
-/// to this deposit and this device's IP; the app shows it in a web view and listens for the end:
-/// Coinflow posts "success" (or "authDeclined") to a message handler that must be named
-/// `ReactNativeWebView`, and after a successful payment it redirects to the return URL
-/// (COINFLOW_RETURN_URL on the server, `wildcardrips://…`). Either one means paid. The balance
-/// still only changes when Coinflow's webhook reaches the server.
+/// Whop's hosted checkout (card, Apple Pay, Google Pay) for a deposit, in a web view. The server
+/// makes the checkout for this deposit; when it's done Whop sends the page to the return URL
+/// (WHOP_RETURN_URL on the server) with `status=succeeded|failed|canceled`, and the app ends the
+/// sheet there instead of loading it. The balance still only changes when Whop's webhook reaches
+/// the server.
 ///
 /// No scripts are injected into the page: WebKit turns Apple Pay off in web views that inject them.
-struct CoinflowCheckoutSheet: View {
+struct HostedCheckoutSheet: View {
     enum Outcome: Equatable { case paid, declined, closed }
 
     let url: URL
@@ -42,23 +41,36 @@ struct CoinflowCheckoutSheet: View {
     }
 }
 
-/// The scheme of the server's return URL. Navigations to it end the checkout instead of loading.
-enum CoinflowReturn {
+/// Where the checkout comes back: the app's own scheme, or the web app's return page. A navigation
+/// there ends the checkout (it's never loaded), and its `status` says how it went.
+enum CheckoutReturn {
     static let scheme = "wildcardrips"
-    static func matches(_ url: URL) -> Bool { url.scheme?.lowercased() == scheme }
+
+    static func matches(_ url: URL) -> Bool {
+        if url.scheme?.lowercased() == scheme { return true }
+        return url.scheme?.lowercased() == "https" && url.host?.lowercased() == "app.ripwildcard.com" && url.path == "/wallet/return"
+    }
+
+    /// succeeded = paid; failed = declined; canceled (or nothing said) = closed.
+    static func outcome(_ url: URL) -> HostedCheckoutSheet.Outcome {
+        let status = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "status" }?.value
+        switch status {
+        case "succeeded": return .paid
+        case "failed": return .declined
+        default: return .closed
+        }
+    }
 }
 
 private struct CheckoutWebView: UIViewRepresentable {
     let url: URL
     @Binding var loading: Bool
-    let onFinish: (CoinflowCheckoutSheet.Outcome) -> Void
+    let onFinish: (HostedCheckoutSheet.Outcome) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        // A weak proxy: the content controller retains its handlers.
-        config.userContentController.add(WeakMessageHandler(context.coordinator), name: "ReactNativeWebView")
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator
@@ -74,38 +86,17 @@ private struct CheckoutWebView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
-        web.configuration.userContentController.removeScriptMessageHandler(forName: "ReactNativeWebView")
         web.stopLoading()
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var parent: CheckoutWebView
         init(_ parent: CheckoutWebView) { self.parent = parent }
 
-        // The page's own success / declined messages.
-        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            switch Self.event(in: message.body) {
-            case "success": parent.onFinish(.paid)
-            case "authDeclined": parent.onFinish(.declined)
-            default: break
-            }
-        }
-
-        /// "success", or JSON such as {"data":"success","info":{"paymentId":…}} (as a string or an object).
-        static func event(in body: Any) -> String? {
-            var object: Any = body
-            if let text = body as? String {
-                guard let data = text.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: data) else { return text }
-                object = parsed
-            }
-            guard let dict = object as? [String: Any] else { return nil }
-            return (dict["data"] as? String) ?? (dict["method"] as? String) ?? (dict["event"] as? String)
-        }
-
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .allow }
-            if CoinflowReturn.matches(url) {
-                parent.onFinish(.paid)
+            if CheckoutReturn.matches(url) {
+                parent.onFinish(CheckoutReturn.outcome(url))
                 return .cancel
             }
             // Bank and wallet apps the checkout hands off to.
@@ -125,14 +116,5 @@ private struct CheckoutWebView: UIViewRepresentable {
             if let url = action.request.url { UIApplication.shared.open(url) }
             return nil
         }
-    }
-}
-
-/// Shared with CardFormSheet.
-final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
-    weak var target: WKScriptMessageHandler?
-    init(_ target: WKScriptMessageHandler) { self.target = target }
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        target?.userContentController(controller, didReceive: message)
     }
 }

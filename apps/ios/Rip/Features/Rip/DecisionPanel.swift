@@ -279,6 +279,8 @@ struct DecisionPanel: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
+            // Room for Share in the corner.
+            .padding(.trailing, 30)
             .background(Color.white.opacity(0.04), in: .rect(cornerRadius: 18, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.stageHairline) }
             .overlay(alignment: .topTrailing) {

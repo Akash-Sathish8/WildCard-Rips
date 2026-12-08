@@ -18,8 +18,8 @@ extension Font {
     static let ripValueSmall = Font.system(.headline, design: .default).weight(.semibold).monospacedDigit()
     static let ripMono = Font.system(.footnote, design: .monospaced)
 
-    /// Product names (packs and bottles) set in New York, the way fragrance houses
-    /// set a name on a label. Chrome, numbers and controls stay in SF Pro.
+    /// Product names (packs and bottles): bold SF Pro at the title sizes, as the web sets them
+    /// (--font-sans). Brand display type is Russo One (Brand.swift).
     static let ripProductDisplay = Font.system(.largeTitle).weight(.bold)
     static let ripProductTitle = Font.system(.title2).weight(.semibold)
     static let ripProductHeadline = Font.system(.title3).weight(.semibold)

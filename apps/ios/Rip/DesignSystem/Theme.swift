@@ -24,11 +24,11 @@ enum Theme {
     static let background = dual(0x050806, 0xF7E9E6)
     static let surface = dual(0x0B2216, 0xFFF7F5)
     static let surfaceRaised = dual(0x111A15, 0xF2DFDB)
-    static let surfacePressed = dual(0x1E2E25, 0xEAD0CB)
+    static let surfacePressed = dual(0x17241D, 0xEAD0CB)
 
     // Lines (kit line: hairlines stay translucent so they read on every surface step)
     static let hairline = dual(0xD2FFE6, 0x3B1F2A, dark: 0.09, light: 0.12)
-    static let hairlineStrong = dual(0xD2FFE6, 0x3B1F2A, dark: 0.17, light: 0.22)
+    static let hairlineStrong = dual(0x1E2E25, 0x3B1F2A, dark: 1, light: 0.22)
     /// The kit's line: borders, dividers, progress tracks.
     static let line = dual(0x1E2E25, 0xEBCFCB)
 
@@ -56,7 +56,7 @@ enum Theme {
     /// Big hits and the reveal light (the kit's stand-in for gold, which it bans; rose gold on blush).
     static let volt = dual(0xE9FF8A, 0xB0656F)
     /// Foil shift, and everything sold back.
-    static let ice = dual(0x5CE1E6, 0x2F7F7A)
+    static let ice = dual(0x5CE1E6, 0x9E4F5B)
 
     // Pack tiers (Ace is the holo foil: Brand.holo)
     static let tierDeuce = dual(0x8FA89A, 0x7D6870)
@@ -65,7 +65,7 @@ enum Theme {
 
     /// The reveal stage is always dark: it is a focused, cinematic moment where
     /// light effects need contrast, like a full-screen photo viewer.
-    static let stage = Color(hex: 0x050806)
+    static let stage = Color(hex: 0x050506)
     static let stageText = Color(hex: 0xF2F5F3)
     static let stageSecondary = Color(hex: 0xA7B3AC)
     static let stageHairline = Color.white.opacity(0.10)
@@ -134,8 +134,8 @@ enum Rarity: String, Codable, CaseIterable, Sendable, Comparable {
         case .uncommon: Color(hex: 0x3CCB85)
         case .rare: Color(hex: 0x4D8DFF)
         case .epic: Color(hex: 0xA874FF)
-        // Volt on the dark; brushed gold on blush, where volt would wash out.
-        case .legendary: Theme.dual(0xE9FF8A, 0xB08A3E)
+        // Volt on the dark; the rose gold's deep stop on blush, where volt would wash out.
+        case .legendary: Theme.dual(0xE9FF8A, 0x8E4B55)
         }
     }
 
@@ -151,14 +151,14 @@ enum Rarity: String, Codable, CaseIterable, Sendable, Comparable {
         }
     }
 
-    /// A lighter companion for highlights and gradients.
+    /// A lighter companion for highlights and gradients (web: --rarity-*-hi, both looks).
     var highlight: Color {
         switch self {
-        case .common: Color(hex: 0xE4E4E7)
-        case .uncommon: Color(hex: 0xA7F3CF)
-        case .rare: Color(hex: 0xB4D0FF)
+        case .common: Theme.dual(0xE4E4E7, 0xD9D6DA)
+        case .uncommon: Theme.dual(0xA7F3CF, 0xA7E3C6)
+        case .rare: Theme.dual(0xB4D0FF, 0xB4CCF4)
         case .epic: Color(hex: 0xDCC6FF)
-        case .legendary: Color(hex: 0xF7FFD0)
+        case .legendary: Theme.dual(0xF7FFD0, 0xF3D6CF)
         }
     }
 

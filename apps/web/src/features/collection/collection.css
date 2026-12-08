@@ -69,6 +69,45 @@
 .collection-value {
   letter-spacing: 0;
 }
+/* Category chips and Sort: one row that wraps; the select is the system's own menu. */
+.collection-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+  width: 100%;
+}
+.collection-controls .chip-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.collection-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.collection-sort select {
+  appearance: none;
+  min-height: 32px;
+  padding: 0 28px 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-raised)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a7b3ac' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat right 11px center;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.collection-sort select:focus-visible {
+  outline: 2px solid var(--positive);
+  outline-offset: 2px;
+}
+
 .collection-username-nudge {
   align-self: flex-start;
   min-height: 44px;
@@ -334,4 +373,16 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+/* Share a pull, in the item sheet. */
+.share-pull {
+  gap: 8px;
+}
+.share-pull svg {
+  width: 16px;
+  height: 16px;
+}
+.share-pull-note {
+  text-align: center;
 }

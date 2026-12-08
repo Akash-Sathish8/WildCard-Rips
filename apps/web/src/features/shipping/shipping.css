@@ -54,7 +54,19 @@
 }
 .ship-change {
   flex: none;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 4px;
   color: var(--text-primary);
+}
+.ship-retry {
+  min-height: 44px;
+  padding: 0 12px;
+}
+.shipments-error {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
 }
 .ship-fee {
   display: flex;

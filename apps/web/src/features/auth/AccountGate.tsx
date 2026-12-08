@@ -12,7 +12,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
-import { BalancePill, GlassButton, Sheet, SheetBar } from '../../design/components';
+import { BalancePill, GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { XMark } from '../rip/icons';
 import { EligibilityStep } from '../onboarding/EligibilityStep';
 import { AccountStep } from './AccountStep';
@@ -92,7 +92,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
   // Signed in and past the state step while the sheet is up: finish sign-up (no tour), get the
   // real balance, and close. The intent runs when the sheet is gone (onExited).
   useEffect(() => {
-    if (!open || !app.user || !isEligible(app.user) || finishing.current) return;
+    if (!open || error || !app.user || !isEligible(app.user) || finishing.current) return;
     finishing.current = true;
     void (async () => {
       try {
@@ -109,7 +109,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
         finishing.current = false;
       }
     })();
-  }, [open, app]);
+  }, [open, app, error]);
 
   const close = () => {
     intent.current = null;
@@ -147,9 +147,14 @@ export function AccountGate({ children }: { children: ReactNode }) {
           ) : (
             <div className="gate-finishing" aria-busy={error ? undefined : true}>
               {error ? (
-                <p className="acct-error" role="alert">
-                  <span>{error}</span>
-                </p>
+                <>
+                  <h2 className="t-headline">Couldn’t finish</h2>
+                  <p className="acct-error" role="alert">
+                    <span>{error}</span>
+                  </p>
+                  {/* Clearing the error runs the finish again. */}
+                  <PrimaryButton onClick={() => setError(null)}>Try again</PrimaryButton>
+                </>
               ) : (
                 <span className="spinner tertiary" role="status" aria-label="Signing in" />
               )}

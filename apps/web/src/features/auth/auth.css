@@ -441,7 +441,13 @@
   flex: 1;
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 12px;
   padding: 48px 16px;
+  text-align: center;
+}
+.gate-finishing .btn {
+  justify-self: stretch;
 }
 @media (min-width: 768px) {
   .acct.in-sheet {

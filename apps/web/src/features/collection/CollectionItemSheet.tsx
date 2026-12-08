@@ -17,6 +17,7 @@ import { ItemFrontCard } from '../../art/Cards';
 import { canQuickLook, viewBottleInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import { useCategoryNoun } from '../../lib/categories';
+import { SharePullButton } from './SharePull';
 
 /** Where the pull is, beside its kit status badge (Vaulted, Shipped, Sold Back). */
 const STATUS_TEXT: Record<PullStatus, string> = {
@@ -155,6 +156,7 @@ export function CollectionItemSheet({
                   View in AR
                 </SecondaryButton>
               )}
+              {pull.status !== 'sold' && <SharePullButton pull={pull} className="btn btn-secondary" />}
               <button type="button" className="t-subheadline item-sheet-proof" onClick={() => setShowProof(true)}>
                 View fairness proof
               </button>

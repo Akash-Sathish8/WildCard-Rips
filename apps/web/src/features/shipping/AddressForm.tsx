@@ -166,7 +166,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
                 type="search"
                 placeholder="Search address"
                 aria-label="Search address"
-                autoComplete="street-address"
+                autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
                 value={query}

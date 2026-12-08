@@ -67,10 +67,13 @@ export default function ShipmentsView() {
 
   if (shipments === null) {
     return error ? (
-      <div className="ig-section shipments-list">
+      <div className="ig-section shipments-list shipments-error" role="alert">
         <p className="ig-message" style={{ margin: 0 }}>
           {error}
         </p>
+        <SecondaryButton compact onClick={() => void load()}>
+          Try again
+        </SecondaryButton>
       </div>
     ) : (
       <div className="ig-loading shipments-list">

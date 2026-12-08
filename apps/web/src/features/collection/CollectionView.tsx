@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router';
 import { api } from '../../api/client';
 import type { PullView } from '../../api/types';
 import { useApp } from '../../app/model';
-import { GlassButton, SecondaryButton, Sheet } from '../../design/components';
+import { ChipRow, GlassButton, SecondaryButton, Sheet } from '../../design/components';
 import { OfflineIcon } from '../../design/icons';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { CollectorSearch } from '../collectors/CollectorSearch';
@@ -22,7 +22,8 @@ import { ARIcon, SearchIcon, ShareIcon, WalletBifoldIcon } from './icons';
 import { canQuickLook, viewShelfInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import './collection.css';
-import { countOf, useNoun } from '../../lib/categories';
+import { countOf, useCategories, useNoun } from '../../lib/categories';
+import { categoriesIn, filterPulls, isSort, remember, remembered, sortPulls, SORTS, type CollectionSort } from '../../lib/collectionSort';
 
 interface Holdings {
   items: PullView[];
@@ -42,6 +43,21 @@ export default function CollectionView() {
   const [findingCollector, setFindingCollector] = useState(deepSheet.current === 'collector' || params.has('collector'));
   const [choosingUsername, setChoosingUsername] = useState(false);
   const [addingFunds, setAddingFunds] = useState(false);
+  // Sort and category, remembered on this device (as the app's).
+  const [sort, setSortState] = useState<CollectionSort>(() => {
+    const saved = remembered('collection.sort', 'recent');
+    return isSort(saved) ? saved : 'recent';
+  });
+  const [category, setCategoryState] = useState(() => remembered('collection.category', 'all'));
+  const setSort = (v: CollectionSort) => {
+    setSortState(v);
+    remember('collection.sort', v);
+  };
+  const setCategory = (v: string) => {
+    setCategoryState(v);
+    remember('collection.category', v);
+  };
+  const categories = useCategories();
 
   // The page's width, measured: the shelves size everything from it.
   const shelvesRef = useRef<HTMLDivElement>(null);
@@ -116,6 +132,13 @@ export default function CollectionView() {
   if (selected && selected !== itemShown) setItemShown(selected);
 
   const count = holdings?.items.length ?? 0;
+  const shown = useMemo(() => sortPulls(filterPulls(holdings?.items ?? [], category), sort), [holdings, category, sort]);
+  const owned = categoriesIn(holdings?.items ?? []);
+  const categoryOptions =
+    owned.length > 1
+      ? [{ id: 'all', label: 'All' }, ...owned.map((id) => ({ id, label: categories.data?.find((c) => c.id === id)?.displayName ?? id }))]
+      : [];
+  const shownCategory = owned.includes(category) ? category : 'all';
   // The whole collection on oak shelves, life-size in AR (iPhone and iPad Safari).
   const [arBusy, setArBusy] = useState(false);
   const withPhotos = holdings?.items.filter((p) => p.item.imageUrl) ?? [];
@@ -160,6 +183,23 @@ export default function CollectionView() {
           <span className="eyebrow">Value</span>
           <span className="t-value collection-value">{formatMoney(total)}</span>
           <span className="t-footnote tertiary">{countOf(count, noun)}</span>
+          {(categoryOptions.length > 0 || count > 1) && (
+            <div className="collection-controls">
+              {categoryOptions.length > 0 && <ChipRow options={categoryOptions} value={shownCategory} onChange={setCategory} label="Show category" />}
+              {count > 1 && (
+                <label className="collection-sort">
+                  <span className="t-footnote tertiary">Sort</span>
+                  <select value={sort} onChange={(e) => isSort(e.target.value) && setSort(e.target.value)}>
+                    {SORTS.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
           {/* The optional nudge: a username lets others find these shelves. */}
           {!app.user?.username && count > 0 && (
             <SecondaryButton compact type="button" className="collection-username-nudge" onClick={() => setChoosingUsername(true)}>
@@ -179,7 +219,7 @@ export default function CollectionView() {
             </div>
           ) : metrics ? (
             <CollectionShelves
-              pulls={holdings?.items ?? []}
+              pulls={shown}
               loaded={holdings !== null}
               metrics={metrics}
               palette={palette}

@@ -147,6 +147,9 @@ struct MainTabs: View {
             }
         }
         .accountGate()
+        .overlay(alignment: .top) {
+            if Connectivity.shared.offline { OfflinePill().padding(.top, 2) }
+        }
         .hapticFeedback(.selection, trigger: selection)
         // The selected tab in Signal Green, the kit's active state.
         .tint(Theme.positive)

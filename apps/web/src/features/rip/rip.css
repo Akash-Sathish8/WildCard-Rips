@@ -521,6 +521,9 @@
   animation: rip-fade var(--dur-standard) var(--spring-standard);
 }
 .outcome-card {
+  position: relative;
+  /* Room for Share in the corner. */
+  padding-right: 48px !important;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -672,4 +675,34 @@
 .decision > .decision-value {
   flex: none;
   margin-top: -2px;
+}
+
+/* Share, in the outcome card's corner: 44px to tap, the icon alone. */
+.outcome-share {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--stage-text, #f2f5f3);
+  cursor: pointer;
+}
+.outcome-share:hover {
+  background: rgb(255 255 255 / 0.06);
+}
+.outcome-share:focus-visible {
+  outline: 2px solid var(--positive);
+  outline-offset: 0;
+}
+.outcome-share:disabled {
+  opacity: 0.5;
+}
+.outcome-share svg {
+  width: 18px;
+  height: 18px;
 }

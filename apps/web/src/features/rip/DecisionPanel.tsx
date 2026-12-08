@@ -21,6 +21,7 @@ import { Sounds, type Sound } from '../vault/sounds';
 import { brandOf, metaOf, nameOf } from '../vault/VaultOpening';
 import { Cabinet, CheckShield, ExclamationCircle, ShippingBox } from './icons';
 import type { Decision } from './useRipModel';
+import { SharePullButton } from '../collection/SharePull';
 
 export interface DecisionPanelProps {
   pull: PullView;
@@ -170,11 +171,11 @@ export function DecisionPanel(p: DecisionPanelProps) {
       </div>
       <div className="decision-actions">
         {decision.kind === 'sold' ? (
-          <Outcome badge="SoldBack_Ring" title={`Sold back for ${formatMoney(decision.amount)}`} detail="Added to your balance." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome pull={p.pull} badge="SoldBack_Ring" title={`Sold back for ${formatMoney(decision.amount)}`} detail="Added to your balance." onDone={p.onDone} onAgain={p.onAgain} price={price} />
         ) : decision.kind === 'vaulted' ? (
-          <Outcome badge="Vaulted_Tile" title="In your collection" detail="Sell it back any time." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome pull={p.pull} badge="Vaulted_Tile" title="In your collection" detail="Sell it back any time." onDone={p.onDone} onAgain={p.onAgain} price={price} />
         ) : decision.kind === 'shipped' ? (
-          <Outcome badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome pull={p.pull} badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} />
         ) : (
           <div className="decision-choices">
             {decision.kind === 'failed' && (
@@ -256,10 +257,13 @@ function ActionTile(p: { icon: React.ReactNode; title: string; detail: string; s
 }
 
 /** The decision made: its kit status badge (Vaulted, Shipped, Sold Back) by what it means. */
-function Outcome(p: { badge: KitBadgeName; title: string; detail: string; price: bigint; onDone: () => void; onAgain: () => void }) {
+function Outcome(p: { pull: PullView; badge: KitBadgeName; title: string; detail: string; price: bigint; onDone: () => void; onAgain: () => void }) {
+  // One tap, one rip: a second tap while the next rip starts does nothing.
+  const [again, setAgain] = useState(false);
   return (
     <div className="outcome">
       <div className="outcome-card">
+        <SharePullButton pull={p.pull} iconOnly className="outcome-share" />
         <KitBadge name={p.badge} size={64} className="outcome-badge" />
         <span className="outcome-text">
           <span className="outcome-title">{p.title}</span>
@@ -270,7 +274,16 @@ function Outcome(p: { badge: KitBadgeName; title: string; detail: string; price:
         <SecondaryButton className="outcome-done" onClick={p.onDone}>
           Done
         </SecondaryButton>
-        <PrimaryButton onClick={p.onAgain}>Rip another · {formatMoneyCompact(p.price)}</PrimaryButton>
+        <PrimaryButton
+          disabled={again}
+          onClick={() => {
+            if (again) return;
+            setAgain(true);
+            p.onAgain();
+          }}
+        >
+          Rip another · {formatMoneyCompact(p.price)}
+        </PrimaryButton>
       </div>
     </div>
   );

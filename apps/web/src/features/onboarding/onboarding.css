@@ -270,10 +270,17 @@
   transform: translateX(-50%);
 }
 .hiw-dot {
+  position: relative;
   width: 17.67px;
   height: 8px;
   display: grid;
   place-items: center;
+}
+/* A 24px target around each dot, edge to edge with its neighbours; the dots don't move. */
+.hiw-dot::after {
+  content: '';
+  position: absolute;
+  inset: -8px -3.17px;
 }
 .hiw-dot::before {
   content: '';

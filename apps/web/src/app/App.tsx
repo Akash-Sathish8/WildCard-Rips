@@ -1,4 +1,4 @@
-import { Suspense, useEffect, type MouseEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PackSummary } from '../api/types';
@@ -108,6 +108,22 @@ const TABS = [
  */
 const PUSHED = /^\/(packs\/[^/]+|profile\/(username|fairness|shipments|address))\/?$/;
 
+/** navigator.onLine, kept current. */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  return online;
+}
+
 /** MainTabs: Packs, Collection, Wallet, Profile. A floating tab bar on phones, a top bar on wide screens. */
 function MainTabs() {
   useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView]), []);
@@ -135,8 +151,14 @@ function MainTabs() {
     e.preventDefault();
     changeLook(look, () => navigate(to));
   };
+  const online = useOnline();
   return (
     <div className={PUSHED.test(pathname) ? 'app pushed-route' : 'app'}>
+      {/* While there's no connection: a small pill under the top edge (the app's matches). */}
+      <div className="offline-pill" role="status" hidden={online}>
+        <OfflineIcon size={14} />
+        You’re offline
+      </div>
       <Lazy>
         <Routes>
           <Route path="/" element={<Navigate to="/packs" replace />} />

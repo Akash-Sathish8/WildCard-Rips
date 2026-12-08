@@ -453,3 +453,22 @@ button.ig-row:active:not(:disabled) {
   text-align: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+/* Withdraw's destination row: Add / Change, 44px to tap. */
+.wd-change {
+  flex: none;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wd-change:focus-visible {
+  outline: 2px solid var(--positive);
+  outline-offset: 2px;
+  border-radius: 8px;
+}

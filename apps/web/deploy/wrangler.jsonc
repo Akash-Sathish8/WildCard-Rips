@@ -13,7 +13,7 @@
   "compatibility_date": "2026-11-01",
   // worker.ts runs first for /assets/* only: a missing hashed file is a 404, never index.html.
   "main": "worker.ts",
-  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/assets/*"] },
+  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/assets/*", "/.well-known/apple-app-site-association"] },
   "routes": [{ "pattern": "app.ripwildcard.com", "custom_domain": true }],
   "observability": { "enabled": true }
 }

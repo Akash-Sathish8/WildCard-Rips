@@ -21,7 +21,6 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-# Universal links: Apple reads this as JSON (no extension, so the type is set here).
+# Universal links (its JSON type is set in deploy/worker.ts).
 /.well-known/apple-app-site-association
-  Content-Type: application/json
   Cache-Control: public, max-age=3600

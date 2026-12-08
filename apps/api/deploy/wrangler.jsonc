@@ -48,8 +48,8 @@
     // players' banks out. tools/launch/whop-on.sh stores WHOP_API_KEY and WHOP_WEBHOOK_SECRET and
     // flips both providers to "whop"; until then Add funds says it opens soon and ops pay
     // withdrawals by hand.
-    "PAYMENTS_PROVIDER": "none",
-    "PAYOUTS_PROVIDER": "manual",
+    "PAYMENTS_PROVIDER": "whop",
+    "PAYOUTS_PROVIDER": "whop",
     "WHOP_ENV": "production",
     "WHOP_ACCOUNT_ID": "biz_nBo93Zj6DK3APi",
     "WHOP_RETURN_URL": "wildcardrips://wallet/return",

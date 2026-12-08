@@ -54,6 +54,7 @@ struct VaultView: View {
                     .padding(.horizontal, Theme.margin)
                 }
                 .scrollIndicators(.hidden)
+                .hapticFeedback(.selection, trigger: category)
                 .accessibilityIdentifier("vault.categories")
                 Picker("Show packs for", selection: $audience) {
                     ForEach(Audience.allCases) { a in Text(a.label).tag(a.rawValue) }
@@ -103,7 +104,6 @@ struct VaultView: View {
 
     private func chip(_ label: String, id: String) -> some View {
         FilterChip(label: label, selected: category == id) { category = id }
-            .sensoryFeedback(.selection, trigger: category == id)
     }
 
     private func card(_ p: PackSummary, category c: Category) -> some View {

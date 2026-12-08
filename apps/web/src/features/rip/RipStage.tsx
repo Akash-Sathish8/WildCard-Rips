@@ -9,6 +9,7 @@
  * fills the viewport keeping the vault's aspect, the panel docked on the right. Keyboard: Space
  * or Enter skips the reveal; S, K, P sell, keep, ship; Esc closes.
  */
+import { useRequireAccountIfAny } from '../auth/AccountGate';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ApiError } from '../../api/client';
 import type { PackSummary, Volatility } from '../../api/types';
@@ -63,6 +64,7 @@ function useMedia(query: string): boolean {
 }
 
 export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic', onClose, onNeedFunds }: RipStageProps) {
+  const requireAccount = useRequireAccountIfAny();
   const app = useApp();
   // Frozen as the stage opens: a background refetch of the pack (new price, odds or level) must
   // never change what this rip buys. A changed price or odds is refused, then Back to pack.
@@ -278,6 +280,16 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
               <PrimaryButton onClick={() => onNeedFunds(error)}>Add funds</PrimaryButton>
             ) : error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
               <PrimaryButton onClick={retry}>Try again</PrimaryButton>
+            ) : error.code === 'UNAUTHENTICATED' ? (
+              // The session ended mid-rip: close the stage, then sign in over the pack.
+              <PrimaryButton
+                onClick={() => {
+                  onClose();
+                  requireAccount(undefined, 'rip');
+                }}
+              >
+                Sign in
+              </PrimaryButton>
             ) : error.code === 'PRICE_CHANGED' || error.code === 'ODDS_CHANGED' ? (
               // Never a blind retry at the old price or odds: back to the pack, which reloads them.
               <PrimaryButton onClick={onClose}>Back to pack</PrimaryButton>

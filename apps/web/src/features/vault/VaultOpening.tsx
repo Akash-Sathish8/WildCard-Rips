@@ -268,6 +268,13 @@ export function VaultOpening(props: VaultOpeningProps) {
 
   // The sequence's inputs: they rebuild the timeline when they change.
   const [run, setRun] = useState(0);
+  // The pull is named to screen readers only once the reveal has played.
+  const [announced, setAnnounced] = useState(false);
+  const announcedRef = useRef(false);
+  useEffect(() => {
+    announcedRef.current = false;
+    setAnnounced(false);
+  }, [run, item]);
   const startRef = useRef(now());
   const [pullAt, setPullAt] = useState<number | null>(null);
   const [skipAt, setSkipAt] = useState<number | null>(null);
@@ -869,6 +876,11 @@ export function VaultOpening(props: VaultOpeningProps) {
       sparks.globalCompositeOperation = 'lighter';
       const hits = tl.hits.value(t);
       const revealAt = tl.revealAt.value(t);
+      // Screen readers hear the pull once it's revealed, not the moment it arrives.
+      if (revealAt !== null && t >= revealAt && !announcedRef.current) {
+        announcedRef.current = true;
+        setAnnounced(true);
+      }
       drawParticles(sparks, d, {
         hitAges: hits.map((h) => (h === null ? null : t - h)),
         pings: tl.pings.value(t).map((p) => ({ age: t - p.at, color: p.color })),
@@ -917,9 +929,9 @@ export function VaultOpening(props: VaultOpeningProps) {
   }
 
   const label = useMemo(() => {
-    if (!item || !rarity) return 'Opening the vault';
+    if (!item || !rarity || !announced) return 'Opening the vault';
     return `Vault open. ${brandOf(item) ?? ''} ${nameOf(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}`;
-  }, [item, rarity]);
+  }, [item, rarity, announced]);
 
   const R = Math.max(size.w, size.h) * 0.85;
   const brand = item ? brandOf(item) : null;
@@ -936,6 +948,10 @@ export function VaultOpening(props: VaultOpeningProps) {
       aria-label={label}
     >
       <div ref={probeRef} className="vault-probe" aria-hidden="true" />
+      {/* Said once the reveal has played (a label change alone isn't announced). */}
+      <p className="visually-hidden" aria-live="polite">
+        {announced && item && rarity ? label : ''}
+      </p>
       <div className="vault-bg" aria-hidden="true">
         <div
           ref={bgGlowRef}

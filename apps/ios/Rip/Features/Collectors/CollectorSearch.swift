@@ -21,16 +21,20 @@ struct CollectorSearch: View {
                             .onSubmit(open)
                     }
                     .ripInput(focused: focused)
+                    .animation(Motion.fade, value: query.isEmpty)
                     Text("Only public collections show up.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textTertiary)
-                    // Not a blank sheet under the field: what it's for.
-                    ContentUnavailableView {
-                        Label("Find a collector", systemImage: "magnifyingglass")
-                    } description: {
-                        Text("Type a username to see their shelves.")
+                    // Not a blank sheet under the field: what it's for, until they start typing.
+                    if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        ContentUnavailableView {
+                            Label("Find a collector", systemImage: "magnifyingglass")
+                        } description: {
+                            Text("Type a username to see their shelves.")
+                        }
+                        .padding(.top, 24)
+                        .transition(.opacity)
                     }
-                    .padding(.top, 24)
                 }
                 .padding(.horizontal, Theme.margin)
                 .padding(.top, 8)
@@ -74,6 +78,7 @@ struct PublicCollectionView: View {
     @State private var reportError: String?
 
     @State private var width: CGFloat = 0
+    @State private var packs: [PackSummary] = []
 
     var body: some View {
         let palette = ShelfPalette.dark
@@ -104,6 +109,30 @@ struct PublicCollectionView: View {
                     .padding(.horizontal, Theme.margin)
                     .padding(.top, 4)
 
+                    // The packs these came from, as the web shows them.
+                    let packNames = collection.items.reduce(into: [String]()) { if !$0.contains($1.packName) { $0.append($1.packName) } }
+                    if !packNames.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Pulled from").eyebrow()
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 6) {
+                                    ForEach(packNames, id: \.self) { name in
+                                        Text(name)
+                                            .font(.ripFootnote.weight(.semibold))
+                                            .foregroundStyle(tierColor(name))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .overlay { Capsule().strokeBorder(tierColor(name).opacity(0.5)) }
+                                    }
+                                }
+                            }
+                            .scrollIndicators(.hidden)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .padding(.horizontal, Theme.margin)
+                        .padding(.top, 14)
+                    }
+
                     // The same shelves as your own collection, read-only.
                     if width > 0 {
                         CollectionShelves(pulls: collection.items, loaded: true, metrics: ShelfMetrics(width: width),
@@ -128,7 +157,8 @@ struct PublicCollectionView: View {
             ToolbarItem(placement: .principal) {
                 Text("@\(username)").font(.ripHeadline).foregroundStyle(Theme.textPrimary).lineLimit(1)
             }
-            if collection != nil, username != app.user?.username {
+            // Reporting needs an account; a visitor from a shared link just looks.
+            if collection != nil, app.phase == .signedIn, username != app.user?.username {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Report", systemImage: "flag") { reporting = true }
@@ -146,7 +176,14 @@ struct PublicCollectionView: View {
         .task { await load() }
     }
 
+    /// A pack's tier colour, from the shelf (loaded by the Packs tab); the secondary text colour if it isn't known.
+    private func tierColor(_ packName: String) -> Color {
+        guard let tier = packs.first(where: { $0.name == packName })?.tier else { return Theme.textSecondary }
+        return PackTheme.forTier(tier, palette: nil).glowLight
+    }
+
     private func load() async {
+        if packs.isEmpty { packs = (try? await app.api.packs()) ?? [] }
         do {
             collection = try await app.api.publicCollection(username: username)
             error = nil

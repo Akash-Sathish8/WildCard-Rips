@@ -342,7 +342,7 @@ final class MockAPIClient: APIClient {
     // MARK: Shipping
 
     private static let freeShippingFrom = Cents(10_000)
-    private static let shippingFee = Cents(999)
+    private static let shippingFee = Rules.shippingFee
     private static let airOnly: Set<String> = ["AK", "HI", "PR", "VI", "GU", "AS", "MP", "UM"]
 
     func shipQuote(pullId: String) async throws -> ShipQuote {

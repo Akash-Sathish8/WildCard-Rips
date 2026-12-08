@@ -32,6 +32,11 @@ nonisolated enum FairnessVerifier {
         var isFailed: Bool { !commitmentMatches || hmacMatches == false || rollMatches == false || winnerMatches == false }
     }
 
+    /// The server's rule for a client seed: ^[A-Za-z0-9_-]{1,64}$ (as @rip/fairness isValidClientSeed).
+    static func isValidClientSeed(_ seed: String) -> Bool {
+        (1...64).contains(seed.count) && seed.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+
     static func sha256Hex(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }

@@ -16,6 +16,7 @@ struct RipView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.requireAccount) private var requireAccount
     @State private var model: RipModel?
     /// Bumped by "Open another" and by retrying a failed purchase: a fresh, locked vault.
     @State private var run = 0
@@ -56,7 +57,12 @@ struct RipView: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarHeight = $0 }
                     Spacer(minLength: 0)
                     if let error = model?.purchaseError {
-                        PurchaseErrorView(error: error, onRetry: { retry() }, onAddFunds: onAddFunds, onClose: onClose)
+                        PurchaseErrorView(error: error, onRetry: { retry() }, onAddFunds: onAddFunds, onClose: onClose, onSignIn: {
+                            // The session ended mid-rip: close the stage, then the sign-in sheet over the pack.
+                            onClose()
+                            let gate = requireAccount
+                            Task { try? await Task.sleep(for: .milliseconds(450)); gate() }
+                        })
                             .padding(.horizontal, Theme.margin)
                             .padding(.bottom, 24)
                             .transition(.opacity)
@@ -244,6 +250,7 @@ private struct PurchaseErrorView: View {
     var onRetry: () -> Void
     var onAddFunds: (() -> Void)?
     var onClose: () -> Void
+    var onSignIn: () -> Void = {}
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -260,6 +267,8 @@ private struct PurchaseErrorView: View {
             buttons {
                 if error.code == "INSUFFICIENT_FUNDS", let onAddFunds {
                     Button("Add funds", action: onAddFunds).buttonStyle(.primary)
+                } else if error.code == "UNAUTHENTICATED" {
+                    Button("Sign in", action: onSignIn).buttonStyle(.primary)
                 } else if error.code == nil || error.code == "BUSY" {
                     Button("Try again", action: onRetry).buttonStyle(.primary)
                 }

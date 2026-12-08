@@ -63,7 +63,7 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
             <Hairline />
             <div className="fi-commit-pair">
               <ProofRow className="bare" label="Client seed" value={fairness.clientSeed} />
-              <ProofRow className="bare" label="Next nonce" value={String(fairness.nextNonce)} />
+              <ProofRow className="bare" label="Next pull number" value={String(fairness.nextNonce)} />
             </div>
           </div>
         )}

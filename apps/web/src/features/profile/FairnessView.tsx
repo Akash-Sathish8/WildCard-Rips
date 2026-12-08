@@ -140,7 +140,7 @@ export default function FairnessView() {
           {fairness && (
             <>
               <ProofRow label="Active server seed hash" value={fairness.serverSeedHash} />
-              <ProofRow label="Next nonce" value={String(fairness.nextNonce)} />
+              <ProofRow label="Next pull number" value={String(fairness.nextNonce)} />
             </>
           )}
           <form
@@ -255,7 +255,7 @@ function PullRow({ pull, onOpen }: { pull: PullView; onOpen: () => void }) {
       <span className="pull-dot" style={{ background: rarityColor(pull.rarity) }} aria-hidden="true" />
       <span className="pull-text">
         <span className="pull-title">{pull.item.title}</span>
-        <span className="pull-nonce">Nonce {pull.fairness.nonce}</span>
+        <span className="pull-nonce">Pull number {pull.fairness.nonce}</span>
       </span>
       {status}
     </button>

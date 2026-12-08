@@ -1,0 +1,18 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["6LUH3937N2.dev.akash.Rip"],
+        "components": [
+          { "/": "/wallet/return*", "exclude": true, "comment": "The checkout's way back finishes in the browser that started it." },
+          { "/": "/packs", "comment": "The shelves" },
+          { "/": "/packs/*", "comment": "A pack, ?sheet=odds|fairness|pay" },
+          { "/": "/collection", "comment": "Your collection, ?collector=<username>" },
+          { "/": "/wallet", "comment": "?sheet=deposit|verify" },
+          { "/": "/profile", "comment": "Profile" },
+          { "/": "/profile/*", "comment": "fairness, shipments, username, address" }
+        ]
+      }
+    ]
+  }
+}

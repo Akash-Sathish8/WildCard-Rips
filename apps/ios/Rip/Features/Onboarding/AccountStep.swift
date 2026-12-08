@@ -10,6 +10,8 @@ struct AccountStep: View {
     /// which says why it's asking.
     enum Presentation { case screen, sheet }
     var presentation: Presentation = .screen
+    /// Why the sheet asked (its title says so): a rip, adding funds, or just signing in.
+    var reason: GateReason = .rip
 
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,9 +25,11 @@ struct AccountStep: View {
     @State private var appeared = false
     /// The raw nonce for the Apple request in flight; Apple sees only its hash.
     @State private var appleNonce = ""
+    /// The server's words for the invite gate (INVITE_REQUIRED).
+    @State private var inviteMessage: String?
     @FocusState private var focus: Field?
 
-    enum Mode { case providers, email, code, forgot, reset }
+    enum Mode { case providers, email, code, forgot, reset, invite }
     enum Method { case apple, google, email }
     enum Field { case email, password, code, newPassword }
 
@@ -99,18 +103,22 @@ struct AccountStep: View {
                 case .code: codeForm
                 case .forgot: forgotForm
                 case .reset: resetForm
+                case .invite: inviteForm
                 }
             }
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
             .entrance(appeared, index: 3, reduceMotion: reduceMotion)
 
-            if let error {
+            if let error, mode != .invite {
                 Label(error, systemImage: "exclamationmark.circle.fill")
                     .font(.ripFootnote)
                     .foregroundStyle(Theme.negative)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
                     .transition(.opacity)
+                    // Read out at once, as the web's role="alert".
+                    .onAppear { AccessibilityNotification.Announcement(error).post() }
+                    .onChange(of: error) { _, new in AccessibilityNotification.Announcement(new).post() }
             }
 
             // Markdown links: the system opens them in the browser.
@@ -131,21 +139,23 @@ struct AccountStep: View {
 
     private var title: String {
         switch mode {
-        case .providers: presentation == .sheet ? "Sign in to rip" : "Pull your next\nsignature scent."
+        case .providers: presentation == .sheet ? reason.title : "Pull your next\nsignature scent."
         case .email: "Sign in with email"
         case .code: "Check your email"
         case .forgot: "Reset your password"
         case .reset: "Check your email"
+        case .invite: "You're early."
         }
     }
 
     private var subtitle: String {
         switch mode {
-        case .providers: presentation == .sheet ? "New here? It takes a minute." : "Keep, sell back, or ship."
+        case .providers: presentation == .sheet ? "New here? This creates your account." : "Keep, sell back, or ship."
         case .email: "Sign in or create an account."
         case .code: "Check \(normalizedEmail) for a 6-digit code."
         case .forgot: "We'll email you a code to set a new password."
         case .reset: "If \(normalizedEmail) has an account, we sent it a code. Enter it and choose a new password."
+        case .invite: inviteMessage ?? "Wildcard is invite-only for now. You're on the list, and we'll email you when it's your turn."
         }
     }
 
@@ -339,7 +349,7 @@ struct AccountStep: View {
         switch next {
         case .email, .forgot: focus = .email
         case .code, .reset: focus = .code
-        case .providers: focus = nil
+        case .providers, .invite: focus = nil
         }
     }
 
@@ -381,7 +391,7 @@ struct AccountStep: View {
             await signIn(with: credential)
         } catch SocialAuthError.canceled {
         } catch {
-            show(error.localizedDescription)
+            fail(error)
         }
     }
 
@@ -408,13 +418,31 @@ struct AccountStep: View {
             Haptics.shared.success()
             await app.didSignIn(res.user)
         } catch {
-            show(error.localizedDescription)
+            fail(error)
         }
     }
 
     private func show(_ message: String) {
         Haptics.shared.error()
         error = message
+    }
+
+    /// An error from a sign-in call: the invite gate changes the screen; anything else shows below.
+    private func fail(_ failure: Error) {
+        if let e = failure as? APIError, e.code == "INVITE_REQUIRED" {
+            inviteMessage = e.localizedDescription
+            switchTo(.invite)
+            return
+        }
+        show(failure.localizedDescription)
+    }
+
+    // MARK: Invite
+
+    /// The sign-up attempt was the request (ops invite:requests): nothing else to fill in.
+    private var inviteForm: some View {
+        Button("Back to sign in") { switchTo(.providers) }
+            .buttonStyle(.primary)
     }
 
     private func sendCode() async {
@@ -429,7 +457,7 @@ struct AccountStep: View {
                 Haptics.shared.success()
                 await app.didSignIn(user)
             } catch {
-                show(error.localizedDescription)
+                fail(error)
             }
             return
         }
@@ -448,8 +476,7 @@ struct AccountStep: View {
             #endif
             switchTo(.code)
         } catch {
-            Haptics.shared.error()
-            self.error = error.localizedDescription
+            fail(error)
         }
     }
 
@@ -470,8 +497,7 @@ struct AccountStep: View {
             focus = .password
             show(e.localizedDescription)
         } catch {
-            Haptics.shared.error()
-            self.error = error.localizedDescription
+            fail(error)
         }
     }
 
@@ -490,7 +516,7 @@ struct AccountStep: View {
             #endif
             switchTo(.reset)
         } catch {
-            show(error.localizedDescription)
+            fail(error)
         }
     }
 
@@ -504,7 +530,7 @@ struct AccountStep: View {
             Haptics.shared.success()
             await app.didSignIn(res.user)
         } catch {
-            show(error.localizedDescription)
+            fail(error)
         }
     }
 

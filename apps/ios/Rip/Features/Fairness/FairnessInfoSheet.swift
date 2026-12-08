@@ -3,8 +3,14 @@ import SwiftUI
 /// What "provably fair" means, in three steps, with this pull's commitment underneath.
 /// Opened from the (i) on a pack page; the full seed history lives in FairnessView.
 struct FairnessInfoSheet: View {
-    let fairness: FairnessState?
+    /// The caller's copy (the pack page's); the session's own wins, and is refreshed on open.
+    private let given: FairnessState?
+    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+
+    init(fairness: FairnessState?) { given = fairness }
+
+    private var fairness: FairnessState? { app.fairness ?? given }
 
     var body: some View {
         NavigationStack {
@@ -57,6 +63,8 @@ struct FairnessInfoSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        // The next pull number moves with every rip, and a rotate elsewhere changes the commitment.
+        .task { if app.user != nil { await app.refresh() } }
     }
 
     private func step(_ n: Int, _ title: String, _ body: String) -> some View {

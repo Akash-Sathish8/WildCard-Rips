@@ -219,6 +219,10 @@ struct VaultOpeningView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
+        // VoiceOver hears the pull once the reveal has played (a label change alone isn't read).
+        .onChange(of: finished) { _, done in
+            if done, caption, !loops, pulled != nil { AccessibilityNotification.Announcement(accessibilityText).post() }
+        }
     }
 
     private var accessibilityText: String {

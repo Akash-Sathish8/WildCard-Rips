@@ -30,10 +30,15 @@ private struct PackHero: View {
 
 struct PackDetailView: View {
     let packId: String
+    /// A sheet a link asked for (`/packs/<slug>?sheet=odds|fairness|pay`), opened once the page loads.
+    var initialSheet: AppRoute.PackSheet? = nil
     @Environment(AppModel.self) private var app
     @Environment(\.requireAccount) private var requireAccount
     @State private var detail: PackDetail?
     @State private var error: String?
+    /// The server says there's no such pack (404): not a retry, a way back.
+    @State private var missing = false
+    @Environment(\.dismiss) private var dismiss
     @State private var ripping = false
     @State private var depositing = false
     /// Pay for this box now (the shortfall), then open it.
@@ -56,6 +61,9 @@ struct PackDetailView: View {
         ScrollView {
             if let detail {
                 content(detail)
+            } else if missing {
+                // Taken off the shelf (or hidden here) since the link or the list was made.
+                ErrorState(message: "This pack isn’t on the shelf any more.", symbol: "shippingbox", actionTitle: "See all packs") { dismiss() }
             } else if let error {
                 ErrorState(message: error) { Task { await load() } }
             } else {
@@ -77,6 +85,19 @@ struct PackDetailView: View {
         // A balance that went stale (a rip or deposit elsewhere) must not send a short balance into the rip.
         // Signed out there's no balance to read.
         .task { if app.api.isAuthenticated { await app.refresh() } }
+        .task {
+            guard let initialSheet else { return }
+            while detail == nil, !missing, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+            guard detail != nil, !Task.isCancelled else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            switch initialSheet {
+            case .odds: showVolatility = true
+            case .fairness: showFairness = true
+            case .pay:
+                // Only the pay sheet: a rip never starts from a link.
+                if app.phase == .signedIn { paying = true } else { requireAccount(.funds) { paying = true } }
+            }
+        }
         .task {
             #if DEBUG
             if let v = Demo.value("DEMO_VOLATILITY").flatMap(Volatility.init(rawValue:)) { demoLevel = v }
@@ -257,7 +278,7 @@ struct PackDetailView: View {
             if app.balance >= d.priceCents { ripping = true } else { paying = true }
             return
         }
-        requireAccount {
+        requireAccount(.rip) {
             if app.balance < d.priceCents { paying = true }
         }
     }
@@ -272,7 +293,7 @@ struct PackDetailView: View {
     private func payLines(_ d: PackDetail) -> [PayLine] {
         let pay = payAmount(d)
         let fromBalance = d.priceCents > pay ? d.priceCents - pay : .zero
-        var lines = [PayLine(label: "\(d.name.capitalized) pack", value: d.priceCents.formatted)]
+        var lines = [PayLine(label: "\(d.name) pack", value: d.priceCents.formatted)]
         if fromBalance > .zero { lines.append(PayLine(label: "From balance", value: "−\(fromBalance.formatted)")) }
         lines.append(PayLine(label: "Card", value: pay.formatted, emphasized: true))
         return lines
@@ -290,7 +311,9 @@ struct PackDetailView: View {
         do {
             detail = try await app.api.pack(id: packId)
             error = nil
+            missing = false
         } catch {
+            if (error as? APIError)?.code == "NOT_FOUND" { missing = true }
             self.error = error.localizedDescription
         }
     }

@@ -9,7 +9,7 @@ enum Shipping {
     }
 
     static let isOpen = true
-    static let freeFrom = Cents(10_000)
+    static let freeFrom = Rules.freeShippingFrom
 }
 
 /// Ship one bottle: the address the first time (with who it goes to), then the fee and "Ship it".

@@ -5,14 +5,26 @@ import SwiftUI
 /// action at once for a player who's all set; otherwise it shows the sign-in sheet (account, then
 /// state + 18+) and runs the action once they're through, with a fresh balance.
 struct RequireAccountAction {
-    let action: (_ then: (() -> Void)?) -> Void
-    init(_ action: @escaping (_ then: (() -> Void)?) -> Void) { self.action = action }
-    func callAsFunction(then: (() -> Void)? = nil) { action(then) }
+    let action: (_ reason: GateReason, _ then: (() -> Void)?) -> Void
+    init(_ action: @escaping (_ reason: GateReason, _ then: (() -> Void)?) -> Void) { self.action = action }
+    func callAsFunction(_ reason: GateReason = .rip, then: (() -> Void)? = nil) { action(reason, then) }
+}
+
+/// What the visitor was doing when the sign-in sheet asked: its title says so.
+enum GateReason: Sendable {
+    case rip, funds, account
+    var title: String {
+        switch self {
+        case .rip: "Sign in to rip"
+        case .funds: "Sign in to add funds"
+        case .account: "Sign in"
+        }
+    }
 }
 
 extension EnvironmentValues {
     /// Outside MainTabs (previews) there's no gate: the action just runs.
-    @Entry var requireAccount = RequireAccountAction { $0?() }
+    @Entry var requireAccount = RequireAccountAction { $1?() }
 }
 
 extension View {
@@ -25,14 +37,16 @@ private struct AccountGateModifier: ViewModifier {
     @State private var presented = false
     @State private var pending: (() -> Void)?
     @State private var finished = false
+    @State private var reason: GateReason = .account
 
     func body(content: Content) -> some View {
         content
-            .environment(\.requireAccount, RequireAccountAction { intent in
+            .environment(\.requireAccount, RequireAccountAction { why, intent in
                 if app.phase == .signedIn {
                     intent?()
                     return
                 }
+                reason = why
                 pending = intent
                 finished = false
                 presented = true
@@ -45,7 +59,7 @@ private struct AccountGateModifier: ViewModifier {
                 finished = false
                 intent?()
             }) {
-                AccountGateSheet {
+                AccountGateSheet(reason: reason) {
                     finished = true
                     presented = false
                 }
@@ -68,6 +82,7 @@ private struct AccountGateModifier: ViewModifier {
 private struct AccountGateSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    let reason: GateReason
     let onDone: () -> Void
     @State private var error: String?
     @State private var done = false
@@ -89,7 +104,7 @@ private struct AccountGateSheet: View {
             Group {
                 switch stage {
                 case .account:
-                    AccountStep(presentation: .sheet)
+                    AccountStep(presentation: .sheet, reason: reason)
                 case .eligibility:
                     EligibilityStep { user in
                         app.update(user: user)
@@ -167,7 +182,7 @@ struct AccountPill: View {
 
     var body: some View {
         if app.phase == .signedOut {
-            Button { requireAccount() } label: {
+            Button { requireAccount(.account) } label: {
                 Text("Sign in")
                     .font(.ripSubheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary.fixed(scheme))
@@ -181,7 +196,7 @@ struct AccountPill: View {
             .buttonStyle(.pressable)
             .accessibilityIdentifier("account-sign-in")
         } else {
-            BalancePill(balance: balance, action: action.map { action in { requireAccount(then: action) } })
+            BalancePill(balance: balance, action: action.map { action in { requireAccount(.funds, then: action) } })
         }
     }
 }
@@ -193,6 +208,8 @@ struct SignedOutTab: View {
     @Environment(AppModel.self) private var app
     @Environment(\.requireAccount) private var requireAccount
     @State private var showHowItWorks = false
+    /// Someone's shelves from a shared link: public, so no account needed.
+    @State private var collector: CollectorRoute?
 
     var body: some View {
         NavigationStack {
@@ -201,7 +218,7 @@ struct SignedOutTab: View {
             } description: {
                 Text(description)
             } actions: {
-                Button("Sign in") { requireAccount() }
+                Button("Sign in") { requireAccount(.account) }
                     .buttonStyle(.primary)
                 if kind == .profile {
                     Button("How it works") { showHowItWorks = true }
@@ -209,6 +226,13 @@ struct SignedOutTab: View {
                         .font(.ripSubheadline.weight(.semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(minHeight: 44)
+                    HStack(spacing: 20) {
+                        Link("Terms", destination: Links.terms)
+                        Link("Privacy Policy", destination: Links.privacy)
+                    }
+                    .font(.ripFootnote.weight(.medium))
+                    .foregroundStyle(Theme.textTertiary)
+                    .frame(minHeight: 44)
                 }
             }
             .tint(Theme.positive)
@@ -220,6 +244,22 @@ struct SignedOutTab: View {
                     HowItWorksView(presentation: .sheet) { showHowItWorks = false }
                 }
             }
+            .navigationDestination(item: $collector) { PublicCollectionView(username: $0.username) }
+            .onChange(of: app.route, initial: true) { consumeRoute() }
+        }
+    }
+
+    /// Signed out, a link to someone's shelves opens them; How it works opens on Profile.
+    private func consumeRoute() {
+        switch (kind, app.route) {
+        case let (.collection, .collection(_, name?)):
+            app.route = nil
+            if Username.formatProblem(name) == nil { collector = CollectorRoute(username: Username.normalize(name)) }
+        case (.profile, .profile(.howItWorks?)):
+            app.route = nil
+            showHowItWorks = true
+        default:
+            break
         }
     }
 
@@ -243,7 +283,7 @@ struct SignedOutTab: View {
         switch kind {
         case .collection: "Your \(app.noun.many)"
         case .wallet: "Your wallet"
-        case .profile: "Not signed in"
+        case .profile: "Your account"
         }
     }
 
@@ -251,8 +291,7 @@ struct SignedOutTab: View {
         switch kind {
         case .collection: "Everything you pull lands here."
         case .wallet: "Add funds and cash out here."
-        // Markdown links: the system opens them in the browser.
-        case .profile: "18+. Availability varies by state.\n[Terms](\(Links.terms.absoluteString)) · [Privacy](\(Links.privacy.absoluteString))"
+        case .profile: "Sign in to see your account. 18+. Availability varies by state."
         }
     }
 }

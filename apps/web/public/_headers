@@ -20,3 +20,8 @@
 # up at once. Vite's hashed build output never changes under the same name.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+# Universal links: Apple reads this as JSON (no extension, so the type is set here).
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+  Cache-Control: public, max-age=3600

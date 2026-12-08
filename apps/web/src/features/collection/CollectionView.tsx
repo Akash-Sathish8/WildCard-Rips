@@ -39,7 +39,7 @@ export default function CollectionView() {
   const [holdings, setHoldings] = useState<Holdings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<PullView | null>(null);
-  const [findingCollector, setFindingCollector] = useState(deepSheet.current === 'collector');
+  const [findingCollector, setFindingCollector] = useState(deepSheet.current === 'collector' || params.has('collector'));
   const [choosingUsername, setChoosingUsername] = useState(false);
   const [addingFunds, setAddingFunds] = useState(false);
 
@@ -98,6 +98,15 @@ export default function CollectionView() {
   const closeCollector = useStableCallback(() => {
     setFindingCollector(false);
     clearDeepLink();
+    if (params.has('collector')) {
+      setParams(
+        (p) => {
+          p.delete('collector');
+          return p;
+        },
+        { replace: true },
+      );
+    }
   });
   const closeDeposit = useStableCallback(() => setAddingFunds(false));
   const closeUsername = useStableCallback(() => setChoosingUsername(false));

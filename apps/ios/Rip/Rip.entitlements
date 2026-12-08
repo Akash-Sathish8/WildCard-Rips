@@ -6,5 +6,11 @@
 	<array>
 		<string>Default</string>
 	</array>
+	<!-- Universal links: app.ripwildcard.com/packs, /collection, /wallet, /profile open here
+	     (apps/web/public/.well-known/apple-app-site-association). -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:app.ripwildcard.com</string>
+	</array>
 </dict>
 </plist>

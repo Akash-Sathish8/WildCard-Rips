@@ -59,7 +59,7 @@ struct PullFairnessSheet: View {
                 .listRowBackground(Theme.surface)
 
                 Section {
-                    Text("We publish the seed's hash before you buy. Your draw is HMAC-SHA256(server seed, \"client seed:pull number\") mod the pool's total weight, which picks the item. Revealing the seed lets you confirm the result.")
+                    Text("We publish the server seed's hash before you buy. Your draw is HMAC-SHA256(server seed, \"client seed:nonce\") mod the pool's total weight, which picks the item. The weights are the odds you picked (Steady, Classic or Wild). Starting a new seed reveals this one so you can confirm the result.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                 } header: {
@@ -73,6 +73,7 @@ struct PullFairnessSheet: View {
             .sheetChrome("Pull proof", role: .info) { dismiss() }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .task { await load() }
     }
 
@@ -90,7 +91,7 @@ struct PullFairnessSheet: View {
             VerifyRow(ok: rolled, text: "Draw recomputed: \(pull.fairness.roll) of \(pull.fairness.totalWeight)")
             VerifyRow(ok: report.winnerMatches, text: "This draw picks this item from \(pull.fairness.poolSize) in the pool")
             if report.isIncomplete {
-                retryRow(loadFailed ? "Couldn’t load this pull to re-run the draw." : "Pool not loaded, so the draw wasn’t re-run.")
+                retryRow(loadFailed ? "Couldn’t load this pull to re-run the draw." : "This pull’s pool isn’t loaded, so the draw wasn’t re-run.")
             }
         } else if loadFailed {
             // The pull in hand may predate a rotate: don't claim the seed is still active.
@@ -111,6 +112,7 @@ struct PullFairnessSheet: View {
             Spacer(minLength: 8)
             Button("Try again") { Task { await load(force: true) } }
                 .font(.ripFootnote.weight(.semibold))
+                .frame(minWidth: 44, minHeight: 44)
         }
     }
 
@@ -167,10 +169,11 @@ struct ProofRow: View {
                             .font(.ripCaption.weight(.semibold))
                             .foregroundStyle(copied ? Theme.positive : Theme.textTertiary)
                             .contentTransition(.symbolEffect(.replace))
-                            .frame(minWidth: 28, minHeight: 28)
+                            .frame(minWidth: 44, minHeight: 44)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.pressable)
+                    .padding(.vertical, -8)
                     .accessibilityLabel(copied ? "Copied" : "Copy \(label)")
                 }
             }

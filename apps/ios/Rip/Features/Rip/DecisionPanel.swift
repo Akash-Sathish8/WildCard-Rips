@@ -7,6 +7,8 @@ import SwiftUI
 /// chip, a hit gets the kit's stamp beside its name, and the sell-back button carries its own
 /// deadline as a draining band of ice.
 struct DecisionPanel: View {
+    /// Set by the first tap on Rip another.
+    @State private var again = false
     let pull: PullView
     let decision: RipModel.Decision
     var onSell: () -> Void
@@ -118,9 +120,12 @@ struct DecisionPanel: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .overlay { Capsule().strokeBorder(Theme.stageHairline) }
-                        .contentShape(.capsule)
+                        // 44 pt to tap, the capsule to see.
+                        .padding(.vertical, 8)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.pressable)
+                .padding(.vertical, -8)
             }
 
             HStack(alignment: .top, spacing: 12) {
@@ -234,6 +239,9 @@ struct DecisionPanel: View {
                     Text(error.localizedDescription).font(.ripFootnote).foregroundStyle(Theme.stageText)
                     Spacer(minLength: 0)
                     Button("OK", action: onDismissError).font(.ripFootnote.weight(.semibold)).foregroundStyle(Theme.stageSecondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                        .padding(.vertical, -12)
                 }
                 .padding(12)
                 .background(Theme.caution.opacity(0.10), in: .rect(cornerRadius: 12, style: .continuous))
@@ -247,7 +255,7 @@ struct DecisionPanel: View {
                            loading: decision == .working(.vault), action: onVault)
                     .disabled(isWorking)
                 ActionTile(icon: "shippingbox", title: "Ship it",
-                           detail: pull.item.fmvCents >= Shipping.freeFrom ? "Free shipping" : "\(Cents(999).formatted) shipping",
+                           detail: Rules.shippingLabel(value: pull.item.fmvCents),
                            action: onShip)
                     .disabled(isWorking)
             }
@@ -273,6 +281,12 @@ struct DecisionPanel: View {
             .padding(14)
             .background(Color.white.opacity(0.04), in: .rect(cornerRadius: 18, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.stageHairline) }
+            .overlay(alignment: .topTrailing) {
+                SharePullButton(pull: pull, style: .onStage)
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44)
+                    .padding(4)
+            }
             if typeSize.isAccessibilitySize {
                 // Stacked: primary first, the way iOS orders stacked actions.
                 VStack(spacing: 10) {
@@ -293,10 +307,16 @@ struct DecisionPanel: View {
     }
 
     private var againButton: some View {
-        Button(action: onAgain) {
+        Button {
+            // One tap, one rip: a second tap while the next rip starts does nothing.
+            guard !again else { return }
+            again = true
+            onAgain()
+        } label: {
             Text("Rip another · \(pull.priceCents.formattedCompact)").numberFit(0.75)
         }
         .buttonStyle(.primary)
+        .disabled(again)
     }
 
     private var isWorking: Bool {
@@ -377,7 +397,7 @@ private struct SellButton: View {
     var onExpired: () -> Void = {}
 
     /// Length of the full-value window, matching the server's buyback policy.
-    private let window: TimeInterval = 120
+    private let window = Rules.fullValueWindow
     @Environment(\.vanityStage) private var vanityStage
     /// Ice on the kit's stage; rose gold on a For Her rip.
     private var band: Color { vanityStage ? VanityStageLight.roseGold : Theme.ice }
@@ -433,13 +453,7 @@ private struct SellButton: View {
     }
 
     private func caption(remaining: TimeInterval?) -> String {
-        let pct = Ratio.percent(bps: offer.bps, decimals: 0)
-        guard let remaining, let next = offer.nextBps else { return "\(pct) of market value" }
-        if remaining <= 0 { return "Offer updating…" }
-        let s = Int(remaining.rounded(.up))
-        let time = s >= 3600 ? "\(s / 3600)h \((s % 3600) / 60)m" : String(format: "%d:%02d", s / 60, s % 60)
-        let lead = offer.bps == 10_000 ? "Full value" : pct
-        return "\(lead) for \(time) · then \(Ratio.percent(bps: next, decimals: 0))"
+        Rules.sellOfferCaption(bps: offer.bps, nextBps: offer.nextBps, remaining: remaining)
     }
 }
 

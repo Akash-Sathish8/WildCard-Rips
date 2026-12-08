@@ -76,7 +76,6 @@ struct PacksView: View {
                             if vaultOn { Text("Vault").tag(Self.vault) }
                         }
                         .pickerStyle(.segmented)
-                        .hapticFeedback(.selection, trigger: shelfKey)
                         .padding(.horizontal, Theme.margin)
                         .padding(.top, 4)
                     }
@@ -89,7 +88,6 @@ struct PacksView: View {
                         }
                         .pickerStyle(.segmented)
                         .controlSize(.small)
-                        .hapticFeedback(.selection, trigger: shelfKey)
                         .padding(.horizontal, Theme.margin)
                         .padding(.top, 8)
                         .accessibilityIdentifier("packs.categories")
@@ -117,6 +115,8 @@ struct PacksView: View {
                 }
                 .padding(.bottom, 24)
                 .animation(Motion.standard, value: tab?.key)
+                // One tick per shelf or category change (both pickers write shelfKey).
+                .hapticFeedback(.selection, trigger: shelfKey)
             }
             .demoScrollAnchor()
             .background { background }
@@ -141,6 +141,10 @@ struct PacksView: View {
                 PackDetailView(packId: id)
                     .navigationTransition(.zoom(sourceID: id, in: zoom))
             }
+            .navigationDestination(for: PackLink.self) { link in
+                PackDetailView(packId: link.id, initialSheet: link.sheet)
+            }
+            .onChange(of: app.route, initial: true) { Task { await consumeRoute() } }
             .refreshable { await load() }
             .task { await load() }
             .task {
@@ -169,6 +173,33 @@ struct PacksView: View {
             .onChange(of: inVault ? nil : shelf.first?.palette, initial: true) { _, palette in
                 app.packsLook = PackLook.scheme(palette)
             }
+        }
+    }
+
+    /// A link to the shelf or a pack (`/packs?shelf=`, `/packs/<slug>?sheet=`). Packs are looked
+    /// up by slug in the loaded shelf; one that isn't there opens to the pack page's "isn't on the
+    /// shelf" state.
+    private func consumeRoute() async {
+        guard let route = app.route else { return }
+        switch route {
+        case let .packs(shelf):
+            app.route = nil
+            if packs.isEmpty { await load() }
+            path = NavigationPath()
+            if let shelf, let p = packs.first(where: { $0.shelf == shelf || $0.shelfKey == shelf }) { pick(p.shelfKey) }
+        case let .pack(slug, sheet):
+            app.route = nil
+            if packs.isEmpty { await load() }
+            path = NavigationPath()
+            if let p = packs.first(where: { $0.slug == slug || $0.id == slug }) {
+                pick(p.shelfKey)
+                focused = p.id
+                path.append(PackLink(id: p.id, sheet: sheet))
+            } else {
+                path.append(PackLink(id: slug, sheet: nil))
+            }
+        default:
+            break
         }
     }
 
@@ -278,7 +309,10 @@ private struct PackCarousel: View {
             .scrollPosition(id: $focused, anchor: .center)
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
-            .hapticFeedback(.selection, trigger: focused)
+            // A tick as the middle pack changes under a swipe, not when a new shelf sets it.
+            .hapticFeedback(.selection, trigger: focused) { old, new in
+                old != nil && new != nil && packs.contains { $0.id == old }
+            }
         }
         // Tall enough for the box (0.54 of the width, 0.8 aspect) and its shadow.
         .aspectRatio(1.3, contentMode: .fit)
@@ -397,15 +431,23 @@ struct TopPulls: View {
 
 struct ErrorState: View {
     let message: String
+    var symbol = "wifi.exclamationmark"
+    var actionTitle = "Try again"
     var retry: () -> Void
 
     var body: some View {
         VStack(spacing: 12) {
-            Image(systemName: "wifi.exclamationmark").font(.title2).foregroundStyle(Theme.textTertiary)
+            Image(systemName: symbol).font(.title2).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
             Text(message).font(.ripSubheadline).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
-            Button("Try again", action: retry).buttonStyle(.secondaryCompact)
+            Button(actionTitle, action: retry).buttonStyle(.secondaryCompact)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 48)
     }
+}
+
+/// A pack opened from a link, with the sheet it asked for.
+struct PackLink: Hashable {
+    let id: String
+    let sheet: AppRoute.PackSheet?
 }

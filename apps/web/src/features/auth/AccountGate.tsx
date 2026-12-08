@@ -33,6 +33,11 @@ export function useRequireAccount(): Require {
   return r;
 }
 
+/** The gate where there is one (the dev rip preview has none: then a no-op). */
+export function useRequireAccountIfAny(): Require {
+  return useContext(Ctx) ?? (() => {});
+}
+
 /** Sign-up's one required step is done: a state on file and the Terms accepted (or the older name + birthday + address). */
 export function isEligible(user: User): boolean {
   return (user.termsAcceptedAt != null && (user.homeRegion != null || user.address != null)) || (user.legalName != null && user.dateOfBirth != null && user.address != null);

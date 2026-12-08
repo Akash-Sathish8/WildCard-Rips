@@ -139,21 +139,67 @@ private struct PageView: View {
 
 // MARK: - Art (existing pieces, arranged)
 
-/// Three packs standing together, the best one in front.
+/// Three packs standing together, the best one in front. Their bottles come from the bundled
+/// photos when there are any (Debug, Beta), else from the live catalog (the web's showcase.ts).
 private struct PacksArt: View {
+    @Environment(AppModel.self) private var app
+    @State private var live: [String: URL] = Showcase.cached
+
+    private static let fronts = ["dior-sauvage-edp-100", "parfums-de-marly-layton-edp-125", "creed-aventus-edp-100"]
+
+    private func photo(_ key: String) -> URL? { MockCatalog.photo(for: key)?.url ?? live[key] }
+
     var body: some View {
         GeometryReader { geo in
             let w = min(geo.size.width * 0.37, geo.size.height * 0.66)
             ZStack(alignment: .bottom) {
-                PackArt(name: "Jack", tier: "starter", heroURL: MockCatalog.photo(for: "dior-sauvage-edp-100")?.url)
+                PackArt(name: "Jack", tier: "starter", heroURL: photo(Self.fronts[0]))
                     .frame(width: w * 0.86).offset(x: -w * 0.86)
-                PackArt(name: "King", tier: "core", heroURL: MockCatalog.photo(for: "parfums-de-marly-layton-edp-125")?.url)
+                PackArt(name: "King", tier: "core", heroURL: photo(Self.fronts[1]))
                     .frame(width: w * 0.86).offset(x: w * 0.86)
-                PackArt(name: "Ace", tier: "elite", heroURL: MockCatalog.photo(for: "creed-aventus-edp-100")?.url, sheen: .idle(delay: 0))
+                PackArt(name: "Ace", tier: "elite", heroURL: photo(Self.fronts[2]), sheen: .idle(delay: 0))
                     .frame(width: w).offset(y: geo.size.height * 0.03)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
+        .task {
+            guard Self.fronts.contains(where: { MockCatalog.photo(for: $0) == nil && live[$0] == nil }) else { return }
+            live = await Showcase.load(app.api)
+        }
+    }
+}
+
+/// The well-known bottles in the live catalog, by catalog key ("creed-aventus-edp-100"): the packs'
+/// best pulls, then the For Him fragrance pools. Public endpoints, so it works signed out.
+@MainActor
+enum Showcase {
+    static var cached: [String: URL] = [:]
+
+    /// "Creed Aventus EDP 100 ml" -> "creed-aventus-edp-100" (the web's catalogKey).
+    nonisolated static func key(_ title: String) -> String {
+        let lower = title.lowercased().replacingOccurrences(of: #"\bml\b"#, with: "", options: .regularExpression)
+        let dashed = lower.replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+        return dashed.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+
+    static func load(_ api: APIClient) async -> [String: URL] {
+        if !cached.isEmpty { return cached }
+        guard let packs = try? await api.packs() else { return [:] }
+        var found: [String: URL] = [:]
+        func add(_ item: ItemCard) {
+            guard let url = item.imageUrl else { return }
+            let k = key(item.title)
+            if found[k] == nil { found[k] = url }
+        }
+        for p in packs { p.topItems.forEach(add) }
+        let shelf = packs.filter { $0.categoryId == "fragrances" && $0.shelf == "him" && $0.status == .active }
+        // A handful of packs: one after another (the client isn't Sendable across tasks).
+        for p in shelf {
+            guard let detail = try? await api.pack(id: p.id) else { continue }
+            detail.odds.forEach { add($0.item) }
+        }
+        cached = found
+        return found
     }
 }
 
@@ -259,6 +305,8 @@ private struct ChoicesArt: View {
 
 /// The commitment you see before every pull, as the pack page shows it.
 private struct FairArt: View {
+    @Environment(AppModel.self) private var app
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label {
@@ -267,7 +315,12 @@ private struct FairArt: View {
                 Image(systemName: "checkmark.shield.fill").foregroundStyle(Theme.positive)
             }
             .font(.ripHeadline)
-            ProofRow(label: "Next pull hash", value: FairnessVerifier.sha256Hex("wildcard-how-it-works"))
+            // Signed in: the real commitment for their next pull. Signed out: an example.
+            if let f = app.fairness {
+                ProofRow(label: "Your next pull hash", value: f.serverSeedHash)
+            } else {
+                ProofRow(label: "Example hash", value: FairnessVerifier.sha256Hex("wildcard-how-it-works"))
+            }
         }
         .padding(20)
         .background(Theme.surface, in: .rect(cornerRadius: Theme.radiusLarge, style: .continuous))

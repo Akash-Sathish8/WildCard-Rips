@@ -16,6 +16,7 @@ const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
 const PackDetailView = lazy(() => import('../features/packs/PackDetailView'));
 const CollectionView = lazy(() => import('../features/collection/CollectionView'));
+const SignedOutCollection = lazy(() => import('../features/collectors/SignedOutCollection'));
 const WalletView = lazy(() => import('../features/wallet/WalletView'));
 const WalletReturn = lazy(() => import('../features/wallet/WalletReturn'));
 const ProfileView = lazy(() => import('../features/profile/ProfileView'));
@@ -70,6 +71,11 @@ export function App() {
 function Personal({ title, line, children }: { title: string; line: string; children: ReactNode }) {
   const { phase } = useApp();
   return phase === 'signedOut' ? <SignedOutPanel title={title} line={line} /> : <>{children}</>;
+}
+
+function CollectionRoute() {
+  const { phase } = useApp();
+  return phase === 'signedOut' ? <SignedOutCollection /> : <CollectionView />;
 }
 
 /** Profile: the account's screen, or Sign in and How it works before there is one. */
@@ -139,9 +145,7 @@ function MainTabs() {
           <Route
             path="/collection"
             element={
-              <Personal title="Collection" line="Sign in to see your collection.">
-                <CollectionView />
-              </Personal>
+              <CollectionRoute />
             }
           />
           <Route

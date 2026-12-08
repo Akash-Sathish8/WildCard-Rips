@@ -109,8 +109,9 @@ final class RipModel {
             if e.code == "PRICE_CHANGED", let fresh = try? await api.pull(id: pull.id) {
                 // The offer window rolled over; show the new number and let the user confirm again.
                 purchase = .bought(fresh)
-                sellKey = IdempotencyKey.make("sell")
             }
+            // A definite refusal changed nothing, so the next try is a new request (as on the web).
+            if e.isDefiniteRefusal { sellKey = IdempotencyKey.make("sell") }
             decision = .failed(e)
         } catch {
             decision = .failed(.network(error.localizedDescription))

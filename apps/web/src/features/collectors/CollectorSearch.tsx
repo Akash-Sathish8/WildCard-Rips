@@ -29,20 +29,24 @@ export const REPORT_REASONS: { reason: ReportReason; label: string }[] = [
 export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState('');
   const [opened, setOpened] = useState<string | null>(null);
+  /** Opened from a link (`/collection?collector=<name>`): Back closes the sheet, there's no search behind it. */
+  const [fromLink, setFromLink] = useState(false);
   const [reporting, setReporting] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) {
       setOpened(null);
+      setFromLink(false);
       return;
     }
     input.current?.focus({ preventScroll: true });
-    // Development: ?collector=<name> opens that collection straight away (iOS DEMO_COLLECTOR).
-    const demo = import.meta.env.DEV ? new URLSearchParams(location.search).get('collector') : null;
-    if (demo && usernameProblem(demo) === null) {
-      setQuery(demo);
-      setOpened(normalizeUsername(demo));
+    // A shared link: ?collector=<name> opens that collection straight away.
+    const linked = new URLSearchParams(location.search).get('collector');
+    if (linked && usernameProblem(linked) === null) {
+      setQuery(linked);
+      setOpened(normalizeUsername(linked));
+      setFromLink(true);
     }
   }, [open]);
 
@@ -56,7 +60,7 @@ export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () 
   return (
     <Sheet open={open} onClose={close} label={opened ? `@${opened}` : 'Find a collector'} detent="large">
       {opened ? (
-        <PublicCollectionView username={opened} onBack={() => setOpened(null)} reporting={reporting} setReporting={setReporting} />
+        <PublicCollectionView username={opened} onBack={fromLink ? onClose : () => setOpened(null)} reporting={reporting} setReporting={setReporting} />
       ) : (
         <form className="collector-search cx-full-sheet" onSubmit={submit} noValidate>
           <SheetBar className="cx-bar" title="Find a collector" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
@@ -144,7 +148,8 @@ function PublicCollectionView({
     }
   };
 
-  const canReport = collection !== null && username !== app.user?.username;
+  // Reporting needs an account; a visitor from a shared link just looks.
+  const canReport = collection !== null && app.phase === 'signedIn' && username !== app.user?.username;
   const count = collection?.items.length ?? 0;
   // The packs these came from, each in its tier's colour (looked up on the shelf's list).
   const packs = usePacks();

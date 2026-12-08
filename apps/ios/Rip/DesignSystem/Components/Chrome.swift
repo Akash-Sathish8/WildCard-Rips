@@ -236,7 +236,10 @@ struct CheckboxToggleStyle: ToggleStyle {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(configuration.isOn ? [.isSelected] : [])
+        // VoiceOver: a switch with its state ("checkbox, checked"), not a selected button.
+        .accessibilityRemoveTraits(.isButton)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(configuration.isOn ? "Checked" : "Not checked")
     }
 }
 

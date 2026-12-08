@@ -41,6 +41,6 @@ struct FilterChipRow<ID: Hashable>: View {
             .padding(.horizontal, inset)
         }
         .scrollIndicators(.hidden)
-        .sensoryFeedback(.selection, trigger: selection)
+        .hapticFeedback(.selection, trigger: selection)
     }
 }

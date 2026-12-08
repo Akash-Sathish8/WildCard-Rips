@@ -14,6 +14,22 @@ struct CollectionView: View {
     /// The collection on oak shelves, life-size in AR Quick Look.
     @State private var shelfAR: ARFile?
     @State private var buildingShelf = false
+    /// Someone's shelves, opened from a link (`/collection?collector=<name>`).
+    @State private var collector: CollectorRoute?
+    /// Remembered on the device, like the web's.
+    @AppStorage("collection.sort") private var sort: CollectionSort = .recent
+    @AppStorage("collection.category") private var category = "all"
+
+    /// The shelves' bottles: this category, in this order.
+    private var shown: [PullView] {
+        sort.apply(CollectionSort.filter(holdings?.items ?? [], category: category))
+    }
+
+    private var categoryOptions: [(id: String, label: String)] {
+        let ids = CollectionSort.categories(in: holdings?.items ?? [])
+        guard ids.count > 1 else { return [] }
+        return [("all", "All")] + ids.map { id in (id, app.categories.first { $0.id == id }?.displayName ?? id.capitalized) }
+    }
 
     var body: some View {
         let palette = ShelfPalette.dark
@@ -26,7 +42,7 @@ struct CollectionView: View {
                     if let error, holdings == nil {
                         ErrorState(message: error) { Task { await load() } }
                     } else if width > 0 {
-                        CollectionShelves(pulls: holdings?.items ?? [], loaded: holdings != nil, metrics: ShelfMetrics(width: width),
+                        CollectionShelves(pulls: shown, loaded: holdings != nil, metrics: ShelfMetrics(width: width),
                                           palette: palette) { selected = $0 }
                     }
                 }
@@ -55,6 +71,18 @@ struct CollectionView: View {
                         .disabled(buildingShelf)
                     }
                 }
+                if (holdings?.items.count ?? 0) > 1 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            Picker("Sort by", selection: $sort) {
+                                ForEach(CollectionSort.allCases) { Text($0.label).tag($0) }
+                            }
+                        } label: {
+                            Label("Sort", systemImage: "arrow.up.arrow.down")
+                        }
+                        .accessibilityLabel("Sort, \(sort.label)")
+                    }
+                }
                 BalanceToolbarItem(balance: app.balance) { addingFunds = true }
             }
             .sheet(isPresented: $findingCollector) { CollectorSearch() }
@@ -68,6 +96,8 @@ struct CollectionView: View {
             }
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
+            .navigationDestination(item: $collector) { PublicCollectionView(username: $0.username) }
+            .onChange(of: app.route, initial: true) { Task { await consumeRoute() } }
             .sheet(item: $selected, onDismiss: { Task { await load() } }) { pull in
                 CollectionItemSheet(pull: pull)
             }
@@ -86,6 +116,11 @@ struct CollectionView: View {
             Text(app.noun.count(count))
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textTertiary)
+            if !categoryOptions.isEmpty {
+                FilterChipRow(options: categoryOptions, selection: $category, inset: 0)
+                    .accessibilityLabel("Show category")
+                    .padding(.top, 10)
+            }
             // The optional nudge: a username lets others find these shelves.
             if app.user?.username == nil, count > 0 {
                 Button { choosingUsername = true } label: {
@@ -97,6 +132,19 @@ struct CollectionView: View {
             }
         }
         .opacity(holdings == nil ? 0 : 1)
+    }
+
+    /// `/collection?sheet=item` opens the newest bottle; `?collector=` someone's shelves.
+    private func consumeRoute() async {
+        guard case let .collection(openNewest, name) = app.route else { return }
+        app.route = nil
+        if let name, Username.formatProblem(name) == nil {
+            collector = CollectorRoute(username: Username.normalize(name))
+            return
+        }
+        guard openNewest else { return }
+        if holdings == nil { await load() }
+        selected = holdings?.items.max { $0.createdAt < $1.createdAt }
     }
 
     private func load() async {
@@ -143,6 +191,7 @@ struct CollectionItemSheet: View {
                     .padding(16)
                     .surfaceCard()
 
+                    if !extraFacts.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(extraFacts, id: \.label) { fact in
                             HStack {
@@ -155,13 +204,14 @@ struct CollectionItemSheet: View {
                     }
                     .padding(16)
                     .surfaceCard()
+                    }
 
                     // No caption under the bottle (Akash, 2026-11-20): imageCredit stays in the data, unshown.
 
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 
                     VStack(spacing: 10) {
-                        Text("Sell back pays \(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it. Shipping is free on \(app.noun(for: pull.item.categoryId).many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Cents(999).formatted).")
+                        Text("Sell back for \(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it. Shipping is free on \(app.noun(for: pull.item.categoryId).many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Rules.shippingFee.formatted).")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
@@ -180,6 +230,9 @@ struct CollectionItemSheet: View {
                             }
                             .buttonStyle(.secondary)
                             .disabled(buildingAR)
+                        }
+                        if pull.status != .sold {
+                            SharePullButton(pull: pull)
                         }
                         Button("View fairness proof") { showProof = true }
                             .font(.ripSubheadline)
@@ -255,7 +308,11 @@ struct CollectionItemSheet: View {
         } catch {
             Haptics.shared.error()
             self.error = error.localizedDescription
-            if let fresh = try? await app.api.pull(id: pull.id) { pull = fresh; sellKey = IdempotencyKey.make("sell") }
+            // A refusal (offer changed, already sold) gets a new key; a timeout keeps it, so a retry can't sell twice.
+            if (error as? APIError)?.isDefiniteRefusal == true {
+                sellKey = IdempotencyKey.make("sell")
+                if let fresh = try? await app.api.pull(id: pull.id) { pull = fresh }
+            }
         }
     }
 }

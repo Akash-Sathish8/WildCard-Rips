@@ -33,7 +33,9 @@ struct AddressStep: View {
                 TextField("Search address", text: $search.query)
                     .textContentType(.fullStreetAddress)
                     .autocorrectionDisabled()
+                    .submitLabel(.search)
                     .focused($focus, equals: .search)
+                    .onSubmit { if let first = search.suggestions.first { Task { await pick(first) } } }
                 ForEach(search.suggestions) { s in
                     Button { Task { await pick(s) } } label: {
                         LabeledContent {
@@ -62,11 +64,13 @@ struct AddressStep: View {
                 }
                 TextField("Street address", text: $line1)
                     .textContentType(.streetAddressLine1)
+                    .textInputAutocapitalization(.words)
                     .submitLabel(.next)
                     .focused($focus, equals: .line1)
                     .onSubmit { focus = .line2 }
                 TextField("Apt or suite (optional)", text: $line2)
                     .textContentType(.streetAddressLine2)
+                    .textInputAutocapitalization(.words)
                     .submitLabel(.next)
                     .focused($focus, equals: .line2)
                     .onSubmit { focus = .city }
@@ -97,6 +101,15 @@ struct AddressStep: View {
                 }
             }
             .listRowBackground(Theme.surface)
+            .toolbar {
+                // The number pad has no return key.
+                ToolbarItemGroup(placement: .keyboard) {
+                    if focus == .postalCode {
+                        Spacer()
+                        Button("Done") { focus = nil }.fontWeight(.semibold)
+                    }
+                }
+            }
 
             if let error {
                 Section {
@@ -200,6 +213,7 @@ struct AddressStep: View {
         } catch let e as APIError where e.code == "REGION_BLOCKED" {
             Haptics.shared.error()
             withAnimation(Motion.snappy) { regionError = "Not available in \(USState.named(region)) yet." }
+            AccessibilityNotification.Announcement("Not available in \(USState.named(region)) yet.").post()
         } catch let e as APIError where e.code == "REAUTH_REQUIRED" {
             Haptics.shared.error()
             reauth = e.localizedDescription

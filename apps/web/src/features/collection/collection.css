@@ -99,7 +99,8 @@
     no-repeat right 11px center;
   color: var(--text-primary);
   font: inherit;
-  font-size: 14px;
+  /* 16px: iOS Safari zooms the page into anything smaller when it's tapped. */
+  font-size: 16px;
   font-weight: 600;
   cursor: pointer;
 }

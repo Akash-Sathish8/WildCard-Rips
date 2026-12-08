@@ -29,7 +29,7 @@ test('rotate and reveal the server seed: recent pulls verify', async ({ page, co
   await expect(seeds.getByText('Active server seed hash')).toBeVisible();
   const hashBefore = (await hash.textContent())!;
   expect(hashBefore).toMatch(/^[0-9a-f]{64}$/);
-  await expect(seeds.getByText('Next nonce')).toBeVisible();
+  await expect(seeds.getByText('Next pull number')).toBeVisible();
   await expect(seeds.getByText('2', { exact: true })).toBeVisible();
 
   // Before the reveal, the pulls can't be checked yet.

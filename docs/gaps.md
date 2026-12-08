@@ -95,9 +95,12 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 - [ ] Engineering issues *(from TODO.md, not re-checked)*:
   - Closing the rip mid-purchase.
   - Stale sell offer after a step-down.
-  - No guard on double-tapping "Open another".
+  - ~~No guard on double-tapping "Open another".~~ Fixed 12/8 on both ("Rip another" takes one tap).
   - Image cache caps file count, not bytes.
-  - VoiceOver: the pull isn't announced.
+  - ~~VoiceOver: the pull isn't announced.~~ Fixed 12/8 on both, after the reveal (not before).
+  - Public collections need an account (GET /users/:username/collection calls requireUser), so a
+    shared shelves link asks the visitor to sign in first. Opening it to signed-out visitors is a
+    new public endpoint: Akash's call.
 
 ## Legal, company, ops (not code)
 

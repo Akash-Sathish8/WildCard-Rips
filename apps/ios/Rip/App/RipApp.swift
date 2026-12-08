@@ -44,7 +44,12 @@ struct RipApp: App {
                 .onOpenURL { url in
                     // Back from a checkout or ID page opened in Safari: show the new state.
                     if CheckoutReturn.matches(url) { model.holdingsChanged(); return }
-                    _ = GoogleSignInFlow.handle(url)
+                    if GoogleSignInFlow.handle(url) { return }
+                    model.open(url)
+                }
+                // Universal links: app.ripwildcard.com/packs/..., /collection, /wallet, /profile/...
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL, !model.open(url) { UIApplication.shared.open(url) }
                 }
                 .task {
                     for await _ in NotificationCenter.default.notifications(named: ASAuthorizationAppleIDProvider.credentialRevokedNotification).map({ _ in () }) {
@@ -148,6 +153,10 @@ struct MainTabs: View {
         // For Her turns the Packs tab to the vanity look, tab bar included; every other tab stays dark.
         .preferredColorScheme(selection == .packs ? app.packsLook : .dark)
         .environment(\.selectTab, SelectTabAction { select($0) })
+        // A link: show its tab; the screen there opens the rest and clears the route.
+        .onChange(of: app.route, initial: true) { _, route in
+            if let route, route.tab != selection { select(route.tab) }
+        }
     }
 
     /// The look a tab shows: the Packs tab follows its shelf; every other tab is dark.

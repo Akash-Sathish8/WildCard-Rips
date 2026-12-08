@@ -226,9 +226,15 @@ struct ShipmentsView: View {
                     .listRowBackground(Theme.surface)
                 }
             } else if let error {
-                Text(error).foregroundStyle(Theme.textSecondary)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(error).foregroundStyle(Theme.textSecondary)
+                    Button("Try again") { Task { await load() } }.buttonStyle(.secondaryCompact).fixedSize()
+                }
+                .padding(.vertical, 4)
+                .listRowBackground(Theme.surface)
             } else {
-                ProgressView()
+                ProgressView().accessibilityLabel("Loading")
+                    .frame(maxWidth: .infinity).listRowBackground(Color.clear)
             }
         }
         .scrollContentBackground(.hidden)
@@ -240,24 +246,9 @@ struct ShipmentsView: View {
         .task { await load() }
     }
 
-    private func status(_ s: Shipment) -> String {
-        switch s.status {
-        case .requested: "Getting ready"
-        case .shipped: "On its way"
-        case .delivered: "Delivered"
-        case .canceled: "Canceled"
-        }
-    }
+    private func status(_ s: Shipment) -> String { TransactionDetailSheet.status(s.status) }
 
-    private func trackingURL(carrier: String?, number: String) -> URL? {
-        let n = number.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? number
-        switch carrier?.lowercased() {
-        case "ups": return URL(string: "https://www.ups.com/track?tracknum=\(n)")
-        case "usps": return URL(string: "https://tools.usps.com/go/TrackConfirmAction?tLabels=\(n)")
-        case "fedex": return URL(string: "https://www.fedex.com/fedextrack/?trknbr=\(n)")
-        default: return nil
-        }
-    }
+    private func trackingURL(carrier: String?, number: String) -> URL? { ShipmentTracking.url(carrier: carrier, number: number) }
 
     private func load() async {
         do {

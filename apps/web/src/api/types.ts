@@ -214,6 +214,18 @@ export interface WalletTransaction {
   description: string | null;
   amountCents: CentsString;
   createdAt: IsoDate;
+  /** What the row points at. Missing from older APIs. */
+  detail?: WalletRowDetail;
+}
+
+/** GET /wallet's per-row `detail`: ids only for what exists. */
+export interface WalletRowDetail {
+  packName?: string;
+  itemTitle?: string;
+  pullId?: string;
+  shipmentId?: string;
+  depositId?: string;
+  withdrawalId?: string;
 }
 
 export interface Withdrawal {

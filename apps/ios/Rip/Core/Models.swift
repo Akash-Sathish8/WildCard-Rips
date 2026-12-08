@@ -350,6 +350,18 @@ struct WalletTransaction: Codable, Hashable, Sendable, Identifiable {
     let description: String?
     let amountCents: Cents
     let createdAt: Date
+    /// What the row points at (pack, item, pull, shipment...). Older APIs: missing.
+    var detail: WalletRowDetail? = nil
+}
+
+/// GET /wallet's per-row `detail`: ids only for what exists.
+struct WalletRowDetail: Codable, Hashable, Sendable {
+    var packName: String? = nil
+    var itemTitle: String? = nil
+    var pullId: String? = nil
+    var shipmentId: String? = nil
+    var depositId: String? = nil
+    var withdrawalId: String? = nil
 }
 
 /// A category as the apps see it (GET /categories, and with GET /packs): what an item is called,

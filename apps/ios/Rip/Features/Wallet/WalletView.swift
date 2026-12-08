@@ -24,6 +24,7 @@ struct WalletView: View {
                         (stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
                             Button("Add funds") { depositing = true }
                                 .buttonStyle(.primary)
+                                .accessibilityHint(depositsOpen ? "" : "Adding funds opens soon.")
                             Button { Task { await startWithdraw() } } label: {
                                 if checkingId { ProgressView().tint(Theme.textPrimary) } else { Text("Withdraw") }
                             }
@@ -45,34 +46,40 @@ struct WalletView: View {
 
                 Section {
                     if let wallet {
+                        let rows = wallet.transactions.filter { WalletActivity.matches($0, filter) }
                         if wallet.transactions.isEmpty {
                             Text("No activity yet").foregroundStyle(Theme.textTertiary)
+                                .listRowBackground(Theme.surface)
+                        } else if rows.isEmpty {
+                            Text("Nothing here yet").foregroundStyle(Theme.textTertiary)
+                                .listRowBackground(Theme.surface)
                         }
-                        ForEach(wallet.transactions) { tx in
-                            HStack {
-                                Image(systemName: icon(tx.kind))
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .frame(width: 32, height: 32)
-                                    .background(Theme.surfaceRaised, in: .circle)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(tx.description ?? tx.kind).font(.ripSubheadline).foregroundStyle(Theme.textPrimary).lineLimit(1)
-                                    Text(tx.createdAt, format: .relative(presentation: .named)).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
-                                }
-                                Spacer()
-                                Text((tx.amountCents.value > 0 ? "+" : "") + tx.amountCents.formatted)
-                                    .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(tx.amountCents.value > 0 ? Theme.positive : Theme.textPrimary)
-                            }
-                            .listRowBackground(Theme.surface)
+                        ForEach(rows) { tx in
+                            Button { selected = tx } label: { TransactionRow(tx: tx) }
+                                .buttonStyle(.plain)
+                                .listRowBackground(Theme.surface)
+                                .accessibilityHint("Shows the details")
                         }
                     } else if let error {
-                        Text(error).foregroundStyle(Theme.textSecondary)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(error).foregroundStyle(Theme.textSecondary)
+                            Button("Try again") { Task { await load() } }.buttonStyle(.secondaryCompact).fixedSize()
+                        }
+                        .padding(.vertical, 4)
+                        .listRowBackground(Theme.surface)
                     } else {
-                        ProgressView()
+                        ForEach(0..<4, id: \.self) { _ in TransactionRow.placeholder.listRowBackground(Theme.surface) }
                     }
                 } header: {
-                    Text("Activity").eyebrow()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Activity").eyebrow()
+                        let filters = WalletActivity.filters(for: wallet?.transactions ?? [])
+                        if !filters.isEmpty {
+                            FilterChipRow(options: filters.map { ($0, $0.label) }, selection: $filter, inset: 0)
+                                .textCase(nil)
+                                .accessibilityLabel("Show activity")
+                        }
+                    }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -82,7 +89,11 @@ struct WalletView: View {
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
             .task { if Demo.sheet == "deposit", Demo.once("wallet-deposit") { depositing = true } }
-            .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) { DepositSheet() }
+            .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) {
+                DepositSheet()
+            }
+            .sheet(item: $selected) { tx in TransactionDetailSheet(tx: tx, withdrawals: wallet?.withdrawals ?? []) }
+            .task(id: app.route) { consumeRoute() }
             .sheet(isPresented: $withdrawing, onDismiss: { Task { await load() } }) {
                 WithdrawSheet(withdrawable: withdrawable, account: payoutAccount, payoutMode: wallet?.payoutMode)
             }
@@ -102,6 +113,8 @@ struct WalletView: View {
     }
 
     @Environment(\.openURL) private var openURL
+    @AppStorage("wallet.filter") private var filter: WalletActivity.Filter = .all
+    @State private var selected: WalletTransaction?
     @State private var withdrawing = false
     @State private var checkingId = false
     @State private var payoutAccount: PayoutAccountInfo?
@@ -115,13 +128,16 @@ struct WalletView: View {
     private var withdrawable: Cents { wallet?.withdrawableCents ?? .zero }
     private var unplayed: Cents { wallet?.unplayedCents ?? .zero }
 
+    /// No processor yet (PAYMENTS_PROVIDER=none): Add funds says it opens soon. Older APIs: open.
+    private var depositsOpen: Bool { wallet?.depositsEnabled != false }
+
     private var withdrawFooter: String {
         guard let wallet else { return "" }
+        if !depositsOpen { return "Adding funds opens soon." }
         guard wallet.withdrawalsEnabled == true else { return "Withdrawals are paused right now." }
         var parts: [String] = []
         if unplayed > .zero { parts.append("Deposits go to packs first. \(unplayed.formatted) to go before you can withdraw.") }
         if wallet.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
-        if wallet.kycStatus == .pending { parts.append("Tap Withdraw to finish it.") }
         if parts.isEmpty {
             if wallet.payoutMode == "whop" { return "Sent straight to your bank." }
             return manualPayouts ? "Sent by bank transfer once we confirm your details by email." : "Sent to you within a few business days."
@@ -134,6 +150,8 @@ struct WalletView: View {
         do {
             await afterIdentity(try await app.api.startIdentityCheck())
         } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
+            // The sheet asks for what this user lacks, so make sure it's the server's copy.
+            await app.refresh()
             details = DetailsRequest()
         }
     }
@@ -165,12 +183,16 @@ struct WalletView: View {
                 break
             }
             payoutAccount = try await app.api.payoutAccount()
-            if payoutAccount == nil && wallet?.payoutMode != "whop" {
-                // Manual payouts: bank details go by email; coming back reloads the wallet.
-                openURL(try await app.api.payoutAccountLinkURL())
+            if payoutAccount == nil {
+                if wallet?.payoutMode == "whop" {
+                    // Whop: the withdraw sheet asks for the bank first.
+                    withdrawing = true
+                } else {
+                    // Manual payouts: bank details go by email; coming back reloads the wallet.
+                    openURL(try await app.api.payoutAccountLinkURL())
+                }
                 return
             }
-            // Whop: no bank yet, so the withdraw sheet asks for it first.
         } catch {
             idMessage = error.localizedDescription
             return
@@ -200,17 +222,19 @@ struct WalletView: View {
         await load()
     }
 
-    private func icon(_ kind: String) -> String {
-        switch kind {
-        case "deposit": "arrow.down"
-        case "pack_purchase": "square.stack.3d.up"
-        case "buyback": "arrow.uturn.left"
-        case "shipping_fee": "shippingbox"
-        case "shipping_fee_refunded": "arrow.uturn.left"
-        case "withdrawal_requested", "withdrawal_paid": "arrow.up"
-        case "withdrawal_reversed", "withdrawal_returned": "arrow.uturn.down"
-        case "deposit_reversed", "receivable_collected": "arrow.uturn.left"
-        default: "circle"
+    /// A deep link (or Profile's Verify your ID row) asked for a wallet sheet.
+    private func consumeRoute() {
+        switch app.route {
+        case .wallet(sheet: .deposit)?:
+            app.route = nil
+            depositing = true
+        case .wallet(sheet: .verify)?:
+            // Waits for the wallet: the check needs its status.
+            guard let wallet else { return }
+            app.route = nil
+            if wallet.withdrawalsEnabled == true && wallet.kycStatus != .verified { Task { await startWithdraw() } }
+        default:
+            break
         }
     }
 
@@ -218,8 +242,9 @@ struct WalletView: View {
         do {
             let wallet = try await app.api.wallet()
             self.wallet = wallet
-            app.set(balance: wallet.balanceCents)
+            app.noteWallet(wallet)
             error = nil
+            consumeRoute()
         } catch {
             self.error = error.localizedDescription
         }
@@ -278,6 +303,19 @@ struct DepositSheet: View {
     }
 
     var body: some View {
+        switch app.depositsEnabled {
+        case false?: DepositsClosedSheet(title: title)
+        case true?: form
+        case nil:
+            // Not known yet (no wallet loaded this session): ask once.
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 200)
+                .presentationDetents([.height(220)])
+                .task { if let w = try? await app.api.wallet() { app.noteWallet(w) } else { app.assumeDepositsOpen() } }
+        }
+    }
+
+    private var form: some View {
         NavigationStack {
             SheetScaffold(onHeight: { fittedHeight = $0 }) {
                 Group {
@@ -327,7 +365,7 @@ struct DepositSheet: View {
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
                 } else {
-                    Text("Card, Apple Pay or Google Pay.")
+                    Text("Card, Apple Pay or Google Pay. Plus sales tax where it applies.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await submit() } }
@@ -482,4 +520,42 @@ private struct Checkout: Identifiable {
 /// An ID check waiting on the details sheet.
 private struct DetailsRequest: Identifiable {
     let id = UUID()
+}
+
+/// No payment processor yet (the API's PAYMENTS_PROVIDER=none): say so instead of asking for an
+/// amount. Same words as the web's DepositGate.
+struct DepositsClosedSheet: View {
+    var title = "Add funds"
+    @Environment(\.dismiss) private var dismiss
+    @State private var detent: PresentationDetent = .medium
+    @State private var fittedHeight: CGFloat = 320
+
+    var body: some View {
+        NavigationStack {
+            SheetScaffold(onHeight: { fittedHeight = $0 }) {
+                VStack(spacing: 12) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 56, height: 56)
+                        .background(Theme.surfaceRaised, in: .circle)
+                        .accessibilityHidden(true)
+                    Text("Adding funds opens soon")
+                        .font(.ripHeadline)
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("Card payments are almost ready. Until then, look around: every pack, what's in it and its odds are open.")
+                        .font(.ripSubheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 8)
+            } footer: {
+                Button("Got it") { dismiss() }.buttonStyle(.primary)
+            }
+            .sheetChrome(title, role: .task) { dismiss() }
+        }
+        .fittedDetent(fittedHeight, selection: $detent)
+    }
 }

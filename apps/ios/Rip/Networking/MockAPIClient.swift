@@ -380,13 +380,15 @@ final class MockAPIClient: APIClient {
         guard balance >= fee else {
             throw APIError.server(status: 402, code: "INSUFFICIENT_FUNDS", message: "Not enough balance for shipping.")
         }
+        let shipmentId = UUID().uuidString.lowercased()
         if fee > .zero {
             balance = balance - fee
-            transactions.append(WalletTransaction(id: UUID().uuidString, kind: "shipping_fee", description: "Shipping", amountCents: Cents(-fee.value), createdAt: now()))
+            transactions.append(WalletTransaction(id: UUID().uuidString, kind: "shipping_fee", description: "Shipping", amountCents: Cents(-fee.value), createdAt: now(),
+                                                  detail: WalletRowDetail(itemTitle: pull.item.title, pullId: pullId, shipmentId: shipmentId)))
         }
         pulls[pullId]?.view = copy(stored.view, status: .shipRequested)
         let shipment = Shipment(
-            id: UUID().uuidString.lowercased(), pullId: pullId, status: .requested, feeCents: fee,
+            id: shipmentId, pullId: pullId, status: .requested, feeCents: fee,
             address: ShipAddress(recipientName: name, line1: addr.line1, line2: addr.line2, city: addr.city, region: addr.region, postalCode: addr.postalCode),
             carrier: nil, trackingNumber: nil, createdAt: now(), shippedAt: nil, deliveredAt: nil,
             item: ShipmentItem(title: pull.item.title, imageUrl: pull.item.imageUrl)
@@ -495,10 +497,12 @@ final class MockAPIClient: APIClient {
         let fragrance = itemFor(itemId: draw.selectedItemId, pack: pack)
         balance = balance - price
         unplayed = unplayed > price ? unplayed - price : .zero
-        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "pack_purchase", description: "\(pack.name) pack", amountCents: Cents(-price.value), createdAt: now()))
-
         let pullId = UUID().uuidString.lowercased()
         let card = MockCatalog.card(for: fragrance, id: "\(draw.selectedItemId)")
+        transactions.append(WalletTransaction(
+            id: UUID().uuidString, kind: "pack_purchase", description: "\(pack.name) pack", amountCents: Cents(-price.value), createdAt: now(),
+            detail: WalletRowDetail(packName: pack.name, itemTitle: card.title, pullId: pullId)
+        ))
         let created = now()
         let proof = FairnessProof(
             serverSeedHash: FairnessVerifier.sha256Hex(serverSeed), clientSeed: clientSeed, nonce: usedNonce,
@@ -531,7 +535,8 @@ final class MockAPIClient: APIClient {
         }
         let amount = current.buyback.offerCents
         balance = balance + amount
-        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "buyback", description: "Sold \(stored.view.item.title)", amountCents: amount, createdAt: now()))
+        transactions.append(WalletTransaction(id: UUID().uuidString, kind: "buyback", description: "Sell-back", amountCents: amount, createdAt: now(),
+                                              detail: WalletRowDetail(itemTitle: stored.view.item.title, pullId: pullId)))
         pulls[pullId]?.view = copy(stored.view, status: .sold, soldFor: amount)
         let res = SellResponse(pull: refreshed(pullId)!, balanceCents: balance, soldForCents: amount)
         sold[idempotencyKey] = res

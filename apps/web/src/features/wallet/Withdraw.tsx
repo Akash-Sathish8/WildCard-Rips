@@ -105,6 +105,12 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
         setOutcome({ kind: res.withdrawal.status === 'paid' ? 'sent' : 'requested' });
       }
     } catch (e) {
+      // The bank was removed elsewhere: ask for it again (iOS does the same).
+      if (e instanceof ApiError && e.code === 'PAYOUT_ACCOUNT_REQUIRED' && automatic) {
+        setAccount(null);
+        setEditing(true);
+        return;
+      }
       // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
       if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
       setError(message(e));
@@ -146,10 +152,10 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <BankIcon size={18} />
           <span className="t-subheadline" style={{ flex: 1 }} data-testid="withdraw-destination">
-            {account?.label ?? 'Bank transfer'}
+            {account?.label ?? 'No bank added'}
           </span>
-          <button type="button" className="t-subheadline" disabled={working || outcome !== null} onClick={() => void changeAccount()}>
-            Change
+          <button type="button" className="t-subheadline wd-change" disabled={working || outcome !== null} onClick={() => void changeAccount()}>
+            {account ? 'Change' : 'Add'}
           </button>
         </div>
         <input

@@ -382,3 +382,31 @@ export function GlassButton({
     </button>
   );
 }
+
+/**
+ * A row of filter chips, one selected (iOS FilterChipRow): Vault categories, wallet activity,
+ * collection. The capsule is 32px, the hit area 44px.
+ */
+export function ChipRow<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  className,
+}: {
+  options: readonly { id: T; label: string }[];
+  value: T;
+  onChange: (id: T) => void;
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div className={`chip-row ${className ?? ''}`} role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className="chip" onClick={() => onChange(o.id)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}

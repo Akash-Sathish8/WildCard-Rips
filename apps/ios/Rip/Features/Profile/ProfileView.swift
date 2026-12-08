@@ -28,13 +28,34 @@ struct ProfileView: View {
                             if displayName != app.user?.email {
                                 Text(app.user?.email ?? "").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                             }
-                            // Only a status worth knowing; "not verified" before any withdrawal is just noise.
-                            if let kycLabel {
-                                Text(kycLabel).font(.ripFootnote).foregroundStyle(Theme.textTertiary)
+                            // Identity only matters for withdrawals: shown while they're on.
+                            if withdrawalsOn, app.user?.kycStatus == .verified {
+                                Text("Identity verified").font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             }
                         }
                     }
                     .listRowBackground(Theme.surface)
+                    if withdrawalsOn, let status = app.user?.kycStatus, status != .verified {
+                        Button { app.route = .wallet(sheet: .verify) } label: {
+                            Label {
+                                HStack {
+                                    Text("Verify your ID")
+                                    Spacer()
+                                    if status != .none {
+                                        Text(status == .pending ? "In review" : "Needs attention").foregroundStyle(Theme.textTertiary)
+                                    }
+                                    Image(systemName: "chevron.forward")
+                                        .font(.body.weight(.semibold))
+                                        .imageScale(.small)
+                                        .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                                        .padding(.trailing, 2)
+                                        .accessibilityHidden(true)
+                                }
+                            } icon: { Image(systemName: "checkmark.shield") }
+                        }
+                        .foregroundStyle(Theme.textPrimary)
+                        .listRowBackground(Theme.surface)
+                    }
                 }
 
                 Section {
@@ -135,6 +156,11 @@ struct ProfileView: View {
                 case .shipments: ShipmentsView()
                 }
             }
+            .task {
+                // Whether withdrawals are on decides the ID rows; the wallet says.
+                if app.withdrawalsEnabled == nil, let w = try? await app.api.wallet() { app.noteWallet(w) }
+            }
+            .onChange(of: app.route, initial: true) { consumeRoute() }
             .onAppear {
                 if Demo.screen == "fairness", path.isEmpty { path.append(ProfileRoute.fairness) }
                 if Demo.screen == "username", path.isEmpty { path.append(ProfileRoute.username) }
@@ -170,12 +196,19 @@ struct ProfileView: View {
         return "\(a.city), \(a.region)"
     }
 
-    private var kycLabel: String? {
-        switch app.user?.kycStatus {
-        case .verified: "Identity verified"
-        case .pending: "Verification in review"
-        case .rejected: "Verification needs attention"
-        default: nil
+    private var withdrawalsOn: Bool { app.withdrawalsEnabled == true }
+
+    /// A link to a profile page (deep link, How it works from elsewhere).
+    private func consumeRoute() {
+        guard case let .profile(page)? = app.route else { return }
+        app.route = nil
+        switch page {
+        case .fairness?: path = NavigationPath([ProfileRoute.fairness])
+        case .shipments?: path = NavigationPath([ProfileRoute.shipments])
+        case .username?: path = NavigationPath([ProfileRoute.username])
+        case .address?: editingAddress = true
+        case .howItWorks?: showHowItWorks = true
+        case nil: path = NavigationPath()
         }
     }
 

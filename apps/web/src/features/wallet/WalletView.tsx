@@ -8,7 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Compone
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
 import type { Wallet, WalletTransaction } from '../../api/types';
-import { PrimaryButton, SecondaryButton } from '../../design/components';
+import { ChipRow, PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { relativeTime } from '../../lib/rules';
@@ -27,6 +27,8 @@ import { Alert, openHosted } from './ui';
 import { WithdrawSheet } from './Withdraw';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
 import { missingDetails, type IdentityDetail } from './identityDetails';
+import { TransactionDetailSheet, signedMoney } from './TransactionDetail';
+import { activityFilters, activitySubject, activityTitle, matchesFilter, type ActivityFilter } from '../../lib/walletActivity';
 import './wallet.css';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
@@ -59,6 +61,22 @@ export default function WalletView() {
   const [idMessage, setIdMessage] = useState<string | null>(null);
   // The ID check needs details sign-up skipped: ask for them, then run it again.
   const [details, setDetails] = useState<{ missing: IdentityDetail[] } | null>(null);
+  const [selected, setSelected] = useState<WalletTransaction | null>(null);
+  const [filter, setFilterState] = useState<ActivityFilter>(() => {
+    try {
+      return (localStorage.getItem('wallet.filter') as ActivityFilter | null) ?? 'all';
+    } catch {
+      return 'all';
+    }
+  });
+  const setFilter = (f: ActivityFilter) => {
+    setFilterState(f);
+    try {
+      localStorage.setItem('wallet.filter', f);
+    } catch {
+      /* private mode */
+    }
+  };
 
   // `?sheet=deposit` opens Add funds once (a deep link, or Try again after a failed payment);
   // the sheet's own history entry makes Back close it.
@@ -210,20 +228,43 @@ export default function WalletView() {
         <h2 className="eyebrow ig-header" id="wallet-activity">
           Activity
         </h2>
+        {wallet && activityFilters(wallet.transactions).length > 0 && (
+          <ChipRow className="wallet-filters" label="Show activity" options={activityFilters(wallet.transactions)} value={filter} onChange={setFilter} />
+        )}
         <div className="ig-section" style={{ marginTop: 9.33 }}>
           {wallet ? (
             <ul className="wallet-tx-list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-              {wallet.transactions.length === 0 && <li className="ig-message tertiary">No activity yet</li>}
-              {wallet.transactions.map((tx) => (
-                <TransactionRow key={tx.id} tx={tx} />
-              ))}
+              {wallet.transactions.length === 0 ? (
+                <li className="ig-message tertiary">No activity yet</li>
+              ) : (
+                !wallet.transactions.some((t) => matchesFilter(t, filter)) && <li className="ig-message tertiary">Nothing here yet</li>
+              )}
+              {wallet.transactions
+                .filter((t) => matchesFilter(t, filter))
+                .map((tx) => (
+                  <TransactionRow key={tx.id} tx={tx} onOpen={() => setSelected(tx)} />
+                ))}
             </ul>
           ) : error ? (
-            <p className="ig-message" style={{ margin: 0 }}>{error}</p>
-          ) : (
-            <div className="ig-loading">
-              <span className="spinner" role="status" aria-label="Loading" />
+            <div className="ig-message wallet-error">
+              <p style={{ margin: 0 }}>{error}</p>
+              <SecondaryButton compact onClick={() => void load()}>
+                Try again
+              </SecondaryButton>
             </div>
+          ) : (
+            <ul className="wallet-tx-list" aria-busy="true" aria-label="Loading" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+              {[0, 1, 2, 3].map((i) => (
+                <li key={i} className="ig-row wallet-tx-skeleton" aria-hidden="true">
+                  <span className="wallet-tx-icon" />
+                  <span className="ig-row-text">
+                    <span className="sk sk-title" />
+                    <span className="sk sk-sub" />
+                  </span>
+                  <span className="sk sk-amount" />
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </section>
@@ -258,38 +299,31 @@ export default function WalletView() {
             .finally(() => setCheckingId(false));
         }}
       />
+      <TransactionDetailSheet tx={selected} withdrawals={wallet?.withdrawals ?? []} onClose={() => setSelected(null)} />
       <Alert title="Withdraw" message={idMessage} onDismiss={() => setIdMessage(null)} />
     </main>
   );
 }
 
-/** Activity row titles, item first: "Added funds", "<Pack> pack" (when the data names the pack). */
-function txTitle(tx: WalletTransaction): string {
-  if (tx.kind === 'deposit') return 'Added funds';
-  if (tx.kind === 'pack_purchase') {
-    const pack = (tx as WalletTransaction & { packName?: string | null }).packName;
-    if (pack) return `${pack} pack`;
-  }
-  return tx.description ?? tx.kind;
-}
-
-function TransactionRow({ tx }: { tx: WalletTransaction }) {
+function TransactionRow({ tx, onOpen }: { tx: WalletTransaction; onOpen: () => void }) {
   const Icon = ICONS[tx.kind] ?? CircleIcon;
   const amount = cents(tx.amountCents);
+  const subject = activitySubject(tx);
   return (
-    <li className="ig-row" style={{ '--sep-inset': '56px' } as CSSProperties}>
-      <span className="wallet-tx-icon">
-        <Icon size={18} strokeWidth={2} />
-      </span>
-      <span className="ig-row-text">
-        <span className="t-subheadline">{txTitle(tx)}</span>
-        <time className="t-footnote tertiary" dateTime={tx.createdAt}>
-          {relativeTime(tx.createdAt)}
-        </time>
-      </span>
-      <span className={`wallet-tx-amount ${amount > 0n ? 'positive' : ''}`}>
-        {(amount > 0n ? '+' : '') + formatMoney(amount)}
-      </span>
+    <li style={{ '--sep-inset': '56px' } as CSSProperties} className="wallet-tx-item">
+      <button type="button" className="ig-row" onClick={onOpen}>
+        <span className="wallet-tx-icon" aria-hidden="true">
+          <Icon size={18} strokeWidth={2} />
+        </span>
+        <span className="ig-row-text">
+          <span className="t-subheadline">{activityTitle(tx)}</span>
+          <span className="t-footnote tertiary">
+            {subject && <>{subject} · </>}
+            <time dateTime={tx.createdAt}>{relativeTime(tx.createdAt)}</time>
+          </span>
+        </span>
+        <span className={`wallet-tx-amount ${amount > 0n ? 'positive' : ''}`}>{signedMoney(tx.amountCents)}</span>
+      </button>
     </li>
   );
 }

@@ -529,3 +529,43 @@
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------- Filter chips (ChipRow) */
+
+.chip-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chip-row::-webkit-scrollbar {
+  display: none;
+}
+.chip {
+  position: relative;
+  flex: none;
+  height: 32px;
+  margin-block: 6px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background-color 160ms var(--ease-out, ease-out), color 160ms var(--ease-out, ease-out);
+}
+/* 44px to tap, 32px to see. */
+.chip::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.chip[aria-checked='true'] {
+  color: var(--text-primary);
+  background: var(--line);
+}
+.chip:focus-visible {
+  outline: 2px solid var(--positive);
+  outline-offset: 2px;
+}

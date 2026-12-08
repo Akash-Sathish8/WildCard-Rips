@@ -44,6 +44,7 @@ struct WithdrawSheet: View {
                     Spacer()
                     Button(account == nil ? "Add" : "Change") { Task { await changeAccount() } }
                         .font(.ripSubheadline)
+                        .frame(minWidth: 44, minHeight: 44)
                         .disabled(working || sent != nil)
                 }
                 TextField("Amount", text: $text)
@@ -56,7 +57,7 @@ struct WithdrawSheet: View {
                     Text(error).font(.ripFootnote).foregroundStyle(Theme.negative)
                 } else if !text.isEmpty && amount < Cents(1_000) {
                     Text("Minimum $10.00").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
-                } else if let quote, quote.feeCents > .zero, sent == nil {
+                } else if let quote, sent == nil {
                     Text("\(quote.feeCents.formatted) transfer fee. You receive \(quote.receiveCents.formatted).")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
@@ -65,7 +66,7 @@ struct WithdrawSheet: View {
                 if let sent {
                     Text(sent == .paid
                         ? "Sent. It usually reaches your bank in 1–3 business days."
-                        : whop ? "Requested. We'll send it shortly." : "Requested. We'll send it within a few business days.")
+                        : "Requested. We'll send it within a few business days.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
@@ -121,7 +122,7 @@ struct WithdrawSheet: View {
                 // Whop turned the transfer down; the money is back in the balance.
                 key = IdempotencyKey.make("withdraw")
                 Haptics.shared.error()
-                error = "That transfer didn't go through. Check your bank details and try again."
+                error = "Your bank turned the transfer down, so the money is back in your balance. Check your bank details."
                 return
             }
             Haptics.shared.success()
@@ -129,6 +130,8 @@ struct WithdrawSheet: View {
         } catch let failure as APIError where failure.code == "PAYOUT_ACCOUNT_REQUIRED" {
             addingBank = true
         } catch {
+            // A definite refusal changed nothing, so the next try is a new request.
+            if (error as? APIError)?.isDefiniteRefusal == true { key = IdempotencyKey.make("withdraw") }
             Haptics.shared.error()
             self.error = error.localizedDescription
         }

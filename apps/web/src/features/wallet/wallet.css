@@ -226,44 +226,6 @@ button.ig-row:active:not(:disabled) {
   white-space: nowrap;
 }
 
-/* ---------------------------------------------------------------- Alert (SwiftUI .alert) */
-
-.ios-alert-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgb(0 0 0 / 0.2);
-  animation: fade-in var(--dur-fade) var(--ease-fade);
-}
-.ios-alert {
-  width: 100%;
-  max-width: 300px;
-  padding: 22px 20px 16px;
-  border-radius: 34px;
-  background: var(--surface);
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.18);
-  text-align: center;
-}
-.ios-alert h2 {
-  margin: 0 0 6px;
-  font-size: var(--text-headline);
-  line-height: var(--lh-headline);
-  font-weight: 600;
-}
-.ios-alert p {
-  margin: 0 0 18px;
-  font-size: var(--text-subheadline);
-  line-height: var(--lh-subheadline);
-  color: var(--text-secondary);
-}
-.ios-alert .btn {
-  min-height: 48px;
-  border-radius: 999px;
-}
-
 /* ---------------------------------------------------------------- Back from Whop's checkout */
 
 .wallet-return {
@@ -381,4 +343,113 @@ button.ig-row:active:not(:disabled) {
   display: grid;
   place-items: center;
   min-height: 320px;
+}
+
+/* ---------------------------------------------------------------- Activity: filters, rows, details */
+
+.wallet-filters {
+  margin: 6px calc(-1 * var(--margin, 16px)) 0;
+  padding-inline: var(--margin, 16px);
+}
+/* Rows are buttons inside list items: the separator belongs to the item. */
+.wallet-tx-item {
+  position: relative;
+}
+.wallet-tx-item + .wallet-tx-item::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--sep-inset, 16px);
+  right: 16px;
+  height: 1px;
+  background: var(--ios-separator);
+  z-index: 1;
+}
+.wallet-tx-item .ig-row {
+  cursor: pointer;
+}
+.wallet-tx-item .ig-row:focus-visible {
+  outline: 2px solid var(--positive);
+  outline-offset: -2px;
+}
+.wallet-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+/* Skeleton rows while the wallet loads. */
+.wallet-tx-skeleton .sk {
+  display: block;
+  border-radius: 999px;
+  background: var(--surface-raised);
+}
+.sk-title {
+  width: 120px;
+  height: 10px;
+  margin-bottom: 6px;
+}
+.sk-sub {
+  width: 72px;
+  height: 8px;
+}
+.sk-amount {
+  width: 56px;
+  height: 10px;
+}
+.tx-detail-hero {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 0 16px;
+  text-align: center;
+}
+.tx-detail-hero p {
+  margin: 0;
+}
+.tx-detail-amount {
+  font-variant-numeric: tabular-nums;
+}
+.tx-detail-amount.positive {
+  color: var(--positive);
+}
+.tx-detail-facts {
+  margin: 0;
+}
+.tx-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  align-items: center;
+  padding: 10px 16px;
+  font-size: var(--text-subheadline);
+}
+.tx-fact + .tx-fact {
+  box-shadow: inset 0 1px 0 var(--ios-separator);
+}
+.tx-fact dt {
+  color: var(--text-secondary);
+}
+.tx-fact dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text-primary);
+}
+.tx-fact a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tx-proof {
+  margin-top: 12px;
+}
+.tx-chevron {
+  color: var(--text-tertiary);
+  font-size: 20px;
+}
+.tx-ref {
+  margin: 14px 0 0;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }

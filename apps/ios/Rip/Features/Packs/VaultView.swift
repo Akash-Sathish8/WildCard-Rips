@@ -95,20 +95,15 @@ struct VaultView: View {
         .padding(.top, 12)
         .animation(Motion.standard, value: category)
         .animation(Motion.standard, value: audience)
+        // A remembered category that's gone (or has no packs for this audience) falls back to All.
+        .onChange(of: sections.map(\.category.id), initial: true) { _, ids in
+            if category != "all" && !ids.contains(category) { category = "all" }
+        }
     }
 
     private func chip(_ label: String, id: String) -> some View {
-        Button { category = id } label: {
-            Text(label)
-                .font(.ripSubheadline.weight(.medium))
-                .foregroundStyle(category == id ? Theme.textPrimary : Theme.textSecondary)
-                .padding(.horizontal, 14).frame(minHeight: 32)
-                .background(Capsule().fill(category == id ? Theme.line : Theme.surfaceRaised))
-                .overlay(Capsule().strokeBorder(Theme.line))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(category == id ? [.isSelected] : [])
-        .hapticFeedback(.selection, trigger: category == id)
+        FilterChip(label: label, selected: category == id) { category = id }
+            .sensoryFeedback(.selection, trigger: category == id)
     }
 
     private func card(_ p: PackSummary, category c: Category) -> some View {

@@ -28,6 +28,33 @@ final class AppModel {
     /// Whether packs of this category can be opened: only fragrances so far (the API refuses the rest).
     func rippable(_ categoryId: String?) -> Bool { categories.first { $0.id == categoryId }?.rippable != false }
 
+    /// A place a link asked to open (AppRoute). MainTabs switches to its tab; the screen that owns it
+    /// opens it and sets this back to nil.
+    var route: AppRoute?
+
+    /// False while there's no payment processor (Add funds opens soon); nil until a wallet loads.
+    private(set) var depositsEnabled: Bool?
+    /// Withdrawals switched on server-side; nil until a wallet loads. Profile shows ID status only then.
+    private(set) var withdrawalsEnabled: Bool?
+
+    /// Keep what the app shows everywhere in step with a fresh wallet.
+    /// The wallet couldn't be loaded: let the deposit sheet try (the server has the last word).
+    func assumeDepositsOpen() { if depositsEnabled == nil { depositsEnabled = true } }
+
+    func noteWallet(_ wallet: WalletResponse) {
+        set(balance: wallet.balanceCents)
+        depositsEnabled = wallet.depositsEnabled ?? true
+        withdrawalsEnabled = wallet.withdrawalsEnabled ?? false
+    }
+
+    /// A universal link or `wildcardrips://` link: true when it's one of ours (it's opened).
+    @discardableResult
+    func open(_ url: URL) -> Bool {
+        guard let route = AppRoute(url: url) else { return false }
+        self.route = route
+        return true
+    }
+
     init(api: APIClient) {
         self.api = api
     }

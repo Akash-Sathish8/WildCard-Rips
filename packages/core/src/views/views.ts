@@ -475,22 +475,49 @@ export function walletRowTitle(kind: string, description: string | null, packNam
   return description;
 }
 
+/** What a wallet row points at, so the apps can name it and link to it. Ids only for what exists. */
+export interface WalletRowDetail {
+  packName?: string;
+  itemTitle?: string;
+  pullId?: string;
+  shipmentId?: string;
+  depositId?: string;
+  withdrawalId?: string;
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
+
 export async function getWallet(ctx: CoreContext, userId: string, limit = 50) {
   const [balance, history] = await Promise.all([getUserCashBalance(ctx.db, userId), getUserCashHistory(ctx.db, userId, limit)]);
-  const packIds = [...new Set(history.map((h) => h.metadata?.packId).filter((id): id is string => typeof id === 'string'))];
-  const names = new Map(
-    packIds.length
-      ? (await ctx.db.select({ id: schema.packs.id, name: schema.packs.name }).from(schema.packs).where(inArray(schema.packs.id, packIds))).map((p) => [p.id, p.name])
-      : [],
-  );
+  const packIds = [...new Set(history.map((h) => str(h.metadata?.packId)).filter((id): id is string => !!id))];
+  const itemIds = [...new Set(history.map((h) => str(h.metadata?.itemId)).filter((id): id is string => !!id))];
+  const [packRows, itemRows] = await Promise.all([
+    packIds.length ? ctx.db.select({ id: schema.packs.id, name: schema.packs.name }).from(schema.packs).where(inArray(schema.packs.id, packIds)) : [],
+    itemIds.length ? ctx.db.select({ id: schema.items.id, title: schema.items.title }).from(schema.items).where(inArray(schema.items.id, itemIds)) : [],
+  ]);
+  const names = new Map(packRows.map((p) => [p.id, p.name]));
+  const titles = new Map(itemRows.map((i) => [i.id, i.title]));
   return {
     balanceCents: balance.toString(),
-    transactions: history.map((h) => ({
-      id: h.transactionId,
-      kind: h.kind,
-      description: walletRowTitle(h.kind, h.description, typeof h.metadata?.packId === 'string' ? names.get(h.metadata.packId) : undefined),
-      amountCents: h.amount.toString(),
-      createdAt: h.createdAt.toISOString(),
-    })),
+    transactions: history.map((h) => {
+      const m = h.metadata ?? {};
+      const packName = str(m.packId) ? names.get(m.packId as string) : undefined;
+      const itemTitle = str(m.itemId) ? titles.get(m.itemId as string) : undefined;
+      const detail: WalletRowDetail = {};
+      if (packName) detail.packName = packName;
+      if (itemTitle) detail.itemTitle = itemTitle;
+      for (const k of ['pullId', 'shipmentId', 'depositId', 'withdrawalId'] as const) {
+        const v = str(m[k]);
+        if (v) detail[k] = v;
+      }
+      return {
+        id: h.transactionId,
+        kind: h.kind,
+        description: walletRowTitle(h.kind, h.description, packName),
+        amountCents: h.amount.toString(),
+        createdAt: h.createdAt.toISOString(),
+        detail,
+      };
+    }),
   };
 }

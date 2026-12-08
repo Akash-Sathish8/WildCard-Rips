@@ -469,6 +469,10 @@ describe('sell-back and vault', () => {
     // Rows say what the buttons say: the pack by name, and "Added funds".
     expect(wallet.transactions[0]!.description).toMatch(/ pack$/);
     expect(wallet.transactions[1]!.description).toBe('Added funds');
+    // Each row says what it points at, so the apps can name it and link to it.
+    expect(wallet.transactions[0]!.detail).toMatchObject({ pullId, packName: expect.any(String), itemTitle: expect.any(String) });
+    expect(wallet.transactions[1]!.detail).toMatchObject({ depositId: expect.any(String) });
+    expect(wallet.transactions[1]!.detail.pullId).toBeUndefined();
   });
 
   it('a sold copy goes back to inventory; the pool keeps every unit', async () => {

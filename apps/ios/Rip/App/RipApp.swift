@@ -40,7 +40,16 @@ struct RipApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .task { await model.bootstrap() }
+                .task {
+                    await model.bootstrap()
+                    #if DEBUG
+                    // DEMO_OPEN_URL: a link opened at launch, as a tapped universal link would be.
+                    if let link = Demo.value("DEMO_OPEN_URL").flatMap(URL.init(string:)) {
+                        try? await Task.sleep(for: .milliseconds(800))
+                        _ = model.open(link)
+                    }
+                    #endif
+                }
                 .onOpenURL { url in
                     // Back from a checkout or ID page opened in Safari: show the new state.
                     if CheckoutReturn.matches(url) { model.holdingsChanged(); return }

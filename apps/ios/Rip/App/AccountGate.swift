@@ -208,8 +208,6 @@ struct SignedOutTab: View {
     @Environment(AppModel.self) private var app
     @Environment(\.requireAccount) private var requireAccount
     @State private var showHowItWorks = false
-    /// Someone's shelves from a shared link: public, so no account needed.
-    @State private var collector: CollectorRoute?
 
     var body: some View {
         NavigationStack {
@@ -244,17 +242,14 @@ struct SignedOutTab: View {
                     HowItWorksView(presentation: .sheet) { showHowItWorks = false }
                 }
             }
-            .navigationDestination(item: $collector) { PublicCollectionView(username: $0.username) }
             .onChange(of: app.route, initial: true) { consumeRoute() }
         }
     }
 
-    /// Signed out, a link to someone's shelves opens them; How it works opens on Profile.
+    /// Signed out, How it works opens on Profile. Other links wait for sign-in (public collections
+    /// need an account too: GET /users/:username/collection), then their screen opens them.
     private func consumeRoute() {
         switch (kind, app.route) {
-        case let (.collection, .collection(_, name?)):
-            app.route = nil
-            if Username.formatProblem(name) == nil { collector = CollectorRoute(username: Username.normalize(name)) }
         case (.profile, .profile(.howItWorks?)):
             app.route = nil
             showHowItWorks = true

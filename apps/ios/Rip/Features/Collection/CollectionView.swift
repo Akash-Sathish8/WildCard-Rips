@@ -250,7 +250,7 @@ struct CollectionItemSheet: View {
                     Button("Sell back \(pull.buyback.offerCents.formatted)") { Task { await sell() } }
                         .buttonStyle(.primary(loading: selling))
                         .disabled(!pull.buyback.available || selling)
-                    Button("Ship it") { shipping = true }
+                    Button { shipping = true } label: { Text("Ship it").padding(.horizontal, typeSize < .xxLarge ? 18 : 0) }
                         .buttonStyle(.secondary)
                         .disabled(pull.status != .vaulted && pull.status != .revealed)
                         .fixedSize(horizontal: typeSize < .xxLarge, vertical: false)

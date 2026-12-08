@@ -108,7 +108,6 @@ struct SharePullCard: View {
             .padding(.top, 24)
 
             ZStack {
-                RadialGradient(colors: [tint.opacity(0.42), tint.opacity(0.08), .clear], center: .center, startRadius: 0, endRadius: 190)
                 if let photo {
                     Image(uiImage: photo)
                         .resizable()
@@ -147,7 +146,13 @@ struct SharePullCard: View {
                 .padding(.bottom, 22)
         }
         .frame(width: 360, height: 450)
-        .background(Theme.stage)
+        .background {
+            ZStack {
+                Theme.stage
+                // The rarity's light behind the bottle, fading out well before the edges.
+                RadialGradient(colors: [tint.opacity(0.42), tint.opacity(0.08), .clear], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 200)
+            }
+        }
         .environment(\.colorScheme, .dark)
     }
 }

@@ -94,7 +94,6 @@ enum AppRoute: Equatable, Sendable {
         switch self {
         case .packs, .pack: false
         case .profile(.howItWorks?): false
-        case .collection(_, _?): false
         default: true
         }
     }

@@ -66,8 +66,10 @@
 .collection-header > * {
   line-height: normal;
 }
+/* The value, in the display face: what the shelves are worth, first. */
 .collection-value {
-  letter-spacing: 0;
+  font: 400 46px / 1.05 var(--font-display);
+  letter-spacing: 0.01em;
 }
 /* Category chips and Sort: one row that wraps; the select is the system's own menu. */
 .collection-controls {
@@ -227,24 +229,6 @@
 }
 .cx-error-state p {
   margin: 0;
-}
-
-/* Wide screens: the content column, six to eight bottles a shelf. */
-@media (min-width: 768px) {
-  .collection {
-    padding: calc(var(--desk-toolbar-top) + 56px) 24px 64px;
-  }
-  .collection-title,
-  .collection-header {
-    margin-left: 0;
-    padding-left: 0;
-  }
-  .collection-toolbar {
-    position: absolute;
-    top: var(--desk-toolbar-top);
-    left: max(24px, calc((100vw - 1120px) / 2 + 24px));
-    right: max(24px, calc((100vw - 1120px) / 2 + 24px));
-  }
 }
 
 /* The item sheet. */

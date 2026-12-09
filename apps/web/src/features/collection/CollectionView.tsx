@@ -22,6 +22,8 @@ import { ARIcon, SearchIcon, ShareIcon, WalletBifoldIcon } from './icons';
 import { canQuickLook, viewShelfInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import './collection.css';
+import '../../surface/desk/desk-collection.css';
+import { useSurface } from '../../surface/surface';
 import { countOf, useCategories, useNoun } from '../../lib/categories';
 import { categoriesIn, filterPulls, isSort, remember, remembered, sortPulls, SORTS, type CollectionSort } from '../../lib/collectionSort';
 
@@ -156,6 +158,7 @@ export default function CollectionView() {
     }
   };
   const total = holdings?.total ?? 0n;
+  const desk = useSurface() === 'desk';
   // One metrics object per size: every shelf canvas redraws when it changes, so not per render.
   const metrics = useMemo(() => (size.width > 0 ? new ShelfMetrics(size.width, perShelfFor(size.viewport)) : null), [size.width, size.viewport]);
 
@@ -171,10 +174,13 @@ export default function CollectionView() {
             <ARIcon />
           </GlassButton>
         )}
-        <GlassButton className="cx-glass-balance" aria-label={`Balance ${formatMoney(app.balance)}. Add funds`} onClick={() => setAddingFunds(true)}>
-          <WalletBifoldIcon />
-          <span>{formatMoney(app.balance)}</span>
-        </GlassButton>
+        {/* On desk the balance lives in the top bar (surface/desk/DeskAccount). */}
+        {desk ? null : (
+          <GlassButton className="cx-glass-balance" aria-label={`Balance ${formatMoney(app.balance)}. Add funds`} onClick={() => setAddingFunds(true)}>
+            <WalletBifoldIcon />
+            <span>{formatMoney(app.balance)}</span>
+          </GlassButton>
+        )}
       </div>
       <main className="collection">
         <h1 className="page-title collection-title">Collection</h1>

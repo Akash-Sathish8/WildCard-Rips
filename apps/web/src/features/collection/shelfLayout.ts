@@ -11,6 +11,7 @@ export const MINIMUM_SHELVES = 3;
 
 /** Bottles per shelf for a wall this wide: 4 on phones, 6 to 8 from 768px. */
 export function perShelfFor(viewportWidth: number): number {
+  if (viewportWidth >= 1280) return 10;
   if (viewportWidth >= 1024) return 8;
   if (viewportWidth >= 768) return 6;
   return PER_SHELF_PHONE;

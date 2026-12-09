@@ -1,0 +1,72 @@
+/*
+ * The Collection tab, desk (CollectionView.tsx): a gallery. One header line (the title and the
+ * value, big, on the left; the filters, Sort and search on the right), then the shelves the full
+ * width of the room, ten bottles a shelf on a laptop.
+ */
+[data-surface='desk'] .collection {
+  max-width: 1320px;
+  padding: calc(var(--desk-bar) + 36px) 40px 72px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title tools'
+    'head head'
+    'shelves shelves';
+  align-items: end;
+}
+[data-surface='desk'] .collection-title {
+  grid-area: title;
+  margin: 0;
+}
+[data-surface='desk'] .collection-header {
+  grid-area: head;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'eyebrow eyebrow controls'
+    'value count controls'
+    'nudge nudge controls';
+  align-items: baseline;
+  column-gap: 14px;
+  row-gap: 4px;
+  padding: 6px 0 0;
+}
+[data-surface='desk'] .collection-header > .eyebrow {
+  grid-area: eyebrow;
+}
+[data-surface='desk'] .collection-value {
+  grid-area: value;
+  font: 400 64px / 1 var(--font-display);
+  letter-spacing: 0.01em;
+}
+[data-surface='desk'] .collection-header > .t-footnote {
+  grid-area: count;
+}
+[data-surface='desk'] .collection-controls {
+  grid-area: controls;
+  align-self: end;
+  justify-content: flex-end;
+  width: auto;
+  margin: 0;
+}
+[data-surface='desk'] .collection-controls .chip-row {
+  flex: 0 1 auto;
+}
+[data-surface='desk'] .collection-username-nudge {
+  grid-area: nudge;
+  justify-self: start;
+}
+[data-surface='desk'] .collection-shelves {
+  grid-area: shelves;
+  margin-top: 28px;
+}
+
+/* Search (and AR): at the right of the title line, where the balance was. */
+[data-surface='desk'] .collection-toolbar {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--desk-bar) + 36px);
+  left: auto;
+  right: max(40px, calc((100vw - 1320px) / 2 + 40px));
+  gap: 8px;
+}

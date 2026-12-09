@@ -39,7 +39,8 @@ describe('ShelfLayout', () => {
   it('holds 4 on phones and 6 to 8 on wide screens', () => {
     expect(perShelfFor(402)).toBe(4);
     expect(perShelfFor(768)).toBe(6);
-    expect(perShelfFor(1440)).toBe(8);
+    expect(perShelfFor(1024)).toBe(8);
+    expect(perShelfFor(1440)).toBe(10);
   });
 
   it('the shelves scale with their width', () => {

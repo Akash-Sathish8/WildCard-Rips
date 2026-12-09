@@ -66,8 +66,6 @@
   overflow: hidden;
 }
 /* The slides fill the sheet, so on a desk (where sheets are as tall as their content) it keeps a height. */
-@media (min-width: 768px) {
-  .sheet.detent-large.profile-how-sheet-panel {
-    height: min(820px, calc(100dvh - 48px));
-  }
+:where([data-surface='desk']) .sheet.detent-large.profile-how-sheet-panel {
+  height: min(820px, calc(100dvh - 48px));
 }

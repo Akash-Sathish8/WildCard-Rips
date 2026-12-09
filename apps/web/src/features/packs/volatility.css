@@ -227,16 +227,14 @@
   margin-right: -16px;
 }
 
-@media (min-width: 768px) {
-  .vb-head .vb-chip {
-    display: none;
-  }
-  .vb-inline-switch {
-    display: block;
-  }
-  .vb-board-tap {
-    cursor: default;
-  }
+:where([data-surface='desk']) .vb-head .vb-chip {
+  display: none;
+}
+:where([data-surface='desk']) .vb-inline-switch {
+  display: block;
+}
+:where([data-surface='desk']) .vb-board-tap {
+  cursor: default;
 }
 
 @media (prefers-reduced-motion: reduce) {

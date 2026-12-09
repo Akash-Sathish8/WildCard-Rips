@@ -157,13 +157,11 @@
 }
 
 /* iPad and desktop: the confirmation is centred, as confirmationDialog is on a wide screen. */
-@media (min-width: 768px) {
-  .dlg-bottom {
-    align-items: center;
-    padding: 24px;
-  }
-  .dlg-bottom .action-sheet {
-    max-width: 320px;
-    animation: dlg-pop var(--dur-standard) var(--spring-standard);
-  }
+:where([data-surface='desk']) .dlg-bottom {
+  align-items: center;
+  padding: 24px;
+}
+:where([data-surface='desk']) .dlg-bottom .action-sheet {
+  max-width: 320px;
+  animation: dlg-pop var(--dur-standard) var(--spring-standard);
 }

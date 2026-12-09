@@ -183,11 +183,9 @@
   color: var(--text-secondary);
 }
 
-@media (min-width: 768px) {
-  .pk-segmented {
-    max-width: 360px;
-    margin-inline: auto;
-  }
+:where([data-surface='desk']) .pk-segmented {
+  max-width: 360px;
+  margin-inline: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

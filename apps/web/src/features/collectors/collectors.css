@@ -92,11 +92,9 @@
   padding-bottom: max(8px, var(--safe-bottom));
   z-index: 30;
 }
-@media (min-width: 768px) {
-  .username-editor.as-page .cx-form-cta {
-    position: static;
-    margin-top: 24px;
-  }
+:where([data-surface='desk']) .username-editor.as-page .cx-form-cta {
+  position: static;
+  margin-top: 24px;
 }
 
 /* Find a collector. */
@@ -315,10 +313,8 @@
   color: var(--text-primary);
   box-shadow: none;
 }
-@media (min-width: 768px) {
-  .cx-action-sheet-backdrop {
-    align-items: center;
-  }
+:where([data-surface='desk']) .cx-action-sheet-backdrop {
+  align-items: center;
 }
 @media (prefers-reduced-motion: reduce) {
   .cx-menu,

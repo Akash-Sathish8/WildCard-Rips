@@ -314,57 +314,55 @@
   background: var(--sheet-grabber);
 }
 
-@media (max-width: 767px) {
-  .sheet.detent-large {
-    height: calc(100dvh - var(--safe-top));
-    max-height: none;
-    padding-bottom: 0;
-    border-radius: 39px 39px 0 0;
-  }
-  .nested > .sheet.detent-large {
-    height: calc(100dvh - var(--safe-top) - 10px);
-  }
+:where([data-surface='phone']) .sheet.detent-large {
+  height: calc(100dvh - var(--safe-top));
+  max-height: none;
+  padding-bottom: 0;
+  border-radius: 39px 39px 0 0;
+}
+:where([data-surface='phone']) .nested > .sheet.detent-large {
+  height: calc(100dvh - var(--safe-top) - 10px);
+}
+/*
+ * Medium: laid out at the screen's width, drawn scaled by (W - 16) / W and floating 8pt above
+ * the bottom, so it sits 8pt in from both sides. tan(atan2(a, b)) is a / b as a plain number.
+ * Sizes below are divided by the scale so they come out as measured once it's applied.
+ */
+:where([data-surface='phone']) .sheet.detent-medium {
+  --sheet-scale: tan(atan2(100vw - 16px, 100vw));
+  flex: none;
+  width: 100vw;
   /*
-   * Medium: laid out at the screen's width, drawn scaled by (W - 16) / W and floating 8pt above
-   * the bottom, so it sits 8pt in from both sides. tan(atan2(a, b)) is a / b as a plain number.
-   * Sizes below are divided by the scale so they come out as measured once it's applied.
+   * Half the screen, but never less than the 440pt a medium sheet's content needs (Add funds:
+   * amount, presets, field, note, button), so on short phones (568pt) the action isn't cut off.
    */
-  .sheet.detent-medium {
-    --sheet-scale: tan(atan2(100vw - 16px, 100vw));
-    flex: none;
-    width: 100vw;
-    /*
-     * Half the screen, but never less than the 440pt a medium sheet's content needs (Add funds:
-     * amount, presets, field, note, button), so on short phones (568pt) the action isn't cut off.
-     */
-    height: calc(max(50dvh + 14px, min(440px, 100dvh - var(--safe-top) - 18px)) / var(--sheet-scale));
-    max-height: none;
-    padding-bottom: 0;
-    border-radius: calc(38px / var(--sheet-scale)) calc(38px / var(--sheet-scale)) calc(55px / var(--sheet-scale)) calc(55px / var(--sheet-scale));
-    box-shadow: inset 0 0 0 1px var(--sheet-rim);
-    transform: translateY(-8px) scale(var(--sheet-scale));
-    transform-origin: 50% 100%;
-  }
-  .nested > .sheet.detent-medium {
-    height: calc((max(50dvh + 14px, min(440px, 100dvh - var(--safe-top) - 18px)) - 5.4px) / var(--sheet-scale));
-  }
-  /* A medium sheet with another over it drops out of sight behind it, once that one is up. */
-  .sheet.detent-medium.covered {
-    visibility: hidden;
-    transition:
-      filter var(--dur-sheet) var(--ease-fade),
-      visibility 0s linear var(--dur-sheet);
-  }
-  /* Past a bottom sheet's lower edge, its own color: a spring's overshoot never opens a gap. */
-  .sheet:not(.detent-medium) {
-    box-shadow: 0 24px 0 var(--background);
-  }
-  .sheet.glass:not(.detent-medium) {
-    box-shadow: 0 24px 0 var(--sheet-glass);
-  }
-  .sheet.detent-medium:not(.glass) {
-    box-shadow: none;
-  }
+  height: calc(max(50dvh + 14px, min(440px, 100dvh - var(--safe-top) - 18px)) / var(--sheet-scale));
+  max-height: none;
+  padding-bottom: 0;
+  border-radius: calc(38px / var(--sheet-scale)) calc(38px / var(--sheet-scale)) calc(55px / var(--sheet-scale)) calc(55px / var(--sheet-scale));
+  box-shadow: inset 0 0 0 1px var(--sheet-rim);
+  transform: translateY(-8px) scale(var(--sheet-scale));
+  transform-origin: 50% 100%;
+}
+:where([data-surface='phone']) .nested > .sheet.detent-medium {
+  height: calc((max(50dvh + 14px, min(440px, 100dvh - var(--safe-top) - 18px)) - 5.4px) / var(--sheet-scale));
+}
+/* A medium sheet with another over it drops out of sight behind it, once that one is up. */
+:where([data-surface='phone']) .sheet.detent-medium.covered {
+  visibility: hidden;
+  transition:
+    filter var(--dur-sheet) var(--ease-fade),
+    visibility 0s linear var(--dur-sheet);
+}
+/* Past a bottom sheet's lower edge, its own color: a spring's overshoot never opens a gap. */
+:where([data-surface='phone']) .sheet:not(.detent-medium) {
+  box-shadow: 0 24px 0 var(--background);
+}
+:where([data-surface='phone']) .sheet.glass:not(.detent-medium) {
+  box-shadow: 0 24px 0 var(--sheet-glass);
+}
+:where([data-surface='phone']) .sheet.detent-medium:not(.glass) {
+  box-shadow: none;
 }
 
 /* A sheet's inline navigation bar: 44pt bar buttons 16pt below the top, the title centred on them. */
@@ -480,28 +478,26 @@
   box-shadow: var(--glass-shadow);
 }
 
-@media (min-width: 768px) {
-  .sheet-backdrop {
-    align-items: center;
-  }
-  .sheet {
-    max-width: 480px;
-    max-height: min(820px, calc(100dvh - 48px));
-    border-radius: var(--radius-large);
-    /* A modal on a dark page: the kit's line, not a shadow, sets it apart. */
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
-  /* A dialog on a desk: as tall as what's in it (a short form isn't a tall empty panel), within the window. */
-  .sheet.detent-large {
-    height: auto;
-    min-height: min(440px, calc(100dvh - 48px));
-  }
-  .sheet.detent-medium {
-    height: auto;
-  }
-  .sheet-grabber {
-    display: none;
-  }
+:where([data-surface='desk']) .sheet-backdrop {
+  align-items: center;
+}
+:where([data-surface='desk']) .sheet {
+  max-width: 480px;
+  max-height: min(820px, calc(100dvh - 48px));
+  border-radius: var(--radius-large);
+  /* A modal on a dark page: the kit's line, not a shadow, sets it apart. */
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+/* A dialog on a desk: as tall as what's in it (a short form isn't a tall empty panel), within the window. */
+:where([data-surface='desk']) .sheet.detent-large {
+  height: auto;
+  min-height: min(440px, calc(100dvh - 48px));
+}
+:where([data-surface='desk']) .sheet.detent-medium {
+  height: auto;
+}
+:where([data-surface='desk']) .sheet-grabber {
+  display: none;
 }
 @keyframes fade-in {
   from {

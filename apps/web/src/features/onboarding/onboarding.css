@@ -432,27 +432,24 @@
 }
 
 /* MARK: Wide screens: a centered column, like a sheet on the page. */
-@media (min-width: 768px) {
-  
-  .ob-form,
-.ob-footer {
-    width: 100%;
-    max-width: 560px;
-    margin-left: auto;
-    margin-right: auto;
-  }
-  .ob-footer {
-    padding-bottom: 32px;
-  }
-  /* The form is short: its button follows it rather than sitting at the bottom of the window. */
-  .ob-form {
-    flex: 0 1 auto;
-    padding-bottom: 16px;
-  }
-  .hiw-pager:focus-visible {
-    outline: 2px solid var(--text-primary);
-    outline-offset: -2px;
-  }
+:where([data-surface='desk']) .ob-form,
+:where([data-surface='desk']) .ob-footer {
+  width: 100%;
+  max-width: 560px;
+  margin-left: auto;
+  margin-right: auto;
+}
+:where([data-surface='desk']) .ob-footer {
+  padding-bottom: 32px;
+}
+/* The form is short: its button follows it rather than sitting at the bottom of the window. */
+:where([data-surface='desk']) .ob-form {
+  flex: 0 1 auto;
+  padding-bottom: 16px;
+}
+:where([data-surface='desk']) .hiw-pager:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: -2px;
 }
 /* The page's own scroll takes keyboard focus (when it scrolls, as in landscape); no ring on tap. */
 .hiw-page-scroll:focus:not(:focus-visible) {

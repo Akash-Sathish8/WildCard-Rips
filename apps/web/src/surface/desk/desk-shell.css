@@ -158,10 +158,14 @@
 [data-surface='desk'] .signed-out-links {
   flex-direction: row;
   justify-content: center;
-  gap: 24px;
+  gap: 8px;
 }
 [data-surface='desk'] .signed-out-links a,
 [data-surface='desk'] .signed-out-links button {
+  justify-content: center;
+  /* 44px to tap, touch laptops and iPads included. */
+  min-width: 44px;
+  padding: 0 8px;
   font-size: var(--text-subheadline);
   color: var(--text-secondary);
 }

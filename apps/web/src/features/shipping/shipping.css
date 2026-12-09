@@ -151,7 +151,6 @@
   margin-top: auto;
 }
 
-
 /* ---------------------------------------------------------------- ContentUnavailableView */
 
 .unavailable-view {
@@ -332,13 +331,11 @@
   padding: 10px 0 8px;
   background: var(--background);
 }
-@media (max-width: 767px) {
-  /* Profile > Shipping address is a pushed screen: no tab bar, so Save sits at the bottom. */
-  .page .addr-footer {
-    bottom: 0;
-    padding-bottom: max(8px, var(--safe-bottom));
-    z-index: 30;
-  }
+/* Profile > Shipping address is a pushed screen: no tab bar, so Save sits at the bottom. */
+:where([data-surface='phone']) .page .addr-footer {
+  bottom: 0;
+  padding-bottom: max(8px, var(--safe-bottom));
+  z-index: 30;
 }
 .unavailable-view .shipments-empty-cta {
   margin-top: 16px;

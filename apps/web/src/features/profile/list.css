@@ -237,34 +237,31 @@ button.ls-row:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (min-width: 768px) {
-  .navbar {
-    position: static;
-    height: auto;
-    max-width: 640px;
-    margin: 0 auto;
-    pointer-events: auto;
-  }
-  .page.pushed,
-  .page.pushed-large {
-    padding-top: 0;
-  }
-  .navbar {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    padding: 88px 24px 16px;
-  }
-  .navbar-back {
-    position: static;
-  }
-  .navbar-title {
-    position: static;
-    text-align: left;
-    font-size: var(--text-title2);
-    line-height: var(--lh-title2);
-  }
-
+:where([data-surface='desk']) .navbar {
+  position: static;
+  height: auto;
+  max-width: 640px;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+:where([data-surface='desk']) .page.pushed,
+:where([data-surface='desk']) .page.pushed-large {
+  padding-top: 0;
+}
+:where([data-surface='desk']) .navbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 88px 24px 16px;
+}
+:where([data-surface='desk']) .navbar-back {
+  position: static;
+}
+:where([data-surface='desk']) .navbar-title {
+  position: static;
+  text-align: left;
+  font-size: var(--text-title2);
+  line-height: var(--lh-title2);
 }
 @media (prefers-reduced-motion: reduce) {
   .navbar-back {

@@ -1,15 +1,21 @@
 /**
  * The Vault tab (VaultView.swift): every pack of every category in one place, filtered For Him /
- * For Her (unisex categories show under both). All: a row of packs per category; one category:
- * its packs in a grid. Dark brand look. Behind the `vault` feature flag (GET /packs -> features).
+ * For Her (unisex categories show under both). Dark brand look.
+ *
+ * Phone: the packs are playing cards in a snap row per category, its name big over it. Desk: a
+ * rail of categories on the left; each category a small showroom, its packs on a lit floor. On both, categories that aren't launched fold up at the end into closed fans marked
+ * Coming soon (their packs are there, drained, and don't open).
  */
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { CategoryManifest, PackSummary } from '../../api/types';
+import type { CSSProperties } from 'react';
 import { PackBox } from '../../art/PackBox';
 import { useComingSoon } from '../../lib/categories';
 import { cents, formatMoney } from '../../lib/money';
+import { useSurface } from '../../surface/surface';
 import { SoonTag } from './ComingSoon';
+import { packColors, tierClass, tierNumeral } from './theme';
 import './vault-view.css';
 
 export type Audience = 'all' | 'him' | 'her';
@@ -49,85 +55,151 @@ function remember(key: string, value: string) {
 
 export function VaultView({ packs, categories }: { packs: PackSummary[]; categories: CategoryManifest[] }) {
   const navigate = useNavigate();
+  const desk = useSurface() === 'desk';
   const ids = useMemo(() => ['all', ...categories.map((c) => c.id)], [categories]);
   const [category, setCategory] = useState(() => remembered(CATEGORY_KEY, ids, 'all'));
   const [audience, setAudience] = useState<Audience>(() => remembered<Audience>(AUDIENCE_KEY, ['all', 'him', 'her'], 'all'));
   const sections = useMemo(() => vaultSections(categories, packs, audience), [categories, packs, audience]);
-  const shown = category === 'all' ? sections : sections.filter((s) => s.category.id === category);
   const soon = useComingSoon();
-  const open = (p: PackSummary) => navigate(`/packs/${p.slug}`);
+  const all = category === 'all';
+  const shown = all ? sections : sections.filter((s) => s.category.id === category);
+  // In All, the launched categories first; the rest fold up at the end.
+  const open = shown.filter((s) => !soon(s.category.id));
+  const later = all ? shown.filter((s) => soon(s.category.id)) : [];
+  const single = all ? null : (shown[0] ?? null);
+  const go = (p: PackSummary) => navigate(`/packs/${p.slug}`);
 
   const pickCategory = (id: string) => {
     setCategory(id);
     remember(CATEGORY_KEY, id);
   };
+  const label = (c: CategoryManifest, p: PackSummary) =>
+    `${c.displayName} ${p.name}${p.shelf === 'him' || p.shelf === 'her' ? ` ${p.shelfLabel}` : ''}, ${formatMoney(cents(p.priceCents))}${soon(c.id) ? ', coming soon' : ''}`;
+
+  const card = (c: CategoryManifest, p: PackSummary, i: number) => {
+    const off = soon(c.id);
+    return (
+      <button
+        key={p.id}
+        type="button"
+        className="vv-card"
+        data-soon={off || undefined}
+        data-rank={tierNumeral(p.tier)}
+        style={{ '--lit': packColors(p.tier, p.palette).light, '--i': i } as CSSProperties}
+        aria-disabled={off || undefined}
+        onClick={() => (off ? undefined : go(p))}
+        aria-label={label(c, p)}
+      >
+        <span className="vv-box">
+          <PackBox pack={p} front={p.topItems[0] ?? null} />
+        </span>
+        <span className={`vv-name ${tierClass(p.tier)}`}>{p.name}</span>
+        <span className="vv-price">
+          {formatMoney(cents(p.priceCents))}
+          {p.shelf === 'him' || p.shelf === 'her' ? ` · ${p.shelfLabel}` : ''}
+        </span>
+      </button>
+    );
+  };
+
+  const filter = (
+    <label className="vv-filter">
+      <span className="visually-hidden">Show packs for</span>
+      <select
+        value={audience}
+        onChange={(e) => {
+          const a = e.target.value as Audience;
+          setAudience(a);
+          remember(AUDIENCE_KEY, a);
+        }}
+      >
+        <option value="all">Everyone</option>
+        <option value="him">For Him</option>
+        <option value="her">For Her</option>
+      </select>
+    </label>
+  );
+  const chips = (
+    <div className="vv-chips" role="radiogroup" aria-label="Category">
+      {[{ id: 'all', displayName: 'All' }, ...sections.map((s) => s.category)].map((c) => {
+        const n = c.id === 'all' ? null : sections.find((s) => s.category.id === c.id)?.packs.length;
+        return (
+          <button
+            key={c.id}
+            type="button"
+            role="radio"
+            aria-checked={category === c.id}
+            className="vv-chip"
+            data-soon={(c.id !== 'all' && soon(c.id)) || undefined}
+            data-count={desk && n ? n : undefined}
+            onClick={() => pickCategory(c.id)}
+          >
+            <span>{c.displayName}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
-    <div className="vv">
-      <div className="vv-bar">
-        <div className="vv-chips" role="radiogroup" aria-label="Category">
-          {[{ id: 'all', displayName: 'All' }, ...sections.map((s) => s.category)].map((c) => (
-            <button key={c.id} type="button" role="radio" aria-checked={category === c.id} className="vv-chip" onClick={() => pickCategory(c.id)}>
-              {c.displayName}
-            </button>
-          ))}
-        </div>
-        <label className="vv-filter">
-          <span className="visually-hidden">Show packs for</span>
-          <select
-            value={audience}
-            onChange={(e) => {
-              const a = e.target.value as Audience;
-              setAudience(a);
-              remember(AUDIENCE_KEY, a);
-            }}
-          >
-            <option value="all">Everyone</option>
-            <option value="him">For Him</option>
-            <option value="her">For Her</option>
-          </select>
-        </label>
-      </div>
-
-      {shown.length === 0 ? (
-        <p className="vv-empty t-subheadline">Nothing here for this filter yet.</p>
+    <div className={desk ? 'vv vv-desk' : 'vv vv-phone'}>
+      {desk ? (
+        <aside className="vv-rail">
+          <p className="vv-rail-title" aria-hidden="true">
+            Vault
+          </p>
+          {chips}
+          {filter}
+        </aside>
       ) : (
-        shown.map(({ category: c, packs: row }) => (
-          <section key={c.id} className="vv-section" aria-label={c.displayName}>
-            {category === 'all' ? (
-              <h2 className="vv-heading">
-                {c.displayName}
-                {soon(c.id) ? <SoonTag className="vv-heading-soon" /> : null}
-              </h2>
-            ) : soon(c.id) ? (
-              <SoonTag className="vv-soon-banner" />
-            ) : null}
-            <div className={category === 'all' ? 'vv-row' : 'vv-grid'}>
-              {row.map((p) => {
-                const later = soon(c.id);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="vv-card"
-                    data-soon={later || undefined}
-                    aria-disabled={later || undefined}
-                    onClick={() => (later ? undefined : open(p))}
-                    aria-label={`${c.displayName} ${p.name}${p.shelf === 'him' || p.shelf === 'her' ? ` ${p.shelfLabel}` : ''}, ${formatMoney(cents(p.priceCents))}${later ? ', coming soon' : ''}`}
-                  >
-                    <PackBox pack={p} front={p.topItems[0] ?? null} className="vv-box" />
-                    <span className="vv-name">{p.name}</span>
-                    <span className="vv-price">
-                      {formatMoney(cents(p.priceCents))}
-                      {p.shelf === 'him' || p.shelf === 'her' ? ` · ${p.shelfLabel}` : ''}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        ))
+        <div className="vv-bar">
+          {chips}
+          {filter}
+        </div>
       )}
+
+      <div className="vv-body">
+        {shown.length === 0 ? (
+          <p className="vv-empty t-subheadline">Nothing here for this filter yet.</p>
+        ) : single ? (
+          <section className="vv-section vv-one" aria-label={single.category.displayName} data-soon={soon(single.category.id) || undefined}>
+            <h2 className="vv-heading">
+              <span>{single.category.displayName}</span>
+              {soon(single.category.id) ? <SoonTag className="vv-heading-soon" /> : null}
+            </h2>
+            <div className="vv-grid">{single.packs.map((p, i) => card(single.category, p, i))}</div>
+          </section>
+        ) : (
+          <>
+            {open.map(({ category: c, packs: row }) => (
+              <section key={c.id} className="vv-section" aria-label={c.displayName}>
+                <h2 className="vv-heading">
+                  <span>{c.displayName}</span>
+                  <span className="vv-count">{row.length} packs</span>
+                </h2>
+                <div className="vv-row">{row.map((p, i) => card(c, p, i))}</div>
+              </section>
+            ))}
+            {later.length > 0 ? (
+              <div className="vv-later">
+                <h2 className="vv-later-title">
+                  <SoonTag />
+                </h2>
+                <div className="vv-later-grid">
+                  {later.map(({ category: c, packs: row }) => (
+                    <section key={c.id} className="vv-section vv-fan" aria-label={c.displayName} data-soon>
+                      <h3 className="vv-fan-name">{c.displayName}</h3>
+                      <div className="vv-fan-cards" style={{ '--n': row.length } as CSSProperties}>
+                        {row.map((p, i) => card(c, p, i))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }

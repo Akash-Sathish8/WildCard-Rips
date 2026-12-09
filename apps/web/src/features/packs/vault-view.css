@@ -1,29 +1,18 @@
-/* The Vault tab (VaultView.tsx): category chips and a For Him / For Her filter, then rows of packs. */
-.vv {
-  margin-top: 12px;
-}
-.vv-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.vv-chips {
-  flex: 1;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  /* The chips run to the screen edge, not the column's. */
-  margin-inline: calc(-1 * var(--margin, 16px)) 0;
-  padding-inline: var(--margin, 16px) 4px;
-  scroll-padding-inline: var(--margin, 16px);
-}
-.vv-chips::-webkit-scrollbar {
-  display: none;
-}
+/*
+ * The Vault tab (VaultView.tsx). Phone (.vv-phone): chips and the For Him / For Her filter, then a
+ * snap row of playing cards per category under its name. Desk (.vv-desk): a rail on the left, a
+ * small showroom per category on the right. Both: what isn't launched folds into closed fans.
+ */
+
+/* ---- Shared: the chips, the filter, a card ---- */
 .vv-chip {
+  position: relative;
   flex: none;
-  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin-block: 6px;
   padding: 0 14px;
   border-radius: 999px;
   font-size: 13.5px;
@@ -31,13 +20,11 @@
   color: var(--text-secondary);
   background: var(--surface-raised);
   box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    color 160ms ease,
+    background 160ms ease;
 }
 /* 44px to tap, 32px to see. */
-.vv-chip {
-  position: relative;
-  height: 32px;
-  margin-block: 6px;
-}
 .vv-chip::after {
   content: '';
   position: absolute;
@@ -48,96 +35,374 @@
   background: var(--line);
 }
 .vv-filter select {
-  height: 30px;
-  padding: 0 28px 0 12px;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 32px;
+  padding: 0 34px 0 14px;
   border-radius: 999px;
   font: inherit;
   font-size: 13.5px;
+  font-weight: 500;
   color: var(--text-primary);
-  background: var(--surface-raised);
-  border: 1px solid var(--line);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a9b8ae' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      no-repeat right 14px center / 10px 6px,
+    var(--surface-raised);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: pointer;
 }
-.vv-section {
-  margin-top: 20px;
+.vv-filter select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
-.vv-heading {
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-secondary);
-  margin: 0 0 10px;
-}
-.vv-row {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(132px, 30%);
-  gap: 12px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  margin-inline: calc(-1 * var(--margin, 16px));
-  padding-inline: var(--margin, 16px);
-  scroll-padding-inline: var(--margin, 16px);
-}
-.vv-row::-webkit-scrollbar {
-  display: none;
-}
-.vv-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 14px;
-}
+
 .vv-card {
-  scroll-snap-align: start;
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
   text-align: center;
+  color: inherit;
 }
 .vv-box {
+  display: block;
   width: 100%;
 }
 .vv-name {
   margin-top: 4px;
-  font-family: var(--font-display);
-  font-size: 15px;
+  font: 400 15px / 1.1 var(--font-display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.vv-price {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.vv-card[data-soon] {
+  cursor: default;
+}
+.vv-card[data-soon] .vv-box {
+  filter: grayscale(0.9) brightness(0.55);
+}
+.vv-card[data-soon] .vv-name,
+.vv-card[data-soon] .vv-price {
+  color: var(--text-tertiary);
+}
+.vv-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+}
+.vv-heading > span:first-child {
+  font: 400 28px / 1 var(--font-display);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-primary);
 }
-.vv-price {
-  font-size: 14px;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
+.vv-count {
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+.vv-heading-soon {
+  align-self: center;
 }
 .vv-empty {
   margin-top: 40px;
   text-align: center;
   color: var(--text-secondary);
 }
-@media (min-width: 768px) {
-  .vv-row {
-    grid-auto-columns: minmax(160px, 200px);
-  }
+.vv-later-title {
+  margin: 0;
 }
 
-/* Coming soon: the heading carries the tag; the cards are drained and don't open. */
-.vv-heading {
+/* Closed fans: a category not launched yet, its packs stacked and drained. */
+.vv-fan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.vv-fan-name {
+  margin: 0;
+  font: 400 18px / 1 var(--font-display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.vv-fan-cards {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.vv-fan .vv-card {
+  width: 46px;
+  margin-left: -22px;
+  transform: rotate(calc((var(--i) - (var(--n) - 1) / 2) * 7deg));
+  transform-origin: 50% 120%;
+}
+.vv-fan .vv-card:first-child {
+  margin-left: 0;
+}
+.vv-fan .vv-name,
+.vv-fan .vv-price {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- Phone ---- */
+.vv-phone {
+  margin-top: 12px;
+}
+.vv-phone .vv-bar {
   display: flex;
   align-items: center;
   gap: 10px;
 }
-.vv-heading-soon {
-  min-height: 24px;
-  padding: 0 9px;
-  font-size: 10px;
-  letter-spacing: 0.12em;
+.vv-phone .vv-chips {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* The chips run to the screen edge, not the column's. */
+  margin-inline: -16px 0;
+  padding-inline: 16px 4px;
+  scroll-padding-inline: 16px;
 }
-.vv-soon-banner {
+.vv-phone .vv-chips::-webkit-scrollbar {
+  display: none;
+}
+.vv-phone .vv-section:not(.vv-fan) {
+  margin-top: 26px;
+}
+.vv-phone .vv-heading {
   margin-bottom: 12px;
 }
-.vv-card[data-soon] .vv-name,
-.vv-card[data-soon] .vv-price {
+/* A snap row of playing cards. */
+.vv-phone .vv-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 138px;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  margin-inline: -16px;
+  padding: 4px 16px 8px;
+  scroll-padding-inline: 16px;
+}
+.vv-phone .vv-row::-webkit-scrollbar {
+  display: none;
+}
+.vv-phone .vv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.vv-phone .vv-row .vv-card,
+.vv-phone .vv-grid .vv-card {
+  scroll-snap-align: start;
+  padding: 26px 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(165deg, var(--surface) 0%, var(--background) 100%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lit) 45%, transparent);
+  transition: transform 160ms var(--ease-press);
+}
+.vv-phone .vv-row .vv-card:active,
+.vv-phone .vv-grid .vv-card:active {
+  transform: scale(0.97);
+}
+.vv-phone .vv-row .vv-card[data-soon],
+.vv-phone .vv-grid .vv-card[data-soon] {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+/* The card's rank in its corner. */
+.vv-phone .vv-row .vv-card::before,
+.vv-phone .vv-grid .vv-card::before {
+  content: attr(data-rank);
+  position: absolute;
+  top: 9px;
+  left: 11px;
+  font: 400 15px / 1 var(--font-display);
+  color: var(--lit);
+}
+.vv-phone .vv-card[data-soon]::before {
   color: var(--text-tertiary);
+}
+.vv-phone .vv-box {
+  width: 88%;
+}
+.vv-phone .vv-later {
+  margin-top: 34px;
+}
+.vv-phone .vv-later-grid {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* ---- Desk ---- */
+.page.dp:has(.vv-desk) {
+  padding-inline: 32px;
+}
+.vv-desk {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 48px;
+  width: 100%;
+  max-width: 1320px;
+  margin: 28px auto 0;
+  padding-bottom: 72px;
+}
+.vv-rail {
+  position: sticky;
+  top: 96px;
+  align-self: start;
+  display: grid;
+  gap: 18px;
+}
+.vv-rail-title {
+  margin: 0;
+  font: 400 54px / 0.9 var(--font-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: transparent;
+  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--signal-green) 45%, transparent);
+}
+.vv-desk .vv-chips {
+  display: grid;
+  gap: 2px;
+}
+.vv-desk .vv-chip {
+  justify-content: space-between;
+  height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  background: none;
+  box-shadow: none;
+}
+.vv-desk .vv-chip::after {
+  inset: 0;
+}
+.vv-desk .vv-chip:hover {
+  color: var(--text-primary);
+  background: var(--surface);
+}
+.vv-desk .vv-chip[aria-checked='true'] {
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.vv-desk .vv-chip[data-soon] > span:first-child {
+  color: var(--text-tertiary);
+}
+/* The count, drawn here so the chip's name stays just the category's. */
+.vv-desk .vv-chip[data-count]::before {
+  content: attr(data-count);
+  order: 1;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+.vv-desk .vv-filter select {
+  width: 100%;
+  height: 40px;
+}
+
+/* A category: a small showroom, its packs on a lit floor. */
+.vv-desk .vv-section:not(.vv-fan) {
+  position: relative;
+  padding-top: 8px;
+}
+.vv-desk .vv-section:not(.vv-fan) + .vv-section:not(.vv-fan) {
+  margin-top: 56px;
+}
+.vv-desk .vv-heading {
+  position: relative;
+  z-index: 1;
+}
+.vv-desk .vv-row,
+.vv-desk .vv-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px 32px;
+  margin-top: 30px;
+  padding-bottom: 6px;
+}
+/* The lit floor under each line of packs. */
+.vv-desk .vv-row::after {
+  content: '';
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 50px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--signal-green) 40%, transparent), transparent);
+  box-shadow: 0 0 24px 4px color-mix(in srgb, var(--signal-green) 10%, transparent);
+  pointer-events: none;
+}
+.vv-desk .vv-row .vv-card,
+.vv-desk .vv-grid .vv-card {
+  z-index: 1;
+  cursor: pointer;
+}
+.vv-desk .vv-row .vv-box,
+.vv-desk .vv-grid .vv-box {
+  width: 82%;
+  transition:
+    transform 420ms cubic-bezier(0.23, 1, 0.32, 1),
+    filter 420ms ease;
+  filter: drop-shadow(0 18px 22px rgb(0 0 0 / 0.35));
+}
+@media (hover: hover) {
+  .vv-desk .vv-card:not([data-soon]):hover .vv-box {
+    transform: translateY(-12px) scale(1.03);
+    filter: drop-shadow(0 26px 30px color-mix(in srgb, var(--lit) 28%, transparent));
+  }
+}
+.vv-desk .vv-card:focus-visible {
+  outline: none;
+}
+.vv-desk .vv-card:focus-visible .vv-name {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 5px;
+  border-radius: 6px;
+}
+.vv-desk .vv-row .vv-name,
+.vv-desk .vv-grid .vv-name {
+  margin-top: 12px;
+  font-size: 19px;
+}
+.vv-desk .vv-later {
+  margin-top: 72px;
+}
+.vv-desk .vv-later-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.vv-desk .vv-fan {
+  padding: 18px 20px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vv-desk .vv-box {
+    transition: none;
+  }
 }

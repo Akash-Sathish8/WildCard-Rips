@@ -30,9 +30,11 @@ import { DepositSheet, type PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
 import { BackChevron, BottleThumb, ErrorState, loadMessage } from './shared';
 import { ChevronRight, ClockIcon } from '../../design/icons';
-import { alpha, packColors, tierClass } from './theme';
+import { alpha, packColors, tierClass, tierNumeral } from './theme';
 import { useTilt } from './useTilt';
 import './packs.css';
+import '../../surface/phone/phone-pack.css';
+import '../../surface/desk/desk-pack.css';
 
 type SheetName = 'odds' | 'fairness' | 'pay';
 
@@ -203,6 +205,7 @@ export default function PackDetailView() {
           level={level}
           onLevel={setChosen}
           paused={ripping}
+          soon={comingSoon}
           onVolatility={() => setShowOdds(true)}
           onFairness={() => setShowFairness(true)}
           onHeadOnScreen={setHeadOnScreen}
@@ -285,6 +288,7 @@ function PackContent({
   onFairness,
   buyBar,
   paused,
+  soon,
   onHeadOnScreen,
 }: {
   detail: PackDetail;
@@ -295,6 +299,8 @@ function PackContent({
   buyBar: ReactNode;
   /** The rip covers the page: the box stops following the tilt. */
   paused: boolean;
+  /** Coming soon: the box is drained, as on the shelf. */
+  soon: boolean;
   /** Whether the big pack-name heading is on screen (under the top bar counts as off). */
   onHeadOnScreen: (on: boolean) => void;
 }) {
@@ -314,7 +320,7 @@ function PackContent({
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
-        <PackHero detail={detail} paused={paused} />
+        <PackHero detail={detail} paused={paused} soon={soon} />
         <div className="pk-detail-head">
           <h2 ref={headRef} className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
           {detail.description && <p>{detail.description}</p>}
@@ -358,16 +364,23 @@ function PackContent({
 }
 
 /** The pack, large, on its panel, leaning with the tilt (CSS variables: nothing re-renders). */
-function PackHero({ detail, paused }: { detail: PackDetail; paused: boolean }) {
+/**
+ * The pack's art. Phone: the card dealt on the shelf, turned up (its rank in the corners, its
+ * edge lit in the tier's colour). Desk: the box on a lit stage, its name hollow and huge behind it.
+ */
+function PackHero({ detail, paused, soon }: { detail: PackDetail; paused: boolean; soon: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useTilt(ref, paused);
   const c = packColors(detail.tier, detail.palette);
+  const rank = tierNumeral(detail.tier);
   return (
     <div
       ref={ref}
       className="pk-hero"
+      data-soon={soon || undefined}
       style={
         {
+          '--lit': c.light,
           '--panel-top': c.panelTop,
           '--panel-bottom': c.panelBottom,
           '--spot-1': alpha(c.light, 0.3),
@@ -378,6 +391,15 @@ function PackHero({ detail, paused }: { detail: PackDetail; paused: boolean }) {
       }
     >
       <GuillocheWaves />
+      <span className="pk-hero-word" aria-hidden="true" style={{ '--chars': Math.max(3, detail.name.length) } as CSSProperties}>
+        {detail.name}
+      </span>
+      <span className="pk-hero-pip tl" aria-hidden="true">
+        {rank}
+      </span>
+      <span className="pk-hero-pip br" aria-hidden="true">
+        {rank}
+      </span>
       <div className="pk-hero-box">
         <PackBox pack={detail} front={detail.topItems[0] ?? null} tilt="css" style={{ width: '100%' }} />
       </div>

@@ -1,0 +1,63 @@
+/*
+ * The pack page, phone (PackDetailView.tsx): the card dealt on the shelf, turned up. Its rank in
+ * the corners, its edge lit in the tier's colour, the light spilling onto the page behind it;
+ * the name centred under it.
+ */
+[data-surface='phone'] .pk-hero {
+  width: min(78%, 290px);
+  height: auto;
+  aspect-ratio: 5 / 7;
+  margin: 4px auto 0;
+  border-radius: 22px;
+  box-shadow:
+    0 0 80px 10px color-mix(in srgb, var(--lit) 18%, transparent),
+    0 18px 40px rgb(0 0 0 / 0.3);
+}
+[data-surface='phone'] .pk-hero::after {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lit) 70%, transparent);
+}
+[data-surface='phone'] .pk-hero-box {
+  width: 74%;
+}
+[data-surface='phone'] .pk-hero-pip {
+  position: absolute;
+  z-index: 1;
+  font: 400 26px / 1 var(--font-display);
+  color: var(--lit);
+}
+[data-surface='phone'] .pk-hero-pip.tl {
+  top: 16px;
+  left: 18px;
+}
+[data-surface='phone'] .pk-hero-pip.br {
+  bottom: 16px;
+  right: 18px;
+  rotate: 180deg;
+}
+[data-surface='phone'] .pk-hero-word {
+  display: none;
+}
+[data-surface='phone'] .pk-hero[data-soon] {
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.3);
+}
+[data-surface='phone'] .pk-hero[data-soon]::after {
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+[data-surface='phone'] .pk-hero[data-soon] .pk-hero-pip {
+  color: var(--text-tertiary);
+}
+.pk-hero[data-soon] .pk-hero-box {
+  filter: grayscale(0.9) brightness(0.6);
+}
+
+/* The name, centred under the card, as big as a shelf's. */
+[data-surface='phone'] .pk-detail-head {
+  align-items: center;
+  text-align: center;
+  padding-inline: 8px;
+}
+[data-surface='phone'] .pk-detail-head h2 {
+  align-self: center;
+  font-size: 44px;
+  line-height: 1;
+}

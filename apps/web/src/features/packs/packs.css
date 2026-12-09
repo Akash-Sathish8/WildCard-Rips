@@ -497,68 +497,6 @@
   color: var(--signal-green);
 }
 
-/* Wide screens: box and buy bar on the left (they stay put), pool and odds on the right. */
-@media (min-width: 768px) {
-  .pk-detail-page {
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: var(--desk-toolbar-top) 24px 64px;
-  }
-  .pk-navbar {
-    position: static;
-    height: 44px;
-    margin-bottom: 16px;
-    padding: 0;
-  }
-  .pk-navbar-title {
-    display: none;
-  }
-  .pk-back {
-    background: var(--surface-raised);
-    box-shadow: inset 0 0 0 1px var(--hairline);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  .pk-detail {
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-    gap: 48px;
-    align-items: start;
-  }
-  .pk-col {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-  }
-  .pk-col-lead {
-    position: sticky;
-    top: 88px;
-  }
-  /*
-   * The lead column is sticky, so all of it (art, name, odds picker, Rip pack) must fit the
-   * window: the art gives way on short laptop screens (1280×720, 1366×768) so Rip pack stays in view.
-   * About 400px of the height goes to the top bar, the name and the buy row (the volatility
-   * board sits in the right column).
-   */
-  .pk-hero {
-    height: clamp(240px, calc(100dvh - 400px), 460px);
-  }
-  .pk-hero-box {
-    width: clamp(140px, calc((100dvh - 400px) * 0.6), 270px);
-  }
-  .pk-buybar {
-    position: static;
-    padding-bottom: 0;
-    background: none;
-  }
-  .pk-buybar-rule {
-    display: none;
-  }
-  .pk-buybar-row {
-    padding: 0;
-  }
-
-}
 .pk-buybar-rule .hairline {
   transform-origin: bottom;
 }

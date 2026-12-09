@@ -1,0 +1,113 @@
+/*
+ * The pack page, desk (PackDetailView.tsx): a split. On the left, the box on a lit stage with
+ * its name huge and hollow behind it, then the name, the price and Rip pack; it stays put while
+ * the right column (the odds, every item) scrolls.
+ */
+[data-surface='desk'] .pk-detail-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--desk-toolbar-top) 24px 64px;
+}
+[data-surface='desk'] .pk-navbar {
+  position: static;
+  height: 44px;
+  margin-bottom: 16px;
+  padding: 0;
+}
+[data-surface='desk'] .pk-navbar-title {
+  display: none;
+}
+[data-surface='desk'] .pk-back {
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+[data-surface='desk'] .pk-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 48px;
+  align-items: start;
+}
+[data-surface='desk'] .pk-col {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+[data-surface='desk'] .pk-col-lead {
+  position: sticky;
+  top: 88px;
+}
+/*
+ * The lead column is sticky, so all of it (art, name, odds picker, Rip pack) must fit the
+ * window: the art gives way on short laptop screens (1280×720, 1366×768) so Rip pack stays in view.
+ * About 400px of the height goes to the top bar, the name and the buy row (the volatility
+ * board sits in the right column).
+ */
+[data-surface='desk'] .pk-hero {
+  height: clamp(240px, calc(100dvh - 400px), 460px);
+}
+[data-surface='desk'] .pk-hero-box {
+  width: clamp(140px, calc((100dvh - 400px) * 0.6), 270px);
+}
+[data-surface='desk'] .pk-buybar {
+  position: static;
+  padding-bottom: 0;
+  background: none;
+}
+[data-surface='desk'] .pk-buybar-rule {
+  display: none;
+}
+[data-surface='desk'] .pk-buybar-row {
+  padding: 0;
+}
+
+/* The stage: no panel, the box standing in its own light, the name hollow behind it. */
+[data-surface='desk'] .pk-detail-page {
+  max-width: 1240px;
+}
+[data-surface='desk'] .pk-hero {
+  overflow: visible;
+  container-type: inline-size;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--lit) 20%, transparent), transparent);
+}
+[data-surface='desk'] .pk-hero::after,
+[data-surface='desk'] .pk-hero .pk-waves,
+[data-surface='desk'] .pk-hero-pip {
+  display: none;
+}
+[data-surface='desk'] .pk-hero-word {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  /* As wide as the column allows: about 0.78em a letter in Russo One caps. */
+  font: 400 min(190px, calc(96cqi / (var(--chars) * 0.8))) / 1 var(--font-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: transparent;
+  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--lit) 34%, transparent);
+  pointer-events: none;
+  user-select: none;
+}
+[data-surface='desk'] .pk-hero-box {
+  filter: drop-shadow(0 30px 40px color-mix(in srgb, var(--lit) 22%, rgb(0 0 0 / 0.4)));
+}
+/* The floor the box stands on. */
+[data-surface='desk'] .pk-hero::before {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 9%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lit) 60%, transparent), transparent);
+  box-shadow: 0 0 30px 6px color-mix(in srgb, var(--lit) 16%, transparent);
+}
+[data-surface='desk'] .pk-hero[data-soon] .pk-hero-word {
+  -webkit-text-stroke-color: var(--hairline-strong);
+}
+[data-surface='desk'] .pk-detail-head h2 {
+  font-size: 52px;
+  line-height: 1;
+}

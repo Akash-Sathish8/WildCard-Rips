@@ -76,60 +76,6 @@
   padding-top: 160px;
   color: var(--text-tertiary);
 }
-
-/* ---------- Shelf ---------- */
-
-.pk-shelf-page {
-  position: relative;
-}
-/* Above the glow. Not the sheets presented from here: they're fixed over the whole screen. */
-.pk-shelf-page > :not(.pk-glow, .page-toolbar, .sheet-backdrop) {
-  position: relative;
-  z-index: 1;
-}
-@media (max-width: 767px) {
-  /* iOS 26 toolbar items sit right at the top of the navigation bar. */
-  .pk-shelf-page .page-toolbar {
-    position: fixed;
-    z-index: 20;
-    top: var(--safe-top);
-  }
-}
-.pk-shelf-page .page-toolbar {
-  z-index: 20;
-}
-
-/* The page lit in the middle pack's colour: RadialGradient centred at (0.5, 0.34), radius 0.9 × width. */
-.pk-glow {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-.pk-glow-layer {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  transition: opacity var(--dur-standard) var(--spring-standard);
-  --g-a1: 0.2;
-  --g-a2: 0.07;
-  background: radial-gradient(
-    circle min(90vw, 1000px) at 50% 34%,
-    rgb(var(--g-light) / var(--g-a1)),
-    rgb(var(--g-base) / var(--g-a2)),
-    rgb(var(--g-base) / 0)
-  );
-}
-.pk-glow-layer[data-on] {
-  opacity: 1;
-}
-/* The page's first light fades up too. */
-@starting-style {
-  .pk-glow-layer[data-on] {
-    opacity: 0;
-  }
-}
-
 /* Picker(.segmented), iOS 26: a capsule track with a sliding capsule. */
 .pk-segmented {
   position: relative;
@@ -167,73 +113,9 @@
 .pk-segmented button:focus-visible {
   outline-offset: -2px;
 }
-/* The category row on a shared shelf (For Her: Fragrances, Makeup, Bags): under the shelf switch, a step quieter. */
-.pk-segmented.pk-categories {
-  height: 28px;
-  margin-top: 8px;
-}
-.pk-segmented.pk-categories button {
-  font-size: 12.5px;
-}
-
-.pk-shelf {
-  animation: pk-fade var(--dur-standard) var(--spring-standard);
-}
 @keyframes pk-fade {
   from {
     opacity: 0;
-  }
-}
-
-/* PackCarousel: full-bleed, snapping a pack at a time. */
-.pk-carousel {
-  position: relative;
-  margin: 8px -16px 0;
-}
-.pk-carousel-scroll {
-  display: flex;
-  height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-.pk-carousel-scroll::-webkit-scrollbar {
-  display: none;
-}
-.pk-slot {
-  flex: none;
-  scroll-snap-align: center;
-  scroll-snap-stop: always;
-  position: relative;
-}
-.pk-slot-fx {
-  position: absolute;
-  /* Measured: iOS centres the box 0.83pt higher in its slot. */
-  inset: -0.83px 0 0.83px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transform-origin: center;
-  will-change: transform, opacity;
-}
-/*
- * scrollTransition on the compositor: a pack leans and shrinks as it moves off the middle, in
- * step with the scroll (no frame behind it). Fully "away" --fx-reach px of scroll either side of
- * the middle (the reach in slots × the slot width), as PacksView's paint() does without this.
- */
-@supports (animation-timeline: view()) {
-  .pk-carousel-scroll .pk-slot-fx {
-    animation: pk-slot-fx linear both;
-    animation-timeline: view(inline);
-    animation-range: cover calc(50% - var(--fx-reach, 100px)) cover calc(50% + var(--fx-reach, 100px));
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .pk-carousel-scroll .pk-slot-fx {
-      animation-name: pk-slot-fx-still;
-    }
   }
 }
 @keyframes pk-slot-fx {
@@ -248,20 +130,6 @@
   100% {
     opacity: 0.42;
     transform: scale(0.62) rotate(-4deg);
-  }
-}
-@keyframes pk-slot-fx-still {
-  0% {
-    opacity: 0.42;
-    transform: scale(0.62);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  100% {
-    opacity: 0.42;
-    transform: scale(0.62);
   }
 }
 .pk-box-btn {
@@ -305,84 +173,6 @@
   flex: none;
   color: var(--signal-green);
 }
-/* Where the box meets the ground. */
-.pk-ground {
-  position: absolute;
-  left: 50%;
-  bottom: calc(var(--box) * -0.04);
-  width: calc(var(--box) * 0.9);
-  height: calc(var(--box) * 0.09);
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(circle calc(var(--box) * 0.45) at 50% 50%, rgb(0 0 0 / 0.5), rgb(0 0 0 / 0));
-}
-.pk-carousel-arrow {
-  position: absolute;
-  top: 50%;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-top: -22px;
-  border-radius: 50%;
-  background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  color: var(--text-primary);
-  transition: opacity var(--dur-fade) var(--ease-fade);
-}
-.pk-carousel-arrow.prev {
-  left: 0;
-}
-.pk-carousel-arrow.next {
-  right: 0;
-}
-.pk-carousel-arrow:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-
-/* PackShelfInfo */
-.pk-info {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.pk-info-head {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-}
-/* The middle pack's name and its top pulls change with a cross-fade, both copies in one cell. */
-.pk-xfade {
-  display: grid;
-  min-width: 0;
-}
-.pk-xfade > * {
-  grid-area: 1 / 1;
-  min-width: 0;
-}
-.pk-xfade-head {
-  width: 100%;
-}
-.pk-xfade-top {
-  align-self: stretch;
-}
-.pk-xfade-in {
-  animation: pk-fade var(--dur-standard) var(--spring-standard);
-}
-.pk-xfade-out {
-  pointer-events: none;
-  animation: pk-fade-out var(--dur-standard) var(--spring-standard) forwards;
-}
-@keyframes pk-fade-out {
-  to {
-    opacity: 0;
-  }
-}
 .pk-restocking {
   padding: 3px 8px;
   border-radius: 999px;
@@ -392,163 +182,16 @@
   font-weight: 500;
   color: var(--text-secondary);
 }
-/* The pack's name in the kit's display face, in its tier's colour (.tier-*). */
-.pk-info-name {
-  max-width: 100%;
-  font-family: var(--font-display);
-  font-size: 44px;
-  line-height: 50.33px;
-  font-weight: 400;
-  text-transform: uppercase;
-  letter-spacing: var(--track-pack);
-  white-space: nowrap;
-}
-.pk-info-price {
-  font-family: var(--font-display);
-  font-size: var(--text-title2);
-  line-height: var(--lh-title2);
-  font-weight: 400;
-  letter-spacing: var(--track-price);
-}
-
-.pk-view-pack {
-  margin: 10px auto 0;
-}
-.pk-xfade-head .pk-xfade-in,
-.pk-xfade-head .pk-xfade-out {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.pk-dots {
-  display: flex;
-  gap: 7px;
-  margin-top: 16px;
-}
-.pk-dots span {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--hairline-strong);
-  transition:
-    width var(--dur-spring-snappy) var(--spring-snappy),
-    background-color var(--dur-spring-snappy) var(--spring-snappy);
-}
-.pk-dots span[data-on] {
-  width: 18px;
-  background: var(--text-primary);
-}
-
-.pk-top {
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 22px;
-}
-.pk-top h2 {
-  margin: 0;
-}
-.pk-top ul {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.pk-top li {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-.pk-top-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-/* 320pt phones: a third of the row can't hold a photo and a price side by side; stack them. */
-@media (max-width: 359px) {
-  .pk-top li {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-  }
-}
-.pk-top-value {
-  margin-top: 2px;
-  font-family: var(--font-display);
-  font-size: var(--text-footnote);
-  line-height: var(--lh-tight);
-  font-weight: 400;
-  letter-spacing: var(--track-price);
-  white-space: nowrap;
-}
-/* The item first (two lines), its price under it. */
-.pk-top-name {
-  font-size: var(--text-caption);
-  line-height: var(--lh-tight);
-  font-weight: 500;
-  color: var(--text-primary);
-  /* Two lines, as iOS: one line cut most names to a word. */
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
 
 @media (min-width: 768px) {
   .pk-segmented {
     max-width: 360px;
     margin-inline: auto;
   }
-  .pk-carousel {
-    margin: 24px 0 0;
-  }
-  /* DeskCarousel: a row moved by transforms; each pack is placed from the middle of the row. */
-  .pk-desk {
-    overflow-x: clip;
-    touch-action: pan-y;
-    -webkit-user-select: none;
-    user-select: none;
-    cursor: grab;
-  }
-  .pk-desk:active {
-    cursor: grabbing;
-  }
-  .pk-desk-item {
-    position: absolute;
-    top: -0.83px;
-    left: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transform-origin: center;
-    will-change: transform, opacity;
-  }
-  .pk-desk .pk-carousel-arrow {
-    z-index: 200;
-  }
-  .pk-desk-item img,
-  .pk-desk-item canvas {
-    -webkit-user-drag: none;
-    pointer-events: none;
-  }
-  .pk-info {
-    max-width: 720px;
-    margin: 8px auto 0;
-  }
-  .pk-top {
-    margin-top: 32px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pk-segmented-thumb,
-  .pk-dots span {
+  .pk-segmented-thumb {
     transition: none;
   }
 }
@@ -925,16 +568,7 @@
   color: var(--text-tertiary);
   cursor: default;
 }
-
-/*
- * For Her (the vanity look, design/tokens.css data-look="vanity"): the same boxes as For Him, in
- * blush (art/packTheme.ts vanityTheme). The box's shadow on the ground is berry, not black.
- */
-:root[data-look='vanity'] .pk-ground {
-  background: radial-gradient(circle calc(var(--box) * 0.45) at 50% 50%, rgb(110 50 62 / 0.26), rgb(110 50 62 / 0));
-}
 /* Ace's rose-gold foil: a hairline of its deep stop keeps the word whole where the foil is palest. */
-:root[data-look='vanity'] .pk-info-name.tier-ace,
 :root[data-look='vanity'] .pk-detail-head .tier-ace,
 :root[data-look='vanity'] .pk-navbar-title.tier-ace {
   -webkit-text-stroke: 0.6px rgb(142 75 85 / 0.5);

@@ -11,6 +11,7 @@ import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
 import { AccountGate, SignedOutPanel } from '../features/auth/AccountGate';
+import { useSurface } from '../surface/surface';
 
 const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
@@ -21,6 +22,7 @@ const WalletReturn = lazy(() => import('../features/wallet/WalletReturn'));
 const ProfileView = lazy(() => import('../features/profile/ProfileView'));
 const SignedOutProfile = lazy(() => import('../features/profile/SignedOutProfile'));
 const GoogleCallback = lazy(() => import('../features/auth/GoogleCallback'));
+const DeskAccount = lazy(() => import('../surface/desk/DeskAccount'));
 
 /** RipApp.swift RootView: one screen per session phase. */
 export function App() {
@@ -146,6 +148,7 @@ function MainTabs() {
     changeLook(look, () => navigate(to));
   };
   const online = useOnline();
+  const desk = useSurface() === 'desk';
   return (
     <div className={PUSHED.test(pathname) ? 'app pushed-route' : 'app'}>
       {/* While there's no connection: a small pill under the top edge (the app's matches). */}
@@ -198,12 +201,21 @@ function MainTabs() {
             height={36}
           />
         </span>
-        {TABS.map(({ to, label, Icon }) => (
-          <NavLink key={to} to={to} className="tab" onClick={tabLook(to)}>
-            <Icon />
-            <span>{label}</span>
-          </NavLink>
-        ))}
+        <span className="tabbar-tabs">
+          {TABS.map(({ to, label, Icon }) => (
+            <NavLink key={to} to={to} className="tab" onClick={tabLook(to)}>
+              <Icon />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </span>
+        {desk ? (
+          <span className="tabbar-account">
+            <Suspense fallback={null}>
+              <DeskAccount />
+            </Suspense>
+          </span>
+        ) : null}
       </nav>
     </div>
   );

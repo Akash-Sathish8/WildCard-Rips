@@ -17,6 +17,7 @@ import { useApp } from '../../app/model';
 import { PackBox } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, SectionHeader } from '../../design/components';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
+import { useSurface } from '../../surface/surface';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useComingSoon, usePacks, useRippable } from '../../lib/categories';
 import { effectiveLevel, useVolatility } from '../../lib/volatility';
@@ -40,6 +41,7 @@ export default function PackDetailView() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const app = useApp();
+  const surface = useSurface();
   const qc = useQueryClient();
 
   // The route names the pack by slug; the API by id. The shelf's list (usually cached) maps one to the other.
@@ -187,9 +189,12 @@ export default function PackDetailView() {
           <BackChevron />
         </button>
         <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}${detail && headOnScreen ? ' away' : ''}`}>{detail?.name ?? summary?.name ?? ''}</h1>
-        <div className="pk-toolbar">
-          <AccountPill onAddFunds={() => setDepositing(true)} />
-        </div>
+        {/* On desk the balance lives in the top bar (surface/desk/DeskAccount). */}
+        {surface === 'phone' ? (
+          <div className="pk-toolbar">
+            <AccountPill onAddFunds={() => setDepositing(true)} />
+          </div>
+        ) : null}
       </header>
 
       {detail ? (

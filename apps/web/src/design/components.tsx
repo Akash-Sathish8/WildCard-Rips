@@ -1,3 +1,4 @@
+import { currentSurface } from '../surface/surface';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type RefObject, type CSSProperties, type ReactNode } from 'react';
 import type { Rarity } from '../api/types';
 import { formatMoney, type Cents } from '../lib/money';
@@ -284,7 +285,7 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
     if (!present || !panel) return;
     const m = motion.current;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const wide = matchMedia('(min-width: 768px)').matches;
+    const wide = currentSurface() === 'desk';
     // Its own resting transform (a medium sheet floats, scaled), read while nothing animates it.
     if (m.rest === null) m.rest = getComputedStyle(panel).transform;
     const rest = m.rest === 'none' ? '' : m.rest;

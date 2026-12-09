@@ -9,6 +9,7 @@
  * fills the viewport keeping the vault's aspect, the panel docked on the right. Keyboard: Space
  * or Enter skips the reveal; S, K, P sell, keep, ship; Esc closes.
  */
+import { useReducedMotion, useSurface } from '../../surface/surface';
 import { useRequireAccountIfAny } from '../auth/AccountGate';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ApiError } from '../../api/client';
@@ -50,19 +51,6 @@ const DOCK = 420;
 /** Development only: DEMO_RIP_STAGE's sold / vaulted (pick that action once the panel is up). */
 const DEMO_STAGE = import.meta.env.DEV ? new URLSearchParams(location.search).get('stage') : null;
 
-function useMedia(query: string): boolean {
-  const [on, set] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches);
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return;
-    const q = matchMedia(query);
-    const fn = () => set(q.matches);
-    fn();
-    q.addEventListener('change', fn);
-    return () => q.removeEventListener('change', fn);
-  }, [query]);
-  return on;
-}
-
 export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic', onClose, onNeedFunds }: RipStageProps) {
   const requireAccount = useRequireAccountIfAny();
   const app = useApp();
@@ -70,8 +58,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   // never change what this rip buys. A changed price or odds is refused, then Back to pack.
   const [pack] = useState(() => packProp);
   const [volatility] = useState(() => volatilityProp);
-  const reduced = useMedia('(prefers-reduced-motion: reduce)');
-  const wide = useMedia('(min-width: 768px)');
+  const reduced = useReducedMotion();
+  const wide = useSurface() === 'desk';
   /** The pack's vault (finish ids steel, bronze, gold, obsidian): Deuce, Jack, King, Ace. */
   const finish = vaultFinishFor(pack);
   // A For Her pack: the same dark stage, lit in the vanity's colours.

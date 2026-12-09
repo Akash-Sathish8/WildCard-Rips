@@ -8,6 +8,7 @@
  *   screens: the Steady / Classic / Wild switch right on it (no sheet needed).
  * - `VolatilitySheet`: "Choose your volatility": preview each level's board, then apply one.
  */
+import { currentSurface } from '../../surface/surface';
 import { useState, type CSSProperties } from 'react';
 import type { PackDetail, Rarity, Volatility } from '../../api/types';
 import { GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
@@ -145,7 +146,7 @@ export function VolatilityPanel({ detail, level, onChange, onOpen }: { detail: P
       <div
         className={choosable ? 'vb-board-tap' : undefined}
         // Phones: the board opens the sheet too. Wide screens switch right above it.
-        onClick={choosable ? () => !window.matchMedia('(min-width: 768px)').matches && onOpen() : undefined}
+        onClick={choosable ? () => currentSurface() === 'phone' && onOpen() : undefined}
       >
         <VolatilityBoard detail={detail} level={level} />
       </div>

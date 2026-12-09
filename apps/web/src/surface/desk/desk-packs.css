@@ -1,0 +1,227 @@
+/* Packs, desk: the showroom (DeskPacks.tsx). Full width; the plinth is the page. */
+.page.dp {
+  max-width: none;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 88px 0 0;
+}
+.dp-controls {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 0 24px;
+}
+.pk-segmented.dp-shelves,
+.pk-segmented.dp-categories {
+  width: auto;
+  min-width: 300px;
+  max-width: 380px;
+  margin: 0;
+}
+
+.dp-room {
+  --mx: 50%;
+  --my: 45%;
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  /* A spotlight that follows the cursor, in the focused pack's colour. */
+  background:
+    radial-gradient(520px 420px at var(--mx) var(--my), color-mix(in srgb, var(--lit) 11%, transparent), transparent 70%),
+    radial-gradient(60% 50% at 50% 62%, color-mix(in srgb, var(--lit) 9%, transparent), transparent 75%);
+  transition: background 500ms ease;
+}
+
+/* The shelf's name, huge and hollow behind the packs. */
+.dp-word {
+  position: absolute;
+  top: 2vh;
+  left: 0;
+  right: 0;
+  text-align: center;
+  white-space: nowrap;
+  /* As big as fits: about 0.78em a letter in Russo One caps. */
+  font: 400 min(300px, calc(94vw / (var(--chars) * 0.78))) / 1 var(--font-display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: transparent;
+  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--lit) 26%, var(--hairline-strong));
+  pointer-events: none;
+  user-select: none;
+}
+
+.dp-plinth {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 230px));
+  justify-content: center;
+  align-items: end;
+  gap: clamp(24px, 4vw, 76px);
+  width: 100%;
+  max-width: 1400px;
+  padding: clamp(110px, 17vh, 190px) 40px 0;
+}
+/* The floor the packs stand on: a lit edge. */
+.dp-plinth::after {
+  content: '';
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 62px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lit) 55%, transparent), transparent);
+  box-shadow: 0 0 30px 6px color-mix(in srgb, var(--lit) 16%, transparent);
+  pointer-events: none;
+}
+.dp-plinth .dp-pack {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  animation: dp-in 700ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+@keyframes dp-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+}
+.dp-pack-box {
+  display: block;
+  width: 100%;
+  transition:
+    transform 460ms cubic-bezier(0.23, 1, 0.32, 1),
+    filter 460ms ease;
+  filter: drop-shadow(0 24px 30px rgb(0 0 0 / 0.35));
+}
+.dp-pack[data-on] .dp-pack-box {
+  transform: translateY(-22px) scale(1.04);
+  filter: drop-shadow(0 34px 44px color-mix(in srgb, var(--lit) 30%, transparent));
+}
+.dp-pack[data-soon] .dp-pack-box {
+  filter: grayscale(0.9) brightness(0.55);
+}
+.dp-pack[data-soon] {
+  cursor: default;
+}
+.dp-pack:focus-visible {
+  outline: none;
+}
+.dp-pack:focus-visible .dp-pack-name {
+  outline: 2px solid var(--focus-ring, var(--signal-green));
+  outline-offset: 6px;
+  border-radius: 6px;
+}
+.dp-pack-name {
+  margin-top: 14px;
+  font: 400 clamp(22px, 2vw, 30px) / 1 var(--font-display);
+  letter-spacing: var(--tracking-pack, 0.06em);
+  text-transform: uppercase;
+}
+.dp-pack-price {
+  font: 600 15px / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.dp-detail {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 560px;
+  margin: 26px auto 0;
+  padding: 0 24px;
+  text-align: center;
+}
+.dp-detail p {
+  margin: 0;
+}
+.dp-detail-line {
+  font-size: var(--text-callout);
+  line-height: var(--lh-callout);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.dp-detail-facts {
+  font-size: var(--text-footnote);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 6px !important;
+}
+
+/* The shelf's best bottles, running along the bottom; stops under the cursor. */
+.dp-pulls {
+  width: 100%;
+  margin-top: auto;
+  padding: 18px 0;
+  overflow: hidden;
+  box-shadow: 0 -0.5px 0 var(--hairline);
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+}
+.dp-pulls-track {
+  display: flex;
+  width: max-content;
+  animation: dp-run 70s linear infinite;
+}
+.dp-pulls:hover .dp-pulls-track {
+  animation-play-state: paused;
+}
+.dp-pulls-track[data-still] {
+  animation: none;
+}
+.dp-pulls ul {
+  display: flex;
+  gap: 40px;
+  margin: 0;
+  padding: 0 20px;
+  list-style: none;
+}
+.dp-pulls li {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.dp-pull-name {
+  font-size: var(--text-subheadline);
+  color: var(--text-primary);
+}
+.dp-pull-value {
+  font: 600 var(--text-subheadline) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.dp-pull-tier {
+  font: 400 11px / 1 var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+@keyframes dp-run {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dp-pack,
+  .dp-pulls-track {
+    animation: none;
+  }
+}

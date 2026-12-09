@@ -131,8 +131,8 @@
 }
 
 /*
- * A personal tab while signed out (Collection, Wallet, Profile): on a desk, the tab's name huge
- * and hollow in the middle of the room, the one line and Sign in on a lit card under it.
+ * A personal tab while signed out (Collection, Wallet, Profile): on a desk, the tab's name and,
+ * under it, the one line and Sign in on a lit card, in the middle of the room.
  */
 :where([data-surface='desk']) .signed-out-page {
   display: flex;
@@ -142,16 +142,9 @@
   padding-top: calc(var(--desk-bar) + 12vh);
   text-align: center;
 }
-:where([data-surface='desk']) .signed-out-page > .page-title {
-  margin: 0;
-  font-size: clamp(88px, 10vw, 160px);
-  line-height: 1;
-  color: transparent;
-  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--signal-green) 45%, transparent);
-}
 [data-surface='desk'] .signed-out-panel {
   width: min(420px, 100%);
-  margin-top: -28px;
+  margin-top: 16px;
   padding: 26px 24px;
   background: radial-gradient(100% 90% at 50% 0%, color-mix(in srgb, var(--signal-green) 14%, transparent), transparent 75%), var(--surface);
 }

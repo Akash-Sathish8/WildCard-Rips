@@ -145,9 +145,6 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
     <div className={desk ? 'vv vv-desk' : 'vv vv-phone'}>
       {desk ? (
         <aside className="vv-rail">
-          <p className="vv-rail-title" aria-hidden="true">
-            Vault
-          </p>
           {chips}
           {filter}
         </aside>

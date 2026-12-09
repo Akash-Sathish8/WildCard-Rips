@@ -1,6 +1,6 @@
 /**
  * Packs, phone: the hand. A shelf's packs are its ranks (Deuce 2, Jack J, King K, Ace A), dealt
- * as playing cards: the one you pick lies face up, big, its rank huge behind it; the four are
+ * as playing cards: the one you pick lies face up, big; the four are
  * fanned in the thumb zone. Tap a card in the hand to deal it; tap the dealt card (or View pack)
  * to open it; swipe the dealt card to deal the next rank.
  */
@@ -83,10 +83,7 @@ function Table({ s, shelf, current }: { s: PacksScreen; shelf: PackSummary[]; cu
 
   return (
     <div className="pp-table">
-      <div className="pp-stage" ref={stage} style={{ '--card-w': `${cardW}px`, '--stage-h': `${size.h}px` } as CSSProperties}>
-        <span className="pp-rank" aria-hidden="true">
-          {tierNumeral(current.tier)}
-        </span>
+      <div className="pp-stage" ref={stage} style={{ '--card-w': `${cardW}px` } as CSSProperties}>
         <button
           key={current.id}
           type="button"

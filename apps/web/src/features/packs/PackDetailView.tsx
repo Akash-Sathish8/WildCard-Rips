@@ -366,7 +366,7 @@ function PackContent({
 /** The pack, large, on its panel, leaning with the tilt (CSS variables: nothing re-renders). */
 /**
  * The pack's art. Phone: the card dealt on the shelf, turned up (its rank in the corners, its
- * edge lit in the tier's colour). Desk: the box on a lit stage, its name hollow and huge behind it.
+ * edge lit in the tier's colour). Desk: the box on a lit stage.
  */
 function PackHero({ detail, paused, soon }: { detail: PackDetail; paused: boolean; soon: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -391,9 +391,6 @@ function PackHero({ detail, paused, soon }: { detail: PackDetail; paused: boolea
       }
     >
       <GuillocheWaves />
-      <span className="pk-hero-word" aria-hidden="true" style={{ '--chars': Math.max(3, detail.name.length) } as CSSProperties}>
-        {detail.name}
-      </span>
       <span className="pk-hero-pip tl" aria-hidden="true">
         {rank}
       </span>

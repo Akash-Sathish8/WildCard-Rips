@@ -31,26 +31,13 @@
   flex-direction: column;
 }
 
-/* The dealt card, as big as the room allows (a 5:7 card), its rank huge behind it. */
+/* The dealt card, as big as the room allows (a 5:7 card). */
 .pp-stage {
   position: relative;
   flex: 1;
   min-height: 210px;
   display: grid;
   place-items: center;
-}
-.pp-rank {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  /* A huge soft rank behind the card, its edges showing around it like light. */
-  font: 400 calc(var(--stage-h) * 0.98) / 1 var(--font-display);
-  color: color-mix(in srgb, var(--lit) 13%, transparent);
-  filter: blur(1.5px);
-  pointer-events: none;
-  user-select: none;
-  transition: color 400ms ease;
 }
 .pp-dealt {
   position: relative;

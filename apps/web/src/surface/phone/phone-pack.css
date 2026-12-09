@@ -34,9 +34,6 @@
   right: 18px;
   rotate: 180deg;
 }
-[data-surface='phone'] .pk-hero-word {
-  display: none;
-}
 [data-surface='phone'] .pk-hero[data-soon] {
   box-shadow: 0 18px 40px rgb(0 0 0 / 0.3);
 }

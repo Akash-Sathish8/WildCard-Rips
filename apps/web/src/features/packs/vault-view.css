@@ -274,14 +274,6 @@
   display: grid;
   gap: 18px;
 }
-.vv-rail-title {
-  margin: 0;
-  font: 400 54px / 0.9 var(--font-display);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: transparent;
-  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--signal-green) 45%, transparent);
-}
 .vv-desk .vv-chips {
   display: grid;
   gap: 2px;

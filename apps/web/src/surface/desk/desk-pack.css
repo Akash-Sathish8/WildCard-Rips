@@ -1,6 +1,6 @@
 /*
- * The pack page, desk (PackDetailView.tsx): a split. On the left, the box on a lit stage with
- * its name huge and hollow behind it, then the name, the price and Rip pack; it stays put while
+ * The pack page, desk (PackDetailView.tsx): a split. On the left, the box on a lit stage, then
+ * the name, the price and Rip pack; it stays put while
  * the right column (the odds, every item) scrolls.
  */
 [data-surface='desk'] .pk-detail-page {
@@ -62,33 +62,18 @@
   padding: 0;
 }
 
-/* The stage: no panel, the box standing in its own light, the name hollow behind it. */
+/* The stage: no panel, the box standing in its own light. */
 [data-surface='desk'] .pk-detail-page {
   max-width: 1240px;
 }
 [data-surface='desk'] .pk-hero {
   overflow: visible;
-  container-type: inline-size;
   background: radial-gradient(closest-side, color-mix(in srgb, var(--lit) 20%, transparent), transparent);
 }
 [data-surface='desk'] .pk-hero::after,
 [data-surface='desk'] .pk-hero .pk-waves,
 [data-surface='desk'] .pk-hero-pip {
   display: none;
-}
-[data-surface='desk'] .pk-hero-word {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  /* As wide as the column allows: about 0.78em a letter in Russo One caps. */
-  font: 400 min(190px, calc(96cqi / (var(--chars) * 0.8))) / 1 var(--font-display);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: transparent;
-  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--lit) 34%, transparent);
-  pointer-events: none;
-  user-select: none;
 }
 [data-surface='desk'] .pk-hero-box {
   filter: drop-shadow(0 30px 40px color-mix(in srgb, var(--lit) 22%, rgb(0 0 0 / 0.4)));
@@ -103,9 +88,6 @@
   height: 1px;
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lit) 60%, transparent), transparent);
   box-shadow: 0 0 30px 6px color-mix(in srgb, var(--lit) 16%, transparent);
-}
-[data-surface='desk'] .pk-hero[data-soon] .pk-hero-word {
-  -webkit-text-stroke-color: var(--hairline-strong);
 }
 [data-surface='desk'] .pk-detail-head h2 {
   font-size: 52px;

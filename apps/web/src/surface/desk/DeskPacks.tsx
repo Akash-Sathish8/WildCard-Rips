@@ -1,7 +1,7 @@
 /**
- * Packs, desk: the showroom. Every rank of the shelf stands on one lit plinth, the shelf's name
- * huge and hollow behind them, a spotlight following the cursor. Point at a pack (or tab to it)
- * and it lifts, lit in its tier's colour, its details underneath; click it to open it.
+ * Packs, desk: the showroom. Every rank of the shelf stands on one lit plinth, a spotlight
+ * following the cursor. Point at a pack (or tab to it) and it lifts, lit in its tier's colour,
+ * its details underneath; click it to open it.
  */
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { PackSummary } from '../../api/types';
@@ -22,7 +22,6 @@ const heroesOf = (p: PackSummary) => p.topItems.filter((i) => i.imageUrl);
 
 export function DeskPacks({ s }: { s: PacksScreen }) {
   const { shelf, current, inVault } = s;
-  const word = inVault ? 'Vault' : (s.group?.label ?? '');
   return (
     <main className="page dp">
       <h1 className="visually-hidden">Packs</h1>
@@ -36,7 +35,7 @@ export function DeskPacks({ s }: { s: PacksScreen }) {
       ) : s.packs.error && s.all.length === 0 ? (
         <ErrorState message={loadMessage(s.packs.error)} retry={() => void s.packs.refetch()} />
       ) : current ? (
-        <Showroom key={s.tab?.key} s={s} shelf={shelf} word={word} />
+        <Showroom key={s.tab?.key} s={s} shelf={shelf} />
       ) : s.packs.isPending ? (
         <div className="pk-loading" aria-busy="true">
           <span className="spinner tertiary" role="status" aria-label="Loading" />
@@ -48,7 +47,7 @@ export function DeskPacks({ s }: { s: PacksScreen }) {
   );
 }
 
-function Showroom({ s, shelf, word }: { s: PacksScreen; shelf: PackSummary[]; word: string }) {
+function Showroom({ s, shelf }: { s: PacksScreen; shelf: PackSummary[] }) {
   const reduce = useReducedMotion();
   const room = useRef<HTMLDivElement>(null);
   // The pack pointed at; the focused one (the last one pointed at, or the first) otherwise.
@@ -70,10 +69,6 @@ function Showroom({ s, shelf, word }: { s: PacksScreen; shelf: PackSummary[]; wo
 
   return (
     <div className="dp-room" ref={room} onPointerMove={move} style={lit(focus)}>
-      <span className="dp-word" aria-hidden="true" style={{ '--chars': Math.max(4, word.length) } as CSSProperties}>
-        {word}
-      </span>
-
       <div className="dp-plinth" style={{ '--n': shelf.length } as CSSProperties}>
         {shelf.map((p, i) => {
           const later = s.soon(p.categoryId);

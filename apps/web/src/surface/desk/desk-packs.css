@@ -40,24 +40,6 @@
   transition: background 500ms ease;
 }
 
-/* The shelf's name, huge and hollow behind the packs. */
-.dp-word {
-  position: absolute;
-  top: 2vh;
-  left: 0;
-  right: 0;
-  text-align: center;
-  white-space: nowrap;
-  /* As big as fits: about 0.78em a letter in Russo One caps. */
-  font: 400 min(300px, calc(94vw / (var(--chars) * 0.78))) / 1 var(--font-display);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: transparent;
-  -webkit-text-stroke: 1.5px color-mix(in srgb, var(--lit) 26%, var(--hairline-strong));
-  pointer-events: none;
-  user-select: none;
-}
-
 .dp-plinth {
   position: relative;
   display: grid;
@@ -67,7 +49,7 @@
   gap: clamp(24px, 4vw, 76px);
   width: 100%;
   max-width: 1400px;
-  padding: clamp(110px, 17vh, 190px) 40px 0;
+  padding: clamp(56px, 10vh, 120px) 40px 0;
 }
 /* The floor the packs stand on: a lit edge. */
 .dp-plinth::after {

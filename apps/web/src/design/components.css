@@ -491,8 +491,10 @@
     /* A modal on a dark page: the kit's line, not a shadow, sets it apart. */
     box-shadow: inset 0 0 0 1px var(--line);
   }
+  /* A dialog on a desk: as tall as what's in it (a short form isn't a tall empty panel), within the window. */
   .sheet.detent-large {
-    height: min(820px, calc(100dvh - 48px));
+    height: auto;
+    min-height: min(440px, calc(100dvh - 48px));
   }
   .sheet.detent-medium {
     height: auto;

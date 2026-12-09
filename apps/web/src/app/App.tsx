@@ -188,12 +188,15 @@ function MainTabs() {
             width={133}
             height={36}
           />
-          {/* The vanity look (For Her): the lockup set in berry and rose gold, since the holo one is drawn for black. */}
-          <span className="tabbar-brand-ivory" aria-hidden="true">
-            <span className="tabbar-brand-card">W</span>
-            <span>WILD</span>
-            <span className="gold">CARD</span>
-          </span>
+          {/* The vanity look (For Her): the kit's lockup in berry and rose gold, since the holo one is drawn for black. */}
+          <img
+            className="tabbar-brand-vanity"
+            src="/img/brand/lockup-compact-vanity.png"
+            srcSet="/img/brand/lockup-compact-vanity.png 1x, /img/brand/lockup-compact-vanity@2x.png 2x, /img/brand/lockup-compact-vanity@3x.png 3x"
+            alt="Wildcard"
+            width={133}
+            height={36}
+          />
         </span>
         {TABS.map(({ to, label, Icon }) => (
           <NavLink key={to} to={to} className="tab" onClick={tabLook(to)}>

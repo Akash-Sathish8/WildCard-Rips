@@ -123,6 +123,7 @@ struct PacksView: View {
             .brandScreen()
             .brandNavigationTitle("Packs")
             .toolbar {
+                BrandLockupItem(scheme: app.packsLook)
                 if app.phase == .signedOut {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("How it works", systemImage: "questionmark.circle") { showHowItWorks = true }

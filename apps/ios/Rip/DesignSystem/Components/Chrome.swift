@@ -117,6 +117,35 @@ struct BarButtonItem: ToolbarContent {
     }
 }
 
+/// The kit's Compact lockup at the bar's leading edge (web: the desktop bar's .tabbar-brand). The
+/// holo one is drawn for black; For Her (light) gets it in berry and rose gold
+/// (tools/images/vanity-lockup.py).
+struct BrandLockupItem: ToolbarContent {
+    let scheme: ColorScheme
+
+    var body: some ToolbarContent {
+        if #available(iOS 26.0, *) {
+            item.sharedBackgroundVisibility(.hidden)
+        } else {
+            item
+        }
+    }
+
+    private var item: some ToolbarContent {
+        // A new item when the look changes, like the balance pill: the bar redraws it at once.
+        ToolbarItem(id: "brand-\(scheme)", placement: .topBarLeading) {
+            Image(scheme == .light ? "BrandLockupVanity" : "BrandLockup")
+                .resizable()
+                .scaledToFit()
+                // Sized outright: a bar shrinks an image it's left to size to icon size.
+                .frame(width: 111, height: 30)
+                .fixedSize()
+                .accessibilityLabel("Wildcard")
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
 /// The balance pill in a navigation bar: our own pill, not the system glass around it. Signed
 /// out it's "Sign in" (AccountPill).
 struct BalanceToolbarItem: ToolbarContent {

@@ -319,41 +319,12 @@
     color 300ms ease;
 }
 
-.tabbar-brand-ivory {
+/* The vanity look (For Her): the kit's lockup in berry and rose gold (lockup-compact-vanity, made from
+   the holo one by tools/images/vanity-lockup.py), since the holo one is drawn for black. */
+.tabbar-brand-vanity,
+:root[data-look='vanity'] .tabbar-brand img:not(.tabbar-brand-vanity) {
   display: none;
 }
-@media (min-width: 768px) {
-  /* The vanity look: the lockup set in berry and rose gold, since the holo one is drawn for black. */
-  :root[data-look='vanity'] .tabbar-brand img {
-    display: none;
-  }
-  :root[data-look='vanity'] .tabbar-brand-ivory {
-    display: inline-flex;
-    align-items: center;
-    height: 36px;
-    font-family: var(--font-display);
-    font-size: 17px;
-    letter-spacing: 0.04em;
-    color: var(--text-primary);
-  }
-  :root[data-look='vanity'] .tabbar-brand-ivory .gold {
-    /* The foil's deeper stops: its pale middle would vanish into the blush bar. */
-    background: linear-gradient(120deg, #8e4b55 0%, #c98e8e 50%, #8e4b55 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  :root[data-look='vanity'] .tabbar-brand-card {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 30px;
-    margin-right: 10px;
-    border-radius: 5px;
-    background: #3b1f2a;
-    box-shadow: inset 0 0 0 1.5px #c98e8e;
-    color: #f3d6cf;
-    font-size: 13px;
-    transform: rotate(-8deg);
-  }
+:root[data-look='vanity'] .tabbar-brand-vanity {
+  display: block;
 }

@@ -233,7 +233,8 @@ struct PackDetailView: View {
         // Signed out there's no balance yet: just the price and Rip pack, which asks for an account.
         let signedOut = app.phase == .signedOut
         let affordable = signedOut || app.balance >= d.priceCents
-        let rippable = app.rippable(d.categoryId)
+        let comingSoon = app.comingSoon(d.categoryId)
+        let rippable = app.rippable(d.categoryId) && !comingSoon
         return VStack(spacing: 0) {
             Hairline()
             AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
@@ -250,7 +251,7 @@ struct PackDetailView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 if !rippable {
                     // Not a dimmed Rip button: a calm status, so the page reads "coming", not "broken".
-                    Label("Not available yet", systemImage: "clock")
+                    Label(comingSoon ? "Coming soon" : "Not available yet", systemImage: "clock")
                         .labelStyle(SoonLabelStyle())
                         .accessibilityAddTraits(.isStaticText)
                 } else if d.status == .paused {
@@ -382,26 +383,5 @@ struct OddsRowView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// "Not available yet" in the buy bar: the size of the Rip button, outlined, the clock in the accent.
-private struct SoonLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.icon
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.positive)
-            configuration.title
-                .brandDisplay(15, relativeTo: .callout, tracking: Brand.Tracking.button)
-                .textCase(.uppercase)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, minHeight: 54)
-        .padding(.horizontal, 12)
-        .background(Theme.surfaceRaised, in: .rect(cornerRadius: Theme.radius, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline) }
     }
 }

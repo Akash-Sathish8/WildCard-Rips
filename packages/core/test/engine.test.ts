@@ -385,6 +385,16 @@ describe('compliance', () => {
     expect(categoryManifest(widgetsPlugin).rippable).toBe(true);
   });
 
+  it('a Coming soon category says so in its manifest; the default is launched', async () => {
+    expect(categoryManifest(widgetsPlugin).comingSoon).toBe(false);
+    widgetsPlugin.comingSoon = true;
+    try {
+      expect(categoryManifest(widgetsPlugin).comingSoon).toBe(true);
+    } finally {
+      delete widgetsPlugin.comingSoon;
+    }
+  });
+
   it('the Vault tab is on by default and can be switched off by region or person', async () => {
     const { user } = await setup();
     expect(await viewerFeatures(env.ctx, 'US-NC', user)).toEqual({ vault: true });

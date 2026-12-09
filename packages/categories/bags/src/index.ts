@@ -108,8 +108,9 @@ export function createBagsPlugin(deps: BagsPluginDeps = {}, category: LeatherGoo
     id: category.id,
     displayName: category.displayName,
     itemSchema: bagAttributesSchema,
-    // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
+    // Not launched: on the shelves marked "Coming soon", and buying is refused.
     rippable: false,
+    comingSoon: true,
 
     manifest: {
       noun: category.noun,

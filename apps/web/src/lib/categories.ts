@@ -82,6 +82,12 @@ export function useRippable(categoryId: string | null | undefined): boolean {
   return useCategories().data?.find((c) => c.id === categoryId)?.rippable !== false;
 }
 
+/** Whether `categoryId` is marked Coming soon: its packs show, dimmed, and don't open. */
+export function useComingSoon(): (categoryId: string | null | undefined) => boolean {
+  const categories = useCategories().data;
+  return (categoryId) => categories?.find((c) => c.id === categoryId)?.comingSoon === true;
+}
+
 /** The pack list with the manifests it came with (one cache entry for every screen that lists packs). */
 export function usePacks() {
   return useQuery({ queryKey: ['packs'], queryFn: () => api.packs() });

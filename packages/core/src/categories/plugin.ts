@@ -40,6 +40,12 @@ export interface CategoryPlugin<TAttrs = unknown> {
   rippable?: boolean;
 
   /**
+   * Not launched yet: the apps show its packs marked "Coming soon" and don't open them. Default
+   * false. Separate from `rippable`: a category can open (odds, top pulls) without selling yet.
+   */
+  comingSoon?: boolean;
+
+  /**
    * Prices that move every day on their own (bullion follows spot). The daily reprice asks
    * `priceOracle` again for every unit in stock or in someone's collection before it re-solves the
    * odds, instead of waiting for a price feed.
@@ -54,7 +60,7 @@ export interface CategoryPlugin<TAttrs = unknown> {
    * and how an item is drawn. Optional; `categoryManifest()` fills the gaps with defaults that
    * work for any product (items, one shelf, photo art).
    */
-  manifest?: Partial<Omit<CategoryManifest, 'rippable'>>;
+  manifest?: Partial<Omit<CategoryManifest, 'rippable' | 'comingSoon'>>;
 }
 
 /**
@@ -86,6 +92,8 @@ export interface CategoryManifest {
    * Older apps don't read it; the server refuses the purchase with the same message.
    */
   rippable: boolean;
+  /** From `CategoryPlugin.comingSoon`: true marks its packs "Coming soon" and they can't be opened. */
+  comingSoon: boolean;
 }
 
 export type ItemArtKind = 'object' | 'bottle' | 'watch' | 'bag' | 'lipstick' | 'compact' | 'sneaker' | 'ring';

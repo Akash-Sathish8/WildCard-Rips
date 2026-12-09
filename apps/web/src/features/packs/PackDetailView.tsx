@@ -18,7 +18,7 @@ import { PackBox } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, SectionHeader } from '../../design/components';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
-import { usePacks, useRippable } from '../../lib/categories';
+import { useComingSoon, usePacks, useRippable } from '../../lib/categories';
 import { effectiveLevel, useVolatility } from '../../lib/volatility';
 import { usePackLook } from '../../lib/look';
 import { VolatilityPanel, VolatilitySheet } from './VolatilityBoard';
@@ -55,7 +55,9 @@ export default function PackDetailView() {
   const level: Volatility = detail ? effectiveLevel(detail, chosen) : 'classic';
   const missing = packs.isSuccess && !summary;
   // Only fragrance packs open so far: the others say "Not available yet".
-  const rippable = useRippable(detail?.categoryId ?? summary?.categoryId);
+  const categoryId = detail?.categoryId ?? summary?.categoryId;
+  const comingSoon = useComingSoon()(categoryId);
+  const rippable = useRippable(categoryId) && !comingSoon;
   // A For Her pack is in the vanity look, like its shelf.
   usePackLook(detail?.palette ?? summary?.palette);
   const error = packs.error ?? detailQuery.error;
@@ -203,6 +205,7 @@ export default function PackDetailView() {
             <BuyBar
               detail={detail}
               rippable={rippable}
+              comingSoon={comingSoon}
               affordable={affordable}
               signedIn={app.phase !== 'signedOut'}
               payAmount={payAmount}
@@ -451,6 +454,7 @@ function OddsRowView({ row, count }: { row: OddsRow; count: number }) {
 function BuyBar({
   detail,
   rippable,
+  comingSoon,
   affordable,
   signedIn,
   payAmount,
@@ -460,6 +464,8 @@ function BuyBar({
   detail: PackDetail;
   /** False: this category's packs can't be opened yet. */
   rippable: boolean;
+  /** Not launched: "Coming soon" in place of the rip button. */
+  comingSoon: boolean;
   affordable: boolean;
   /** Signed out: no balance to compare, just Rip pack (which asks for an account). */
   signedIn: boolean;
@@ -481,7 +487,7 @@ function BuyBar({
           // Not a dimmed Rip button: a calm status, so the page reads "coming", not "broken".
           <div className="pk-soon" role="status">
             <ClockIcon size={18} aria-hidden="true" />
-            Not available yet
+            {comingSoon ? 'Coming soon' : 'Not available yet'}
           </div>
         ) : detail.status === 'paused' ? (
           <PrimaryButton disabled>Restocking</PrimaryButton>

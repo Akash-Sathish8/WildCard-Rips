@@ -1,7 +1,7 @@
 /**
  * Gold & Silver: bullion coins, rounds and bars from a bullion dealer (JM Bullion), dropshipped to
  * the winner. Prices follow spot every day (`livePrices`): value = spot × fine troy oz × (1 + the
- * dealer premium measured at harvest), never below melt. Hidden until launched; Vault shelf.
+ * dealer premium measured at harvest), never below melt. Coming soon; Vault shelf.
  */
 import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin, type Cents } from '@rip/core';
@@ -90,6 +90,7 @@ export function createGoldPlugin(deps: GoldPluginDeps): CategoryPlugin<GoldAttri
     displayName: 'Gold & Silver',
     itemSchema: goldAttributesSchema,
     rippable: false,
+    comingSoon: true,
     livePrices: deps.spot !== null,
 
     manifest: { noun: { one: 'piece', many: 'pieces' }, shelves: [{ id: 'vault', label: 'Vault' }], art: 'compact' },

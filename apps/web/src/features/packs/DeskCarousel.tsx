@@ -11,6 +11,7 @@
  * swipe, the arrows, ← →, or a click on a side pack, which brings it to the middle. Reduced motion:
  * no lean, and the row jumps rather than springs.
  */
+import { useComingSoon } from '../../lib/categories';
 import {
   useCallback,
   useEffect,
@@ -60,6 +61,7 @@ function lengthTo(d: number, reach: number): number {
 }
 
 export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef }: Props) {
+  const soon = useComingSoon();
   const frame = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLDivElement | null)[]>([]);
   const [width, setWidth] = useState(0);
@@ -301,7 +303,7 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef }: P
                 className="pk-box-btn pressable"
                 style={{ width: box, '--box': `${box}px` } as CSSProperties}
                 tabIndex={middle ? 0 : -1}
-                aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}`}
+                aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}${soon(p.categoryId) ? ', coming soon' : ''}`}
                 aria-description={middle ? 'Opens the pack' : 'Shows this pack'}
                 onClick={() => (middle ? onOpen(p) : go(i))}
               >

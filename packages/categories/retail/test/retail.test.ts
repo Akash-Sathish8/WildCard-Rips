@@ -34,6 +34,7 @@ describe('retail categories', () => {
     for (const c of [TECH, GOLF, LEGO]) {
       const plugin = createRetailPlugin(c);
       expect(plugin.rippable).toBe(false);
+      expect(plugin.comingSoon).toBe(true);
       expect(categoryManifest(plugin).shelves).toEqual([{ id: 'vault', label: 'Vault' }]);
     }
     expect(categoryManifest(createRetailPlugin(LEGO)).noun).toEqual({ one: 'set', many: 'sets' });

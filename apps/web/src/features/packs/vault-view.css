@@ -121,3 +121,23 @@
     grid-auto-columns: minmax(160px, 200px);
   }
 }
+
+/* Coming soon: the heading carries the tag; the cards are drained and don't open. */
+.vv-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.vv-heading-soon {
+  min-height: 24px;
+  padding: 0 9px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+.vv-soon-banner {
+  margin-bottom: 12px;
+}
+.vv-card[data-soon] .vv-name,
+.vv-card[data-soon] .vv-price {
+  color: var(--text-tertiary);
+}

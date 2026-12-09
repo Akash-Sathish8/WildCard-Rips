@@ -128,8 +128,9 @@ describe('plug-and-play categories', () => {
         ],
         art: 'bottle',
         rippable: true,
+        comingSoon: false,
       },
-      { id: 'watches', displayName: 'Watches', noun: { one: 'watch', many: 'watches' }, shelves: [], art: 'object', rippable: true },
+      { id: 'watches', displayName: 'Watches', noun: { one: 'watch', many: 'watches' }, shelves: [], art: 'object', rippable: true, comingSoon: false },
     ]);
   });
 

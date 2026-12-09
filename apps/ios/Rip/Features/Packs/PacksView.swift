@@ -102,7 +102,7 @@ struct PacksView: View {
                             .padding(.top, 8)
                             .id(tab?.key)
                             .transition(.opacity)
-                        PackShelfInfo(pack: current, index: shelf.firstIndex { $0.id == current.id } ?? 0, count: shelf.count) {
+                        PackShelfInfo(pack: current, index: shelf.firstIndex { $0.id == current.id } ?? 0, count: shelf.count, soon: app.comingSoon(current.categoryId)) {
                             open(current)
                         }
                         .padding(.horizontal, 16)
@@ -231,6 +231,8 @@ struct PacksView: View {
     }
 
     private func open(_ pack: PackSummary) {
+        // Coming soon: the pack stays on the shelf but doesn't open.
+        guard !app.comingSoon(pack.categoryId) else { return }
         path.append(pack.id)
     }
 
@@ -252,6 +254,7 @@ struct PacksView: View {
 /// The packs on one shelf, side by side. Snaps to a pack at a time; the ones either side
 /// sit smaller and dimmer, leaning away.
 private struct PackCarousel: View {
+    @Environment(AppModel.self) private var app
     let packs: [PackSummary]
     @Binding var focused: String?
     let zoom: Namespace.ID
@@ -287,6 +290,7 @@ private struct PackCarousel: View {
                                         .offset(y: box * 0.04)
                                 }
                                 .opacity(pack.status == .paused ? 0.6 : 1)
+                                .comingSoonDimmed(app.comingSoon(pack.categoryId))
                         }
                         .buttonStyle(.pressable)
                         .matchedTransitionSource(id: pack.id, in: zoom)
@@ -299,7 +303,7 @@ private struct PackCarousel: View {
                                 .rotationEffect(.degrees(reduceMotion ? 0 : phase.value * 4))
                         }
                         .zIndex(middle ? 1 : 0)
-                        .accessibilityLabel("\(pack.name), \(pack.priceCents.formatted)\(pack.status == .paused ? ", restocking" : "")")
+                        .accessibilityLabel("\(pack.name), \(pack.priceCents.formatted)\(pack.status == .paused ? ", restocking" : "")\(app.comingSoon(pack.categoryId) ? ", coming soon" : "")")
                         .accessibilityHint(middle ? "Opens the pack" : "Shows this pack")
                     }
                 }
@@ -326,6 +330,8 @@ private struct PackShelfInfo: View {
     let pack: PackSummary
     let index: Int
     let count: Int
+    /// Coming soon: the tag in place of View pack, and nothing opens.
+    var soon = false
     var open: () -> Void
     var body: some View {
         let theme = PackTheme.forTier(pack.tier, palette: pack.palette)
@@ -356,15 +362,19 @@ private struct PackShelfInfo: View {
                 .transition(.opacity)
             }
             .buttonStyle(.pressable)
-            .accessibilityLabel("\(pack.name), \(pack.priceCents.formatted)")
-            .accessibilityHint("Opens the pack")
+            .accessibilityLabel("\(pack.name), \(pack.priceCents.formatted)\(soon ? ", coming soon" : "")")
+            .accessibilityHint(soon ? "" : "Opens the pack")
 
-            // The visible way in (tapping the box or the name works too).
-            Button("View pack", action: open)
-                .buttonStyle(.secondaryCompact)
-                .fixedSize()
-                .padding(.top, 12)
-                .accessibilityHidden(true)
+            if soon {
+                SoonTag().padding(.top, 12)
+            } else {
+                // The visible way in (tapping the box or the name works too).
+                Button("View pack", action: open)
+                    .buttonStyle(.secondaryCompact)
+                    .fixedSize()
+                    .padding(.top, 12)
+                    .accessibilityHidden(true)
+            }
 
             PageDots(count: count, index: index)
                 .padding(.top, 16)

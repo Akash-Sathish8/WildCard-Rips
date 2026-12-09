@@ -7,7 +7,9 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { CategoryManifest, PackSummary } from '../../api/types';
 import { PackBox } from '../../art/PackBox';
+import { useComingSoon } from '../../lib/categories';
 import { cents, formatMoney } from '../../lib/money';
+import { SoonTag } from './ComingSoon';
 import './vault-view.css';
 
 export type Audience = 'all' | 'him' | 'her';
@@ -52,6 +54,7 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
   const [audience, setAudience] = useState<Audience>(() => remembered<Audience>(AUDIENCE_KEY, ['all', 'him', 'her'], 'all'));
   const sections = useMemo(() => vaultSections(categories, packs, audience), [categories, packs, audience]);
   const shown = category === 'all' ? sections : sections.filter((s) => s.category.id === category);
+  const soon = useComingSoon();
   const open = (p: PackSummary) => navigate(`/packs/${p.slug}`);
 
   const pickCategory = (id: string) => {
@@ -91,18 +94,36 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
       ) : (
         shown.map(({ category: c, packs: row }) => (
           <section key={c.id} className="vv-section" aria-label={c.displayName}>
-            {category === 'all' ? <h2 className="vv-heading">{c.displayName}</h2> : null}
+            {category === 'all' ? (
+              <h2 className="vv-heading">
+                {c.displayName}
+                {soon(c.id) ? <SoonTag className="vv-heading-soon" /> : null}
+              </h2>
+            ) : soon(c.id) ? (
+              <SoonTag className="vv-soon-banner" />
+            ) : null}
             <div className={category === 'all' ? 'vv-row' : 'vv-grid'}>
-              {row.map((p) => (
-                <button key={p.id} type="button" className="vv-card" onClick={() => open(p)} aria-label={`${c.displayName} ${p.name}${p.shelf === 'him' || p.shelf === 'her' ? ` ${p.shelfLabel}` : ''}, ${formatMoney(cents(p.priceCents))}`}>
-                  <PackBox pack={p} front={p.topItems[0] ?? null} className="vv-box" />
-                  <span className="vv-name">{p.name}</span>
-                  <span className="vv-price">
-                    {formatMoney(cents(p.priceCents))}
-                    {p.shelf === 'him' || p.shelf === 'her' ? ` · ${p.shelfLabel}` : ''}
-                  </span>
-                </button>
-              ))}
+              {row.map((p) => {
+                const later = soon(c.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="vv-card"
+                    data-soon={later || undefined}
+                    aria-disabled={later || undefined}
+                    onClick={() => (later ? undefined : open(p))}
+                    aria-label={`${c.displayName} ${p.name}${p.shelf === 'him' || p.shelf === 'her' ? ` ${p.shelfLabel}` : ''}, ${formatMoney(cents(p.priceCents))}${later ? ', coming soon' : ''}`}
+                  >
+                    <PackBox pack={p} front={p.topItems[0] ?? null} className="vv-box" />
+                    <span className="vv-name">{p.name}</span>
+                    <span className="vv-price">
+                      {formatMoney(cents(p.priceCents))}
+                      {p.shelf === 'him' || p.shelf === 'her' ? ` · ${p.shelfLabel}` : ''}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </section>
         ))

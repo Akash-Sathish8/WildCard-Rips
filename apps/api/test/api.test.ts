@@ -106,15 +106,17 @@ describe('API main flow', () => {
     expect(depAgain.json().balanceCents).toBe('10000');
 
     const cats = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
-    expect(cats.json().categories.map((c: { id: string; rippable: boolean }) => [c.id, c.rippable])).toEqual([
-      ['fragrances', true],
-      ['makeup', false],
-      ['bags', false],
-      ['wallets', false],
-      ['tech', false],
-      ['golf', false],
-      ['lego', false],
-      ['gold', false],
+    // [id, rippable, comingSoon]: fragrances sells; makeup opens but doesn't sell; the rest are Coming soon.
+    const catRows = cats.json().categories.map((c: { id: string; rippable: boolean; comingSoon: boolean }) => [c.id, c.rippable, c.comingSoon]);
+    expect(catRows).toEqual([
+      ['fragrances', true, false],
+      ['makeup', false, false],
+      ['bags', false, true],
+      ['wallets', false, true],
+      ['tech', false, true],
+      ['golf', false, true],
+      ['lego', false, true],
+      ['gold', false, true],
     ]);
 
     const list = await app.inject({ method: 'GET', url: '/packs', headers: REGION });

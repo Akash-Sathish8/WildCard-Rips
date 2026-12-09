@@ -375,6 +375,8 @@ struct Category: Codable, Hashable, Sendable, Identifiable {
     var art: String? = nil
     /// False: its packs can't be opened yet ("Not available yet"). Missing (an older API) means true.
     var rippable: Bool? = nil
+    /// True: not launched; its packs show marked "Coming soon" and don't open. Missing means false.
+    var comingSoon: Bool? = nil
 
     struct Shelf: Codable, Hashable, Sendable {
         let id: String

@@ -27,6 +27,8 @@ final class AppModel {
     func noun(for categoryId: String?) -> Noun { categories.first { $0.id == categoryId }?.noun ?? noun }
     /// Whether packs of this category can be opened: only fragrances so far (the API refuses the rest).
     func rippable(_ categoryId: String?) -> Bool { categories.first { $0.id == categoryId }?.rippable != false }
+    /// Whether this category is marked Coming soon: its packs show, drained of colour, and don't open.
+    func comingSoon(_ categoryId: String?) -> Bool { categories.first { $0.id == categoryId }?.comingSoon == true }
 
     /// A place a link asked to open (AppRoute). MainTabs switches to its tab; the screen that owns it
     /// opens it and sets this back to nil.

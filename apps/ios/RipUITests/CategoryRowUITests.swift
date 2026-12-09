@@ -1,8 +1,8 @@
 import XCTest
 
 /// Every category against a real local API (the mock only knows fragrances): For Her gets a
-/// category row, each category its own shelf of boxes, the Vault tab lists everything, and a
-/// makeup pack says "Not available yet" (only fragrances open so far).
+/// category row, each category its own shelf of boxes, the Vault tab lists everything, Bags and the
+/// other unlaunched categories are "Coming soon", and a makeup pack says "Not available yet".
 ///
 ///   TEST_RUNNER_RIP_LIVE_API=http://localhost:4420 xcodebuild test ... -only-testing:RipUITests/CategoryRowUITests
 ///
@@ -39,8 +39,11 @@ final class CategoryRowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Deuce, $15.00"].waitForExistence(timeout: 5))
         keep(app, "makeup-shelf")
 
+        // Bags is Coming soon: its boxes stay on the shelf, marked, and don't open.
         app.buttons["Bags"].tap()
-        XCTAssertTrue(app.buttons["Deuce, $100.00"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Deuce, $100.00, coming soon"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Coming soon"].exists)
+        XCTAssertFalse(app.buttons["View pack"].exists)
         keep(app, "bags-shelf")
 
         // The Vault tab: every category, a For Him filter, one category's packs.
@@ -66,8 +69,10 @@ final class CategoryRowUITests: XCTestCase {
 
         // A makeup Deuce: its page, where Rip pack is "Not available yet".
         app.buttons["Makeup"].tap()
-        app.buttons["Deuce, $15.00"].waitAndTap()
-        XCTAssertTrue(app.staticTexts["Not available yet"].waitForExistence(timeout: 8))
+        // The box and the name under it are both "Deuce, $15.00"; either opens the pack.
+        app.buttons["Deuce, $15.00"].firstMatch.waitAndTap()
+        // The status reads in capitals (NOT AVAILABLE YET): match it ignoring case.
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'Not available yet'")).firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Rip'")).firstMatch.exists)
         keep(app, "makeup-pack")
     }

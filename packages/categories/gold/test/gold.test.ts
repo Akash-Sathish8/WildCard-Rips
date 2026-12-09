@@ -60,6 +60,7 @@ describe('gold & silver', () => {
   it('ships hidden on the Vault shelf with four packs', () => {
     const plugin = createGoldPlugin({ spot: null });
     expect(plugin.rippable).toBe(false);
+    expect(plugin.comingSoon).toBe(true);
     const catalog = parseGoldCatalog(catalogJson);
     expect(catalog.packs.map((p) => p.priceCents)).toEqual([5000n, 25000n, 100000n, 250000n]);
     expect(catalogProblems(catalog, categoryManifest(plugin))).toEqual([]);

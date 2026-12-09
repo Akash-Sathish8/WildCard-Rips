@@ -23,7 +23,8 @@ import {
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import type { ItemCard, PackSummary } from '../../api/types';
-import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
+import { shelfGroups, shelfKey, shelvesFor, useComingSoon, usePacks } from '../../lib/categories';
+import { SoonTag } from './ComingSoon';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
 import { VaultView } from './VaultView';
@@ -170,7 +171,10 @@ export default function PacksView() {
       setPicked(key);
     });
   };
-  const open = (p: PackSummary) => navigate(`/packs/${p.slug}`);
+  const soon = useComingSoon();
+  const open = (p: PackSummary) => {
+    if (!soon(p.categoryId)) navigate(`/packs/${p.slug}`);
+  };
 
   return (
     <main className="page pk-shelf-page">
@@ -199,7 +203,7 @@ export default function PacksView() {
       ) : current ? (
         <div className="pk-shelf" key={tab?.key}>
           <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} />
-          <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
+          <PackShelfInfo pack={current} index={index} count={shelf.length} soon={soon(current.categoryId)} onOpen={() => open(current)} />
         </div>
       ) : packs.isPending ? (
         <div className="pk-loading" aria-busy="true">
@@ -285,6 +289,7 @@ function PackCarousel(props: CarouselProps) {
  */
 function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProps) {
   const wide = useWide();
+  const soon = useComingSoon();
   const [frame, width] = useWidth<HTMLDivElement>();
   const scroller = useRef<HTMLDivElement>(null);
   const slots = useRef<(HTMLDivElement | null)[]>([]);
@@ -442,7 +447,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
                     className="pk-box-btn pressable"
                     style={{ width: box, '--box': `${box}px` } as CSSProperties}
                     tabIndex={middle ? 0 : -1}
-                    aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}`}
+                    aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}${soon(p.categoryId) ? ', coming soon' : ''}`}
                     aria-description={middle ? 'Opens the pack' : 'Shows this pack'}
                     onClick={() => (middle ? onOpen(p) : scrollTo(i))}
                   >
@@ -485,10 +490,11 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
  * crossfading in the window over a box drawn once (PackBox's rotating hero), not redrawn per bottle.
  */
 const ShelfBox = memo(function ShelfBox({ pack, rotates }: { pack: PackSummary; rotates: boolean }) {
+  const soon = useComingSoon()(pack.categoryId);
   const heroes = useMemo(() => pack.topItems.filter((i) => i.imageUrl), [pack.topItems]);
   const front: ItemCard | null = heroes[0] ?? pack.topItems[0] ?? null;
   return (
-    <span className="pk-box" data-paused={pack.status === 'paused' || undefined}>
+    <span className="pk-box" data-paused={pack.status === 'paused' || undefined} data-soon={soon || undefined}>
       <PackBox pack={pack} front={front} heroes={heroes} rotatesHero={rotates} style={{ width: '100%' }} />
     </span>
   );
@@ -507,7 +513,7 @@ function useReducedMotion(): boolean {
 }
 
 /** Under the shelf: the middle pack's name and price, where it sits on the shelf, and its best bottles. */
-function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; index: number; count: number; onOpen: () => void }) {
+function PackShelfInfo({ pack, index, count, soon, onOpen }: { pack: PackSummary; index: number; count: number; soon: boolean; onOpen: () => void }) {
   const price = cents(pack.priceCents);
   return (
     <div className="pk-info">
@@ -516,17 +522,22 @@ function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; inde
           type="button"
           className="pk-info-head pressable"
           onClick={onOpen}
-          aria-label={`${pack.name}, ${formatMoney(price)}`}
-          aria-description="Opens the pack"
+          aria-disabled={soon || undefined}
+          aria-label={`${pack.name}, ${formatMoney(price)}${soon ? ', coming soon' : ''}`}
+          aria-description={soon ? undefined : 'Opens the pack'}
         >
           {pack.status === 'paused' && <span className="pk-restocking">Restocking</span>}
           <FitText className={`pk-info-name ${tierClass(pack.tier)}`}>{pack.name}</FitText>
           <span className="pk-info-price">{formatMoney(price)}</span>
         </button>
-        {/* The visible way in, besides tapping the box or its name. */}
-        <SecondaryButton compact type="button" className="pk-view-pack" onClick={onOpen} aria-label={`View pack, ${pack.name}`}>
-          View pack
-        </SecondaryButton>
+        {soon ? (
+          <SoonTag className="pk-view-pack" />
+        ) : (
+          // The visible way in, besides tapping the box or its name.
+          <SecondaryButton compact type="button" className="pk-view-pack" onClick={onOpen} aria-label={`View pack, ${pack.name}`}>
+            View pack
+          </SecondaryButton>
+        )}
       </Crossfade>
       <PageDots count={count} index={index} />
       <Crossfade id={pack.id} className="pk-xfade-top">

@@ -87,6 +87,8 @@ export interface CategoryManifest {
   art: ItemArtKind;
   /** False: its packs can't be opened yet ("Not available yet"). Missing (an older API) means true. */
   rippable?: boolean;
+  /** True: not launched; its packs show marked "Coming soon" and don't open. Missing (an older API) means false. */
+  comingSoon?: boolean;
 }
 
 /** Pack box colours by shelf. Unknown names draw as 'standard'. */

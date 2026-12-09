@@ -72,11 +72,14 @@ struct VaultView: View {
             ForEach(shown, id: \.category.id) { s in
                 VStack(alignment: .leading, spacing: 10) {
                     if category == "all" {
-                        Text(s.category.displayName.uppercased())
-                            .font(.ripFootnote.weight(.semibold)).tracking(1.5)
-                            .foregroundStyle(Theme.textSecondary)
-                            .padding(.horizontal, Theme.margin)
-                            .accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 10) {
+                            Text(s.category.displayName.uppercased())
+                                .font(.ripFootnote.weight(.semibold)).tracking(1.5)
+                                .foregroundStyle(Theme.textSecondary)
+                                .accessibilityAddTraits(.isHeader)
+                            if s.category.comingSoon == true { SoonTag().scaleEffect(0.85, anchor: .leading) }
+                        }
+                        .padding(.horizontal, Theme.margin)
                         ScrollView(.horizontal) {
                             HStack(alignment: .top, spacing: 12) {
                                 ForEach(s.packs) { p in card(p, category: s.category).frame(width: 132) }
@@ -85,6 +88,7 @@ struct VaultView: View {
                         }
                         .scrollIndicators(.hidden)
                     } else {
+                        if s.category.comingSoon == true { SoonTag().padding(.horizontal, Theme.margin) }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 14)], spacing: 18) {
                             ForEach(s.packs) { p in card(p, category: s.category) }
                         }
@@ -107,10 +111,12 @@ struct VaultView: View {
     }
 
     private func card(_ p: PackSummary, category c: Category) -> some View {
-        Button { open(p) } label: {
+        let soon = c.comingSoon == true
+        return Button { open(p) } label: {
             VStack(spacing: 4) {
                 PackArt(name: p.name, tier: p.tier, palette: p.palette, heroURL: p.topItems.first?.imageUrl)
                     .aspectRatio(PackArt.aspect, contentMode: .fit)
+                    .comingSoonDimmed(soon)
                 Text(p.name).brandDisplay(15, relativeTo: .subheadline).foregroundStyle(Theme.textPrimary)
                 Text(gendered(p) ? "\(p.priceCents.formatted) · \(p.shelfLabel ?? "")" : p.priceCents.formatted)
                     .font(.ripSubheadline.monospacedDigit()).foregroundStyle(Theme.textSecondary)
@@ -118,7 +124,9 @@ struct VaultView: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(c.displayName) \(p.name)\(gendered(p) ? " \(p.shelfLabel ?? "")" : ""), \(p.priceCents.formatted)")
+        // Coming soon: on the shelf, but it doesn't open.
+        .disabled(soon)
+        .accessibilityLabel("\(c.displayName) \(p.name)\(gendered(p) ? " \(p.shelfLabel ?? "")" : ""), \(p.priceCents.formatted)\(soon ? ", coming soon" : "")")
     }
 
     /// For Him / For Her packs say so next to the price (two Deuces otherwise look the same).

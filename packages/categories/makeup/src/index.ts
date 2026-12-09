@@ -114,7 +114,7 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
     id: 'makeup',
     displayName: 'Makeup',
     itemSchema: makeupAttributesSchema,
-    // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
+    // Opens (odds, top pulls) but isn't sold yet: "Not available yet" in place of the rip button.
     rippable: false,
 
     manifest: {

@@ -264,10 +264,7 @@ button.ls-row:focus-visible {
     font-size: var(--text-title2);
     line-height: var(--lh-title2);
   }
-  /* Profile's lists read best as a single column on wide screens. */
-  .profile-column {
-    max-width: 640px;
-  }
+
 }
 @media (prefers-reduced-motion: reduce) {
   .navbar-back {

@@ -30,6 +30,7 @@ import { missingDetails, type IdentityDetail } from './identityDetails';
 import { TransactionDetailSheet, signedMoney } from './TransactionDetail';
 import { activityFilters, activitySubject, activityTitle, matchesFilter, type ActivityFilter } from '../../lib/walletActivity';
 import './wallet.css';
+import '../../surface/desk/desk-wallet.css';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
 

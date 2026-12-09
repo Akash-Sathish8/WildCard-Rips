@@ -33,6 +33,7 @@ import { LINKS } from './links';
 import { useFeedbackSetting } from './settings';
 import { Disclosure, FooterError, ListSection, NavBar, RowLabel, Switch, useBack } from './ui';
 import './profile.css';
+import '../../surface/desk/desk-profile.css';
 import { useNoun } from '../../lib/categories';
 
 export default function ProfileView() {

@@ -1,0 +1,45 @@
+/*
+ * The Wallet tab, desk (WalletView.tsx): the balance on a tall lit slab on the left, huge, its
+ * two buttons under it; it stays put while the activity scrolls on the right.
+ */
+[data-surface='desk'] .wallet-page {
+  max-width: 1240px;
+  display: grid;
+  grid-template-columns: minmax(340px, 5fr) minmax(0, 7fr);
+  column-gap: 48px;
+  align-items: start;
+}
+[data-surface='desk'] .wallet-page > .page-title {
+  grid-column: 1 / -1;
+  margin-bottom: 20px;
+}
+[data-surface='desk'] .wallet-page > .wallet-balance {
+  grid-column: 1;
+  grid-row: 2;
+  position: sticky;
+  top: calc(var(--desk-bar) + 24px);
+  justify-content: flex-end;
+  min-height: 380px;
+  padding: 32px;
+  border-radius: 28px;
+  background:
+    radial-gradient(90% 70% at 20% 0%, color-mix(in srgb, var(--signal-green) 20%, transparent), transparent 70%),
+    var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal-green) 22%, var(--hairline));
+}
+[data-surface='desk'] .wallet-balance > .t-value {
+  font-size: min(92px, 13cqi);
+  line-height: 1;
+}
+[data-surface='desk'] .wallet-actions {
+  margin-top: 26px;
+}
+[data-surface='desk'] .wallet-page > .wallet-activity {
+  grid-column: 2;
+  margin-top: 0;
+}
+@media (hover: hover) {
+  [data-surface='desk'] button.ig-row:hover:not(:disabled) {
+    background: var(--surface-raised);
+  }
+}

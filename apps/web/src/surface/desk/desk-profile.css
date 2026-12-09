@@ -1,0 +1,45 @@
+/*
+ * The Profile tab, desk (ProfileView.tsx): you on the left (a big initial, your name and email,
+ * on a lit card that stays put), your settings in a column on the right.
+ */
+[data-surface='desk'] .profile-column {
+  max-width: 1080px;
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  column-gap: 48px;
+  align-items: start;
+}
+[data-surface='desk'] .profile-column > .page-title {
+  grid-column: 1 / -1;
+  margin-bottom: 20px;
+}
+[data-surface='desk'] .profile-column > .ls {
+  grid-column: 2;
+}
+[data-surface='desk'] .profile-column > .ls:first-of-type {
+  grid-column: 1;
+  grid-row: 2 / span 20;
+  position: sticky;
+  top: calc(var(--desk-bar) + 24px);
+  margin-top: 0;
+}
+[data-surface='desk'] .profile-column > .ls:nth-of-type(2) {
+  margin-top: 0;
+}
+[data-surface='desk'] .profile-header {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 28px 24px 26px;
+  background: radial-gradient(100% 80% at 0% 0%, color-mix(in srgb, var(--signal-green) 16%, transparent), transparent 70%);
+}
+[data-surface='desk'] .profile-avatar {
+  width: 88px;
+  height: 88px;
+  font: 400 40px / 1 var(--font-display);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--signal-green) 40%, transparent);
+}
+[data-surface='desk'] .profile-name {
+  font: 400 26px / 1.1 var(--font-display);
+  letter-spacing: 0.02em;
+}

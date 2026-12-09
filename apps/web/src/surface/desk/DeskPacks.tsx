@@ -1,8 +1,7 @@
 /**
  * Packs, desk: the showroom. Every rank of the shelf stands on one lit plinth, the shelf's name
  * huge and hollow behind them, a spotlight following the cursor. Point at a pack (or tab to it)
- * and it lifts, lit in its tier's colour, its details underneath; click it to open it. The best
- * bottles in the shelf run along the bottom.
+ * and it lifts, lit in its tier's colour, its details underneath; click it to open it.
  */
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { PackSummary } from '../../api/types';
@@ -12,7 +11,7 @@ import { cents, formatMoney } from '../../lib/money';
 import { SoonTag } from '../../features/packs/ComingSoon';
 import { Segmented } from '../../features/packs/Segmented';
 import { VaultView } from '../../features/packs/VaultView';
-import { BottleThumb, ErrorState, NoPacks, loadMessage } from '../../features/packs/shared';
+import { ErrorState, NoPacks, loadMessage } from '../../features/packs/shared';
 import { packColors, tierClass } from '../../features/packs/theme';
 import type { PacksScreen } from '../../features/packs/usePacksScreen';
 import { useReducedMotion } from '../surface';
@@ -68,10 +67,6 @@ function Showroom({ s, shelf, word }: { s: PacksScreen; shelf: PackSummary[]; wo
     setHot(p.id);
     s.setFocused(p.id);
   };
-  const pulls = shelf
-    .flatMap((p) => p.topItems.slice(0, 5).map((item) => ({ item, pack: p })))
-    .filter((x) => x.item.imageUrl)
-    .sort((a, b) => Number(BigInt(b.item.fmvCents) - BigInt(a.item.fmvCents)));
 
   return (
     <div className="dp-room" ref={room} onPointerMove={move} style={lit(focus)}>
@@ -125,24 +120,6 @@ function Showroom({ s, shelf, word }: { s: PacksScreen; shelf: PackSummary[]; wo
         )}
       </div>
 
-      {pulls.length > 0 ? (
-        <section className="dp-pulls" aria-label="Top pulls">
-          <div className="dp-pulls-track" data-still={reduce || undefined}>
-            {[0, 1].map((copy) => (
-              <ul key={copy} aria-hidden={copy === 1 || undefined}>
-                {pulls.map(({ item, pack }) => (
-                  <li key={item.id + pack.id}>
-                    <BottleThumb item={item} size={36} />
-                    <span className="dp-pull-name">{item.display.name}</span>
-                    <span className="dp-pull-value">{formatMoney(cents(item.fmvCents))}</span>
-                    <span className={`dp-pull-tier ${tierClass(pack.tier)}`}>{pack.name}</span>
-                  </li>
-                ))}
-              </ul>
-            ))}
-          </div>
-        </section>
-      ) : null}
     </div>
   );
 }

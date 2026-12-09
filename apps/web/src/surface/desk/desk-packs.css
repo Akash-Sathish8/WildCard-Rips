@@ -167,61 +167,8 @@
   margin-bottom: 6px !important;
 }
 
-/* The shelf's best bottles, running along the bottom; stops under the cursor. */
-.dp-pulls {
-  width: 100%;
-  margin-top: auto;
-  padding: 18px 0;
-  overflow: hidden;
-  box-shadow: 0 -0.5px 0 var(--hairline);
-  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
-}
-.dp-pulls-track {
-  display: flex;
-  width: max-content;
-  animation: dp-run 70s linear infinite;
-}
-.dp-pulls:hover .dp-pulls-track {
-  animation-play-state: paused;
-}
-.dp-pulls-track[data-still] {
-  animation: none;
-}
-.dp-pulls ul {
-  display: flex;
-  gap: 40px;
-  margin: 0;
-  padding: 0 20px;
-  list-style: none;
-}
-.dp-pulls li {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  white-space: nowrap;
-}
-.dp-pull-name {
-  font-size: var(--text-subheadline);
-  color: var(--text-primary);
-}
-.dp-pull-value {
-  font: 600 var(--text-subheadline) / 1 var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
-.dp-pull-tier {
-  font: 400 11px / 1 var(--font-display);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-@keyframes dp-run {
-  to {
-    transform: translateX(-50%);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .dp-pack,
-  .dp-pulls-track {
+  .dp-pack {
     animation: none;
   }
 }

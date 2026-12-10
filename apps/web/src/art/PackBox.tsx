@@ -9,6 +9,7 @@ import type { ItemCard, PackSummary } from '../api/types';
 import { alpha, css, WHITE } from './color';
 import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, PACK_ASPECT, packArtIsReady, packArtReady } from './drawPack';
 import { cachedImage, cx, loadImage, useImage, useReducedMotion, useSize } from './images';
+import { EASE_OUT } from '../design/motion';
 import { prepare, SvgPath } from './paths';
 import { packTheme, type PackTheme } from './packTheme';
 import './art.css';
@@ -21,8 +22,8 @@ export interface PackBoxProps {
   /** The bottle shown on the box front (the pack's best pull), if any. */
   front?: ItemCard | null;
   /**
-   * -1…1 tilt for the light on the box; 'css' reads it from the `--tilt-x` / `--tilt-y` custom
-   * properties an ancestor sets each frame (no render per frame).
+   * -1…1 tilt for the light on the box; 'css' leaves it to the caller, who moves the band marked
+   * `data-tilt-band` with `tiltBandTransform` each frame (no render per frame).
    */
   tilt?: { x: number; y: number } | 'css';
   /**
@@ -93,6 +94,11 @@ function PackFace({ theme, name, hero, drawsHero, w, h, fade }: { theme: PackThe
   return <canvas ref={canvas} className={fade ? 'art-fade-in' : undefined} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h }} aria-hidden="true" />;
 }
 
+/** Where the standing highlight sits for a tilt: it slides across the box and a little down. */
+export function tiltBandTransform(w: number, h: number, tilt: { x: number; y: number }): string {
+  return `translate(${(w * (-0.18 + tilt.x * 0.42)).toFixed(2)}px, ${(h * tilt.y * 0.08).toFixed(2)}px) rotate(20deg)`;
+}
+
 /**
  * Light on the box: a soft highlight that follows the tilt, and (when asked) a band that sweeps
  * across every few seconds. Added onto the box (plus-lighter), cut to its outline.
@@ -133,12 +139,10 @@ function Sheen({ theme, tilt, sheen, w, h }: { theme: PackTheme; tilt: { x: numb
         style={{
           ...band,
           opacity: 0.45,
-          transform:
-            tilt === 'css'
-              ? `translate(calc(${w * -0.18}px + var(--tilt-x, 0) * ${w * 0.42}px), calc(var(--tilt-y, 0) * ${h * 0.08}px)) rotate(20deg)`
-              : `translate(${w * (-0.18 + tilt.x * 0.42)}px, ${h * tilt.y * 0.08}px) rotate(20deg)`,
+          transform: tilt === 'css' ? tiltBandTransform(w, h, ZERO) : tiltBandTransform(w, h, tilt),
           willChange: tilt === 'css' ? 'transform' : undefined,
         }}
+        data-tilt-band={tilt === 'css' ? `${w} ${h}` : undefined}
       />
       {delay !== null && !reduced ? <div ref={sweep} style={{ ...band, transform: `translateX(${-w * 1.15}px) rotate(20deg)` }} /> : null}
     </div>
@@ -199,8 +203,20 @@ function RotatingHero({ urls, w, h }: { urls: string[]; w: number; h: number }) 
 
   return (
     <div style={{ position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, clipPath: clip, pointerEvents: 'none' }} aria-hidden="true">
-      {previous !== null && images[previous] ? <HeroImage key={`out-${previous}-${index}`} src={images[previous].src} style={frame(images[previous])} mode="out" reduced={reduced} h={r.h} /> : null}
-      {images[index] ? <HeroImage key={`in-${index}`} src={images[index].src} style={frame(images[index])} mode={previous === null ? 'still' : 'in'} reduced={reduced} h={r.h} /> : null}
+      {/* One element per photo, keyed by the photo: the one going out is the same element that
+          came in (its fade turns around from where it is), never a fresh copy that has to load. */}
+      {images.map((img, i) =>
+        i === index || i === previous ? (
+          <HeroImage
+            key={i}
+            src={img.src}
+            style={{ ...frame(img), zIndex: i === index ? 1 : 0 }}
+            mode={i === index ? (previous === null ? 'still' : 'in') : 'out'}
+            reduced={reduced}
+            h={r.h}
+          />
+        ) : null,
+      )}
     </div>
   );
 }
@@ -210,7 +226,7 @@ function HeroImage({ src, style, mode, reduced, h }: { src: string; style: CSSPr
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || mode === 'still') return;
-    const easing = 'cubic-bezier(0.23, 1, 0.32, 1)';
+    const easing = EASE_OUT;
     const frames: Keyframe[] =
       mode === 'in'
         ? reduced

@@ -390,20 +390,36 @@
 }
 .pk-xfade-in,
 .pk-xfade-out {
-  transition:
-    opacity var(--dur-fade) var(--ease-fade),
-    filter var(--dur-fade) var(--ease-fade);
+  transition: opacity var(--dur-fade) var(--ease-fade);
 }
 @starting-style {
   .pk-xfade-in {
     opacity: 0;
-    filter: blur(2px);
   }
 }
 .pk-xfade-out {
   pointer-events: none;
   opacity: 0;
-  filter: blur(2px);
+}
+/*
+ * On a laptop a 2px blur hides the two names overlapping as they cross. On a phone it would be
+ * blurring four subtrees (photos and canvases) mid-swipe: there the crossfade is opacity alone.
+ */
+@media (min-width: 768px) {
+  .pk-xfade-in,
+  .pk-xfade-out {
+    transition:
+      opacity var(--dur-fade) var(--ease-fade),
+      filter var(--dur-fade) var(--ease-fade);
+  }
+  @starting-style {
+    .pk-xfade-in {
+      filter: blur(2px);
+    }
+  }
+  .pk-xfade-out {
+    filter: blur(2px);
+  }
 }
 .pk-restocking {
   padding: 3px 8px;
@@ -446,6 +462,10 @@
   display: flex;
   gap: 7px;
   margin-top: 16px;
+  /* The dot that's on widens as the others narrow: the row is sized once (PageDots) and contained,
+     so that relayout stays inside these few pixels and never reaches the page mid-swipe. */
+  height: 6px;
+  contain: size layout paint;
 }
 .pk-dots span {
   width: 6px;
@@ -683,8 +703,8 @@
 .pk-hero-box {
   position: relative;
   width: 216px;
-  /* rotation3DEffect(tilt.x * 8°, y axis, perspective 360pt), from useTilt's variables. */
-  transform: perspective(360px) rotateY(calc(var(--tilt-x, 0) * 8deg));
+  /* rotation3DEffect(tilt.x * 8°, y axis, perspective 360pt); PackHero's useTilt sets the turn. */
+  transform: perspective(360px) rotateY(0deg);
   will-change: transform;
 }
 

@@ -3,8 +3,8 @@
  * cutout) when it has one; while it loads or when it doesn't, it is drawn by its art kind: the
  * bottle (BottleArt), a product (ProductArt: watch, bag, lipstick, compact, sneaker, ring), or a
  * neutral block (ObjectArt) for kinds this build doesn't know. Glass and liquid
- * are bottle-only. The photo arrives with a short blur crossfade, so the swap reads as one object coming
- * into focus, not two swapping. Bottom-aligned in its box.
+ * are bottle-only. The photo arrives with a short crossfade from its foot, so the swap reads as one
+ * object settling in, not two swapping. Bottom-aligned in its box.
  */
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ItemCard } from '../api/types';
@@ -57,8 +57,8 @@ export interface GlintHandle {
 }
 
 const ZERO: Tilt = { x: 0, y: 0 };
-/** The blur crossfade: 0.28 s on the app's press curve. */
-const SWAP_MS = 280;
+/** Longest the drawing waits for its fade-out's end (--dur-snappy, 280 ms, plus a late start). */
+const SWAP_FALLBACK_MS = 600;
 
 export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, glint = null, glintRef, glass = null, className, style }: ItemVisualProps) {
   const bottle = isBottle(item);
@@ -72,7 +72,8 @@ export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawn
   useLayoutEffect(() => {
     if (wasDrawn.current && !drawn && image && !instant) {
       setLeaving(true);
-      const t = setTimeout(() => setLeaving(false), SWAP_MS);
+      // Gone when its fade ends (onAnimationEnd); this only covers a fade that never runs.
+      const t = setTimeout(() => setLeaving(false), SWAP_FALLBACK_MS);
       wasDrawn.current = drawn;
       return () => clearTimeout(t);
     }
@@ -82,7 +83,7 @@ export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawn
   return (
     <div className={cx('art-visual', className)} style={style} aria-hidden="true">
       {drawn || leaving ? (
-        <div className={`art-layer${leaving ? ' art-blur-out' : ''}`}>
+        <div className={`art-layer${leaving ? ' art-blur-out' : ''}`} onAnimationEnd={leaving ? (e) => e.target === e.currentTarget && setLeaving(false) : undefined}>
           {bottle ? (
             <BottleArt spec={spec} tilt={tilt} slosh={slosh} />
           ) : isProductKind(item.display.art.kind) ? (

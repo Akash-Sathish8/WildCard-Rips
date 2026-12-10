@@ -113,8 +113,12 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef }: P
       const beyond = Math.max(0, Math.min(1, reach + 1 - Math.abs(d)));
       el.style.transform = `translate3d(${x}px, 0, 0) scale(${scaleAt(d, reach)}) rotate(${reduceMotion ? 0 : phase * 4}deg)`;
       el.style.opacity = String((1 - 0.58 * away) * (Math.abs(d) <= reach ? 1 : beyond));
-      el.style.zIndex = String(100 - Math.round(Math.abs(d) * 10));
-      el.style.visibility = Math.abs(d) > reach + 1 ? 'hidden' : 'visible';
+      // Stacking and visibility change a few times a glide, not every frame: written only then,
+      // so the compositor isn't asked to re-sort the row on each step.
+      const z = String(100 - Math.round(Math.abs(d) * 10));
+      if (el.style.zIndex !== z) el.style.zIndex = z;
+      const vis = Math.abs(d) > reach + 1 ? 'hidden' : 'visible';
+      if (el.style.visibility !== vis) el.style.visibility = vis;
     });
     const nearest = Math.max(0, Math.min(last, Math.round(p)));
     if (nearest !== reported.current && !heading.current) {

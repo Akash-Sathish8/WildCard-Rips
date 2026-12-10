@@ -35,27 +35,29 @@
   inset: 0;
 }
 
-/* SwiftUI .blurReplace on the press curve, 0.28 s: the photo comes into focus over the drawing. */
+/*
+ * SwiftUI's .blurReplace, without the blur: the photo comes in over the drawing on opacity and a
+ * small scale from its foot, on the press curve. An animated blur on every arriving photo (a pool
+ * list, a shelf, the vault's bottle under its own filter) cost frames for a softness nobody saw.
+ */
 @keyframes art-blur-in {
   from {
     opacity: 0;
-    filter: blur(6px);
-    transform: scale(0.96);
+    transform: scale(0.97);
   }
 }
 @keyframes art-blur-out {
   to {
     opacity: 0;
-    filter: blur(6px);
-    transform: scale(0.96);
+    transform: scale(0.97);
   }
 }
 .art-blur-in {
-  animation: art-blur-in 0.28s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: art-blur-in var(--dur-snappy) var(--ease-press) both;
   transform-origin: 50% 100%;
 }
 .art-blur-out {
-  animation: art-blur-out 0.28s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: art-blur-out var(--dur-snappy) var(--ease-press) both;
   transform-origin: 50% 100%;
   pointer-events: none;
 }

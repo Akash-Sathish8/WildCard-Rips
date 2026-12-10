@@ -73,9 +73,9 @@
     height: calc(var(--safe-top) + 60px);
     z-index: 19;
     pointer-events: none;
-    background: color-mix(in srgb, var(--background) 86%, transparent);
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
+    /* Nearly solid, so no blur behind it: a backdrop-filter here was re-sampled on every frame
+       of every scroll, on every page, for a 6% see-through nobody could read anyway. */
+    background: color-mix(in srgb, var(--background) 94%, transparent);
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
     opacity: 0;
@@ -93,6 +93,8 @@
    */
   .app:has(.shelf-wall)::before {
     background: color-mix(in srgb, #0a110d 60%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
   }
   /* A pushed screen: no floating tab bar (its own bar takes the bottom), so no fade for one either. */
   .app.pushed-route > .tabbar,

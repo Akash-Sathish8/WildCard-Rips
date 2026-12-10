@@ -163,6 +163,11 @@
   --dur-enter: 320ms;
   --ease-fade: cubic-bezier(0, 0, 0.58, 1);
   --dur-fade: 200ms;
+  /* Leaving: iOS's drawer curve. A sheet or action sheet closed by a tap (design/motion.ts EXIT). */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-exit: 380ms;
+  /* A centred dialog arriving on a wide screen (design/motion.ts MODAL). */
+  --dur-modal: 300ms;
   /* The Sell/Keep stamp landing: overshoots ~10% and settles (rip decision). */
   --spring-bounce: linear(0, 0.3 9%, 0.66 19%, 0.93 29%, 1.07 38%, 1.1 45%, 1.07 54%, 1.02 64%, 0.99 74%, 1);
   --dur-bounce: 520ms;

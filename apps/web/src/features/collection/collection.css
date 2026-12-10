@@ -136,7 +136,8 @@
     rgb(124 255 196 / 0.03) 50%,
     rgb(124 255 196 / 0) 100%
   );
-  mix-blend-mode: plus-lighter;
+  /* Plain blending: over the dark wall, adding 9% green and laying 9% green over it differ by
+     under half a percent, and a blended layer is re-composited every frame of a scroll. */
 }
 .shelf-board {
   position: absolute;
@@ -357,19 +358,6 @@
   }
 }
 
-/*
- * A shelf's photos arrive together: they come in on opacity and scale only. A blur animated on
- * each of a dozen bottles at once costs more than the shelf's whole entrance.
- */
-.shelf-visual .art-blur-in {
-  animation-name: shelf-photo-in;
-}
-@keyframes shelf-photo-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-}
 .collection-username-nudge > span {
   display: inline-flex;
   align-items: center;

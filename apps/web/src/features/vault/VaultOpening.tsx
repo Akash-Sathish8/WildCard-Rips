@@ -103,6 +103,8 @@ const STAGE_GROUND: Record<StageLight, [string, string, string]> = {
 
 /** Between the vault's frame and the caption under it. */
 const CAPTION_GAP = 22;
+/** After the bottle leaves: its flight (Motion.momentum) and the light settling (0.7 s), with a margin. */
+const EXIT_SETTLE = Math.max(0.7, Motion.momentum().duration) + 0.3;
 /** SwiftUI shadow radius → CSS drop-shadow blur (twice the Gaussian's deviation). */
 const SHADOW_TO_CSS = 2 * BLUR_TO_CSS;
 /**
@@ -421,12 +423,20 @@ export function VaultOpening(props: VaultOpeningProps) {
       if (idle !== null) cancelIdleCallback(idle);
       if (timer !== null) clearTimeout(timer);
       air.current = null;
+      // The contexts stay (a canvas hands back the same one; see GlassLayer.dispose), but their
+      // screen-sized buffers go now rather than whenever the canvases are collected: Rip another
+      // mounts a fresh stage on the tap's frame.
+      for (const layer of [layers.glow, layers.smoke]) layer.resize(1, 1, 1);
     };
   }, []);
 
   // Cached steel: the frame's and the door's engraving, redrawn only when the size changes.
   const cache = useRef<{ key: string; frame: HTMLCanvasElement | null; door: HTMLCanvasElement | null }>({ key: '', frame: null, door: null });
   const doorKey = useRef('');
+  /** What the under canvas was last drawn from (see draw). */
+  const underDrawn = useRef('');
+  /** Nothing left to animate: the frame loop stops after this frame. */
+  const still = useRef(false);
 
   const fired = useRef({ beat: -Infinity, opened: false, run: -1 });
   const onOpenedRef = useRef(onOpened);
@@ -463,18 +473,22 @@ export function VaultOpening(props: VaultOpeningProps) {
 
   // The frame loop. Every frame is drawn at its own timestamp (not whenever the code gets to
   // it), so the steps between frames are even.
+  // Once the bottle has left and the vault's light has settled, nothing on the stage moves that
+  // anyone is watching (iOS stops its idle loops there too): the loop stops instead of redrawing
+  // the same frame. Any render (a resize, a new run) starts it again for as long as it's needed.
   useEffect(() => {
     let raf = 0;
     const frame = (ts: number) => {
-      raf = requestAnimationFrame(frame);
       clock.current = ts / 1000;
       draw();
+      raf = still.current ? 0 : requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
   });
 
   function draw() {
+    still.current = false;
     const stage = stageRef.current;
     if (!stage || size.w === 0) return;
     const tl = timelineRef.current;
@@ -630,11 +644,17 @@ export function VaultOpening(props: VaultOpeningProps) {
       };
     }
 
-    // Under: the wash, the frame, the interior, the lip.
-    const under = prep(underRef.current);
+    // Under: the wash, the frame, the interior, the lip. None of it moves on its own, so it's
+    // redrawn only when something it's drawn from changes (not every frame of the idle bob).
+    const wash = v('wash');
+    const hinges = v('hinges');
+    const scorch = v('scorch');
+    const underKey = [W, H, dpr, d.toFixed(2), S.toFixed(4), ox.toFixed(2), oy.toFixed(2), opacity.toFixed(3), wash.toFixed(3), hinges.toFixed(3), scorch.toFixed(3), light.toFixed(3), tint.map((c) => c.toFixed(3)).join(','), finish.id, cache.current.key, frozen ? t : ''].join('|');
+    const under = underKey === underDrawn.current ? null : prep(underRef.current);
+    if (under) underDrawn.current = underKey;
     if (under) {
-      drawWash(under, d, v('wash'), tint);
-      drawFrameBody(under, d, v('hinges'), v('scorch'), reduced, frozen ? undefined : (cache.current.frame ?? undefined), finish);
+      drawWash(under, d, wash, tint);
+      drawFrameBody(under, d, hinges, scorch, reduced, frozen ? undefined : (cache.current.frame ?? undefined), finish);
       drawInterior(under, d, light, tint);
       drawLip(under, d);
     }
@@ -769,7 +789,10 @@ export function VaultOpening(props: VaultOpeningProps) {
           tellColor: vaultLight(rank ?? 0),
         };
         const res = frozen ? dpr * S : dpr * 1.15;
-        const key = `${finish.id}|${s.tell!.toFixed(3)}|${E.toFixed(1)}|${res.toFixed(3)}|${s.arcs.map((x) => x.toFixed(3)).join(',')}|${s.heat.toFixed(3)}|${s.lit.toFixed(3)}|${s.popAge?.toFixed(3)}`;
+        // Heat, light and the tell only brighten what's there: a step of 1/150 can't be seen, and
+        // repainting the blurred glows for less (every frame of the 2.5 s build-up) is what costs.
+        const q = (x: number) => (Math.round(x * 150) / 150).toFixed(4);
+        const key = `${finish.id}|${q(s.tell!)}|${E.toFixed(1)}|${res.toFixed(3)}|${s.arcs.map((x) => x.toFixed(3)).join(',')}|${q(s.heat)}|${q(s.lit)}|${s.popAge?.toFixed(3)}`;
         if (key !== doorKey.current) {
           doorKey.current = key;
           const paint = (c: HTMLCanvasElement | null, fn: (ctx: CanvasRenderingContext2D) => void, blur: number) => {
@@ -926,6 +949,11 @@ export function VaultOpening(props: VaultOpeningProps) {
       style(captionNameRef.current, k2, reduced ? '' : `translateY(${12 * (1 - k2)}px)`, reduced || k2 >= 1 ? '' : `blur(${6 * (1 - k2) * BLUR_TO_CSS}px)`);
       style(captionChipRef.current, Math.min(1, k3), reduced ? '' : `scale(${0.8 + 0.2 * k3})`);
     }
+
+    // Still: the bottle has gone, the light has settled and the vault isn't changing size.
+    const ex = exitAt;
+    const layoutDone = !la || la.still || layoutAge >= la.curve.duration;
+    still.current = !frozen && !loops && ex !== null && t >= ex.at + EXIT_SETTLE && layoutDone;
   }
 
   const label = useMemo(() => {

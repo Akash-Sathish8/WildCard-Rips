@@ -219,9 +219,14 @@ export default function PacksView() {
  * between shelves too: every pack has its layer, lit or not.
  */
 function ShelfGlow({ shelf, current }: { shelf: PackSummary[]; current: PackSummary | null }) {
+  // Only the light that's on and the two it's fading from: one full-screen layer per pack on the
+  // shelf was a stack of screen-sized layers for the compositor to hold through every swipe.
+  const [recent, setRecent] = useState<string[]>(() => (current ? [current.id] : []));
+  if (current && recent[0] !== current.id) setRecent([current.id, ...recent.filter((id) => id !== current.id)].slice(0, 3));
+  const lit = recent.map((id) => shelf.find((p) => p.id === id)).filter((p): p is PackSummary => !!p);
   return (
     <div className="pk-glow" aria-hidden="true">
-      {shelf.map((p) => {
+      {lit.map((p) => {
         const c = packColors(p.tier, p.palette);
         return (
           <div
@@ -260,6 +265,9 @@ function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   }, []);
   return [ref, width];
 }
+
+/** Whether packs.css leans and shrinks the slots on the compositor (animation-timeline: view()). */
+const SCROLL_DRIVEN = typeof CSS !== 'undefined' && CSS.supports('animation-timeline: view()');
 
 /** What the shelf's picker drives: bring pack `i` to the middle. */
 export interface CarouselApi {
@@ -327,14 +335,19 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
     const el = scroller.current;
     if (!el || slot <= 0) return;
     const pos = el.scrollLeft / slot;
-    slots.current.forEach((s, i) => {
-      if (!s) return;
-      const phase = Math.max(-1, Math.min(1, (i - pos) / reach));
-      const away = Math.abs(phase);
-      s.style.transform = `scale(${1 - 0.38 * away}) rotate(${reduceMotion ? 0 : phase * 4}deg)`;
-      s.style.opacity = String(1 - 0.58 * away);
-    });
     const nearest = Math.max(0, Math.min(packs.length - 1, Math.round(pos)));
+    const resting = Math.abs(pos - nearest) < 0.01;
+    // Where the compositor does this (scroll-driven), writing it again every scroll frame only
+    // restyles every slot for nothing: it's written once at rest, for a frame with animations off.
+    if (!SCROLL_DRIVEN || resting) {
+      slots.current.forEach((s, i) => {
+        if (!s) return;
+        const phase = Math.max(-1, Math.min(1, (i - pos) / reach));
+        const away = Math.abs(phase);
+        s.style.transform = `scale(${1 - 0.38 * away}) rotate(${reduceMotion ? 0 : phase * 4}deg)`;
+        s.style.opacity = String(1 - 0.58 * away);
+      });
+    }
     if (heading.current !== null) {
       if (nearest === heading.current && Math.abs(pos - nearest) < 0.01) heading.current = null;
     } else if (nearest !== focusedRef.current) {
@@ -342,7 +355,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
       onFocus(packs[nearest]!.id);
     }
     clearTimeout(restTimer.current);
-    if (Math.abs(pos - nearest) < 0.01) setRestingIndex(nearest);
+    if (resting) setRestingIndex(nearest);
     else restTimer.current = window.setTimeout(paintRef.current, 140);
   }, [slot, reach, reduceMotion, packs, onFocus]);
   const paintRef = useRef(paint);
@@ -544,7 +557,8 @@ function Crossfade({ id, className, children }: { id: string; className: string;
   const [shown, setShown] = useState<{ id: string; node: ReactNode }>({ id, node: children });
   const [leaving, setLeaving] = useState<{ id: string; node: ReactNode }[]>([]);
   if (id !== shown.id) {
-    setLeaving((l) => [...l.filter((x) => x.id !== id && x.id !== shown.id), shown]);
+    // One copy on its way out at most: a fast swipe drops the oldest instead of stacking them.
+    setLeaving([shown]);
     setShown({ id, node: children });
   }
   const drop = (gone: string) => setLeaving((l) => l.filter((x) => x.id !== gone));
@@ -607,7 +621,7 @@ function FitText({ children, className }: { children: string; className: string 
 /** Which pack of the shelf is in the middle. Screen readers read the packs themselves instead. */
 function PageDots({ count, index }: { count: number; index: number }) {
   return (
-    <div className="pk-dots" aria-hidden="true">
+    <div className="pk-dots" aria-hidden="true" style={{ width: count * 6 + 12 + Math.max(0, count - 1) * 7 }}>
       {Array.from({ length: count }, (_, i) => (
         <span key={i} data-on={i === index || undefined} />
       ))}

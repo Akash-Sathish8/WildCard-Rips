@@ -14,7 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { FairnessState, OddsRow, PackDetail, Volatility } from '../../api/types';
 import { useApp } from '../../app/model';
-import { PackBox } from '../../art/PackBox';
+import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, SectionHeader } from '../../design/components';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
@@ -352,7 +352,16 @@ function PackContent({
 /** The pack, large, on its panel, leaning with the tilt (CSS variables: nothing re-renders). */
 function PackHero({ detail, paused }: { detail: PackDetail; paused: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  useTilt(ref, paused);
+  // Each frame moves only the box and its highlight (their own transforms), never a variable the
+  // whole hero (waves, canvas) would restyle for.
+  useTilt(ref, paused, (t) => {
+    const hero = ref.current;
+    const box = hero?.querySelector<HTMLElement>('.pk-hero-box');
+    if (box) box.style.transform = `perspective(360px) rotateY(${(t.x * 8).toFixed(3)}deg)`;
+    const band = hero?.querySelector<HTMLElement>('[data-tilt-band]');
+    const [w, h] = (band?.dataset.tiltBand ?? '').split(' ').map(Number);
+    if (band && w && h) band.style.transform = tiltBandTransform(w, h, t);
+  });
   const c = packColors(detail.tier, detail.palette);
   return (
     <div

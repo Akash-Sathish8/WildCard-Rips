@@ -152,8 +152,12 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
   }
 }
 
-/** A withdrawal still in progress after this long tells ops, at most once every six hours each. */
-const SLOW_MS = 60 * 60_000;
+/**
+ * A withdrawal still in progress after this long tells ops, at most once every six hours each. A day:
+ * waiting for Whop's balance to settle (card payments take ~2 days) sorts itself out; past a day,
+ * topping Whop up sends it now.
+ */
+const SLOW_MS = 24 * 60 * 60_000;
 const SLOW_ALERT_EVERY_MS = 6 * 60 * 60_000;
 const slowAlerted = new Map<string, number>();
 

@@ -42,7 +42,7 @@
   first (`GET /wallet/withdrawals/quote`).
   - Refused by Whop: the withdrawal is rejected and the money returns (`WITHDRAWAL_PAYOUT_REFUSED`).
   - A hiccup: it stays `requested`; the jobs tick retries it (it first looks for a payout Whop
-    already made for it), and `WITHDRAWAL_PAYOUT_IN_PROGRESS` (a warning, once every 6 hours per withdrawal) after an hour. Players only ever see "Payout in progress".
+    already made for it), and `WITHDRAWAL_PAYOUT_IN_PROGRESS` (a warning, once every 6 hours per withdrawal) after a day. Players only ever see "Payout in progress".
   - `payout.*` webhooks: reversed, failed, denied or canceled returns the money (`WITHDRAWAL_RETURNED`).
 - Payouts come out of Whop's balance for the business. Keep enough there.
 - Manual fallback (`PAYOUTS_PROVIDER=manual`): bank details by email, ops pay and run `ops wd:pay <id> <reference>`.

@@ -855,9 +855,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         before: before ? { label: before.label } : null,
         after: { label: account.label },
       });
-      await deps.email
-        .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
-        ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
+      // Only a change is news: the first bank a player adds needs no email.
+      if (before)
+        await deps.email
+          .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
+          ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
       return { account: { label: account.label } };
     },
   );

@@ -556,6 +556,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
     const bank = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
     expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789' } });
+    // The first bank is no news: no "changed" email.
+    expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified']);
     const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=1000', headers: auth(token) });
     expect(quote.json()).toEqual({ quote: { amountCents: '1000', feeCents: '250', receiveCents: '750' } });
     whopCalls.length = 0;
@@ -594,12 +596,15 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   });
 
   it("keeps a withdrawal in progress while Whop's balance settles, then pays it", async () => {
-    const { token } = await playerWithWinnings();
+    const { token, email } = await playerWithWinnings();
     await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
     const ref = (await userRow(token)).kycReference!;
     checks.set(ref, 'approved');
     await identityWebhook(ref);
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    // Changing it is news: the player is told where withdrawals go now.
+    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified', 'payout_destination_changed']);
     const withdraw = (cents: string) =>
       app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } });
     const statusOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!.status;
@@ -622,14 +627,16 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     insufficientOnPayout = true;
     expect(await retryWithdrawalPayouts(later(2), payouts, quiet)).toBe(0);
     expect(await statusOf(first.id)).toBe('requested');
-    // Over an hour: ops hear once that it's in progress (not again on the next tick).
-    await retryWithdrawalPayouts(later(90), payouts, quiet);
-    await retryWithdrawalPayouts(later(95), payouts, quiet);
+    // Hours of waiting are normal: no email. Over a day: ops hear once (not again on the next tick).
+    await retryWithdrawalPayouts(later(6 * 60), payouts, quiet);
+    expect(alerts).toEqual([]);
+    await retryWithdrawalPayouts(later(25 * 60), payouts, quiet);
+    await retryWithdrawalPayouts(later(25 * 60 + 5), payouts, quiet);
     expect(alerts).toEqual(['WITHDRAWAL_PAYOUT_IN_PROGRESS']);
 
     // The money settles: the next tick pays it.
     insufficientOnPayout = false;
-    expect(await retryWithdrawalPayouts(later(100), payouts, quiet)).toBe(1);
+    expect(await retryWithdrawalPayouts(later(25 * 60 + 10), payouts, quiet)).toBe(1);
     expect(await statusOf(first.id)).toBe('paid');
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });

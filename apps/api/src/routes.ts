@@ -33,7 +33,6 @@ import {
   withdrawalLimits,
   requestWithdrawal,
   listWithdrawals,
-  setKycStatus,
   type GeoContext,
   type ShipmentItem,
   type ShipmentRow,
@@ -84,7 +83,7 @@ import { fakePayouts, payWithdrawal, validRoutingNumber } from './payouts';
 import { verifyWhopWebhook, type WhopEvent } from './whop';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
-import { fakeKyc } from './kyc';
+import { fakeKyc, recordKycResult } from './kyc';
 
 const CentsString = z.string().regex(/^\d{1,15}$/, 'Expected integer cents as a string');
 const Uuid = z.string().uuid();
@@ -183,6 +182,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   const limitIp = (req: FastifyRequest) => rateLimitIp(clientIp(req));
   const payouts = deps.payouts ?? fakePayouts;
   const kyc = deps.kyc ?? fakeKyc;
+  // When GET /wallet last asked the ID-check provider about a player (kept in memory, per process).
+  const kycLooks = {
+    last: new Map<string, number>(),
+    due(userId: string): boolean {
+      const now = Date.now();
+      if (now - (this.last.get(userId) ?? 0) < 60_000) return false;
+      if (this.last.size > 10_000) this.last.clear();
+      this.last.set(userId, now);
+      return true;
+    },
+  };
   // One IP cycling through many addresses: bounds emails sent, argon2 work and code guesses.
   // In-memory, so per instance; move to Redis if the API ever runs more than one.
   const emailAuthPerIp = deps.emailAuthPerIp ?? 30;
@@ -694,6 +704,15 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.get('/wallet', async (req) => {
     const user = requireUser(req);
     await demoTopUp(req);
+    // A check that finishes later (whop): back from Whop's page, the player sees the result even if
+    // the webhook hasn't come yet. At most one look per player a minute.
+    if (deps.withdrawalsEnabled && user.kycStatus === 'pending' && kyc.refresh && kycLooks.due(user.id)) {
+      const result = await kyc.refresh(user.id).catch((err: unknown) => {
+        req.log.warn({ err }, 'ID check refresh failed');
+        return null;
+      });
+      if (result && (await recordKycResult(ctx, kyc, user.id, result))) user.kycStatus = result.status;
+    }
     const [wallet, limits, withdrawals] = await Promise.all([
       getWallet(ctx, user.id),
       withdrawalLimits(ctx.db, user.id),
@@ -778,7 +797,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
       client: clientKind(req),
     });
-    await setKycStatus(ctx, user.id, result.status, `identity:${kyc.name}`);
+    await recordKycResult(ctx, kyc, user.id, result);
     return { status: result.status, verificationUrl: result.url };
   });
 
@@ -942,7 +961,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     }
     // A redelivery of one already handled (every branch is idempotent anyway; this skips the work).
     if (id && handledWebhooks.has(id)) return { received: true };
-    await handleWhopEvent(ctx, whopProvider(), req.body as WhopEvent, req.log);
+    await handleWhopEvent(ctx, whopProvider(), req.body as WhopEvent, req.log, { kyc, email: deps.email });
     if (id) {
       if (handledWebhooks.size > 5_000) handledWebhooks.clear();
       handledWebhooks.add(id);

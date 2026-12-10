@@ -152,6 +152,9 @@ describe('KYC providers', () => {
     const deps = { alerts: ctx.alerts };
     expect(kycProviderFor('fake', deps)).toBe(fakeKyc);
     expect(kycProviderFor('manual', deps)).toMatchObject({ name: 'manual', rejectionIsFinal: true });
+    const whop = { env: 'sandbox' as const, apiKey: 'k', accountId: 'biz_ours', returnUrls: { app: 'a://r', web: 'https://w/r' } };
+    expect(kycProviderFor('whop', { ...deps, whop, ctx })).toMatchObject({ name: 'whop', rejectionIsFinal: true });
+    expect(() => kycProviderFor('whop', deps)).toThrow(/WHOP_API_KEY/);
   });
 
   it('fake verifies at once; manual alerts ops once an hour and waits', async () => {
@@ -208,6 +211,9 @@ describe('KYC_PROVIDER setting', () => {
     expect(() => loadEnv({ ...base, KYC_PROVIDER: 'acme' })).toThrow(/KYC_PROVIDER/);
     expect(() => loadEnv({ ...base, KYC_PROVIDER: 'coinflow' })).toThrow(/KYC_PROVIDER/);
     expect(() => loadEnv({ ...base, PAYOUTS_PROVIDER: 'whop' })).toThrow(/WHOP_API_KEY/);
+    // Whop's ID check: same Whop keys, refused without them.
+    expect(loadEnv({ ...base, PAYOUTS_PROVIDER: 'whop', ...whopKeys, KYC_PROVIDER: 'whop' }).KYC_PROVIDER).toBe('whop');
+    expect(() => loadEnv({ ...base, KYC_PROVIDER: 'whop' })).toThrow(/WHOP_API_KEY/);
   });
 
   it('refuses the fake ID check in production while withdrawals are on', () => {

@@ -14,6 +14,7 @@
  *   user:unblock <username|email>
  *   user:identity <username|email>           legal name, birthday, address and ID-check status (for a manual ID check)
  *   user:kyc <username|email> <verified|rejected|pending>   record a manual ID check (KYC_PROVIDER=manual); also revokes one; errors if nothing changed
+ *   user:kyc-sync <username|email>            read the ID check's result back from the provider (KYC_PROVIDER=whop) and record it
  *   ship:list [status=requested]              shipments to pack (requested|shipped|delivered|canceled|all)
  *   ship:mark <id> <carrier> <tracking>       parcel left: record carrier + tracking
  *   ship:delivered <id>
@@ -107,6 +108,7 @@ import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite,
 import { setUsername } from '../community';
 import type { Env } from '../env';
 import { verifyDatabase } from '../database';
+import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, upsertDemoAccount } from '../demo';
 
 export interface OpsIO {
@@ -310,6 +312,18 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const [addr] = await db.select().from(schema.addresses).where(eq(schema.addresses.userId, u.id));
       io.out(`${u.email}  ${u.legalFirstName ?? '?'} ${u.legalLastName ?? '?'}  born ${u.claimedDateOfBirth ?? '?'}  ID check: ${u.kycStatus}`);
       io.out(addr ? `${addr.line1}${addr.line2 ? `, ${addr.line2}` : ''}, ${addr.city}, ${addr.region} ${addr.postalCode}, ${addr.country}` : 'No address on file');
+      if (u.whopAccountId || u.kycReference) io.out(`Whop: sub-account ${u.whopAccountId ?? '-'}  check ${u.kycReference ?? '-'}`);
+    },
+
+    async 'user:kyc-sync'(args) {
+      need(args, 1, 'user:kyc-sync <username|email>');
+      const u = await findUser(args[0]!);
+      const kyc = kycProviderFor(env.KYC_PROVIDER, { alerts: ctx.alerts, whop: whopConfigFromEnv(env), ctx });
+      if (!kyc.refresh) throw new Error(`KYC_PROVIDER=${kyc.name} has nothing to read back (record a result with user:kyc)`);
+      const result = await kyc.refresh(u.id);
+      if (!result) return io.out(`${u.email}: no ID check at ${kyc.name} yet (it starts when they tap Withdraw).`);
+      const changed = await recordKycResult(ctx, kyc, u.id, result);
+      io.out(`${u.email}: ${kyc.name} says ${result.status}${changed ? ` (was ${u.kycStatus}, now recorded)` : ' (already recorded)'}.`);
     },
 
     async 'user:kyc'(args) {

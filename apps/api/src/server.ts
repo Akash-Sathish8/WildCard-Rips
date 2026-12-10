@@ -78,7 +78,7 @@ const app = await buildApp({
   whopWebhookSecrets: list(env.WHOP_WEBHOOK_SECRET),
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,
   payouts,
-  kyc: kycProviderFor(env.KYC_PROVIDER, { alerts: ctx.alerts }),
+  kyc: kycProviderFor(env.KYC_PROVIDER, { alerts: ctx.alerts, whop, ctx }),
   ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, run: opsRunner(env, ctx) } : undefined,
   jobs: env.JOB_SECRET
     ? {

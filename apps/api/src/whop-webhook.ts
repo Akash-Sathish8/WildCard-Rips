@@ -4,6 +4,8 @@ import { schema } from '@rip/db';
 import { rejectWithdrawal, reverseDeposit, reversePaidWithdrawal, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment, isOwnRefund } from './deposit-credit';
 import { centsFromDecimal, type WhopEvent } from './whop';
+import { recordKycResult, type KycProvider } from './kyc';
+import type { EmailSender } from './providers';
 
 const WHOP_ACTOR = { type: 'system', name: 'whop' } as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,9 +27,32 @@ async function depositByPayment(ctx: CoreContext, paymentId: string | null | und
  * about three days until it gets a 2xx, so every branch is safe to repeat (crediting, refunds and
  * reversals are each keyed once per deposit or withdrawal). Throwing makes Whop retry.
  */
-export async function handleWhopEvent(ctx: CoreContext, payments: PaymentsProvider, event: WhopEvent, log: FastifyBaseLogger): Promise<void> {
+export async function handleWhopEvent(
+  ctx: CoreContext,
+  payments: PaymentsProvider,
+  event: WhopEvent,
+  log: FastifyBaseLogger,
+  extra: { kyc?: KycProvider; email?: EmailSender } = {},
+): Promise<void> {
   const type = event.type ?? '';
   const d = event.data ?? {};
+
+  if (type === 'identity_profile.updated') {
+    // An ID check changed (KYC_PROVIDER=whop). The event names the check; its state is read back.
+    const kyc = extra.kyc;
+    if (!kyc?.userForReference || !kyc.refresh || !d.id) {
+      log.info({ type, reference: d.id }, 'whop identity update with no whop ID check configured');
+      return;
+    }
+    const userId = await kyc.userForReference(d.id);
+    if (!userId) {
+      log.info({ type, reference: d.id }, 'whop identity update for no known player');
+      return;
+    }
+    const result = await kyc.refresh(userId);
+    if (result) await recordKycResult(ctx, kyc, userId, result, extra.email);
+    return;
+  }
 
   if (type === 'payment.succeeded') {
     const depositId = uuidOrNull(d.metadata?.deposit_id);

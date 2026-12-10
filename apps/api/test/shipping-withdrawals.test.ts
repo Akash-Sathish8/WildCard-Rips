@@ -18,7 +18,9 @@ import {
 } from '@rip/core';
 import { buildApp } from '../src/app';
 import { PayoutRefused, retryWithdrawalPayouts, validRoutingNumber, type BankDetails, type PayoutsProvider } from '../src/payouts';
-import type { IdentityInfo, KycProvider } from '../src/kyc';
+import { dbWhopKycStore, whopKyc, type IdentityInfo, type KycProvider } from '../src/kyc';
+import { dbPayoutMethodStore, whopPayouts, type WhopConfig } from '../src/whop';
+import { whopSignedHeaders } from './whop-sign';
 import { fakePayments, headerGeoProvider, noPayments } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -422,5 +424,169 @@ describe('No payment processor yet (PAYMENTS_PROVIDER=none)', () => {
     expect(res.json().error.code).toBe('FEATURE_DISABLED');
     expect(res.json().error.message).toBe('Adding funds opens soon.');
     expect((await closed.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().depositsEnabled).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The whole chain on Whop (KYC_PROVIDER=whop, PAYOUTS_PROVIDER=whop), against a fake Whop:
+// ID check on Whop's page → webhook → bank → withdrawal → payout.
+// ---------------------------------------------------------------------------
+
+describe("Withdrawals with Whop's ID check, end to end", () => {
+  const SECRET = 'ws_test_whop_secret';
+  const BANK = { routingNumber: '021000021', accountNumber: '000123456789', accountType: 'checking' };
+  /** What the fake Whop says about each check, by `idpf_` id. */
+  const checks = new Map<string, string>();
+  const whopCalls: string[] = [];
+  const notices: { to: string; kind: string }[] = [];
+  let app: FastifyInstance;
+  let nextCheck = 0;
+
+  const fakeWhop = (async (url: string, init: RequestInit) => {
+    const method = init.method ?? 'GET';
+    const p = url.replace(/^https:\/\/sandbox-api\.whop\.com\/api\/v1/, '');
+    const body = init.body ? JSON.parse(init.body as string) : undefined;
+    whopCalls.push(`${method} ${p.split('?')[0]}`);
+    const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200 });
+    if (method === 'POST' && p === '/accounts') return json({ id: `biz_${body.external_id.slice(-8)}` });
+    if (method === 'POST' && p.startsWith('/verifications?account_id=')) {
+      const id = `idpf_${++nextCheck}`;
+      checks.set(id, 'pending');
+      return json({ id, status: 'pending', session_url: `https://in.sumsub.com/websdk/p/${id}` });
+    }
+    const v = /^\/verifications\/(idpf_\d+)$/.exec(p);
+    if (method === 'GET' && v) return json({ id: v[1], status: checks.get(v[1]!) });
+    if (method === 'GET' && p.startsWith('/payouts/supported_methods')) {
+      return json({
+        data: [
+          {
+            id: 'podst_ach',
+            category: 'bank_deposit',
+            rail: 'ach',
+            required_fields: [
+              { id: 'fld_routing_number', type: 'routing_number', required: true },
+              { id: 'fld_bank_account_number', type: 'bank_account_number', required: true },
+              { id: 'fld_account_type', type: 'account_type', required: true, options: ['Checking', 'Savings'] },
+            ],
+          },
+        ],
+      });
+    }
+    if (method === 'POST' && p === '/payouts/methods') return json({ id: 'potk_chain', institution_name: 'JPMorgan Chase', account_reference: '****6789' });
+    if (method === 'POST' && p === '/payouts/quotes') return json({ quote_token: 'qt_1', fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '7.50', currency: 'usd' } });
+    if (method === 'GET' && p.startsWith('/payouts?')) return json({ data: [] });
+    if (method === 'POST' && p === '/payouts') return json({ id: `po_${body.metadata.withdrawal_id.slice(0, 8)}`, status: 'requested' });
+    return new Response(JSON.stringify({ error: { message: `fake Whop has no ${method} ${p}` } }), { status: 404 });
+  }) as unknown as typeof fetch;
+
+  const identityWebhook = (idpf: string) => {
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'identity_profile.updated', account_id: 'biz_x', data: { id: idpf } });
+    return app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body });
+  };
+  const userRow = async (token: string) => {
+    const id: string = (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
+    return (await handle.db.select().from(schema.users).where(eq(schema.users.id, id)))[0]!;
+  };
+  /** A player with money they can withdraw: $25 in, played and sold back. */
+  async function playerWithWinnings(): Promise<{ token: string; email: string }> {
+    const email = `${randomUUID()}@test.local`;
+    const token = await signIn(app, email);
+    await completeProfile(app, token);
+    await deposit(app, token, 2500);
+    const pullId = await buy(app, token, cheapPack);
+    expect((await app.inject({ method: 'POST', url: `/pulls/${pullId}/sell`, headers: auth(token, { 'idempotency-key': key() }), payload: {} })).statusCode).toBe(200);
+    return { token, email };
+  }
+
+  beforeAll(async () => {
+    const whop: WhopConfig = { env: 'sandbox', apiKey: 'whop_test', accountId: 'biz_ours', returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.test/wallet/return' }, fetch: fakeWhop };
+    app = await buildApp({
+      ctx,
+      geo: headerGeoProvider,
+      payments: fakePayments,
+      email: { name: 'test', async sendLoginCode() {}, async sendNotice(to, n) { notices.push({ to, kind: n.kind }); } },
+      identity: (await testIdentity()).verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: true,
+      logger: false,
+      withdrawalsEnabled: true,
+      whopWebhookSecrets: [SECRET],
+      payouts: whopPayouts(whop, dbPayoutMethodStore(ctx)),
+      kyc: whopKyc(whop, dbWhopKycStore(ctx), { alerts: ctx.alerts }),
+    });
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('checks the ID on Whop, unlocks by webhook, then pays out to the bank', async () => {
+    const { token, email } = await playerWithWinnings();
+    const withdraw = (cents: string) =>
+      app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } });
+    expect((await withdraw('1000')).json().error.code).toBe('KYC_REQUIRED');
+
+    // Tapping Withdraw: a sub-account and a check at Whop, and Whop's page to finish it on.
+    const session = (await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} })).json();
+    expect(session).toEqual({ status: 'pending', verificationUrl: expect.stringMatching(/^https:\/\/in\.sumsub\.com\/websdk\/p\/idpf_\d+$/) });
+    const before = await userRow(token);
+    expect(before).toMatchObject({ kycStatus: 'pending', whopAccountId: expect.stringMatching(/^biz_/), kycReference: expect.stringMatching(/^idpf_/) });
+    let wallet = (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
+    expect(wallet).toMatchObject({ kycStatus: 'pending', kycMode: 'whop', payoutAccount: null });
+
+    // A forged webhook changes nothing; Whop's signed one records the result and emails the player.
+    checks.set(before.kycReference!, 'approved');
+    const forgedBody = JSON.stringify({ id: 'evt_forged', type: 'identity_profile.updated', data: { id: before.kycReference } });
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(forgedBody, 'ws_not_whop'), payload: forgedBody })).statusCode).toBe(401);
+    expect((await userRow(token)).kycStatus).toBe('pending');
+    expect((await identityWebhook(before.kycReference!)).statusCode).toBe(200);
+    expect((await userRow(token)).kycStatus).toBe('verified');
+    expect(notices.filter((n) => n.to === email)).toEqual([{ to: email, kind: 'identity_verified' }]);
+    // Whop delivers again: nothing more happens.
+    expect((await identityWebhook(before.kycReference!)).statusCode).toBe(200);
+    expect(notices.filter((n) => n.to === email)).toHaveLength(1);
+
+    // Then the bank, saved at Whop as a recipient payout method, and the withdrawal goes out at once.
+    expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
+    const bank = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789' } });
+    const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=1000', headers: auth(token) });
+    expect(quote.json()).toEqual({ quote: { amountCents: '1000', feeCents: '250', receiveCents: '750' } });
+    whopCalls.length = 0;
+    const ok = await withdraw('1000');
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json().withdrawal).toMatchObject({ status: 'paid', amountCents: '1000' });
+    expect(whopCalls).toEqual(['GET /payouts', 'POST /payouts/quotes', 'POST /payouts']);
+    const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
+    expect(row).toMatchObject({ status: 'paid', payoutMethod: 'whop_bank', payoutAddress: 'potk_chain', reference: expect.stringMatching(/^po_/) });
+    wallet = (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
+    expect(wallet.withdrawals[0]).toMatchObject({ status: 'paid', amountCents: '1000' });
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('sees the result on return even before the webhook, and a rejection stands', async () => {
+    const a = await playerWithWinnings();
+    await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(a.token), payload: {} });
+    const ref = (await userRow(a.token)).kycReference!;
+    checks.set(ref, 'approved');
+    // Back from Whop's page: the wallet reads the check (no webhook yet), without an email.
+    const wallet = (await app.inject({ method: 'GET', url: '/wallet', headers: auth(a.token) })).json();
+    expect(wallet.kycStatus).toBe('verified');
+    expect(notices.filter((n) => n.to === a.email)).toEqual([]);
+
+    const b = await playerWithWinnings();
+    await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(b.token), payload: {} });
+    const refB = (await userRow(b.token)).kycReference!;
+    checks.set(refB, 'rejected');
+    expect((await identityWebhook(refB)).statusCode).toBe(200);
+    expect((await userRow(b.token)).kycStatus).toBe('rejected');
+    expect(notices.filter((n) => n.to === b.email)).toEqual([{ to: b.email, kind: 'identity_rejected' }]);
+    // Asking again doesn't reopen it, and money stays put.
+    expect((await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(b.token), payload: {} })).json()).toEqual({ status: 'rejected', verificationUrl: null });
+    const w = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(b.token, { 'idempotency-key': key() }), payload: { amountCents: '1000' } });
+    expect(w.json().error.code).toBe('KYC_REQUIRED');
+  });
+
+  it('ignores an identity webhook for a check it does not know', async () => {
+    expect((await identityWebhook('idpf_unknown')).statusCode).toBe(200);
   });
 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** Who checks IDs before the first withdrawal (kyc.ts). */
-export const KYC_PROVIDERS = ['manual', 'fake'] as const;
+export const KYC_PROVIDERS = ['manual', 'whop', 'fake'] as const;
 export type KycProviderName = (typeof KYC_PROVIDERS)[number];
 
 /** An env var that may be absent or left empty in the file. */
@@ -129,8 +129,10 @@ const EnvSchema = z.object({
    */
   PAYOUTS_PROVIDER: z.enum(['fake', 'whop', 'manual']).default('fake'),
   /**
-   * Who checks IDs before the first withdrawal (kyc.ts): `manual` alerts ops to check the ID by
-   * email, `fake` verifies everyone (dev/test). Unset: `fake` with fake payouts, otherwise `manual`.
+   * Who checks IDs before the first withdrawal (kyc.ts): `whop` is Whop's hosted ID check (same
+   * WHOP_* settings; the API key needs sub-accounts and identity read/write, the webhook
+   * identity_profile.updated), `manual` alerts ops to check the ID by email, `fake` verifies
+   * everyone (dev/test). Unset: `fake` with fake payouts, otherwise `manual`.
    */
   KYC_PROVIDER: optional(z.enum(KYC_PROVIDERS)),
   /** Where warning/critical alerts (reports, shipments, withdrawals) are emailed. Needs Resend. */
@@ -186,7 +188,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.NODE_ENV === 'production' && appleKey === 0) {
     throw new Error('APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are required in production (account deletion revokes Apple tokens)');
   }
-  const usesWhop = env.PAYMENTS_PROVIDER === 'whop' || env.PAYOUTS_PROVIDER === 'whop';
+  const usesWhop = env.PAYMENTS_PROVIDER === 'whop' || env.PAYOUTS_PROVIDER === 'whop' || env.KYC_PROVIDER === 'whop';
   if (usesWhop && (!env.WHOP_API_KEY || !env.WHOP_ACCOUNT_ID || !env.WHOP_WEBHOOK_SECRET)) {
     throw new Error('Whop requires WHOP_API_KEY, WHOP_ACCOUNT_ID and WHOP_WEBHOOK_SECRET');
   }

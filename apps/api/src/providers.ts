@@ -111,7 +111,10 @@ export type AccountNotice =
   /** A saved shipping address was replaced; `address` is the new one, on one line. */
   | { kind: 'address_changed'; address: string }
   /** Where withdrawals go was changed; `destination` says where, on one line. */
-  | { kind: 'payout_destination_changed'; destination: string };
+  | { kind: 'payout_destination_changed'; destination: string }
+  /** The ID check (KYC_PROVIDER=whop) finished after the player left the app. */
+  | { kind: 'identity_verified' }
+  | { kind: 'identity_rejected' };
 
 export interface EmailSender {
   readonly name: string;
@@ -144,6 +147,16 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
       return {
         subject: 'Where your withdrawals go was changed',
         text: `Withdrawals from your Wildcard account now go to:\n\n${notice.destination}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
+      };
+    case 'identity_verified':
+      return {
+        subject: "You're verified",
+        text: 'Your ID check passed. You can withdraw now: open Wildcard and go to Wallet.',
+      };
+    case 'identity_rejected':
+      return {
+        subject: "Your ID check didn't pass",
+        text: "Your ID check didn't pass, so withdrawals stay closed. Write to support@ripwildcard.com if you think that's wrong.",
       };
   }
 }

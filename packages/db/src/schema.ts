@@ -106,6 +106,13 @@ export const users = sqliteTable('users', {
    * Whop account of their own). Withdrawals are paid out to it from Wildcard's Whop balance.
    */
   payoutProviderAccountId: text('payout_provider_account_id').unique(),
+  /**
+   * KYC_PROVIDER=whop: the Whop sub-account (`biz_…`) our server made for this player only to run
+   * Whop's ID check on. The player never signs in to it; no money moves through it.
+   */
+  whopAccountId: text('whop_account_id').unique(),
+  /** The ID check at the provider (Whop: the verification, `idpf_…`), to match its webhooks. */
+  kycReference: text('kyc_reference').unique(),
   /** Set by ops when an account is blocked for abuse. Blocked users can't sign in. */
   blockedAt: ts('blocked_at'),
   /**

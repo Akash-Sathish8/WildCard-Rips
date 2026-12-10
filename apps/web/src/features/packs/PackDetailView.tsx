@@ -15,7 +15,7 @@ import { api } from '../../api/client';
 import type { FairnessState, OddsRow, PackDetail, Volatility } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
-import { Hairline, PrimaryButton, SecondaryButton, SectionHeader } from '../../design/components';
+import { Hairline, PrimaryButton, SecondaryButton, SectionHeader, usePresence } from '../../design/components';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { usePacks, useRippable } from '../../lib/categories';
@@ -31,6 +31,7 @@ import { BackChevron, BottleThumb, ErrorState, loadMessage } from './shared';
 import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
+import { navTransition } from '../../lib/navTransition';
 import './packs.css';
 
 type SheetName = 'odds' | 'fairness' | 'pay';
@@ -66,6 +67,13 @@ export default function PackDetailView() {
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
   const [ripping, setRipping] = useState(false);
+  /** The stage stays for its fade out after it's closed. */
+  const ripStage = usePresence(ripping);
+  // Reopened while the last one is still fading: a fresh stage, not the old pull.
+  const ripKey = useRef(0);
+  const wasRipping = useRef(false);
+  if (ripping && !wasRipping.current) ripKey.current++;
+  wasRipping.current = ripping;
   // The bar's title stays hidden while the big pack-name heading is on screen.
   const [headOnScreen, setHeadOnScreen] = useState(true);
   // Only a "Pay and rip" this tab started, and /wallet/return saw credited, opens the box by itself.
@@ -171,8 +179,7 @@ export default function PackDetailView() {
 
   const back = () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (idx > 0) navigate(-1);
-    else navigate('/packs');
+    navTransition('pop', () => (idx > 0 ? navigate(-1) : navigate('/packs')));
   };
 
   // The app's copy first: opening the fairness sheet reloads it, while `detail` is cached for 15s.
@@ -246,9 +253,12 @@ export default function PackDetailView() {
         />
       )}
 
-      {ripping && detail && (
+      {ripStage.present && detail && (
         <RipStage
+          key={ripKey.current}
           pack={detail}
+          leaving={ripStage.leaving}
+          onAnimationEnd={ripStage.onAnimationEnd}
           volatility={level}
           onClose={() => {
             setRipping(false);

@@ -36,6 +36,7 @@ import { cents, formatMoney } from '../../lib/money';
 import { DepositSheet } from '../wallet/DepositSheet';
 import { BottleThumb, ErrorState, NoPacks, loadMessage } from './shared';
 import { packColors, tierClass } from './theme';
+import { navTransition } from '../../lib/navTransition';
 import './packs.css';
 
 const SHELF_KEY = 'packs.shelf';
@@ -170,7 +171,7 @@ export default function PacksView() {
       setPicked(key);
     });
   };
-  const open = (p: PackSummary) => navigate(`/packs/${p.slug}`);
+  const open = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
 
   return (
     <main className="page pk-shelf-page">

@@ -180,7 +180,9 @@ class Score {
     const ctx = this.audio();
     if (!ctx || !this.ready) return;
     const { buses, ducked } = this.graph(ctx);
-    this.origin = ctx.currentTime - now;
+    // A sound is heard its output latency after it's scheduled (Bluetooth, some Androids): start
+    // it that much earlier so it lands with the frame it belongs to.
+    this.origin = ctx.currentTime - now - latencyOf(ctx);
     const plan = planSchedule(this.cues, cues, now);
     const toCtx = (t: number) => this.origin + t;
 
@@ -290,4 +292,11 @@ export async function renderScore(cues: Cue[], seconds: number, sampleRate = 44_
   await score.load('vault-ir', 'wav');
   score.schedule(cues, 0);
   return ctx.startRendering();
+}
+
+/** How long after scheduling a sound is heard (an offline context has none). */
+function latencyOf(ctx: BaseAudioContext): number {
+  if (typeof AudioContext === 'undefined' || !(ctx instanceof AudioContext)) return 0;
+  const l = ctx.outputLatency || ctx.baseLatency || 0;
+  return Number.isFinite(l) ? Math.min(l, 0.3) : 0;
 }

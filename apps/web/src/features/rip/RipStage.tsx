@@ -10,7 +10,7 @@
  * or Enter skips the reveal; S, K, P sell, keep, ship; Esc closes.
  */
 import { useRequireAccountIfAny } from '../auth/AccountGate';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ApiError } from '../../api/client';
 import type { PackSummary, Volatility } from '../../api/types';
 import { VOLATILITY_LABEL } from '../../lib/volatility';
@@ -20,7 +20,8 @@ import { useBackDismiss } from '../../design/backDismiss';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
-import { keyframes, SPRING_BOUNCY } from '../vault/curves';
+import { keyframes, Motion, SPRING_BOUNCY } from '../vault/curves';
+import { curveTiming, EXIT, FADE } from '../../design/motion';
 import { Haptics } from '../vault/haptics';
 import { Sounds } from '../vault/sounds';
 import { VaultOpening, type VaultExit, type VaultHandle } from '../vault/VaultOpening';
@@ -34,6 +35,9 @@ import './rip.css';
 
 export interface RipStageProps {
   pack: PackSummary;
+  /** On its way out (closed): it fades, then `onAnimationEnd` lets the page unmount it. */
+  leaving?: boolean;
+  onAnimationEnd?: (e: { target: EventTarget; currentTarget: EventTarget }) => void;
   /** The odds the player picked on the pack page (default Classic). */
   volatility?: Volatility;
   /** Closed (Done, Close, or after an error). The pack page refreshes the balance. */
@@ -63,7 +67,7 @@ function useMedia(query: string): boolean {
   return on;
 }
 
-export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic', onClose, onNeedFunds }: RipStageProps) {
+export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic', leaving = false, onAnimationEnd, onClose, onNeedFunds }: RipStageProps) {
   const requireAccount = useRequireAccountIfAny();
   const app = useApp();
   // Frozen as the stage opens: a background refetch of the pack (new price, odds or level) must
@@ -126,9 +130,19 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
       setPanelHeight(0);
       return;
     }
+    let last = el.offsetHeight;
     const measure = () => {
       const safe = parseFloat(getComputedStyle(el).getPropertyValue('--panel-safe')) || 0;
       setPanelHeight(Math.max(0, el.getBoundingClientRect().height - safe));
+      // Its content changed height (the choices giving way to the outcome): on a phone its top
+      // edge slides there on the sheet spring, the same spring the vault above moves on, instead
+      // of jumping a frame ahead of it. Not while it's still rising.
+      const h = el.offsetHeight;
+      const delta = h - last;
+      last = h;
+      if (Math.abs(delta) < 2 || reduced || matchMedia('(min-width: 768px)').matches) return;
+      if (el.getAnimations().some((a) => a.playState === 'running')) return;
+      el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'none' }], curveTiming(Motion.sheet()));
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -136,18 +150,37 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     return () => ro.disconnect();
   }, [showPanel, pull?.id]);
 
+  /**
+   * Sold: the bottle flies to the balance pill, and the pill keeps the old balance until it
+   * arrives, then swells and shows the new one (the vault calls `caught` near the end of the
+   * flight; the timer is only a backstop).
+   */
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const [holdBalance, setHoldBalance] = useState(false);
+  const [pillAt, setPillAt] = useState<{ x: number; y: number } | null>(null);
+  const caughtRef = useRef(false);
+  const caught = useCallback(() => {
+    if (caughtRef.current) return;
+    caughtRef.current = true;
+    setHoldBalance(false);
+    setPillCatch(performance.now());
+  }, []);
   const sell = useCallback(async () => {
+    setHoldBalance(true);
+    caughtRef.current = false;
     const d = await model.sell();
     if (d.kind === 'sold') {
       Haptics.success();
       Sounds.play('land-win', 0.7);
+      const r = pillRef.current?.getBoundingClientRect();
+      setPillAt(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null);
       setExit('toBalance');
-      // The pill catches the bottle as it arrives.
-      setTimeout(() => setPillCatch(performance.now()), reduced ? 0 : 300);
-    } else if (d.kind === 'failed') {
-      Haptics.error();
+      setTimeout(caught, 1500);
+    } else {
+      setHoldBalance(false);
+      if (d.kind === 'failed') Haptics.error();
     }
-  }, [model, reduced]);
+  }, [model, caught]);
 
   const keep = useCallback(async () => {
     const d = await model.keep();
@@ -168,14 +201,29 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     // Once per panel: `sell` and `keep` change with every decision.
   }, [showPanel]);
 
-  /** Rip another of the same pack: a fresh, locked vault and a new purchase. */
+  /**
+   * Rip another of the same pack: a fresh, locked vault and a new purchase. The panel leaves the
+   * way it came first (down on a phone, right when docked), so the new vault isn't swapped in
+   * under a panel that vanishes in the same frame.
+   */
+  const leavingPanel = useRef(false);
   const again = useCallback(() => {
-    model.reset();
-    setShowPanel(false);
-    setExit(null);
-    setPanelHeight(0);
-    setRun((r) => r + 1);
-  }, [model]);
+    const reset = () => {
+      leavingPanel.current = false;
+      model.reset();
+      setShowPanel(false);
+      setExit(null);
+      setPanelHeight(0);
+      setRun((r) => r + 1);
+    };
+    const el = panelRef.current;
+    if (!el || leavingPanel.current) return reset();
+    leavingPanel.current = true;
+    const away = reduced ? { opacity: 0 } : { transform: wide ? 'translateX(100%)' : 'translateY(100%)' };
+    const out = el.animate([reduced ? { opacity: 1 } : { transform: 'none' }, away], { ...(reduced ? FADE : EXIT), fill: 'forwards' });
+    out.onfinish = reset;
+    out.oncancel = reset;
+  }, [model, reduced, wide]);
   // After a reset the model is idle again: buy once it is.
   useEffect(() => {
     if (run > 0 && model.purchase.kind === 'idle') void buy();
@@ -239,7 +287,16 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   }, [choicesOpen, keep, onClose, pull, sell, shipping, showPanel, verifying]);
 
   return (
-    <div ref={rootRef} className={`rip${vanity ? ' rip-vanity' : ''}${wide ? ' rip-wide' : ''}${wide && showPanel ? ' rip-docked' : ''}`} role="dialog" aria-modal="true" aria-label={`Opening ${pack.name}`} tabIndex={-1}>
+    <div
+      ref={rootRef}
+      className={`rip${vanity ? ' rip-vanity' : ''}${wide ? ' rip-wide' : ''}${wide && showPanel ? ' rip-docked' : ''}${leaving ? ' leaving' : ''}`}
+      role="dialog"
+      aria-modal={leaving ? undefined : true}
+      aria-label={`Opening ${pack.name}`}
+      tabIndex={-1}
+      inert={leaving || undefined}
+      onAnimationEnd={onAnimationEnd}
+    >
       <div className="rip-stage">
         <VaultOpening
           key={run}
@@ -251,6 +308,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
           failed={error !== null}
           reserved={{ top: TOP_BAR, bottom: showPanel && !wide ? panelHeight : 0, right: showPanel && wide ? DOCK : 0 }}
           exit={exit}
+          exitTo={pillAt}
+          onArrive={caught}
           onOpened={opened}
           panelUp={showPanel}
           quick={run > 0}
@@ -268,7 +327,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             {volatility !== 'classic' ? ` · ${VOLATILITY_LABEL[volatility]}` : ''}
           </div>
         </div>
-        <StagePill balance={app.balance} catchAt={pillCatch} />
+        <StagePill ref={pillRef} balance={app.balance} hold={holdBalance} catchAt={pillCatch} reduced={reduced} />
       </div>
 
       {error && (
@@ -338,27 +397,35 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
 }
 
 /** The balance on the stage. It catches the bottle when it's sold (a quick swell and settle). */
-function StagePill({ balance, catchAt }: { balance: Cents; catchAt: number | null }) {
-  const ref = useRef<HTMLSpanElement>(null);
+/** The pill's swell as it catches a sold bottle: up to 1.12, then a bouncy spring home (0.6s). */
+const SWELL: Keyframe[] = Array.from({ length: 37 }, (_, i) => ({
+  transform: `scale(${keyframes(
+    1,
+    [
+      { kind: 'cubic', to: 1.12, duration: 0.12 },
+      { kind: 'spring', to: 1, duration: 0.45, ...SPRING_BOUNCY },
+    ],
+    (i / 36) * 0.6,
+  ).toFixed(4)})`,
+}));
+
+function StagePill({ balance, hold, catchAt, reduced, ref }: { balance: Cents; hold: boolean; catchAt: number | null; reduced: boolean; ref: Ref<HTMLSpanElement> }) {
+  const own = useRef<HTMLSpanElement>(null);
+  useImperativeHandle(ref, () => own.current!, []);
+  // While a sold bottle is in flight, the old balance stays.
+  const [shown, setShown] = useState(balance);
   useEffect(() => {
-    if (catchAt === null) return;
-    let raf = 0;
-    const tick = () => {
-      const t = (performance.now() - catchAt) / 1000;
-      const s = keyframes(1, [
-        { kind: 'cubic', to: 1.12, duration: 0.12 },
-        { kind: 'spring', to: 1, duration: 0.45, ...SPRING_BOUNCY },
-      ], t);
-      if (ref.current) ref.current.style.transform = `scale(${s})`;
-      if (t < 0.6) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [catchAt]);
+    if (!hold) setShown(balance);
+  }, [balance, hold]);
+  useEffect(() => {
+    if (catchAt === null || reduced) return;
+    const a = own.current?.animate(SWELL, { duration: 600, easing: 'linear' });
+    return () => a?.cancel();
+  }, [catchAt, reduced]);
   return (
-    <span ref={ref} className="rip-pill" aria-label={`Balance ${formatMoney(balance)}`}>
+    <span ref={own} className="rip-pill" aria-label={`Balance ${formatMoney(shown)}`}>
       <Wallet size={22} />
-      <span>{formatMoney(balance)}</span>
+      <span>{formatMoney(shown)}</span>
     </span>
   );
 }

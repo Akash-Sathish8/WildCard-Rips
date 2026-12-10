@@ -75,6 +75,13 @@ export interface VaultOpeningProps {
   reserved?: { top: number; bottom: number; right?: number };
   /** Set once the pull is sold or kept: the bottle leaves for the balance or the collection. */
   exit?: VaultExit | null;
+  /**
+   * Where the balance is (viewport px): a sold bottle flies to it, wherever the layout put the
+   * balance. Without it, up and to the right, as on iOS.
+   */
+  exitTo?: { x: number; y: number } | null;
+  /** A sold bottle reached the balance (near the end of its flight): the balance catches it. */
+  onArrive?: () => void;
   onOpened?: () => void;
   /** Off where the opening is only an illustration: no haptics, no sound. */
   haptics?: boolean;
@@ -216,6 +223,8 @@ export function VaultOpening(props: VaultOpeningProps) {
     standalone = false,
     reserved = { top: 0, bottom: 0 },
     exit = null,
+    exitTo = null,
+    onArrive,
     onOpened,
     haptics = true,
     pace = 1,
@@ -233,6 +242,12 @@ export function VaultOpening(props: VaultOpeningProps) {
   const frozen = freeze !== null;
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const exitToRef = useRef(exitTo);
+  exitToRef.current = exitTo;
+  const exitAim = useRef<{ x: number; y: number } | null>(null);
+  const onArriveRef = useRef(onArrive);
+  onArriveRef.current = onArrive;
+  const arrived = useRef(false);
   const probeRef = useRef<HTMLDivElement>(null);
   const bgGlowRef = useRef<HTMLDivElement>(null);
   const bgDimRef = useRef<HTMLDivElement>(null);
@@ -277,14 +292,20 @@ export function VaultOpening(props: VaultOpeningProps) {
     announcedRef.current = false;
     setAnnounced(false);
   }, [run, item]);
-  const startRef = useRef(now());
+  /**
+   * The timeline's zero: the first frame drawn (or the first ask, if the score asks first), not
+   * the render. Mounting (two WebGL contexts, the steel cache) would otherwise eat the opening's
+   * first beats, and its fade-in would start part-way through.
+   */
+  const startRef = useRef<number | null>(null);
+  const startAt = (at: number) => (startRef.current ??= at);
   const [pullAt, setPullAt] = useState<number | null>(null);
   const [skipAt, setSkipAt] = useState<number | null>(null);
   const [failAt, setFailAt] = useState<number | null>(null);
   const [exitAt, setExitAt] = useState<{ kind: VaultExit; at: number } | null>(null);
   const [horizon, setHorizon] = useState(30);
 
-  const vt = useCallback(() => (freeze !== null ? freeze : (now() - startRef.current)), [freeze]);
+  const vt = useCallback(() => (freeze !== null ? freeze : now() - startAt(now())), [freeze]);
   const rank = rarity ? rarityRank(rarity) : null;
   /** The bottle as glass. Its light follows the tier (set per frame); epic and legendary split it into colour. */
   const glassStyle = useMemo<GlassStyle>(
@@ -370,6 +391,23 @@ export function VaultOpening(props: VaultOpeningProps) {
   // Layout target, and the spring that carries the vault there when the panel comes up.
   const insets = useMemo(() => props.insets ?? readInsets(probeRef.current), [props.insets, size]);
   const captioned = standalone || (caption && reserved.bottom === 0 && !reserved.right);
+  // When the panel comes up the caption steps aside: it fades out (Motion.fade) where it is, and
+  // only then leaves the page, instead of vanishing in the frame the panel starts to rise.
+  const captionOut = !standalone && (panelUp || !captioned);
+  const captionOutAt = useRef<number | null>(null);
+  const [captionFading, setCaptionFading] = useState(false);
+  useLayoutEffect(() => {
+    if (!captionOut) {
+      captionOutAt.current = null;
+      setCaptionFading(false);
+      return;
+    }
+    if (captionOutAt.current !== null) return;
+    captionOutAt.current = now();
+    setCaptionFading(true);
+    const t = setTimeout(() => setCaptionFading(false), Motion.fade().duration * 1000 + 50);
+    return () => clearTimeout(t);
+  }, [captionOut]);
   const target = useMemo(
     () => layoutFor(size.w, size.h, insets, reserved.top, reserved.bottom, captioned ? captionHeight + CAPTION_GAP : 0, reserved.right ?? 0),
     [size, insets, reserved.top, reserved.bottom, reserved.right, captioned, captionHeight],
@@ -493,7 +531,7 @@ export function VaultOpening(props: VaultOpeningProps) {
     if (!stage || size.w === 0) return;
     const tl = timelineRef.current;
     const at = clock.current;
-    let t = freeze !== null ? freeze : at - startRef.current;
+    let t = freeze !== null ? freeze : at - startAt(at);
 
     // Loops: hold on the open vault, then play it all again.
     if (loops && !frozen && tl.finishedAt !== null && t > tl.finishedAt + 2.2 * pace) {
@@ -709,8 +747,20 @@ export function VaultOpening(props: VaultOpeningProps) {
       const e = v('exit');
       const exitKind = tl.exitKind;
       const eScale = reduced ? 1 : 1 + (0.3 - 1) * e;
-      const ex = reduced || !exitKind ? 0 : (exitKind === 'toBalance' ? d * 0.5 : 0) * e;
-      const ey = reduced || !exitKind ? 0 : (exitKind === 'toBalance' ? -d * 1.6 : d * 1.7) * e;
+      // To the balance: aimed at where it is, measured once as the flight starts.
+      if (exitKind !== 'toBalance' || !exitToRef.current) exitAim.current = null;
+      else if (!exitAim.current && bottle.offsetParent) {
+        const r = bottle.offsetParent.getBoundingClientRect();
+        exitAim.current = { x: (exitToRef.current.x - r.left - ox) / S, y: (exitToRef.current.y - r.top - oy) / S - 0.3 * offY };
+      }
+      const aim = exitAim.current ?? { x: d * 0.5, y: -d * 1.6 };
+      const ex = reduced || !exitKind ? 0 : (exitKind === 'toBalance' ? aim.x : 0) * e;
+      const ey = reduced || !exitKind ? 0 : (exitKind === 'toBalance' ? aim.y : d * 1.7) * e;
+      if (exitKind !== 'toBalance') arrived.current = false;
+      else if (e >= 0.85 && !arrived.current) {
+        arrived.current = true;
+        onArriveRef.current?.();
+      }
       const A = S * eScale * fScale * (d / drawD);
       const tx = ox + S * (ex + eScale * 0) - A * (bw / 2);
       const ty = oy + S * (ey + eScale * offY) - A * (bh / 2);
@@ -932,9 +982,12 @@ export function VaultOpening(props: VaultOpeningProps) {
       put(cap, 'width', `${L.width - 48}px`);
       put(cap, 'left', `${L.cx - L.width / 2 + 24}px`);
       const labelAt = tl.labelAt;
-      const up = labelAt !== null && t >= labelAt && (standalone || !panelUp);
-      const age = up && labelAt !== null ? t - labelAt : -1;
       const fade = Motion.fade();
+      const outAt = captionOutAt.current;
+      // 1 while it's up; down to 0 over a fade once the panel has come up.
+      const stay = outAt === null ? 1 : 1 - fade.at(now() - outAt);
+      const up = labelAt !== null && t >= labelAt && stay > 0;
+      const age = up && labelAt !== null ? t - labelAt : -1;
       const rise = quint(0.55);
       const chipSpring = spring(0.4, 0.6);
       const k1 = age < 0 ? 0 : reduced ? fade.at(age) : rise.at(age);
@@ -945,9 +998,9 @@ export function VaultOpening(props: VaultOpeningProps) {
         put(el, 'transform', transform);
         put(el, 'filter', filter);
       };
-      style(captionBrandRef.current, k1, reduced ? '' : `translateY(${8 * (1 - k1)}px)`);
-      style(captionNameRef.current, k2, reduced ? '' : `translateY(${12 * (1 - k2)}px)`, reduced || k2 >= 1 ? '' : `blur(${6 * (1 - k2) * BLUR_TO_CSS}px)`);
-      style(captionChipRef.current, Math.min(1, k3), reduced ? '' : `scale(${0.8 + 0.2 * k3})`);
+      style(captionBrandRef.current, k1 * stay, reduced ? '' : `translateY(${8 * (1 - k1)}px)`);
+      style(captionNameRef.current, k2 * stay, reduced ? '' : `translateY(${12 * (1 - k2)}px)`, reduced || k2 >= 1 ? '' : `blur(${6 * (1 - k2) * BLUR_TO_CSS}px)`);
+      style(captionChipRef.current, Math.min(1, k3) * stay, reduced ? '' : `scale(${0.8 + 0.2 * k3})`);
     }
 
     // Still: the bottle has gone, the light has settled and the vault isn't changing size.
@@ -1029,7 +1082,7 @@ export function VaultOpening(props: VaultOpeningProps) {
         </div>
         <RarityChip rarity="common" onStage />
       </div>
-      {captioned && item && rarity && (
+      {(captioned || captionFading) && item && rarity && (
         <div ref={captionRef} className="vault-caption" style={{ '--hl': rgba(highlight, 0.85) } as CSSProperties} aria-hidden="true">
           {brand && (
             <div ref={captionBrandRef} className="vault-caption-brand">

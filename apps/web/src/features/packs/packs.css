@@ -225,6 +225,11 @@
 .pk-shelf {
   animation: pk-fade var(--dur-fade) var(--ease-fade);
 }
+/* Changing look (For Him ↔ For Her) already cross-fades the whole page: a second fade of the new
+   shelf inside it would dim it mid-way. */
+:root[data-look-fade] .pk-shelf {
+  animation: none;
+}
 @keyframes pk-fade {
   from {
     opacity: 0;

@@ -11,6 +11,7 @@ import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
 import { AccountGate, SignedOutPanel } from '../features/auth/AccountGate';
+import { canNavTransition, navTransition } from '../lib/navTransition';
 
 const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
@@ -146,8 +147,18 @@ function MainTabs() {
     changeLook(look, () => navigate(to));
   };
   const online = useOnline();
+  /** A link into a pushed screen (a profile row, Provable Odds): pushed in, as iOS does (phones). */
+  const pushLinks = (e: MouseEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = (e.target as Element).closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || !PUSHED.test(url.pathname) || PUSHED.test(pathname) || !canNavTransition()) return;
+    e.preventDefault();
+    navTransition('push', () => void navigate(url.pathname + url.search + url.hash));
+  };
   return (
-    <div className={PUSHED.test(pathname) ? 'app pushed-route' : 'app'}>
+    <div className={PUSHED.test(pathname) ? 'app pushed-route' : 'app'} onClickCapture={pushLinks}>
       {/* While there's no connection: a small pill under the top edge (the app's matches). */}
       <div className="offline-pill" role="status" hidden={online}>
         <OfflineIcon size={14} />

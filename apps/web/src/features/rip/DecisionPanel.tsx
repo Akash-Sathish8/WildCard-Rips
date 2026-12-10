@@ -6,7 +6,7 @@
  * carries its own deadline as a band of Ice draining over the full-value window. Then the outcome
  * with its status badge, and Done or Rip another.
  */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { PullView } from '../../api/types';
 import { HIT_STAMP, KitBadge, type KitBadgeName } from '../../design/badges';
 import { PrimaryButton, RarityChip, SecondaryButton } from '../../design/components';
@@ -42,6 +42,17 @@ export interface DecisionPanelProps {
   context?: ReactNode;
 }
 
+/** The value lands: a win taps harder and sounds brighter. */
+function land(win: boolean): void {
+  if (win) {
+    Haptics.success();
+    Sounds.play('land-win', 0.8);
+  } else {
+    Haptics.tap();
+    Sounds.play('land-even', 0.7);
+  }
+}
+
 /** The clock the sell timer reads: frozen with the vault in a parity frame. */
 const clockNow = () => (FREEZE_AT === null ? Date.now() : frozenEpochDate().getTime() + FREEZE_AT * 1000);
 
@@ -62,6 +73,13 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const [landed, setLanded] = useState(reduced);
   const started = useRef(false);
   const runRef = useRef<HTMLSpanElement>(null);
+  // Reduce Motion: no count, but the result still lands with its haptic and sound.
+  useEffect(() => {
+    if (!reduced) return;
+    const id = setTimeout(() => land(fmv >= price), 200);
+    return () => clearTimeout(id);
+    // Once per pull.
+  }, [reduced, pull.id]);
   useEffect(() => {
     if (started.current || reduced) return;
     started.current = true;
@@ -73,10 +91,18 @@ export function DecisionPanel(p: DecisionPanelProps) {
       Haptics.countUp(run);
       Sounds.play((['count0', 'count1', 'count2', 'count3', 'count4'] as Sound[])[rank]!, 0.6);
       let t0: number | null = null;
+      let landedYet = false;
       const tick = (ts: number) => {
         if (cancelled) return;
         t0 ??= ts;
         const k = curve.at((ts - t0) / 1000);
+        // The result lands with the figure, in the frame it nears the value (not on a timer that
+        // can drift from the frames).
+        if (!landedYet && k >= 0.9) {
+          landedYet = true;
+          setLanded(true);
+          land(fmv >= price);
+        }
         if (k < 1) {
           if (runRef.current) runRef.current.textContent = formatMoney(BigInt(Math.round(Number(fmv) * k)));
           raf = requestAnimationFrame(tick);
@@ -86,17 +112,6 @@ export function DecisionPanel(p: DecisionPanelProps) {
         }
       };
       raf = requestAnimationFrame(tick);
-      setTimeout(() => {
-        if (cancelled) return;
-        setLanded(true);
-        if (fmv >= price) {
-          Haptics.success();
-          Sounds.play('land-win', 0.8);
-        } else {
-          Haptics.tap();
-          Sounds.play('land-even', 0.7);
-        }
-      }, run * 900);
     }, 360);
     return () => {
       cancelled = true;
@@ -228,10 +243,23 @@ function SellButton(p: { pull: PullView; loading: boolean; disabled: boolean; on
   }, [offer.nextChangeAt]);
   const remaining = offer.nextChangeAt ? Math.max(0, (new Date(offer.nextChangeAt).getTime() - now) / 1000) : null;
   const fraction = remaining === null ? 1 : offer.bps === 10_000 ? Math.min(1, remaining / FULL_VALUE_WINDOW_SECONDS) : 0;
+  // The band drains in one continuous animation to the deadline (not a step a second). Reduce
+  // Motion, or a frozen parity frame: it's set each second instead.
+  const bandRef = useRef<HTMLSpanElement>(null);
+  const drainEnd = FREEZE_AT === null && offer.nextChangeAt && offer.bps === 10_000 ? new Date(offer.nextChangeAt).getTime() : null;
+  const draining = drainEnd !== null && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  useLayoutEffect(() => {
+    const el = bandRef.current;
+    if (!el || !draining || drainEnd === null) return;
+    const left = Math.max(0, drainEnd - Date.now());
+    const from = Math.min(1, left / 1000 / FULL_VALUE_WINDOW_SECONDS);
+    const a = el.animate([{ transform: `scaleX(${from})` }, { transform: 'scaleX(0)' }], { duration: Math.max(1, left), easing: 'linear', fill: 'forwards' });
+    return () => a.cancel();
+  }, [draining, drainEnd]);
   const amount = formatMoney(cents(offer.offerCents));
   return (
     <button type="button" className="sell pressable" onClick={onSell} disabled={disabled} aria-label={`Sell back for ${amount}`} aria-keyshortcuts="S" aria-busy={loading || undefined}>
-      <span className="sell-band" style={{ transform: `scaleX(${fraction})` }} aria-hidden="true" />
+      <span ref={bandRef} className="sell-band" style={draining ? undefined : { transform: `scaleX(${fraction})` }} aria-hidden="true" />
       <span className="sell-text" style={loading ? { opacity: 0 } : undefined}>
         <span className="sell-title">Sell back {amount}</span>
         <span className="sell-caption">{sellOfferCaption(offer.bps, offer.nextBps, remaining)}</span>

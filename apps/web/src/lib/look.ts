@@ -65,6 +65,8 @@ function marking(t: ViewTransition): void {
   const root = document.documentElement;
   root.dataset.lookFade = '';
   running = t;
+  // Skipped (another transition started, or the tab hid): not an error.
+  t.ready.catch(() => {});
   void t.finished.finally(() => {
     if (running !== t) return;
     running = null;

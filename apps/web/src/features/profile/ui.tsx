@@ -7,6 +7,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { BackIcon, DisclosureIcon } from './icons';
+import { navTransition } from '../../lib/navTransition';
 import './list.css';
 
 export function ListSection({ header, footer, children, className }: { header?: ReactNode; footer?: ReactNode; children: ReactNode; className?: string }) {
@@ -72,8 +73,7 @@ export function useBack(fallback: string): () => void {
   const navigate = useNavigate();
   return () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (idx > 0) void navigate(-1);
-    else void navigate(fallback, { replace: true });
+    navTransition('pop', () => (idx > 0 ? void navigate(-1) : void navigate(fallback, { replace: true })));
   };
 }
 

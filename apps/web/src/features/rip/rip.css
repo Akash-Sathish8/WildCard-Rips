@@ -12,6 +12,22 @@
   color: var(--stage-text);
   outline: none;
   overflow: hidden;
+  /* The stage comes up over the pack page and goes the same way: a fade, never a cut to black. */
+  animation: rip-stage-in var(--dur-fade) var(--ease-fade);
+}
+.rip.leaving {
+  pointer-events: none;
+  animation: rip-stage-out var(--dur-fade) var(--ease-fade) forwards;
+}
+@keyframes rip-stage-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rip-stage-out {
+  to {
+    opacity: 0;
+  }
 }
 
 .rip-stage {
@@ -262,7 +278,7 @@
   height: 72px;
   margin: -8px -6px -8px 0;
   opacity: 0;
-  transform: scale(0.5);
+  transform: scale(0.8);
 }
 .decision-stamp.landed {
   opacity: 1;
@@ -426,7 +442,6 @@
   inset: 0;
   background: var(--sell, var(--ice));
   transform-origin: left center;
-  transition: transform 1s linear;
 }
 .sell-text {
   /* Hands over to the spinner as quickly as a press answers. */
@@ -475,6 +490,11 @@
   text-align: left;
   background: rgb(255 255 255 / 0.06);
   box-shadow: inset 0 0 0 1px var(--stage-hairline);
+  /* Dimming while another action works eases, as the press does. */
+  transition:
+    transform var(--dur-press) var(--ease-press),
+    opacity var(--dur-fade) var(--ease-fade),
+    background-color var(--dur-fade) var(--ease-fade);
 }
 .tile:disabled {
   background: rgb(255 255 255 / 0.03);
@@ -586,8 +606,12 @@
  * The top bar runs the full width (the balance sits at the far right, over the panel); once the
  * panel is up it names the pack itself, so the bar's title steps aside.
  */
+.rip-title {
+  transition: opacity var(--dur-fade) var(--ease-fade);
+}
 .rip-docked .rip-title {
-  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 .rip-wide .rip-panel {
   --panel-safe: 0px;
@@ -662,9 +686,6 @@
   .rip-panel,
   .rip-wide .rip-panel {
     animation: rip-fade var(--dur-fade) var(--ease-fade);
-  }
-  .sell-band {
-    transition: none;
   }
   .decision-verdict.landed,
   .decision-stamp.landed {

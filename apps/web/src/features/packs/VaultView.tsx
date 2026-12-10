@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router';
 import type { CategoryManifest, PackSummary } from '../../api/types';
 import { PackBox } from '../../art/PackBox';
 import { cents, formatMoney } from '../../lib/money';
+import { navTransition } from '../../lib/navTransition';
 import './vault-view.css';
 
 export type Audience = 'all' | 'him' | 'her';
@@ -102,7 +103,7 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
   const soon = sections.filter((s) => s.soon);
   // A remembered category that's gone (or has no packs for this audience) shows All.
   const picked = category === 'all' ? null : (sections.find((s) => s.category.id === category) ?? null);
-  const go = (p: PackSummary) => navigate(`/packs/${p.slug}`);
+  const go = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
 
   const pickCategory = (id: string) => {
     setCategory(id);

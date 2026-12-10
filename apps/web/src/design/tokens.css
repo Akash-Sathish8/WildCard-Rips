@@ -315,7 +315,7 @@
 :root[data-look-fade]::view-transition-old(root),
 :root[data-look-fade]::view-transition-new(root) {
   animation-duration: 300ms;
-  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  animation-timing-function: var(--ease-fade);
 }
 :root[data-look-ease] body,
 :root[data-look-ease] .tabbar,
@@ -323,8 +323,59 @@
 :root[data-look-ease] .pk-glass,
 :root[data-look-ease] .pk-toolbar .balance-pill {
   transition:
-    background-color 300ms ease,
-    color 300ms ease;
+    background-color 300ms var(--ease-fade),
+    color 300ms var(--ease-fade);
+}
+
+/*
+ * A push or a pop on a phone (lib/navTransition.ts): the new screen slides in over the old, which
+ * drifts a quarter of the way left and dims (the black under it shows through); Back reverses it.
+ * The drawer curve: off the mark at once, no settle to wait out.
+ */
+:root[data-nav]::view-transition-image-pair(root) {
+  isolation: auto;
+}
+:root[data-nav]::view-transition-old(root),
+:root[data-nav]::view-transition-new(root) {
+  animation-duration: var(--dur-exit);
+  animation-timing-function: var(--ease-drawer);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+:root[data-nav='push']::view-transition-old(root) {
+  animation-name: nav-behind;
+}
+:root[data-nav='push']::view-transition-new(root) {
+  animation-name: nav-in;
+}
+:root[data-nav='pop']::view-transition-old(root) {
+  z-index: 1;
+  animation-name: nav-out;
+}
+:root[data-nav='pop']::view-transition-new(root) {
+  animation-name: nav-from-behind;
+}
+@keyframes nav-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes nav-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes nav-behind {
+  to {
+    transform: translateX(-25%);
+    opacity: 0.6;
+  }
+}
+@keyframes nav-from-behind {
+  from {
+    transform: translateX(-25%);
+    opacity: 0.6;
+  }
 }
 
 /* The vanity look (For Her): the kit's lockup in berry and rose gold (lockup-compact-vanity, made from

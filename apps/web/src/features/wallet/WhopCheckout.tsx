@@ -8,18 +8,8 @@
  */
 import { useState } from 'react';
 import { Checkout, CheckoutElement, WhopElements } from '@whop/elements-react';
-import { loadWhop } from '@whop/elements';
 import { SecondaryButton } from '../../design/components';
-
-/** `sandbox` in development (test cards), `production` on app.ripwildcard.com (VITE_WHOP_ENV). */
-const ENVIRONMENT: 'production' | 'sandbox' = import.meta.env.VITE_WHOP_ENV === 'production' ? 'production' : 'sandbox';
-
-let load: ReturnType<typeof loadWhop> | null = null;
-/** One load of Whop's hosted SDK per page (`retry()` starts a fresh one after a failure). */
-function whop() {
-  load ??= loadWhop();
-  return load;
-}
+import { WHOP_ENVIRONMENT as ENVIRONMENT, whop } from './whopLoader';
 
 export interface WhopCheckoutProps {
   checkoutId: string;

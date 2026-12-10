@@ -35,6 +35,8 @@ import {
   listWithdrawals,
   type GeoContext,
   type Payer,
+  MIN_DEPOSIT_CENTS,
+  MAX_DEPOSIT_CENTS,
   type ShipmentItem,
   type ShipmentRow,
   type WithdrawalRow,
@@ -944,6 +946,25 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     await assertNoHold(ctx.db, user.id, 'self');
     return { user, dep, provider, payer: payerOf(req, user, await addressFor(ctx.db, user.id)) };
   };
+
+  // Apple Pay and Google Pay on the web: the browser must open the sheet inside the tap, so the
+  // total with tax is quoted for the amount before any deposit exists. Refused (and the web shows
+  // the card checkout alone) until the first deposit's details are in.
+  app.post('/wallet/deposit/quote', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
+    const user = requireUser(req);
+    const provider = deps.payments;
+    if (!depositsOpen() || !provider.quoteWallet) throw new DomainError('FEATURE_DISABLED', 'Pay by card.');
+    await requireProfile(ctx.db, user);
+    requireCurrentTerms(user);
+    await assertNoHold(ctx.db, user.id, 'self');
+    const address = await addressFor(ctx.db, user.id);
+    const missing = await detailsNeededToDeposit(ctx.db, user, address);
+    if (missing.length > 0) throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name, birthday and address first.', { missing });
+    const amount = BigInt(req.body.amountCents);
+    if (amount < MIN_DEPOSIT_CENTS || amount > MAX_DEPOSIT_CENTS) throw new DomainError('VALIDATION', 'Pick an amount between $10 and $2,500.');
+    const quote = await provider.quoteWallet({ amount, payer: payerOf(req, user, address) });
+    return { quoteId: quote.quoteId, totalCents: quote.totalCents.toString(), accountId: quote.sheet.accountId, environment: quote.sheet.environment };
+  });
 
   app.post('/wallet/deposits/:id/apple-pay/quote', { schema: { params: IdParams } }, async (req) => {
     const { dep, provider, payer } = await walletDeposit(req);

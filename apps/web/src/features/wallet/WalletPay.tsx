@@ -1,0 +1,151 @@
+/**
+ * OWNER: wallet. One-tap Apple Pay (Safari) or Google Pay (Chrome) in the Add funds sheet, on Whop's
+ * payment request: no checkout form. Loaded lazily by DepositSheet.
+ *
+ * Browsers only open a wallet sheet inside the tap itself, so the total is priced first: the server
+ * quotes the amount with sales tax at the player's home address (POST /wallet/deposit/quote), and
+ * the sheet shows exactly that. On the tap: the sheet, then the deposit, then the server charges
+ * the sheet's token at the quote. Whop's webhook credits the deposit, as for the checkout.
+ *
+ * Shows nothing when no wallet can pay here (or the quote is refused, e.g. before the first
+ * deposit's details): the card checkout below it is the way then.
+ */
+import { useEffect, useState } from 'react';
+import { WhopElements, useWhop } from '@whop/elements-react';
+import type { Whop } from '@whop/elements';
+import { api } from '../../api/client';
+import type { Cents } from '../../lib/money';
+import { WHOP_ENVIRONMENT, whop } from './whopLoader';
+
+type Wallet = 'apple_pay' | 'google_pay';
+type PaymentRequestResource = ReturnType<Whop['payments']['paymentRequest']['create']>;
+
+export interface WalletPayProps {
+  amount: Cents;
+  email?: string;
+  disabled: boolean;
+  /** Whether a wallet button is showing, so the sheet can make the card the second choice. */
+  onAvailable: (shown: boolean) => void;
+  /** The sheet is up: the deposit sheet locks. */
+  onStart: () => void;
+  /** Make (or reuse) the pending deposit for this amount; resolves with its id. */
+  createDeposit: () => Promise<string>;
+  /** Charged: wait for the webhook to credit this deposit. */
+  onPaid: (depositId: string) => void;
+  /** Not charged. null: the player closed the sheet, so nothing to say. */
+  onFail: (message: string | null) => void;
+}
+
+const DECLINED = 'That payment didn’t go through. Try again or pay by card.';
+/** Quotes lapse after a while: price again before then. */
+const REPRICE_MS = 10 * 60_000;
+
+export default function WalletPay(props: WalletPayProps) {
+  return (
+    <WhopElements elements={whop()} environment={WHOP_ENVIRONMENT} skipPixel>
+      <WalletButton {...props} />
+    </WhopElements>
+  );
+}
+
+interface Ready {
+  request: PaymentRequestResource;
+  type: Wallet;
+  quoteId: string;
+  amount: Cents;
+  art: { color: string; image: string } | null;
+}
+
+function WalletButton({ amount, email, disabled, onAvailable, onStart, createDeposit, onPaid, onFail }: WalletPayProps) {
+  const w = useWhop();
+  const [ready, setReady] = useState<Ready | null>(null);
+  // Bumped to price again: a quote is used once, and lapses.
+  const [round, setRound] = useState(0);
+
+  useEffect(() => {
+    if (!w) return;
+    let live = true;
+    setReady(null);
+    // Wait for the amount to settle (typing a custom amount) before pricing it.
+    const price = setTimeout(async () => {
+      try {
+        const q = await api.depositQuote(amount.toString());
+        const total = Number(q.totalCents);
+        const tax = total - Number(amount);
+        const request = w.payments.paymentRequest.create({
+          accountId: q.accountId,
+          currency: 'usd',
+          amount: total,
+          requestPayerEmail: !email,
+          lineItems: [{ label: 'Wildcard balance', amount: Number(amount) }, ...(tax > 0 ? [{ label: 'Sales tax', amount: tax }] : [])],
+        });
+        const can = await request.canMakePayment({ types: ['apple_pay', 'google_pay'] });
+        const order = (can.order ?? ['apple_pay', 'google_pay']).filter((t): t is Wallet => t === 'apple_pay' || t === 'google_pay');
+        const type = order.find((t) => (t === 'apple_pay' ? can.applePay : can.googlePay));
+        if (!live) return;
+        if (!type) return setReady(null);
+        setReady({ request, type, quoteId: q.quoteId, amount, art: can.wallets?.[type]?.button?.dark ?? null });
+      } catch {
+        if (live) setReady(null);
+      }
+    }, 350);
+    const reprice = setTimeout(() => setRound((r) => r + 1), REPRICE_MS);
+    return () => {
+      live = false;
+      clearTimeout(price);
+      clearTimeout(reprice);
+    };
+  }, [w, amount, email, round]);
+
+  const shown = ready !== null && ready.amount === amount;
+  useEffect(() => onAvailable(shown), [shown, onAvailable]);
+  if (!shown || !ready) return null;
+
+  const tap = () => {
+    if (disabled) return;
+    // First thing in the tap, before any await: the browser refuses a sheet opened later.
+    const sheet = ready.request.show(ready.type, email ? { email } : undefined);
+    onStart();
+    void (async () => {
+      let ctok: string;
+      try {
+        ctok = (await sheet).ctok;
+      } catch (e) {
+        return onFail(isCancel(e) ? null : 'The wallet didn’t open. Pay by card instead.');
+      } finally {
+        // The quote is spent (or the sheet closed): price again for the next tap.
+        setRound((r) => r + 1);
+      }
+      try {
+        const depositId = await createDeposit();
+        const res = await api.payDepositWithWallet(depositId, ready.quoteId, ctok);
+        if (['paid', 'pending', 'processing', 'succeeded'].includes(res.status)) return onPaid(depositId);
+        // A step left for the bank (3-D Secure): in a dialog here, or a page that returns to /wallet/return.
+        if (res.clientSecret && w) {
+          const next = await w.payments.handleNextAction({ clientSecret: res.clientSecret, returnUrl: `${window.location.origin}/wallet/return` });
+          if (next.redirected) return;
+          if (next.status === 'succeeded' || next.status === 'processing') return onPaid(depositId);
+        }
+        onFail(DECLINED);
+      } catch (e) {
+        onFail(e instanceof Error ? e.message : DECLINED);
+      }
+    })();
+  };
+
+  if (ready.type === 'apple_pay') {
+    // Safari draws Apple's own button.
+    return <button type="button" className="wallet-pay apple-pay" aria-label="Pay with Apple Pay" disabled={disabled} onClick={tap} />;
+  }
+  return (
+    <button type="button" className="wallet-pay google-pay" aria-label="Pay with Google Pay" disabled={disabled} onClick={tap} style={ready.art ? { background: ready.art.color } : undefined}>
+      {ready.art ? <img src={ready.art.image} alt="" /> : 'Google Pay'}
+    </button>
+  );
+}
+
+function isCancel(e: unknown): boolean {
+  const code = (e as { code?: string } | null)?.code ?? '';
+  const message = e instanceof Error ? e.message : String(e);
+  return /cancel/i.test(code) || /cancel/i.test(message);
+}

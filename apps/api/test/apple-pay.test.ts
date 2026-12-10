@@ -134,6 +134,30 @@ describe('Apple Pay deposits', () => {
     expect((await pay(owner, id, 'pq_1', 'pay_notatoken')).statusCode).toBe(400);
   });
 
+  it('web: quotes the amount before any deposit exists, then the deposit is charged at that quote', async () => {
+    const p = await newPlayer();
+    const q = await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: p.h(), payload: { amountCents: '5000' } });
+    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_/), totalCents: '5363', accountId: 'biz_ours', environment: 'sandbox' });
+    const id = await openDeposit(p, '5000');
+    expect((await pay(p, id, q.json().quoteId, 'ctok_web')).json()).toEqual({ status: 'pending', clientSecret: 'secret_1' });
+    expect(calls.at(-1)!.body).toMatchObject({ quote_id: q.json().quoteId, metadata: { deposit_id: id }, variant: { initial_price: 50 } });
+
+    const outOfRange = await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: p.h(), payload: { amountCents: '500' } });
+    expect(outOfRange.json().error.code).toBe('VALIDATION');
+  });
+
+  it('web: no quote until the first deposit details are in (the card checkout asks for them)', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const start = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: 'correct horse battery' }, headers: REGION });
+    const token: string = (await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: start.json().devCode }, headers: REGION })).json().token;
+    const h = { authorization: `Bearer ${token}`, ...REGION };
+    await app.inject({ method: 'PUT', url: '/me/eligibility', headers: h, payload: { region: 'NC', acceptTerms: true } });
+    const before = calls.length;
+    const q = await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: h, payload: { amountCents: '2500' } });
+    expect(q.json().error.code).toMatch(/IDENTITY_DETAILS_REQUIRED|PROFILE/);
+    expect(calls.length).toBe(before);
+  });
+
   it('a declined wallet leaves the deposit open to pay another way', async () => {
     const p = await newPlayer();
     const id = await openDeposit(p, '1000');

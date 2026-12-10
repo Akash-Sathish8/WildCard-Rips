@@ -18,6 +18,8 @@ import './wallet.css';
 
 // Only loads Whop's code (and its hosted script) once a checkout is shown.
 const WhopCheckout = lazy(() => import('./WhopCheckout'));
+// Apple Pay / Google Pay in one tap, where this browser has one.
+const WalletPay = lazy(() => import('./WalletPay'));
 
 export interface DepositSheetProps {
   open: boolean;
@@ -130,6 +132,8 @@ function DepositBody({
   // Whop's checkout for this deposit, once the server has made it.
   const [checkout, setCheckout] = useState<{ id: string; depositId: string } | null>(null);
   const [paying, setPaying] = useState(false);
+  // An Apple Pay or Google Pay button is up: the card becomes the second choice.
+  const [walletShown, setWalletShown] = useState(false);
   // One key per amount: a retry of the same amount reuses it, so the server never takes it twice.
   const key = useRef(newIdempotencyKey('deposit'));
   const alive = useRef(true);
@@ -217,6 +221,19 @@ function DepositBody({
       if (e instanceof ApiError && e.isDefiniteRefusal) key.current = newIdempotencyKey('deposit');
       fail(e instanceof Error ? e.message : FAILED);
     }
+  };
+
+  /** Apple Pay / Google Pay authorized: the pending deposit it pays (same key: one deposit per amount). */
+  const createWalletDeposit = async (): Promise<string> => {
+    const res = await api.deposit(amount.toString(), key.current);
+    if (res.deposit.status !== 'pending') {
+      key.current = newIdempotencyKey('deposit');
+      throw new Error(FAILED);
+    }
+    // A bank step may leave for a page that ends on /wallet/return, which resumes from here.
+    savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
+    if (resumeTo) saveResumeToken(res.deposit.id, resumeTo);
+    return res.deposit.id;
   };
 
   const locked = working || paidAwaitingCredit;
@@ -331,10 +348,35 @@ function DepositBody({
             </>
           ) : (
             <>
-              <p className="t-footnote tertiary" style={{ margin: 0 }}>Card, Apple Pay or Google Pay.</p>
-              <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
-                {fixedAmount === undefined ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
-              </PrimaryButton>
+              <p className="t-footnote tertiary" style={{ margin: 0 }}>
+                {walletShown ? 'Plus sales tax where it applies.' : 'Card, Apple Pay or Google Pay.'}
+              </p>
+              {amountAllowed && (
+                <Suspense fallback={null}>
+                  <WalletPay
+                    amount={amount}
+                    email={app.user?.email}
+                    disabled={working}
+                    onAvailable={setWalletShown}
+                    onStart={() => {
+                      setWorking(true);
+                      setError(null);
+                    }}
+                    createDeposit={createWalletDeposit}
+                    onPaid={(id) => void waitForCredit(id)}
+                    onFail={(msg) => (msg ? fail(msg) : setWorking(false))}
+                  />
+                </Suspense>
+              )}
+              {walletShown && amountAllowed ? (
+                <SecondaryButton type="submit" disabled={working}>
+                  Pay by card
+                </SecondaryButton>
+              ) : (
+                <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
+                  {fixedAmount === undefined ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
+                </PrimaryButton>
+              )}
             </>
           )}
         </div>

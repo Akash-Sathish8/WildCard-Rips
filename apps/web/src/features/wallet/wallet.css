@@ -472,3 +472,33 @@ button.ig-row:active:not(:disabled) {
   outline-offset: 2px;
   border-radius: 8px;
 }
+
+/* One-tap wallet in the Add funds sheet (WalletPay): the same height as the kit's buttons. */
+.wallet-pay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 54px;
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.wallet-pay:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* Safari draws Apple's own button from these; white reads on the dark sheet. */
+.wallet-pay.apple-pay {
+  -webkit-appearance: -apple-pay-button;
+  -apple-pay-button-type: plain;
+  -apple-pay-button-style: white;
+}
+.wallet-pay.google-pay {
+  background: #fff;
+  color: #000;
+  font-weight: 600;
+}
+.wallet-pay.google-pay img {
+  height: 24px;
+}

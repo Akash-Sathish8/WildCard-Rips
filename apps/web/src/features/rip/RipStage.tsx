@@ -277,7 +277,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             <p>{error.message}</p>
             {/* The one way on; closing is the close button at the top left. */}
             {error.code === 'INSUFFICIENT_FUNDS' && onNeedFunds ? (
-              <PrimaryButton onClick={() => onNeedFunds(error)}>Add funds</PrimaryButton>
+              <PrimaryButton className="btn-calm" onClick={() => onNeedFunds(error)}>Add funds</PrimaryButton>
             ) : error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
               <PrimaryButton onClick={retry}>Try again</PrimaryButton>
             ) : error.code === 'UNAUTHENTICATED' ? (

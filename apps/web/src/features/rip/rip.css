@@ -71,7 +71,7 @@
   font-family: var(--font-display);
   font-size: var(--text-subheadline);
   line-height: normal;
-  font-weight: 400;
+  font-weight: var(--font-display-weight);
   text-transform: uppercase;
   letter-spacing: var(--track-pack);
 }
@@ -438,12 +438,12 @@
   gap: 2px;
   padding: 8px 12px;
 }
-/* The kit's button type: Russo One in caps. */
+/* The button type: the display face in caps. */
 .sell-title {
   font-family: var(--font-display);
   font-size: var(--text-callout);
   line-height: normal;
-  font-weight: 400;
+  font-weight: var(--font-display-weight);
   text-transform: uppercase;
   letter-spacing: var(--track-button);
   white-space: nowrap;
@@ -633,7 +633,7 @@
   font-family: var(--font-display);
   font-size: var(--text-title2);
   line-height: var(--lh-title2);
-  font-weight: 400;
+  font-weight: var(--font-display-weight);
   text-transform: uppercase;
   letter-spacing: var(--track-pack);
 }

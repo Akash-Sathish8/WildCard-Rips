@@ -266,7 +266,7 @@ private struct PurchaseErrorView: View {
                 .multilineTextAlignment(.center)
             buttons {
                 if error.code == "INSUFFICIENT_FUNDS", let onAddFunds {
-                    Button("Add funds", action: onAddFunds).buttonStyle(.primary)
+                    Button("Add funds", action: onAddFunds).buttonStyle(.primaryCalm)
                 } else if error.code == "UNAUTHENTICATED" {
                     Button("Sign in", action: onSignIn).buttonStyle(.primary)
                 } else if error.code == nil || error.code == "BUSY" {

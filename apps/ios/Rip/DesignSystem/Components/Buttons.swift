@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// The primary button (kit: solid Signal Green, Vault Black label in Russo One caps): the one
+/// The primary button (kit: solid Signal Green, Vault Black label in the display face's caps): the one
 /// primary action on a screen. Holo stays off buttons; it belongs to the reveal.
 struct PrimaryButtonStyle: ButtonStyle {
     var isLoading = false
+    /// Add funds: a deeper green and no glow, so money in never shouts.
+    var calm = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         let live = isEnabled || isLoading
-        let glow = configuration.isPressed ? Brand.glowStrong : Brand.glow
+        let glow = calm ? (color: Color.clear, radius: CGFloat(0)) : configuration.isPressed ? Brand.glowStrong : Brand.glow
         ZStack {
             configuration.label
                 .brandDisplay(16, relativeTo: .headline, tracking: Brand.Tracking.button)
@@ -22,7 +24,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         }
         .frame(maxWidth: .infinity, minHeight: 54)
         .foregroundStyle(Theme.onInk)
-        .background(Brand.accent, in: .rect(cornerRadius: Theme.radius, style: .continuous))
+        .background(calm ? Brand.accentCalm : Brand.accent, in: .rect(cornerRadius: Theme.radius, style: .continuous))
         .shadow(color: live ? glow.color : .clear, radius: glow.radius)
         .opacity(live ? 1 : 0.4)
         .contentShape(.rect(cornerRadius: Theme.radius, style: .continuous))
@@ -61,7 +63,7 @@ struct SecondaryButtonStyle: ButtonStyle {
     }
 }
 
-/// The secondary button's type: the brand's Russo One caps, or the system's for provider buttons.
+/// The secondary button's type: the brand's display caps, or the system's for provider buttons.
 private struct SecondaryType: ViewModifier {
     let compact: Bool
     let systemType: Bool
@@ -97,6 +99,8 @@ private extension View {
 extension ButtonStyle where Self == PrimaryButtonStyle {
     static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
     static func primary(loading: Bool) -> PrimaryButtonStyle { PrimaryButtonStyle(isLoading: loading) }
+    /// Add funds: the primary in a deeper green, without the glow.
+    static var primaryCalm: PrimaryButtonStyle { PrimaryButtonStyle(calm: true) }
 }
 
 extension ButtonStyle where Self == SecondaryButtonStyle {

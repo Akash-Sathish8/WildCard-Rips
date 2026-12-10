@@ -1,9 +1,0 @@
-name = "wildcard"
-pages_build_output_dir = "./public"
-compatibility_date = "2026-10-01"
-
-# Waitlist signups (functions/api/waitlist.ts). Local dev simulates this namespace.
-# Production namespace in the ripswildcard Cloudflare account (ac70971995455ea013592df704d40a3a).
-[[kv_namespaces]]
-binding = "WAITLIST"
-id = "5d1d7dfbaacd47db9f0e21d9c29b14bf"

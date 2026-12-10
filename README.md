@@ -4,10 +4,9 @@ Digital pack rips backed by real, vaulted fragrances. Buy a pack, rip it, get
 a real bottle: vault it, sell it back at a decaying share of fair market value,
 or ship it. Colognes first; categories are plug-ins.
 
-- `apps/web`: the web app (Vite + React), app.ripwildcard.com. A screen-for-screen port of the iOS app; launches first
+- `apps/web`: the web app (Vite + React), ripwildcard.com. A screen-for-screen port of the iOS app; launches first
 - `apps/ios`: SwiftUI iOS app
 - `apps/api`: Fastify API server. The contract is [`docs/api-contract.md`](docs/api-contract.md)
-- `apps/site`: the marketing site, ripwildcard.com (static, Cloudflare Pages)
 - `packages/fairness`: the provably-fair draw steps and a WebCrypto verifier (browsers and Node)
 - `packages/core`: ledger, pack engine, fairness, buyback, compliance (no category code)
 - `packages/categories/fragrances`: the fragrance (cologne) plug-in; `_template` to start a new one ([guide](packages/categories/README.md))

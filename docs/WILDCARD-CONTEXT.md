@@ -25,7 +25,7 @@ logins) in the Google Doc's "Account Log-ins" tab.
   For Him / For Her shelves. Plan to expand into other categories (CS:GO / Valorant / Rocket League skins).
 - **Who:** Akash (engineering) and Robby (GTM, ex-Trove), Delaware C corp filed 2026-11-11. Anna planned
   for content/growth at 3-5% equity.
-- **Where it stands:** web app live at app.ripwildcard.com since 2026-11-23 with open sign-up and deposits
+- **Where it stands:** web app live at ripwildcard.com since 2026-11-23 with open sign-up and deposits
   off; iOS app on TestFlight (the Beta build points at production); marketing site live at ripwildcard.com.
   Production is the only environment (staging was removed 2026-11-23). **Not taking real money yet.**
 - **The two blockers:** (1) a **payment processor** that will accept the category (Stripe refused, Whop
@@ -543,7 +543,7 @@ All production infrastructure lives under **ripswildcard@gmail.com** accounts.
 | Surface | URL | Runs on |
 |---|---|---|
 | Marketing site | https://ripwildcard.com | Cloudflare Pages project `wildcard` (wildcard-1pl.pages.dev), KV `WAITLIST` |
-| Web app | https://app.ripwildcard.com | Cloudflare Worker static assets (`apps/web/deploy`) |
+| Web app | https://ripwildcard.com | Cloudflare Worker static assets (`apps/web/deploy`) |
 | API | https://api.ripwildcard.com | Cloudflare Worker `wildcard-api` + one Container (`standard-1`, ½ vCPU, 4 GiB) |
 | Bottle photos | https://img.ripwildcard.com/bottles | Cloudflare R2, content-addressed, cached a year |
 | buywildcard.com | redirects to ripwildcard.com | Cloudflare redirect rule |
@@ -556,7 +556,7 @@ All production infrastructure lives under **ripswildcard@gmail.com** accounts.
 | Email | **Resend**, domain ripwildcard.com verified; codes emailed, never logged in production |
 | Apple | Developer team `6LUH3937N2` (individual, to convert); App Store Connect app "WildCard Rips" id `6833111378`, SKU `wildcard-ios`; Sign in with Apple key `5T8SY7L7BF` |
 | Google | Cloud project `wildcard-514220`: iOS OAuth client + web client "WildCard Web"; consent screen points at ripwildcard.com; **branding verification pending** (verify ripwildcard.com in Search Console) |
-| MapKit JS | Token restricted to app.ripwildcard.com (no address suggestions locally) |
+| MapKit JS | Token restricted to ripwildcard.com (no address suggestions locally) |
 | Stripe | Sandbox account "Wildcard Rips" (unused now) |
 | Coinflow | Account exists (login in the team doc), no merchant approval |
 | Whop | Business account suspended; appeal window ends 2026-12-15 |
@@ -584,7 +584,7 @@ All production infrastructure lives under **ripswildcard@gmail.com** accounts.
 Production is the only environment (staging was removed 2026-11-23). Test with pretend money on a local
 API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI sandbox keys.
 
-- **Web:** app.ripwildcard.com live, open sign-up (Apple, Google, email).
+- **Web:** ripwildcard.com live, open sign-up (Apple, Google, email).
 - **API:** api.ripwildcard.com live. Deposits off (`PAYMENTS_PROVIDER=none`, Add funds says "Adding funds
   opens soon."); payouts and ID checks manual (`PAYOUTS_PROVIDER=manual`, `KYC_PROVIDER=manual`).
 - **Left before taking money:** banking and the processor (NMI via PayKings live keys).
@@ -596,7 +596,7 @@ API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI san
 # API (Docker Desktop running; its bin first on PATH)
 cd ~/rip-platform/apps/api/deploy && npx -y wrangler@4.156.0 deploy
 
-# Web: builds with the MapKit token from ~/.config/wildcard/prod.env and deploys app.ripwildcard.com
+# Web: builds with the MapKit token from ~/.config/wildcard/prod.env and deploys ripwildcard.com
 cd ~/rip-platform && tools/deploy/web.sh
 
 # Payments on (NMI live keys)
@@ -625,7 +625,7 @@ Gotchas:
 
 ### Web
 
-- No staging and no shared team login (both removed 2026-11-23). Sign up on https://app.ripwildcard.com
+- No staging and no shared team login (both removed 2026-11-23). Sign up on https://ripwildcard.com
   with Apple, Google or email; deposits are off there for now.
 - Pretend money: run the API and web locally (local Postgres, `PAYMENTS_PROVIDER=fake`).
 - Card flows: point a local API at NMI sandbox keys. Test card **4111 1111 1111 1111**, exp **10/29**, any CVC.

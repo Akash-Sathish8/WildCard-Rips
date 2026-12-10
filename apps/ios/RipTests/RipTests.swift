@@ -214,6 +214,7 @@ import UIKit
         let web = try #require(URL(string: "https://app.ripwildcard.com/wallet/return?status=failed"))
         #expect(CheckoutReturn.matches(web))
         #expect(CheckoutReturn.outcome(web) == .declined)
+        #expect(CheckoutReturn.matches(try #require(URL(string: "https://ripwildcard.com/wallet/return?status=succeeded"))))
         #expect(CheckoutReturn.outcome(try #require(URL(string: "wildcardrips://wallet/return?status=canceled"))) == .closed)
         #expect(!CheckoutReturn.matches(try #require(URL(string: "https://whop.com/checkout/abc"))))
     }
@@ -750,14 +751,21 @@ import UIKit
 /// register, and the values the web mirrors stay exact.
 @Suite struct BrandKitTests {
     @Test func brandFontsRegister() throws {
-        let display = try #require(UIFont(name: Brand.displayFace, size: 17))
-        #expect(display.familyName == "Russo One")
-        let stamp = try #require(UIFont(name: Brand.stampFace, size: 17))
-        #expect(stamp.familyName == "Black Ops One")
+        let face = try #require(UIFont(name: Brand.face, size: 17))
+        #expect(face.familyName == "Inter Tight")
         #expect(Brand.fontsLoaded)
-        // The helpers hand back the real faces, not the system fallback.
-        #expect(Brand.russoOne(20).fontName == "RussoOne-Regular")
-        #expect(Brand.blackOpsOne(20).fontName == "BlackOpsOne-Regular")
+        // The helpers hand back the real face at the brand weights, not the system fallback.
+        func weight(_ font: UIFont) -> Double? {
+            (CTFontCopyVariation(font as CTFont) as? [NSNumber: NSNumber])?[NSNumber(value: 0x7767_6874)]?.doubleValue
+        }
+        #expect(Brand.displayFont(20).familyName == "Inter Tight")
+        #expect(weight(Brand.displayFont(20)) == 700)
+        #expect(Brand.stampFont(20).familyName == "Inter Tight")
+        #expect(weight(Brand.stampFont(20)) == 800)
+        // Dynamic Type scaling keeps the weight.
+        let scaled = Brand.scaled(Brand.displayFont(20), style: .largeTitle, dynamicTypeSize: .xxxLarge)
+        #expect(scaled.pointSize > 20)
+        #expect(weight(scaled) == 700)
     }
 
     @Test func vaultFinishesShareTheKitBody() {

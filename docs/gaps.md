@@ -38,7 +38,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 - [x] ~~Exact-amount USDC deposits, linked wallets, Cash App unknowns.~~ USDC, NMI and Coinflow were removed 2026-12-07: Whop is the only rail.
 - [ ] Whop live checks never done: a real card and Apple Pay deposit (web and iOS), the webhook reaching `/webhooks/whop`, a refund and a dispute from the Whop dashboard.
-- [ ] Apple Pay on the web needs app.ripwildcard.com registered for Apple Pay in Whop's dashboard; not done.
+- [ ] Apple Pay on the web: ripwildcard.com registered with Whop for Apple Pay (app.ripwildcard.com was, before the move).
 - [ ] Old iOS builds (TestFlight 11 and before) open Whop's hosted page in the old Coinflow sheet: works, but upload a new build.
 - [x] ~~Refunds and chargebacks only alerted.~~ A Whop refund or dispute now takes the money back out of the balance (a receivable if it was spent) and holds the account.
 - [ ] Stolen-card loop (top up → rip → sell back → withdraw): only narrowed by the play-through rule and KYC. Counsel hasn't weighed in.

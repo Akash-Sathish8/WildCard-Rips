@@ -533,7 +533,7 @@ describe('Deleting an account', () => {
     // The same Apple ID on iOS first: the web sign-in reaches that account.
     const onIos = await appleSignIn(claims);
     const { identityToken, rawNonce } = await ids.apple(claims, { aud: APPLE_WEB_AUD });
-    const redirectUri = 'https://app.ripwildcard.com/';
+    const redirectUri = 'https://ripwildcard.com/';
     const onWeb = await app.inject({
       method: 'POST',
       url: '/auth/apple',

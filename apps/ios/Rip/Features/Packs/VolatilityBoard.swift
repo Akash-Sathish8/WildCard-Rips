@@ -92,7 +92,7 @@ struct TierStamp: View {
         Text(rarity.label)
             .lineLimit(1)
             .fixedSize()
-            .brandStamp(12, relativeTo: .caption1, tracking: 0.08)
+            .brandStamp(12, relativeTo: .caption1)
             // Pressed dark into the tier colour on both looks.
             .foregroundStyle(Color(hex: 0x07120C))
             .padding(.horizontal, 8)
@@ -278,7 +278,7 @@ struct VolatilitySheet: View {
                     withAnimation(Motion.snappy) { preview = o.id }
                 } label: {
                     Text(o.label)
-                        .brandDisplay(14, relativeTo: .subheadline, tracking: Brand.Tracking.button * 0.6)
+                        .brandDisplay(14, relativeTo: .subheadline, tracking: Brand.Tracking.button)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(on ? Theme.onInk : Theme.textSecondary)

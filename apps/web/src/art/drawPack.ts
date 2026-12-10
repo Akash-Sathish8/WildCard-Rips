@@ -2,7 +2,7 @@
  * The gift box from PackArt.swift, drawn on a canvas: its three faces, the lid with the W mark and
  * the kit's WILDCARD wordmark, the satin band, the security print, the stamped type, the arched
  * plate with the pack's best bottle, and the foil seal. Everything follows from the W×H frame
- * (aspect 0.80), in points. The type is the kit's (Russo One, Black Ops One): wait for
+ * (aspect 0.80), in points. The type is Inter Tight (Bold, ExtraBold for the seal): wait for
  * packArtReady() before drawing, or the canvas keeps the fallback face.
  */
 import { alpha, BLACK, css, hex, mix, WHITE, type RGBA } from './color';
@@ -168,12 +168,12 @@ function centredText(
   });
 }
 
-/** The kit's display face (Russo One, one weight, caps), self-hosted in public/fonts. */
-export const DISPLAY = '{size} "Russo One", system-ui, sans-serif';
-/** The kit's stamp face (Black Ops One): the seal's numeral. */
-export const STAMP = '{size} "Black Ops One", system-ui, sans-serif';
+/** The display face (Inter Tight Bold, caps), self-hosted in public/fonts. */
+export const DISPLAY = '700 {size} "Inter Tight", system-ui, sans-serif';
+/** The stamp face (Inter Tight ExtraBold): the seal's numeral. */
+export const STAMP = '800 {size} "Inter Tight", system-ui, sans-serif';
 
-const FONTS = ['16px "Russo One"', '16px "Black Ops One"'];
+const FONTS = ['700 16px "Inter Tight"', '800 16px "Inter Tight"'];
 const WORDMARK_SRC = '/img/brand/wordmark-holo@2x.png';
 /** The wordmark's ink inside its image (the PNG is padded): x, y, w, h in its pixels. */
 const WORDMARK_INK = { x: 36, y: 106, w: 1810, h: 228 };
@@ -185,7 +185,7 @@ let isReady = false;
 export const packArtIsReady = () => isReady;
 
 /**
- * Loads what the box's type needs (Russo One, Black Ops One, the WILDCARD wordmark), once. Resolves
+ * Loads what the box's type needs (Inter Tight, the WILDCARD wordmark), once. Resolves
  * when they're in, or after 2.5 s whatever happened, so a failed font never leaves a blank box.
  */
 export function packArtReady(): Promise<void> {
@@ -263,7 +263,7 @@ export function drawFoilSeal(ctx: CanvasRenderingContext2D, numeral: string, foi
   ring(d * 0.19, Math.max(d / 260, 0.35), alpha(stamp, 0.35));
 
   // Pressed in: a sliver of light shows under the numeral's lower edge.
-  const font = `400 ${STAMP}`;
+  const font = STAMP;
   ctx.fillStyle = css(alpha(WHITE, 0.45));
   centredText(ctx, numeral, cx, cy + lift * 0.9, font, d * 0.3, d * 0.01);
   ctx.fillStyle = css(alpha(stamp, 0.88));
@@ -387,7 +387,7 @@ function holo(ctx: CanvasRenderingContext2D, x0: number, x1: number, a = 1): Can
 /**
  * The lid's mark: the W in the tier's colour (the Ace's in holo), then the kit's WILDCARD
  * wordmark as drawn (WILD in Bone, CARD in holo); on the vanity box the wordmark is tinted rose
- * gold. Until the image is in, or if it fails, the same in Russo One.
+ * gold. Until the image is in, or if it fails, the same in the display face.
  */
 function drawLidMark(ctx: CanvasRenderingContext2D, t: PackTheme, f: Rect, cy: number) {
   const size = f.w * 0.05;
@@ -396,9 +396,9 @@ function drawLidMark(ctx: CanvasRenderingContext2D, t: PackTheme, f: Rect, cy: n
   const capH = size * 0.78;
   const loaded = wordmark && wordmark.complete && wordmark.naturalWidth > 0 ? wordmark : null;
   const image = loaded && t.vanity ? roseWordmark(loaded) : loaded;
-  const tracking = size * 0.04;
+  const tracking = size * -0.01;
   // The fallback's two halves, measured as centredText sets them (tracking after every glyph).
-  ctx.font = `400 ${DISPLAY.replace('{size}', `${size}px`)}`;
+  ctx.font = DISPLAY.replace('{size}', `${size}px`);
   const wildW = ctx.measureText('WILD').width + tracking * 4;
   const cardW = ctx.measureText('CARD').width + tracking * 4;
   const textW = image ? capH * (WORDMARK_INK.w / WORDMARK_INK.h) : wildW + cardW;
@@ -411,8 +411,8 @@ function drawLidMark(ctx: CanvasRenderingContext2D, t: PackTheme, f: Rect, cy: n
     return;
   }
   ctx.fillStyle = css(t.vanity ? t.ink : BONE);
-  centredText(ctx, 'WILD', tx + wildW / 2, cy, `400 ${DISPLAY}`, size, tracking);
-  centredText(ctx, 'CARD', tx + wildW + cardW / 2, cy, `400 ${DISPLAY}`, size, tracking, undefined, 1, (a, b) => (t.vanity ? gold(ctx, a, b) : holo(ctx, a, b)));
+  centredText(ctx, 'WILD', tx + wildW / 2, cy, DISPLAY, size, tracking);
+  centredText(ctx, 'CARD', tx + wildW + cardW / 2, cy, DISPLAY, size, tracking, undefined, 1, (a, b) => (t.vanity ? gold(ctx, a, b) : holo(ctx, a, b)));
 }
 
 /** The wordmark's shape filled with rose gold (once, at the image's size): the vanity box's lid. */
@@ -523,7 +523,7 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
     ctx.shadowOffsetY = nameSize * 0.035;
     ctx.shadowBlur = nameSize * 0.05;
   }
-  centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (hero ? 0.716 : 0.8), `400 ${DISPLAY}`, nameSize, nameSize * 0.06, f.w * 0.88, 0.6, t.goldFoil ? (a, b) => gold(ctx, a, b) : t.holo ? (a, b) => holo(ctx, a, b) : t.vanity ? (a, b) => stamped(ctx, t, a, b) : undefined);
+  centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (hero ? 0.716 : 0.8), DISPLAY, nameSize, nameSize * 0.01, f.w * 0.88, 0.6, t.goldFoil ? (a, b) => gold(ctx, a, b) : t.holo ? (a, b) => holo(ctx, a, b) : t.vanity ? (a, b) => stamped(ctx, t, a, b) : undefined);
   ctx.restore();
 
   const d = f.w * (hero ? 0.22 : 0.46);

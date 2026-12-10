@@ -36,6 +36,6 @@ describe('Sign in with Apple (web)', () => {
   });
 
   it('uses the origin root as the return URL', () => {
-    expect(appleRedirectUri('https://app.ripwildcard.com')).toBe('https://app.ripwildcard.com/');
+    expect(appleRedirectUri('https://ripwildcard.com')).toBe('https://ripwildcard.com/');
   });
 });

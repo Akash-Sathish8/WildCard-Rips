@@ -17,7 +17,7 @@ WildCard ("WildCard Rips") sells digital **packs** that each resolve to one real
 
 Colognes and perfumes first; product categories are plug-ins, so other collectibles can be added later.
 
-- **Customers:** US adults 18+. Launch is **invite-only**, **web first** (app.ripwildcard.com); the iOS app follows.
+- **Customers:** US adults 18+. Launch is **invite-only**, **web first** (ripwildcard.com); the iOS app follows.
 - **Money:** customers add funds by card to a WildCard **balance**, spend it on packs, and can **withdraw cash**
   to their own bank after an ID check, once deposited money has been played through.
 - **Odds:** fixed and disclosed by tier, about **90% expected value** per pull (a 10% house edge), and **provably fair**.
@@ -36,8 +36,7 @@ Colognes and perfumes first; product categories are plug-ins, so other collectib
 
 | Surface | URL | Where it runs |
 |---|---|---|
-| Marketing site | https://ripwildcard.com | Cloudflare Pages project `wildcard` (ripswildcard account) |
-| Web app | https://app.ripwildcard.com | Cloudflare Worker static assets (`apps/web/deploy`) |
+| Web app | https://ripwildcard.com | Cloudflare Worker static assets (`apps/web/deploy`) |
 | API | https://api.ripwildcard.com | Cloudflare Worker + Container (`apps/api/deploy`) |
 | Bottle photos | https://img.ripwildcard.com/bottles | Cloudflare R2 |
 | buywildcard.com | redirects to ripwildcard.com | Cloudflare redirect rule |
@@ -129,7 +128,7 @@ Eight packs are live, For Him and For Her, each priced for about 90% EV on shown
   Collection/Wallet/Profile tabs: a sheet over the current page with account, then state + 18+ if missing,
   then back on the same page. No tour in sign-up (How it works is in Profile). After the gate nothing is
   bought by itself: a short balance opens Pay and rip; otherwise Rip pack is one more tap. The site's
-  CTAs open `app.ripwildcard.com/packs` and each pack card its own pack.
+  CTAs open `ripwildcard.com/packs` and each pack card its own pack.
 - Sign-up: self-attested "I'm 18 or older and agree to the Terms". Legal name, DOB and home address are
   collected at the first deposit (Akash, 2026-11-21; older accounts are asked at the ID check) and
   confirmed by the ID check before the first withdrawal.
@@ -237,7 +236,6 @@ pnpm + turbo monorepo, TypeScript everywhere except iOS.
 | `apps/api/deploy` | Cloudflare Worker that fronts the API Container; cron; passes env through |
 | `apps/web` | Vite + React SPA, a screen-for-screen port of iOS |
 | `apps/ios` | SwiftUI, iOS 18+, Swift 6, XcodeGen; Metal shaders for the vault opening |
-| `apps/site` | Static marketing site + waitlist function (Pages + KV `WAITLIST`) |
 | `packages/core` | Ledger, pack engine, fairness, buyback, compliance, payments, shipping (no category code) |
 | `packages/fairness` | Draw steps + WebCrypto verifier |
 | `packages/categories/fragrances` | The fragrance plug-in (`_template` to start another) |
@@ -298,13 +296,10 @@ idempotency keys, audit log, blocked regions, feature flags, settings.
 ```sh
 # API (Docker Desktop running; its bin first on PATH)
 cd apps/api/deploy && npx -y wrangler@4.156.0 deploy
-# Web: builds with the MapKit token from ~/.config/wildcard/prod.env and deploys app.ripwildcard.com
+# Web: builds with the MapKit token from ~/.config/wildcard/prod.env and deploys ripwildcard.com
 tools/deploy/web.sh
 # Payments on (NMI live keys): tools/launch/payments-on.sh
-# Site (bump ?v= in all HTML files before any CSS/JS change; the edge caches them 4h).
-# Deploy a copy of public/ WITHOUT the counsel-pending refunds.html / shipping.html:
-rsync -a --delete --exclude refunds.html --exclude shipping.html apps/site/public/ /tmp/wc-site/
-cd apps/site && npx -y wrangler@4.40.0 pages deploy /tmp/wc-site --project-name wildcard --branch main
+# There is no separate site: Terms, Privacy and Help are apps/web/public/*.html (2026-12-10).
 ```
 
 ### Environment state (2026-11-23)
@@ -312,7 +307,7 @@ cd apps/site && npx -y wrangler@4.40.0 pages deploy /tmp/wc-site --project-name 
 Production is the only environment (staging was removed 2026-11-23). Test with pretend money on a local
 API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI sandbox keys.
 
-- **Web:** app.ripwildcard.com live, browse without an account; sign-up (Apple, Google, email) at Rip or Add funds.
+- **Web:** ripwildcard.com live, browse without an account; sign-up (Apple, Google, email) at Rip or Add funds.
 - **API:** api.ripwildcard.com live. Deposits off (`PAYMENTS_PROVIDER=none`); payouts and ID checks manual.
   Left before taking money: banking and the processor (NMI via PayKings live keys).
 - **Database:** migrated to 0013.

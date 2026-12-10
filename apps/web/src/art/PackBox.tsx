@@ -73,7 +73,7 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
 
 function PackFace({ theme, name, hero, drawsHero, w, h, fade }: { theme: PackTheme; name: string; hero: HTMLImageElement | null; drawsHero: boolean; w: number; h: number; fade: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  // The type is the kit's (Russo One, Black Ops One, the wordmark), which a canvas only gets once
+  // The type is the brand's (Inter Tight, the wordmark), which a canvas only gets once
   // they have loaded: the box is drawn then, never with a stand-in face baked into it.
   const [artReady, setArtReady] = useState(packArtIsReady);
   useEffect(() => {

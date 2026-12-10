@@ -1,6 +1,6 @@
 /**
  * US street-address autocomplete on Apple MapKit JS: the web stand-in for AddressSearch.swift
- * (MKLocalSearchCompleter). Needs VITE_MAPKIT_TOKEN, which is restricted to app.ripwildcard.com;
+ * (MKLocalSearchCompleter). Needs VITE_MAPKIT_TOKEN, which is restricted to ripwildcard.com;
  * without it there are no suggestions and the form is typed by hand.
  */
 import { stateCode } from '../../lib/rules';

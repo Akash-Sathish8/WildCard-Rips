@@ -18,10 +18,10 @@ struct RipApp: App {
         let muted = Theme.dualUI(0xA7B3AC, 0x7A5560)
         segments.setTitleTextAttributes([.foregroundColor: muted, .font: UIFont.systemFont(ofSize: 13, weight: .medium)], for: .normal)
         segments.setTitleTextAttributes([.foregroundColor: bone, .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .selected)
-        // Titles in the brand's display type: Russo One, caps (brandNavigationTitle), kit h1
+        // Titles in the brand's display type: Inter Tight Bold, caps (brandNavigationTitle), h1
         // tracking. Capped at the sizes the xxxLarge text cap would reach.
-        let large = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: Brand.russoOne(30), maximumPointSize: 44)
-        let inline = UIFontMetrics(forTextStyle: .headline).scaledFont(for: Brand.russoOne(15), maximumPointSize: 22)
+        let large = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: Brand.displayFont(30), maximumPointSize: 44)
+        let inline = UIFontMetrics(forTextStyle: .headline).scaledFont(for: Brand.displayFont(15), maximumPointSize: 22)
         UINavigationBar.appearance().largeTitleTextAttributes = [.font: large, .kern: large.pointSize * Brand.Tracking.h1,
                                                                  .foregroundColor: UIColor(Theme.textPrimary)]
         UINavigationBar.appearance().titleTextAttributes = [.font: inline, .kern: inline.pointSize * Brand.Tracking.h1,
@@ -29,7 +29,7 @@ struct RipApp: App {
         #if DEBUG
         // The brand faces come from UIAppFonts; a missing one silently falls back to the system font.
         if Brand.fontsLoaded {
-            print("[brand] fonts loaded: \(Brand.displayFace), \(Brand.stampFace)")
+            print("[brand] fonts loaded: \(Brand.face)")
         } else {
             assertionFailure("Brand fonts did not register: check UIAppFonts in project.yml and Rip/Resources/Fonts")
         }
@@ -56,7 +56,7 @@ struct RipApp: App {
                     if GoogleSignInFlow.handle(url) { return }
                     model.open(url)
                 }
-                // Universal links: app.ripwildcard.com/packs/..., /collection, /wallet, /profile/...
+                // Universal links: ripwildcard.com/packs/..., /collection, /wallet, /profile/...
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     if let url = activity.webpageURL, !model.open(url) { UIApplication.shared.open(url) }
                 }

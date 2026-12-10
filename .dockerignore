@@ -5,7 +5,6 @@
 .env.*
 .turbo
 apps/ios
-apps/site
 apps/web
 tools
 docs/*

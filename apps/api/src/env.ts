@@ -112,7 +112,7 @@ const EnvSchema = z.object({
   GOOGLE_CLIENT_IDS: optional(z.string().min(1)),
   /**
    * Origins the web app is served from, comma-separated (CORS and the cookie-session CSRF check),
-   * e.g. `https://app.ripwildcard.com`. Unset: http://localhost:5173 outside production, none in production.
+   * e.g. `https://ripwildcard.com`. Unset: http://localhost:5173 outside production, none in production.
    */
   WEB_ORIGINS: optional(z.string()),
   /** Invite-only launch: only emails in the `invites` table can create an account. */

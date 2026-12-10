@@ -191,7 +191,7 @@ button.ig-row:active:not(:disabled) {
 /* "Pay $X and rip": a static price, in the kit's display face. */
 .deposit-amount.fixed {
   font-family: var(--font-display);
-  font-weight: 400;
+  font-weight: var(--font-display-weight);
   letter-spacing: var(--track-price);
 }
 .pay-breakdown {
@@ -306,9 +306,10 @@ button.ig-row:active:not(:disabled) {
 .deposits-closed-title {
   margin: 0;
   font-family: var(--font-display);
+  font-weight: var(--font-display-weight);
   font-size: var(--text-title3, 20px);
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
   color: var(--text-primary);
 }
 .deposits-closed .ios-sheet-note {

@@ -6,10 +6,12 @@
 	<array>
 		<string>Default</string>
 	</array>
-	<!-- Universal links: app.ripwildcard.com/packs, /collection, /wallet, /profile open here
-	     (apps/web/public/.well-known/apple-app-site-association). -->
+	<!-- Universal links: ripwildcard.com/packs, /collection, /wallet, /profile open here
+	     (apps/web/public/.well-known/apple-app-site-association). app. is kept for links
+	     shared before the move to ripwildcard.com; it serves the same file. -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
+		<string>applinks:ripwildcard.com</string>
 		<string>applinks:app.ripwildcard.com</string>
 	</array>
 </dict>

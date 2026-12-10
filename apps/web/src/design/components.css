@@ -1,7 +1,7 @@
 /* Components, ported from apps/ios/Rip/DesignSystem/Components. */
 
 /*
- * Buttons: the kit's button type, Russo One in caps at .12em (the label is written in sentence
+ * Buttons: the button type, the display face in caps at --track-button (the label is written in sentence
  * case; the casing is CSS). 54px; the primary is the one action on a screen.
  */
 .btn {
@@ -17,7 +17,7 @@
   font-family: var(--font-display);
   font-size: var(--text-callout);
   line-height: var(--lh-headline);
-  font-weight: 400;
+  font-weight: var(--font-display-weight);
   text-transform: uppercase;
   letter-spacing: var(--track-button);
   transition:
@@ -45,6 +45,12 @@
   opacity: 0.4;
   box-shadow: none;
   cursor: default;
+}
+/* Add funds (iOS .primaryCalm): a deeper green, never a glow. */
+.btn-primary.btn-calm,
+.btn-primary.btn-calm:is(:hover, :active):not(:disabled) {
+  background: var(--accent-calm);
+  box-shadow: none;
 }
 /* SecondaryButtonStyle: raised surface + hairline. */
 .btn-secondary {
@@ -192,9 +198,9 @@
 /* A hit (rare or better): the kit's stamp face. */
 .rarity-chip.hit {
   font-family: var(--font-stamp);
-  font-weight: 400;
+  font-weight: var(--font-stamp-weight);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
 }
 
 /* BalancePill */

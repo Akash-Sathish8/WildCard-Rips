@@ -153,7 +153,7 @@ struct PublicCollectionView: View {
         .background { ShelfWall(palette: palette).ignoresSafeArea() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // A handle in the system face: Russo One is caps-only, and @names are lower case.
+            // A handle in the system face: the display face is caps-only, and @names are lower case.
             ToolbarItem(placement: .principal) {
                 Text("@\(username)").font(.ripHeadline).foregroundStyle(Theme.textPrimary).lineLimit(1)
             }

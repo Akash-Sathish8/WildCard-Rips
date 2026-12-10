@@ -362,10 +362,10 @@ interface Withdrawal { id: string; amountCents: string; status: 'requested' | 'p
 
 ### Web app
 
-- The web app (`app.ripwildcard.com`) calls the API cross-origin. Allowed origins come from `WEB_ORIGINS`; CORS allows credentials and the headers `Content-Type`, `Idempotency-Key`, `X-Rip-Client` (plus `X-Dev-Region` in development).
+- The web app (`ripwildcard.com`) calls the API cross-origin. Allowed origins come from `WEB_ORIGINS`; CORS allows credentials and the headers `Content-Type`, `Idempotency-Key`, `X-Rip-Client` (plus `X-Dev-Region` in development).
 - With `X-Rip-Client: web`, `/auth/email/verify`, `/auth/password/reset/finish`, `/auth/google` and `/auth/apple` set the session cookie (HttpOnly, Secure, SameSite=Lax, Path=/, 30 days) and return `{ user }` without `token`. `/auth/logout` and `DELETE /me` clear it.
 - **Cross-site forgery guard**: a request authenticated by the cookie (not a Bearer header) that isn't GET/HEAD/OPTIONS must carry an allowed `Origin`, otherwise `403 FORBIDDEN`. Bodies must be JSON (`415` for anything else).
-- **Checkout returns to the web app**: Whop's checkout sends a web user back to `WHOP_RETURN_URL_WEB` (`https://app.ripwildcard.com/wallet/return`) and an app user to `WHOP_RETURN_URL` (`wildcardrips://wallet/return`), chosen by `X-Rip-Client`.
+- **Checkout returns to the web app**: Whop's checkout sends a web user back to `WHOP_RETURN_URL_WEB` (`https://ripwildcard.com/wallet/return`) and an app user to `WHOP_RETURN_URL` (`wildcardrips://wallet/return`), chosen by `X-Rip-Client`.
 - Responses carry `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
 
 ### Blocked accounts

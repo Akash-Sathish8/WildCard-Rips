@@ -38,7 +38,7 @@
     "INSTANCE_TYPE": "standard-1",
     "NODE_ENV": "production",
     "GEOIP_PROVIDER": "cloudflare",
-    "WEB_ORIGINS": "https://app.ripwildcard.com",
+    "WEB_ORIGINS": "https://ripwildcard.com,https://app.ripwildcard.com",
     "INVITE_ONLY": "false",
     "EMAIL_PROVIDER": "resend",
     "EMAIL_FROM": "Wildcard <hello@ripwildcard.com>",
@@ -53,7 +53,7 @@
     "WHOP_ENV": "production",
     "WHOP_ACCOUNT_ID": "biz_nBo93Zj6DK3APi",
     "WHOP_RETURN_URL": "wildcardrips://wallet/return",
-    "WHOP_RETURN_URL_WEB": "https://app.ripwildcard.com/wallet/return",
+    "WHOP_RETURN_URL_WEB": "https://ripwildcard.com/wallet/return",
     // ID checks: "manual" (ops check a photo ID, then `ops user:kyc`) or "whop" (Whop's hosted
     // check; tools/launch/kyc-on.sh checks the key's permissions and switches it on).
     "KYC_PROVIDER": "whop",

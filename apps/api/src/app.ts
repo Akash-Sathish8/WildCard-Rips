@@ -103,7 +103,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.removeContentTypeParser('text/plain');
 
   const web: WebSessionConfig = deps.web ?? { secure: true, origins: [] };
-  // The web app on its own origin (app.ripwildcard.com) calls the API with the session cookie.
+  // The web app on its own origin (ripwildcard.com) calls the API with the session cookie.
   // Registered before the auth hooks, so refusals carry CORS headers and the app can read them.
   await app.register(cors, {
     origin: (origin, cb) => cb(null, origin !== undefined && web.origins.includes(origin)),

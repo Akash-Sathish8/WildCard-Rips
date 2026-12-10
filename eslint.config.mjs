@@ -15,11 +15,6 @@ export default tseslint.config(
     },
   },
   {
-    // Browser code: the marketing site's script (Pages Functions stay on the node/worker globals above).
-    files: ['apps/site/public/**/*.js'],
-    languageOptions: { globals: { ...globals.browser } },
-  },
-  {
     // The web app runs in browsers (its vite.config.ts runs in Node and keeps the node globals too).
     files: ['apps/web/**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.browser } },

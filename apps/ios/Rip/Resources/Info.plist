@@ -50,8 +50,7 @@
 	<string>$(RIP_API_MODE)</string>
 	<key>UIAppFonts</key>
 	<array>
-		<string>RussoOne-Regular.ttf</string>
-		<string>BlackOpsOne-Regular.ttf</string>
+		<string>InterTight-Variable.ttf</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

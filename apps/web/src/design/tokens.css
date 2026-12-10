@@ -4,19 +4,14 @@
  * IMPLEMENTATION.md has the values). Mostly black, green is the light, holo only for the logo and
  * the big moments. Flat by design: depth comes from surface steps and hairlines, never drop shadows.
  */
-/* The kit's display face (headlines, pack names, prices, buttons, nav; always caps). */
+/*
+ * The brand's display face, Inter Tight (variable, OFL: public/fonts/inter-tight-OFL.txt):
+ * headlines, pack names, prices, buttons, nav (always caps) at 700, stamps at 800.
+ */
 @font-face {
-  font-family: 'Russo One';
-  src: url('/fonts/russo-one.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-/* The kit's stamp face: badges and hit moments only, never body text. */
-@font-face {
-  font-family: 'Black Ops One';
-  src: url('/fonts/black-ops-one.woff2') format('woff2');
-  font-weight: 400;
+  font-family: 'Inter Tight';
+  src: url('/fonts/inter-tight-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
@@ -51,6 +46,8 @@
 
   /* The kit's palette (04_Colors/code/wildcard-colors.css). */
   --signal-green: #39ff7a;
+  /* Add funds: a deeper green, without the glow (.btn-calm). */
+  --accent-calm: #3dbe7e;
   --mint: #7cffc4;
   --volt: #e9ff8a;
   --ice: #5ce1e6;
@@ -113,16 +110,18 @@
    */
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
-  /* The kit's display face, self-hosted (public/fonts): one weight, always caps. */
-  --font-display: 'Russo One', system-ui, sans-serif;
-  /* The kit's stamp face: badges and hit moments only. */
-  --font-stamp: 'Black Ops One', system-ui, sans-serif;
-  /* Kit tracking for the display face. */
-  --track-h1: 0.04em;
-  --track-pack: 0.06em;
-  --track-price: 0.02em;
-  --track-button: 0.12em;
-  --track-label: 0.3em;
+  /* The display face, self-hosted (public/fonts): Inter Tight Bold, always caps. */
+  --font-display: 'Inter Tight', system-ui, sans-serif;
+  --font-display-weight: 700;
+  /* The stamp: badges and hit moments only. Inter Tight ExtraBold. */
+  --font-stamp: 'Inter Tight', system-ui, sans-serif;
+  --font-stamp-weight: 800;
+  /* Tracking for the display face's caps (Brand.Tracking on iOS). */
+  --track-h1: -0.01em;
+  --track-pack: 0.01em;
+  --track-price: 0;
+  --track-button: 0.04em;
+  --track-label: 0.12em;
 
   --text-large-title: 34px;
   --lh-large-title: 41px;
@@ -224,6 +223,7 @@
   --on-ink: #ffffff;
   /* The accent (buttons, links, active states) and positive: berry. */
   --signal-green: #9e4f5b;
+  --accent-calm: #9e4f5b;
   /* Foil highlight, and big hits. */
   --mint: #e9c3bb;
   --volt: #b0656f;

@@ -55,7 +55,7 @@
 | `WHOP_ENV` | `production` or `sandbox` (the API warns when production runs on sandbox) |
 | `WHOP_ACCOUNT_ID` | `biz_nBo93Zj6DK3APi` |
 | `WHOP_API_KEY`, `WHOP_WEBHOOK_SECRET` | secrets (`tools/launch/whop-on.sh keys`); several webhook secrets can be comma-separated during a rotation |
-| `WHOP_RETURN_URL`, `WHOP_RETURN_URL_WEB` | `wildcardrips://wallet/return`, `https://app.ripwildcard.com/wallet/return` |
+| `WHOP_RETURN_URL`, `WHOP_RETURN_URL_WEB` | `wildcardrips://wallet/return`, `https://ripwildcard.com/wallet/return` |
 
 ## Launch (Akash)
 
@@ -65,7 +65,7 @@
    - [ ] Webhook to `https://api.ripwildcard.com/webhooks/whop`, events `payment.*`, `refund.*`,
      `dispute.*`, `payout.*`. Keep its signing secret for the next step.
    - [ ] Payouts: Whop balance funded, recipient (bill-pay) payouts on for the business.
-   - [ ] Apple Pay: register `app.ripwildcard.com` for Apple Pay on the web, if Whop asks for it.
+   - [ ] Apple Pay: register `ripwildcard.com` for Apple Pay on the web, if Whop asks for it.
 2. [ ] Start Docker Desktop, then from this branch: `tools/launch/whop-on.sh`. It shows the USDC
    rail's state from the API that's live now and stops unless you type `yes`:
    - no open USDC deposits, nothing unmatched (`ops usdc:credit` / `usdc:ignore` / `usdc:refunded`

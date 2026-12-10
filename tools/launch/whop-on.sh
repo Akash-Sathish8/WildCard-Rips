@@ -98,7 +98,7 @@ cat <<'NEXT'
 Whop is on. Before telling anyone:
   1. Whop dashboard → Developer → Webhooks: send a test event; `npx -y wrangler@4.156.0 tail`
      (in apps/api/deploy) should show POST /webhooks/whop 200.
-  2. On https://app.ripwildcard.com: add $10 with your own card, rip a Deuce, sell it back, then
+  2. On https://ripwildcard.com: add $10 with your own card, rip a Deuce, sell it back, then
      withdraw to your own bank. The withdrawal should say "Sent" and show the fee.
   3. Refund the $10 payment in the Whop dashboard: the balance and activity should show it.
   4. Commit apps/api/deploy/wrangler.jsonc, and upload a new iOS build (the App Store build still

@@ -52,7 +52,7 @@ struct BrandHero: View {
             }
             .overlay {
                 Text(letter)
-                    .font(Font(Brand.russoOne(height * 0.3)))
+                    .font(Font(Brand.displayFont(height * 0.3)))
                     .foregroundStyle(Brand.accent.opacity(0.26))
             }
             .frame(width: height * 5 / 6.3, height: height)

@@ -51,9 +51,9 @@ describe('Google sign-in (OpenID Connect implicit flow)', () => {
   });
 
   it('encodes parameters safely', () => {
-    const url = new URL(googleAuthUrl({ clientId: 'a b&c', origin: 'https://app.ripwildcard.com', nonceHash: 'n', state: 's' }));
+    const url = new URL(googleAuthUrl({ clientId: 'a b&c', origin: 'https://ripwildcard.com', nonceHash: 'n', state: 's' }));
     expect(url.searchParams.get('client_id')).toBe('a b&c');
-    expect(url.searchParams.get('redirect_uri')).toBe('https://app.ripwildcard.com/auth/google/callback');
+    expect(url.searchParams.get('redirect_uri')).toBe('https://ripwildcard.com/auth/google/callback');
   });
 
   it('parses the callback fragment', () => {

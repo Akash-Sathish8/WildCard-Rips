@@ -1,0 +1,13 @@
+// Redirects app.ripwildcard.com and www.ripwildcard.com to ripwildcard.com (worker.ts).
+// Deploy: cd apps/web/deploy/redirect && npx -y wrangler@4.156.0 deploy (tools/deploy/web.sh does it).
+{
+  "name": "wildcard-redirect",
+  "account_id": "ac70971995455ea013592df704d40a3a",
+  "compatibility_date": "2026-11-01",
+  "main": "worker.ts",
+  "routes": [
+    { "pattern": "app.ripwildcard.com", "custom_domain": true },
+    { "pattern": "www.ripwildcard.com", "custom_domain": true }
+  ],
+  "observability": { "enabled": true }
+}

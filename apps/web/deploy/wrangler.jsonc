@@ -1,8 +1,8 @@
 // The web app on Cloudflare: Workers static assets (what Pages became), serving the Vite build
 // with public/_headers. Every unknown path gets index.html (client-side routes like
 // /wallet/return). Build and deploy with tools/deploy/web.sh (it passes the MapKit token from
-// ~/.config/wildcard/prod.env; the rest is in apps/web/.env.production). app.ripwildcard.com is the
-// only environment (ripswildcard Cloudflare account).
+// ~/.config/wildcard/prod.env; the rest is in apps/web/.env.production). ripwildcard.com is the
+// only environment (ripswildcard Cloudflare account); app. and www. redirect here (deploy/redirect).
 //
 // Run wrangler from a folder outside the pnpm workspace or with this config path; it trips on
 // `workspace:` dependencies when it looks for a package.json.
@@ -15,6 +15,6 @@
   // two Apple files (their types).
   "main": "worker.ts",
   "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/assets/*", "/.well-known/apple-app-site-association", "/.well-known/apple-developer-merchantid-domain-association"] },
-  "routes": [{ "pattern": "app.ripwildcard.com", "custom_domain": true }],
+  "routes": [{ "pattern": "ripwildcard.com", "custom_domain": true }],
   "observability": { "enabled": true }
 }

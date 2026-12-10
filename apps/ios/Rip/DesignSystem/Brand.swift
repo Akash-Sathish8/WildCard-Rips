@@ -13,6 +13,8 @@ enum Brand {
 
     /// Signal Green (kit signal-green).
     static let accent = Theme.positive
+    /// A deeper, quieter Signal Green for Add funds (light mode keeps the For Her accent).
+    static let accentCalm = Theme.dual(0x3DBE7E, 0x9E4F5B)
     /// The kit's holo foil: mint, green, volt, ice, deep green.
     static let holoStops: [Gradient.Stop] = [
         .init(color: mint, location: 0),
@@ -56,45 +58,56 @@ enum Brand {
 
     // MARK: Type
 
-    /// Russo One: titles, pack names, static prices, buttons, nav. Always caps.
-    static let displayFace = "RussoOne-Regular"
-    /// Black Ops One: stamps and hit moments only.
-    static let stampFace = "BlackOpsOne-Regular"
+    /// Inter Tight (variable, Resources/Fonts/InterTight-OFL.txt): one face for the display type
+    /// (titles, pack names, static prices, buttons, nav; always caps) and the stamps.
+    static let face = "InterTight-Regular"
+    /// The display weight (--font-display-weight on the web): Bold.
+    static let displayWeight: CGFloat = 700
+    /// The stamp weight (--font-stamp-weight): ExtraBold. Stamps and hit moments only.
+    static let stampWeight: CGFloat = 800
 
-    /// The kit's tracking, in em.
+    /// The display face's tracking in caps, in em (--track-* on the web).
     enum Tracking {
-        static let h1: CGFloat = 0.04
-        static let packName: CGFloat = 0.06
-        static let price: CGFloat = 0.02
-        static let button: CGFloat = 0.12
-        static let label: CGFloat = 0.3
+        static let h1: CGFloat = -0.01
+        static let packName: CGFloat = 0.01
+        static let price: CGFloat = 0
+        static let button: CGFloat = 0.04
+        static let label: CGFloat = 0.12
     }
 
-    /// Russo One at a fixed size (drawn art and UIKit chrome). Falls back to the system's
-    /// heaviest expanded face if the font failed to register.
-    static func russoOne(_ size: CGFloat) -> UIFont {
-        UIFont(name: displayFace, size: size) ?? .systemFont(ofSize: size, weight: .heavy, width: .expanded)
+    /// Inter Tight at `weight` (its wght axis) at a fixed size, or nil if it failed to register.
+    static func interTight(_ size: CGFloat, weight: CGFloat) -> UIFont? {
+        guard let regular = UIFont(name: face, size: size) else { return nil }
+        let wght = 0x7767_6874 // 'wght'
+        let variation = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
+        return UIFont(descriptor: regular.fontDescriptor.addingAttributes([variation: [wght: weight]]), size: size)
     }
 
-    /// Black Ops One at a fixed size, with a system fallback.
-    static func blackOpsOne(_ size: CGFloat) -> UIFont {
-        UIFont(name: stampFace, size: size) ?? .systemFont(ofSize: size, weight: .black, width: .condensed)
+    /// The display face at a fixed size (drawn art and UIKit chrome). Falls back to the system's
+    /// bold if the font failed to register.
+    static func displayFont(_ size: CGFloat) -> UIFont {
+        interTight(size, weight: displayWeight) ?? .systemFont(ofSize: size, weight: .bold)
     }
 
-    /// True when both brand faces registered (UIAppFonts in project.yml).
+    /// The stamp face at a fixed size, with a system fallback.
+    static func stampFont(_ size: CGFloat) -> UIFont {
+        interTight(size, weight: stampWeight) ?? .systemFont(ofSize: size, weight: .heavy)
+    }
+
+    /// True when the brand face registered (UIAppFonts in project.yml).
     static var fontsLoaded: Bool {
-        UIFont(name: displayFace, size: 12) != nil && UIFont(name: stampFace, size: 12) != nil
+        UIFont(name: face, size: 12) != nil
     }
 
-    /// Russo One at `size`, scaled with Dynamic Type from `style`. Pass the view's
+    /// The display face at `size`, scaled with Dynamic Type from `style`. Pass the view's
     /// `dynamicTypeSize` so the app's cap (xxxLarge) holds.
     static func display(_ size: CGFloat, relativeTo style: UIFont.TextStyle = .largeTitle, dynamicTypeSize: DynamicTypeSize? = nil) -> Font {
-        Font(scaled(russoOne(size), style: style, dynamicTypeSize: dynamicTypeSize))
+        Font(scaled(displayFont(size), style: style, dynamicTypeSize: dynamicTypeSize))
     }
 
-    /// Black Ops One at `size`, scaled with Dynamic Type from `style`.
+    /// The stamp face at `size`, scaled with Dynamic Type from `style`.
     static func stamp(_ size: CGFloat, relativeTo style: UIFont.TextStyle = .caption1, dynamicTypeSize: DynamicTypeSize? = nil) -> Font {
-        Font(scaled(blackOpsOne(size), style: style, dynamicTypeSize: dynamicTypeSize))
+        Font(scaled(stampFont(size), style: style, dynamicTypeSize: dynamicTypeSize))
     }
 
     /// `base` scaled with Dynamic Type from `style`, never past `maxSize` when one is given.
@@ -106,7 +119,7 @@ enum Brand {
     }
 }
 
-/// Brand type on any text: Russo One (display) or Black Ops One (stamp), upper case, the kit's
+/// Brand type on any text: Inter Tight Bold (display) or ExtraBold (stamp), upper case, the
 /// tracking, scaled with Dynamic Type within the app's cap.
 struct BrandType: ViewModifier {
     enum Face { case display, stamp }
@@ -120,7 +133,7 @@ struct BrandType: ViewModifier {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func body(content: Content) -> some View {
-        let base = face == .display ? Brand.russoOne(size) : Brand.blackOpsOne(size)
+        let base = face == .display ? Brand.displayFont(size) : Brand.stampFont(size)
         let font = Brand.scaled(base, style: style, dynamicTypeSize: dynamicTypeSize, maxSize: maxSize)
         content
             .font(Font(font))
@@ -130,18 +143,18 @@ struct BrandType: ViewModifier {
 }
 
 extension View {
-    /// Russo One, upper case: titles, pack names, static prices, buttons.
+    /// The display face, upper case: titles, pack names, static prices, buttons.
     func brandDisplay(_ size: CGFloat = 34, relativeTo style: UIFont.TextStyle = .largeTitle, tracking: CGFloat = Brand.Tracking.h1, maxSize: CGFloat? = nil) -> some View {
         modifier(BrandType(face: .display, size: size, style: style, tracking: tracking, maxSize: maxSize))
     }
 
-    /// Black Ops One, upper case: stamps and hit moments only.
-    func brandStamp(_ size: CGFloat = 12, relativeTo style: UIFont.TextStyle = .caption1, tracking: CGFloat = 0.06) -> some View {
+    /// The stamp face, upper case: stamps and hit moments only.
+    func brandStamp(_ size: CGFloat = 12, relativeTo style: UIFont.TextStyle = .caption1, tracking: CGFloat = 0.04) -> some View {
         modifier(BrandType(face: .stamp, size: size, style: style, tracking: tracking))
     }
 
     /// A navigation title in the brand's caps. UIKit's bar can't change case, so the string is
-    /// upper-cased here (as the tab titles always were); Russo One comes from RipApp's appearance.
+    /// upper-cased here (as the tab titles always were); the display face comes from RipApp's appearance.
     func brandNavigationTitle(_ title: String) -> some View {
         navigationTitle(title.uppercased())
     }

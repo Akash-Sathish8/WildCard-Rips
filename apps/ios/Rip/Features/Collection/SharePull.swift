@@ -128,7 +128,7 @@ struct SharePullCard: View {
                         .foregroundStyle(Theme.stageSecondary)
                 }
                 Text(pull.item.display.name)
-                    .font(Font(Brand.russoOne(26)))
+                    .font(Font(Brand.displayFont(26)))
                     .foregroundStyle(Theme.stageText)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -139,7 +139,7 @@ struct SharePullCard: View {
             }
             .padding(.horizontal, 24)
 
-            Text(link.host() ?? "app.ripwildcard.com")
+            Text(link.host() ?? "ripwildcard.com")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Theme.stageSecondary.opacity(0.7))
                 .padding(.top, 18)

@@ -138,7 +138,7 @@ export default function WalletView() {
   const withdrawFooter = (() => {
     if (!wallet) return '';
     if (wallet.depositsEnabled === false) return 'Adding funds opens soon.';
-    if (!wallet.withdrawalsEnabled) return 'Withdrawals are paused right now.';
+    if (!wallet.withdrawalsEnabled) return '';
     const parts: string[] = [];
     if (unplayed > 0n) parts.push(`Deposits go to packs first. ${formatMoney(unplayed)} to go before you can withdraw.`);
     if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
@@ -237,7 +237,7 @@ export default function WalletView() {
         <span className="eyebrow">Balance</span>
         <span className="t-value">{formatMoney(balance)}</span>
         <div className="wallet-actions">
-          <PrimaryButton onClick={() => setDepositing(true)}>Add funds</PrimaryButton>
+          <PrimaryButton className="btn-calm" onClick={() => setDepositing(true)}>Add funds</PrimaryButton>
           <SecondaryButton loading={checkingId} disabled={wallet?.withdrawalsEnabled !== true} onClick={() => void startWithdraw()}>
             Withdraw
           </SecondaryButton>

@@ -43,7 +43,7 @@
   font-family: var(--font-display);
   font-size: var(--text-large-title);
   line-height: 41px;
-  font-weight: 400;
+  font-weight: var(--font-display-weight);
   text-transform: uppercase;
   letter-spacing: var(--track-h1);
   color: var(--sys-label);
@@ -242,7 +242,7 @@
   font-family: var(--font-display);
   font-size: 30px;
   line-height: 36px;
-  font-weight: 400;
+  font-weight: var(--font-display-weight);
   text-transform: uppercase;
   letter-spacing: var(--track-h1);
   color: var(--text-primary);

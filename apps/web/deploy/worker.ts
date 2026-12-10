@@ -14,7 +14,7 @@ const APPLE_FILES: Record<string, string> = {
   // Universal links: Apple reads it as JSON.
   '/.well-known/apple-app-site-association': 'application/json',
   // Apple Pay on this domain (Whop's checkout): the merchant ID domain association file Whop
-  // publishes, byte for byte. Without it Apple can't verify app.ripwildcard.com and the Apple Pay
+  // publishes, byte for byte. Without it Apple can't verify ripwildcard.com and the Apple Pay
   // sheet fails (cards and Google Pay still work).
   '/.well-known/apple-developer-merchantid-domain-association': 'application/octet-stream',
 };

@@ -25,7 +25,7 @@ struct WalletView: View {
                         let stacked = typeSize >= .xxLarge
                         (stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
                             Button("Add funds") { depositing = true }
-                                .buttonStyle(.primary)
+                                .buttonStyle(.primaryCalm)
                                 .accessibilityHint(depositsOpen ? "" : "Adding funds opens soon.")
                             Button { Task { await startWithdraw() } } label: {
                                 if checkingId { ProgressView().tint(Theme.textPrimary) } else { Text("Withdraw") }
@@ -149,7 +149,7 @@ struct WalletView: View {
     private var withdrawFooter: String {
         guard let wallet else { return "" }
         if !depositsOpen { return "Adding funds opens soon." }
-        guard wallet.withdrawalsEnabled == true else { return "Withdrawals are paused right now." }
+        guard wallet.withdrawalsEnabled == true else { return "" }
         var parts: [String] = []
         if unplayed > .zero { parts.append("Deposits go to packs first. \(unplayed.formatted) to go before you can withdraw.") }
         if wallet.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
@@ -538,7 +538,7 @@ struct DepositSheet: View {
                 charge: .amount(minorUnits: Int(quote.totalCents.value), currency: .usd),
                 configuration: WhopElementsConfiguration(
                     environment: WhopEnvironment(rawValue: quote.environment) ?? .production,
-                    returnURL: URL(string: "https://app.ripwildcard.com/wallet/return")
+                    returnURL: Links.site.appending(path: "wallet/return")
                 ),
                 // The server sends the email and home address: the sheet asks for nothing more.
                 options: .init(requestPayerEmail: false, requestBillingAddress: false, label: "Wildcard")

@@ -11,7 +11,7 @@ import { formatMoney } from '../../lib/money';
 import { RARITY_HEX, RARITY_LABEL } from '../../lib/rarity';
 import { ShareIcon } from './icons';
 
-const ORIGIN = 'https://app.ripwildcard.com';
+const ORIGIN = 'https://ripwildcard.com';
 
 /** The sharer's public shelves when they have them; otherwise the packs. */
 export function shareLink(user: User | null | undefined): string {
@@ -41,7 +41,7 @@ export async function drawShareCard(pull: PullView, link: string): Promise<Blob 
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   ctx.scale(SCALE, SCALE);
-  await document.fonts?.load('26px "Russo One"').catch(() => undefined);
+  await document.fonts?.load('700 26px "Inter Tight"').catch(() => undefined);
   const [photo, mark] = await Promise.all([pull.item.imageUrl ? load(pull.item.imageUrl) : null, load('/img/brand/wordmark-holo@2x.png')]);
   const tint = RARITY_HEX[pull.rarity].core;
 
@@ -95,7 +95,7 @@ export async function drawShareCard(pull: PullView, link: string): Promise<Blob 
     ctx.fillText(d.brand.toUpperCase(), W / 2, y);
     y += 30;
   }
-  ctx.font = '26px "Russo One", system-ui, sans-serif';
+  ctx.font = '700 26px "Inter Tight", system-ui, sans-serif';
   ctx.fillStyle = '#f2f5f3';
   ctx.fillText(d.name ?? pull.item.title, W / 2, y, W - 48);
   y += 26;

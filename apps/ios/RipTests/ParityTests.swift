@@ -7,27 +7,30 @@ import Testing
     private func route(_ s: String) -> AppRoute? { AppRoute(url: URL(string: s)!) }
 
     @Test func packsAndPacks() {
-        #expect(route("https://app.ripwildcard.com/packs") == .packs(shelf: nil))
-        #expect(route("https://app.ripwildcard.com/packs?shelf=her") == .packs(shelf: "her"))
-        #expect(route("https://app.ripwildcard.com/packs?audience=her") == .packs(shelf: "her"))
-        #expect(route("https://app.ripwildcard.com/packs/daily-wear?sheet=fairness") == .pack(slug: "daily-wear", sheet: .fairness))
-        #expect(route("https://app.ripwildcard.com/packs/daily-wear?sheet=nope") == .pack(slug: "daily-wear", sheet: nil))
+        #expect(route("https://ripwildcard.com/packs") == .packs(shelf: nil))
+        #expect(route("https://ripwildcard.com/packs?shelf=her") == .packs(shelf: "her"))
+        #expect(route("https://ripwildcard.com/packs?audience=her") == .packs(shelf: "her"))
+        #expect(route("https://ripwildcard.com/packs/daily-wear?sheet=fairness") == .pack(slug: "daily-wear", sheet: .fairness))
+        #expect(route("https://ripwildcard.com/packs/daily-wear?sheet=nope") == .pack(slug: "daily-wear", sheet: nil))
         #expect(route("wildcardrips://packs/daily-wear") == .pack(slug: "daily-wear", sheet: nil))
-        #expect(route("https://app.ripwildcard.com/") == .packs(shelf: nil))
+        #expect(route("https://ripwildcard.com/") == .packs(shelf: nil))
     }
 
     @Test func personalTabs() {
-        #expect(route("https://app.ripwildcard.com/collection?sheet=item") == .collection(openNewest: true, collector: nil))
-        #expect(route("https://app.ripwildcard.com/collection?collector=Robby") == .collection(openNewest: false, collector: "robby"))
-        #expect(route("https://app.ripwildcard.com/wallet?sheet=deposit") == .wallet(sheet: .deposit))
-        #expect(route("https://app.ripwildcard.com/profile/fairness") == .profile(.fairness))
-        #expect(route("https://app.ripwildcard.com/profile?sheet=how-it-works") == .profile(.howItWorks))
+        #expect(route("https://ripwildcard.com/collection?sheet=item") == .collection(openNewest: true, collector: nil))
+        #expect(route("https://ripwildcard.com/collection?collector=Robby") == .collection(openNewest: false, collector: "robby"))
+        #expect(route("https://ripwildcard.com/wallet?sheet=deposit") == .wallet(sheet: .deposit))
+        #expect(route("https://ripwildcard.com/profile/fairness") == .profile(.fairness))
+        #expect(route("https://ripwildcard.com/profile?sheet=how-it-works") == .profile(.howItWorks))
     }
 
     @Test func refusesOtherHostsAndTheCheckoutReturn() {
         #expect(route("https://evil.example.com/packs") == nil)
-        #expect(route("https://app.ripwildcard.com/wallet/return?status=ok") == nil)
-        #expect(route("https://app.ripwildcard.com/somewhere") == nil)
+        #expect(route("https://ripwildcard.com/wallet/return?status=ok") == nil)
+        #expect(route("https://ripwildcard.com/somewhere") == nil)
+        // Links shared before the move still open.
+        #expect(route("https://app.ripwildcard.com/packs") == .packs(shelf: nil))
+        #expect(route("https://example.com/packs") == nil)
     }
 
     @Test func browsingNeedsNoAccount() {

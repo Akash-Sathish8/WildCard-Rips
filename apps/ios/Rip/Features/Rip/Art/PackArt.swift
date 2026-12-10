@@ -162,7 +162,7 @@ struct PackPanel: View {
 }
 
 /// A stamped foil medallion: scalloped edge, raised rim, the tier numeral pressed into it in the
-/// kit's stamp face (Black Ops One).
+/// stamp face (Brand.stampFont).
 struct FoilSeal: View {
     let numeral: String
     let foil: Color
@@ -194,7 +194,7 @@ struct FoilSeal: View {
                 Circle().strokeBorder(stamp.opacity(0.35), lineWidth: max(d / 260, 0.35)).padding(d * 0.19)
                 // Pressed in: a sliver of light shows under the numeral's lower edge.
                 let mark = Text(numeral)
-                    .font(Font(Brand.blackOpsOne(d * 0.32)))
+                    .font(Font(Brand.stampFont(d * 0.32)))
                 mark.foregroundStyle(Color.white.opacity(0.45)).offset(y: lift * 0.9)
                 mark.foregroundStyle(stamp.opacity(0.88))
             }
@@ -409,7 +409,7 @@ private struct PackFace: View {
 
             let nameSize = f.width * (hero == nil ? 0.1 : 0.088)
             Text(name.uppercased())
-                .font(Font(Brand.russoOne(nameSize)))
+                .font(Font(Brand.displayFont(nameSize)))
                 .tracking(nameSize * Brand.Tracking.packName)
                 .foregroundStyle(t.nameStyle)
                 // Debossed into the blush: a berry shadow under the foil keeps even its palest stop whole.

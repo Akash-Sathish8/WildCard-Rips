@@ -97,9 +97,10 @@
   background: var(--tier);
   color: #07120c;
   font-family: var(--font-stamp);
+  font-weight: var(--font-stamp-weight);
   font-size: 12px;
   line-height: 1.2;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -181,11 +182,12 @@
   background: var(--accent);
   box-shadow: var(--glow);
 }
-.vb-seg button {
+/* .pk-segmented too: outranks packs.css's segmented button (weight 500), whichever loads last. */
+.pk-segmented.vb-seg button {
   font-family: var(--font-display);
   font-size: 14px;
-  font-weight: 400;
-  letter-spacing: 0.08em;
+  font-weight: var(--font-display-weight);
+  letter-spacing: var(--track-button);
   text-transform: uppercase;
   color: var(--text-secondary);
   transition: color var(--dur-snappy) var(--ease-press);

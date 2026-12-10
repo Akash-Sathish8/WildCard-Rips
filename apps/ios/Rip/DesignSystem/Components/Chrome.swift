@@ -277,7 +277,7 @@ extension ToggleStyle where Self == CheckboxToggleStyle {
 }
 
 extension View {
-    /// A static price: Russo One with the kit's price tracking. Counting values stay `.ripValue`.
+    /// A static price: the display face with the price tracking. Counting values stay `.ripValue`.
     func brandPrice(_ size: CGFloat = 17, relativeTo style: UIFont.TextStyle = .headline) -> some View {
         brandDisplay(size, relativeTo: style, tracking: Brand.Tracking.price)
             .monospacedDigit()

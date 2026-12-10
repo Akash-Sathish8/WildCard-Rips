@@ -23,7 +23,7 @@ export function isWebClient(req: FastifyRequest): boolean {
 export interface WebSessionConfig {
   /** Secure cookies (`__Host-` prefix). True in production. */
   secure: boolean;
-  /** Origins the web app is served from, e.g. https://app.ripwildcard.com. */
+  /** Origins the web app is served from, e.g. https://ripwildcard.com. */
   origins: readonly string[];
 }
 

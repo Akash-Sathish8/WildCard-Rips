@@ -228,7 +228,7 @@ button.ls-row:focus-visible {
   font-family: var(--font-display);
   font-size: var(--text-headline);
   line-height: 44px;
-  font-weight: 400;
+  font-weight: var(--font-display-weight);
   text-transform: uppercase;
   letter-spacing: var(--track-h1);
   color: var(--ls-label);

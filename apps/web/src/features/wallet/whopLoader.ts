@@ -4,7 +4,7 @@
  */
 import { loadWhop } from '@whop/elements';
 
-/** `sandbox` in development (test cards), `production` on app.ripwildcard.com (VITE_WHOP_ENV). */
+/** `sandbox` in development (test cards), `production` on ripwildcard.com (VITE_WHOP_ENV). */
 export const WHOP_ENVIRONMENT: 'production' | 'sandbox' = import.meta.env.VITE_WHOP_ENV === 'production' ? 'production' : 'sandbox';
 
 let load: ReturnType<typeof loadWhop> | null = null;

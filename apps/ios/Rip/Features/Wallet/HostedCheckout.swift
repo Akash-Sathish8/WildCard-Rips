@@ -48,7 +48,7 @@ enum CheckoutReturn {
 
     static func matches(_ url: URL) -> Bool {
         if url.scheme?.lowercased() == scheme { return true }
-        return url.scheme?.lowercased() == "https" && url.host?.lowercased() == "app.ripwildcard.com" && url.path == "/wallet/return"
+        return url.scheme?.lowercased() == "https" && url.host.map { Links.hosts.contains($0.lowercased()) } == true && url.path == "/wallet/return"
     }
 
     /// succeeded = paid; failed = declined; canceled (or nothing said) = closed.

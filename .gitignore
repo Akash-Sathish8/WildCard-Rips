@@ -23,12 +23,7 @@ tools/catalog/data/
 tools/promo/out/
 
 # Marketing site: raw captures, and dev-photo screenshots/video (unlicensed bottles, local preview only)
-apps/site/img/raw/
-apps/site/public/img/dev-*
-apps/site/public/media/dev-*
-apps/site/.wrangler/
 # Local secrets for `wrangler pages dev` (ADMIN_PASSWORD)
-apps/site/.dev.vars*
 .wrangler/
 
 # Claude Code session worktrees (other sessions work in these)

@@ -1,4 +1,4 @@
-# Headers for the web app (app.ripwildcard.com).
+# Headers for the web app (ripwildcard.com).
 #
 # CSP: scripts from this origin, Sign in with Apple (appleid.cdn-apple.com, a popup), MapKit JS
 # (address suggestions) and Whop's checkout; the API, Apple's search endpoints and the photo CDN

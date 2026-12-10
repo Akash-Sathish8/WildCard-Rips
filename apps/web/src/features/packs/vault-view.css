@@ -101,8 +101,9 @@
 .vv-name {
   margin-top: 4px;
   font-family: var(--font-display);
+  font-weight: var(--font-display-weight);
   font-size: 15px;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--track-h1);
   text-transform: uppercase;
   color: var(--text-primary);
 }

@@ -24,3 +24,7 @@
 # Universal links (its JSON type is set in deploy/worker.ts).
 /.well-known/apple-app-site-association
   Cache-Control: public, max-age=3600
+
+# Apple Pay domain verification (Whop's file; its type is set in deploy/worker.ts).
+/.well-known/apple-developer-merchantid-domain-association
+  Cache-Control: public, max-age=3600

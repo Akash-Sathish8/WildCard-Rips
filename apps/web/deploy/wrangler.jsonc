@@ -11,9 +11,10 @@
   "name": "wildcard-app",
   "account_id": "ac70971995455ea013592df704d40a3a",
   "compatibility_date": "2026-11-01",
-  // worker.ts runs first for /assets/* only: a missing hashed file is a 404, never index.html.
+  // worker.ts runs first for /assets/* (a missing hashed file is a 404, never index.html) and the
+  // two Apple files (their types).
   "main": "worker.ts",
-  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/assets/*", "/.well-known/apple-app-site-association"] },
+  "assets": { "directory": "../dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/assets/*", "/.well-known/apple-app-site-association", "/.well-known/apple-developer-merchantid-domain-association"] },
   "routes": [{ "pattern": "app.ripwildcard.com", "custom_domain": true }],
   "observability": { "enabled": true }
 }

@@ -1,5 +1,5 @@
 /**
- * In front of the static assets for /assets/* and the universal-links file only (run_worker_first). The single-page fallback
+ * In front of the static assets for /assets/* and Apple's two files only (run_worker_first). The single-page fallback
  * answers every unknown path with index.html, and /assets/* carries a year-long immutable cache
  * (public/_headers). So a hashed file that isn't there (a tab left open across a deploy asking
  * for an old chunk, or the seconds while a new version reaches every edge) would come back as
@@ -10,14 +10,24 @@ interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
+const APPLE_FILES: Record<string, string> = {
+  // Universal links: Apple reads it as JSON.
+  '/.well-known/apple-app-site-association': 'application/json',
+  // Apple Pay on this domain (Whop's checkout): the merchant ID domain association file Whop
+  // publishes, byte for byte. Without it Apple can't verify app.ripwildcard.com and the Apple Pay
+  // sheet fails (cards and Google Pay still work).
+  '/.well-known/apple-developer-merchantid-domain-association': 'application/octet-stream',
+};
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const res = await env.ASSETS.fetch(request);
-    // Universal links: Apple reads this file as JSON. It has no extension, so the asset server
-    // would call it text/html; say what it is (a missing file is still a 404 below).
-    if (new URL(request.url).pathname === '/.well-known/apple-app-site-association' && res.ok) {
+    // Apple's files have no extension, so the asset server would call them text/html (and the
+    // check below would 404 them); say what they are. A missing file is still a 404 below.
+    const appleType = APPLE_FILES[new URL(request.url).pathname];
+    if (appleType && res.ok) {
       const headers = new Headers(res.headers);
-      headers.set('content-type', 'application/json');
+      headers.set('content-type', appleType);
       return new Response(res.body, { status: res.status, headers });
     }
     const type = res.headers.get('content-type') ?? '';

@@ -46,7 +46,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Money out (withdrawals)
 
-- [ ] Whop recipient payouts (to the player's bank, no Whop account) never run live. Payouts come out of Whop's balance for the business: if it runs dry, a withdrawal waits and `WITHDRAWAL_PAYOUT_STUCK` fires after an hour.
+- [ ] Whop recipient payouts (to the player's bank, no Whop account) never run live. Payouts come out of Whop's balance for the business: Whop pays only from settled money (card payments take ~2 days), so with nothing settled a withdrawal stays "Payout in progress" (checked before asking Whop; Whop's 400 "insufficient balance" also just waits) until it settles or Whop is topped up; `WITHDRAWAL_PAYOUT_IN_PROGRESS` tells ops after an hour. Keep a float in Whop.
 - [ ] KYC: Whop's hosted ID check is built (`KYC_PROVIDER=whop`: a sub-account per player only for the check, no Whop sign-in for them; ID, selfie and SSN on Whop's page) and live since 2026-12-10 (`tools/launch/kyc-on.sh`). Not yet proven with a real player end to end. Age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
 - [ ] The review account's $1,000 came through the fake provider. Fund it with a promo grant and block it from withdrawals. *(from TODO.md, not re-checked)*
 

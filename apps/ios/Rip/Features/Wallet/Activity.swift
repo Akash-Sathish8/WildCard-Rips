@@ -196,7 +196,7 @@ struct TransactionDetailSheet: View {
 
     static func status(_ s: Withdrawal.Status) -> String {
         switch s {
-        case .requested: "On its way"
+        case .requested: "Payout in progress"
         case .paid: "Paid"
         case .rejected: "Returned to your balance"
         case .returned: "Came back to your balance"

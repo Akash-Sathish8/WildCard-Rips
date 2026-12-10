@@ -14,7 +14,7 @@ import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { trackingURL } from '../shipping/ShipmentsView';
 
 const WITHDRAWAL_STATUS: Record<Withdrawal['status'], string> = {
-  requested: 'On its way',
+  requested: 'Payout in progress',
   paid: 'Paid',
   rejected: 'Returned to your balance',
   returned: 'Came back to your balance',

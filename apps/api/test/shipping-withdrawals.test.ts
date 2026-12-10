@@ -441,6 +441,11 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   const notices: { to: string; kind: string }[] = [];
   let app: FastifyInstance;
   let nextCheck = 0;
+  let nextBank = 0;
+  /** Our settled Whop balance, and whether Whop answers a payout "insufficient balance" anyway. */
+  let available = '1000.00';
+  let insufficientOnPayout = false;
+  let whop: WhopConfig;
 
   const fakeWhop = (async (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
@@ -472,9 +477,11 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
         ],
       });
     }
-    if (method === 'POST' && p === '/payouts/methods') return json({ id: 'potk_chain', institution_name: 'JPMorgan Chase', account_reference: '****6789' });
+    if (method === 'POST' && p === '/payouts/methods') return json({ id: `potk_chain${nextBank++ || ''}`, institution_name: 'JPMorgan Chase', account_reference: '****6789' });
     if (method === 'POST' && p === '/payouts/quotes') return json({ quote_token: 'qt_1', fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '7.50', currency: 'usd' } });
     if (method === 'GET' && p.startsWith('/payouts?')) return json({ data: [] });
+    if (method === 'GET' && p === '/accounts/biz_ours') return json({ id: 'biz_ours', balances: [{ symbol: 'USD', balance: '31.85', breakdown: { available, pending: '31.85' } }] });
+    if (method === 'POST' && p === '/payouts' && insufficientOnPayout) return new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
     if (method === 'POST' && p === '/payouts') return json({ id: `po_${body.metadata.withdrawal_id.slice(0, 8)}`, status: 'requested' });
     return new Response(JSON.stringify({ error: { message: `fake Whop has no ${method} ${p}` } }), { status: 404 });
   }) as unknown as typeof fetch;
@@ -499,7 +506,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   }
 
   beforeAll(async () => {
-    const whop: WhopConfig = { env: 'sandbox', apiKey: 'whop_test', accountId: 'biz_ours', returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.test/wallet/return' }, fetch: fakeWhop };
+    whop = { env: 'sandbox', apiKey: 'whop_test', accountId: 'biz_ours', returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.test/wallet/return' }, fetch: fakeWhop };
     app = await buildApp({
       ctx,
       geo: headerGeoProvider,
@@ -555,7 +562,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     const ok = await withdraw('1000');
     expect(ok.statusCode, ok.body).toBe(200);
     expect(ok.json().withdrawal).toMatchObject({ status: 'paid', amountCents: '1000' });
-    expect(whopCalls).toEqual(['GET /payouts', 'POST /payouts/quotes', 'POST /payouts']);
+    expect(whopCalls).toEqual(['GET /payouts', 'GET /accounts/biz_ours', 'POST /payouts/quotes', 'POST /payouts']);
     const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
     expect(row).toMatchObject({ status: 'paid', payoutMethod: 'whop_bank', payoutAddress: 'potk_chain', reference: expect.stringMatching(/^po_/) });
     wallet = (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
@@ -584,6 +591,47 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect((await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(b.token), payload: {} })).json()).toEqual({ status: 'rejected', verificationUrl: null });
     const w = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(b.token, { 'idempotency-key': key() }), payload: { amountCents: '1000' } });
     expect(w.json().error.code).toBe('KYC_REQUIRED');
+  });
+
+  it("keeps a withdrawal in progress while Whop's balance settles, then pays it", async () => {
+    const { token } = await playerWithWinnings();
+    await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
+    const ref = (await userRow(token)).kycReference!;
+    checks.set(ref, 'approved');
+    await identityWebhook(ref);
+    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    const withdraw = (cents: string) =>
+      app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } });
+    const statusOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!.status;
+    const alerts: string[] = [];
+    const later = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string }) => void alerts.push(a.code) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+
+    // Nothing settled yet: in progress, no payout asked of Whop, not refused.
+    available = '0.0';
+    whopCalls.length = 0;
+    const res = await withdraw('1000');
+    expect(res.statusCode, res.body).toBe(200);
+    const first = res.json().withdrawal;
+    expect(first.status).toBe('requested');
+    expect(whopCalls).not.toContain('POST /payouts');
+
+    // Settled enough by our reading, but Whop says "insufficient balance": still in progress, not refused.
+    available = '1000.00';
+    insufficientOnPayout = true;
+    expect(await retryWithdrawalPayouts(later(2), payouts, quiet)).toBe(0);
+    expect(await statusOf(first.id)).toBe('requested');
+    // Over an hour: ops hear once that it's in progress (not again on the next tick).
+    await retryWithdrawalPayouts(later(90), payouts, quiet);
+    await retryWithdrawalPayouts(later(95), payouts, quiet);
+    expect(alerts).toEqual(['WITHDRAWAL_PAYOUT_IN_PROGRESS']);
+
+    // The money settles: the next tick pays it.
+    insufficientOnPayout = false;
+    expect(await retryWithdrawalPayouts(later(100), payouts, quiet)).toBe(1);
+    expect(await statusOf(first.id)).toBe('paid');
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 
   it('ignores an identity webhook for a check it does not know', async () => {

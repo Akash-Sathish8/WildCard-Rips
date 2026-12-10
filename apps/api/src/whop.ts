@@ -17,7 +17,7 @@ import { DomainError, type Cents, type ClientKind, type CoreContext, type Paymen
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Env } from './env';
-import { PayoutRefused, type BankDetails, type PayoutAccount, type PayoutsProvider } from './payouts';
+import { PayoutRefused, PayoutWaiting, type BankDetails, type PayoutAccount, type PayoutsProvider } from './payouts';
 
 export type WhopEnv = 'sandbox' | 'production';
 
@@ -220,6 +220,12 @@ export function bankFields(fields: RequiredField[], bank: BankDetails, holder: s
 export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsProvider {
   const call = whopClient(cfg);
   const acct = encodeURIComponent(cfg.accountId);
+  /** Settled USD in our Whop balance, in cents (null when Whop doesn't say). */
+  const availableCents = async (): Promise<Cents | null> => {
+    const a = await call<{ balances?: { currency?: string; symbol?: string; breakdown?: { available?: string } }[] }>('GET', `/accounts/${acct}`);
+    const usd = a.balances?.find((b) => (b.currency ?? b.symbol ?? '').toLowerCase() === 'usd');
+    return usd ? (centsFromDecimal(usd.breakdown?.available) ?? null) : null;
+  };
   let usBank: { id: string; fields: RequiredField[] } | null = null;
 
   // The US bank (ACH) method recipients are saved under, and the fields it asks for. Cached.
@@ -309,6 +315,10 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         );
         const earlier = (data ?? []).find((p) => p.metadata?.withdrawal_id === withdrawalId);
         if (earlier) return settle(earlier);
+        // Whop pays out of settled money only: short of it, the withdrawal waits (in progress) for the next
+        // tick. A balance Whop won't show doesn't block it: Whop's own answer decides.
+        const available = await availableCents().catch(() => null);
+        if (available !== null && available < amount) throw new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`);
         // The amount includes the fee: the player receives the quote's net amount.
         const q = await call<{ quote_token?: string }>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${withdrawalId}:quote:${Date.now()}`, body: payout });
         if (!q.quote_token) throw new Error('Whop returned no payout quote');
@@ -324,6 +334,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         });
         return settle(paid);
       } catch (err) {
+        // Whop answers 400 "insufficient balance" when settled money ran short in between: wait, don't refuse.
+        if (err instanceof WhopError && err.permanent && /insufficient|balance/i.test(err.message)) throw new PayoutWaiting(err.message);
         if (err instanceof WhopError && err.permanent) throw new PayoutRefused(err.message);
         throw err;
       }
@@ -334,8 +346,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
 /** The account a quote or payout draws from, for ops checks: our Whop balance in USD. */
 export async function whopBalance(cfg: WhopConfig): Promise<{ availableCents: Cents | null }> {
   const call = whopClient(cfg);
-  const a = await call<{ balances?: { currency?: string; breakdown?: { available?: string } }[] }>('GET', `/accounts/${encodeURIComponent(cfg.accountId)}`);
-  const usd = a.balances?.find((b) => (b.currency ?? '').toLowerCase() === 'usd');
+  const a = await call<{ balances?: { currency?: string; symbol?: string; breakdown?: { available?: string } }[] }>('GET', `/accounts/${encodeURIComponent(cfg.accountId)}`);
+  const usd = a.balances?.find((b) => (b.currency ?? b.symbol ?? '').toLowerCase() === 'usd');
   return { availableCents: centsFromDecimal(usd?.breakdown?.available) };
 }
 

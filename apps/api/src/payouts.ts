@@ -48,6 +48,8 @@ export interface PayoutQuote {
 
 /** The provider refused this payout for good (bad bank details, denied): the withdrawal is rejected and refunded. */
 export class PayoutRefused extends Error {}
+/** The payout can't go out yet (our Whop balance hasn't settled enough): stays in progress, retried. */
+export class PayoutWaiting extends Error {}
 
 /** Where and how withdrawals are paid. */
 export interface PayoutsProvider {
@@ -141,7 +143,8 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
         });
         return 'rejected';
       }
-      log.error({ err, withdrawalId: w.id }, 'payout failed; the next tick retries it');
+      if (err instanceof PayoutWaiting) log.info({ withdrawalId: w.id, reason: err.message }, 'payout waiting for funds; the next tick retries it');
+      else log.error({ err, withdrawalId: w.id }, 'payout failed; the next tick retries it');
       return 'retry';
     }
   } finally {
@@ -149,8 +152,10 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
   }
 }
 
-/** A withdrawal still unpaid after this long gets a critical alert on each retry. */
-const STUCK_MS = 60 * 60_000;
+/** A withdrawal still in progress after this long tells ops, at most once every six hours each. */
+const SLOW_MS = 60 * 60_000;
+const SLOW_ALERT_EVERY_MS = 6 * 60 * 60_000;
+const slowAlerted = new Map<string, number>();
 
 /** Jobs tick: retry automatic payouts a temporary error left unpaid (requested over a minute ago). */
 export async function retryWithdrawalPayouts(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger): Promise<number> {
@@ -164,14 +169,17 @@ export async function retryWithdrawalPayouts(ctx: CoreContext, payouts: PayoutsP
   for (const r of rows) {
     const result = await payWithdrawal(ctx, payouts, r.id, log);
     if (result === 'paid') paid++;
-    if (result === 'retry' && ctx.now().getTime() - r.createdAt.getTime() > STUCK_MS) {
+    const now = ctx.now().getTime();
+    if (result === 'retry' && now - r.createdAt.getTime() > SLOW_MS && now - (slowAlerted.get(r.id) ?? 0) > SLOW_ALERT_EVERY_MS) {
+      slowAlerted.set(r.id, now);
       await ctx.alerts.send({
-        severity: 'critical',
-        code: 'WITHDRAWAL_PAYOUT_STUCK',
-        message: `Withdrawal ${r.id} has not gone out for over an hour; ${payouts.name} keeps failing. Check the logs and the ${payouts.name} dashboard.`,
+        severity: 'warning',
+        code: 'WITHDRAWAL_PAYOUT_IN_PROGRESS',
+        message: `Withdrawal ${r.id} is still in progress after an hour. It goes out on its own once ${payouts.name} can pay it (usually its balance is waiting for card payments to settle: top it up to send it now).`,
         data: { withdrawalId: r.id },
       });
     }
+    if (result !== 'retry') slowAlerted.delete(r.id);
   }
   return paid;
 }

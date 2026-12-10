@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Payer } from '@rip/core';
-import { PayoutRefused, type PayoutAccount } from '../src/payouts';
+import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
 import { bankFields, centsFromDecimal, verifyWhopWebhook, whopPayments, whopPayouts, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
@@ -152,10 +152,10 @@ describe("Whop payouts to a player's bank", () => {
 
     requests.length = 0;
     expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toEqual({ reference: 'wdrl_1' });
-    expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts', 'POST /payouts/quotes', 'POST /payouts']);
+    expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts', 'GET /accounts/biz_ours', 'POST /payouts/quotes', 'POST /payouts']);
     expect(requests[0]!.url).toContain('payout_method_id=potk_abc');
-    expect(requests[2]!.headers['idempotency-key']).toBe('withdrawal:wd-1');
-    expect(requests[2]!.body).toMatchObject({ account_id: 'biz_ours', payout_method_id: 'potk_abc', amount: 25, currency: 'usd', quote_token: 'qt_1', metadata: { withdrawal_id: 'wd-1', user_id: 'user-1' } });
+    expect(requests[3]!.headers['idempotency-key']).toBe('withdrawal:wd-1');
+    expect(requests[3]!.body).toMatchObject({ account_id: 'biz_ours', payout_method_id: 'potk_abc', amount: 25, currency: 'usd', quote_token: 'qt_1', metadata: { withdrawal_id: 'wd-1', user_id: 'user-1' } });
 
     // Retried after an unclear answer: the payout Whop already has is used, not a second one.
     earlier = [{ id: 'wdrl_1', status: 'processing', metadata: { withdrawal_id: 'wd-1' } }];
@@ -171,6 +171,26 @@ describe("Whop payouts to a player's bank", () => {
     await expect(failing(422).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutRefused);
     await expect(failing(503).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
     await expect(failing(429).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
+  });
+
+  it("waits, never refuses, while Whop's settled balance is short", async () => {
+    const account = { token: 'potk_abc', label: 'Bank' };
+    const whopWith = (available: string, payoutAnswer: Response | null) => {
+      const f = fakeFetch((r) => {
+        const p = path(r);
+        if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [] };
+        if (r.method === 'GET' && p.startsWith('/accounts/')) return { balances: [{ symbol: 'USD', breakdown: { available } }] };
+        if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_1' };
+        return payoutAnswer ?? { id: 'po_1', status: 'requested' };
+      });
+      return { payouts: whopPayouts(cfg(f.doFetch), memoryStore()), requests: f.requests };
+    };
+    const short = whopWith('9.99', null);
+    await expect(short.payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutWaiting);
+    expect(short.requests.some((r) => r.method === 'POST')).toBe(false);
+    const insufficient = whopWith('50.00', new Response(JSON.stringify({ error: { message: 'Insufficient balance' } }), { status: 400 }));
+    await expect(insufficient.payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutWaiting);
+    expect(await whopWith('10.00', null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toEqual({ reference: 'po_1' });
   });
 });
 

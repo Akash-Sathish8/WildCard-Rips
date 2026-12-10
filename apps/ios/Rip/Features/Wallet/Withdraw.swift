@@ -66,7 +66,7 @@ struct WithdrawSheet: View {
                 if let sent {
                     Text(sent == .paid
                         ? "Sent. It usually reaches your bank in 1–3 business days."
-                        : "Requested. We'll send it within a few business days.")
+                        : "Payout in progress.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)

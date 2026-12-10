@@ -120,19 +120,21 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
 
   if (editing) {
     return (
-      <BankForm
-        replacing={account !== null}
-        onCancel={() => (account ? setEditing(false) : onClose())}
-        onSaved={(a) => {
-          setAccount(a);
-          setEditing(false);
-        }}
-      />
+      <div className="sheet-step" key="bank">
+        <BankForm
+          replacing={account !== null}
+          onCancel={() => (account ? setEditing(false) : onClose())}
+          onSaved={(a) => {
+            setAccount(a);
+            setEditing(false);
+          }}
+        />
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="sheet-step" key="amount">
       <SheetBar className="wallet-bar" title="Withdraw" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
       <form
         className="ios-sheet-body"
@@ -199,7 +201,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
           )}
         </div>
       </form>
-    </>
+    </div>
   );
 }
 

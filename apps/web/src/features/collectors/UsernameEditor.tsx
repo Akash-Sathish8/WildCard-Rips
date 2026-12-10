@@ -10,7 +10,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
 import { useApp } from '../../app/model';
-import { GlassButton, PrimaryButton, SheetBar } from '../../design/components';
+import { GlassButton, PrimaryButton, SheetBar, useWhenSheetSettles } from '../../design/components';
 import { normalizeUsername, usernameProblem } from '../../lib/rules';
 import { AlertCircleIcon } from '../collection/icons';
 import './collectors.css';
@@ -39,9 +39,8 @@ export function UsernameEditor({ onDone }: UsernameEditorProps) {
   const [working, setWorking] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    input.current?.focus({ preventScroll: true });
-  }, []);
+  const whenSettled = useWhenSheetSettles();
+  useEffect(() => whenSettled(() => input.current?.focus({ preventScroll: true })), []);
 
   const canSave = usernameProblem(name) === null && normalizeUsername(name) !== app.user?.username;
   const problem = name !== '' ? usernameProblem(name) : null;

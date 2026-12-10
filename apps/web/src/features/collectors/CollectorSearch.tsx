@@ -40,7 +40,6 @@ export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () 
       setFromLink(false);
       return;
     }
-    input.current?.focus({ preventScroll: true });
     // A shared link: ?collector=<name> opens that collection straight away.
     const linked = new URLSearchParams(location.search).get('collector');
     if (linked && usernameProblem(linked) === null) {
@@ -58,7 +57,8 @@ export function CollectorSearch({ open, onClose }: { open: boolean; onClose: () 
   };
 
   return (
-    <Sheet open={open} onClose={close} label={opened ? `@${opened}` : 'Find a collector'} detent="large">
+    // The field takes focus once the sheet is up (a keyboard mid-slide pans the page under it).
+    <Sheet open={open} onClose={close} onSettled={() => input.current?.focus({ preventScroll: true })} label={opened ? `@${opened}` : 'Find a collector'} detent="large">
       {opened ? (
         <PublicCollectionView username={opened} onBack={fromLink ? onClose : () => setOpened(null)} reporting={reporting} setReporting={setReporting} />
       ) : (

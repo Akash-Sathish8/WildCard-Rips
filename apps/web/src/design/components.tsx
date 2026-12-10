@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject, type CSSProperties, type ReactNode } from 'react';
 import type { Rarity } from '../api/types';
 import { formatMoney, type Cents } from '../lib/money';
 import { isHit, RARITY_LABEL } from '../lib/rarity';
-import { Motion } from '../features/vault/curves';
-import { cssLinear, FADE } from './motion';
+import { Motion, springWith, type Curve } from '../features/vault/curves';
+import { curveTiming, EXIT, FADE, MODAL } from './motion';
 import { WalletIcon } from './icons';
 import { useBackDismiss } from './backDismiss';
 
@@ -144,6 +144,11 @@ export interface SheetProps {
   onClose: () => void;
   /** Once it has finished animating away after closing (SwiftUI's sheet onDismiss). */
   onExited?: () => void;
+  /**
+   * Once it has finished arriving. Focus a field here, not on open: a keyboard opening mid-slide
+   * pans the page under a sheet that's still moving.
+   */
+  onSettled?: () => void;
   label: string;
   children: ReactNode;
   detent?: SheetDetent;
@@ -207,6 +212,63 @@ export function trapTab(e: KeyboardEvent, container: HTMLElement | null): void {
   }
 }
 
+/**
+ * The on-screen keyboard's height over the page, as `--kb` on the root, while a sheet is open.
+ * iOS Safari doesn't shrink the layout viewport for its keyboard (and ignores
+ * interactive-widget), so a sheet at the bottom would sit under it; the stylesheet lifts sheets by
+ * `--kb` with `translate`, which doesn't touch the sheet's own transform animations.
+ */
+let keyboardWatchers = 0;
+function updateKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+  // Under 80 px is a toolbar or a rounding, not a keyboard.
+  document.documentElement.style.setProperty('--kb', `${kb >= 80 ? kb : 0}px`);
+}
+function watchKeyboard(): () => void {
+  const vv = window.visualViewport;
+  if (!vv) return () => undefined;
+  const root = document.documentElement;
+  const update = updateKeyboard;
+  if (keyboardWatchers++ === 0) {
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    update();
+  }
+  return () => {
+    if (--keyboardWatchers === 0) {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+      root.style.removeProperty('--kb');
+    }
+  };
+}
+
+/** Whether the sheet around a component has finished arriving, and who's waiting for it to. */
+interface Arrival {
+  settled: boolean;
+  waiting: Set<() => void>;
+}
+const SheetArrival = createContext<Arrival | null>(null);
+
+/**
+ * Runs `fn` once the sheet this is in has finished sliding in (at once outside a sheet, or in one
+ * already up): a field focused then opens the keyboard over a still sheet, not one mid-slide.
+ * Returns a cancel.
+ */
+export function useWhenSheetSettles(): (fn: () => void) => () => void {
+  const arrival = useContext(SheetArrival);
+  return (fn) => {
+    if (!arrival || arrival.settled) {
+      fn();
+      return () => undefined;
+    }
+    arrival.waiting.add(fn);
+    return () => arrival.waiting.delete(fn);
+  };
+}
+
 /** Scroll locks on the page, counted: it scrolls again once the last sheet lets go. */
 let scrollLocks = 0;
 let unlocked = { overflow: '', paddingRight: '' };
@@ -227,7 +289,25 @@ function lockScroll(): () => void {
   };
 }
 
-type SheetMotion = { panel: Animation | null; dim: Animation | null; rest: string | null; dragged: boolean };
+type SheetMotion = {
+  panel: Animation | null;
+  dim: Animation | null;
+  /** Sliding to a new height (see the ResizeObserver). */
+  resize: Animation | null;
+  rest: string | null;
+  dragged: boolean;
+  /** Flicked closed: the spring away starts at this speed (distance left per second). */
+  fling: number | null;
+  dragging: boolean;
+};
+
+/** A curve as WAAPI timing: its own duration, sampled into linear(). */
+
+/** How far `transform` sits below `rest` (both computed), in px. */
+function offsetY(transform: string, rest: string): number {
+  const at = (t: string) => (t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0);
+  return at(transform) - at(rest);
+}
 
 /** A swipe faster than this (px/ms) dismisses, however short (Emil Kowalski's sheet threshold). */
 const DISMISS_VELOCITY = 0.11;
@@ -244,7 +324,7 @@ const NOT_DRAGGABLE = 'button, a, input, select, textarea, label, [role="button"
  * Motion), and stays mounted, showing what it showed, until it's gone. Closing it halfway in (or
  * opening it halfway out) turns it around from where it is.
  */
-export function Sheet({ open, onClose, onExited, label, children, detent, glass, grabber, dark, className }: SheetProps) {
+export function Sheet({ open, onClose, onExited, onSettled, label, children, detent, glass, grabber, dark, className }: SheetProps) {
   const ref = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const dimRef = useRef<HTMLDivElement>(null);
@@ -261,6 +341,10 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
   closeRef.current = onClose;
   const exitedRef = useRef(onExited);
   exitedRef.current = onExited;
+  const settledRef = useRef(onSettled);
+  settledRef.current = onSettled;
+  const arrival = useRef<Arrival>({ settled: false, waiting: new Set() });
+  if (!open) arrival.current.settled = false;
   const coveredRef = useRef(covered);
   coveredRef.current = covered;
   useEffect(() => {
@@ -281,12 +365,13 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
   }, [open]);
   // Before the first frame, so the page can't shift under a sheet already on its way in.
   useLayoutEffect(() => (open ? lockScroll() : undefined), [open]);
+  useEffect(() => (open ? watchKeyboard() : undefined), [open]);
   // Back (browser, Android, Safari's edge swipe) closes the sheet, not the page under it.
   useBackDismiss(open, () => closeRef.current());
 
   // In and out, on the compositor; each start reads where the sheet is now, so a turnaround
   // carries on from there instead of jumping to an end.
-  const motion = useRef<SheetMotion>({ panel: null, dim: null, rest: null, dragged: false });
+  const motion = useRef<SheetMotion>({ panel: null, dim: null, resize: null, rest: null, dragged: false, fling: null, dragging: false });
   useLayoutEffect(() => {
     const panel = ref.current;
     if (!present || !panel) return;
@@ -303,27 +388,40 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
         ? { opacity: 0, transform: `scale(0.96) ${rest}`.trim() }
         : { opacity: 1, transform: `translateY(100%) ${rest}`.trim() };
     // Mid-animation, or let go of mid-drag: carry on from where it is.
-    const style = m.panel || m.dragged ? getComputedStyle(panel) : null;
+    const style = m.panel || m.resize || m.dragged ? getComputedStyle(panel) : null;
     m.dragged = false;
+    const fling = m.fling;
+    m.fling = null;
     const from: Keyframe = style ? { opacity: Number(style.opacity), transform: style.transform } : open ? away : home;
-    const spring = wide ? Motion.standard() : Motion.sheet();
+    // Phone: up on the sheet spring; away on the drawer curve, or (flicked) a spring that starts
+    // at the finger's speed. Wide: a centred modal arrives in 300 ms and fades out in 200.
     const timing: KeyframeAnimationOptions = reduced
       ? FADE
-      : wide && !open
-        ? FADE
-        : { duration: spring.duration * 1000, easing: cssLinear(spring) };
+      : wide
+        ? open
+          ? MODAL
+          : FADE
+        : open
+          ? curveTiming(Motion.sheet())
+          : fling !== null
+            ? curveTiming(springWith(0.36, 0.86, fling))
+            : EXIT;
     m.panel?.cancel();
+    m.resize?.cancel();
+    m.resize = null;
     const a = panel.animate([from, open ? home : away], { ...timing, fill: 'forwards' });
     // A drag's inline position is now the animation's first frame.
     panel.style.transform = '';
     if (dimRef.current) dimRef.current.style.opacity = '';
     m.panel = a;
 
+    // The dim moves with the sheet: the same time and curve, so the page is never left bright
+    // under a sheet still on screen, or dark before the sheet is up.
     const dim = dimRef.current;
     if (dim) {
       const dimFrom = m.dim ? Number(getComputedStyle(dim).opacity) : open ? 0 : 1;
       m.dim?.cancel();
-      m.dim = dim.animate([{ opacity: dimFrom }, { opacity: open ? 1 : 0 }], { ...FADE, fill: 'forwards' });
+      m.dim = dim.animate([{ opacity: dimFrom }, { opacity: open ? 1 : 0 }], { duration: timing.duration, easing: reduced ? FADE.easing : timing.easing, fill: 'forwards' });
     }
 
     a.onfinish = () => {
@@ -334,17 +432,60 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
         m.dim?.cancel();
         m.panel = null;
         m.dim = null;
+        const arrived = arrival.current;
+        arrived.settled = true;
+        arrived.waiting.forEach((fn) => fn());
+        arrived.waiting.clear();
+        settledRef.current?.();
       } else {
-        motion.current = { panel: null, dim: null, rest: null, dragged: false };
+        motion.current = { panel: null, dim: null, resize: null, rest: null, dragged: false, fling: null, dragging: false };
         setPresent(false);
         exitedRef.current?.();
       }
     };
   }, [open, present]);
 
+  // Its content changing height (a step, an error, a quote arriving) moves its edge with the sheet
+  // spring instead of in one frame: on a phone the top edge (it grows from the bottom), on a wide
+  // screen both edges (it's centred). The content itself is laid out at once; only the sheet slides.
+  useEffect(() => {
+    const panel = ref.current;
+    if (!open || !panel) return;
+    const m = motion.current;
+    let last = panel.offsetHeight;
+    let viewport = `${window.innerWidth}x${window.innerHeight}`;
+    const ro = new ResizeObserver(() => {
+      const h = panel.offsetHeight;
+      const delta = h - last;
+      last = h;
+      const now = `${window.innerWidth}x${window.innerHeight}`;
+      const rotated = now !== viewport;
+      viewport = now;
+      if (Math.abs(delta) < 2 || rotated || m.panel || m.dragging || !panel.isConnected) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const wide = matchMedia('(min-width: 768px)').matches;
+      const rest = m.rest && m.rest !== 'none' ? m.rest : '';
+      // Already sliding from an earlier change: start from where it is now.
+      const current = m.resize ? offsetY(getComputedStyle(panel).transform, rest) : 0;
+      m.resize?.cancel();
+      const shift = current + (wide ? delta / 2 : delta);
+      // Shrinking lifts a bottom sheet off the bottom for a moment: its own colour fills under it.
+      if (!wide && shift < 0) panel.style.boxShadow = `0 ${Math.ceil(-shift) + 24}px 0 var(--sheet-surface)`;
+      const a = panel.animate([{ transform: `translateY(${shift}px) ${rest}`.trim() }, { transform: rest || 'none' }], curveTiming(Motion.sheet()));
+      m.resize = a;
+      a.onfinish = a.oncancel = () => {
+        if (m.resize === a) m.resize = null;
+        // Unless a newer slide has taken over (and set its own).
+        if (!m.resize) panel.style.boxShadow = '';
+      };
+    });
+    ro.observe(panel);
+    return () => ro.disconnect();
+  }, [open]);
+
   // Pull it down by the grabber or the bar to close it (phones; a modal on wide screens isn't
   // dragged). It follows the finger, resists being pulled up, and closes on a quick flick or past
-  // a third of its height; otherwise it springs back.
+  // a third of its height; otherwise it springs back. The release keeps the finger's speed.
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const panel = ref.current;
     const target = e.target as Element;
@@ -352,39 +493,63 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
     if (!target.closest(DRAG_HANDLE) || target.closest(NOT_DRAGGABLE)) return;
     if (matchMedia('(min-width: 768px)').matches) return;
     const m = motion.current;
-    if (m.panel) return; // still arriving
-    const rest = getComputedStyle(panel).transform;
-    const restTransform = rest === 'none' ? '' : rest;
-    const height = panel.getBoundingClientRect().height;
-    const startY = e.clientY;
-    let last = { y: e.clientY, t: e.timeStamp };
-    let velocity = 0;
-    let dy = 0;
+    const restTransform = m.rest && m.rest !== 'none' ? m.rest : '';
+    // Caught on its way in (or back): it stops under the finger and the drag starts from there.
+    let y0 = 0;
+    const moving = m.panel ?? m.resize;
+    if (moving) {
+      y0 = offsetY(getComputedStyle(panel).transform, restTransform);
+      const dim = dimRef.current;
+      const o = dim ? getComputedStyle(dim).opacity : '';
+      moving.cancel();
+      m.panel = null;
+      m.resize = null;
+      m.dim?.cancel();
+      m.dim = null;
+      if (dim) dim.style.opacity = o;
+      panel.style.transform = `translateY(${y0}px) ${restTransform}`.trim();
+    }
+    const height = panel.offsetHeight;
+    const startY = e.clientY - y0;
+    /** The last ~100 ms of the finger, for its speed at release. */
+    const samples: { y: number; t: number }[] = [{ y: e.clientY, t: e.timeStamp }];
+    let dy = y0;
+    let y = y0;
+    m.dragging = true;
     panel.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
       dy = ev.clientY - startY;
-      const dt = ev.timeStamp - last.t;
-      if (dt > 0) velocity = (ev.clientY - last.y) / dt;
-      last = { y: ev.clientY, t: ev.timeStamp };
-      const y = dy >= 0 ? dy : rubberBand(dy);
+      samples.push({ y: ev.clientY, t: ev.timeStamp });
+      while (samples.length > 2 && ev.timeStamp - samples[0]!.t > 100) samples.shift();
+      y = dy >= 0 ? dy : rubberBand(dy);
       panel.style.transform = `translateY(${y}px) ${restTransform}`.trim();
       if (dimRef.current) dimRef.current.style.opacity = String(Math.max(0, 1 - Math.max(0, y) / height));
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       panel.removeEventListener('pointermove', move);
       panel.removeEventListener('pointerup', up);
       panel.removeEventListener('pointercancel', up);
+      m.dragging = false;
+      // px/ms over the last 80 ms (one noisy event, or a pause just before lifting, doesn't decide it).
+      const recent = samples.filter((s) => ev.timeStamp - s.t <= 80);
+      const first = recent[0] ?? samples[samples.length - 1]!;
+      const lastS = samples[samples.length - 1]!;
+      const velocity = lastS.t - first.t > 0 ? (lastS.y - first.y) / (lastS.t - first.t) : 0;
       if (dy > 0 && (velocity > DISMISS_VELOCITY || dy > height / 3)) {
         m.dragged = true;
+        // Its speed over the distance left, as a share of it per second.
+        const v0 = (velocity * 1000) / Math.max(1, height - dy);
+        m.fling = v0 > 1 ? Math.min(v0, 40) : null;
         closeRef.current();
         return;
       }
-      if (dy === 0) return;
-      // Back to rest on the sheet spring, from where the finger left it.
-      const spring = Motion.sheet();
+      if (y === 0) return;
+      // Back to rest on the sheet spring, from where the finger left it and at its speed.
+      const v0 = Math.max(-40, Math.min(40, (-velocity * 1000) / y));
+      const timing = curveTiming(springWith(0.36, 0.86, v0));
       const from = panel.style.transform;
       panel.style.transform = '';
-      const back = panel.animate([{ transform: from }, { transform: restTransform || 'none' }], { duration: spring.duration * 1000, easing: cssLinear(spring) });
+      const back = panel.animate([{ transform: from }, { transform: restTransform || 'none' }], timing);
       m.panel = back;
       back.onfinish = back.oncancel = () => {
         if (m.panel === back) m.panel = null;
@@ -393,7 +558,7 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
       if (dim) {
         const o = Number(dim.style.opacity || 1);
         dim.style.opacity = '';
-        dim.animate([{ opacity: o }, { opacity: 1 }], FADE);
+        dim.animate([{ opacity: o }, { opacity: 1 }], timing);
       }
     };
     panel.addEventListener('pointermove', move);
@@ -420,7 +585,7 @@ export function Sheet({ open, onClose, onExited, label, children, detent, glass,
         onPointerDown={onPointerDown}
       >
         {grabber && <span className="sheet-grabber" aria-hidden="true" />}
-        {open ? children : shown.current}
+        <SheetArrival.Provider value={arrival.current}>{open ? children : shown.current}</SheetArrival.Provider>
       </div>
     </div>
   );

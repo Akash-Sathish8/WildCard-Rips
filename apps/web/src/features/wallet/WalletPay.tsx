@@ -65,7 +65,8 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
   useEffect(() => {
     if (!w) return;
     let live = true;
-    setReady(null);
+    // The button on screen stays (disabled while it's re-priced), so a new amount doesn't take it
+    // away and bring it back, swapping the sheet's buttons and moving its edge twice per tap.
     // Wait for the amount to settle (typing a custom amount) before pricing it.
     const price = setTimeout(async () => {
       try {
@@ -97,12 +98,14 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
     };
   }, [w, amount, email, round]);
 
-  const shown = ready !== null && ready.amount === amount;
+  const shown = ready !== null;
+  /** Priced for another amount: on screen, but not tappable until the new quote lands. */
+  const stale = ready !== null && ready.amount !== amount;
   useEffect(() => onAvailable(shown), [shown, onAvailable]);
   if (!shown || !ready) return null;
 
   const tap = () => {
-    if (disabled) return;
+    if (disabled || stale) return;
     // First thing in the tap, before any await: the browser refuses a sheet opened later.
     const sheet = ready.request.show(ready.type, email ? { email } : undefined);
     onStart();
@@ -135,10 +138,10 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
 
   if (ready.type === 'apple_pay') {
     // Safari draws Apple's own button.
-    return <button type="button" className="wallet-pay apple-pay" aria-label="Pay with Apple Pay" disabled={disabled} onClick={tap} />;
+    return <button type="button" className="wallet-pay apple-pay" aria-label="Pay with Apple Pay" disabled={disabled} aria-disabled={stale || undefined} onClick={tap} />;
   }
   return (
-    <button type="button" className="wallet-pay google-pay" aria-label="Pay with Google Pay" disabled={disabled} onClick={tap} style={ready.art ? { background: ready.art.color } : undefined}>
+    <button type="button" className="wallet-pay google-pay" aria-label="Pay with Google Pay" disabled={disabled} aria-disabled={stale || undefined} onClick={tap} style={ready.art ? { background: ready.art.color } : undefined}>
       {ready.art ? <img src={ready.art.image} alt="" /> : 'Google Pay'}
     </button>
   );

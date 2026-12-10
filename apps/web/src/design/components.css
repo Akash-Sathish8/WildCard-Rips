@@ -300,6 +300,15 @@
   /* Focus moves into the sheet for keyboard users; the sheet itself needs no ring. */
   outline: none;
 }
+/*
+ * Where a sheet is dragged from (Sheet's DRAG_HANDLE): the browser mustn't take the gesture for a
+ * scroll or an overscroll, or Safari cancels the pointer a few pixels in and the sheet snaps back.
+ */
+.sheet-grabber,
+.sheet-bar,
+[data-sheet-drag] {
+  touch-action: none;
+}
 /* The drag indicator: 36 × 5, centred near the top; stays put while the sheet scrolls. */
 .sheet-grabber {
   position: sticky;
@@ -321,6 +330,19 @@
 }
 
 @media (max-width: 767px) {
+  /*
+   * Above the on-screen keyboard (--kb, from Sheet's watchKeyboard): lifted with translate, which
+   * composes with the transforms the sheet animates with, as the keyboard comes and goes. A large
+   * sheet already reaches the top; it stays, and Safari scrolls the field into view in it.
+   */
+  .sheet:not(.detent-large) {
+    translate: 0 calc(-1 * var(--kb, 0px));
+    max-height: calc(100dvh - var(--safe-top) - 12px - var(--kb, 0px));
+    transition:
+      filter var(--dur-sheet) var(--ease-fade),
+      visibility 0s,
+      translate var(--dur-exit) var(--ease-drawer);
+  }
   .sheet.detent-large {
     height: calc(100dvh - var(--safe-top));
     max-height: none;
@@ -370,6 +392,29 @@
   }
   .sheet.detent-medium:not(.glass) {
     box-shadow: none;
+  }
+}
+
+/*
+ * A step of a sheet that walks through several (sign in, About you → Home address, the bank form):
+ * keyed by its step, so a new one fades in while the sheet slides to its height (Sheet's
+ * ResizeObserver) instead of the two swapping in one frame. Lays out like the column it replaces.
+ */
+.sheet-step {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The fade alone, for a step that keeps its own layout. */
+.sheet-step,
+.step-fade {
+  transition: opacity var(--dur-fade) var(--ease-fade);
+}
+@starting-style {
+  .sheet-step,
+  .step-fade {
+    opacity: 0;
   }
 }
 

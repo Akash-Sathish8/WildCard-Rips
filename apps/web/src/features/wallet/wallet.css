@@ -345,6 +345,10 @@ button.ig-row:active:not(:disabled) {
   place-items: center;
   min-height: 320px;
 }
+/* Whop's frame arriving where the spinner was: a fade, not a pop. */
+.deposit-checkout iframe {
+  animation: fade-in var(--dur-fade) var(--ease-fade);
+}
 
 /* ---------------------------------------------------------------- Activity: filters, rows, details */
 
@@ -489,6 +493,20 @@ button.ig-row:active:not(:disabled) {
   opacity: 0.5;
   cursor: default;
 }
+/* A press, as every button here answers one. */
+.wallet-pay {
+  transition:
+    transform var(--dur-press) var(--ease-press),
+    opacity var(--dur-fade) var(--ease-fade);
+}
+.wallet-pay:active:not(:disabled, [aria-disabled='true']) {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wallet-pay:active {
+    transform: none;
+  }
+}
 /* Safari draws Apple's own button from these; white reads on the dark sheet. */
 .wallet-pay.apple-pay {
   -webkit-appearance: -apple-pay-button;
@@ -622,5 +640,43 @@ button.ig-row:active:not(:disabled) {
   }
   .sheet:has(.about-form) .ship-address {
     padding-bottom: 20px;
+  }
+}
+
+/*
+ * A note or an error arriving under the amount fades in while the sheet slides to its new height
+ * (Sheet's ResizeObserver), instead of appearing in one frame.
+ */
+.ios-sheet-note,
+.ios-sheet-error {
+  transition: opacity var(--dur-fade) var(--ease-fade);
+}
+@starting-style {
+  .ios-sheet-note,
+  .ios-sheet-error {
+    opacity: 0;
+  }
+}
+
+/* Arriving (shown on Continue or on leaving a field): a short fade and rise, not a pop. */
+.fld-error,
+.fld-banner {
+  transition:
+    opacity var(--dur-fade) var(--ease-fade),
+    translate var(--dur-fade) var(--ease-fade);
+}
+@starting-style {
+  .fld-error,
+.fld-banner {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .fld-error,
+.fld-banner {
+      translate: none;
+    }
   }
 }

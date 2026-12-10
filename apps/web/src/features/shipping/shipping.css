@@ -287,6 +287,13 @@
 }
 .addr-suggestion {
   min-height: 60px;
+  transition: opacity var(--dur-fade) var(--ease-fade);
+}
+/* New matches fade in under the field as you type, rather than flashing in. */
+@starting-style {
+  .addr-suggestion {
+    opacity: 0;
+  }
 }
 .addr-suggestion:disabled {
   cursor: default;

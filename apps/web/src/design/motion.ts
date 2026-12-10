@@ -31,6 +31,9 @@ export const EXIT = { duration: 380, easing: EASE_DRAWER } as const;
 export const MODAL = { duration: 300, easing: EASE_OUT } as const;
 
 /** How long a curve runs, as a CSS time. */
+/** WAAPI timing that plays `curve` (a spring sampled into `linear()`). */
+export const curveTiming = (c: Curve): KeyframeAnimationOptions => ({ duration: c.duration * 1000, easing: cssLinear(c) });
+
 export const cssDuration = (curve: Curve) => `${Math.round(curve.duration * 1000)}ms`;
 
 /** The spring tokens, by custom property name. */

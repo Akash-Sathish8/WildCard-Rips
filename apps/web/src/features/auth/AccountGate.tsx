@@ -139,13 +139,15 @@ export function AccountGate({ children }: { children: ReactNode }) {
         />
         <div className="gate-body">
           {step === 'account' ? (
-            <AccountStep variant="sheet" reason={reason} />
+            <div className="sheet-step" key="account">
+              <AccountStep variant="sheet" reason={reason} />
+            </div>
           ) : step === 'eligibility' ? (
-            <div className="gate-eligibility">
+            <div className="gate-eligibility step-fade" key="eligibility">
               <EligibilityStep onSaved={(user) => app.updateUser(user)} />
             </div>
           ) : (
-            <div className="gate-finishing" aria-busy={error ? undefined : true}>
+            <div className="gate-finishing step-fade" key="finishing" aria-busy={error ? undefined : true}>
               {error ? (
                 <>
                   <h2 className="t-headline">Couldn’t finish</h2>

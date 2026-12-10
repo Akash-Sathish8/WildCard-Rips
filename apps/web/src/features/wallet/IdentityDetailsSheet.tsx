@@ -5,7 +5,7 @@
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { api } from '../../api/client';
-import { GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
+import { GlassButton, PrimaryButton, Sheet, SheetBar, useWhenSheetSettles } from '../../design/components';
 import { useApp } from '../../app/model';
 import { AddressForm } from '../shipping/AddressForm';
 import { ExclamationCircleIcon } from './icons';
@@ -44,7 +44,7 @@ function DetailsBody({ missing, onClose, onDone }: IdentityDetailsSheetProps & {
   return (
     <>
       <SheetBar className="wallet-bar" title={step === 'about' ? 'About you' : 'Home address'} leading={leading} />
-      <div className="ship-address">
+      <div className="ship-address step-fade" key={step}>
         {step === 'about' ? (
           <AboutYouForm onSaved={aboutSaved} />
         ) : (
@@ -77,10 +77,8 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
   const lastRef = useRef<HTMLInputElement>(null);
   const birthdayRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const t = setTimeout(() => (first === '' ? firstRef.current : last === '' ? lastRef.current : digits === '' ? birthdayRef.current : null)?.focus(), 250);
-    return () => clearTimeout(t);
-  }, []);
+  const whenSettled = useWhenSheetSettles();
+  useEffect(() => whenSettled(() => (first === '' ? firstRef.current : last === '' ? lastRef.current : digits === '' ? birthdayRef.current : null)?.focus({ preventScroll: true })), []);
 
   const birthday = birthdayIso(digits);
   const problems = {

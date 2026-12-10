@@ -251,22 +251,24 @@
   align-items: flex-end;
   justify-content: center;
   padding: 0 8px calc(var(--safe-bottom) + 8px);
-  background: rgb(0 0 0 / 0.3);
+  /* The profile's action sheet's dim (dialogs.css), so the two confirmations look alike. */
+  background: rgb(0 0 0 / 0.5);
   animation: fade-in var(--dur-fade) var(--ease-fade);
 }
+/* Leaving is quicker than arriving, on the drawer curve. */
 .cx-action-sheet-backdrop.leaving {
   pointer-events: none;
-  animation: fade-out var(--dur-sheet) var(--ease-fade) forwards;
+  animation: fade-out var(--dur-exit) var(--ease-fade) forwards;
 }
 .cx-action-sheet-backdrop.leaving .cx-action-sheet {
-  animation: sheet-down var(--dur-sheet) var(--spring-sheet) forwards;
+  animation: sheet-down var(--dur-exit) var(--ease-drawer) forwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .cx-action-sheet-backdrop.leaving {
     animation-duration: var(--dur-fade);
   }
   .cx-action-sheet-backdrop.leaving .cx-action-sheet {
-    animation: none;
+    animation: fade-out var(--dur-fade) var(--ease-fade) forwards;
   }
 }
 @keyframes fade-out {
@@ -280,9 +282,15 @@
     transform: scale(1.1);
   }
 }
+/* 110%: it floats above the bottom edge, so its own height alone would leave a sliver showing. */
 @keyframes sheet-down {
   to {
-    transform: translateY(100%);
+    transform: translateY(110%);
+  }
+}
+@keyframes cx-sheet-up {
+  from {
+    transform: translateY(110%);
   }
 }
 .cx-action-sheet {
@@ -291,7 +299,7 @@
   gap: 8px;
   width: 100%;
   max-width: 420px;
-  animation: sheet-up var(--dur-sheet) var(--spring-sheet);
+  animation: cx-sheet-up var(--dur-sheet) var(--spring-sheet);
 }
 .cx-action-sheet-group {
   display: flex;
@@ -315,6 +323,10 @@
   color: var(--negative);
   background: var(--surface);
   box-shadow: inset 0 0.5px 0 var(--hairline-strong);
+  transition: background-color var(--dur-press) var(--ease-press);
+}
+.cx-action-sheet-item:active {
+  background: var(--surface-pressed);
 }
 .cx-action-sheet-cancel {
   border-radius: 14px;
@@ -328,7 +340,7 @@
   }
   /* Centred, it pops in and fades out, like the profile's confirmations (dialogs.css). */
   .cx-action-sheet {
-    animation: cx-pop var(--dur-standard) var(--spring-standard);
+    animation: cx-pop var(--dur-modal) var(--ease-press);
   }
   .cx-action-sheet-backdrop.leaving {
     animation-duration: var(--dur-fade);
@@ -341,5 +353,9 @@
   .cx-menu,
   .cx-action-sheet {
     animation: fade-in var(--dur-fade) var(--ease-fade);
+  }
+  /* Leaving fades too, rather than shrinking. */
+  .cx-menu.leaving {
+    animation: fade-out var(--dur-fade) var(--ease-fade) forwards;
   }
 }

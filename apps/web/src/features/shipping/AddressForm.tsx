@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
-import { PrimaryButton } from '../../design/components';
+import { PrimaryButton, useWhenSheetSettles } from '../../design/components';
 import { useApp } from '../../app/model';
 import { US_STATES, isValidPostalCode, stateName } from '../../lib/rules';
 import { ExclamationCircleIcon } from '../wallet/icons';
@@ -55,13 +55,16 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
   const refs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({});
   const focus = (f: Field) => refs.current[f]?.focus();
 
-  // Land in the search field (or the street) unless there's an address already.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if (!line1) focus(addressSearchAvailable ? 'search' : askRecipient && !name ? 'name' : 'line1');
-    }, 250);
-    return () => clearTimeout(t);
-  }, []);
+  // Land in the search field (or the street) unless there's an address already: once the sheet
+  // it's in has stopped moving, so the keyboard doesn't pan the page under it mid-slide.
+  const whenSettled = useWhenSheetSettles();
+  useEffect(
+    () =>
+      whenSettled(() => {
+        if (!line1) refs.current[addressSearchAvailable ? 'search' : askRecipient && !name ? 'name' : 'line1']?.focus({ preventScroll: true });
+      }),
+    [],
+  );
 
   // Suggestions for 3+ characters, a beat after typing stops.
   useEffect(() => {

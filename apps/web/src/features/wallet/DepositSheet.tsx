@@ -243,7 +243,7 @@ function DepositBody({
 
   if (checkout) {
     return (
-      <>
+      <div className="sheet-step" key="checkout">
         <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>{paying ? 'Close' : 'Cancel'}</GlassButton>} />
         <div className="ios-sheet-body deposit-checkout">
           <p className="t-subheadline secondary" style={{ margin: 0 }}>
@@ -267,12 +267,12 @@ function DepositBody({
             />
           </Suspense>
         </div>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="sheet-step" key="amount">
       <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
       <form
         className="ios-sheet-body"
@@ -386,6 +386,6 @@ function DepositBody({
           )}
         </div>
       </form>
-    </>
+    </div>
   );
 }

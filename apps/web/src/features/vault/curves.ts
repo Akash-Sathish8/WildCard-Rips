@@ -91,6 +91,21 @@ export function spring(response: number, damping: number): Curve {
   return { duration: settle, at: (e) => (e <= 0 ? 0 : e >= settle ? 1 : 1 - springState(response, damping, 1, 0, e).x) };
 }
 
+/**
+ * `.spring(response:dampingFraction:)` 0 → 1 already moving: `v0` is its speed at the start, in
+ * the whole distance per second (a finger letting go at 900 px/s with 300 px left is 3). Its
+ * duration runs until it has settled, scanned rather than estimated, since a fast start settles later.
+ */
+export function springWith(response: number, damping: number, v0: number): Curve {
+  let settle = 0.05;
+  for (let t = 0.05; t < 3; t += 1 / 120) {
+    const s = springState(response, damping, 1, -v0, t);
+    settle = t;
+    if (Math.abs(s.x) < 0.0005 && Math.abs(s.v) < 0.01) break;
+  }
+  return { duration: settle, at: (e) => (e <= 0 ? 0 : e >= settle ? 1 : 1 - springState(response, damping, 1, -v0, e).x) };
+}
+
 /** `Spring(duration:bounce:)` presets. */
 export const SPRING_BOUNCY = { response: 0.5, damping: 0.7 };
 export const SPRING_SNAPPY = { response: 0.5, damping: 0.85 };

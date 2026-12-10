@@ -516,3 +516,23 @@
   text-decoration: none;
   cursor: pointer;
 }
+
+/* Arriving (shown on Continue or on leaving a field): a short fade and rise, not a pop. */
+.acct-error {
+  transition:
+    opacity var(--dur-fade) var(--ease-fade),
+    translate var(--dur-fade) var(--ease-fade);
+}
+@starting-style {
+  .acct-error {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .acct-error {
+      translate: none;
+    }
+  }
+}

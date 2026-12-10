@@ -97,7 +97,7 @@
   deposit-funded balance is money transmission (Whop pays out, but the balance is ours).
 - [ ] Stolen-card loop (stolen card → top up → rip → sell back → withdraw): narrowed by the
   play-through rule and the ID check. Ask Whop about refund-to-card for cash-outs.
-- [ ] Switch on Whop's ID check (`KYC_PROVIDER=whop`, built 2026-12-10): API key scopes (sub-accounts, identity read/write) and the `identity_profile.updated` webhook in Whop's dashboard, then one live withdrawal end to end.
+- [ ] Switch on Whop's ID check (`KYC_PROVIDER=whop`, built 2026-12-10): API key scopes (sub-accounts, identity read/write) and the `identity_profile.updated` webhook in Whop's dashboard, then `tools/launch/kyc-on.sh` (checks the key's permissions, switches on, deploys) and one live withdrawal end to end. 2026-12-10: API and web with the code are live; the production key has none of the four permissions yet.
 - [ ] After launch: delete the old `USDC_*`, `HELIUS_*`, `NMI_*` and `COINFLOW_*` secrets from the
   API (`npx -y wrangler@4.156.0 secret list` in apps/api/deploy).
 - [ ] Close the Stripe sandbox accounts ("Wildcard Rips" `acct_1Ua5ZR1CK1Js6UsH`, old

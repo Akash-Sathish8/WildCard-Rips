@@ -14,7 +14,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 2. ~~"Send exactly $50.40" confuses people.~~ Gone with USDC: Whop's checkout charges the amount asked for.
 3. ~~The exact-amount trick runs out of room.~~ Gone with USDC.
 4. **Exceptions are by hand.**
-   - ID checks: Whop's hosted check once `KYC_PROVIDER=whop` is set (2026-12-10, not live yet); until then manual (`ops user:kyc`), by email.
+   - ID checks: Whop's hosted check (`KYC_PROVIDER=whop`, live 2026-12-10); `ops user:kyc` still overrides by hand.
    - Shipping is manual (`ops ship:*`).
    - One person reads the alert emails. This doesn't scale past a few dozen active players.
 5. **One server, one writer.**
@@ -47,7 +47,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 ## Money out (withdrawals)
 
 - [ ] Whop recipient payouts (to the player's bank, no Whop account) never run live. Payouts come out of Whop's balance for the business: if it runs dry, a withdrawal waits and `WITHDRAWAL_PAYOUT_STUCK` fires after an hour.
-- [ ] KYC: Whop's hosted ID check is built (`KYC_PROVIDER=whop`: a sub-account per player only for the check, no Whop sign-in for them; ID, selfie and SSN on Whop's page) but not switched on. Needs the API key scopes and the `identity_profile.updated` webhook in Whop's dashboard, then a live run. Age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
+- [ ] KYC: Whop's hosted ID check is built (`KYC_PROVIDER=whop`: a sub-account per player only for the check, no Whop sign-in for them; ID, selfie and SSN on Whop's page) and live since 2026-12-10 (`tools/launch/kyc-on.sh`). Not yet proven with a real player end to end. Age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
 - [ ] The review account's $1,000 came through the fake provider. Fund it with a promo grant and block it from withdrawals. *(from TODO.md, not re-checked)*
 
 ## Data and infrastructure

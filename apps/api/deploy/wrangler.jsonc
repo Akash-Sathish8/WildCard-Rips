@@ -56,7 +56,7 @@
     "WHOP_RETURN_URL_WEB": "https://app.ripwildcard.com/wallet/return",
     // ID checks: "manual" (ops check a photo ID, then `ops user:kyc`) or "whop" (Whop's hosted
     // check; tools/launch/kyc-on.sh checks the key's permissions and switches it on).
-    "KYC_PROVIDER": "manual",
+    "KYC_PROVIDER": "whop",
     "WITHDRAWALS_ENABLED": "true",
     "APPLE_BUNDLE_ID": "dev.akash.Rip",
     "APPLE_TEAM_ID": "6LUH3937N2",

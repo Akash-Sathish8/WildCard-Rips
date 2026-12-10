@@ -220,7 +220,7 @@
 .cx-menu-item:active {
   background: var(--surface-pressed);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .cx-menu-item:hover {
     background: var(--surface-pressed);
   }

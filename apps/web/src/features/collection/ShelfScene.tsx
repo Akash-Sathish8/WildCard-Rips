@@ -176,7 +176,7 @@ function ShelfBottle({
     </>
   );
   const cls = `shelf-bottle ${visible ? 'is-visible' : ''}${onSelect ? '' : ' read-only'}`;
-  const st = { ...style, '--contact': palette.contact, '--enter-delay': `${order * 50}ms` } as CSSProperties;
+  const st = { ...style, '--contact': palette.contact, '--enter-delay': `${Math.min(order, 8) * 50}ms` } as CSSProperties;
   return onSelect ? (
     <button type="button" className={cls} style={st} onClick={onSelect} aria-label={label}>
       {body}

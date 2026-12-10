@@ -30,7 +30,8 @@
 .acct-hero-frame.leaving {
   z-index: 0;
   pointer-events: none;
-  animation: acct-hero-out var(--dur-standard) var(--spring-standard) both;
+  /* Out of the way fast: the next step's content is already arriving under it. */
+  animation: acct-hero-out var(--dur-fade) var(--ease-press) both;
 }
 .acct-hero-frame.returning {
   animation: acct-hero-in var(--dur-standard) var(--spring-standard) both;
@@ -181,8 +182,10 @@
 .acct-footer a {
   color: var(--text-secondary);
 }
-.acct-footer a:hover {
-  text-decoration: underline;
+@media (hover: hover) and (pointer: fine) {
+  .acct-footer a:hover {
+    text-decoration: underline;
+  }
 }
 
 /* "Continue with Apple": Apple's white style (HIG) on the dark page, as on iOS. */
@@ -224,6 +227,8 @@
 }
 .enter.swap {
   animation: acct-swap var(--dur-standard) var(--spring-standard) both;
+  /* A mode switch: the new buttons are there to tap at once, not after a stagger. */
+  animation-delay: 0ms;
 }
 @keyframes acct-enter {
   from {
@@ -278,7 +283,7 @@
   /* The logo as drawn (already tilted): no added turn, shadow or glow. It only leans toward the pointer. */
   transform: translate(-50%, -50%) rotateY(var(--tilt-y)) rotateX(var(--tilt-x));
   animation: brand-float 6s ease-in-out infinite;
-  transition: transform 0.3s var(--ease-press);
+  transition: transform var(--dur-snappy) var(--ease-press);
   -webkit-user-drag: none;
   will-change: transform;
 }
@@ -535,4 +540,14 @@
       translate: none;
     }
   }
+}
+
+/* Text buttons answer a press by dimming, as iOS's do. */
+.acct-text-btn,
+.acct-forgot {
+  transition: opacity var(--dur-press) var(--ease-press);
+}
+.acct-text-btn:active:not(:disabled),
+.acct-forgot:active:not(:disabled) {
+  opacity: 0.55;
 }

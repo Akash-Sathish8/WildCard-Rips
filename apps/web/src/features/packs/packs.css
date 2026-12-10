@@ -211,7 +211,7 @@
 .pk-segmented.pk-categories button[aria-checked='true']::before {
   transform: scaleX(1);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .pk-segmented.pk-categories button[aria-checked='false']:hover {
     color: var(--text-secondary);
   }
@@ -351,7 +351,9 @@
   background: var(--surface-raised);
   box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-primary);
-  transition: opacity var(--dur-fade) var(--ease-fade);
+  transition:
+    opacity var(--dur-fade) var(--ease-fade),
+    scale var(--dur-press) var(--ease-press);
 }
 .pk-carousel-arrow.prev {
   left: 0;
@@ -986,4 +988,15 @@
 :root[data-look='vanity'] .pk-detail-head .tier-ace,
 :root[data-look='vanity'] .pk-navbar-title.tier-ace {
   -webkit-text-stroke: 0.6px rgb(142 75 85 / 0.5);
+}
+
+/* The desk carousel's arrows press like every other button (scale, which leaves their transform alone). */
+.pk-carousel-arrow:active:not(:disabled) {
+  scale: 0.94;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-carousel-arrow:active:not(:disabled) {
+    scale: none;
+    opacity: 0.6;
+  }
 }

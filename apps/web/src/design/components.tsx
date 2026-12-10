@@ -172,7 +172,8 @@ export function usePresence(open: boolean): { present: boolean; leaving: boolean
   const leaving = present && !open;
   useEffect(() => {
     if (!leaving) return;
-    const t = setTimeout(() => setPresent(false), 700);
+    // The longest exit (the drawer's), with a frame or two to spare.
+    const t = setTimeout(() => setPresent(false), EXIT.duration + 100);
     return () => clearTimeout(t);
   }, [leaving]);
   return {

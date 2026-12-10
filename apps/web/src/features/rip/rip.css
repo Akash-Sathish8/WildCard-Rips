@@ -716,8 +716,10 @@
   color: var(--stage-text, #f2f5f3);
   cursor: pointer;
 }
-.outcome-share:hover {
-  background: rgb(255 255 255 / 0.06);
+@media (hover: hover) and (pointer: fine) {
+  .outcome-share:hover {
+    background: rgb(255 255 255 / 0.06);
+  }
 }
 .outcome-share:focus-visible {
   outline: 2px solid var(--positive);

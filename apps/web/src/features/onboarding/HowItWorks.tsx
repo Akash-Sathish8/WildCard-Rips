@@ -190,8 +190,16 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
       </div>
 
       <footer className="ob-footer hiw-footer">
-        {mode === 'onboarding' && !isLast && (
-          <SecondaryButton type="button" disabled={finishing} onClick={() => void finish()}>
+        {/* On the last page Skip folds away and the primary button grows into its room (no jump). */}
+        {mode === 'onboarding' && (
+          <SecondaryButton
+            type="button"
+            className={`hiw-skip${isLast ? ' gone' : ''}`}
+            disabled={finishing}
+            onClick={() => void finish()}
+            aria-hidden={isLast || undefined}
+            tabIndex={isLast ? -1 : undefined}
+          >
             Skip
           </SecondaryButton>
         )}

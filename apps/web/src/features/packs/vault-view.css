@@ -197,7 +197,7 @@
   box-shadow: inset 0 0 0 1px var(--line);
   transition: background-color var(--dur-press) var(--ease-press);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .vv-soon-tile:hover {
     background: var(--surface-pressed);
   }
@@ -246,4 +246,27 @@
 }
 .vv-card .vv-soon-badge {
   margin-top: 4px;
+}
+
+/* Presses: the chips, the cards and the coming-soon tiles answer a tap like the rest of the app. */
+.vv-chip,
+.vv-card {
+  transition: scale var(--dur-press) var(--ease-press);
+}
+.vv-soon-tile {
+  transition:
+    background-color var(--dur-press) var(--ease-press),
+    scale var(--dur-press) var(--ease-press);
+}
+.vv-chip:active,
+.vv-card:active,
+.vv-soon-tile:active {
+  scale: 0.97;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vv-chip:active,
+  .vv-card:active,
+  .vv-soon-tile:active {
+    scale: none;
+  }
 }

@@ -268,8 +268,13 @@ button.ls-row:focus-visible {
     max-width: 640px;
   }
 }
+/* Reduce Motion: the press dims instead of shrinking (still an answer to the tap). */
 @media (prefers-reduced-motion: reduce) {
   .navbar-back {
-    transition: none;
+    transition: opacity var(--dur-press) var(--ease-press);
+  }
+  .navbar-back:active {
+    transform: none;
+    opacity: 0.6;
   }
 }

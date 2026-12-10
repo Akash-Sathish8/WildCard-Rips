@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PackSummary } from '../api/types';
@@ -147,6 +147,42 @@ function MainTabs() {
     changeLook(look, () => navigate(to));
   };
   const online = useOnline();
+  /**
+   * The selection capsule: one shape that slides from tab to tab (as iOS 26's bar does), not one
+   * per tab that fades. Placed on the selected tab after every route change and resize; the
+   * first placement doesn't slide.
+   */
+  const capsuleRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const cap = capsuleRef.current;
+    const bar = cap?.parentElement;
+    if (!cap || !bar) return;
+    const place = () => {
+      const tab = bar.querySelector<HTMLElement>('.tab[aria-current="page"]');
+      if (!tab || tab.offsetWidth === 0) {
+        cap.style.opacity = '0';
+        return;
+      }
+      const first = cap.dataset.placed === undefined;
+      if (first) cap.style.transition = 'none';
+      const wide = matchMedia('(min-width: 768px)').matches;
+      // Wider than its slot on phones (94pt over ~86pt), as iOS draws it.
+      const grow = wide ? 0 : 4.2;
+      cap.style.width = `${tab.offsetWidth + grow * 2}px`;
+      cap.style.height = `${tab.offsetHeight}px`;
+      cap.style.transform = `translate(${tab.offsetLeft - grow}px, ${tab.offsetTop}px)`;
+      cap.style.opacity = '1';
+      if (first) {
+        cap.dataset.placed = '';
+        void cap.offsetWidth;
+        cap.style.transition = '';
+      }
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [pathname]);
   /** A link into a pushed screen (a profile row, Provable Odds): pushed in, as iOS does (phones). */
   const pushLinks = (e: MouseEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -210,6 +246,7 @@ function MainTabs() {
             height={36}
           />
         </Link>
+        <span ref={capsuleRef} className="tabbar-capsule" aria-hidden="true" />
         {TABS.map(({ to, label, Icon }) => (
           <NavLink key={to} to={to} className="tab" onClick={tabLook(to)}>
             <Icon />

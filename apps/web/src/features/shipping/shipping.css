@@ -350,3 +350,13 @@
 .unavailable-view .shipments-empty-cta {
   margin-top: 16px;
 }
+
+/* Text buttons answer a press by dimming, as iOS's do. */
+.ship-change,
+.ship-retry {
+  transition: opacity var(--dur-press) var(--ease-press);
+}
+.ship-change:active:not(:disabled),
+.ship-retry:active:not(:disabled) {
+  opacity: 0.55;
+}

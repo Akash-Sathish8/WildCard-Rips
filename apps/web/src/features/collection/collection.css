@@ -164,10 +164,11 @@
   opacity: 1;
   animation: shelf-enter var(--dur-enter) var(--ease-press) var(--enter-delay) backwards;
 }
+/* On `translate`, so a press (`transform`) still lands during the entrance. */
 @keyframes shelf-enter {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    translate: 0 10px;
   }
 }
 .shelf-bottle.is-visible:active {

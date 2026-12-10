@@ -364,3 +364,13 @@ p.ls-row {
   gap: 12px;
   color: var(--text-secondary);
 }
+
+/* Text buttons answer a press by dimming, as iOS's do. */
+.seed-save,
+.pf-retry {
+  transition: opacity var(--dur-press) var(--ease-press);
+}
+.seed-save:active:not(:disabled),
+.pf-retry:active:not(:disabled) {
+  opacity: 0.55;
+}

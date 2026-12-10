@@ -106,8 +106,9 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
   return (
     <>
       <SheetBar className="wallet-bar" title={showingForm ? 'Ship to' : 'Ship to me'} leading={<GlassButton onClick={leading.action}>{leading.label}</GlassButton>} />
+      {/* Each state fades in where the last one was (spinner → quote, quote ⇄ address). */}
       {showingForm ? (
-        <div className="ship-address">
+        <div className="ship-address step-fade" key="form">
           <AddressForm
             askRecipient
             onSaved={(user) => {
@@ -119,7 +120,9 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
           />
         </div>
       ) : quote ? (
-        <Confirm quote={quote} pull={pull} shipped={shipped} working={working} error={error} onChange={() => setEditingAddress(true)} onShip={() => void ship(quote)} onDone={onClose} />
+        <div className="sheet-step" key="confirm">
+          <Confirm quote={quote} pull={pull} shipped={shipped} working={working} error={error} onChange={() => setEditingAddress(true)} onShip={() => void ship(quote)} onDone={onClose} />
+        </div>
       ) : loadError ? (
         <div className="unavailable-view ship-unavailable">
           <ShippingBoxIcon size={62} strokeWidth={1.3} />

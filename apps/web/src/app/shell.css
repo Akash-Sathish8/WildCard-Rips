@@ -153,18 +153,23 @@
 .tab[aria-current='page'] {
   font-weight: 600;
 }
-/* The selection capsule is wider than its slot (94pt over ~86pt), as iOS draws it. */
-.tab::before {
-  content: '';
+/* The selection capsule (MainTabs places it on the selected tab): it slides between tabs. */
+.tabbar {
+  isolation: isolate;
+}
+.tabbar-capsule {
   position: absolute;
-  inset: 0 -4.2px;
+  top: 0;
+  left: 0;
+  z-index: -1;
   border-radius: 999px;
   background: var(--tabbar-selected);
   opacity: 0;
-  transition: opacity var(--dur-snappy) var(--ease-press);
-}
-.tab[aria-current='page']::before {
-  opacity: 1;
+  pointer-events: none;
+  transition:
+    transform var(--dur-snappy) var(--spring-snappy),
+    width var(--dur-snappy) var(--spring-snappy),
+    opacity var(--dur-fade) var(--ease-fade);
 }
 .tab > * {
   position: relative;
@@ -207,9 +212,6 @@
     padding: 0 14px;
     font-size: var(--text-subheadline);
     line-height: var(--lh-subheadline);
-  }
-  .tab::before {
-    inset: 0;
   }
   .tab svg {
     width: 20px;
@@ -312,28 +314,33 @@
   font-size: 13px;
   font-weight: 600;
   transform: translateX(-50%);
-  animation: offline-in var(--dur-standard, 0.3s) var(--spring-standard, ease-out);
+  /* Comes down and fades in; back online, it goes the same way (not gone in a frame). */
+  transition:
+    opacity var(--dur-fade) var(--ease-fade),
+    translate var(--dur-standard) var(--spring-standard),
+    display var(--dur-fade) allow-discrete;
+}
+@starting-style {
+  .offline-pill {
+    opacity: 0;
+    translate: 0 -8px;
+  }
 }
 .offline-pill[hidden] {
   display: none;
+  opacity: 0;
+  translate: 0 -8px;
 }
-@keyframes offline-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -8px);
-  }
-}
-/* Reduce Motion: it still fades in, without the slide. */
-@keyframes offline-fade {
-  from {
-    opacity: 0;
-  }
-}
+/* Reduce Motion: it still fades, without the slide. */
 @media (prefers-reduced-motion: reduce) {
-  .offline-pill {
-    animation: offline-fade var(--dur-fade) var(--ease-fade);
+  .offline-pill,
+  .offline-pill[hidden] {
+    translate: none;
   }
   .tab:active {
     transform: none;
+  }
+  .tabbar-capsule {
+    transition: opacity var(--dur-fade) var(--ease-fade);
   }
 }

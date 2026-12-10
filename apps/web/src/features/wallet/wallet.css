@@ -274,7 +274,7 @@ button.ig-row:active:not(:disabled) {
     grid-column: 2;
     margin-top: 0;
   }
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) {
     button.ig-row:hover:not(:disabled) {
       background: var(--surface-raised);
     }
@@ -586,7 +586,7 @@ button.ig-row:active:not(:disabled) {
   color: var(--text-tertiary);
   opacity: 0.7;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .fld-input:hover:not(:focus) {
     border-color: color-mix(in srgb, var(--text-primary) 18%, var(--line));
   }
@@ -679,4 +679,17 @@ button.ig-row:active:not(:disabled) {
       translate: none;
     }
   }
+}
+
+/* Text buttons answer a press by dimming, as iOS's do. */
+.wd-change {
+  transition: opacity var(--dur-press) var(--ease-press);
+}
+.wd-change:active:not(:disabled) {
+  opacity: 0.55;
+}
+
+/* Back from the payment page: each state (checking, paid, declined) fades in where the last was. */
+.wallet-return > div {
+  animation: fade-in var(--dur-fade) var(--ease-fade);
 }

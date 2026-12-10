@@ -36,7 +36,7 @@
 .btn-primary:active:not(:disabled) {
   box-shadow: var(--glow);
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .btn-primary:hover:not(:disabled) {
     box-shadow: var(--glow);
   }
@@ -74,11 +74,21 @@
   font-size: var(--text-footnote);
   line-height: var(--lh-subheadline);
 }
+.btn > :not(.spinner) {
+  transition: opacity var(--dur-snappy) var(--ease-fade);
+}
 .btn[aria-busy='true'] > :not(.spinner) {
   opacity: 0;
 }
+/* The label and the spinner cross-fade (the label eases out, the spinner in). */
 .btn .spinner {
   position: absolute;
+  transition: opacity var(--dur-snappy) var(--ease-fade);
+}
+@starting-style {
+  .btn .spinner {
+    opacity: 0;
+  }
 }
 
 /* PressableStyle for custom tappable surfaces. */

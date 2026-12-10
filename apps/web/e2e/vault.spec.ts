@@ -17,8 +17,11 @@ test('the Vault tab: everything in one place', async ({ page }) => {
 
   await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
   const chips = page.getByRole('radiogroup', { name: 'Category' });
+  // Open categories first, then the ones coming soon, which get their own section.
   await expect(chips.getByRole('radio')).toHaveText(['All', 'Fragrances', 'Makeup', 'Bags', 'Wallets', 'Tech', 'Golf', 'LEGO', 'Gold & Silver']);
-  await expect(page.getByRole('region', { name: 'Golf' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Fragrances' })).toBeVisible();
+  const soon = page.getByRole('region', { name: 'Coming soon' });
+  await expect(soon.getByRole('button', { name: 'Golf, coming soon' })).toBeVisible();
 
   // For Him: makeup (For Her only) goes, unisex golf stays.
   await page.getByLabel('Show packs for').selectOption('him');

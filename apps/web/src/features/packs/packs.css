@@ -167,13 +167,59 @@
 .pk-segmented button:focus-visible {
   outline-offset: -2px;
 }
-/* The category row on a shared shelf (For Her: Fragrances, Makeup, Bags): under the shelf switch, a step quieter. */
+/* The category row on a shared shelf (For Him: Fragrances, Wallets): text tabs under the shelf
+   switch, not a second capsule, so the two rows read as shelf, then category. */
 .pk-segmented.pk-categories {
-  height: 28px;
-  margin-top: 8px;
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+  height: 34px;
+  margin-top: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.pk-categories .pk-segmented-thumb {
+  display: none;
 }
 .pk-segmented.pk-categories button {
-  font-size: 12.5px;
+  border-radius: 4px;
+  padding: 0 2px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-tertiary);
+  transition: color var(--dur-snappy) var(--ease-press);
+}
+/* The picked category: bright text over an accent underline (::before; ::after is the 44pt hit area in base.css). */
+.pk-segmented.pk-categories button::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform var(--dur-snappy) var(--ease-press);
+}
+.pk-segmented.pk-categories button[aria-checked='true'] {
+  color: var(--text-primary);
+}
+.pk-segmented.pk-categories button[aria-checked='true']::before {
+  transform: scaleX(1);
+}
+@media (hover: hover) {
+  .pk-segmented.pk-categories button[aria-checked='false']:hover {
+    color: var(--text-secondary);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-segmented.pk-categories button::before {
+    transition: none;
+  }
 }
 
 .pk-shelf {

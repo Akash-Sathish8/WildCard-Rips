@@ -141,7 +141,6 @@ export default function WalletView() {
     if (!wallet.withdrawalsEnabled) return '';
     const parts: string[] = [];
     if (unplayed > 0n) parts.push(`Deposits go to packs first. ${formatMoney(unplayed)} to go before you can withdraw.`);
-    if (wallet.kycStatus !== 'verified') parts.push('We check your ID before your first withdrawal.');
     if (parts.length === 0) {
       if (wallet.payoutMode === 'whop') return 'Sent straight to your bank.';
       return wallet.payoutMode === 'manual' ? 'Sent by bank transfer once we confirm your details by email.' : 'Sent to you within a few business days.';

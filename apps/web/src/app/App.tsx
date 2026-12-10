@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PackSummary } from '../api/types';
 import { changeLook, currentLook, isVanity, type Look } from '../lib/look';
@@ -180,7 +180,8 @@ function MainTabs() {
         </Routes>
       </Lazy>
       <nav className="tabbar" aria-label="Main">
-        <span className="tabbar-brand">
+        {/* The logo goes home (Packs) from anywhere. */}
+        <Link to="/packs" className="tabbar-brand" aria-label="Wildcard, home" onClick={tabLook('/packs')}>
           <img
             src="/img/brand/lockup-compact-holo.png"
             srcSet="/img/brand/lockup-compact-holo.png 1x, /img/brand/lockup-compact-holo@2x.png 2x, /img/brand/lockup-compact-holo@3x.png 3x"
@@ -197,7 +198,7 @@ function MainTabs() {
             width={133}
             height={36}
           />
-        </span>
+        </Link>
         {TABS.map(({ to, label, Icon }) => (
           <NavLink key={to} to={to} className="tab" onClick={tabLook(to)}>
             <Icon />

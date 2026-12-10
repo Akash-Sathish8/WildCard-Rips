@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { User } from '../src/api/types';
-import { isAdultBirthday, latestAdultBirthday, missingDetails } from '../src/features/wallet/identityDetails';
+import { birthdayDigits, birthdayIso, formatBirthday, isAdultBirthday, latestAdultBirthday, missingDetails } from '../src/features/wallet/identityDetails';
 import { checkoutOutcome, clearResumeToken, markResumeCredited, resumeAllowed, saveResumeToken } from '../src/features/wallet/pendingDeposit';
 
 describe('ID check details', () => {
@@ -65,5 +65,20 @@ describe('Pay and rip across the hosted checkout', () => {
     expect(resumeAllowed('/packs/other-pack')).toBe(false);
     clearResumeToken();
     expect(resumeAllowed('/packs/ace-reserve')).toBe(false);
+  });
+});
+
+describe('birthday field', () => {
+  it('reads typed digits, ISO autofill and pastes', () => {
+    expect(birthdayDigits('04 / 12 / 1990')).toBe('04121990');
+    expect(birthdayDigits('1990-04-12')).toBe('04121990');
+    expect(birthdayDigits('4/12/19901')).toBe('41219901');
+  });
+  it('formats as it is typed and gives ISO only when whole', () => {
+    expect(formatBirthday('0')).toBe('0');
+    expect(formatBirthday('041')).toBe('04 / 1');
+    expect(formatBirthday('04121990')).toBe('04 / 12 / 1990');
+    expect(birthdayIso('0412199')).toBe('');
+    expect(birthdayIso('04121990')).toBe('1990-04-12');
   });
 });

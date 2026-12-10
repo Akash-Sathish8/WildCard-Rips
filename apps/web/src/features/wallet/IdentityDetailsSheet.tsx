@@ -3,13 +3,13 @@
  * sign-up skips the legal name, birthday and home address, so the first deposit (or, for older
  * accounts, the ID check) asks for whatever is missing (IDENTITY_DETAILS_REQUIRED), then carries on.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { api } from '../../api/client';
 import { GlassButton, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { AddressForm } from '../shipping/AddressForm';
 import { ExclamationCircleIcon } from './icons';
-import { EARLIEST_BIRTHDAY, isAdultBirthday, latestAdultBirthday, type IdentityDetail } from './identityDetails';
+import { EARLIEST_BIRTHDAY, birthdayDigits, birthdayIso, formatBirthday, latestAdultBirthday, type IdentityDetail } from './identityDetails';
 import '../shipping/shipping.css';
 import './wallet.css';
 
@@ -68,21 +68,46 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
   const shared = user?.displayName?.trim().split(/\s+/) ?? [];
   const [first, setFirst] = useState(() => user?.legalName?.first ?? (shared.length >= 2 ? shared.slice(0, -1).join(' ') : ''));
   const [last, setLast] = useState(() => user?.legalName?.last ?? (shared.length >= 2 ? shared[shared.length - 1]! : ''));
-  const [birthday, setBirthday] = useState(user?.dateOfBirth ?? '');
+  const [digits, setDigits] = useState(() => birthdayDigits(user?.dateOfBirth ?? ''));
+  // Errors show once a field is left or Continue is pressed, never while typing.
+  const [touched, setTouched] = useState({ first: false, last: false, birthday: false });
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const firstRef = useRef<HTMLInputElement>(null);
   const lastRef = useRef<HTMLInputElement>(null);
   const birthdayRef = useRef<HTMLInputElement>(null);
-  const max = latestAdultBirthday();
 
   useEffect(() => {
-    const t = setTimeout(() => (first === '' ? firstRef.current : last === '' ? lastRef.current : birthday === '' ? birthdayRef.current : null)?.focus(), 250);
+    const t = setTimeout(() => (first === '' ? firstRef.current : last === '' ? lastRef.current : digits === '' ? birthdayRef.current : null)?.focus(), 250);
     return () => clearTimeout(t);
   }, []);
 
-  const tooYoung = birthday !== '' && /^\d{4}-\d{2}-\d{2}$/.test(birthday) && birthday > max;
-  const canSave = first.trim() !== '' && last.trim() !== '' && isAdultBirthday(birthday);
+  const birthday = birthdayIso(digits);
+  const problems = {
+    first: first.trim() === '' ? 'Enter your first name.' : null,
+    last: last.trim() === '' ? 'Enter your last name.' : null,
+    birthday:
+      digits.length === 0
+        ? 'Enter your date of birth.'
+        : digits.length < 8
+          ? 'Enter the full date.'
+        : !isRealDate(birthday) || birthday < EARLIEST_BIRTHDAY
+          ? 'Enter a real date.'
+          : birthday > latestAdultBirthday()
+            ? 'You must be 18 or older.'
+            : null,
+  };
+  const shown = (k: keyof typeof problems) => (touched[k] ? problems[k] : null);
+
+  const submit = () => {
+    setTouched({ first: true, last: true, birthday: true });
+    const firstBad = problems.first ? firstRef : problems.last ? lastRef : problems.birthday ? birthdayRef : null;
+    if (firstBad) {
+      firstBad.current?.focus();
+      return;
+    }
+    if (!working) void save();
+  };
 
   const save = async () => {
     setError(null);
@@ -98,100 +123,126 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
     }
   };
 
+  const next = (to: RefObject<HTMLInputElement | null>) => (e: KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      to.current?.focus();
+    }
+  };
+
   return (
     <form
-      className="addr-form"
+      className="addr-form about-form"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        if (canSave && !working) void save();
+        submit();
       }}
     >
-      <p className="addr-intro">We check these against your ID before your first withdrawal.</p>
-      <div className="addr-group">
-        <h2 className="eyebrow ig-header addr-header">Legal name</h2>
-        <div className="ig-section">
-          <div className="ig-row ig-field">
+      <div className="fld-pair">
+        <Field label="First name" error={shown('first')}>
+          {(props) => (
             <input
+              {...props}
               ref={firstRef}
-              className="ig-input"
-              placeholder="First name"
-              aria-label="First name"
               autoComplete="given-name"
               autoCapitalize="words"
               autoCorrect="off"
+              spellCheck={false}
               enterKeyHint="next"
               value={first}
               onChange={(e) => setFirst(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  lastRef.current?.focus();
-                }
-              }}
+              onBlur={() => setTouched((t) => ({ ...t, first: true }))}
+              onKeyDown={next(lastRef)}
             />
-          </div>
-          <div className="ig-row ig-field">
+          )}
+        </Field>
+        <Field label="Last name" error={shown('last')}>
+          {(props) => (
             <input
+              {...props}
               ref={lastRef}
-              className="ig-input"
-              placeholder="Last name"
-              aria-label="Last name"
               autoComplete="family-name"
               autoCapitalize="words"
               autoCorrect="off"
+              spellCheck={false}
               enterKeyHint="next"
               value={last}
               onChange={(e) => setLast(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  birthdayRef.current?.focus();
-                }
-              }}
+              onBlur={() => setTouched((t) => ({ ...t, last: true }))}
+              onKeyDown={next(birthdayRef)}
             />
-          </div>
-        </div>
-        <p className="ig-footer">Must match your ID.</p>
+          )}
+        </Field>
       </div>
-      <div className="addr-group">
-        <h2 className="eyebrow ig-header addr-header">Birthday</h2>
-        <div className="ig-section">
-          <label className="ig-row ig-field">
-            <input
-              ref={birthdayRef}
-              className="ig-input"
-              type="date"
-              aria-label="Birthday"
-              autoComplete="bday"
-              min={EARLIEST_BIRTHDAY}
-              max={max}
-              value={birthday}
-              onChange={(e) => setBirthday(e.target.value)}
-            />
-          </label>
-        </div>
-        {tooYoung ? (
-          <p className="ig-footer addr-error" role="alert">
-            <ExclamationCircleIcon size={14} />
-            <span>You must be 18 or older.</span>
-          </p>
-        ) : (
-          <p className="ig-footer">You must be 18 or older.</p>
+      <p className="fld-hint">As shown on your ID.</p>
+      <Field label="Birthday" error={shown('birthday')} hint="You must be 18 or older.">
+        {(props) => (
+          <input
+            {...props}
+            ref={birthdayRef}
+            inputMode="numeric"
+            autoComplete="bday"
+            placeholder="MM / DD / YYYY"
+            enterKeyHint="done"
+            value={formatBirthday(digits)}
+            onChange={(e) => {
+              const typed = birthdayDigits(e.target.value);
+              // Backspace over a " / " leaves the digits as they were: take the digit before it.
+              const deleting = e.target.value.length < formatBirthday(digits).length;
+              setDigits(deleting && typed === digits ? digits.slice(0, -1) : typed);
+            }}
+            onBlur={() => setTouched((t) => ({ ...t, birthday: digits !== '' || t.birthday }))}
+          />
         )}
-      </div>
+      </Field>
       {error && (
-        <div className="ig-section addr-group">
-          <p className="ig-row addr-error" role="alert" style={{ margin: 0 }}>
-            <ExclamationCircleIcon size={18} />
-            <span>{error}</span>
-          </p>
-        </div>
+        <p className="fld-banner" role="alert">
+          <ExclamationCircleIcon size={16} />
+          <span>{error}</span>
+        </p>
       )}
       <div className="addr-footer">
-        <PrimaryButton type="submit" loading={working} disabled={!canSave}>
+        <PrimaryButton type="submit" loading={working}>
           Continue
         </PrimaryButton>
       </div>
     </form>
+  );
+}
+
+const isRealDate = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+};
+
+/** A labelled text field: label above, the input, then an error (or a hint) under it. */
+function Field({
+  label,
+  error,
+  hint,
+  children,
+}: {
+  label: string;
+  error: string | null;
+  hint?: string;
+  children: (props: { id: string; className: string; 'aria-invalid': boolean; 'aria-describedby': string | undefined }) => ReactNode;
+}) {
+  const id = useId();
+  const note = error ?? hint;
+  return (
+    <div className="fld" data-invalid={error ? '' : undefined}>
+      <label className="fld-label" htmlFor={id}>
+        {label}
+      </label>
+      {children({ id, className: 'fld-input', 'aria-invalid': !!error, 'aria-describedby': note ? `${id}-note` : undefined })}
+      {note ? (
+        <p id={`${id}-note`} className={error ? 'fld-hint fld-error' : 'fld-hint'} role={error ? 'alert' : undefined}>
+          {error ? <ExclamationCircleIcon size={14} /> : null}
+          <span>{note}</span>
+        </p>
+      ) : null}
+    </div>
   );
 }

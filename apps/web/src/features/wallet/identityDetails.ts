@@ -38,3 +38,23 @@ export function isAdultBirthday(iso: string, today: Date = new Date()): boolean 
   if (isoDay(d) !== iso) return false;
   return iso >= EARLIEST_BIRTHDAY && iso <= latestAdultBirthday(today);
 }
+
+/**
+ * The birthday field: typed as MM / DD / YYYY digits. What a value typed, pasted or autofilled
+ * comes to (up to 8 digits, month first); an ISO date (autofill, paste) is read as one.
+ */
+export function birthdayDigits(value: string): string {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (iso) return `${iso[2]}${iso[3]}${iso[1]}`;
+  return value.replace(/\D/g, '').slice(0, 8);
+}
+
+/** Digits as shown: 0412 -> "04 / 12", 04121990 -> "04 / 12 / 1990". */
+export function formatBirthday(digits: string): string {
+  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join(' / ');
+}
+
+/** All 8 digits as YYYY-MM-DD, else ''. */
+export function birthdayIso(digits: string): string {
+  return digits.length === 8 ? `${digits.slice(4, 8)}-${digits.slice(0, 2)}-${digits.slice(2, 4)}` : '';
+}

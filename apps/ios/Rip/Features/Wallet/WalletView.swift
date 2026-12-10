@@ -152,7 +152,6 @@ struct WalletView: View {
         guard wallet.withdrawalsEnabled == true else { return "" }
         var parts: [String] = []
         if unplayed > .zero { parts.append("Deposits go to packs first. \(unplayed.formatted) to go before you can withdraw.") }
-        if wallet.kycStatus != .verified { parts.append("We check your ID before your first withdrawal.") }
         if parts.isEmpty {
             if wallet.payoutMode == "whop" { return "Sent straight to your bank." }
             return manualPayouts ? "Sent by bank transfer once we confirm your details by email." : "Sent to you within a few business days."

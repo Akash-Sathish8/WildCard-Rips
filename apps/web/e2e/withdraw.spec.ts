@@ -22,7 +22,7 @@ test('withdraw a sell-back: ID check, then the amount, then it shows in activity
   await expectPacks(page);
   await openTab(page, 'Wallet');
   const balance = page.getByRole('region', { name: 'Balance' });
-  await expect(balance).toContainText('We check your ID before your first withdrawal.');
+  await expect(balance).not.toContainText('check your ID');
 
   // First tap: the ID check.
   await balance.getByRole('button', { name: 'Withdraw', exact: true }).click();

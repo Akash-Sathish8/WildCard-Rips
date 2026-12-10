@@ -1,4 +1,5 @@
-/* The Vault tab (VaultView.tsx): category chips and a For Him / For Her filter, then rows of packs. */
+/* The Vault tab (VaultView.tsx): category chips and a For Him / For Her filter, then rows of packs,
+   then the categories coming soon. */
 .vv {
   margin-top: 12px;
 }
@@ -58,7 +59,17 @@
   border: 1px solid var(--line);
 }
 .vv-section {
-  margin-top: 20px;
+  margin-top: 28px;
+}
+.vv-shelf + .vv-shelf {
+  margin-top: 18px;
+}
+.vv-subheading {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 .vv-heading {
   font-size: 13px;
@@ -70,7 +81,7 @@
 .vv-row {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(132px, 30%);
+  grid-auto-columns: 132px;
   gap: 12px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
@@ -119,6 +130,120 @@
 }
 @media (min-width: 768px) {
   .vv-row {
-    grid-auto-columns: minmax(160px, 200px);
+    grid-auto-columns: 168px;
   }
+  .vv-grid {
+    grid-template-columns: repeat(auto-fill, 168px);
+    gap: 20px 16px;
+  }
+}
+
+/* Coming soon: one marker everywhere it shows (chip, tile, a category's page, its packs). */
+.vv-chip-divider {
+  flex: none;
+  align-self: center;
+  margin-inline: 6px 2px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.vv-chip[data-soon] {
+  color: var(--text-tertiary);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.vv-chip[data-soon][aria-checked='true'] {
+  color: var(--text-primary);
+  background: var(--surface-raised);
+}
+.vv-soon-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  background: var(--surface-pressed);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.vv-soon {
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.vv-soon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+.vv-soon-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 14px;
+  text-align: left;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background-color var(--dur-press) var(--ease-press);
+}
+@media (hover: hover) {
+  .vv-soon-tile:hover {
+    background: var(--surface-pressed);
+  }
+}
+.vv-soon-thumbs {
+  display: grid;
+  margin-bottom: 10px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.vv-soon-thumbs img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.04);
+  filter: grayscale(0.35);
+  opacity: 0.85;
+}
+.vv-soon-name {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.vv-soon-when {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-tertiary);
+}
+.vv-soon-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-secondary);
+}
+/* A coming-soon category's packs: dimmed, marked under the price. */
+.vv-card[data-soon] .vv-box {
+  opacity: 0.55;
+  filter: grayscale(0.4);
+}
+.vv-card .vv-soon-badge {
+  margin-top: 4px;
 }

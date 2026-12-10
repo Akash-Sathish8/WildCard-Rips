@@ -81,16 +81,10 @@ struct PacksView: View {
                     }
                     // A shelf several categories share (For Her: Fragrances, Makeup, Bags).
                     if !inVault, let group, group.tabs.count > 1 {
-                        Picker("Category", selection: Binding(get: { tab?.key ?? "" }, set: { pick($0) })) {
-                            ForEach(group.tabs) { t in
-                                Text(t.category).tag(t.key)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .controlSize(.small)
-                        .padding(.horizontal, Theme.margin)
-                        .padding(.top, 8)
-                        .accessibilityIdentifier("packs.categories")
+                        CategoryTabs(tabs: group.tabs.map { ($0.key, $0.category) }, selection: tab?.key ?? "", pick: pick)
+                            .padding(.horizontal, Theme.margin)
+                            .padding(.top, 6)
+                            .accessibilityIdentifier("packs.categories")
                     }
 
                     if inVault {
@@ -451,4 +445,45 @@ struct ErrorState: View {
 struct PackLink: Hashable {
     let id: String
     let sheet: AppRoute.PackSheet?
+}
+
+
+/// The category row on a shared shelf (For Him: Fragrances, Wallets): text tabs under the shelf
+/// switch, not a second segmented control, so the two rows read as shelf, then category.
+private struct CategoryTabs: View {
+    let tabs: [(key: String, label: String)]
+    let selection: String
+    let pick: (String) -> Void
+    @Namespace private var underline
+
+    var body: some View {
+        HStack(spacing: 28) {
+            ForEach(tabs, id: \.key) { t in
+                let on = t.key == selection
+                Button { pick(t.key) } label: {
+                    Text(t.label)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(on ? Theme.textPrimary : Theme.textTertiary)
+                        .padding(.horizontal, 2)
+                        .frame(height: 34)
+                        .overlay(alignment: .bottom) {
+                            if on {
+                                Capsule()
+                                    .fill(Brand.accent)
+                                    .frame(height: 2)
+                                    .padding(.bottom, 3)
+                                    .matchedGeometryEffect(id: "underline", in: underline)
+                            }
+                        }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(Motion.snappy, value: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Category")
+    }
 }

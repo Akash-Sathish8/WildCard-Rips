@@ -34,6 +34,7 @@ import {
   requestWithdrawal,
   listWithdrawals,
   type GeoContext,
+  type Payer,
   type ShipmentItem,
   type ShipmentRow,
   type WithdrawalRow,
@@ -873,6 +874,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { url: await payouts.payoutAccountLinkUrl(user.id, clientKind(req)) };
   });
 
+  const payerOf = (req: FastifyRequest, user: ReturnType<typeof requireUser>, address: Awaited<ReturnType<typeof addressFor>>): Payer => ({
+    email: user.email,
+    firstName: user.legalFirstName,
+    lastName: user.legalLastName,
+    address: address ? { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country } : null,
+    ip: clientIp(req),
+  });
+
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.literal('card').optional() }) } }, async (req) => {
     const user = requireUser(req);
     if (!depositsOpen()) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
@@ -894,13 +903,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       amountCents: BigInt(req.body.amountCents),
       idempotencyKey: idempotencyKey(req),
       geo: await geoOf(req),
-      payer: {
-        email: user.email,
-        firstName: user.legalFirstName,
-        lastName: user.legalLastName,
-        address: address ? { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country } : null,
-        ip: clientIp(req),
-      },
+      payer: payerOf(req, user, address),
       client: clientKind(req),
     });
     return {
@@ -925,6 +928,44 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       balanceCents: (await getUserCashBalance(ctx.db, user.id)).toString(),
     };
   });
+
+  // Apple Pay in the iOS app: the deposit is made as for the checkout, then priced with tax for the
+  // sheet, then the sheet's token is charged. The webhook credits it, exactly as for the checkout.
+  const walletDeposit = async (req: FastifyRequest<{ Params: { id: string } }>) => {
+    const user = requireUser(req);
+    const provider = deps.payments;
+    if (!provider.quoteWallet || !provider.payWallet) throw new DomainError('FEATURE_DISABLED', 'Apple Pay is not available. Pay by card.');
+    const [dep] = await ctx.db
+      .select()
+      .from(schema.deposits)
+      .where(and(eq(schema.deposits.id, req.params.id), eq(schema.deposits.userId, user.id)));
+    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    if (dep.status !== 'pending' || dep.provider !== provider.name) throw new DomainError('INVALID_STATE', 'This deposit is already settled.');
+    await assertNoHold(ctx.db, user.id, 'self');
+    return { user, dep, provider, payer: payerOf(req, user, await addressFor(ctx.db, user.id)) };
+  };
+
+  app.post('/wallet/deposits/:id/apple-pay/quote', { schema: { params: IdParams } }, async (req) => {
+    const { dep, provider, payer } = await walletDeposit(req);
+    const quote = await provider.quoteWallet!({ amount: dep.amountCents, payer });
+    return { quoteId: quote.quoteId, totalCents: quote.totalCents.toString(), accountId: quote.sheet.accountId, environment: quote.sheet.environment };
+  });
+
+  app.post(
+    '/wallet/deposits/:id/apple-pay',
+    { schema: { params: IdParams, body: z.object({ quoteId: z.string().min(1).max(200), confirmationToken: z.string().regex(/^ctok_[A-Za-z0-9_]+$/) }) } },
+    async (req) => {
+      const { user, dep, provider, payer } = await walletDeposit(req);
+      let paid;
+      try {
+        paid = await provider.payWallet!({ depositId: dep.id, userId: user.id, amount: dep.amountCents, payer, quoteId: req.body.quoteId, confirmationToken: req.body.confirmationToken });
+      } catch (err) {
+        req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
+        throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
+      }
+      return { status: paid.status, clientSecret: paid.clientSecret };
+    },
+  );
 
   // -------------------------------------------------------------------------
   // Fairness

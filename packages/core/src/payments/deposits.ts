@@ -41,6 +41,26 @@ export interface PaymentsProvider {
   refundPayment?(providerRef: string, depositId: string): Promise<RefundOutcome | null>;
   /** Whether a captured payment still stands (not refunded). For telling whose refund a webhook reports. */
   paymentStanding?(providerRef: string, depositId: string): Promise<boolean>;
+  /**
+   * A wallet sheet in the app (Apple Pay): price the deposit with any sales tax for the payer's
+   * address, so the sheet shows exactly what is charged.
+   */
+  quoteWallet?(p: { amount: Cents; payer: Payer }): Promise<{
+    quoteId: string;
+    totalCents: Cents;
+    /** What the app's wallet sheet is opened for: the processor's account and environment. */
+    sheet: { accountId: string; environment: 'production' | 'sandbox' };
+  }>;
+  /**
+   * Charge the sheet's confirmation token at that quote. Like the checkout, the processor's webhook
+   * then credits the deposit: this only starts the charge.
+   */
+  payWallet?(p: { depositId: string; userId: string; amount: Cents; payer: Payer; quoteId: string; confirmationToken: string }): Promise<{
+    paymentId: string;
+    /** The processor's word: paid, or still going (pending, processing), or needing a step from the player. */
+    status: string;
+    clientSecret: string | null;
+  }>;
 }
 
 /** A refund or void sent to the processor. */

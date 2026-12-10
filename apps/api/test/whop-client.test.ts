@@ -59,6 +59,46 @@ describe('Whop checkout', () => {
     expect(requests[0]!.url).toBe('https://api.whop.com/api/v1/checkout_configurations');
   });
 
+  it('Apple Pay: quotes the deposit with tax at home, then charges the token at that quote', async () => {
+    const home: Payer = { ...payer, address: { line1: '1 Main St', city: 'Chapel Hill', region: 'NC', postalCode: '27514', country: 'US' } };
+    const { requests, doFetch } = fakeFetch((r) =>
+      path(r) === '/payment_quotes'
+        ? { id: 'pq_1', total: { amount: '10.60', currency: 'usd' } }
+        : { id: 'pay_1', status: 'pending', client_secret: 'pay_1_secret' },
+    );
+    const payments = whopPayments(cfg(doFetch));
+    expect(await payments.quoteWallet!({ amount: 1000n, payer: home })).toEqual({ quoteId: 'pq_1', totalCents: 1060n, sheet: { accountId: 'biz_ours', environment: 'sandbox' } });
+    const where = { name: 'Ann Bee', line1: '1 Main St', city: 'Chapel Hill', state: 'NC', postal_code: '27514', country: 'US' };
+    const variant = { title: 'Wildcard balance', billing_type: 'one_time', currency: 'usd', initial_price: 10 };
+    expect(requests[0]!.body).toMatchObject({ account_id: 'biz_ours', variant, shipping_address: where });
+
+    const paid = await payments.payWallet!({ depositId: 'dep-1', userId: 'user-1', amount: 1000n, payer: home, quoteId: 'pq_1', confirmationToken: 'ctok_abc' });
+    expect(paid).toEqual({ paymentId: 'pay_1', status: 'pending', clientSecret: 'pay_1_secret' });
+    const r = requests[1]!;
+    expect(path(r)).toBe('/payments');
+    expect(r.headers['idempotency-key']).toBe('wallet:dep-1:ctok_abc');
+    expect(r.body).toMatchObject({
+      account_id: 'biz_ours',
+      confirmation_token: 'ctok_abc',
+      quote_id: 'pq_1',
+      variant,
+      shipping_address: where,
+      email: 'a@b.co',
+      metadata: { deposit_id: 'dep-1', user_id: 'user-1' },
+      return_url: 'https://app.example.com/wallet/return',
+    });
+    // The quote and the charge name the same purchase, or Whop refuses the charge.
+    expect((r.body as { variant: unknown }).variant).toEqual((requests[0]!.body as { variant: unknown }).variant);
+  });
+
+  it('Apple Pay needs the home address and a quote in dollars', async () => {
+    const { doFetch } = fakeFetch(() => ({ id: 'pq_1', total: { amount: '10.00', currency: 'eur' } }));
+    const payments = whopPayments(cfg(doFetch));
+    await expect(payments.quoteWallet!({ amount: 1000n, payer })).rejects.toThrow(/address/);
+    const home: Payer = { ...payer, address: { line1: '1 Main St', city: 'Chapel Hill', region: 'NC', postalCode: '27514', country: 'US' } };
+    await expect(payments.quoteWallet!({ amount: 1000n, payer: home })).rejects.toThrow(/no usable quote/);
+  });
+
   it('refunds once: skips a payment that already has refunds', async () => {
     let refundedAmount = '0.00';
     const { requests, doFetch } = fakeFetch((r) => (r.method === 'GET' ? { id: 'pay_1', status: 'paid', refunded_amount: { amount: refundedAmount, currency: 'usd' } } : { id: 'pay_1' }));

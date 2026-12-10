@@ -13,7 +13,7 @@
  * account API key as a Bearer token.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type Cents, type ClientKind, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { DomainError, type Cents, type ClientKind, type CoreContext, type Payer, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Env } from './env';
@@ -114,6 +114,26 @@ type Money = { amount?: string | number | null; currency?: string | null } | nul
 /** Card, Apple Pay and Google Pay only: bank debits clear days later and can be pulled back. */
 export const DEPOSIT_PAYMENT_METHODS = ['card', 'apple_pay', 'google_pay'];
 
+/** What a deposit buys at Whop. The wallet sheet's quote and its charge must name the same variant. */
+const depositVariant = (amount: Cents) => ({
+  title: 'Wildcard balance',
+  description: 'Adds funds to your Wildcard balance.',
+  billing_type: 'one_time',
+  currency: 'usd',
+  initial_price: dollars(amount),
+});
+
+/**
+ * Where the player lives, as Whop prices tax. Sent as the shipping address on both the quote and
+ * the charge, so the charge matches the quote whatever billing address the wallet holds.
+ */
+function taxAddress(payer: Payer) {
+  const a = payer.address;
+  if (!a) throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your address first.');
+  const name = [payer.firstName, payer.lastName].filter(Boolean).join(' ') || null;
+  return { name, line1: a.line1, city: a.city, state: a.region, postal_code: a.postalCode, country: a.country };
+}
+
 export function whopPayments(cfg: WhopConfig): PaymentsProvider {
   const call = whopClient(cfg);
   return {
@@ -129,18 +149,38 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
           metadata: { deposit_id: depositId, user_id: userId },
           redirect_url: cfg.returnUrls[client ?? 'app'],
           payment_method_configuration: { enabled: DEPOSIT_PAYMENT_METHODS, disabled: [], include_platform_defaults: false },
-          variant: {
-            title: 'Wildcard balance',
-            description: 'Adds funds to your Wildcard balance.',
-            billing_type: 'one_time',
-            release_method: 'buy_now',
-            currency: 'usd',
-            initial_price: dollars(amount),
-          },
+          variant: { ...depositVariant(amount), release_method: 'buy_now' },
         },
       });
       if (!config.id) throw new Error('Whop returned no checkout configuration');
       return { providerRef: null, checkoutId: config.id, checkoutUrl: config.purchase_url ?? null, settled: false };
+    },
+    async quoteWallet({ amount, payer }) {
+      const quote = await call<{ id?: string; total?: Money }>('POST', '/payment_quotes', {
+        body: { account_id: cfg.accountId, variant: depositVariant(amount), shipping_address: taxAddress(payer) },
+      });
+      const total = centsFromDecimal(quote.total?.amount);
+      if (!quote.id || total === null || (quote.total?.currency ?? 'usd').toLowerCase() !== 'usd') throw new Error('Whop returned no usable quote');
+      return { quoteId: quote.id, totalCents: total, sheet: { accountId: cfg.accountId, environment: cfg.env === 'production' ? 'production' : 'sandbox' } };
+    },
+    async payWallet({ depositId, userId, amount, payer, quoteId, confirmationToken }) {
+      const payment = await call<{ id?: string; status?: string; client_secret?: string | null }>('POST', '/payments', {
+        // One charge per token: a retried request can't charge the same sheet twice.
+        idempotencyKey: `wallet:${depositId}:${confirmationToken}`,
+        body: {
+          account_id: cfg.accountId,
+          confirmation_token: confirmationToken,
+          quote_id: quoteId,
+          variant: depositVariant(amount),
+          shipping_address: taxAddress(payer),
+          email: payer.email,
+          // Copied onto every webhook about the payment: the webhook credits the deposit.
+          metadata: { deposit_id: depositId, user_id: userId },
+          return_url: cfg.returnUrls.web,
+        },
+      });
+      if (!payment.id) throw new Error('Whop returned no payment');
+      return { paymentId: payment.id, status: payment.status ?? 'pending', clientSecret: payment.client_secret ?? null };
     },
     async refundPayment(paymentId) {
       const path = `/payments/${encodeURIComponent(paymentId)}`;

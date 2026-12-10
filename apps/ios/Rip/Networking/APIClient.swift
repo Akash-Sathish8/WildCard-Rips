@@ -97,6 +97,10 @@ protocol APIClient: AnyObject {
     func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse
     /// Checked after paying at the checkout, until the server has credited the deposit.
     func depositStatus(id: String) async throws -> DepositStatusResponse
+    /// Apple Pay: the deposit's total with tax, for the sheet.
+    func applePayQuote(depositId: String) async throws -> ApplePayQuote
+    /// Apple Pay: charge the sheet's token at that quote. The deposit is credited by Whop's webhook.
+    func payWithApplePay(depositId: String, quoteId: String, confirmationToken: String) async throws -> ApplePayCharge
     func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse
     /// Whop's fee for a withdrawal of this much, and what reaches the bank. Nil: no fee to show.
     func withdrawalQuote(amount: Cents) async throws -> WithdrawalQuote?

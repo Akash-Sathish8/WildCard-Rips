@@ -1,4 +1,6 @@
 import SwiftUI
+import PassKit
+import Elements
 
 struct WalletView: View {
     @Environment(AppModel.self) private var app
@@ -303,6 +305,12 @@ struct DepositSheet: View {
     /// The first deposit needs the legal name, birthday and address; once saved, the deposit carries on.
     @State private var askingDetails = false
     @State private var detailsSaved = false
+    /// Which button started the deposit, so the details sheet hands back to the same one.
+    @State private var payingByApplePay = false
+    /// This iPhone has Apple Pay set up: the sheet's Apple Pay button shows.
+    @State private var applePayReady = false
+    /// Kept alive while Whop's Apple Pay sheet is up.
+    @State private var walletRequest: WhopPaymentRequest?
 
 
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
@@ -379,6 +387,20 @@ struct DepositSheet: View {
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
+                } else if applePayReady {
+                    Text("Plus sales tax where it applies.")
+                        .font(.ripFootnote)
+                        .foregroundStyle(Theme.textSecondary)
+                    // Apple's own button; Whop's request opens the sheet.
+                    PayWithApplePayButton(.plain) { Task { await payWithApplePay() } }
+                        .payWithApplePayButtonStyle(.white)
+                        .frame(height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+                        .disabled(working || !amountAllowed)
+                        .opacity(working || !amountAllowed ? 0.5 : 1)
+                    Button("Pay by card") { payingByApplePay = false; Task { await submit() } }
+                        .buttonStyle(.secondary)
+                        .disabled(working || !amountAllowed)
                 } else {
                     Text("Card, Apple Pay or Google Pay. Plus sales tax where it applies.")
                         .font(.ripFootnote)
@@ -392,6 +414,7 @@ struct DepositSheet: View {
             .growsWhileEditing(customFocused, detent: $detent) { customFocused = false }
         }
         .fittedDetent(fittedHeight, selection: $detent)
+        .task { applePayReady = PKPaymentAuthorizationController.canMakePayments() }
         .onChange(of: amount) { key = IdempotencyKey.make("deposit"); error = nil }
         .sheet(item: $checkout) { c in
             HostedCheckoutSheet(url: c.url, title: "Pay \(amount.formatted)") { onCheckout($0, depositId: c.depositId) }
@@ -470,7 +493,76 @@ struct DepositSheet: View {
     private func onDetailsSheetGone() {
         guard detailsSaved else { return }
         detailsSaved = false
-        Task { await submit() }
+        Task { if payingByApplePay { await payWithApplePay() } else { await submit() } }
+    }
+
+    /// Apple Pay: the deposit as for the card, priced with tax by Whop, paid in Whop's Apple Pay
+    /// sheet, then credited by Whop's webhook like any deposit.
+    private func payWithApplePay() async {
+        payingByApplePay = true
+        working = true
+        error = nil
+        do {
+            let res = try await app.api.deposit(amount: amount, idempotencyKey: key)
+            switch res.deposit.status {
+            case "succeeded":
+                finish(balance: res.balanceCents)
+                return
+            case "pending":
+                break
+            default:
+                key = IdempotencyKey.make("deposit")
+                fail("That payment didn't go through. Try again.")
+                return
+            }
+            let depositId = res.deposit.id
+            let quote = try await app.api.applePayQuote(depositId: depositId)
+            let request = WhopPaymentRequest(
+                accountID: quote.accountId,
+                charge: .amount(minorUnits: Int(quote.totalCents.value), currency: .usd),
+                configuration: WhopElementsConfiguration(
+                    environment: WhopEnvironment(rawValue: quote.environment) ?? .production,
+                    returnURL: URL(string: "https://app.ripwildcard.com/wallet/return")
+                ),
+                // The server sends the email and home address: the sheet asks for nothing more.
+                options: .init(requestPayerEmail: false, requestBillingAddress: false, label: "Wildcard")
+            )
+            walletRequest = request
+            defer { walletRequest = nil }
+            let token: WhopConfirmationToken
+            do {
+                let name = app.user?.legalName.map { "\($0.first) \($0.last)" }
+                token = try await request.show(billingDetails: WhopBillingDetails(email: app.user?.email, name: name))
+            } catch {
+                working = false
+                // Closing the sheet is not an error: nothing was charged.
+                if Self.isCancel(error) { return }
+                fail("Apple Pay didn't open. Pay by card instead.")
+                return
+            }
+            do {
+                let charge = try await app.api.payWithApplePay(depositId: depositId, quoteId: quote.quoteId, confirmationToken: token.id)
+                let going = ["paid", "pending", "processing", "succeeded"].contains(charge.status)
+                request.complete(success: going)
+                if going {
+                    await waitForCredit(depositId)
+                } else {
+                    fail("That payment didn't go through. Try again or pay by card.")
+                }
+            } catch {
+                request.complete(success: false)
+                fail(error.localizedDescription)
+            }
+        } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
+            working = false
+            askingDetails = true
+        } catch {
+            fail(error.localizedDescription)
+        }
+    }
+
+    private static func isCancel(_ error: Error) -> Bool {
+        error is CancellationError || String(describing: error).localizedCaseInsensitiveContains("cancel")
     }
 
     private func onCheckout(_ outcome: HostedCheckoutSheet.Outcome, depositId: String) {

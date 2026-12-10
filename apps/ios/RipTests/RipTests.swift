@@ -667,6 +667,8 @@ import UIKit
         func wallet() async throws -> WalletResponse { try offline() }
         func deposit(amount: Cents, idempotencyKey: String) async throws -> DepositResponse { try offline() }
         func depositStatus(id: String) async throws -> DepositStatusResponse { try offline() }
+        func applePayQuote(depositId: String) async throws -> ApplePayQuote { try offline() }
+        func payWithApplePay(depositId: String, quoteId: String, confirmationToken: String) async throws -> ApplePayCharge { try offline() }
         func requestWithdrawal(amount: Cents, idempotencyKey: String) async throws -> WithdrawalResponse { try offline() }
         func withdrawalQuote(amount: Cents) async throws -> WithdrawalQuote? { try offline() }
         func startIdentityCheck() async throws -> IdentitySessionResponse { try offline() }

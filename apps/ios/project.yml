@@ -14,6 +14,10 @@ packages:
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
     from: 10.1.0
+  # Whop's own Apple Pay sheet for deposits: no merchant ID or Apple Pay capability of ours.
+  WhopElements:
+    url: https://github.com/whopio/elements-swift.git
+    exactVersion: 0.1.4
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -44,6 +48,8 @@ targets:
         buildPhase: resources
     dependencies:
       - package: GoogleSignIn
+      - package: WhopElements
+        product: Elements
     settings:
       configs:
         Debug:

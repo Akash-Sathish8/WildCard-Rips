@@ -179,6 +179,14 @@ final class LiveAPIClient: APIClient {
 
     func depositStatus(id: String) async throws -> DepositStatusResponse { try await send("GET", "/wallet/deposits/\(id)") }
 
+    func applePayQuote(depositId: String) async throws -> ApplePayQuote {
+        try await send("POST", "/wallet/deposits/\(depositId)/apple-pay/quote")
+    }
+
+    func payWithApplePay(depositId: String, quoteId: String, confirmationToken: String) async throws -> ApplePayCharge {
+        try await send("POST", "/wallet/deposits/\(depositId)/apple-pay", body: ["quoteId": quoteId, "confirmationToken": confirmationToken])
+    }
+
     func withdrawalQuote(amount: Cents) async throws -> WithdrawalQuote? {
         (try await send("GET", "/wallet/withdrawals/quote?amountCents=\(amount.value)") as WithdrawalQuoteResponse).quote
     }

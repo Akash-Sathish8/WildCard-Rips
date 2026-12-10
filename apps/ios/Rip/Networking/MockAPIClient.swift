@@ -570,6 +570,15 @@ final class MockAPIClient: APIClient {
         return DepositResponse(deposit: info, checkoutUrl: nil, balanceCents: balance)
     }
 
+    // Mock deposits settle at once, so the sheet never needs pricing here.
+    func applePayQuote(depositId: String) async throws -> ApplePayQuote {
+        throw APIError.server(status: 409, code: "INVALID_STATE", message: "This deposit is already settled.")
+    }
+
+    func payWithApplePay(depositId: String, quoteId: String, confirmationToken: String) async throws -> ApplePayCharge {
+        throw APIError.server(status: 409, code: "INVALID_STATE", message: "This deposit is already settled.")
+    }
+
     func depositStatus(id: String) async throws -> DepositStatusResponse {
         try await pause(short: true)
         guard let info = deposits[id] else { throw APIError.server(status: 404, code: "NOT_FOUND", message: "Deposit not found") }

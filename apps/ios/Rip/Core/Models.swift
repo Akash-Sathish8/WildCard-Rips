@@ -603,6 +603,10 @@ struct DepositResponse: Codable, Sendable {
     var checkoutId: String? = nil
 }
 struct DepositStatusResponse: Codable, Sendable { let deposit: DepositInfo; let balanceCents: Cents }
+/// What the Apple Pay sheet charges for a deposit: the amount plus any sales tax, priced by Whop.
+struct ApplePayQuote: Codable, Sendable { let quoteId: String; let totalCents: Cents; let accountId: String; let environment: String }
+/// Whop's word on the sheet's charge: "paid", still going ("pending", "processing"), or a step left.
+struct ApplePayCharge: Codable, Sendable { let status: String; let clientSecret: String? }
 struct RevealedSeed: Codable, Sendable, Hashable { let serverSeed: String; let serverSeedHash: String; let clientSeed: String; let noncesUsed: Int }
 struct RotateResponse: Codable, Sendable { let revealed: RevealedSeed; let next: FairnessState }
 

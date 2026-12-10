@@ -177,7 +177,7 @@
 }
 
 .pk-shelf {
-  animation: pk-fade var(--dur-standard) var(--spring-standard);
+  animation: pk-fade var(--dur-fade) var(--ease-fade);
 }
 @keyframes pk-fade {
   from {
@@ -342,17 +342,22 @@
 .pk-xfade-top {
   align-self: stretch;
 }
-.pk-xfade-in {
-  animation: pk-fade var(--dur-standard) var(--spring-standard);
+.pk-xfade-in,
+.pk-xfade-out {
+  transition:
+    opacity var(--dur-fade) var(--ease-fade),
+    filter var(--dur-fade) var(--ease-fade);
+}
+@starting-style {
+  .pk-xfade-in {
+    opacity: 0;
+    filter: blur(2px);
+  }
 }
 .pk-xfade-out {
   pointer-events: none;
-  animation: pk-fade-out var(--dur-standard) var(--spring-standard) forwards;
-}
-@keyframes pk-fade-out {
-  to {
-    opacity: 0;
-  }
+  opacity: 0;
+  filter: blur(2px);
 }
 .pk-restocking {
   padding: 3px 8px;

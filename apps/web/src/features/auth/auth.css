@@ -219,7 +219,7 @@
 
 /* Motion.entrance: fade and rise, staggered. Mode switches replay it on the new content. */
 .enter {
-  animation: acct-enter 320ms var(--ease-press) both;
+  animation: acct-enter var(--dur-enter) var(--ease-press) both;
   animation-delay: calc(var(--i, 0) * 50ms);
 }
 .enter.swap {

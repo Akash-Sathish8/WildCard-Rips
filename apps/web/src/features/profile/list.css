@@ -155,7 +155,7 @@ button.ls-row:focus-visible {
   margin-left: 12px;
   border-radius: 14px;
   background: var(--ls-switch-off);
-  transition: background-color 0.25s ease;
+  transition: background-color var(--dur-fade) var(--ease-fade);
 }
 .ls-switch[aria-checked='true'] {
   background: var(--positive);
@@ -168,7 +168,7 @@ button.ls-row:focus-visible {
   height: 24px;
   border-radius: 12px;
   background: #fff;
-  transition: transform 0.35s var(--spring-standard);
+  transition: transform var(--dur-spring-snappy) var(--spring-snappy);
 }
 .ls-switch[aria-checked='true'] .ls-switch-knob {
   transform: translateX(22px);
@@ -181,7 +181,6 @@ button.ls-row:focus-visible {
   outline-offset: 3px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ls-switch,
   .ls-switch-knob {
     transition: none;
   }

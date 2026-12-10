@@ -273,6 +273,12 @@
     opacity: 0;
   }
 }
+@keyframes cx-pop {
+  from {
+    opacity: 0;
+    transform: scale(1.1);
+  }
+}
 @keyframes sheet-down {
   to {
     transform: translateY(100%);
@@ -318,6 +324,16 @@
 @media (min-width: 768px) {
   .cx-action-sheet-backdrop {
     align-items: center;
+  }
+  /* Centred, it pops in and fades out, like the profile's confirmations (dialogs.css). */
+  .cx-action-sheet {
+    animation: cx-pop var(--dur-standard) var(--spring-standard);
+  }
+  .cx-action-sheet-backdrop.leaving {
+    animation-duration: var(--dur-fade);
+  }
+  .cx-action-sheet-backdrop.leaving .cx-action-sheet {
+    animation: fade-out var(--dur-fade) var(--ease-fade) forwards;
   }
 }
 @media (prefers-reduced-motion: reduce) {

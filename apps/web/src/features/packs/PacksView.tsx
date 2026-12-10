@@ -548,6 +548,12 @@ function Crossfade({ id, className, children }: { id: string; className: string;
     setShown({ id, node: children });
   }
   const drop = (gone: string) => setLeaving((l) => l.filter((x) => x.id !== gone));
+  // If a fade never runs (a hidden tab, an old browser), the outgoing copies still go.
+  useEffect(() => {
+    if (leaving.length === 0) return;
+    const t = setTimeout(() => setLeaving([]), 600);
+    return () => clearTimeout(t);
+  }, [leaving]);
   // One keyed list: the current copy keeps its state as it becomes the outgoing one.
   return (
     <div className={`pk-xfade ${className}`}>
@@ -560,8 +566,8 @@ function Crossfade({ id, className, children }: { id: string; className: string;
               className="pk-xfade-out"
               inert
               aria-hidden="true"
-              onAnimationEnd={(e) => {
-                if (e.target === e.currentTarget) drop(l.id);
+              onTransitionEnd={(e) => {
+                if (e.target === e.currentTarget && e.propertyName === 'opacity') drop(l.id);
               }}
             >
               {l.node}

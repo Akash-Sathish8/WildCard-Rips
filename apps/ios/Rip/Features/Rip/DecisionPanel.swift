@@ -71,17 +71,25 @@ struct DecisionPanel: View {
     private func countUp() async {
         guard !counting else { return }
         if reduceMotion {
+            // No run-up or bounce, but the result still lands with its haptic and sound.
             counting = true
             landed = true
+            landFeedback()
             return
         }
-        try? await Task.sleep(for: .seconds(Demo.seconds(0.36)))
+        // Closing the rip mid-count cancels this task: nothing more plays after that.
+        guard (try? await Task.sleep(for: .seconds(Demo.seconds(0.36)))) != nil else { return }
         let run = 0.6 + 0.22 * Double(rarity.rank)
         Haptics.shared.countUp(duration: run)
         Sounds.shared.play([.count0, .count1, .count2, .count3, .count4][rarity.rank], volume: 0.6)
         withAnimation(Animation.timingCurve(0.2, 0.7, 0.2, 1, duration: run).paced) { counting = true }
-        try? await Task.sleep(for: .seconds(Demo.seconds(run * 0.9)))
+        guard (try? await Task.sleep(for: .seconds(Demo.seconds(run * 0.9)))) != nil else { return }
         withAnimation(Animation.spring(response: 0.38, dampingFraction: 0.58).paced) { landed = true }
+        landFeedback()
+    }
+
+    /// A win lands with a success haptic and its sound; anything else with a tap.
+    private func landFeedback() {
         if pull.fmvAtRevealCents >= pull.priceCents {
             Haptics.shared.success()
             Sounds.shared.play(.landWin, volume: 0.8)
@@ -428,8 +436,9 @@ private struct SellButton: View {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             band.mix(with: Theme.textSecondary, by: 0.5)
+                            // Scaled, not resized: the countdown never re-lays out the button.
                             band
-                                .frame(width: geo.size.width * fraction)
+                                .scaleEffect(x: fraction, y: 1, anchor: .leading)
                                 .animation(Animation.linear(duration: 1).paced, value: fraction)
                         }
                     }

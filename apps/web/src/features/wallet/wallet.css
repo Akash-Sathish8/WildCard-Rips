@@ -502,3 +502,13 @@ button.ig-row:active:not(:disabled) {
 .wallet-pay.google-pay img {
   height: 24px;
 }
+
+/* Loaded over the skeleton: a short fade, not a swap in one frame. */
+.wallet-tx-list.loaded {
+  animation: wallet-list-in var(--dur-fade) var(--ease-fade);
+}
+@keyframes wallet-list-in {
+  from {
+    opacity: 0;
+  }
+}

@@ -25,6 +25,8 @@ final class Connectivity {
 
 /// A small capsule under the status bar while there's no connection.
 struct OfflinePill: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         Label("You're offline", systemImage: "wifi.slash")
             .font(.ripFootnote.weight(.semibold))
@@ -35,6 +37,7 @@ struct OfflinePill: View {
             .overlay { Capsule().strokeBorder(Theme.hairline) }
             .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
             .accessibilityAddTraits(.isStaticText)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            // Reduce Motion: it fades, without dropping in from the top.
+            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
     }
 }

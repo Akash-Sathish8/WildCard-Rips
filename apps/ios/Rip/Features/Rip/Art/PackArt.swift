@@ -625,7 +625,7 @@ private struct RotatingHero: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2.4))
                 guard !Task.isCancelled else { return }
-                withAnimation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.6)) { index = (index + 1) % loaded.count }
+                withAnimation(Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.6).paced) { index = (index + 1) % loaded.count }
             }
         }
     }
@@ -666,7 +666,7 @@ private struct PackSheen: View {
                         content.offset(x: swept ? w * 1.15 : -w * 1.15)
                     } animation: { swept in
                         // Sweep across, rest out of sight, then slip back unseen.
-                        swept ? .easeInOut(duration: 1.3).delay(1.4 + delay) : .linear(duration: 0.01).delay(3.4)
+                        swept ? Animation.easeInOut(duration: 1.3).delay(1.4 + delay).paced : Animation.linear(duration: 0.01).delay(3.4).paced
                     }
             }
         }

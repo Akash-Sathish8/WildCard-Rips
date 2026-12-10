@@ -311,6 +311,7 @@ struct DepositSheet: View {
     @State private var applePayReady = false
     /// Kept alive while Whop's Apple Pay sheet is up.
     @State private var walletRequest: WhopPaymentRequest?
+    @Namespace private var presetRing
 
 
     private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
@@ -346,8 +347,8 @@ struct DepositSheet: View {
                     Text(amount.formatted)
                         .brandPrice(34, relativeTo: .largeTitle)
                         .foregroundStyle(Theme.textPrimary)
+                        // Rolls when a preset is tapped (animated there); typing changes it plainly.
                         .contentTransition(.numericText(value: Double(amount.value)))
-                        .animation(Motion.snappy, value: amount)
                         .numberFit()
                     if !breakdown.isEmpty {
                         VStack(spacing: 0) {
@@ -432,16 +433,20 @@ struct DepositSheet: View {
                     ForEach(presets, id: \.self) { p in
                         Button {
                             Haptics.shared.select()
-                            amount = Cents(p)
-                            custom = ""
+                            withAnimation(Motion.snappy) {
+                                amount = Cents(p)
+                                custom = ""
+                            }
                         } label: {
                             Text(Cents(p).formattedCompact)
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(SecondaryButtonStyle(compact: true))
                         .overlay {
+                            // One ring that slides to the picked amount, like the volatility thumb.
                             if amount.value == p && custom.isEmpty {
                                 RoundedRectangle(cornerRadius: Theme.radiusSmall + 2, style: .continuous).strokeBorder(Theme.positive, lineWidth: 1.5)
+                                    .matchedGeometryEffect(id: "preset-ring", in: presetRing)
                             }
                         }
                     }

@@ -117,7 +117,7 @@ struct VaultView: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("\(c.displayName) \(p.name)\(gendered(p) ? " \(p.shelfLabel ?? "")" : ""), \(p.priceCents.formatted)")
     }
 

@@ -254,7 +254,7 @@ export default function WalletView() {
         )}
         <div className="ig-section" style={{ marginTop: 9.33 }}>
           {wallet ? (
-            <ul className="wallet-tx-list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            <ul className="wallet-tx-list loaded" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {wallet.transactions.length === 0 ? (
                 <li className="ig-message tertiary">No activity yet</li>
               ) : (

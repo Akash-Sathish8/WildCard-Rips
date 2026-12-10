@@ -211,7 +211,8 @@ struct VaultOpeningView: View {
         // Once the bottle has left, the empty vault's light settles.
         .onChange(of: exit) {
             guard exit != nil else { return }
-            withAnimation(.easeOut(duration: 0.7).paced) { light = 0.5; wash *= 0.6 }
+            // The bottle's idle bob stops with it (a non-repeating animation ends the loop).
+            withAnimation(.easeOut(duration: 0.7).paced) { light = 0.5; wash *= 0.6; bob = false }
         }
         .onDisappear {
             sequence?.cancel()
@@ -311,7 +312,8 @@ struct VaultOpeningView: View {
     private func bottle(d: CGFloat, tint: RGB) -> some View {
         if let item = pulled {
             // As glass, lit by the vault's light; the top tiers split it into colour.
-            ItemVisual(item: item, glint: reduceMotion ? nil : glint,
+            // A legendary's glints twinkle around the bottle, so they go when it leaves.
+            ItemVisual(item: item, glint: reduceMotion || exit != nil ? nil : glint,
                        glass: GlassStyle(env: tint.color, envStrength: (revealed ? 1 : 0.35) * (0.8 + 0.12 * Double(rank)),
                                          dispersion: rank == 4 ? 1 : rank == 3 ? 0.6 : 0))
                 .frame(width: d * VaultMetrics.revealBox(aspect: item.display.aspect).width,
@@ -731,7 +733,7 @@ struct VaultOpeningView: View {
         let now = clock.now
         snap {
             detonatedAt = nil; exploding = false; ringOn = false; mineHits = [nil, nil, nil]; pings = []
-            atmosphere = true; particles = true; revealAt = now
+            atmosphere = true; particles = !reduceMotion; revealAt = now
         }
         withAnimation(reduceMotion ? Motion.fade : Motion.standard) {
             shown = true

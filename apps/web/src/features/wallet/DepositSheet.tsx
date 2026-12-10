@@ -134,6 +134,9 @@ function DepositBody({
   const [paying, setPaying] = useState(false);
   // An Apple Pay or Google Pay button is up: the card becomes the second choice.
   const [walletShown, setWalletShown] = useState(false);
+  // Only when the API's processor takes wallet payments: otherwise every open would ask for a quote it refuses.
+  const flags = useQuery({ queryKey: ['wallet-flags'], queryFn: () => api.wallet(), staleTime: 60_000 });
+  const walletPay = flags.data?.depositMethods?.includes('wallet') === true;
   // One key per amount: a retry of the same amount reuses it, so the server never takes it twice.
   const key = useRef(newIdempotencyKey('deposit'));
   const alive = useRef(true);
@@ -351,7 +354,7 @@ function DepositBody({
               <p className="t-footnote tertiary" style={{ margin: 0 }}>
                 {walletShown ? 'Plus sales tax where it applies.' : 'Card, Apple Pay or Google Pay.'}
               </p>
-              {amountAllowed && (
+              {amountAllowed && walletPay && (
                 <Suspense fallback={null}>
                   <WalletPay
                     amount={amount}

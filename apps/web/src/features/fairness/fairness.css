@@ -346,7 +346,10 @@ button.ls-row:disabled {
 
 @media (prefers-reduced-motion: reduce) {
   .prf-copy {
-    transition: none;
+    transition: color var(--dur-fade) var(--ease-fade);
+  }
+  .prf-copy:active {
+    transform: none;
   }
 }
 

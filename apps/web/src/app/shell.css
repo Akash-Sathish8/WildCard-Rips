@@ -142,6 +142,11 @@
   line-height: 12px;
   font-weight: 500;
   letter-spacing: 0.1px;
+  /* The bar's most-tapped control answers the finger before the screen changes. */
+  transition: transform var(--dur-press) var(--ease-press);
+}
+.tab:active {
+  transform: scale(0.94);
 }
 .tab[aria-current='page'] {
   font-weight: 600;
@@ -316,8 +321,17 @@
     transform: translate(-50%, -8px);
   }
 }
+/* Reduce Motion: it still fades in, without the slide. */
+@keyframes offline-fade {
+  from {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .offline-pill {
-    animation: none;
+    animation: offline-fade var(--dur-fade) var(--ease-fade);
+  }
+  .tab:active {
+    transform: none;
   }
 }

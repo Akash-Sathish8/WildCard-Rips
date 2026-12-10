@@ -134,6 +134,12 @@ describe('Apple Pay deposits', () => {
     expect((await pay(owner, id, 'pq_1', 'pay_notatoken')).statusCode).toBe(400);
   });
 
+  it('tells the apps the wallet sheet is on (no quote is asked for otherwise)', async () => {
+    const p = await newPlayer();
+    const w = (await app.inject({ method: 'GET', url: '/wallet', headers: p.h() })).json();
+    expect(w.depositMethods).toEqual(['card', 'wallet']);
+  });
+
   it('web: quotes the amount before any deposit exists, then the deposit is charged at that quote', async () => {
     const p = await newPlayer();
     const q = await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: p.h(), payload: { amountCents: '5000' } });

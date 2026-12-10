@@ -181,14 +181,15 @@ struct PackDetailView: View {
                 SectionHeader(title: "Every item", trailing: "\(d.poolSize) in pool")
                 // Lazy: big pools run to hundreds of bottles, each with a photo.
                 let groups = OddsGroup.of(d.odds)
-                let rows = showAllOdds ? groups : Array(groups.prefix(6))
-                Group {
-                    if showAllOdds {
-                        LazyVStack(spacing: 0) { oddsRows(rows) }
-                    } else {
-                        // The first six, plain: a lazy stack here re-placed its rows forever at the
-                        // largest text size once the page lost its tab bar (main thread pinned).
-                        VStack(spacing: 0) { oddsRows(rows) }
+                // The first six, plain: a lazy stack here re-placed its rows forever at the largest
+                // text size once the page lost its tab bar (main thread pinned). "Show all" adds the
+                // rest below them (lazy: hundreds of photos), so the six stay put while the card grows.
+                VStack(spacing: 0) {
+                    oddsRows(Array(groups.prefix(6)))
+                    if showAllOdds && groups.count > 6 {
+                        Hairline().padding(.leading, 60)
+                        LazyVStack(spacing: 0) { oddsRows(Array(groups.dropFirst(6))) }
+                            .transition(.opacity)
                     }
                 }
                 .surfaceCard()

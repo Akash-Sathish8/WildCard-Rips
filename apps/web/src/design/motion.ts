@@ -19,6 +19,9 @@ export function cssLinear(curve: Curve, stops = STOPS): string {
   return `linear(${values.join(', ')})`;
 }
 
+/** --ease-fade over --dur-fade, for fades run from JS (WAAPI). test/motion.test.ts keeps it equal to tokens.css. */
+export const FADE = { duration: 200, easing: 'cubic-bezier(0, 0, 0.58, 1)' } as const;
+
 /** How long a curve runs, as a CSS time. */
 export const cssDuration = (curve: Curve) => `${Math.round(curve.duration * 1000)}ms`;
 

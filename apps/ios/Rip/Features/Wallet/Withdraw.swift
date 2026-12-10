@@ -33,8 +33,7 @@ struct WithdrawSheet: View {
                 Text(amount.formatted)
                     .font(.ripValue)
                     .foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText(value: Double(amount.value)))
-                    .animation(Motion.snappy, value: amount)
+                    // Typed, so no roll: digits that animate on every keystroke lag the typing.
                 Text("Up to \(withdrawable.formatted)").font(.ripSubheadline).foregroundStyle(Theme.textSecondary)
                 HStack {
                     Label(account?.label ?? "No bank added", systemImage: "building.columns")

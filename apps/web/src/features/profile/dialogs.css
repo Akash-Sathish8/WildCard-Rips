@@ -164,6 +164,17 @@
   }
   .dlg-bottom .action-sheet {
     max-width: 320px;
+  }
+  /* Centred, it leaves the way it came: a fade, not a drop off the bottom. */
+  .dlg-backdrop.dlg-bottom.leaving {
+    animation-duration: var(--dur-fade);
+  }
+  .dlg-backdrop.dlg-bottom.leaving .action-sheet {
+    animation: dlg-fade-out var(--dur-fade) var(--ease-fade) forwards;
+  }
+}
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .dlg-bottom .action-sheet {
     animation: dlg-pop var(--dur-standard) var(--spring-standard);
   }
 }

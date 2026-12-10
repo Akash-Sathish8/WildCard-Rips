@@ -260,6 +260,8 @@ export interface Wallet {
   withdrawalsEnabled: boolean;
   /** False while there's no payment processor: Add funds says it opens soon. Missing from older APIs (= open). */
   depositsEnabled?: boolean;
+  /** 'card' (hosted checkout) and, with Whop, 'wallet' (the one-tap Apple Pay / Google Pay sheet). */
+  depositMethods?: string[];
   /** How withdrawals are paid: 'whop' = to the bank saved here, sent at once; 'manual' = we send a bank transfer. */
   payoutMode?: string;
   /** Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet. */

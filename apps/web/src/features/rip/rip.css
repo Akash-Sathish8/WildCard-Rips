@@ -269,7 +269,7 @@
   transform: none;
   transition:
     opacity 200ms var(--ease-fade),
-    transform 520ms linear(0, 0.3 9%, 0.66 19%, 0.93 29%, 1.07 38%, 1.1 45%, 1.07 54%, 1.02 64%, 0.99 74%, 1);
+    transform var(--dur-bounce) var(--spring-bounce);
 }
 .decision-stamp.still {
   transform: none;
@@ -350,8 +350,8 @@
   opacity: 1;
   transform: none;
   transition:
-    opacity 380ms var(--spring-sheet),
-    transform 520ms linear(0, 0.3 9%, 0.66 19%, 0.93 29%, 1.07 38%, 1.1 45%, 1.07 54%, 1.02 64%, 0.99 74%, 1);
+    opacity var(--dur-fade) var(--ease-fade),
+    transform var(--dur-bounce) var(--spring-bounce);
 }
 .decision-verdict.still {
   transform: none;
@@ -379,9 +379,10 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  animation: rip-fade var(--dur-standard) var(--spring-standard);
+  animation: rip-fade var(--dur-fade) var(--ease-fade);
 }
 .decision-error {
+  animation: decision-error-in var(--dur-fade) var(--ease-fade);
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -428,6 +429,8 @@
   transition: transform 1s linear;
 }
 .sell-text {
+  /* Hands over to the spinner as quickly as a press answers. */
+  transition: opacity var(--dur-press) var(--ease-press);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -518,7 +521,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: rip-fade var(--dur-standard) var(--spring-standard);
+  animation: rip-fade var(--dur-fade) var(--ease-fade);
 }
 .outcome-card {
   position: relative;
@@ -705,4 +708,17 @@
 .outcome-share svg {
   width: 18px;
   height: 18px;
+}
+
+/* A refused decision: the message settles into place above the choices. */
+@keyframes decision-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .decision-error {
+    animation-name: rip-fade;
+  }
 }

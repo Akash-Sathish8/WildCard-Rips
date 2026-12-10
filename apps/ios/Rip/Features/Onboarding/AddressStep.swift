@@ -122,7 +122,6 @@ struct AddressStep: View {
         .brandNavigationTitle(title)
         // Always in a sheet: the one sheet header (inline), never a large title.
         .navigationBarTitleDisplayMode(.inline)
-        .animation(Motion.snappy, value: search.suggestions)
         .onboardingFooter {
             Button(saveTitle) { Task { await save() } }
                 .buttonStyle(.primary(loading: working))

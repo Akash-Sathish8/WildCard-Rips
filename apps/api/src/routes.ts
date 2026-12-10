@@ -730,7 +730,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
       // False while there's no processor: Add funds says it opens soon.
       depositsEnabled: depositsOpen(),
-      depositMethods: depositsOpen() ? ['card'] : [],
+      // 'wallet': the one-tap Apple Pay / Google Pay sheet (web asks for a quote only then).
+      depositMethods: depositsOpen() ? (deps.payments.quoteWallet && deps.payments.payWallet ? ['card', 'wallet'] : ['card']) : [],
       // How withdrawals are paid: 'whop' = to the bank saved in the app, sent automatically;
       // 'manual' = ops send a bank transfer (details by email).
       payoutMode: payouts.name,

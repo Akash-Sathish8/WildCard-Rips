@@ -256,7 +256,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         const keptCents = n(kept!.cents);
         io.out('');
         io.out(label);
-        io.out(`  GMV (packs opened)      ${usd(gmv)}  ${rips!.packs} packs, ${rips!.players} players`);
+        io.out(`  GMV (packs opened)      ${usd(gmv)}  ${rips!.packs} ${rips!.packs === 1 ? 'pack' : 'packs'}, ${rips!.players} ${rips!.players === 1 ? 'player' : 'players'}`);
         io.out(`  Sold back               ${usd(soldCents)}  ${sold!.count} bottles`);
         io.out(`  Kept (value at pull)    ${usd(keptCents)}  ${kept!.count} bottles in collections or shipped`);
         io.out(`  House kept              ${usd(gmv - soldCents - keptCents)}  GMV − sold back − kept bottles`);

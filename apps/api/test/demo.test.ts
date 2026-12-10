@@ -196,7 +196,7 @@ describe('demo accounts', () => {
     const withDemo = await run(['30', '--with-demo']);
     expect(withDemo).toContain('Last 30 days');
     const allTime = withDemo.slice(withDemo.indexOf('All time'));
-    expect(allTime).toContain(`  GMV (packs opened)      ${usd(gmv)}  ${pulls.length} packs, 1 players`);
+    expect(allTime).toContain(`  GMV (packs opened)      ${usd(gmv)}  ${pulls.length} packs, 1 player`);
     expect(allTime.some((l) => l.startsWith(`  Sold back               ${usd(sold)}`))).toBe(true);
     expect(allTime.some((l) => l.startsWith(`  House kept              ${usd(gmv - sold - kept)}`))).toBe(true);
   });

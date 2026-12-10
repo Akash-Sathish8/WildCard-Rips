@@ -3,6 +3,9 @@
  *
  *   pnpm --filter @rip/api ops <command> [args]   (prod: with OPS_URL + OPS_SECRET set, runs in the API)
  *
+ *   stats [days=7] [--with-demo]              the money: GMV (every pack opened, at its price), deposits, sell-backs,
+ *                                             withdrawals and what the house kept, for today, the last <days> and all time.
+ *                                             Demo accounts (play money) are left out unless --with-demo
  *   reports [days=30]                         recent user reports
  *   user:rename <username|email> <new>        rename a username (e.g. after a report)
  *   user:clear-username <username|email>      remove a username and make the collection private
@@ -64,6 +67,7 @@
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
+import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { rawRun, schema } from '@rip/db';
 import {
   assertNoHold,
@@ -199,6 +203,64 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'invite:revoke'(args) {
       need(args, 1, 'invite:revoke <email>');
       io.out((await revokeInvite(ctx, await adminActor(), args[0]!)) ? 'Revoked.' : 'No live invite for that email.');
+    },
+
+    async stats(args) {
+      const withDemo = args.includes('--with-demo');
+      const days = Number(args.find((a) => !a.startsWith('--')) ?? '7');
+      if (!Number.isInteger(days) || days < 1) throw new Error('stats [days=7] [--with-demo]');
+      const now = ctx.now?.() ?? new Date();
+      const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      const windows: [string, Date | null][] = [
+        ['Today (UTC)', startOfDay],
+        [`Last ${days} days`, new Date(now.getTime() - days * 86_400_000)],
+        ['All time', null],
+      ];
+      // Real money only: demo accounts play with $10,000 that was never paid in.
+      const real = (userId: SQLiteColumn) =>
+        withDemo ? undefined : sql`${userId} NOT IN (SELECT ${schema.users.id} FROM ${schema.users} WHERE ${schema.users.email} LIKE ${'%@' + DEMO_EMAIL_DOMAIN})`;
+      const since = (col: SQLiteColumn, from: Date | null) => (from ? gte(col, from) : undefined);
+      const n = (v: unknown) => BigInt(String(v ?? 0));
+
+      io.out(withDemo ? 'Including demo accounts (play money).' : 'Real money only (demo accounts left out).');
+      for (const [label, from] of windows) {
+        const [rips] = await db
+          .select({
+            packs: sql<number>`count(*)`,
+            gmv: sql<string>`coalesce(sum(${schema.pulls.priceCents}), 0)`,
+            players: sql<number>`count(distinct ${schema.pulls.userId})`,
+          })
+          .from(schema.pulls)
+          .where(and(since(schema.pulls.createdAt, from), real(schema.pulls.userId)));
+        // Sell-backs by when they were sold, kept bottles by when they were pulled.
+        const [sold] = await db
+          .select({ count: sql<number>`count(*)`, cents: sql<string>`coalesce(sum(${schema.pulls.soldForCents}), 0)` })
+          .from(schema.pulls)
+          .where(and(eq(schema.pulls.status, 'sold'), since(schema.pulls.soldAt, from), real(schema.pulls.userId)));
+        const [kept] = await db
+          .select({ count: sql<number>`count(*)`, cents: sql<string>`coalesce(sum(${schema.pulls.fmvAtRevealCents}), 0)` })
+          .from(schema.pulls)
+          .where(and(sql`${schema.pulls.status} <> 'sold'`, since(schema.pulls.createdAt, from), real(schema.pulls.userId)));
+        const [dep] = await db
+          .select({ count: sql<number>`count(*)`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
+          .from(schema.deposits)
+          .where(and(eq(schema.deposits.status, 'succeeded'), since(schema.deposits.createdAt, from), real(schema.deposits.userId)));
+        const [wd] = await db
+          .select({ count: sql<number>`count(*)`, cents: sql<string>`coalesce(sum(${schema.withdrawals.amountCents}), 0)` })
+          .from(schema.withdrawals)
+          .where(and(eq(schema.withdrawals.status, 'paid'), since(schema.withdrawals.createdAt, from), real(schema.withdrawals.userId)));
+        const gmv = n(rips!.gmv);
+        const soldCents = n(sold!.cents);
+        const keptCents = n(kept!.cents);
+        io.out('');
+        io.out(label);
+        io.out(`  GMV (packs opened)      ${usd(gmv)}  ${rips!.packs} packs, ${rips!.players} players`);
+        io.out(`  Sold back               ${usd(soldCents)}  ${sold!.count} bottles`);
+        io.out(`  Kept (value at pull)    ${usd(keptCents)}  ${kept!.count} bottles in collections or shipped`);
+        io.out(`  House kept              ${usd(gmv - soldCents - keptCents)}  GMV − sold back − kept bottles`);
+        io.out(`  Deposits                ${usd(n(dep!.cents))}  ${dep!.count}`);
+        io.out(`  Withdrawals paid        ${usd(n(wd!.cents))}  ${wd!.count}`);
+      }
     },
 
     async reports([days = '30']) {

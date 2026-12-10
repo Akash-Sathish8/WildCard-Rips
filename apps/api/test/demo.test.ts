@@ -175,4 +175,29 @@ describe('demo accounts', () => {
     await ops['demo:list']!([]);
     expect(out.at(-1)).toContain('1 demo account(s)');
   });
+
+  it('ops stats leaves play money out of GMV, and counts it exactly with --with-demo', async () => {
+    const run = async (args: string[]) => {
+      const lines: string[] = [];
+      const ops = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (...p) => void lines.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+      await ops.stats!(args);
+      return lines;
+    };
+    const realOnly = await run([]);
+    expect(realOnly[0]).toContain('Real money only');
+    expect(realOnly.filter((l) => l.includes('GMV (packs opened)'))).toEqual(Array(3).fill('  GMV (packs opened)      $0.00  0 packs, 0 players'));
+
+    const pulls = await handle.db.select().from(schema.pulls);
+    expect(pulls.length).toBeGreaterThan(0);
+    const usd = (v: bigint) => `$${(Number(v) / 100).toFixed(2)}`;
+    const gmv = pulls.reduce((a, p) => a + p.priceCents, 0n);
+    const sold = pulls.filter((p) => p.status === 'sold').reduce((a, p) => a + (p.soldForCents ?? 0n), 0n);
+    const kept = pulls.filter((p) => p.status !== 'sold').reduce((a, p) => a + p.fmvAtRevealCents, 0n);
+    const withDemo = await run(['30', '--with-demo']);
+    expect(withDemo).toContain('Last 30 days');
+    const allTime = withDemo.slice(withDemo.indexOf('All time'));
+    expect(allTime).toContain(`  GMV (packs opened)      ${usd(gmv)}  ${pulls.length} packs, 1 players`);
+    expect(allTime.some((l) => l.startsWith(`  Sold back               ${usd(sold)}`))).toBe(true);
+    expect(allTime.some((l) => l.startsWith(`  House kept              ${usd(gmv - sold - kept)}`))).toBe(true);
+  });
 });

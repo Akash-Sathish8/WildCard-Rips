@@ -47,7 +47,8 @@ describe('Whop checkout', () => {
       metadata: { deposit_id: 'dep-1', user_id: 'user-1' },
       redirect_url: 'https://app.example.com/wallet/return',
       payment_method_configuration: { enabled: ['card', 'apple_pay', 'google_pay'], disabled: [], include_platform_defaults: false },
-      variant: { billing_type: 'one_time', release_method: 'buy_now', currency: 'usd', initial_price: 25.5 },
+      // Tax-inclusive: the player pays exactly the amount, we eat the sales tax.
+      variant: { billing_type: 'one_time', release_method: 'buy_now', currency: 'usd', initial_price: 25.5, override_tax_type: 'inclusive' },
     });
     await payments.createPayment({ depositId: 'dep-2', userId: 'user-1', amount: 1000n, payer, client: 'app' });
     expect((requests[1]!.body as { redirect_url: string }).redirect_url).toBe('wildcardrips://wallet/return');
@@ -59,7 +60,7 @@ describe('Whop checkout', () => {
     expect(requests[0]!.url).toBe('https://api.whop.com/api/v1/checkout_configurations');
   });
 
-  it('Apple Pay: quotes the deposit with tax at home, then charges the token at that quote', async () => {
+  it('Apple Pay: quotes the deposit (tax inside the price) at home, then charges the token at that quote', async () => {
     const home: Payer = { ...payer, address: { line1: '1 Main St', city: 'Chapel Hill', region: 'NC', postalCode: '27514', country: 'US' } };
     const { requests, doFetch } = fakeFetch((r) =>
       path(r) === '/payment_quotes'
@@ -69,7 +70,7 @@ describe('Whop checkout', () => {
     const payments = whopPayments(cfg(doFetch));
     expect(await payments.quoteWallet!({ amount: 1000n, payer: home })).toEqual({ quoteId: 'pq_1', totalCents: 1060n, sheet: { accountId: 'biz_ours', environment: 'sandbox' } });
     const where = { name: 'Ann Bee', line1: '1 Main St', city: 'Chapel Hill', state: 'NC', postal_code: '27514', country: 'US' };
-    const variant = { title: 'Wildcard balance', billing_type: 'one_time', currency: 'usd', initial_price: 10 };
+    const variant = { title: 'Wildcard balance', billing_type: 'one_time', currency: 'usd', initial_price: 10, override_tax_type: 'inclusive' };
     expect(requests[0]!.body).toMatchObject({ account_id: 'biz_ours', variant, shipping_address: where });
 
     const paid = await payments.payWallet!({ depositId: 'dep-1', userId: 'user-1', amount: 1000n, payer: home, quoteId: 'pq_1', confirmationToken: 'ctok_abc' });

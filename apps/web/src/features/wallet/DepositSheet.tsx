@@ -247,7 +247,7 @@ function DepositBody({
         <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>{paying ? 'Close' : 'Cancel'}</GlassButton>} />
         <div className="ios-sheet-body deposit-checkout">
           <p className="t-subheadline secondary" style={{ margin: 0 }}>
-            {formatMoney(amount)} to your balance, plus sales tax where it applies.
+            {formatMoney(amount)} to your balance.
           </p>
           <Suspense
             fallback={
@@ -351,9 +351,11 @@ function DepositBody({
             </>
           ) : (
             <>
-              <p className="t-footnote tertiary" style={{ margin: 0 }}>
-                {walletShown ? 'Plus sales tax where it applies.' : 'Card, Apple Pay or Google Pay.'}
-              </p>
+              {!walletShown && (
+                <p className="t-footnote tertiary" style={{ margin: 0 }}>
+                  Card, Apple Pay or Google Pay.
+                </p>
+              )}
               {amountAllowed && walletPay && (
                 <Suspense fallback={null}>
                   <WalletPay

@@ -29,7 +29,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
    - money transmission (balances plus payouts to players' banks);
    - NC G.S. 14-306.4 and other states' sweepstakes and gambling law;
    - the player-chosen Steady / Classic / Wild risk level;
-   - sales tax on bottles (Whop adds and remits sales tax on deposits).
+   - sales tax on bottles (Whop collects and remits sales tax on deposits; since 12/10 deposits are tax-inclusive, so Wildcard bears it, ~7% in NC).
 
    Any of these can force blocking states or changing the product.
 8. **Inventory isn't real yet.** The bottles behind each pack's pool aren't bought or stored. There's no authentication process for incoming stock, and the photos aren't licensed.

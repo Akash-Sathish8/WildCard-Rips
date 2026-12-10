@@ -389,9 +389,6 @@ struct DepositSheet: View {
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
                 } else if applePayReady {
-                    Text("Plus sales tax where it applies.")
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.textSecondary)
                     // Apple's own button; Whop's request opens the sheet.
                     PayWithApplePayButton(.plain) { Task { await payWithApplePay() } }
                         .payWithApplePayButtonStyle(.white)
@@ -403,7 +400,7 @@ struct DepositSheet: View {
                         .buttonStyle(.secondary)
                         .disabled(working || !amountAllowed)
                 } else {
-                    Text("Card, Apple Pay or Google Pay. Plus sales tax where it applies.")
+                    Text("Card, Apple Pay or Google Pay.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await submit() } }
@@ -501,7 +498,7 @@ struct DepositSheet: View {
         Task { if payingByApplePay { await payWithApplePay() } else { await submit() } }
     }
 
-    /// Apple Pay: the deposit as for the card, priced with tax by Whop, paid in Whop's Apple Pay
+    /// Apple Pay: the deposit as for the card, priced by Whop (tax inside the price), paid in Whop's Apple Pay
     /// sheet, then credited by Whop's webhook like any deposit.
     private func payWithApplePay() async {
         payingByApplePay = true

@@ -516,7 +516,21 @@ struct DepositSheet: View {
                 return
             }
             let depositId = res.deposit.id
-            let quote = try await app.api.applePayQuote(depositId: depositId)
+            let quote: ApplePayQuote
+            do {
+                quote = try await app.api.applePayQuote(depositId: depositId)
+            } catch {
+                // Whop can't price the sheet right now: the hosted checkout (which takes Apple Pay
+                // too) pays this same deposit instead.
+                if let link = res.checkoutUrl, let url = URL(string: link) {
+                    openedCheckouts.insert(depositId)
+                    checkout = Checkout(url: url, depositId: depositId)
+                    working = false
+                } else {
+                    fail("Apple Pay isn't available right now. Pay by card.")
+                }
+                return
+            }
             let request = WhopPaymentRequest(
                 accountID: quote.accountId,
                 charge: .amount(minorUnits: Int(quote.totalCents.value), currency: .usd),

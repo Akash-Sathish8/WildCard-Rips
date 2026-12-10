@@ -111,6 +111,27 @@ export default function WalletView() {
     void load();
   }, [load, holdingsVersion]);
 
+  // Back from Whop's ID page (another tab): read the wallet again, and say so when the check passed.
+  const kycBefore = useRef(wallet?.kycStatus);
+  useEffect(() => {
+    const prev = kycBefore.current;
+    kycBefore.current = wallet?.kycStatus;
+    if (prev === 'pending' && wallet?.kycStatus === 'verified') setIdMessage('You’re verified. Tap Withdraw to add your bank.');
+    if (prev === 'pending' && wallet?.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
+  }, [wallet?.kycStatus]);
+  useEffect(() => {
+    if (wallet?.kycStatus !== 'pending') return;
+    const back = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+    };
+  }, [wallet?.kycStatus, load]);
+
   const withdrawable: Cents = wallet ? cents(wallet.withdrawableCents) : 0n;
   const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
 
@@ -138,7 +159,8 @@ export default function WalletView() {
         break;
       default:
         if (session.verificationUrl) openHosted(session.verificationUrl);
-        else setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
+        else if (wallet?.kycMode === 'manual') setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
+        else setIdMessage('We’re checking your ID. Usually a few minutes.');
     }
     await load();
   };
@@ -160,12 +182,11 @@ export default function WalletView() {
       switch (wallet?.kycStatus ?? 'none') {
         case 'none':
         case 'rejected':
-          // People check IDs by email: nothing to type here.
           if (wallet?.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
           else await checkIdentity();
           return;
         case 'pending':
-          // Still waiting on the email check.
+          // Not finished: Whop's page again (or, checked by hand, the email copy).
           await checkIdentity();
           return;
         case 'verified':

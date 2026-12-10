@@ -38,7 +38,8 @@ export const API_ENV: Record<string, string> = {
   EMAIL_PROVIDER: 'console',
   PAYMENTS_PROVIDER: 'fake',
   PAYOUTS_PROVIDER: 'fake',
-  WITHDRAWALS_ENABLED: 'false',
+  // On, as in production; the fake ID check passes at once and fake payouts wait for ops.
+  WITHDRAWALS_ENABLED: 'true',
   // Bottle photos from the e2e web server (its dev-only /dev-img route), as in production.
   IMAGE_BASE_URL: `${WEB_URL}/dev-img/bottles`,
   // The seeded admin; the ops CLI acts as it.

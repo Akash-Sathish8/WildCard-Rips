@@ -88,6 +88,18 @@ struct WalletView: View {
             .brandNavigationTitle("Wallet")
             .refreshable { await load() }
             .task(id: app.holdingsVersion) { await load() }
+            // Back from Whop's ID page (Safari): read the wallet again, and say so when the check passed.
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active, wallet?.kycStatus == .pending else { return }
+                Task {
+                    await load()
+                    switch wallet?.kycStatus {
+                    case .verified?: idMessage = "You're verified. Tap Withdraw to add your bank."
+                    case .rejected?: idMessage = "We couldn't verify your ID. Contact support and we'll sort it out."
+                    default: break
+                    }
+                }
+            }
             .task { if Demo.sheet == "deposit", Demo.once("wallet-deposit") { depositing = true } }
             .sheet(isPresented: $depositing, onDismiss: { Task { await load() } }) {
                 DepositSheet()
@@ -113,6 +125,7 @@ struct WalletView: View {
     }
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("wallet.filter") private var filter: WalletActivity.Filter = .all
     @State private var selected: WalletTransaction?
     @State private var withdrawing = false
@@ -176,7 +189,7 @@ struct WalletView: View {
                 idMessage = "We couldn't verify your ID. Contact support and we'll sort it out."
                 return
             case .none, .pending:
-                // People check IDs by email: the first call starts it, later ones see where it stands.
+                // The first call starts the check; later ones reopen Whop's page or see where it stands.
                 try await checkIdentity()
                 return
             case .verified:
@@ -215,8 +228,10 @@ struct WalletView: View {
         default:
             if let link = session.verificationUrl, let url = URL(string: link) {
                 openURL(url)
-            } else {
+            } else if wallet?.kycMode == "manual" {
                 idMessage = "Thanks. We'll email you to check your ID before your first withdrawal."
+            } else {
+                idMessage = "We're checking your ID. Usually a few minutes."
             }
         }
         await load()

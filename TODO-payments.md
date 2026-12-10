@@ -102,6 +102,10 @@
   API (`npx -y wrangler@4.156.0 secret list` in apps/api/deploy).
 - [ ] Close the Stripe sandbox accounts ("Wildcard Rips" `acct_1Ua5ZR1CK1Js6UsH`, old
   `acct_1TGs94BJbhiRrGiv`) and revoke the Stripe Apple Pay certificate on `merchant.dev.akash.Rip`.
+- [ ] Shelved 2026-12-10 (Akash): deposit bonus paid as site credit that is never withdrawable
+  (Robby's idea). Open when it comes back: size and which deposits (a setting, default off), and
+  whether wins with credit stay credit (strict: sell-backs of credit-bought packs pay credit) or
+  turn to cash after one play (then the bonus is cash paid out).
 
 ## Code
 - `apps/api/src/whop.ts`: the Whop client, deposits provider, payouts provider, webhook check.

@@ -211,7 +211,7 @@ struct CollectionItemSheet: View {
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 
                     VStack(spacing: 10) {
-                        Text("Sell back: \(Rules.sellBackSchedule) Shipping is free on \(app.noun(for: pull.item.categoryId).many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Rules.shippingFee.formatted).")
+                        Text("Sell back: \(Rules.sellBackSchedule) Shipping is free on \(app.noun(for: pull.item.categoryId).many) worth over \(Shipping.freeOver.formattedCompact), otherwise \(Rules.shippingFee.formatted).")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)

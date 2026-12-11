@@ -5,8 +5,8 @@ import Foundation
 enum Rules {
     /// The full-value window the Sell button's light band drains over (the server's 2 minutes).
     static let fullValueWindow: TimeInterval = 120
-    /// Shipping is free on items worth this much or more.
-    static let freeShippingFrom = Cents(10_000)
+    /// Shipping is free on items worth more than this.
+    static let freeShippingOver = Cents(10_000)
     /// Otherwise, ground shipping from the balance.
     static let shippingFee = Cents(999)
 
@@ -29,6 +29,6 @@ enum Rules {
 
     /// "Free shipping" or "$9.99 shipping" for an item of this value.
     static func shippingLabel(value: Cents) -> String {
-        value >= freeShippingFrom ? "Free shipping" : "\(shippingFee.formatted) shipping"
+        value > freeShippingOver ? "Free shipping" : "\(shippingFee.formatted) shipping"
     }
 }

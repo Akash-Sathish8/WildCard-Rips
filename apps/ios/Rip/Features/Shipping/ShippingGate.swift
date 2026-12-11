@@ -9,7 +9,7 @@ enum Shipping {
     }
 
     static let isOpen = true
-    static let freeFrom = Rules.freeShippingFrom
+    static let freeOver = Rules.freeShippingOver
 }
 
 /// Ship one bottle: the address the first time (with who it goes to), then the fee and "Ship it".
@@ -113,7 +113,7 @@ struct ShipSheet: View {
                     .surfaceCard()
 
                     Text((quote.feeCents == .zero ? "" : "Paid from your balance. ")
-                         + "Free on \(app.noun.many) worth \(Shipping.freeFrom.formattedCompact) or more."
+                         + "Free on \(app.noun.many) worth over \(Shipping.freeOver.formattedCompact)."
                          + (quote.hazmat == true ? " Ground shipping." : ""))
                         .font(.ripFootnote).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
 

@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { TERMS_VERSION, ageOn, parseDate } from '../src/profile';
 import { normalizeUsername } from '../src/community';
-import { cloudflareClientIp, cloudflareGeoProvider, fakePayments, headerGeoProvider, resendEmailSender } from '../src/providers';
+import { EmailUnavailable, cloudflareClientIp, cloudflareGeoProvider, fakePayments, headerGeoProvider, resendEmailSender } from '../src/providers';
 import { loadEnv } from '../src/env';
 import { buildRegistry } from '../src/registry';
 import { APPLE_WEB_AUD, fakeAppleTokens, testIdentity } from './identity-keys';
@@ -690,6 +690,39 @@ describe('Production wiring', () => {
 
     const failing = (async () => new Response('nope', { status: 422 })) as typeof fetch;
     await expect(resendEmailSender('re_key', 'x@y.z', failing).sendLoginCode('a@b.co', '123456')).rejects.toThrow(/Resend error 422/);
+
+    // A busy or unreachable Resend is tried once more; still failing, the sender says EMAIL_UNAVAILABLE.
+    let calls = 0;
+    const flaky = (async () => (++calls === 1 ? new Response('slow down', { status: 429 }) : new Response('{"id":"2"}', { status: 200 }))) as typeof fetch;
+    await resendEmailSender('re_key', 'x@y.z', flaky, 0).sendLoginCode('a@b.co', '123456');
+    expect(calls).toBe(2);
+    const down = (async () => {
+      throw new TypeError('fetch failed');
+    }) as typeof fetch;
+    await expect(resendEmailSender('re_key', 'x@y.z', down, 0).sendLoginCode('a@b.co', '123456')).rejects.toMatchObject({ code: 'EMAIL_UNAVAILABLE' });
+  });
+
+  it('answers 503 EMAIL_UNAVAILABLE (not 500) when the code email cannot be sent', async () => {
+    const down = await buildApp({
+      ctx,
+      geo: headerGeoProvider,
+      payments: fakePayments,
+      email: {
+        name: 'down',
+        async sendLoginCode() {
+          throw new EmailUnavailable('Resend unreachable');
+        },
+      },
+      identity: ids.verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: false,
+      emailAuthPerIp: 1000,
+      logger: false,
+    });
+    const res = await down.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email: 'email-down@b.co', password: PASSWORD } });
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error.code).toBe('EMAIL_UNAVAILABLE');
+    await down.close();
   });
 
   it('refuses to boot in production without real providers', () => {

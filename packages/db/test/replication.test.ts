@@ -368,3 +368,26 @@ async function outsideCount(db: Db) {
   const [r] = await rawAll<{ n: number }>(db, sql`SELECT count(*) AS n FROM users`);
   return r!.n;
 }
+
+describe('the writer queue', () => {
+  it('refuses at once when the queue ahead cannot clear before the timeout, and counts it', async () => {
+    const d1 = new FakeD1();
+    const h = await boot(d1);
+    const rt = h.runtime;
+    rt.busyTimeoutMs = 200;
+    const hold = (ms: number) => inTransaction(h.db, () => new Promise((r) => setTimeout(r, ms)));
+    await hold(80); // teaches the runtime a transaction holds the writer ~80 ms
+    const queued = [hold(80), hold(80), hold(80), hold(80)].map((p) => p.then(() => 'ok', (e: Error) => e.constructor.name));
+    const started = Date.now();
+    const late = await hold(10).then(() => 'ok', (e: Error) => e.constructor.name);
+    expect(late).toBe('DbBusy');
+    expect(Date.now() - started).toBeLessThan(50);
+    await Promise.all(queued);
+    const stats = rt.takeStats();
+    expect(stats.busy).toBeGreaterThanOrEqual(1);
+    expect(stats.transactions).toBeGreaterThanOrEqual(2);
+    expect(stats.queuedMax).toBeGreaterThanOrEqual(3);
+    expect(rt.takeStats().transactions).toBe(0);
+    await h.close();
+  });
+});

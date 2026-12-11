@@ -54,6 +54,10 @@ export interface AppDeps {
   /** Development only: allow the X-Dev-Region header through CORS. */
   devRegionHeader?: boolean;
   logger?: boolean;
+  /** pino level ('info' logs a line per request; production uses 'warn': errors and slow requests). */
+  logLevel?: string;
+  /** Per-request counters for the once-a-minute metrics line. */
+  metrics?: { record(status: number, ms: number): void };
   /** Scheduled jobs (POST /internal/jobs/tick with X-Job-Secret). Absent: the route doesn't exist. */
   jobs?: { secret: string; tick: () => Promise<unknown> };
   /** The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. */
@@ -78,9 +82,21 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     logger:
       deps.logger === false
         ? false
-        : { redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', `req.headers["${ORIGIN_SECRET_HEADER}"]`] },
+        : { level: deps.logLevel ?? 'info', redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', `req.headers["${ORIGIN_SECRET_HEADER}"]`] },
+    // One line per request is a lot under load; the hook below logs only failures and slow requests.
+    disableRequestLogging: true,
     bodyLimit: 64 * 1024,
   }).withTypeProvider<ZodTypeProvider>();
+
+  app.addHook('onResponse', async (req, reply) => {
+    const ms = reply.elapsedTime;
+    deps.metrics?.record(reply.statusCode, ms);
+    if (reply.statusCode >= 500 || ms > 1000) {
+      req.log.warn({ method: req.method, path: req.url.split('?')[0], status: reply.statusCode, ms: Math.round(ms) }, reply.statusCode >= 500 ? 'request failed' : 'slow request');
+    } else {
+      req.log.info({ method: req.method, path: req.url.split('?')[0], status: reply.statusCode, ms: Math.round(ms) }, 'request');
+    }
+  });
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -155,8 +171,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // reloading: busy, not broken. Nothing was committed.
     const dbCode = dbErrorCode(err);
     if (dbCode === 'DB_BUSY' || dbCode === 'DB_FATAL') {
-      req.log.warn({ dbCode, err }, 'database busy');
+      req.log.warn({ dbCode, message: (err as Error).message }, 'database busy');
       return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again in a moment.'));
+    }
+    if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') {
+      req.log.error({ message: (err as Error).message }, 'email provider unavailable');
+      return reply.status(503).send(errorBody('EMAIL_UNAVAILABLE', "We couldn't send the email just now. Try again in a minute."));
     }
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
@@ -172,6 +192,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Per-route limits only (routes opt in with `config.rateLimit`), answered in the contract's envelope.
   await app.register(rateLimit, {
     global: false,
+    // Keys kept per limit (an LRU): past this, the oldest are forgotten and their counts reset.
+    // The default 5,000 is under one busy launch hour of distinct IPs and emails.
+    cache: 100_000,
     errorResponseBuilder: () => new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.'),
   });
 

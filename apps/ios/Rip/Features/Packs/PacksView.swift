@@ -23,6 +23,7 @@ struct PacksView: View {
 
     /// The Vault tab is on for this viewer (GET /packs -> features).
     @State private var vaultFeature = false
+    @State private var loading: Task<Void, Never>?
     /// `packs.shelf` value for the Vault tab, and the unisex shelf id it folds in.
     static let vault = "vault"
 
@@ -228,7 +229,20 @@ struct PacksView: View {
         path.append(pack.id)
     }
 
+    /// Loads the shelves; a second caller while a load is running (the two `.task`s at launch,
+    /// a pull to refresh) waits for that one instead of asking the API again.
     private func load() async {
+        if let inFlight = loading {
+            await inFlight.value
+            return
+        }
+        let task = Task { await fetch() }
+        loading = task
+        await task.value
+        loading = nil
+    }
+
+    private func fetch() async {
         do {
             async let categories: Void = app.loadCategories(force: !packs.isEmpty)
             let response = try await app.api.packsWithFeatures()

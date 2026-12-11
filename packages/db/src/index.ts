@@ -12,7 +12,7 @@ export type { Db };
 export type Tx = Db;
 /** Anything that can run queries. */
 export type DbOrTx = Db;
-export { DbBusy, LedgerUnbalanced, inTransaction, rawAll, rawRun, runtimeOf, Runtime } from './runtime';
+export { DbBusy, LedgerUnbalanced, inTransaction, rawAll, rawRun, runtimeOf, Runtime, type WriterStats } from './runtime';
 export { D1Rejected, D1Replicator, NotApplied, ReplicationFatal, type D1Transport, type Replicator, type Statement } from './replication';
 export { NOW_MS, UUID_SQL } from './schema';
 export { gatewayTransport } from './gateway-client';

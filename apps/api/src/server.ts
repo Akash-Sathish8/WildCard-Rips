@@ -20,6 +20,8 @@ import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { checkWebhookCoverage } from './deposit-credit';
 import { openDatabase, verifyDatabase } from './database';
 import { opsRunner } from './ops/run';
+import { RequestMetrics, startMetricsLog } from './metrics';
+import { runtimeOf } from '@rip/db';
 
 const env = loadEnv();
 function alertSink() {
@@ -54,8 +56,13 @@ const activePayments =
 const payouts =
   env.PAYOUTS_PROVIDER === 'whop' ? whopPayouts(whop!, dbPayoutMethodStore(ctx)) : env.PAYOUTS_PROVIDER === 'manual' ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL! }) : fakePayouts;
 
+const metrics = new RequestMetrics();
+startMetricsLog(metrics, () => runtimeOf(db).takeStats());
+
 const app = await buildApp({
   ctx,
+  logLevel: env.LOG_LEVEL,
+  metrics,
   geo: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareGeoProvider(env.ORIGIN_SECRET!) : headerGeoProvider,
   originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
   clientIp: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareClientIp : undefined,

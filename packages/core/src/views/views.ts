@@ -365,14 +365,41 @@ async function computePackSummaries(ctx: CoreContext): Promise<CatalogEntry[]> {
   });
 }
 
+type PackDetailBase = { categoryId: string; detail: Omit<PackDetailDto, 'fairness'> } | null;
+const detailCache = new WeakMap<object, Map<string, { expires: number; value: Promise<PackDetailBase> }>>();
+
+/**
+ * A pack page minus the viewer's own fairness state: the same for everyone, so (like the shelves)
+ * one build serves every viewer for catalogCacheMs. A pool can be 400+ products; building its cards
+ * and odds on every view was the API's most expensive read. Single-flight per pack.
+ */
+async function packDetailBase(ctx: CoreContext, packId: string): Promise<PackDetailBase> {
+  const ttl = ctx.catalogCacheMs ?? 0;
+  if (ttl <= 0) return computePackDetailBase(ctx, packId);
+  let byPack = detailCache.get(ctx.db);
+  if (!byPack) detailCache.set(ctx.db, (byPack = new Map()));
+  const now = Date.now();
+  const hit = byPack.get(packId);
+  if (hit && hit.expires > now) return hit.value;
+  if (byPack.size > 500) for (const [k, v] of byPack) if (v.expires <= now) byPack.delete(k);
+  const value = computePackDetailBase(ctx, packId);
+  byPack.set(packId, { expires: now + ttl, value });
+  value.catch(() => byPack.delete(packId));
+  return value;
+}
+
 export async function getPackDetail(ctx: CoreContext, packId: string, userId: string | null, opts: { region?: string | null } = {}): Promise<PackDetailDto> {
-  const [pack] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
-  if (!pack || (pack.status !== 'active' && pack.status !== 'paused')) {
-    throw new DomainError('NOT_FOUND', 'Pack not found');
-  }
+  const base = await packDetailBase(ctx, packId);
+  if (!base) throw new DomainError('NOT_FOUND', 'Pack not found');
   // A hidden category's packs don't exist for this viewer, even by a direct link.
   const enabled = await enabledCategoriesFor(ctx, opts.region ?? null, userId);
-  if (!enabled.some((c) => c.id === pack.categoryId)) throw new DomainError('NOT_FOUND', 'Pack not found');
+  if (!enabled.some((c) => c.id === base.categoryId)) throw new DomainError('NOT_FOUND', 'Pack not found');
+  return { ...base.detail, fairness: userId ? fairnessStateDto(await getActiveSeed(ctx, userId)) : null };
+}
+
+async function computePackDetailBase(ctx: CoreContext, packId: string): Promise<PackDetailBase> {
+  const [pack] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
+  if (!pack || (pack.status !== 'active' && pack.status !== 'paused')) return null;
   const pool = (await loadPools(ctx.db, [pack.id])).get(pack.id) ?? [];
   const summary = summarize(ctx, pack, pool);
   const { totalWeight, rows } = oddsFor(pool);
@@ -389,15 +416,15 @@ export async function getPackDetail(ctx: CoreContext, packId: string, userId: st
     }))
     .sort((a, b) => (b.fmv > a.fmv ? 1 : b.fmv < a.fmv ? -1 : 0))
     .map(({ fmv: _fmv, ...row }) => row);
-  return {
+  const detail: Omit<PackDetailDto, 'fairness'> = {
     ...summary,
     totalWeight: totalWeight.toString(),
     evBand: { targetBps: pack.targetEvBps, lowBps: pack.evBandLowBps, highBps: pack.evBandHighBps },
     odds,
     rarityOdds: rarityOddsOf(pack, pool),
     rarityOddsBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? rarityOddsOf(pack, levelPools[level]) : null])) as Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>,
-    fairness: userId ? fairnessStateDto(await getActiveSeed(ctx, userId)) : null,
   };
+  return { categoryId: pack.categoryId, detail };
 }
 
 // ---------------------------------------------------------------------------

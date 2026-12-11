@@ -198,7 +198,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   };
   // One IP cycling through many addresses: bounds emails sent, argon2 work and code guesses.
   // In-memory, so per instance; move to Redis if the API ever runs more than one.
-  const emailAuthPerIp = deps.emailAuthPerIp ?? 30;
+  // 100, not 30: a launch event or a dorm signs many players up from one campus or carrier IP;
+  // the per-email caps still bound what any one address gets.
+  const emailAuthPerIp = deps.emailAuthPerIp ?? 100;
   const ipLimit = (name: string) => {
     const limiter = app.createRateLimit({ max: emailAuthPerIp, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${limitIp(req)}` });
     return async (req: FastifyRequest) => {

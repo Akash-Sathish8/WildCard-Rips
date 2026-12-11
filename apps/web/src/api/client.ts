@@ -76,7 +76,29 @@ interface SendOptions {
   signal?: AbortSignal;
 }
 
+/** Retries for a keyed write the server was too busy for (or the network dropped). */
+const BUSY_RETRIES = 2;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A write with an idempotency key is safe to send again with the same key and body: the server
+ * either does it once or replays what it already did. So when the API is busy (503) or the
+ * connection drops, try again a moment later (with jitter, so a crowd doesn't retry in step)
+ * before showing an error.
+ */
 async function send<T>(method: string, path: string, opts: SendOptions = {}): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await sendOnce<T>(method, path, opts);
+    } catch (err) {
+      const busy = err instanceof ApiError && (err.status === 503 || err.code === 'NETWORK');
+      if (!busy || !opts.idempotencyKey || attempt >= BUSY_RETRIES || opts.signal?.aborted) throw err;
+      await sleep((attempt + 1) * (300 + Math.random() * 600));
+    }
+  }
+}
+
+async function sendOnce<T>(method: string, path: string, opts: SendOptions = {}): Promise<T> {
   // A read goes as a plain credentialed GET: no header of ours, so no CORS preflight (a round
   // trip before every new URL), and the page's preloads of /me and /packs (deploy/worker.ts)
   // match it. The API decides nothing on X-Rip-Client for a read; every write still says it.

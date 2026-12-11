@@ -176,15 +176,37 @@ export function consoleEmailSender(log: (msg: string) => void): EmailSender {
   };
 }
 
-/** Resend's REST API. `from` must be on a domain verified in Resend, e.g. "WildCard <login@wildcard.example.com>". */
-export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch): EmailSender {
+/** The email provider couldn't take the email (down, over quota, too slow): the API answers 503. */
+export class EmailUnavailable extends Error {
+  readonly code = 'EMAIL_UNAVAILABLE';
+}
+
+/**
+ * Resend's REST API. `from` must be on a domain verified in Resend, e.g. "WildCard <login@wildcard.example.com>".
+ * Each send waits at most 8 s and is tried once more after a 429, a 5xx or a dropped connection.
+ */
+export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch, retryDelayMs = 1_000): EmailSender {
+  const attempt = async (to: string, subject: string, text: string): Promise<{ ok: true } | { ok: false; retry: boolean; why: string }> => {
+    try {
+      const res = await doFetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', 'idempotency-key': `${to}:${subject}:${Math.floor(Date.now() / 60_000)}` },
+        body: JSON.stringify({ from, to: [to], subject, text }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (res.ok) return { ok: true };
+      return { ok: false, retry: res.status === 429 || res.status >= 500, why: `Resend error ${res.status}: ${(await res.text()).slice(0, 200)}` };
+    } catch (err) {
+      return { ok: false, retry: true, why: `Resend unreachable: ${(err as Error).message}` };
+    }
+  };
   const send = async (to: string, subject: string, text: string) => {
-    const res = await doFetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], subject, text }),
-    });
-    if (!res.ok) throw new Error(`Resend error ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    let r = await attempt(to, subject, text);
+    if (!r.ok && r.retry) {
+      await new Promise((done) => setTimeout(done, retryDelayMs));
+      r = await attempt(to, subject, text);
+    }
+    if (!r.ok) throw new EmailUnavailable(r.why);
   };
   return {
     name: 'resend',

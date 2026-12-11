@@ -52,6 +52,11 @@ class Mutex {
   private held = false;
   private readonly waiting: Array<{ grant: () => void; timer: ReturnType<typeof setTimeout> }> = [];
 
+  /** How many are queued behind the current holder. */
+  get queued(): number {
+    return this.waiting.length;
+  }
+
   acquire(timeoutMs: number): Promise<() => void> {
     if (!this.held) {
       this.held = true;
@@ -95,6 +100,21 @@ export interface RuntimeOptions {
   onFatal?: (err: Error) => void;
 }
 
+/** Writer counters since the last `takeStats()` (the API logs them once a minute). */
+export interface WriterStats {
+  /** Transactions that held the writer. */
+  transactions: number;
+  /** Total and longest time a transaction held the writer (ms), D1 round trip included. */
+  holdMsTotal: number;
+  holdMsMax: number;
+  /** Refused with DB_BUSY: waited too long, or the queue was already too long to wait. */
+  busy: number;
+  /** Longest queue seen. */
+  queuedMax: number;
+}
+
+const emptyStats = (): WriterStats => ({ transactions: 0, holdMsTotal: 0, holdMsMax: 0, busy: 0, queuedMax: 0 });
+
 export class Runtime {
   readonly writer: Database.Database;
   readonly reader: Database.Database;
@@ -107,6 +127,42 @@ export class Runtime {
   private fatal: Error | null = null;
   /** Mutable so tests can shorten it. */
   busyTimeoutMs: number;
+  private stats = emptyStats();
+  /** Recent average time a transaction holds the writer (ms), for the queue-length check. */
+  private holdMsAvg = 0;
+
+  /** The counters since the last call, then reset. */
+  takeStats(): WriterStats & { queued: number; holdMsAvg: number } {
+    const out = { ...this.stats, queued: this.mutex.queued, holdMsAvg: Math.round(this.holdMsAvg) };
+    this.stats = emptyStats();
+    return out;
+  }
+
+  /**
+   * Fail now rather than after busyTimeoutMs when the queue ahead can't clear in time anyway: a
+   * caller that would only time out shouldn't hold a request (and a socket) for 5 s first.
+   */
+  private async acquireWriter(timeoutMs: number): Promise<() => void> {
+    const queued = this.mutex.queued;
+    if (queued > this.stats.queuedMax) this.stats.queuedMax = queued;
+    if (queued > 0 && this.holdMsAvg > 0 && queued * this.holdMsAvg > timeoutMs) {
+      this.stats.busy++;
+      throw new DbBusy(`the database is busy (${queued} writes queued)`);
+    }
+    try {
+      return await this.mutex.acquire(timeoutMs);
+    } catch (err) {
+      if (err instanceof DbBusy) this.stats.busy++;
+      throw err;
+    }
+  }
+
+  private recordHold(ms: number) {
+    this.stats.transactions++;
+    this.stats.holdMsTotal += ms;
+    if (ms > this.stats.holdMsMax) this.stats.holdMsMax = ms;
+    this.holdMsAvg = this.holdMsAvg === 0 ? ms : this.holdMsAvg * 0.9 + ms * 0.1;
+  }
 
   constructor(readonly opts: RuntimeOptions) {
     this.writer = new Database(opts.file);
@@ -184,8 +240,9 @@ export class Runtime {
   async transaction<T>(fn: () => Promise<T>): Promise<T> {
     this.checkHealthy();
     if (this.als.getStore()?.open) throw new Error('transactions do not nest: this code is already inside one');
-    const release = await this.mutex.acquire(this.busyTimeoutMs);
+    const release = await this.acquireWriter(this.busyTimeoutMs);
     const st: TxState = { open: true, failed: null, id: ++this.txCounter };
+    const heldFrom = performance.now();
     try {
       this.checkHealthy();
       this.writer.exec('BEGIN IMMEDIATE');
@@ -203,6 +260,7 @@ export class Runtime {
       return result;
     } finally {
       st.open = false;
+      this.recordHold(performance.now() - heldFrom);
       release();
     }
   }

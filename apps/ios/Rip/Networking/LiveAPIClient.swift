@@ -265,13 +265,30 @@ final class LiveAPIClient: APIClient {
         // Which app is asking: the checkout comes back to the app's URL, not the web's.
         req.setValue("ios", forHTTPHeaderField: "X-Rip-Client")
 
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: req)
-        } catch {
-            throw APIError.network(error.localizedDescription)
+        // A keyed write is safe to resend with the same key: the server does it once or replays it.
+        // When the API is busy (503) or the connection drops, try twice more with jitter first.
+        var data = Data()
+        var status = 0
+        for attempt in 0...2 {
+            do {
+                let (d, response) = try await session.data(for: req)
+                data = d
+                status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if status == 503, idempotencyKey != nil, attempt < 2 {
+                    try await Task.sleep(for: .milliseconds(Int(Double(attempt + 1) * Double.random(in: 300...900))))
+                    continue
+                }
+                break
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if idempotencyKey != nil, attempt < 2 {
+                    try await Task.sleep(for: .milliseconds(Int(Double(attempt + 1) * Double.random(in: 300...900))))
+                    continue
+                }
+                throw APIError.network(error.localizedDescription)
+            }
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             // A 401 on a call that carried the session means the session is gone. Signed out
             // (browsing) there's no session to end; on sign-in calls (wrong or expired code)

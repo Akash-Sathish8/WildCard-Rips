@@ -204,7 +204,8 @@ export function appleTokenClient(opts: AppleTokenOptions): AppleTokenClient {
 
   async function post(url: string, clientId: string, fields: Record<string, string>): Promise<Response> {
     const body = new URLSearchParams({ client_id: clientId, client_secret: await clientSecret(clientId), ...fields });
-    return doFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
+    // Apple's token endpoint can hang; a sign-in waits at most 10 s for it.
+    return doFetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(10_000) });
   }
 
   return {

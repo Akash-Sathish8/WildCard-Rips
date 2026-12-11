@@ -31,9 +31,12 @@
   // Per-IP request caps checked in the Worker before anything reaches the one container
   // (src/index.ts). Approximate and per Cloudflare location; Whop webhooks are never counted.
   "ratelimits": [
-    { "name": "CATALOG_LIMIT", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } },
-    { "name": "EMAIL_LIMIT", "namespace_id": "4102", "simple": { "limit": 10, "period": 60 } },
-    { "name": "GENERAL_LIMIT", "namespace_id": "4103", "simple": { "limit": 1200, "period": 60 } }
+    // Generous on purpose: a launch event, a campus or a carrier NAT puts hundreds of real players
+    // behind one IP. Signed-out catalog reads are served from the edge cache anyway.
+    { "name": "CATALOG_LIMIT", "namespace_id": "4101", "simple": { "limit": 1500, "period": 60 } },
+    // 30, not 10: a dorm, a campus or a phone carrier puts many players behind one IP.
+    { "name": "EMAIL_LIMIT", "namespace_id": "4102", "simple": { "limit": 30, "period": 60 } },
+    { "name": "GENERAL_LIMIT", "namespace_id": "4103", "simple": { "limit": 5000, "period": 60 } }
   ],
   // Which deploy is running: a new one replaces the container (see src/index.ts).
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
@@ -48,6 +51,8 @@
     // The daily reprice at 08:00 UTC (3am ET), away from the busy hours (default 13:00 UTC = 8am ET).
     "REPRICE_HOUR_UTC": "8",
     "NODE_ENV": "production",
+    // Failures and slow requests only (plus a [metrics] line a minute): a line per request is noise under load.
+    "LOG_LEVEL": "warn",
     "GEOIP_PROVIDER": "cloudflare",
     "WEB_ORIGINS": "https://ripwildcard.com,https://app.ripwildcard.com",
     "INVITE_ONLY": "false",

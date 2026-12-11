@@ -15,6 +15,7 @@ import { schema, type DbOrTx } from '@rip/db';
 import {
   DomainError,
   ensureUserCashAccount,
+  getUserCashBalance,
   inTransaction,
   lockUserCash,
   postDemoFunding,
@@ -67,6 +68,8 @@ async function ensureDemoFundingAccount(db: DbOrTx): Promise<void> {
 
 /** Top the balance back up to DEMO_BALANCE_CENTS if it is below it. Only call for demo users. */
 export async function topUpDemo(ctx: CoreContext, userId: string): Promise<void> {
+  // Read first, outside a transaction: most calls find the balance full and need no turn at the writer.
+  if ((await getUserCashBalance(ctx.db, userId)) >= DEMO_BALANCE_CENTS) return;
   await inTransaction(ctx.db, async (tx) => {
     await ensureDemoFundingAccount(tx);
     const cash = await lockUserCash(tx, userId);

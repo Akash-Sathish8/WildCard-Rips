@@ -23,6 +23,9 @@ RUN pnpm install --frozen-lockfile --filter rip-platform --filter "@rip/api..."
 COPY . .
 
 ENV NODE_ENV=production
+# libuv's pool runs argon2 (every email sign-in) and DNS lookups (every Whop/Resend/Apple call).
+# The default 4 queues sign-ins behind each other in a burst; the container has 2 vCPUs.
+ENV UV_THREADPOOL_SIZE=8
 EXPOSE 4000
 # node as PID 1 (no sh/pnpm wrapper) so SIGTERM reaches the server's graceful shutdown.
 # The API claims D1, migrates it and loads its working copy before it listens (see @rip/db).

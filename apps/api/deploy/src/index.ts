@@ -55,6 +55,7 @@ const PASSTHROUGH = [
   'SPOT_PRICES',
   'KYC_PROVIDER',
   'APPLE_WEB_CLIENT_ID',
+  'LOG_LEVEL',
 ] as const;
 
 type RateLimiter = { limit(opts: { key: string }): Promise<{ success: boolean }> };
@@ -260,8 +261,50 @@ function tooMany(request: Request, env: Env): Response {
   return Response.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.', details: {} } }, { status: 429, headers });
 }
 
+/** Signed-out catalog answers are the same for every visitor from one region: shared for this long. */
+const EDGE_CATALOG_SECONDS = 10;
+const SESSION_COOKIE = /(?:^|;\s*)(?:__Host-)?rip_session=/;
+
+/**
+ * The edge cache key for a signed-out catalog read (GET /packs, /packs/:id, /categories), or null.
+ * What a signed-out visitor sees depends only on the URL and their region (category flags), and
+ * CORS echoes their origin, so all three are in the key. Signed-in requests always reach the API.
+ */
+function edgeCatalogKey(request: Request, url: URL): Request | null {
+  if (request.method !== 'GET') return null;
+  const p = url.pathname;
+  if (!(p === '/packs' || p === '/categories' || /^\/packs\/[0-9a-f-]{36}$/i.test(p))) return null;
+  if (request.headers.get('authorization') || SESSION_COOKIE.test(request.headers.get('cookie') ?? '')) return null;
+  const cf = request.cf as { country?: string; regionCode?: string } | undefined;
+  const key = new URL(`https://edge-catalog.internal${p}`);
+  key.search = url.search;
+  key.searchParams.set('__geo', `${cf?.country ?? ''}-${cf?.regionCode ?? ''}`);
+  key.searchParams.set('__origin', request.headers.get('origin') ?? '');
+  return new Request(key.toString());
+}
+
+async function cachedCatalog(request: Request, env: Env, key: Request, ctx: ExecutionContext): Promise<Response> {
+  const cache = caches.default;
+  const hit = await cache.match(key).catch(() => undefined);
+  if (hit) {
+    const res = new Response(hit.body, hit);
+    res.headers.set('cache-control', 'no-store');
+    res.headers.set('x-edge-cache', 'HIT');
+    return res;
+  }
+  const res = await api(env).fetch(forApi(request, env));
+  if (res.status !== 200) return res;
+  const stored = new Response(res.clone().body, res);
+  stored.headers.set('cache-control', `public, max-age=${EDGE_CATALOG_SECONDS}`);
+  stored.headers.delete('set-cookie');
+  ctx.waitUntil(cache.put(key, stored).catch(() => undefined));
+  const out = new Response(res.body, res);
+  out.headers.set('x-edge-cache', 'MISS');
+  return out;
+}
+
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     // Plain http never reaches the API (cookies, tokens and card flows are https only).
     if (url.protocol === 'http:') {
@@ -286,6 +329,8 @@ export default {
       if (!success) return tooMany(request, env);
     }
     try {
+      const edgeKey = edgeCatalogKey(request, url);
+      if (edgeKey) return await cachedCatalog(request, env, edgeKey, ctx);
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
       console.error('api unavailable', err);

@@ -88,6 +88,8 @@ const EnvSchema = z.object({
   /** Spot prices for Gold & Silver: gold-api.com (no key), or off (harvest values; tests, offline). */
   SPOT_PRICES: z.enum(['gold-api', 'off']).default('gold-api'),
   /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
+  /** pino log level. Production: warn (failures and slow requests only; metrics print once a minute). */
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   REPRICE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(13),
   /** Sign in with Apple audience: the iOS bundle id. */
   APPLE_BUNDLE_ID: z.string().min(1).default('dev.akash.Rip'),

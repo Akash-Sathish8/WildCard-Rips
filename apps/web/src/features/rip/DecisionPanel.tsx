@@ -12,7 +12,7 @@ import { HIT_STAMP, KitBadge, type KitBadgeName } from '../../design/badges';
 import { PrimaryButton, RarityChip, SecondaryButton } from '../../design/components';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { isHit, rarityRank } from '../../lib/rarity';
-import { FREE_SHIPPING_FROM_CENTS, FULL_VALUE_WINDOW_SECONDS, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../lib/rules';
+import { FREE_SHIPPING_OVER_CENTS, FULL_VALUE_WINDOW_SECONDS, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../lib/rules';
 import { timing } from '../vault/curves';
 import { FREEZE_AT, frozenEpochDate } from '../vault/demo';
 import { Haptics } from '../vault/haptics';
@@ -143,7 +143,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
 
   const brand = brandOf(pull.item);
   const hitStamp = HIT_STAMP[rarity];
-  const ships = cents(pull.item.fmvCents) >= FREE_SHIPPING_FROM_CENTS ? 'Free shipping' : `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
+  const ships = cents(pull.item.fmvCents) > FREE_SHIPPING_OVER_CENTS ? 'Free shipping' : `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
 
   return (
     <div className="decision" style={surface}>

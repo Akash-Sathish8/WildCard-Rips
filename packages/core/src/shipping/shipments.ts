@@ -2,8 +2,8 @@
  * Shipping a pulled bottle home. Fulfilment is manual for now: the user asks,
  * ops packs and posts it, then records the carrier and tracking number.
  *
- * Fee: free for bottles worth FREE_SHIPPING_FROM_CENTS or more, SHIPPING_FEE_CENTS
- * otherwise, paid from the WildCard balance when the user asks.
+ * Fee: free for bottles worth over FREE_SHIPPING_OVER_CENTS, SHIPPING_FEE_CENTS
+ * otherwise (a $100 bottle pays it), paid from the WildCard balance when the user asks.
  */
 import { and, desc, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -17,11 +17,11 @@ import { lockUserCash } from '../ledger/ledger';
 import { postShippingFee, postShippingFeeRefunded } from '../ledger/operations';
 import type { Cents } from '../money';
 
-export const FREE_SHIPPING_FROM_CENTS: Cents = 10_000n;
+export const FREE_SHIPPING_OVER_CENTS: Cents = 10_000n;
 export const SHIPPING_FEE_CENTS: Cents = 999n;
 
 export function shippingFeeFor(valueCents: Cents): Cents {
-  return valueCents >= FREE_SHIPPING_FROM_CENTS ? 0n : SHIPPING_FEE_CENTS;
+  return valueCents > FREE_SHIPPING_OVER_CENTS ? 0n : SHIPPING_FEE_CENTS;
 }
 
 export type ShipmentRow = typeof schema.shipments.$inferSelect;

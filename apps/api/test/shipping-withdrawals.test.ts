@@ -41,7 +41,7 @@ const admin = { type: 'system', name: 'test' } as const;
 let closed: FastifyInstance; // withdrawals switched off (the default)
 let open: FastifyInstance; // withdrawals switched on
 let cheapPack: string; // every bottle under $100: $9.99 shipping
-let dearPack: string; // every bottle $100+: free shipping
+let dearPack: string; // every bottle over $100: free shipping
 
 async function makePack(slug: string, values: number[]): Promise<string> {
   const ids: string[] = [];

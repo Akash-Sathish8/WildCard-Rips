@@ -9,7 +9,7 @@ import type { PullView, ShipQuote, Shipment } from '../../api/types';
 import { GlassButton, Hairline, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents, formatMoney, formatMoneyCompact, type Cents } from '../../lib/money';
-import { FREE_SHIPPING_FROM_CENTS, stateName } from '../../lib/rules';
+import { FREE_SHIPPING_OVER_CENTS, stateName } from '../../lib/rules';
 import { ItemFrontCard } from '../collection/ItemFrontCard';
 import { ExclamationCircleIcon, ShippingBoxFillIcon, ShippingBoxIcon } from '../wallet/icons';
 import { addressOneLine } from './address';
@@ -163,7 +163,7 @@ function Confirm({
   const noun = useCategoryNoun(pull.item.categoryId);
   const fee = cents(quote.feeCents);
   const free = fee === 0n;
-  const freeFrom = formatMoneyCompact(FREE_SHIPPING_FROM_CENTS);
+  const freeOver = formatMoneyCompact(FREE_SHIPPING_OVER_CENTS);
   return (
     <div className="ship-confirm">
       <ItemFrontCard item={pull.item} rarity={pull.rarity} className="ship-card" />
@@ -207,7 +207,7 @@ function Confirm({
 
           <p className="t-footnote tertiary ship-note">
             {free ? '' : 'Paid from your balance. '}
-            {`Free on ${noun.many} worth ${freeFrom} or more.`}
+            {`Free on ${noun.many} worth over ${freeOver}.`}
             {quote.hazmat ? ' Ground shipping.' : ''}
           </p>
 

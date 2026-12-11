@@ -778,11 +778,6 @@
   align-self: flex-start;
 }
 
-/* A long pool ("Show all") lays out and paints only the rows near the screen. */
-.pk-pool-list > li {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 72px;
-}
 .pk-row {
   display: flex;
   align-items: flex-start;

@@ -289,10 +289,13 @@ export function VaultOpening(props: VaultOpeningProps) {
   // The pull is named to screen readers only once the reveal has played.
   const [announced, setAnnounced] = useState(false);
   const announcedRef = useRef(false);
+  // Keyed on the item's id, not the object: a refetch hands over an equal item after the reveal,
+  // and un-announcing it then (with the loop already still) left the label at "Opening the vault".
+  const itemId = item?.id ?? null;
   useEffect(() => {
     announcedRef.current = false;
     setAnnounced(false);
-  }, [run, item]);
+  }, [run, itemId]);
   /**
    * The timeline's zero: the first frame drawn (or the first ask, if the score asks first), not
    * the render. Mounting (two WebGL contexts, the steel cache) would otherwise eat the opening's
@@ -947,16 +950,16 @@ export function VaultOpening(props: VaultOpeningProps) {
     const fx = tl.ringOn.value(t) ? fxCtx() : null;
     if (fx) drawFlashRing(fx, d * 1.4, Brand.lime, v('ring'));
     // Sparks, rings, glints and dust: the same, light that adds up within its own canvas.
+    const revealAt = tl.revealAt.value(t);
+    // Screen readers hear the pull once it's revealed, not the moment it arrives.
+    if (revealAt !== null && t >= revealAt && !announcedRef.current) {
+      announcedRef.current = true;
+      setAnnounced(true);
+    }
     const sparks = tl.particles.value(t) ? prep(sparksRef.current) : null;
     if (sparks) {
       sparks.globalCompositeOperation = 'lighter';
       const hits = tl.hits.value(t);
-      const revealAt = tl.revealAt.value(t);
-      // Screen readers hear the pull once it's revealed, not the moment it arrives.
-      if (revealAt !== null && t >= revealAt && !announcedRef.current) {
-        announcedRef.current = true;
-        setAnnounced(true);
-      }
       drawParticles(sparks, d, {
         hitAges: hits.map((h) => (h === null ? null : t - h)),
         pings: tl.pings.value(t).map((p) => ({ age: t - p.at, color: p.color })),

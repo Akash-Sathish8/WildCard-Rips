@@ -9,13 +9,18 @@ import { expectPacks, openTab } from './support/ui';
 
 test('withdraw a sell-back: ID check, then the amount, then it shows in activity', async ({ page, context }) => {
   const user = createUser({ tag: 'withdraw' });
-  await deposit(user, 25);
-  // Play the deposit, then sell the bottle back: the sale is withdrawable.
+  await deposit(user, 100);
+  // Play the deposit, then sell the bottles back: the sales are withdrawable. A pull is random, so
+  // one sale can come in under the $10 minimum ($8.49 on CI): rip until the sales reach it.
   const { packs } = await apiCall<{ packs: { id: string; slug: string; priceCents: string }[] }>(user, 'GET', '/packs');
   const pack = packs.find((p) => p.priceCents === '2500')!;
-  const { pull } = await apiCall<{ pull: { id: string } }>(user, 'POST', `/packs/${pack.id}/purchase`, { expectedPriceCents: pack.priceCents }, true);
-  const { soldForCents } = await apiCall<{ soldForCents: string }>(user, 'POST', `/pulls/${pull.id}/sell`, {}, true);
-  expect(BigInt(soldForCents)).toBeGreaterThanOrEqual(1000n);
+  let sold = 0n;
+  for (let i = 0; i < 4 && sold < 1000n; i++) {
+    const { pull } = await apiCall<{ pull: { id: string } }>(user, 'POST', `/packs/${pack.id}/purchase`, { expectedPriceCents: pack.priceCents }, true);
+    const { soldForCents } = await apiCall<{ soldForCents: string }>(user, 'POST', `/pulls/${pull.id}/sell`, {}, true);
+    sold += BigInt(soldForCents);
+  }
+  expect(sold).toBeGreaterThanOrEqual(1000n);
 
   await signIn(context, user);
   await page.goto('/');

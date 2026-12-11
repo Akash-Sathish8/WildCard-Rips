@@ -38,6 +38,7 @@ import { BottleThumb, ErrorState, NoPacks, loadMessage } from './shared';
 import { packColors, tierClass } from './theme';
 import { loadImage } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
+import { onHome, takeHome } from '../../lib/home';
 import './packs.css';
 
 const SHELF_KEY = 'packs.shelf';
@@ -57,11 +58,13 @@ const legacyShelf = (audience: string | null) => (audience === 'him' || audience
  * `?shelf=fragrances:her` (or the older `?audience=her`) as a deep link that also sticks. Null
  * until something was picked: the first shelf then.
  */
-function useShelfKey(): [string | null, (key: string) => void] {
+function useShelfKey(home: boolean): [string | null, (key: string) => void] {
   const [params, setParams] = useSearchParams();
   const linked = params.get('shelf') ?? legacyShelf(params.get('audience'));
   const [key, setKeyState] = useState<string | null>(() => {
     if (linked) return linked;
+    // Sent home by the logo: the first shelf.
+    if (home) return null;
     try {
       return localStorage.getItem(SHELF_KEY) ?? legacyShelf(localStorage.getItem(LEGACY_KEY));
     } catch {
@@ -110,8 +113,10 @@ function useWide(): boolean {
 
 export default function PacksView() {
   const navigate = useNavigate();
-  const [picked, setPicked] = useShelfKey();
-  const [focused, setFocusedState] = useState<string | null>(rememberedFocus);
+  // The logo sent the visitor here: start at the start, not on the remembered shelf and pack.
+  const [arrivedHome] = useState(takeHome);
+  const [picked, setPicked] = useShelfKey(arrivedHome);
+  const [focused, setFocusedState] = useState<string | null>(() => (arrivedHome ? (rememberedFocus = null) : rememberedFocus));
   const setFocused = useCallback((id: string | null) => {
     rememberedFocus = id;
     // Mid-swipe: rendered as a transition, so it yields to the frames of the swipe.
@@ -228,6 +233,18 @@ export default function PacksView() {
     );
   };
   const open = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
+
+  // The logo, tapped while this screen is open: back to the top, the first shelf and its first
+  // pack, with the same motion as picking them (a shelf switch, or the shelf gliding back).
+  const goHome = useRef<() => void>(() => {});
+  goHome.current = () => {
+    window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    const first = groups[0]?.tabs[0];
+    if (!first) return;
+    if (inVault || tab?.key !== first.key) pickShelf(first.key);
+    else carousel.current?.go(0);
+  };
+  useEffect(() => onHome(() => goHome.current()), []);
 
   return (
     <main className="page pk-shelf-page">

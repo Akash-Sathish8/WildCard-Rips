@@ -12,6 +12,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
 import { AccountGate, SignedOutPanel } from '../features/auth/AccountGate';
 import { canNavTransition, navTransition } from '../lib/navTransition';
+import { requestHome } from '../lib/home';
 
 const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
@@ -227,8 +228,16 @@ function MainTabs() {
         </Routes>
       </Lazy>
       <nav className="tabbar" aria-label="Main">
-        {/* The logo goes home (Packs) from anywhere. */}
-        <Link to="/packs" className="tabbar-brand" aria-label="Wildcard, home" onClick={tabLook('/packs')}>
+        {/* The logo goes home from anywhere: Packs at its start (lib/home.ts). */}
+        <Link
+          to="/packs"
+          className="tabbar-brand"
+          aria-label="Wildcard, home"
+          onClick={(e) => {
+            if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) requestHome();
+            tabLook('/packs')(e);
+          }}
+        >
           {/* Lazy: the tab bar hides the logo on a phone, and a hidden lazy image isn't fetched. */}
           <img
             src="/img/brand/lockup-compact-holo.png"

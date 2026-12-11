@@ -149,6 +149,26 @@ function DepositBody({
 
   const amountAllowed = amount >= MIN_DEPOSIT && amount <= MAX_DEPOSIT;
 
+  // The player pays the sales tax for their address on top: price it so the sheet shows the
+  // amount, the tax and the total before any tap (as a checkout does). Before the first deposit's
+  // details there is no address to price at: the checkout adds it then.
+  const [priced, setPriced] = useState<{ amount: Cents; total: Cents } | null>(null);
+  useEffect(() => {
+    if (!walletPay || !amountAllowed) return;
+    let live = true;
+    const t = setTimeout(() => {
+      api
+        .depositQuote(amount.toString())
+        .then((q) => live && setPriced({ amount, total: BigInt(q.totalCents) as Cents }))
+        .catch(() => live && setPriced(null));
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [walletPay, amountAllowed, amount]);
+  const tax = priced && priced.amount === amount ? ((priced.total - amount) as Cents) : null;
+
   const changeAmount = (next: Cents) => {
     if (next !== amount) key.current = newIdempotencyKey('deposit');
     setAmount(next);
@@ -341,6 +361,24 @@ function DepositBody({
         ) : amount > MAX_DEPOSIT ? (
           <p className="ios-sheet-note">Up to {formatMoneyCompact(MAX_DEPOSIT)} at a time</p>
         ) : null}
+        {amountAllowed && !paidAwaitingCredit && (
+          <dl className="deposit-summary" aria-live="polite">
+            <div>
+              <dt>Balance</dt>
+              <dd>{formatMoney(amount)}</dd>
+            </div>
+            <div>
+              <dt>Sales tax</dt>
+              <dd>{tax === null ? 'At checkout' : formatMoney(tax)}</dd>
+            </div>
+            {tax !== null && (
+              <div className="deposit-summary-total">
+                <dt>Total</dt>
+                <dd>{formatMoney((amount + tax) as Cents)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
         <div className="sheet-cta">
           {paidAwaitingCredit ? (
             <>

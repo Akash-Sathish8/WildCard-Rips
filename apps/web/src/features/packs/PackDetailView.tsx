@@ -507,7 +507,7 @@ function BuyBar({
         ) : affordable || !signedIn ? (
           <PrimaryButton onClick={onOpen}>Rip pack</PrimaryButton>
         ) : (
-          <PrimaryButton onClick={onPay}>Pay {formatMoney(payAmount)} and rip</PrimaryButton>
+          <PrimaryButton onClick={onPay}>Deposit and rip</PrimaryButton>
         )}
       </div>
     </div>

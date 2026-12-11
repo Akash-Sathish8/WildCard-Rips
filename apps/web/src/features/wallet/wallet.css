@@ -693,3 +693,32 @@ button.ig-row:active:not(:disabled) {
 .wallet-return > div {
   animation: fade-in var(--dur-fade) var(--ease-fade);
 }
+
+/* Add funds: the amount, the sales tax for the player's address, and what's charged. */
+.deposit-summary {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--text-subheadline);
+  font-variant-numeric: tabular-nums;
+}
+.deposit-summary > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.deposit-summary dt {
+  color: var(--text-secondary);
+}
+.deposit-summary dd {
+  margin: 0;
+}
+.deposit-summary-total {
+  padding-top: 6px;
+  border-top: 1px solid var(--hairline);
+  font-weight: 600;
+}
+.deposit-summary-total dt {
+  color: inherit;
+}

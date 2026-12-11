@@ -3,8 +3,8 @@
  * payment request: no checkout form. Loaded lazily by DepositSheet.
  *
  * Browsers only open a wallet sheet inside the tap itself, so the total is priced first: the server
- * quotes the amount at the player's home address (POST /wallet/deposit/quote; sales tax is inside
- * the price, ours to pay), and the sheet shows exactly that. On the tap: the sheet, then the deposit, then the server charges
+ * quotes the amount at the player's home address (POST /wallet/deposit/quote; the player pays the
+ * sales tax on top, its own line in the sheet), and the sheet shows exactly that. On the tap: the sheet, then the deposit, then the server charges
  * the sheet's token at the quote. Whop's webhook credits the deposit, as for the checkout.
  *
  * Shows nothing when no wallet can pay here (or the quote is refused, e.g. before the first

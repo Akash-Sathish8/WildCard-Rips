@@ -96,14 +96,14 @@ const pay = (p: Player, id: string, quoteId: string, confirmationToken = 'ctok_s
 const balance = async (p: Player) => (await app.inject({ method: 'GET', url: '/wallet', headers: p.h() })).json().balanceCents;
 
 describe('Apple Pay deposits', () => {
-  it('prices the amount with tax inside it, charges the token at that price, and credits it all by webhook', async () => {
+  it('prices the amount plus sales tax, charges the token at that price, and credits the amount by webhook', async () => {
     const p = await newPlayer();
     const id = await openDeposit(p);
 
     const q = await quote(p, id);
     expect(q.statusCode).toBe(200);
-    // The sheet shows what is charged: $25 flat (the NC sales tax is inside it, ours to pay).
-    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_/), totalCents: '2500', accountId: 'biz_ours', environment: 'sandbox' });
+    // The sheet shows what is charged: $25 plus the NC sales tax (the player pays it).
+    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_/), totalCents: '2681', accountId: 'biz_ours', environment: 'sandbox' });
     expect(calls.at(-1)!.body).toMatchObject({ shipping_address: { line1: '1 Franklin St', state: 'NC', postal_code: '27514', country: 'US' } });
 
     const charged = await pay(p, id, q.json().quoteId);
@@ -117,9 +117,10 @@ describe('Apple Pay deposits', () => {
     const paidBody = JSON.stringify({
       id: `evt_${randomUUID()}`,
       type: 'payment.succeeded',
-      data: { id: 'pay_ap1', status: 'paid', payment_method_type: 'apple_pay', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '25.00', currency: 'usd' }, total: { amount: '25.00', currency: 'usd' } },
+      data: { id: 'pay_ap1', status: 'paid', payment_method_type: 'apple_pay', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '25.00', currency: 'usd' }, total: { amount: '26.81', currency: 'usd' } },
     });
     expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(paidBody, SECRET), payload: paidBody })).statusCode).toBe(200);
+    // The amount is credited; the tax went to the state.
     expect(await balance(p)).toBe('2500');
 
     // A settled deposit can't be charged again.
@@ -146,7 +147,7 @@ describe('Apple Pay deposits', () => {
   it('web: quotes the amount before any deposit exists, then the deposit is charged at that quote', async () => {
     const p = await newPlayer();
     const q = await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: p.h(), payload: { amountCents: '5000' } });
-    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_/), totalCents: '5000', accountId: 'biz_ours', environment: 'sandbox' });
+    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_/), totalCents: '5363', accountId: 'biz_ours', environment: 'sandbox' });
     const id = await openDeposit(p, '5000');
     expect((await pay(p, id, q.json().quoteId, 'ctok_web')).json()).toEqual({ status: 'pending', clientSecret: 'secret_1' });
     expect(calls.at(-1)!.body).toMatchObject({ quote_id: q.json().quoteId, metadata: { deposit_id: id }, variant: { initial_price: 50 } });

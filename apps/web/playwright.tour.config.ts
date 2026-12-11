@@ -26,6 +26,11 @@ const sizes: { name: string; width: number; height: number; touch: boolean }[] =
   { name: '390', width: 390, height: 844, touch: true },
   { name: '375', width: 375, height: 667, touch: true },
   { name: '320', width: 320, height: 568, touch: true },
+  // What Safari on an iPhone actually shows with its top and bottom bars up (12/10: the rip
+  // panel and the collection sheet clipped here and nowhere above).
+  { name: 'safari-430', width: 430, height: 740, touch: true },
+  { name: 'safari-390', width: 390, height: 660, touch: true },
+  { name: 'safari-375', width: 375, height: 548, touch: true },
   { name: 'landscape', width: 844, height: 390, touch: true },
 ];
 

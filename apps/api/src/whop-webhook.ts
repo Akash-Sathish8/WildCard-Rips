@@ -60,8 +60,8 @@ export async function handleWhopEvent(
       log.info({ type, paymentId: d.id }, 'whop payment for no deposit');
       return;
     }
-    // The deposit is the subtotal: the price, with sales tax inside it (tax-inclusive, so the player is
-    // credited all they paid). Checkouts made before 12/10 added tax on top: their subtotal is the price too.
+    // The deposit is the subtotal: the price, before the sales tax the player paid on top (the tax
+    // was never balance). Checkouts from the inclusive days (12/10) have the price as subtotal too.
     const dep = await creditDepositPayment(ctx, payments, log, {
       depositId,
       paymentId: d.id,

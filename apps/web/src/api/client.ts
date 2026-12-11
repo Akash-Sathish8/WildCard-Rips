@@ -187,7 +187,7 @@ export const api = {
       idempotencyKey,
     }),
   depositStatus: (id: string) => send<{ deposit: Deposit; balanceCents: string }>('GET', `/wallet/deposits/${id}`),
-  /** Apple Pay / Google Pay: the total for this amount (sales tax inside it), priced before the tap opens the sheet. */
+  /** Apple Pay / Google Pay: the total for this amount (plus the sales tax for the player’s address), priced before the tap opens the sheet. */
   depositQuote: (amountCents: string) =>
     send<{ quoteId: string; totalCents: string; accountId: string; environment: 'production' | 'sandbox' }>('POST', '/wallet/deposit/quote', { body: { amountCents } }),
   /** Charge the wallet sheet's token for this deposit at that quote; Whop's webhook credits it. */

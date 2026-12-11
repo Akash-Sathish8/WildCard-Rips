@@ -3,8 +3,8 @@
  *
  * Deposits: one checkout configuration per deposit (card, Apple Pay, Google Pay), embedded in the web
  * app and opened as Whop's hosted page in the iOS app. A deposit is credited only by the
- * `payment.succeeded` webhook (whop-webhook.ts). Prices include sales tax: the player pays exactly the
- * amount, Whop takes the tax out of it, and the player is credited the full amount (we eat the tax).
+ * `payment.succeeded` webhook (whop-webhook.ts). The player pays the sales tax for their address on
+ * top of the amount (tax-exclusive) and is credited the amount.
  *
  * Withdrawals: the player's bank is saved at Whop as a recipient payout method of ours (no Whop
  * account for the player), and each withdrawal is a payout from Wildcard's Whop balance to it. The
@@ -117,7 +117,8 @@ export const DEPOSIT_PAYMENT_METHODS = ['card', 'apple_pay', 'google_pay'];
 
 /**
  * What a deposit buys at Whop. The wallet sheet's quote and its charge must name the same variant.
- * Tax-inclusive: a $10 deposit charges $10, with Whop's sales tax inside it (Wildcard eats it).
+ * Tax-exclusive (Akash, 12/11): the player pays the sales tax for their address on top, shown as its own
+ * line (a $10 deposit charges $10 + tax) and credits $10.
  */
 const depositVariant = (amount: Cents) => ({
   title: 'Wildcard balance',
@@ -125,7 +126,7 @@ const depositVariant = (amount: Cents) => ({
   billing_type: 'one_time',
   currency: 'usd',
   initial_price: dollars(amount),
-  override_tax_type: 'inclusive',
+  override_tax_type: 'exclusive',
 });
 
 /**

@@ -119,7 +119,7 @@ export function CollectionItemSheet({
           <SheetBar className="cx-bar" title={`Your ${noun.one}`} trailing={<GlassButton onClick={() => onClose()}>Done</GlassButton>} />
           <div className="item-sheet-body">
             {/* The card's label already says the house, name, concentration and size. */}
-            <ItemFrontCard item={pull.item} rarity={pull.rarity} glass className="item-sheet-card" style={{ width: 200 }} />
+            <ItemFrontCard item={pull.item} rarity={pull.rarity} glass className="item-sheet-card" style={{ width: "clamp(96px, calc((100dvh - 440px) * 0.7), 200px)" }} />
             <div className="item-sheet-heading">
               <p className="item-sheet-status">
                 <KitBadge name={statusBadge(pull.status)} size={56} />

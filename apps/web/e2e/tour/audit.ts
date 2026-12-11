@@ -145,6 +145,35 @@ export async function layoutAudit(page: Page, touch: boolean): Promise<Finding[]
       }
     }
 
+    // clipped: a line of text, a button or an image cut through by the edge of a box that clips
+    // (a sheet's scrolling body over its pinned actions, the rip panel's details): on a short
+    // phone (Safari with its bars) it reads as one card on top of another. Long lists that run on
+    // past a scroll edge are fine: mark their scroller data-scroll-list.
+    for (const el of all) {
+      if (!visible(el) || hiddenByAncestor(el)) continue;
+      const tag = el.tagName.toLowerCase();
+      const leaf = el.children.length === 0 && (el.textContent ?? '').trim().length > 0;
+      // A card: a box drawn with its own edge or fill (cut through, it reads as one card over another).
+      const st = getComputedStyle(el);
+      const card = parseFloat(st.borderBottomWidth) > 0 || (st.backgroundColor !== 'rgba(0, 0, 0, 0)' && st.backgroundColor !== 'transparent');
+      if (!leaf && !card && !['button', 'img'].includes(tag)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height < 4) continue;
+      // Every box on the way up that clips (a card's rounded corners, the sheet's scrolling body).
+      for (let clip = el.parentElement; clip && clip !== document.body; clip = clip.parentElement) {
+        if (getComputedStyle(clip).overflowY === 'visible') continue;
+        if (clip.closest('[data-scroll-list]')) break;
+        const c = clip.getBoundingClientRect();
+        if (c.height < 4) continue;
+        // Cut at the bottom edge while scrolled to the top: what the player sees on arrival.
+        const cutBottom = clip.scrollTop < 2 && r.top < c.bottom - 2 && r.bottom > c.bottom + 2;
+        if (cutBottom) {
+          out.push({ check: 'clipped', detail: `${describe(el)} cut by ${describe(clip)} (${Math.round(r.top)}..${Math.round(r.bottom)} in ${Math.round(c.top)}..${Math.round(c.bottom)})` });
+          break;
+        }
+      }
+    }
+
     for (const el of all) {
       if (!visible(el) || el.children.length > 0) continue;
       const s = getComputedStyle(el);

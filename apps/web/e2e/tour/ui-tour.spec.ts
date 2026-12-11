@@ -126,8 +126,8 @@ const STATES: State[] = [
     name: 'onboarding-eligibility',
     open: async (c) => {
       await signIn(c.context, createUser({ tag: 'tour-ob', onboarded: false }));
-      await go(c, '/packs/designer-edit', (p) => expect(p.getByRole('button', { name: /Rip pack|and rip$/ })).toBeVisible());
-      await c.page.getByRole('button', { name: /Rip pack|and rip$/ }).click();
+      await go(c, '/packs/designer-edit', (p) => expect(p.getByRole('button', { name: /Rip pack|and rip$/i })).toBeVisible());
+      await c.page.getByRole('button', { name: /Rip pack|and rip$/i }).click();
       await heading(/before you/i)(c.page);
       await settle(c.page);
     },

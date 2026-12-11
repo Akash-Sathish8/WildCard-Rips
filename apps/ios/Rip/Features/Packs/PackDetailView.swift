@@ -260,7 +260,7 @@ struct PackDetailView: View {
                     Button("Rip pack") { rip(d) }
                         .buttonStyle(.primary)
                 } else {
-                    Button("Pay \(payAmount(d).formatted) and rip") { rip(d) }.buttonStyle(.primary)
+                    Button("Deposit and Rip") { rip(d) }.buttonStyle(.primary)
                 }
             }
             .padding(.horizontal, 16)

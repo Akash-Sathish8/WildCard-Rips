@@ -100,7 +100,7 @@ test('a blocked state is refused at Before you rip (REGION_BLOCKED)', async ({ p
   await page.goto('/');
   await expectPacks(page);
   await page.goto(`/packs/${PACK.slug}`);
-  await page.getByRole('button', { name: /Rip pack|and rip$/ }).click();
+  await page.getByRole('button', { name: /Rip pack|and rip$/i }).click();
 
   const sheet = gate(page);
   await expect(sheet.getByRole('heading', { name: 'Before you rip' })).toBeVisible();

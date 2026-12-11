@@ -164,7 +164,7 @@ export function CollectionItemSheet({
           </div>
           {/* The two actions, pinned at the bottom of the sheet. */}
           <div className="sheet-cta item-sheet-cta">
-            <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()} aria-label={`Sell back for ${formatMoney(offer)}`}>
+            <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()}>
               <span className="item-sheet-sell">
                 <span>Sell back {formatMoney(offer)}</span>
                 {pull.buyback.available && <OfferRate bps={pull.buyback.bps} nextBps={pull.buyback.nextBps} nextChangeAt={pull.buyback.nextChangeAt} />}
@@ -201,5 +201,6 @@ function OfferRate({ bps, nextBps, nextChangeAt }: { bps: number; nextBps: numbe
     return () => clearInterval(id);
   }, [bps, nextChangeAt]);
   const remaining = nextChangeAt ? Math.max(0, (new Date(nextChangeAt).getTime() - now) / 1000) : null;
-  return <span className="item-sheet-sell-rate">{sellOfferCaption(bps, nextBps, remaining)}</span>;
+  // A ticking clock: shown, not read out every second (the button is named "Sell back $X").
+  return <span className="item-sheet-sell-rate" aria-hidden="true">{sellOfferCaption(bps, nextBps, remaining)}</span>;
 }

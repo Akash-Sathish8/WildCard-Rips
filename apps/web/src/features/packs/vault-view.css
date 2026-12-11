@@ -114,8 +114,7 @@
   font-family: var(--font-display);
   font-weight: var(--font-display-weight);
   font-size: 15px;
-  letter-spacing: var(--track-h1);
-  text-transform: uppercase;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
 }
 .vv-price {

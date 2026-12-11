@@ -16,7 +16,7 @@ import { FREE_SHIPPING_FROM_CENTS, FULL_VALUE_WINDOW_SECONDS, SHIPPING_FEE_CENTS
 import { timing } from '../vault/curves';
 import { FREEZE_AT, frozenEpochDate } from '../vault/demo';
 import { Haptics } from '../vault/haptics';
-import { kitGlow, rarityCore, rgba, type StageLight } from '../vault/metrics';
+import { rarityCore, rgba, type StageLight } from '../vault/metrics';
 import { Sounds, type Sound } from '../vault/sounds';
 import { brandOf, metaOf, nameOf } from '../vault/VaultOpening';
 import { Cabinet, CheckShield, ExclamationCircle, ShippingBox } from './icons';
@@ -130,13 +130,14 @@ export function DecisionPanel(p: DecisionPanelProps) {
 
   // The panel's glow and edge in the kit's glow (Mint, or Volt for epic and legendary), same
   // strengths as before; the rarity's own hue stays on the chip and the stamp.
-  const glow = kitGlow(rank, p.light);
+  // Minimal (12/11): the panel's edge and wash are plain white light; the rarity keeps its colour on the chip.
+  const glow: [number, number, number] = [1, 1, 1];
   const surface = {
     '--rc': rgba(rarityCore(rarity)),
-    '--rc-glow': rgba(glow, isHit(rarity) ? 0.2 : 0.08),
-    '--edge-mid': rgba(glow, isHit(rarity) ? 0.55 : 0.2),
+    '--rc-glow': rgba(glow, isHit(rarity) ? 0.06 : 0.03),
+    '--edge-mid': rgba(glow, isHit(rarity) ? 0.3 : 0.14),
     '--edge-end': rgba(glow, 0.05),
-    '--hl': rgba(glow, 0.85),
+    '--hl': rgba(glow, 0.6),
     '--hl-solid': rgba(glow),
   } as CSSProperties;
 

@@ -444,8 +444,7 @@
   font-size: 44px;
   line-height: 50.33px;
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-pack);
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .pk-info-price {
@@ -655,8 +654,7 @@
   font-size: var(--text-headline);
   line-height: var(--lh-headline);
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-pack);
+  letter-spacing: -0.02em;
   white-space: nowrap;
   text-overflow: ellipsis;
   pointer-events: none;
@@ -894,8 +892,7 @@
   font-family: var(--font-display);
   font-weight: var(--font-display-weight);
   font-size: var(--text-callout);
-  letter-spacing: var(--track-button);
-  text-transform: uppercase;
+  letter-spacing: -0.02em;
   color: var(--text-secondary);
   white-space: nowrap;
 }

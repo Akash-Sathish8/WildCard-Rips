@@ -15,27 +15,27 @@ export interface PackColors {
   panelBottom: string;
 }
 
-/** Deep Vault falling to Vault Black. */
-const PANEL = { panelTop: '#0B2216', panelBottom: '#050806' };
+/** Graphite falling to black (minimal, 12/11): the pack is lit, the panel is not. */
+const PANEL = { panelTop: '#1C1C1E', panelBottom: '#000000' };
 
 const TIERS: Record<string, PackColors> = {
-  // Deuce
-  minis: { light: '#8FA89A', base: '#2B3631', foil: '#8FA89A', ...PANEL },
-  // Jack (the default)
-  starter: { light: '#5CE1E6', base: '#0F3E40', foil: '#5CE1E6', ...PANEL },
-  // King
-  core: { light: '#E9FF8A', base: '#3E4716', foil: '#E9FF8A', ...PANEL },
-  // Ace: Signal Green light, holo foil (mint).
-  elite: { light: '#39FF7A', base: '#0B2216', foil: '#7CFFC4', ...PANEL },
+  // Deuce: steel
+  minis: { light: '#AEAEB2', base: '#2C2C2E', foil: '#8E8E93', ...PANEL },
+  // Jack (the default): silver
+  starter: { light: '#D1D1D6', base: '#2C2C2E', foil: '#C7C7CC', ...PANEL },
+  // King: gold
+  core: { light: '#E0C48E', base: '#2C2C2E', foil: '#C9A96E', ...PANEL },
+  // Ace: platinum
+  elite: { light: '#FFFFFF', base: '#2C2C2E', foil: '#E5E5EA', ...PANEL },
 };
 
-/** The vanity look (For Her): a blush panel, lit in the tier's vanity colour (art/packTheme.ts VANITY_TIERS). */
-const VANITY_PANEL = { panelTop: '#FFF7F5', panelBottom: '#F2DFDB' };
+/** For Her: the same graphite panel; the tier's rose is only the foil. */
+const VANITY_PANEL = PANEL;
 const VANITY: Record<string, PackColors> = {
-  minis: { light: '#D9C3C9', base: '#EEDFE2', foil: '#B9A3AB', ...VANITY_PANEL },
-  starter: { light: '#F0A9B3', base: '#F5D5D9', foil: '#D98C98', ...VANITY_PANEL },
-  core: { light: '#E8C48C', base: '#F3E2C8', foil: '#C9A063', ...VANITY_PANEL },
-  elite: { light: '#F0B8B0', base: '#E9C2BE', foil: '#C27F7E', ...VANITY_PANEL },
+  minis: { light: '#D9C3C9', base: '#2C2C2E', foil: '#B9A3AB', ...VANITY_PANEL },
+  starter: { light: '#F0A9B3', base: '#2C2C2E', foil: '#D98C98', ...VANITY_PANEL },
+  core: { light: '#E8C48C', base: '#2C2C2E', foil: '#C9A063', ...VANITY_PANEL },
+  elite: { light: '#F0B8B0', base: '#2C2C2E', foil: '#C27F7E', ...VANITY_PANEL },
 };
 
 /** PackTheme.forTier: by tier, For Him in the brand's colours, For Her (palette "rose") in the vanity ones. An unknown tier is Jack, as on iOS. */

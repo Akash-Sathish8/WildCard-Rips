@@ -10,11 +10,11 @@
   background:
     radial-gradient(
       circle calc(max(100vw, 100vh) * 0.62) at 50% 8%,
-      rgb(124 255 196 / 0.1),
-      rgb(124 255 196 / 0.03) 50%,
-      rgb(124 255 196 / 0) 100%
+      rgb(255 255 255 / 0.1),
+      rgb(255 255 255 / 0.03) 50%,
+      rgb(255 255 255 / 0) 100%
     ),
-    linear-gradient(#0a110d, var(--background));
+    linear-gradient(#0e0e0f, var(--background));
 }
 
 .collection-toolbar {
@@ -132,9 +132,9 @@
   pointer-events: none;
   background: radial-gradient(
     circle var(--glow-r) at 50% 100%,
-    rgb(124 255 196 / 0.09),
-    rgb(124 255 196 / 0.03) 50%,
-    rgb(124 255 196 / 0) 100%
+    rgb(255 255 255 / 0.09),
+    rgb(255 255 255 / 0.03) 50%,
+    rgb(255 255 255 / 0) 100%
   );
   /* Plain blending: over the dark wall, adding 9% green and laying 9% green over it differ by
      under half a percent, and a blended layer is re-composited every frame of a scroll. */

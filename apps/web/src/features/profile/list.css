@@ -8,7 +8,7 @@
   --ls-secondary: var(--text-secondary);
   --ls-tertiary: var(--text-tertiary);
   --ls-separator: var(--hairline-strong);
-  --ls-switch-off: rgb(210 255 230 / 0.22);
+  --ls-switch-off: rgb(120 120 128 / 0.32);
   --ls-card: var(--surface);
   --nav-glass: var(--glass-fill);
   --nav-glyph: var(--text-primary);
@@ -229,8 +229,7 @@ button.ls-row:focus-visible {
   font-size: var(--text-headline);
   line-height: 44px;
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-h1);
+  letter-spacing: -0.02em;
   color: var(--ls-label);
   white-space: nowrap;
   overflow: hidden;

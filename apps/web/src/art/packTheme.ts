@@ -77,7 +77,7 @@ export const HOLO_STOPS: [RGBA, number][] = [
 export const HOLO: RGBA[] = HOLO_STOPS.map(([c]) => c);
 
 /** The black box, the same for every pack. */
-const BODY = { light: hex(0x2a3a31), base: hex(0x121c17), deep: hex(0x0a110d) };
+const BODY = { light: hex(0x3a3a3c), base: hex(0x1c1c1e), deep: hex(0x0e0e0f) };
 
 interface Tier {
   foil: number;
@@ -92,14 +92,15 @@ interface Tier {
 
 /** The kit's tier table, value for value. */
 const METALS: Record<string, Tier> = {
-  // Deuce
-  minis: { foil: 0x8fa89a, foilLight: 0xdce8e1, band: 0x5e6f66, bandLight: 0xb9cbc1, glowLight: 0x8fa89a, numeral: '2', glowStrength: 0.55 },
-  // Jack (the default)
-  starter: { foil: 0x5ce1e6, foilLight: 0xc9f7f8, band: 0x2e8e93, bandLight: 0x9beef1, glowLight: 0x5ce1e6, numeral: 'J', glowStrength: 0.7 },
-  // King
-  core: { foil: 0xe9ff8a, foilLight: 0xf7ffd0, band: 0x9db44a, bandLight: 0xf2ffb8, glowLight: 0xe9ff8a, numeral: 'K', glowStrength: 0.85 },
-  // Ace: holo foil, a Deep Vault band with a green crown, the green glow at full strength.
-  elite: { foil: 0x7cffc4, foilLight: 0xe9ff8a, band: 0x0b2216, bandLight: 0x39ff7a, glowLight: 0x39ff7a, numeral: 'A', glowStrength: 1 },
+  // Minimal (12/11): graphite boxes in plain metals; colour is an accent, the Ace's holo seal only.
+  // Deuce: steel
+  minis: { foil: 0x8e8e93, foilLight: 0xe5e5ea, band: 0x48484a, bandLight: 0xaeaeb2, glowLight: 0xaeaeb2, numeral: '2', glowStrength: 0.18 },
+  // Jack (the default): silver
+  starter: { foil: 0xc7c7cc, foilLight: 0xffffff, band: 0x636366, bandLight: 0xd1d1d6, glowLight: 0xd1d1d6, numeral: 'J', glowStrength: 0.22 },
+  // King: gold
+  core: { foil: 0xc9a96e, foilLight: 0xf1e3c4, band: 0x7d6438, bandLight: 0xe0c48e, glowLight: 0xe0c48e, numeral: 'K', glowStrength: 0.26 },
+  // Ace: platinum, the holo seal its one colour.
+  elite: { foil: 0xe5e5ea, foilLight: 0xffffff, band: 0x2c2c2e, bandLight: 0xe5e5ea, glowLight: 0xffffff, numeral: 'A', glowStrength: 0.3 },
 };
 
 const cache = new Map<string, PackTheme>();
@@ -115,10 +116,10 @@ export function packTheme(tier: string, palette: PackPalette = 'standard'): Pack
     ...BODY,
     foil: hex(m.foil),
     foilLight: hex(m.foilLight),
-    ink: hex(m.glowLight),
-    mark: hex(m.glowLight),
-    panelTop: hex(0x0b2216),
-    panelBottom: hex(0x050806),
+    ink: hex(m.foilLight),
+    mark: hex(m.foil),
+    panelTop: hex(0x1c1c1e),
+    panelBottom: hex(0x000000),
     numeral: m.numeral,
     band: hex(m.band),
     bandLight: hex(m.bandLight),
@@ -159,9 +160,6 @@ export const VANITY_TIERS: Record<string, VanityTier> = {
   elite: { ink: 0x8e4b55, foil: 0xc27f7e, foilLight: 0xf8dcd2, band: 0xa85d66, bandLight: 0xf6d3c8, glow: 0xf0b8b0, numeral: 'A', glowStrength: 1, roseGold: true },
 };
 
-/** Berry: the vanity look's ink and shadow (tokens.css data-look="vanity"). */
-const BERRY = hex(0x6e323e);
-
 const vanityCache = new Map<string, PackTheme>();
 
 /** For Her: the brand's gift box in blush, lit in the tier's vanity colour. */
@@ -170,26 +168,26 @@ function vanityTheme(tier: string): PackTheme {
   const hit = vanityCache.get(key);
   if (hit) return hit;
   const m = VANITY_TIERS[key] ?? VANITY_TIERS.starter!;
+  // Minimal (12/11): a pearl box shaded in graphite; the tier's rose is the seal and the rules only.
   const t: PackTheme = {
-    light: hex(0xfffbfa),
-    base: hex(0xf7e9e6),
-    deep: hex(0xe7c9c4),
+    light: hex(0xffffff),
+    base: hex(0xf2f2f7),
+    deep: hex(0xc7c7cc),
     foil: hex(m.foil),
     foilLight: hex(m.foilLight),
-    ink: hex(m.ink),
+    ink: hex(0x1c1c1e),
     mark: hex(m.ink),
-    panelTop: hex(0xfff7f5),
-    panelBottom: hex(0xf2dfdb),
+    panelTop: hex(0x1c1c1e),
+    panelBottom: hex(0x000000),
     numeral: m.numeral,
-    band: hex(m.band),
-    bandLight: hex(m.bandLight),
-    // Lined in berry velvet, like a real gift box: the bottle stands out on it.
-    plate: hex(0x6e3341),
+    band: hex(0xd1d1d6),
+    bandLight: hex(0xffffff),
+    plate: hex(0x1c1c1e),
     glow: hex(m.glow),
-    glowStrength: m.glowStrength,
+    glowStrength: m.glowStrength * 0.3,
     holo: false,
-    shade: BERRY,
-    stamp: mix(hex(m.ink), hex(0x3b1f2a), 0.45),
+    shade: hex(0x3a3a3c),
+    stamp: mix(hex(m.ink), hex(0x1c1c1e), 0.45),
     vanity: true,
     goldFoil: m.roseGold,
   };

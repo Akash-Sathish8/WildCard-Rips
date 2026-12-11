@@ -6,8 +6,8 @@
   --sys-label: var(--text-primary);
   --sys-secondary-label: var(--text-secondary);
   --sys-progress-track: var(--surface-pressed);
-  --sys-switch-off: rgb(210 255 230 / 0.22);
-  --sys-dot-off: rgb(210 255 230 / 0.17);
+  --sys-switch-off: rgb(120 120 128 / 0.32);
+  --sys-dot-off: rgb(120 120 128 / 0.24);
   --form-radius: 26px;
 }
 
@@ -44,8 +44,7 @@
   font-size: var(--text-large-title);
   line-height: 41px;
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-h1);
+  letter-spacing: -0.02em;
   color: var(--sys-label);
 }
 .ob-form-section + .ob-form-section {
@@ -262,8 +261,7 @@
   font-size: 30px;
   line-height: 36px;
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-h1);
+  letter-spacing: -0.02em;
   color: var(--text-primary);
 }
 .hiw-text {

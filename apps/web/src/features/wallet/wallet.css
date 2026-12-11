@@ -308,7 +308,6 @@ button.ig-row:active:not(:disabled) {
   font-family: var(--font-display);
   font-weight: var(--font-display-weight);
   font-size: var(--text-title3, 20px);
-  text-transform: uppercase;
   letter-spacing: 0;
   color: var(--text-primary);
 }

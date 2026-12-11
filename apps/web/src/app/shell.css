@@ -22,8 +22,7 @@
   font-size: var(--text-large-title);
   line-height: var(--lh-large-title);
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-h1);
+  letter-spacing: -0.02em;
 }
 .page-toolbar {
   position: fixed;
@@ -92,7 +91,7 @@
    * scrolls under the top buttons blurs out, whatever colour the wall is there.
    */
   .app:has(.shelf-wall)::before {
-    background: color-mix(in srgb, #0a110d 60%, transparent);
+    background: color-mix(in srgb, #000 60%, transparent);
     -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
   }
@@ -110,7 +109,7 @@
 
 /* Floating tab bar (phones): iOS 26's Liquid Glass bar, measured from the simulator. */
 .tabbar {
-  --tabbar-glass: rgb(17 26 21 / 0.9);
+  --tabbar-glass: rgb(28 28 30 / 0.9);
   /* The selected tab: the kit's Line on the Surface bar. */
   --tabbar-selected: var(--line);
   position: fixed;
@@ -197,7 +196,10 @@
   }
   /* The kit's Compact lockup (the nav bar's): the card logo, then WILDCARD. As drawn: no glow, no turn. */
   .tabbar-brand {
-    display: block;
+    display: flex;
+    align-items: center;
+    /* 44: a comfortable tap, like the tabs. */
+    min-height: 44px;
     margin-right: auto;
   }
   .tabbar-brand img {
@@ -276,8 +278,7 @@
 .terms-update h1 {
   font-family: var(--font-display);
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-h1);
+  letter-spacing: -0.02em;
   text-align: center;
 }
 .terms-update p {
@@ -306,7 +307,7 @@
   gap: 6px;
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgb(17 26 21 / 0.86);
+  background: rgb(28 28 30 / 0.86);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   box-shadow: inset 0 0 0 1px var(--hairline), 0 4px 12px rgb(0 0 0 / 0.3);

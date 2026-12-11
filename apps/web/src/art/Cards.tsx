@@ -200,19 +200,19 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
                 gap: snap(h * 0.004),
                 padding: `${snap(h * 0.028)}px ${snap(w * 0.07)}px ${snap(h * 0.032)}px`,
                 // The kit's dark label: Surface, bone name, muted brand and details (no cream).
-                background: '#111A15',
+                background: '#161618',
                 color: '#F2F5F3',
                 textAlign: 'left',
               }}
             >
               <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: Math.max(h * 0.006, 2), background: css(rc) }} />
-              <FitText size={w * 0.04} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600, letterSpacing: w * 0.008, color: '#A7B3AC', lineHeight: 'normal' }}>
+              <FitText size={w * 0.04} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600, letterSpacing: w * 0.008, color: '#A1A1AA', lineHeight: 'normal' }}>
                 {(brand ?? '').toUpperCase()}
               </FitText>
               <FitText size={w * 0.088} minScale={0.55} style={{ fontFamily: 'var(--font-sans)', fontWeight: 600, lineHeight: 'normal' }}>
                 {item.display.name}
               </FitText>
-              <FitText size={w * 0.038} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 500, color: '#A7B3AC', lineHeight: 'normal' }}>
+              <FitText size={w * 0.038} minScale={0.7} style={{ fontFamily: 'var(--font-sans)', fontWeight: 500, color: '#A1A1AA', lineHeight: 'normal' }}>
                 {line3}
               </FitText>
             </div>

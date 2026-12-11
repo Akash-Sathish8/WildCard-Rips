@@ -33,23 +33,24 @@ export interface ShelfPalette {
 
 const hex = (h: number, a = 1) => `rgb(${(h >> 16) & 255} ${(h >> 8) & 255} ${h & 255} / ${a})`;
 
+// Minimal (12/11): graphite shelves on a black wall, lit in plain white.
 export const SHELF_DARK: ShelfPalette = {
-  wallTop: hex(0x0b1711),
-  wallBottom: hex(0x050806),
-  wallLight: '124 255 196', // Mint (was Theme.warmLight)
-  topBack: hex(0x16231c),
-  topFront: hex(0x26392e),
-  gloss: hex(0x7cffc4, 0.16),
-  glossClear: hex(0x7cffc4, 0),
-  edgeTop: hex(0x1e2e25),
-  edgeBottom: hex(0x111a15),
-  edgeHighlight: hex(0x7cffc4, 0.3),
+  wallTop: hex(0x111112),
+  wallBottom: hex(0x000000),
+  wallLight: '255 255 255',
+  topBack: hex(0x1c1c1e),
+  topFront: hex(0x2c2c2e),
+  gloss: hex(0xffffff, 0.12),
+  glossClear: hex(0xffffff, 0),
+  edgeTop: hex(0x2c2c2e),
+  edgeBottom: hex(0x1c1c1e),
+  edgeHighlight: hex(0xffffff, 0.22),
   underShelf: 'rgb(0 0 0 / 0.6)',
-  grainDark: hex(0x050806, 0.26),
-  grainLight: hex(0x9fe8bc, 0.05),
-  seam: hex(0x020302, 0.6),
+  grainDark: hex(0x000000, 0.22),
+  grainLight: hex(0xffffff, 0.03),
+  seam: hex(0x000000, 0.6),
   contact: 'rgb(0 0 0 / 0.55)',
-  reflection: 0.24,
+  reflection: 0.2,
 };
 
 /** The wall the shelves hang on. It stays put (fixed) while the shelves scroll past. */

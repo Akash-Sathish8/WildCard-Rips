@@ -300,15 +300,12 @@ function rosettePath(loops: number, layers: number, inner: number, amplitude: nu
   return d;
 }
 
-/** A receipt: the checks an authenticated bottle passed, on the guilloche used for certificates. */
+/** What authenticity rests on (decisions.md 2026-11-13: the supplier's written guarantee), on the guilloche used for certificates. No dated per-bottle checks: none are run. */
 function ReceiptArt() {
   const rosette = useMemo(() => rosettePath(11, 9, 0.3, 0.16), []);
-  const today = useMemo(() => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), []);
   const rows: [string, string][] = [
-    ['Batch code', 'Verified'],
-    ['Seal', 'Intact'],
-    ['Fill level', '100%'],
-    ['Authenticated', today],
+    ['Condition', 'New and sealed'],
+    ['Source', 'Guaranteed authentic'],
   ];
   return (
     <div className="hiw-card-wrap">
@@ -318,7 +315,7 @@ function ReceiptArt() {
         </svg>
         <div className="hiw-card-head">
           <CheckSealFill size={20} style={{ color: 'var(--positive)' }} />
-          <span>Authenticity receipt</span>
+          <span>Authenticity</span>
         </div>
         <Hairline />
         {rows.map(([label, value]) => (

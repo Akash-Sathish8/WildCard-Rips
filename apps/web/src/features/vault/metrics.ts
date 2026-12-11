@@ -92,8 +92,10 @@ export const VanityStage = {
  * chip, the rim's tier climb and the stamp.
  */
 export function kitGlow(rank: number, light: StageLight = 'kit'): RGB {
-  if (light === 'vanity') return rgbOf(rank >= 3 ? VanityStage.champagne : VanityStage.rose);
-  return rgbOf(rank >= 3 ? '#E9FF8A' : '#7CFFC4');
+  // Minimal (12/11): a cool white up to rare, a pale gold for epic and legendary; the vault's
+  // animation is unchanged, only its light is no longer brand green (or pink).
+  void light;
+  return rgbOf(rank >= 3 ? '#F2E3C6' : '#E5E7EB');
 }
 
 export const rarityCore = (r: Rarity): RGB => rgbOf(RARITY_HEX[r].core);

@@ -2,7 +2,7 @@
 
 .rip {
   /* The app's (dark, brand) tokens; the panel's own surface is a step under them. */
-  --panel-bg: #0a110d;
+  --panel-bg: #111112;
   --positive-stage: var(--positive);
   /* The least the vault keeps above the decision panel on a phone (RipStage's --panel-max). */
   --min-stage: 150px;
@@ -90,8 +90,7 @@
   font-size: var(--text-subheadline);
   line-height: normal;
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-pack);
+  letter-spacing: -0.02em;
 }
 .rip-sub {
   font-size: var(--text-caption);
@@ -191,16 +190,15 @@
  * The rarity colours (rim pings, chip, stamp) stay.
  */
 .rip.rip-vanity {
-  --rip-ground: #0e080b;
-  --panel-bg: #1f161c;
-  --positive-stage: #e8b4a0;
-  --sell: #e8b4a0;
+  --rip-ground: #000;
+  --panel-bg: #111112;
+  --positive-stage: var(--positive);
 }
 /* The stage's chrome (close, balance) on the plum panel colour, not the kit's green glass. */
 .rip.rip-vanity .rip-close,
 .rip.rip-vanity .rip-pill {
-  background: #1f161c;
-  box-shadow: inset 0 0 0 1px rgb(242 184 192 / 0.14);
+  background: var(--glass-fill);
+  box-shadow: var(--glass-shadow);
 }
 /* The pack's name over the stage: a For Her Ace is rose gold, not the kit's holo (as on iOS). */
 .rip.rip-vanity .tier-ace {
@@ -430,11 +428,11 @@
   align-items: center;
   justify-content: center;
   min-height: 60px;
-  border-radius: var(--radius);
+  border-radius: 999px;
   overflow: hidden;
-  /* Ice, the kit's sold-back colour, muted where the full-value window has drained away. */
-  background: color-mix(in oklab, var(--sell, var(--ice)) 55%, var(--muted));
-  color: var(--on-ink);
+  /* White (the primary action); greyer where the full-value window has drained away. */
+  background: #d4d4d8;
+  color: #000;
 }
 .sell:disabled {
   cursor: default;
@@ -442,7 +440,7 @@
 .sell-band {
   position: absolute;
   inset: 0;
-  background: var(--sell, var(--ice));
+  background: #fff;
   transform-origin: left center;
 }
 .sell-text {
@@ -461,8 +459,7 @@
   font-size: var(--text-callout);
   line-height: normal;
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-button);
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .sell-caption {
@@ -660,8 +657,7 @@
   font-size: var(--text-title2);
   line-height: var(--lh-title2);
   font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-pack);
+  letter-spacing: -0.02em;
 }
 .decision-context-sub {
   font-size: var(--text-footnote);

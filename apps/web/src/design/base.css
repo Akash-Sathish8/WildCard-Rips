@@ -94,16 +94,16 @@ img {
 .t-mono { font-family: var(--font-mono); font-size: var(--text-footnote); line-height: var(--lh-footnote); }
 .t-product-display { font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: 700; letter-spacing: -0.4px; }
 .t-product-title { font-size: var(--text-title2); line-height: var(--lh-title2); font-weight: 600; }
-/* The display type: Inter Tight Bold, always caps. Page titles and pack names. */
-.t-brand { font-family: var(--font-display); font-weight: var(--font-display-weight); text-transform: uppercase; letter-spacing: var(--track-h1); }
-.t-pack-name { font-family: var(--font-display); font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: var(--font-display-weight); text-transform: uppercase; letter-spacing: var(--track-pack); }
+/* The display type: Helvetica Bold, sentence case, tight. Page titles and pack names. */
+.t-brand { font-family: var(--font-display); font-weight: var(--font-display-weight); letter-spacing: var(--track-h1); }
+.t-pack-name { font-family: var(--font-display); font-size: var(--text-large-title); line-height: var(--lh-large-title); font-weight: var(--font-display-weight); letter-spacing: var(--track-pack); }
 .t-product-headline { font-size: var(--text-title3); line-height: var(--lh-title3); font-weight: 600; }
-/* Small-caps label: the display face in Sage, the widest tracking. */
+/* Small-caps label: grey, medium, lightly tracked. */
 .eyebrow {
-  font-family: var(--font-display);
+  font-family: var(--font-sans);
   font-size: var(--text-caption);
   line-height: var(--lh-caption);
-  font-weight: var(--font-display-weight);
+  font-weight: 500;
   text-transform: uppercase;
   letter-spacing: var(--track-label);
   color: var(--sage);
@@ -117,11 +117,7 @@ img {
 .tier-jack { color: var(--tier-jack); }
 .tier-king { color: var(--tier-king); }
 .tier-ace {
-  color: var(--mint);
-  background: var(--holo);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #fff;
 }
 .tabular { font-variant-numeric: tabular-nums; }
 .secondary { color: var(--text-secondary); }

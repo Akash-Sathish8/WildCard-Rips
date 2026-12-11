@@ -35,7 +35,8 @@ let running: ViewTransition | null = null;
 let fallbackTimer = 0;
 let darkThemeColor: string | null = null;
 
-const wanted = (): Look => (asks.size > 0 ? 'vanity' : 'dark');
+// One look since the minimal pass (12/11): For Her keeps the same black page; its pink is an accent.
+const wanted = (): Look => 'dark';
 
 /** The look on screen now. */
 export const currentLook = (): Look => applied;

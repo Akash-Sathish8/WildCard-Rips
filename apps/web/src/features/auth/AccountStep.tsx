@@ -5,6 +5,7 @@
  * whether an email has an account), and sends the user back to the password. "Forgot?" (email →
  * 8-digit code + new password) and the invite gate (INVITE_REQUIRED, from Google) as on iOS.
  */
+import { IN_APP } from './inApp';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
@@ -356,7 +357,15 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         <div className="acct-spacer" />
 
         <div key={mode} className="acct-actions enter swap" style={stagger(3)}>
-          {mode === 'providers' && (
+          {mode === 'providers' && IN_APP && (
+            <div className="acct-stack">
+              <PrimaryButton disabled={working !== null} onClick={() => switchTo('email')}>
+                Continue with email
+              </PrimaryButton>
+              <p className="acct-hint">For Apple, Google or Apple Pay, open this page in Safari or Chrome (tap ••• then Open in browser).</p>
+            </div>
+          )}
+          {mode === 'providers' && !IN_APP && (
             <div className="acct-stack">
               <AppleButton
                 loading={working === 'apple'}

@@ -363,10 +363,12 @@ function DepositBody({
         ) : null}
         {amountAllowed && !paidAwaitingCredit && (
           <dl className="deposit-summary" aria-live="polite">
-            <div>
-              <dt>Balance</dt>
-              <dd>{formatMoney(amount)}</dd>
-            </div>
+            {fixedAmount === undefined && (
+              <div>
+                <dt>Balance</dt>
+                <dd>{formatMoney(amount)}</dd>
+              </div>
+            )}
             <div>
               <dt>Sales tax</dt>
               <dd>{tax === null ? 'At checkout' : formatMoney(tax)}</dd>

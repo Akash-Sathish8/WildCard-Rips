@@ -1,8 +1,8 @@
 /* Components, ported from apps/ios/Rip/DesignSystem/Components. */
 
 /*
- * Buttons: the button type, the display face in caps at --track-button (the label is written in sentence
- * case; the casing is CSS). 54px; the primary is the one action on a screen.
+ * Buttons: pills, sentence case, Helvetica Medium. The primary is white with a black label (the one
+ * action on a screen); the secondary a faint glass fill. 54px.
  */
 .btn {
   position: relative;
@@ -12,54 +12,53 @@
   gap: 8px;
   width: 100%;
   min-height: 54px;
-  padding: 0 12px;
-  border-radius: var(--radius);
-  font-family: var(--font-display);
-  font-size: var(--text-callout);
+  padding: 0 20px;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: var(--text-headline);
   line-height: var(--lh-headline);
-  font-weight: var(--font-display-weight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-button);
+  font-weight: 500;
+  letter-spacing: -0.01em;
   transition:
     transform var(--dur-press) var(--ease-press),
     background-color var(--dur-press) var(--ease-press),
-    box-shadow var(--dur-press) var(--ease-press);
+    opacity var(--dur-press) var(--ease-press);
 }
 .btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
-/* PrimaryButtonStyle: solid Signal Green with a Vault Black label; the kit's glow on hover and press. Never holo. */
 .btn-primary {
-  background: var(--signal-green);
-  color: var(--on-ink);
+  background: #fff;
+  color: #000;
 }
 .btn-primary:active:not(:disabled) {
-  box-shadow: var(--glow);
+  background: #e5e5e5;
 }
 @media (hover: hover) and (pointer: fine) {
   .btn-primary:hover:not(:disabled) {
-    box-shadow: var(--glow);
+    background: #ececec;
   }
 }
 .btn-primary:disabled:not([aria-busy='true']) {
-  opacity: 0.4;
-  box-shadow: none;
+  opacity: 0.35;
   cursor: default;
 }
-/* Add funds (iOS .primaryCalm): a deeper green, never a glow. */
 .btn-primary.btn-calm,
 .btn-primary.btn-calm:is(:hover, :active):not(:disabled) {
-  background: var(--accent-calm);
-  box-shadow: none;
+  background: #fff;
 }
-/* SecondaryButtonStyle: raised surface + hairline. */
+/* Secondary: a faint glass fill, no border. */
 .btn-secondary {
-  background: var(--surface-raised);
+  background: rgb(255 255 255 / 0.1);
   color: var(--text-primary);
-  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 .btn-secondary:active:not(:disabled) {
-  background: var(--surface-pressed);
+  background: rgb(255 255 255 / 0.16);
+}
+@media (hover: hover) and (pointer: fine) {
+  .btn-secondary:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.14);
+  }
 }
 .btn-secondary:disabled:not([aria-busy='true']) {
   color: color-mix(in srgb, var(--text-primary) 35%, transparent);
@@ -67,11 +66,10 @@
 }
 .btn-compact {
   width: auto;
-  /* 44: the smallest comfortable tap (HIG), as on iOS. */
+  /* 44: the smallest comfortable tap (HIG). */
   min-height: 44px;
-  padding: 0 14px;
-  border-radius: calc(var(--radius-small) + 2px);
-  font-size: var(--text-footnote);
+  padding: 0 16px;
+  font-size: var(--text-subheadline);
   line-height: var(--lh-subheadline);
 }
 .btn > :not(.spinner) {
@@ -205,12 +203,9 @@
   color: var(--rc-hi);
   background: color-mix(in srgb, var(--rc) 16%, transparent);
 }
-/* A hit (rare or better): the kit's stamp face. */
+/* A hit (rare or better): the same chip, a touch heavier. */
 .rarity-chip.hit {
-  font-family: var(--font-stamp);
-  font-weight: var(--font-stamp-weight);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-weight: 600;
 }
 
 /* BalancePill */
@@ -632,4 +627,9 @@
 .chip:focus-visible {
   outline: 2px solid var(--positive);
   outline-offset: 2px;
+}
+
+/* Minimal pass: status badges drop the brand green. */
+.kit-badge-mono {
+  filter: grayscale(1) brightness(1.15) contrast(1.1);
 }

@@ -142,8 +142,7 @@
   font-weight: var(--font-display-weight);
   font-size: var(--text-subheadline);
   line-height: var(--lh-tight);
-  text-transform: uppercase;
-  letter-spacing: var(--track-pack);
+  letter-spacing: -0.02em;
 }
 .public-shelves {
   width: 100%;

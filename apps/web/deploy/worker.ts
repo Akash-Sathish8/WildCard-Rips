@@ -20,6 +20,25 @@ const APPLE_FILES: Record<string, string> = {
   '/.well-known/apple-developer-merchantid-domain-association': 'application/octet-stream',
 };
 
+/** Where the app's API is (apps/web/.env.production VITE_API_BASE_URL). */
+const API = 'https://api.ripwildcard.com';
+
+/**
+ * What the page will ask the API for first, named with the HTML so the browser asks at once
+ * instead of after the main script has downloaded and run (1.2s later on a slow phone line): the
+ * session (/me, every app page) and, on the Packs screens, the shelf's packs. They're the app's own
+ * requests (credentialed GETs with no header of ours, src/api/client.ts), so the browser hands the
+ * preloaded answers to the app's fetch instead of asking again. The screens' own chunks are not
+ * preloaded here: measured, they slowed the main script (the line is shared) more than they saved.
+ */
+function withPreloads(res: Response, path: string): Response {
+  const links = [`<${API}/me>; rel=preload; as=fetch; crossorigin=use-credentials`];
+  if (path === '/' || /^\/packs(\/[^/]+)?\/?$/.test(path)) links.push(`<${API}/packs>; rel=preload; as=fetch; crossorigin=use-credentials`);
+  const headers = new Headers(res.headers);
+  headers.append('link', links.join(', '));
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -30,8 +49,13 @@ export default {
       return Response.redirect(url.toString(), 301);
     }
     const res = await env.ASSETS.fetch(request);
-    // Pages and everything else: as the asset server answers (index.html for app routes).
-    if (!url.pathname.startsWith('/assets/') && !(url.pathname in APPLE_FILES)) return res;
+    // Pages and everything else: as the asset server answers (index.html for app routes), the
+    // app's pages with what they'll ask for first.
+    if (!url.pathname.startsWith('/assets/') && !(url.pathname in APPLE_FILES)) {
+      const html = request.method === 'GET' && res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html');
+      const appPage = html && !/^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
+      return appPage ? withPreloads(res, url.pathname) : res;
+    }
     // Apple's files have no extension, so the asset server would call them text/html (and the
     // check below would 404 them); say what they are. A missing file is still a 404 below.
     const appleType = APPLE_FILES[url.pathname];

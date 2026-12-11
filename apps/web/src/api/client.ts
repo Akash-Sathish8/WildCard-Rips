@@ -77,7 +77,10 @@ interface SendOptions {
 }
 
 async function send<T>(method: string, path: string, opts: SendOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { 'x-rip-client': 'web', accept: 'application/json' };
+  // A read goes as a plain credentialed GET: no header of ours, so no CORS preflight (a round
+  // trip before every new URL), and the page's preloads of /me and /packs (deploy/worker.ts)
+  // match it. The API decides nothing on X-Rip-Client for a read; every write still says it.
+  const headers: Record<string, string> = method === 'GET' ? {} : { 'x-rip-client': 'web', accept: 'application/json' };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
   if (DEV_REGION) headers['x-dev-region'] = DEV_REGION;

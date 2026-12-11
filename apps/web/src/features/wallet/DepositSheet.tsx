@@ -391,11 +391,6 @@ function DepositBody({
             </>
           ) : (
             <>
-              {!walletShown && (
-                <p className="t-footnote tertiary" style={{ margin: 0 }}>
-                  Card, Apple Pay or Google Pay.
-                </p>
-              )}
               {amountAllowed && walletPay && (
                 <Suspense fallback={null}>
                   <WalletPay

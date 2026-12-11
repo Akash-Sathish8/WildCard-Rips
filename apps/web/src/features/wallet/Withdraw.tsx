@@ -188,7 +188,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
           {outcome ? (
             <>
               <p className="ios-sheet-note">
-                {outcome.kind === 'sent' ? 'Sent. It usually reaches your bank in 1–3 business days.' : 'Payout in progress.'}
+                {outcome.kind === 'sent' ? 'Withdrawal sent.' : 'Withdrawal in progress.'}
               </p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done

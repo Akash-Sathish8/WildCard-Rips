@@ -138,7 +138,6 @@ struct WalletView: View {
     @State private var details: DetailsRequest?
     @State private var detailsSaved: DetailsRequest?
 
-    private var manualPayouts: Bool { wallet?.payoutMode == "manual" }
 
     private var withdrawable: Cents { wallet?.withdrawableCents ?? .zero }
     private var unplayed: Cents { wallet?.unplayedCents ?? .zero }
@@ -152,10 +151,6 @@ struct WalletView: View {
         guard wallet.withdrawalsEnabled == true else { return "" }
         var parts: [String] = []
         if unplayed > .zero { parts.append("Deposits go to packs first. \(unplayed.formatted) to go before you can withdraw.") }
-        if parts.isEmpty {
-            if wallet.payoutMode == "whop" { return "Sent straight to your bank." }
-            return manualPayouts ? "Sent by bank transfer once we confirm your details by email." : "Sent to you within a few business days."
-        }
         return parts.joined(separator: " ")
     }
 
@@ -399,9 +394,6 @@ struct DepositSheet: View {
                         .buttonStyle(.secondary)
                         .disabled(working || !amountAllowed)
                 } else {
-                    Text("Card, Apple Pay or Google Pay.")
-                        .font(.ripFootnote)
-                        .foregroundStyle(Theme.textSecondary)
                     Button(fixedAmount == nil ? "Add \(amount.formatted)" : "Pay \(amount.formatted)") { Task { await submit() } }
                         .buttonStyle(.primary(loading: working))
                         .disabled(working || !amountAllowed)

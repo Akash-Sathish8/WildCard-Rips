@@ -64,8 +64,8 @@ struct WithdrawSheet: View {
             } footer: {
                 if let sent {
                     Text(sent == .paid
-                        ? "Sent. It usually reaches your bank in 1–3 business days."
-                        : "Payout in progress.")
+                        ? "Withdrawal sent."
+                        : "Withdrawal in progress.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
@@ -178,7 +178,7 @@ struct BankFormSheet: View {
                     Text("The account numbers don't match.").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                 }
             } footer: {
-                Text("A US bank account in your name. Sent securely to Whop, our payments partner.")
+                Text("A US bank account in your name.")
                     .font(.ripFootnote)
                     .foregroundStyle(Theme.textSecondary)
                 Button("Save bank") { Task { await save() } }

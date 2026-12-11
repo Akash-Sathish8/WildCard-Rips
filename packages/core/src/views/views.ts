@@ -317,13 +317,36 @@ export async function listPacks(
   opts: { categoryId?: string; region: string | null; userId?: string | null },
 ): Promise<PackSummaryDto[]> {
   const enabled = new Set((await enabledCategoriesFor(ctx, opts.region, opts.userId)).map((c) => c.id));
-  const packs = (
-    await ctx.db
-      .select()
-      .from(schema.packs)
-      .where(inArray(schema.packs.status, ['active', 'paused']))
-      .orderBy(schema.packs.priceCents)
-  ).filter((p) => enabled.has(p.categoryId) && (!opts.categoryId || p.categoryId === opts.categoryId));
+  const all = await allPackSummaries(ctx);
+  return all.filter((s) => enabled.has(s.pack.categoryId) && (!opts.categoryId || s.pack.categoryId === opts.categoryId)).map((s) => s.summary);
+}
+
+type CatalogEntry = { pack: { categoryId: string }; summary: PackSummaryDto };
+const catalogCache = new WeakMap<object, { expires: number; value: Promise<CatalogEntry[]> }>();
+
+/**
+ * Every active or paused pack's summary. A summary depends only on its pack and the other shelves of
+ * its own category (never on the viewer), so one computation serves everyone; viewers then filter
+ * whole categories. Single-flight: concurrent misses share one promise.
+ */
+async function allPackSummaries(ctx: CoreContext): Promise<CatalogEntry[]> {
+  const ttl = ctx.catalogCacheMs ?? 0;
+  if (ttl <= 0) return computePackSummaries(ctx);
+  const now = Date.now();
+  const hit = catalogCache.get(ctx.db);
+  if (hit && hit.expires > now) return hit.value;
+  const value = computePackSummaries(ctx);
+  catalogCache.set(ctx.db, { expires: now + ttl, value });
+  value.catch(() => catalogCache.delete(ctx.db));
+  return value;
+}
+
+async function computePackSummaries(ctx: CoreContext): Promise<CatalogEntry[]> {
+  const packs = await ctx.db
+    .select()
+    .from(schema.packs)
+    .where(inArray(schema.packs.status, ['active', 'paused']))
+    .orderBy(schema.packs.priceCents);
   const pools = await loadPools(ctx.db, packs.map((p) => p.id));
   // Titles per category shelf, so each pack's showcase can lead with what only its shelf has.
   const titlesByShelf = new Map<string, Set<string>>();
@@ -338,7 +361,7 @@ export async function listPacks(
     for (const [key, titles] of titlesByShelf) {
       if (key.startsWith(`${p.categoryId}:`) && key !== `${p.categoryId}:${p.shelf}`) for (const t of titles) elsewhere.add(t);
     }
-    return summarize(ctx, p, pools.get(p.id) ?? [], elsewhere);
+    return { pack: p, summary: summarize(ctx, p, pools.get(p.id) ?? [], elsewhere) };
   });
 }
 

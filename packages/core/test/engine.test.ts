@@ -371,6 +371,20 @@ describe('compliance', () => {
     expect(await enabledCategoriesFor(env.ctx, 'CA-QC', user)).toEqual([]);
   });
 
+  it('the cached catalog is shared across viewers but still filtered per viewer', async () => {
+    const { user, packId } = await setup();
+    const other = await createUser(env, 5000n);
+    const cached = { ...env.ctx, catalogCacheMs: 60_000 };
+    const uncached = await listPacks(env.ctx, { region: 'US-NC', userId: user });
+    expect(await listPacks(cached, { region: 'US-NC', userId: user })).toEqual(uncached);
+    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'category:widgets', region: '*', enabled: false });
+    await env.ctx.db.insert(schema.featureFlagUsers).values({ flag: 'category:widgets', userId: user, enabled: true });
+    // Same cached build, different viewers: the hidden category stays hidden for one, shown for the other.
+    expect(await listPacks(cached, { region: 'US-NC', userId: other })).toEqual([]);
+    expect((await listPacks(cached, { region: 'US-NC', userId: user })).map((p) => p.id)).toEqual([packId]);
+    expect(await listPacks(cached, { region: 'US-NC', userId: user, categoryId: 'nope' })).toEqual([]);
+  });
+
   it('a category that is not rippable shows its packs but refuses to open them', async () => {
     const { user, packId } = await setup();
     widgetsPlugin.rippable = false;

@@ -27,6 +27,13 @@ export interface CoreContext {
   alerts: AlertSink;
   /** Injected clock so time-based rules (buyback decay, limits) are testable. */
   now: () => Date;
+  /**
+   * Serve the pack catalog (listPacks) from memory for this long, in ms. Off (0) by default; the
+   * production server turns it on so a burst of shelf views costs one computation, not one each.
+   * Purchases re-check status, price and odds inside their transaction, so a few seconds of
+   * staleness can only mean PACK_UNAVAILABLE or ODDS_CHANGED, never a wrong charge.
+   */
+  catalogCacheMs?: number;
 }
 
 export type { Db, DbOrTx, Tx };

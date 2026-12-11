@@ -43,6 +43,8 @@ const ctx: CoreContext = {
   seedKey: parseSeedKey(env.SEED_ENCRYPTION_KEY),
   alerts: alertSink(),
   now: () => new Date(),
+  // A burst of shelf views (launch traffic, the refetch after every rip) costs one catalog build per 10 s.
+  catalogCacheMs: 10_000,
 };
 
 // Whop stays wired while its keys are set, so webhooks for its deposits still work if Add funds is closed.

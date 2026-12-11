@@ -153,6 +153,8 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
                 flex: '1 1 auto',
                 background: [
                   `radial-gradient(circle ${w * 0.62}px at ${(0.5 + tx * 0.06) * 100}% 62%, ${css(alpha(juice, 0.3))}, ${css(alpha(juice, 0.06))}, ${css(alpha(juice, 0))})`,
+                  // A neutral pool of light under the item, so a black bottle or bag never sinks into the stage.
+                  `radial-gradient(circle ${w * 0.55}px at ${(0.5 + tx * 0.06) * 100}% 60%, ${css(alpha(WHITE, 0.14))}, ${css(alpha(WHITE, 0))})`,
                   'linear-gradient(#1C1C20, #0C0C0E)',
                 ].join(', '),
               }}
@@ -249,7 +251,7 @@ export function BottleThumb({ item, corner = 8, className, style }: { item: Item
       ref={ref}
       className={cx('art-thumb', className)}
       style={{
-        background: `radial-gradient(circle 40px at 50% 60%, ${css(alpha(tint, 0.22))}, ${css(alpha(tint, 0))}), #16161A`,
+        background: `radial-gradient(circle 40px at 50% 60%, ${css(alpha(tint, 0.22))}, ${css(alpha(tint, 0))}), radial-gradient(circle at 50% 62%, ${css(alpha(WHITE, 0.14))}, ${css(alpha(WHITE, 0))} 72%), #2C2C2E`,
         clipPath: d ? `path('${d}')` : undefined,
         borderRadius: d ? undefined : corner,
         ...style,

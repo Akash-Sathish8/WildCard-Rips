@@ -178,6 +178,17 @@
   outline-offset: 4px;
   border-radius: 6px;
 }
+/* A soft light behind each item, so dark glass and black leather don't sink into the wall. */
+.shelf-bottle::before {
+  content: '';
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  top: 8%;
+  bottom: -4%;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.04) 55%, rgb(255 255 255 / 0));
+  pointer-events: none;
+}
 .shelf-contact {
   position: absolute;
   left: 14%;

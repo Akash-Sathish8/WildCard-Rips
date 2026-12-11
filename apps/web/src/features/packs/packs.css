@@ -22,7 +22,11 @@
   position: relative;
   flex: none;
   overflow: hidden;
-  background: radial-gradient(circle 40px at 50% 60%, var(--juice, transparent), rgb(0 0 0 / 0)) var(--surface-raised);
+  /* The item's own colour, over a neutral pool of light: a black wallet or bottle still stands out on the dark tile. */
+  background:
+    radial-gradient(circle 40px at 50% 60%, var(--juice, transparent), rgb(0 0 0 / 0)),
+    radial-gradient(circle at 50% 62%, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0) 72%),
+    var(--surface-pressed);
 }
 .pk-thumb::after {
   content: '';

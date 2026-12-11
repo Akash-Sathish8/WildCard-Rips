@@ -455,6 +455,11 @@ function drawHeroPlate(ctx: CanvasRenderingContext2D, t: PackTheme, image: Canva
   ctx.clip(arch);
   ctx.fillStyle = radial(ctx, r.x + r.w * 0.5, r.y + r.h * 0.62, r.w * 0.62, even([alpha(t.glow, 0.1 + 0.12 * t.glowStrength), alpha(t.glow, 0.04), alpha(t.glow, 0)]));
   ctx.fillRect(r.x, r.y, r.w, r.h);
+  if (!t.vanity) {
+    // A display light behind the bottle: dark glass (Club de Nuit, Absolu Aventus) reads against it.
+    ctx.fillStyle = radial(ctx, r.x + r.w * 0.5, r.y + r.h * 0.58, r.w * 0.58, even([alpha(WHITE, 0.2), alpha(WHITE, 0.07), alpha(WHITE, 0)]));
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
   if (t.vanity) {
     // Velvet under a vitrine light: a soft pool from above, the nap catching it at the arch.
     ctx.fillStyle = radial(ctx, r.x + r.w * 0.5, r.y + r.h * 0.18, r.w * 0.75, even([alpha(hex(0xffc9d6), 0.26), alpha(hex(0xffc9d6), 0.08), alpha(hex(0xffc9d6), 0)]));

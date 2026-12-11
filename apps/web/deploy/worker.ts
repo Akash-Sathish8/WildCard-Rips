@@ -1,5 +1,6 @@
 /**
- * In front of the static assets for /assets/* and Apple's two files only (run_worker_first). The single-page fallback
+ * In front of every request (run_worker_first): http goes to https; everything else is the asset
+ * server's answer, with two fixes for /assets/* and Apple's two files. The single-page fallback
  * answers every unknown path with index.html, and /assets/* carries a year-long immutable cache
  * (public/_headers). So a hashed file that isn't there (a tab left open across a deploy asking
  * for an old chunk, or the seconds while a new version reaches every edge) would come back as
@@ -21,10 +22,19 @@ const APPLE_FILES: Record<string, string> = {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    // Plain http renders a blank page (the CSP upgrades the bundle to https, which is then
+    // cross-origin and blocked): send every http visit to https first.
+    if (url.protocol === 'http:') {
+      url.protocol = 'https:';
+      return Response.redirect(url.toString(), 301);
+    }
     const res = await env.ASSETS.fetch(request);
+    // Pages and everything else: as the asset server answers (index.html for app routes).
+    if (!url.pathname.startsWith('/assets/') && !(url.pathname in APPLE_FILES)) return res;
     // Apple's files have no extension, so the asset server would call them text/html (and the
     // check below would 404 them); say what they are. A missing file is still a 404 below.
-    const appleType = APPLE_FILES[new URL(request.url).pathname];
+    const appleType = APPLE_FILES[url.pathname];
     if (appleType && res.ok) {
       const headers = new Headers(res.headers);
       headers.set('content-type', appleType);

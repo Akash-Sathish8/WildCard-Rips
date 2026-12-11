@@ -92,6 +92,7 @@ import {
   FEATURE_DEFAULTS,
   pausePack,
   setPackPrice,
+  removeProductsFromPools,
   REGION_RE,
   setKycStatus,
   rejectWithdrawal,
@@ -106,7 +107,7 @@ import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayouts } from '../whop';
 import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysByTitle } from '../catalog';
-import { loadPhotos, stockCatalogPacks } from '../stock';
+import { loadPhotos, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
@@ -517,6 +518,21 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`${dryRun ? 'Would stock' : 'Stocked'} ${report.created.length} pack(s); ${report.skipped} already there.${imageBaseUrl ? '' : ' No --images or IMAGE_BASE_URL: items get no photos.'}`);
     },
 
+    async 'catalog:restock'(args) {
+      const at = args.indexOf('--images');
+      const imageBaseUrl = at >= 0 ? args[at + 1] : process.env.IMAGE_BASE_URL;
+      const si = args.indexOf('--packs');
+      const slugs = si >= 0 ? args[si + 1]?.split(',').filter(Boolean) : undefined;
+      const report = await restockCatalogPacks(ctx, await adminActor(), {
+        imageBaseUrl,
+        hidePlaceholderCredit: env.NODE_ENV === 'production',
+        dryRun: args.includes('--dry-run'),
+        slugs,
+        log: (line) => io.out(line),
+      });
+      io.out(`${report.packs.length} pack(s) restocked with ${report.packs.reduce((n, p) => n + p.added, 0)} units.`);
+    },
+
     async rebalance(args) {
       const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, dryRun: args.includes('--dry-run') });
       io.out(summarize(report).text);
@@ -709,6 +725,17 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(summarize(report).text);
       const [after] = await db.select({ status: schema.packs.status, pausedReason: schema.packs.pausedReason }).from(schema.packs).where(eq(schema.packs.id, p.id));
       io.out(`${pack.slug}: ${usd(pack.priceCents)}, ${after!.status}${after!.status === 'paused' ? ` (${after!.pausedReason})` : ''}.`);
+    },
+
+    async 'pool:remove'(args) {
+      const at = args.indexOf('--keys');
+      const file = at >= 0 ? args[at + 1] : undefined;
+      const reason = args.filter((_, i) => i !== at && i !== at + 1).join(' ');
+      if (!file || !reason) throw new Error('Usage: pool:remove --keys <file: one product_key per line> <reason...>  (for good; then re-solves those packs)');
+      const keys = (await readFile(file, 'utf8')).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
+      const { packIds, entries } = await removeProductsFromPools(ctx, await adminActor(), keys, reason);
+      io.out(`${keys.length} products: ${entries} pool entries removed from ${packIds.length} packs.`);
+      if (packIds.length) io.out(summarize(await repriceAndRebalance(ctx, await adminActor(), { feed: null, packIds })).text);
     },
 
     async 'pack:activate'(args) {

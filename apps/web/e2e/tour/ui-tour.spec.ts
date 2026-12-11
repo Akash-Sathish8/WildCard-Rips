@@ -74,7 +74,7 @@ async function ripToDecision(c: Ctx, slug: string): Promise<void> {
   const box = (await vault.boundingBox())!;
   if (test.info().project.use.hasTouch) await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
   else await c.page.keyboard.press('Space');
-  await expect(stage.getByText('Market value')).toBeVisible({ timeout: 30_000 });
+  await expect(stage.getByText('Retail value')).toBeVisible({ timeout: 30_000 });
   await c.page.waitForTimeout(2_500);
 }
 
@@ -202,7 +202,7 @@ const STATES: State[] = [
   ).flatMap(([tier, pack, reveal]) =>
     [
       { name: `rip-her-${tier}-reveal`, freeze: reveal, ready: (p: Page) => expect(p.getByRole('dialog', { name: /^Opening / })).toBeVisible({ timeout: 30_000 }) },
-      { name: `rip-her-${tier}`, freeze: 12, ready: (p: Page) => expect(p.getByText('Market value')).toBeVisible({ timeout: 30_000 }) },
+      { name: `rip-her-${tier}`, freeze: 12, ready: (p: Page) => expect(p.getByText('Retail value')).toBeVisible({ timeout: 30_000 }) },
     ].map(({ name, freeze, ready }) => ({
       name,
       noAxe: true,

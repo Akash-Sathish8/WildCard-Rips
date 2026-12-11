@@ -11,14 +11,17 @@ import { readFileSync } from 'node:fs';
 import {
   activatePack,
   addToPool,
+  repriceAndRebalance,
   createPack,
   formatUsd,
   intakeItem,
   solveVolatility,
   solveWeights,
+  writeAudit,
   type Actor,
   type CoreContext,
 } from '@rip/core';
+import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { loadCatalogs } from './catalog';
 
@@ -159,6 +162,83 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       report.created.push({ categoryId: catalog.categoryId, slug: spec.slug, name: spec.name, priceCents: spec.priceCents, units: units.length, evBps });
       opts.log(`${catalog.categoryId.padEnd(12)} ${spec.name.padEnd(15)} ${formatUsd(spec.priceCents).padStart(8)}  ${String(units.length).padStart(3)} items  EV ${evBps !== null ? (evBps / 100).toFixed(2) : '?'}%`);
     }
+  }
+  return report;
+}
+
+export interface RestockReport {
+  packs: Array<{ slug: string; added: number; products: string[] }>;
+}
+
+/**
+ * Bring packs on sale up to the catalog: their description, and catalog products a pack doesn't have yet (in any state: a product taken out by
+ * hand or by the price job is never added back here). Each new product is taken in like
+ * stockCatalogPacks does, added to the pool, and the pack's odds are re-solved; until then the EV
+ * guard may pause it, which the re-solve lifts.
+ */
+export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: StockOptions & { slugs?: readonly string[] }): Promise<RestockReport> {
+  const costs = loadCosts();
+  const photos = loadPhotos(opts.imageBaseUrl, opts.hidePlaceholderCredit);
+  const catalogs = await loadCatalogs(ctx.registry);
+  const report: RestockReport = { packs: [] };
+  const touched: string[] = [];
+  for (const catalog of catalogs) {
+    for (const spec of catalog.packs) {
+      if (opts.slugs?.length && !opts.slugs.includes(spec.slug)) continue;
+      const [pack] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.slug, spec.slug));
+      if (!pack || pack.status === 'archived' || pack.status === 'draft') continue;
+      if (pack.description !== spec.description) {
+        opts.log(`${spec.slug.padEnd(24)} description: ${spec.description}${opts.dryRun ? ' (dry run)' : ''}`);
+        if (!opts.dryRun) {
+          await ctx.db.update(schema.packs).set({ description: spec.description }).where(eq(schema.packs.id, pack.id));
+          await writeAudit(ctx.db, {
+            actor,
+            action: 'pack.description_changed',
+            entityType: 'pack',
+            entityId: pack.id,
+            before: { description: pack.description },
+            after: { description: spec.description },
+          });
+        }
+      }
+      const have = new Set(
+        (
+          await ctx.db
+            .select({ key: schema.items.productKey })
+            .from(schema.poolEntries)
+            .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+            .where(eq(schema.poolEntries.packId, pack.id))
+        ).map((r) => r.key),
+      );
+      const missing = catalog.pools[spec.pool]!.filter((c) => !have.has(c.key));
+      if (missing.length === 0) continue;
+      report.packs.push({ slug: spec.slug, added: missing.reduce((n, c) => n + c.units, 0), products: missing.map((c) => c.key) });
+      opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
+      if (opts.dryRun) continue;
+      const entries: Array<{ itemId: string; weight: number; weightSteady: number; weightWild: number }> = [];
+      for (const c of missing) {
+        for (let u = 0; u < c.units; u++) {
+          const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
+            categoryId: catalog.categoryId,
+            title: c.title,
+            attributes: c.unitAttributes(u),
+            costBasisCents: costs.get(c.key) ?? c.costCents ?? (c.valueCents * 85n) / 100n,
+            photos: photos.has(c.key) ? [photos.get(c.key)!.url] : [],
+            photoCredit: photos.get(c.key)?.credit ?? null,
+            productKey: c.key,
+            storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/R${String(entries.length + 1).padStart(3, '0')}`,
+          });
+          if (!authenticated) throw new Error(`restock item failed auth: ${c.title}: ${reasons.join('; ')}`);
+          entries.push({ itemId: item.id, weight: 1, weightSteady: 1, weightWild: 1 });
+        }
+      }
+      await addToPool(ctx, actor, pack.id, entries);
+      touched.push(pack.id);
+    }
+  }
+  if (touched.length) {
+    const r = await repriceAndRebalance(ctx, actor, { feed: null, packIds: touched });
+    for (const p of r.packs) opts.log(`${p.slug.padEnd(24)} ${p.statusAfter}, payout ${p.ratioBpsAfter !== null ? (p.ratioBpsAfter / 100).toFixed(2) : '?'}%, ${p.poolSizeAfter} in pool`);
   }
   return report;
 }

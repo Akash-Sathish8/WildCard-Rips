@@ -101,7 +101,7 @@ export async function drawShareCard(pull: PullView, link: string): Promise<Blob 
   y += 26;
   ctx.font = '500 13px Inter, system-ui, sans-serif';
   ctx.fillStyle = '#a7b3ac';
-  ctx.fillText(`${formatMoney(BigInt(pull.item.fmvCents))} market value · from a ${pull.packName} pack`, W / 2, y, W - 48);
+  ctx.fillText(`${formatMoney(BigInt(pull.item.fmvCents))} retail value · from a ${pull.packName} pack`, W / 2, y, W - 48);
   ctx.font = '500 11px Inter, system-ui, sans-serif';
   ctx.fillStyle = '#a7b3acb3';
   ctx.fillText(new URL(link).host, W / 2, H - 22);

@@ -127,7 +127,7 @@ export function CollectionItemSheet({
               </p>
             </div>
             <div className="card item-sheet-stats">
-              <StatView label="Market value" value={formatMoney(cents(pull.item.fmvCents))} />
+              <StatView label="Retail value" value={formatMoney(cents(pull.item.fmvCents))} />
               <StatView label="Value at pull" value={formatMoney(cents(pull.fmvAtRevealCents))} />
             </div>
             {facts.length > 0 && (

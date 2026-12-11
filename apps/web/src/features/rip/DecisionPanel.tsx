@@ -170,7 +170,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
       {/* Pinned with the actions, as on iOS: on a short screen the details scroll, the value stays. */}
       <div className="decision-value">
         <div className="decision-value-main">
-          <div className="decision-caption">Market value</div>
+          <div className="decision-caption">Retail value</div>
           <div className="decision-amount" aria-label={formatMoney(fmv)}>
             <span className="decision-amount-hold" aria-hidden="true">
               {formatMoney(fmv)}

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type CoreContext } from '@rip/core';
@@ -66,5 +66,43 @@ describe('ops catalog:stock', () => {
     out.length = 0;
     await ops['catalog:photos']!(['--images', 'https://img.example.com/bottles']);
     expect(out.at(-1)).toMatch(/; 0 \(0 products\) have a newer photo\.$/);
+  });
+
+  it('catalog:restock adds catalog products a pack lacks, re-solves it, and leaves pool:remove removals out', async () => {
+    const [pack] = await handle.db.select().from(schema.packs).limit(1);
+    const entries = await handle.db
+      .select({ id: schema.poolEntries.id, key: schema.items.productKey })
+      .from(schema.poolEntries)
+      .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+      .where(eq(schema.poolEntries.packId, pack!.id));
+    const [a, b] = [...new Set(entries.map((e) => e.key!))];
+    // A product new to the catalog: the pack has never had it.
+    await handle.db.delete(schema.poolEntries).where(inArray(schema.poolEntries.id, entries.filter((e) => e.key === a).map((e) => e.id)));
+
+    out.length = 0;
+    await ops['catalog:restock']!(['--packs', pack!.slug]);
+    expect(out.at(-1)).toMatch(/^1 pack\(s\) restocked with \d+ units\.$/);
+    const active = async (key: string) =>
+      (
+        await handle.db
+          .select({ id: schema.poolEntries.id })
+          .from(schema.poolEntries)
+          .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+          .where(and(eq(schema.poolEntries.packId, pack!.id), eq(schema.items.productKey, key), eq(schema.poolEntries.status, 'active')))
+      ).length;
+    expect(await active(a!)).toBeGreaterThan(0);
+    expect((await handle.db.select().from(schema.packs).where(eq(schema.packs.id, pack!.id)))[0]!.status).toBe('active');
+
+    const { writeFile, mkdtemp } = await import('node:fs/promises');
+    const dir = await mkdtemp((await import('node:os')).tmpdir() + '/keys-');
+    await writeFile(`${dir}/keys.txt`, `# removed\n${b}\tnot what the supplier sells\n`);
+    out.length = 0;
+    await ops['pool:remove']!(['--keys', `${dir}/keys.txt`, 'Not what the supplier sells']);
+    expect(out[0]).toMatch(/^1 products: \d+ pool entries removed from 1 packs\.$/);
+    expect(await active(b!)).toBe(0);
+
+    out.length = 0;
+    await ops['catalog:restock']!(['--packs', pack!.slug]);
+    expect(out.at(-1)).toBe('0 pack(s) restocked with 0 units.');
   });
 });

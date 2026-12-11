@@ -314,6 +314,60 @@ export async function pausePack(ctx: CoreContext, actor: Actor, packId: string, 
 }
 
 /**
+ * Take every unit of these products out of every pack, for good: a manual removal (null reason),
+ * which the rebalance job never restores. Each pack is changed under its lock; its odds are stale
+ * until re-solved, so follow with repriceAndRebalance({ feed: null, packIds }) for the packs returned.
+ */
+export async function removeProductsFromPools(
+  ctx: CoreContext,
+  actor: Actor,
+  productKeys: readonly string[],
+  reason: string,
+): Promise<{ packIds: string[]; entries: number }> {
+  if (!reason.trim()) throw new DomainError('VALIDATION', 'A reason is required');
+  const keys = [...new Set(productKeys)];
+  if (keys.length === 0) return { packIds: [], entries: 0 };
+  const rows: Array<{ entryId: string; packId: string; productKey: string | null }> = [];
+  for (let i = 0; i < keys.length; i += 400) {
+    rows.push(
+      ...(await ctx.db
+        .select({ entryId: schema.poolEntries.id, packId: schema.poolEntries.packId, productKey: schema.items.productKey })
+        .from(schema.poolEntries)
+        .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+        .where(
+          and(
+            inArray(schema.items.productKey, keys.slice(i, i + 400)),
+            sql`(${schema.poolEntries.status} = 'active' OR (${schema.poolEntries.status} = 'removed' AND ${schema.poolEntries.removedReason} IS NOT NULL))`,
+          ),
+        )),
+    );
+  }
+  const byPack = new Map<string, typeof rows>();
+  for (const r of rows) byPack.set(r.packId, [...(byPack.get(r.packId) ?? []), r]);
+  for (const [packId, entries] of byPack) {
+    await inTransaction(ctx.db, async (tx) => {
+      await lockPack(tx, packId);
+      const now = ctx.now();
+      for (let i = 0; i < entries.length; i += 400) {
+        await tx
+          .update(schema.poolEntries)
+          .set({ status: 'removed', removedAt: now, removedReason: null })
+          .where(inArray(schema.poolEntries.id, entries.slice(i, i + 400).map((e) => e.entryId)));
+      }
+      await writeAudit(tx, {
+        actor,
+        action: 'pool.products_removed',
+        entityType: 'pack',
+        entityId: packId,
+        after: { entries: entries.length, productKeys: [...new Set(entries.map((e) => e.productKey))] },
+        reason,
+      });
+    });
+  }
+  return { packIds: [...byPack.keys()], entries: rows.length };
+}
+
+/**
  * Change a pack's price. Its odds were solved for the old price, so an active pack is paused
  * (as the rebalance job pauses, which the next rebalance lifts once the odds are back in band) in
  * the same transaction: no one buys at the new price on the old odds. Re-solve right after with

@@ -3,8 +3,8 @@ import SwiftUI
 // Screen and sheet chrome shared by every screen, so headers, bar buttons, the balance pill and
 // icon buttons look the same everywhere (design review 2026-11-22, round 4).
 
-/// A bar button (Done, Cancel, Close, View) on the kit's surface with its line, bone text.
-/// iOS 26 would otherwise wrap it in neutral grey glass, the one cold grey in a green-tinted app.
+/// A bar button (Done, Cancel, Close, View): a graphite pill with white text (prominent: the white
+/// pill with a black label), drawn here rather than the system glass so every bar matches.
 struct BarButton: View {
     let title: String
     var prominent = false
@@ -20,13 +20,13 @@ struct BarButton: View {
         Button(action: action) {
             Text(title)
                 .font(.ripSubheadline.weight(.semibold))
-                .foregroundStyle(prominent ? Theme.positive : Theme.textPrimary)
+                .foregroundStyle(prominent ? Theme.onInk : Theme.textPrimary)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
-                .background(Theme.surfaceRaised, in: .capsule)
-                .overlay { Capsule().strokeBorder(Theme.line) }
+                .background(prominent ? Color.white : Theme.surfaceRaised, in: .capsule)
+                .overlay { Capsule().strokeBorder(prominent ? Color.clear : Theme.hairline) }
                 .frame(minHeight: 44)
                 .contentShape(.rect)
         }
@@ -117,11 +117,9 @@ struct BarButtonItem: ToolbarContent {
     }
 }
 
-/// The kit's Compact lockup at the bar's leading edge (web: the desktop bar's .tabbar-brand). The
-/// holo one is drawn for black; For Her (light) gets it in berry and rose gold
-/// (tools/images/vanity-lockup.py).
+/// The kit's Compact lockup at the bar's leading edge (web: the desktop bar's .tabbar-brand). One
+/// look: the holo one on black, For Her included.
 struct BrandLockupItem: ToolbarContent {
-    let scheme: ColorScheme
 
     var body: some ToolbarContent {
         if #available(iOS 26.0, *) {
@@ -132,9 +130,8 @@ struct BrandLockupItem: ToolbarContent {
     }
 
     private var item: some ToolbarContent {
-        // A new item when the look changes, like the balance pill: the bar redraws it at once.
-        ToolbarItem(id: "brand-\(scheme)", placement: .topBarLeading) {
-            Image(scheme == .light ? "BrandLockupVanity" : "BrandLockup")
+        ToolbarItem(id: "brand", placement: .topBarLeading) {
+            Image("BrandLockup")
                 .resizable()
                 .scaledToFit()
                 // Sized outright: a bar shrinks an image it's left to size to icon size.
@@ -151,9 +148,6 @@ struct BrandLockupItem: ToolbarContent {
 struct BalanceToolbarItem: ToolbarContent {
     let balance: Cents
     var action: (() -> Void)? = nil
-    /// The look the pill must draw in, where a screen sets its own (the Packs tab: For Her is
-    /// light). A bar item's host can miss the window's switch, so it is told, not left to inherit.
-    var scheme: ColorScheme? = nil
 
     var body: some ToolbarContent {
         if #available(iOS 26.0, *) {
@@ -164,16 +158,14 @@ struct BalanceToolbarItem: ToolbarContent {
     }
 
     private var item: some ToolbarContent {
-        // A new item (not just new content) when the look changes: the bar redraws it at once.
-        ToolbarItem(id: "balance-\(scheme.map { "\($0)" } ?? "")", placement: .topBarTrailing) {
+        ToolbarItem(id: "balance", placement: .topBarTrailing) {
             AccountPill(balance: balance, action: action)
-                .transformEnvironment(\.colorScheme) { if let scheme { $0 = scheme } }
         }
     }
 }
 
 extension View {
-    /// The one sheet header: an inline title in the brand's caps, Done (info) on the right or
+    /// The one sheet header: an inline title in sentence case, Done (info) on the right or
     /// Cancel (task) on the left. Use inside the sheet's NavigationStack.
     func sheetChrome(_ title: String, role: SheetRole, dismissLabel: String? = nil, dismissDisabled: Bool = false, dismiss: @escaping () -> Void) -> some View {
         self
@@ -202,16 +194,14 @@ struct IconButtonStyle: ButtonStyle {
 private struct IconButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let onStage: Bool
-    /// A For Her rip: the stage's plum, not the kit's green.
-    @Environment(\.vanityStage) private var vanity
 
     var body: some View {
         configuration.label
             .font(.system(.subheadline, weight: .semibold))
             .foregroundStyle(onStage ? Theme.stageText : Theme.textPrimary)
             .frame(width: 44, height: 44)
-            .background(onStage ? (vanity ? VanityStageLight.panel : Color(hex: 0x111A15)) : Theme.surfaceRaised, in: .circle)
-            .overlay { Circle().strokeBorder(onStage ? (vanity ? VanityStageLight.rose.opacity(0.14) : Color(hex: 0x1E2E25)) : Theme.line) }
+            .background(Theme.surfaceRaised, in: .circle)
+            .overlay { Circle().strokeBorder(Theme.hairline) }
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(Motion.press, value: configuration.isPressed)
             .contentShape(.circle)
@@ -255,7 +245,7 @@ struct CheckboxToggleStyle: ToggleStyle {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
                     .font(.title3)
-                    .foregroundStyle(configuration.isOn ? Theme.positive : Theme.textSecondary)
+                    .foregroundStyle(configuration.isOn ? Theme.textPrimary : Theme.textSecondary)
                     .contentTransition(.symbolEffect(.replace))
                 configuration.label
                     .foregroundStyle(Theme.textPrimary)
@@ -277,7 +267,7 @@ extension ToggleStyle where Self == CheckboxToggleStyle {
 }
 
 extension View {
-    /// A static price: the display face with the price tracking. Counting values stay `.ripValue`.
+    /// A static price: SF Pro Medium, tabular. Counting values stay `.ripValue`.
     func brandPrice(_ size: CGFloat = 17, relativeTo style: UIFont.TextStyle = .headline) -> some View {
         brandDisplay(size, relativeTo: style, tracking: Brand.Tracking.price)
             .monospacedDigit()

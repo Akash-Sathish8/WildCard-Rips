@@ -79,7 +79,7 @@ struct PackDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         // A pushed page with its own bottom bar: the tab bar would stack under the buy bar.
         .toolbar(.hidden, for: .tabBar)
-        .toolbar { BalanceToolbarItem(balance: app.balance, action: { depositing = true }, scheme: app.packsLook) }
+        .toolbar { BalanceToolbarItem(balance: app.balance, action: { depositing = true }) }
         .safeAreaInset(edge: .bottom) { if let detail { buyBar(detail) } }
         .task { await load() }
         // A balance that went stale (a rip or deposit elsewhere) must not send a short balance into the rip.
@@ -161,17 +161,14 @@ struct PackDetailView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(d.name)
-                    .brandDisplay(34, relativeTo: .largeTitle, tracking: Brand.Tracking.packName)
-                    .foregroundStyle(PackTheme.forTier(d.tier, palette: d.palette).tierStyle)
+                    .brandDisplay(34, relativeTo: .largeTitle)
+                    .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                     // With a dead band, so a title that changes the bar can never flip it back and forth.
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).maxY } action: { maxY in
                         let visible = headingVisible ? maxY > -8 : maxY > 24
                         if visible != headingVisible { withAnimation(Motion.fade) { headingVisible = visible } }
                     }
-                if let desc = d.description {
-                    Text(desc).font(.ripBody).foregroundStyle(Theme.textSecondary)
-                }
             }
 
             VolatilityPanel(detail: d, level: level(d)) { showVolatility = true }
@@ -209,7 +206,7 @@ struct PackDetailView: View {
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.forward").font(.footnote.weight(.semibold))
                 }
-                .foregroundStyle(Theme.positive)
+                .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 16)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .surfaceCard()
@@ -240,7 +237,7 @@ struct PackDetailView: View {
             AdaptiveStack(horizontalAlignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(d.priceCents.formatted)
-                        .brandDisplay(18, relativeTo: .headline, tracking: Brand.Tracking.price)
+                        .brandDisplay(18, relativeTo: .headline)
                         .foregroundStyle(Theme.textPrimary)
                         .numberFit()
                     // The balance itself is in the pill up top; say something here only when it falls short.
@@ -386,23 +383,21 @@ struct OddsRowView: View {
     }
 }
 
-/// "Not available yet" in the buy bar: the size of the Rip button, outlined, the clock in the accent.
+/// "Not available yet" in the buy bar: the size of the Rip button, a graphite pill.
 private struct SoonLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 8) {
             configuration.icon
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.positive)
+                .foregroundStyle(Theme.textSecondary)
             configuration.title
-                .brandDisplay(15, relativeTo: .callout, tracking: Brand.Tracking.button)
-                .textCase(.uppercase)
+                .brandDisplay(17, relativeTo: .headline)
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, minHeight: 54)
         .padding(.horizontal, 12)
-        .background(Theme.surfaceRaised, in: .rect(cornerRadius: Theme.radius, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline) }
+        .background(Color.white.opacity(0.10), in: .capsule)
     }
 }

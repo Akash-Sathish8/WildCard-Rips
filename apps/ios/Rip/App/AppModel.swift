@@ -14,8 +14,6 @@ final class AppModel {
     private(set) var phase: Phase = .launching
     private(set) var user: User?
     private(set) var balance: Cents = .zero
-    /// The Packs tab's look: light while the For Her shelf is on show (PackLook), else dark.
-    var packsLook: ColorScheme = .dark
     private(set) var fairness: FairnessState?
     /// Bumped after anything that changes holdings, so lists can refresh.
     private(set) var holdingsVersion = 0

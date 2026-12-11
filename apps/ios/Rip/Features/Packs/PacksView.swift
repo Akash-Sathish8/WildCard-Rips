@@ -43,11 +43,8 @@ struct PacksView: View {
     /// The category last picked on each shared shelf.
     static func categoryKey(_ group: String) -> String { "packs.category.\(group)" }
 
-    /// Shows shelf `key`, fading the look across when it changes (For Him <-> For Her).
+    /// Shows shelf `key`.
     private func pick(_ key: String) {
-        if PackLook.scheme(palette(of: key)) != PackLook.scheme(tab.flatMap { palette(of: $0.key) }) {
-            LookCrossfade.run()
-        }
         shelfKey = key
         if let g = groups.first(where: { g in g.tabs.contains { $0.key == key } }), g.tabs.count > 1 {
             UserDefaults.standard.set(key, forKey: Self.categoryKey(g.id))
@@ -62,7 +59,6 @@ struct PacksView: View {
                     if groups.count + (vaultOn ? 1 : 0) > 1, group != nil || inVault {
                         Picker("Shelf", selection: Binding(get: { inVault ? Self.vault : (group?.id ?? "") }, set: { id in
                             if id == Self.vault {
-                                if PackLook.scheme(tab.flatMap { palette(of: $0.key) }) != PackLook.scheme(nil) { LookCrossfade.run() }
                                 shelfKey = Self.vault
                                 return
                             }
@@ -118,13 +114,13 @@ struct PacksView: View {
             .brandScreen()
             .brandNavigationTitle("Packs")
             .toolbar {
-                BrandLockupItem(scheme: app.packsLook)
+                BrandLockupItem()
                 if app.phase == .signedOut {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("How it works", systemImage: "questionmark.circle") { showHowItWorks = true }
                     }
                 }
-                BalanceToolbarItem(balance: app.balance, action: { addingFunds = true }, scheme: app.packsLook)
+                BalanceToolbarItem(balance: app.balance, action: { addingFunds = true })
             }
             .sheet(isPresented: $addingFunds) { DepositSheet() }
             .sheet(isPresented: $showHowItWorks) {
@@ -165,10 +161,6 @@ struct PacksView: View {
                 // A new shelf starts at its first pack (unless a pack on it was just picked).
                 if !shelf.contains(where: { $0.id == focused }) { focused = shelf.first?.id }
             }
-            // The shelf sets the tab's look: For Her is the vanity look, For Him the brand's dark.
-            .onChange(of: inVault ? nil : shelf.first?.palette, initial: true) { _, palette in
-                app.packsLook = PackLook.scheme(palette)
-            }
         }
     }
 
@@ -199,7 +191,7 @@ struct PacksView: View {
         }
     }
 
-    /// The page, lit in the colour of the pack in the middle.
+    /// The page, lit faintly in the metal of the pack in the middle (web: .pk-glow-layer).
     private var background: some View {
         let theme = current.map { PackTheme.forTier($0.tier, palette: $0.palette) }
         return ZStack {
@@ -218,11 +210,6 @@ struct PacksView: View {
         .animation(Motion.standard, value: current?.id)
         .ignoresSafeArea()
         .accessibilityHidden(true)
-    }
-
-    /// The palette of a shelf's packs (For Her: "rose").
-    private func palette(of key: String) -> String? {
-        packs.first { $0.shelfKey == key }?.palette
     }
 
     private func open(_ pack: PackSummary) {
@@ -336,7 +323,6 @@ private struct PackShelfInfo: View {
     let count: Int
     var open: () -> Void
     var body: some View {
-        let theme = PackTheme.forTier(pack.tier, palette: pack.palette)
         VStack(spacing: 0) {
             Button(action: open) {
                 VStack(spacing: 4) {
@@ -348,10 +334,10 @@ private struct PackShelfInfo: View {
                             .padding(.vertical, 3)
                             .overlay { Capsule().strokeBorder(Theme.hairlineStrong) }
                     }
-                    // The pack's name in its tier's colour (Ace: the holo foil), as on the kit's type sheet.
+                    // The pack's name in white (minimal: the box carries the tier's metal).
                     Text(pack.name)
-                        .brandDisplay(40, relativeTo: .largeTitle, tracking: Brand.Tracking.packName)
-                        .foregroundStyle(theme.tierStyle)
+                        .brandDisplay(44, relativeTo: .largeTitle)
+                        .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Text(pack.priceCents.formatted)
@@ -483,7 +469,7 @@ private struct CategoryTabs: View {
                         .overlay(alignment: .bottom) {
                             if on {
                                 Capsule()
-                                    .fill(Brand.accent)
+                                    .fill(Theme.textPrimary)
                                     .frame(height: 2)
                                     .padding(.bottom, 3)
                                     .matchedGeometryEffect(id: "underline", in: underline)

@@ -38,7 +38,7 @@ struct EligibilityStep: View {
             } footer: {
                 // Markdown links: the system opens them in the browser.
                 Text("Read the [Terms](\(Links.terms.absoluteString)) and [Privacy Policy](\(Links.privacy.absoluteString)).")
-                    .tint(Theme.positive)
+                    .tint(Theme.textPrimary)
             }
             .listRowBackground(Theme.surface)
 

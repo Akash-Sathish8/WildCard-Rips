@@ -74,7 +74,7 @@ struct VaultView: View {
                         ForEach(open, id: \.category.id) { s in chip(s.category.displayName, id: s.category.id) }
                         if !soon.isEmpty {
                             Divider().frame(height: 18).padding(.leading, 6)
-                            Text("SOON").font(.caption2.weight(.semibold)).tracking(1.2)
+                            Text("Soon").font(.ripFootnote.weight(.medium))
                                 .foregroundStyle(Theme.textTertiary).padding(.trailing, 2)
                                 .accessibilityHidden(true)
                         }
@@ -159,9 +159,9 @@ struct VaultView: View {
     }
 
     private func heading(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.ripFootnote.weight(.semibold)).tracking(1.5)
-            .foregroundStyle(Theme.textSecondary)
+        Text(text)
+            .font(.ripHeadline.weight(.medium))
+            .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, Theme.margin)
             .accessibilityAddTraits(.isHeader)
     }
@@ -193,8 +193,7 @@ struct VaultView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.surfaceRaised))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
+            .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Theme.surfaceRaised))
         }
         .buttonStyle(.pressable)
         .accessibilityElement(children: .ignore)
@@ -228,12 +227,11 @@ struct VaultView: View {
 /// "Coming soon": one marker for a category that isn't open yet.
 private struct SoonBadge: View {
     var body: some View {
-        Text("COMING SOON")
-            .font(.caption2.weight(.semibold)).tracking(0.7)
+        Text("Coming soon")
+            .font(.ripCaption)
             .foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 8).frame(height: 22)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.surfacePressed))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
+            .background(Capsule().fill(Theme.surfacePressed))
     }
 }
 

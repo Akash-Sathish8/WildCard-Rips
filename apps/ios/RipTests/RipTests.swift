@@ -790,9 +790,9 @@ import UIKit
 }
 
 @Suite struct VanityBoxTests {
-    /// For Her is the same box in blush: the same numerals, its own tier lights, berry shading and
-    /// rose gold on Ace (web: art/packTheme.ts VANITY_TIERS).
-    @Test func forHerIsTheSameBoxInBlush() {
+    /// For Her is the same box in pearl: the same numerals, its own tier lights, rose gold on Ace,
+    /// on the same black page as For Him (one look; web: art/packTheme.ts vanityTheme, lib/look.ts).
+    @Test func forHerIsTheSameBoxInPearl() {
         for tier in ["minis", "starter", "core", "elite"] {
             let her = PackTheme.forTier(tier, palette: "rose")
             #expect(her.numeral == PackTheme.forTier(tier).numeral)
@@ -802,6 +802,8 @@ import UIKit
         #expect(PackTheme.forTier("elite", palette: "rose").goldFoil)
         #expect(!PackTheme.forTier("core", palette: "rose").goldFoil)
         #expect(!PackTheme.forTier("elite", palette: "rose").holo)
-        #expect(PackLook.scheme("rose") == .light)
+        // One look: For Her no longer turns the app light.
+        #expect(PackLook.scheme("rose") == .dark)
+        #expect(PackLook.scheme(nil) == .dark)
     }
 }

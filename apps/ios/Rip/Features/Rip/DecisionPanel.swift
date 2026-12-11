@@ -28,7 +28,6 @@ struct DecisionPanel: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.vanityStage) private var vanityStage
     /// The value has started counting up, and then arrived.
     @State private var counting = false
     @State private var landed = false
@@ -61,7 +60,7 @@ struct DecisionPanel: View {
         .frame(maxHeight: maxHeight, alignment: .bottom)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background { PanelSurface(rarity: rarity, vanity: vanityStage) }
+        .background { PanelSurface(rarity: rarity) }
         .animation(Motion.standard, value: decision)
         .task { await countUp() }
     }
@@ -139,10 +138,9 @@ struct DecisionPanel: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     if let brand = pull.item.display.brand {
-                        Text(brand.uppercased())
+                        Text(brand)
                             .font(.ripCaption)
-                            .tracking(1.4)
-                            .foregroundStyle(rarity.highlight.opacity(0.85))
+                            .foregroundStyle(Theme.stageSecondary)
                     }
                     Text(pull.item.display.name)
                         .font(.ripProductDisplay)
@@ -178,7 +176,7 @@ struct DecisionPanel: View {
             .background((won ? winColor : Color.white).opacity(won ? 0.13 : 0.06), in: .capsule)
     }
 
-    private var winColor: Color { vanityStage ? VanityStageLight.roseGold : Theme.positive }
+    private var winColor: Color { Theme.positive }
 
     private var metaLine: String {
         // The detail line plus the first badge (fragrance: "Eau de Parfum · 100 ml · Sealed").
@@ -337,31 +335,25 @@ struct DecisionPanel: View {
 
 // MARK: - Pieces
 
-/// The panel's surface: the kit's raised surface, lit from the top edge in the rarity color.
+/// The panel's surface: graphite, lit from the top edge in plain white light (minimal: the
+/// rarity keeps its colour on the chip, not the panel). Web: DecisionPanel.tsx surface.
 private struct PanelSurface: View {
     let rarity: Rarity
-    var vanity = false
-
-    private var light: Color {
-        if vanity { return rarity >= .epic ? VanityStageLight.champagne : VanityStageLight.rose }
-        return rarity >= .epic ? Color(hex: 0xE9FF8A) : Color(hex: 0x7CFFC4)
-    }
 
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous)
         shape
-            .fill(vanity ? VanityStageLight.panel : Theme.surfaceRaised)
+            .fill(Color(hex: 0x111112))
             .overlay {
-                // Glow spilling down from the reveal above.
-                // The kit's light (volt for the top tiers, mint below), not a rarity flood.
+                // A faint wash spilling down from the reveal above.
                 shape.fill(RadialGradient(
-                    colors: [light.opacity(rarity.isHit ? 0.14 : 0.06), .clear],
+                    colors: [Color.white.opacity(rarity.isHit ? 0.06 : 0.03), .clear],
                     center: UnitPoint(x: 0.5, y: 0), startRadius: 0, endRadius: 320
                 ))
             }
             .overlay {
                 shape.strokeBorder(LinearGradient(
-                    colors: [rarity.color.opacity(0.05), rarity.highlight.opacity(rarity.isHit ? 0.55 : 0.2), rarity.color.opacity(0.05)],
+                    colors: [Color.white.opacity(0.05), Color.white.opacity(rarity.isHit ? 0.3 : 0.14), Color.white.opacity(0.05)],
                     startPoint: .leading, endPoint: .trailing
                 ), lineWidth: 1)
             }
@@ -396,8 +388,8 @@ private struct MatchedValue: ViewModifier {
     }
 }
 
-/// Primary sell-back action that carries its own deadline: a band of Ice (the kit's sold-back
-/// colour) drains across the button while the full-value window runs, and the time sits inside it.
+/// Primary sell-back action that carries its own deadline: a white band (the primary) drains
+/// across a grey pill while the full-value window runs, and the time sits inside it.
 private struct SellButton: View {
     let offer: BuybackOffer
     var loading = false
@@ -408,9 +400,6 @@ private struct SellButton: View {
 
     /// Length of the full-value window, matching the server's buyback policy.
     private let window = Rules.fullValueWindow
-    @Environment(\.vanityStage) private var vanityStage
-    /// Ice on the kit's stage; rose gold on a For Her rip.
-    private var band: Color { vanityStage ? VanityStageLight.roseGold : Theme.ice }
 
     var body: some View {
         Button(action: action) {
@@ -419,7 +408,7 @@ private struct SellButton: View {
                 let fraction = remaining.map { offer.bps == 10_000 ? min(1, $0 / window) : 0 } ?? 1
                 VStack(spacing: 2) {
                     Text("Sell back \(offer.offerCents.formatted)")
-                        .brandDisplay(16, relativeTo: .headline, tracking: Brand.Tracking.button)
+                        .brandDisplay(17, relativeTo: .headline)
                         .numberFit(0.7)
                     Text(caption(remaining: remaining))
                         .font(.ripCaption)
@@ -432,18 +421,18 @@ private struct SellButton: View {
                 .foregroundStyle(Theme.onInk)
                 .frame(maxWidth: .infinity, minHeight: 60)
                 .background {
-                    // Ice, muted where the full-value window has drained away.
+                    // White, greyer where the full-value window has drained away.
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            band.mix(with: Theme.textSecondary, by: 0.5)
+                            Color(hex: 0xD4D4D8)
                             // Scaled, not resized: the countdown never re-lays out the button.
-                            band
+                            Color.white
                                 .scaleEffect(x: fraction, y: 1, anchor: .leading)
                                 .animation(Animation.linear(duration: 1).paced, value: fraction)
                         }
                     }
                 }
-                .clipShape(.rect(cornerRadius: Theme.radius, style: .continuous))
+                .clipShape(.capsule)
                 .opacity(loading ? 0 : 1)
                 .overlay { if loading { ProgressView().tint(Theme.onInk) } }
             }
@@ -487,9 +476,8 @@ private struct ActionTile: View {
                         .foregroundStyle(Theme.stageText)
                     Spacer(minLength: 4)
                     if let badge {
-                        Text(badge.uppercased())
-                            .font(.system(size: 10, weight: .semibold))
-                            .tracking(0.8)
+                        Text(badge)
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Theme.stageSecondary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
@@ -544,8 +532,8 @@ struct HitStamp: View {
     }
 }
 
-/// The kit's status badge for where a pull went (06_Stamps_Submarks/Status). Decorative, next to
-/// the text that says the same.
+/// The kit's status badge for where a pull went (06_Stamps_Submarks/Status), in quiet greys since
+/// the minimal pass (web: .kit-badge-mono). Decorative, next to the text that says the same.
 enum StatusBadge: View {
     case vaulted, shipped, soldBack
 
@@ -554,6 +542,9 @@ enum StatusBadge: View {
             .resizable()
             .interpolation(.high)
             .scaledToFit()
+            .grayscale(1)
+            .brightness(0.06)
+            .contrast(1.1)
             .accessibilityHidden(true)
     }
 

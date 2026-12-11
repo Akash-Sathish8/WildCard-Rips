@@ -65,7 +65,7 @@ private func boardPercent(_ ppm: Int) -> String {
     return String(format: "%.1f%%", Double(ppm) / 10_000)
 }
 
-/// Three rising bars, lit in Signal Green up to the level: Steady 1, Classic 2, Wild 3.
+/// Three rising bars, lit white up to the level: Steady 1, Classic 2, Wild 3.
 struct VolatilityMeter: View {
     let level: Volatility
     var height: CGFloat = 14
@@ -84,7 +84,7 @@ struct VolatilityMeter: View {
     }
 }
 
-/// The tier's stamp: solid tier colour, Vault Black label in the kit's stamp face.
+/// The tier's chip: the tier colour as a faint fill and its text (an accent; web: .vb-stamp).
 struct TierStamp: View {
     let rarity: Rarity
 
@@ -92,12 +92,11 @@ struct TierStamp: View {
         Text(rarity.label)
             .lineLimit(1)
             .fixedSize()
-            .brandStamp(12, relativeTo: .caption1)
-            // Pressed dark into the tier colour on both looks.
-            .foregroundStyle(Color(hex: 0x07120C))
+            .font(.ripCaption)
+            .foregroundStyle(rarity.color)
             .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(rarity.color, in: .rect(cornerRadius: 5, style: .continuous))
+            .padding(.vertical, 3)
+            .background(rarity.color.opacity(0.14), in: .capsule)
     }
 }
 
@@ -141,8 +140,8 @@ private struct TierRow: View {
                 }
                 AdaptiveSpacer()
                 Text(boardPercent(ppm))
-                    .font(.system(.title2, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(ppm == 0 ? Theme.textTertiary : isTop ? range.rarity.ink : Theme.textPrimary)
+                    .font(.system(.title3).weight(.medium).monospacedDigit())
+                    .foregroundStyle(ppm == 0 ? Theme.textTertiary : Theme.textPrimary)
                     .contentTransition(.numericText(value: Double(ppm)))
                     .numberFit()
                     .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
@@ -269,7 +268,7 @@ struct VolatilitySheet: View {
         .presentationBackground(Theme.background)
     }
 
-    /// Steady / Classic / Wild on a track; the Signal Green thumb slides to the pick.
+    /// Steady / Classic / Wild on a track; the white thumb slides to the pick.
     private var segments: some View {
         HStack(spacing: 0) {
             ForEach(detail.volatilityOptions) { o in
@@ -278,7 +277,7 @@ struct VolatilitySheet: View {
                     withAnimation(Motion.snappy) { preview = o.id }
                 } label: {
                     Text(o.label)
-                        .brandDisplay(14, relativeTo: .subheadline, tracking: Brand.Tracking.button)
+                        .brandDisplay(15, relativeTo: .subheadline)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .foregroundStyle(on ? Theme.onInk : Theme.textSecondary)
@@ -287,7 +286,6 @@ struct VolatilitySheet: View {
                             if on {
                                 Capsule()
                                     .fill(Brand.accent)
-                                    .shadow(color: Brand.glow.color, radius: Brand.glow.radius)
                                     .matchedGeometryEffect(id: "thumb", in: track)
                             }
                         }

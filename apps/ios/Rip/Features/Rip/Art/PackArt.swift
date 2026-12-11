@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// Visual identity for a pack tier (Wildcard Brand Kit v1): every pack is the same black box;
-/// its edge, seal and glow take the tier's colour, and the higher the tier the more glow and
-/// foil. Deuce sage-grey, Jack ice, King volt, Ace the holo foil (the only holo pack). The W mark
-/// and the kit wordmark sit on the lid. The vault a pack opens in (VaultFinish) uses the same
-/// colours. Both shelves share it. Web: apps/web/src/art/packTheme.ts (same values).
+/// Visual identity for a pack tier. Minimal (12/11): every For Him pack is the same graphite box
+/// in a plain metal: Deuce steel, Jack silver, King gold, Ace platinum with the holo seal (its one
+/// colour). For Her's boxes are pearl, rose only on the seal and the W. The W mark and the kit
+/// wordmark sit on the lid. Web: apps/web/src/art/packTheme.ts (same values).
 struct PackTheme {
     /// The box: its lit face, its colour, and its shadow side.
     let light: Color
@@ -13,8 +12,10 @@ struct PackTheme {
     /// Stamped metal: the seal, rules and small type.
     let foil: Color
     let foilLight: Color
-    /// The tier's colour: the pack's name, the W on the lid, the seal ring.
+    /// The name on the box (and the W, unless `mark` is set).
     let tier: Color
+    /// The W on the lid, where it differs from the name (web: PackTheme.mark).
+    var mark: Color? = nil
     /// Ace: name, W, seal and ring in the holo foil instead of a flat colour.
     var holo = false
     /// The dark panel a pack is shown on.
@@ -52,6 +53,19 @@ struct PackTheme {
         return holo ? AnyShapeStyle(Brand.holo) : AnyShapeStyle(tier)
     }
 
+    /// The W on the lid: the mark's colour, or the holo / rose gold on the Aces.
+    var markStyle: AnyShapeStyle {
+        if goldFoil { return AnyShapeStyle(PackLook.goldFoil) }
+        return holo ? AnyShapeStyle(Brand.holo) : AnyShapeStyle(mark ?? tier)
+    }
+
+    /// The ring round the seal: the tier's metal turning round it (holo / rose gold on the Aces).
+    var ringStyle: AnyShapeStyle {
+        if goldFoil { return AnyShapeStyle(PackLook.goldRing) }
+        if holo { return AnyShapeStyle(Brand.holoRing) }
+        return AnyShapeStyle(AngularGradient(colors: [foilLight, foil, foilLight, foil, foilLight], center: .center))
+    }
+
     /// The name on the box: the tier's colour, hot-foil stamped (a sheen of the foil across it)
     /// on the vanity box.
     var nameStyle: AnyShapeStyle {
@@ -68,65 +82,64 @@ struct PackTheme {
     /// The printed plate behind the bottle on the front.
     var plate: Color { plateColor ?? deep.mix(with: .black, by: 0.3) }
 
-    /// The tier's colours (brand/wildcard-kit-v1/IMPLEMENTATION.md, Tiers); `palette` (the
-    /// shelf) no longer changes the box. Unknown tiers are Jack.
+    /// The tier's metals; `palette` "rose" (For Her) is the pearl box. Unknown tiers are Jack.
     static func forTier(_ tier: String, palette: String? = nil) -> PackTheme {
         if PackLook.isVanity(palette) { return vanity(tier) }
-        // tier colour, foil, foilLight, band, bandLight, glowLight, glowBase, glow strength, numeral, holo.
-        let m: (tier: UInt32, foil: UInt32, foilLight: UInt32, band: UInt32, bandLight: UInt32, glowLight: UInt32, glowBase: UInt32, strength: Double, numeral: String, holo: Bool) =
+        // foil, foilLight, band, bandLight, glowLight (the light round the box), glow strength, numeral.
+        let m: (foil: UInt32, foilLight: UInt32, band: UInt32, bandLight: UInt32, glowLight: UInt32, strength: Double, numeral: String) =
             switch tier.lowercased() {
-            case "minis": (0x8FA89A, 0x8FA89A, 0xDCE8E1, 0x5E6F66, 0xB9CBC1, 0x8FA89A, 0x2B3631, 0.55, "2", false) // Deuce
-            case "core": (0xE9FF8A, 0xE9FF8A, 0xF7FFD0, 0x9DB44A, 0xF2FFB8, 0xE9FF8A, 0x3E4716, 0.85, "K", false) // King
-            case "elite": (0x39FF7A, 0x7CFFC4, 0xE9FF8A, 0x0B2216, 0x39FF7A, 0x39FF7A, 0x0B2216, 1, "A", true) // Ace: holo
-            default: (0x5CE1E6, 0x5CE1E6, 0xC9F7F8, 0x2E8E93, 0x9BEEF1, 0x5CE1E6, 0x0F3E40, 0.7, "J", false) // Jack
+            case "minis": (0x8E8E93, 0xE5E5EA, 0x48484A, 0xAEAEB2, 0xAEAEB2, 0.18, "2") // Deuce: steel
+            case "core": (0xC9A96E, 0xF1E3C4, 0x7D6438, 0xE0C48E, 0xE0C48E, 0.26, "K") // King: gold
+            case "elite": (0xE5E5EA, 0xFFFFFF, 0x2C2C2E, 0xE5E5EA, 0xFFFFFF, 0.3, "A") // Ace: platinum, the holo seal
+            default: (0xC7C7CC, 0xFFFFFF, 0x636366, 0xD1D1D6, 0xD1D1D6, 0.22, "J") // Jack: silver
             }
-        return PackTheme(light: Color(hex: 0x2A3A31), base: Color(hex: 0x121C17), deep: Color(hex: 0x0A110D),
+        return PackTheme(light: Color(hex: 0x3A3A3C), base: Color(hex: 0x1C1C1E), deep: Color(hex: 0x0E0E0F),
                          foil: Color(hex: m.foil), foilLight: Color(hex: m.foilLight),
-                         tier: Color(hex: m.tier), holo: m.holo,
-                         panelTop: Color(hex: 0x0B2216), panelBottom: Color(hex: 0x050806), numeral: m.numeral,
+                         tier: Color(hex: m.foilLight), mark: Color(hex: m.foil), holo: tier.lowercased() == "elite",
+                         panelTop: Color(hex: 0x1C1C1E), panelBottom: Color(hex: 0x000000), numeral: m.numeral,
                          ribbon: Color(hex: m.band), ribbonLight: Color(hex: m.bandLight),
-                         glowStrength: m.strength, glowLight: Color(hex: m.glowLight), glowBase: Color(hex: m.glowBase))
+                         glowStrength: m.strength, glowLight: Color(hex: m.glowLight), glowBase: Color(hex: 0x2C2C2E))
     }
 }
 
 extension PackTheme {
-    /// For Her: the brand's gift box in blush (the vanity look), lit in the tier's vanity colour:
-    /// Deuce mauve, Jack rose, King champagne, Ace rose gold. Shaded in berry instead of black.
-    /// Tier colours are dual so a name reads on blush and on the rip's dark stage alike.
-    /// Web: apps/web/src/art/packTheme.ts VANITY_TIERS (same values).
+    /// For Her: a pearl box shaded in graphite on the same black page; the tier's rose is the W,
+    /// the seal and the rules only (Deuce mauve, Jack rose, King champagne, Ace rose gold with an
+    /// opal seal). Web: apps/web/src/art/packTheme.ts vanityTheme (same values).
     static func vanity(_ tier: String) -> PackTheme {
-        // tier colour (dark stage | blush), foil, foilLight, band, bandLight, glow, glowBase, strength, numeral, rose gold.
-        let m: (dark: UInt32, light: UInt32, foil: UInt32, foilLight: UInt32, band: UInt32, bandLight: UInt32, glow: UInt32, glowBase: UInt32, strength: Double, numeral: String, roseGold: Bool) =
+        // ink (the W), foil, foilLight, glow, glow strength, numeral, rose gold.
+        let m: (ink: UInt32, foil: UInt32, foilLight: UInt32, glow: UInt32, strength: Double, numeral: String, roseGold: Bool) =
             switch tier.lowercased() {
-            case "minis": (0xD9C3C9, 0x7D6870, 0xA8929B, 0xEBDDE1, 0x9C8590, 0xD9C3C9, 0xD9C3C9, 0xEEDFE2, 0.5, "2", false) // Deuce: mauve
-            case "core": (0xE8C48C, 0xA87A3E, 0xC39752, 0xF3E2C0, 0xB8925A, 0xE8C48C, 0xE8C48C, 0xF3E2C8, 0.75, "K", false) // King: champagne gold
-            case "elite": (0xF3D6CF, 0x8E4B55, 0xC27F7E, 0xF8DCD2, 0xA85D66, 0xF6D3C8, 0xF0B8B0, 0xE9C2BE, 1, "A", true) // Ace: rose gold everywhere, an opal seal
-            default: (0xF0A9B3, 0x9E4F5B, 0xD27F8D, 0xF8D3D8, 0xC27380, 0xF0A9B3, 0xF0A9B3, 0xF5D5D9, 0.6, "J", false) // Jack: rose
+            case "minis": (0x7D6870, 0xA8929B, 0xEBDDE1, 0xD9C3C9, 0.5, "2", false) // Deuce: mauve
+            case "core": (0xA87A3E, 0xC39752, 0xF3E2C0, 0xE8C48C, 0.75, "K", false) // King: champagne
+            case "elite": (0x8E4B55, 0xC27F7E, 0xF8DCD2, 0xF0B8B0, 1, "A", true) // Ace: rose gold, an opal seal
+            default: (0x9E4F5B, 0xD27F8D, 0xF8D3D8, 0xF0A9B3, 0.6, "J", false) // Jack: rose
             }
-        return PackTheme(light: Color(hex: 0xFFFBFA), base: Color(hex: 0xF7E9E6), deep: Color(hex: 0xE7C9C4),
+        return PackTheme(light: Color(hex: 0xFFFFFF), base: Color(hex: 0xF2F2F7), deep: Color(hex: 0xC7C7CC),
                          foil: Color(hex: m.foil), foilLight: Color(hex: m.foilLight),
-                         tier: Theme.dual(m.dark, m.light), holo: false,
-                         panelTop: Color(hex: 0xFFF7F5), panelBottom: Color(hex: 0xF2DFDB), numeral: m.numeral,
-                         ribbon: Color(hex: m.band), ribbonLight: Color(hex: m.bandLight),
-                         glowStrength: m.strength, glowLight: Color(hex: m.glow), glowBase: Color(hex: m.glowBase),
-                         shade: Color(hex: 0x6E323E), stamp: Color(hex: m.light).mix(with: Color(hex: 0x3B1F2A), by: 0.45), vanity: true,
-                         goldFoil: m.roseGold, plateColor: Color(hex: 0x6E3341)) // lined in berry velvet
+                         tier: Color(hex: 0x1C1C1E), mark: Color(hex: m.ink), holo: false,
+                         panelTop: Color(hex: 0x1C1C1E), panelBottom: Color(hex: 0x000000), numeral: m.numeral,
+                         ribbon: Color(hex: 0xD1D1D6), ribbonLight: Color(hex: 0xFFFFFF),
+                         glowStrength: m.strength * 0.3, glowLight: Color(hex: m.glow), glowBase: Color(hex: 0x2C2C2E),
+                         shade: Color(hex: 0x3A3A3C), stamp: Color(hex: m.ink).mix(with: Color(hex: 0x1C1C1E), by: 0.45), vanity: true,
+                         goldFoil: m.roseGold, plateColor: Color(hex: 0x1C1C1E))
     }
 }
 
-/// Which look a shelf's palette asks for: "rose" (For Her) is the vanity look, everything else the
-/// brand's dark.
+/// Which box a shelf's palette asks for: "rose" (For Her) is the pearl box. One look: the app is
+/// dark on both shelves.
 enum PackLook {
     static func isVanity(_ palette: String?) -> Bool { palette == "rose" }
 
-    static func scheme(_ palette: String?) -> ColorScheme { isVanity(palette) ? .light : .dark }
+    /// The app's appearance for a shelf: dark for both since the minimal pass.
+    static func scheme(_ palette: String?) -> ColorScheme { .dark }
 
-    /// Rose gold, run across like the holo. Deeper on blush, where the pale highlight would vanish.
+    /// Rose gold, run across like the holo, deep enough to read on pearl (web: GOLD_STOPS).
     static let goldStops: [Gradient.Stop] = [
         .init(color: Color(hex: 0x8E4B55), location: 0),
-        .init(color: Theme.dual(0xC98E8E, 0xB06A6E), location: 0.28),
-        .init(color: Theme.dual(0xF3D6CF, 0xE2A99F), location: 0.5),
-        .init(color: Theme.dual(0xC98E8E, 0xB06A6E), location: 0.72),
+        .init(color: Color(hex: 0xB06A6E), location: 0.28),
+        .init(color: Color(hex: 0xE2A99F), location: 0.5),
+        .init(color: Color(hex: 0xB06A6E), location: 0.72),
         .init(color: Color(hex: 0x8E4B55), location: 1),
     ]
     static var goldFoil: LinearGradient {
@@ -142,8 +155,8 @@ enum PackLook {
     }
 }
 
-/// The brand's dark panel a pack is displayed on, with a pool of the tier's light behind the
-/// pack so the box stands off it.
+/// The graphite panel a pack is displayed on, with a pool of the tier's light behind the pack so
+/// the box stands off it (web: .pk-hero --spot-*).
 struct PackPanel: View {
     let theme: PackTheme
     /// Where the pack sits on the panel.
@@ -153,7 +166,7 @@ struct PackPanel: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [theme.panelTop, theme.panelBottom], startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [theme.glowLight.opacity(0.1 + 0.1 * theme.glowStrength), theme.glowLight.opacity(0.04), .clear], center: spot, startRadius: 0, endRadius: spotRadius)
+            RadialGradient(colors: [theme.glowLight.opacity(0.3), theme.glowBase.opacity(0.1), theme.glowBase.opacity(0)], center: spot, startRadius: 0, endRadius: spotRadius)
             GuillocheWaves(lines: 22, waves: 2)
                 .stroke(theme.foil.opacity(0.05), lineWidth: 0.5)
         }
@@ -380,7 +393,7 @@ private struct PackFace: View {
             // The lid: the W in the tier's colour, then the kit wordmark (WILD in bone, CARD in holo).
             HStack(spacing: f.width * 0.035) {
                 WildMark()
-                    .stroke(t.tierStyle, style: StrokeStyle(lineWidth: f.width * 0.075 * WildMark.stroke, lineCap: .round, lineJoin: .round))
+                    .stroke(t.markStyle, style: StrokeStyle(lineWidth: f.width * 0.075 * WildMark.stroke, lineCap: .round, lineJoin: .round))
                     .frame(width: f.width * 0.075, height: f.width * 0.075 * WildMark.aspect)
                 if t.vanity {
                     // The bone-and-holo wordmark would vanish on blush: its shape in rose gold.
@@ -422,7 +435,7 @@ private struct PackFace: View {
             // A ring round the seal in the tier's colour (holo on Ace), glowing with it.
             let sealD = f.width * (hero == nil ? 0.46 : 0.22)
             Circle()
-                .stroke(t.goldFoil ? AnyShapeStyle(PackLook.goldRing) : t.holo ? AnyShapeStyle(Brand.holoRing) : AnyShapeStyle(t.tier), lineWidth: max(sealD * 0.022, 0.75))
+                .stroke(t.ringStyle, lineWidth: max(sealD * 0.022, 0.75))
                 .frame(width: sealD * 1.08, height: sealD * 1.08)
                 .shadow(color: t.glowLight.opacity(0.6 * t.glowStrength), radius: sealD * 0.06)
                 .opacity(0.55 + 0.4 * t.glowStrength)
@@ -554,6 +567,11 @@ private struct HeroPlate: View {
             arch.fill(LinearGradient(colors: [t.plate, t.plate.mix(with: t.shade, by: 0.35)], startPoint: .top, endPoint: .bottom))
             RadialGradient(colors: [t.glowLight.opacity(0.1 + 0.12 * t.glowStrength), t.glowLight.opacity(0.04), .clear], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: plateW * 0.62)
                 .clipShape(arch)
+            if !t.vanity {
+                // A display light behind the bottle: dark glass (Club de Nuit, Absolu Aventus) reads against it.
+                RadialGradient(colors: [Color.white.opacity(0.2), Color.white.opacity(0.07), .clear], center: UnitPoint(x: 0.5, y: 0.58), startRadius: 0, endRadius: plateW * 0.58)
+                    .clipShape(arch)
+            }
             if t.vanity {
                 // Velvet under a vitrine light: a soft pool from above, darker toward the floor.
                 RadialGradient(colors: [Color(hex: 0xFFC9D6).opacity(0.26), Color(hex: 0xFFC9D6).opacity(0.08), .clear], center: UnitPoint(x: 0.5, y: 0.18), startRadius: 0, endRadius: plateW * 0.75)

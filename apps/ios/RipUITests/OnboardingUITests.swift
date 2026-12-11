@@ -36,7 +36,7 @@ final class OnboardingUITests: XCTestCase {
         app.buttons["Continue with Apple"].waitAndTap()
 
         // 2. Before you rip: your state and one switch for 18+ and the Terms.
-        XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Before you rip"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons.named("Continue").isEnabled)
         app.buttons["State, Choose"].waitAndTap()
         app.pickState("Washington")
@@ -50,7 +50,7 @@ final class OnboardingUITests: XCTestCase {
 
         // 3. Straight back to the same pack (no tour), signed in: the bar shows the balance.
         XCTAssertTrue(app.buttons.named("Rip pack").waitForExistence(timeout: 8) || app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'and rip'")).firstMatch.exists)
-        XCTAssertFalse(app.navigationBars["BEFORE YOU RIP"].exists)
+        XCTAssertFalse(app.navigationBars["Before you rip"].exists)
         XCTAssertFalse(app.staticTexts["Pick a pack"].exists)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Balance'")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["account-sign-in"].exists)
@@ -69,7 +69,7 @@ final class OnboardingUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Check your email"].waitForExistence(timeout: 5))
         // Debug builds fill the dev code in. (Not the bar's Sign in, under the sheet.)
         app.buttons.matching(NSPredicate(format: "label ==[c] 'Sign in' AND identifier != 'account-sign-in'")).firstMatch.waitAndTap()
-        XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Before you rip"].waitForExistence(timeout: 5))
     }
 
     /// Debug shortcut: "user" / "pwd" is a finished account, so the sheet just closes.
@@ -84,7 +84,7 @@ final class OnboardingUITests: XCTestCase {
     func testCancelMidSignUpThenSignOut() {
         app.buttons["account-sign-in"].waitAndTap()
         app.buttons["Continue with Google"].waitAndTap()
-        XCTAssertTrue(app.navigationBars["BEFORE YOU RIP"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Before you rip"].waitForExistence(timeout: 5))
         settle()
         app.buttons.named("Close").waitAndTap()
         XCTAssertTrue(app.tabBars.buttons["Packs"].waitForExistence(timeout: 5))

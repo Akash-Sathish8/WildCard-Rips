@@ -51,20 +51,15 @@ struct RarityChip: View {
     var onStage = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(rarity.color).frame(width: 6, height: 6)
-            // A hit on the reveal is a moment: the kit's stamp face. Everywhere else, plain.
-            if onStage && rarity.isHit {
-                Text(rarity.label).lineLimit(1).fixedSize().brandStamp(12, relativeTo: .caption1)
-            } else {
-                Text(rarity.label).lineLimit(1).fixedSize().font(.ripCaption)
-            }
-        }
-        .foregroundStyle(onStage ? rarity.highlight : rarity.color)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(rarity.color.opacity(onStage ? 0.16 : 0.10), in: .capsule)
-        .overlay { Capsule().strokeBorder(rarity.color.opacity(0.28)) }
+        // A faint pill in the rarity's hue; a hit is the same chip, a touch heavier.
+        Text(rarity.label)
+            .lineLimit(1)
+            .fixedSize()
+            .font(.ripCaption.weight(rarity.isHit ? .semibold : .medium))
+            .foregroundStyle(onStage ? rarity.highlight : rarity.color)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(rarity.color.opacity(0.16), in: .capsule)
     }
 }
 
@@ -76,9 +71,6 @@ struct BalancePill: View {
     /// Kept for call sites; the pill always draws its own capsule now.
     var framed = true
     var action: (() -> Void)? = nil
-    @Environment(\.colorScheme) private var scheme
-    /// On a For Her rip the pill takes the stage's plum, not the kit's green surface.
-    @Environment(\.vanityStage) private var vanity
 
     var body: some View {
         if let action {
@@ -94,20 +86,18 @@ struct BalancePill: View {
         HStack(spacing: 6) {
             Image(systemName: "wallet.bifold")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Theme.textSecondary.fixed(scheme))
+                .foregroundStyle(Theme.textSecondary)
             Text(balance.formatted)
                 .font(.ripSubheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Theme.textPrimary.fixed(scheme))
+                .foregroundStyle(Theme.textPrimary)
                 .contentTransition(.numericText(value: Double(balance.value)))
                 .lineLimit(1)
                 .fixedSize()
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
-        // Resolved here from the look, not left to the bar's host: a bar item can keep the old
-        // look after the window switches (For Him <-> For Her) until something redraws the bar.
-        .background(vanity ? VanityStageLight.panel : Theme.surfaceRaised.fixed(scheme), in: .capsule)
-        .overlay { Capsule().strokeBorder(vanity ? VanityStageLight.rose.opacity(0.14) : Theme.line.fixed(scheme)) }
+        .background(Theme.surfaceRaised, in: .capsule)
+        .overlay { Capsule().strokeBorder(Theme.hairline) }
         .animation(Motion.standard, value: balance)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Balance \(balance.formatted)")
@@ -120,7 +110,7 @@ struct SectionHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            // The kit's one section label: sage small caps.
+            // The one section label: grey, medium.
             Text(title).eyebrow().accessibilityAddTraits(.isHeader)
             Spacer()
             if let trailing { Text(trailing).font(.ripFootnote).foregroundStyle(Theme.textTertiary) }

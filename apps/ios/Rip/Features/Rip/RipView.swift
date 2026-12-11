@@ -94,9 +94,10 @@ struct RipView: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        // A For Her pack's rip is lit in the vanity's rose and champagne.
+        // A For Her pack's vault is lit in rose and champagne (the vault's own light); the stage
+        // and its chrome are the same black for both shelves.
         .environment(\.vanityStage, PackLook.isVanity(pack.palette))
-        .background(PackLook.isVanity(pack.palette) ? VanityStageLight.stage : Theme.stage)
+        .background(Theme.stage)
         .preferredColorScheme(.dark)
         .task { await start() }
         .hapticFeedback(.error, trigger: model?.purchaseError != nil) { _, failed in failed }
@@ -113,8 +114,8 @@ struct RipView: View {
     private var titleStack: some View {
         VStack(spacing: 2) {
             Text(pack.name)
-                .brandDisplay(15, relativeTo: .subheadline, tracking: Brand.Tracking.packName)
-                .foregroundStyle(PackTheme.forTier(pack.tier, palette: pack.palette).tierStyle)
+                .brandDisplay(15, relativeTo: .subheadline)
+                .foregroundStyle(Theme.stageText)
                 .lineLimit(1).minimumScaleFactor(0.8)
             Text("\(pack.shelfLabel ?? "") · \(pack.priceCents.formatted)\(volatility == .classic ? "" : " · \(volatility.label)")")
                 .font(.ripCaption).foregroundStyle(Theme.stageSecondary).monospacedDigit()

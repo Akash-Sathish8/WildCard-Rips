@@ -1,27 +1,28 @@
 import SwiftUI
 import UIKit
 
-/// Wildcard Brand Kit v1 (brand/wildcard-kit-v1/IMPLEMENTATION.md). `accent` is Signal Green, the
-/// light of the brand (buttons, links, active states); `holo` is the foil, kept for the logo,
-/// the reveal, the Ace tier and the stamps. `mint`/`green`/`ice`/`volt` are the vault's rim
-/// lights. Values match apps/web/src/design/tokens.css and features/vault/metrics.ts (Brand).
+/// Wildcard Brand Kit v1, minimal since 12/11: `accent` is white (the primary action, links, the
+/// selected tab); the kit's lights (`mint`/`green`/`ice`/`volt`) and the holo foil stay for the
+/// vault, the Ace's seal and the logo only. Values match apps/web/src/design/tokens.css and
+/// features/vault/metrics.ts (Brand).
 enum Brand {
-    static let mint = Theme.mint
-    static let green = Theme.positive
-    static let ice = Theme.ice
-    static let volt = Theme.volt
+    // The kit's lights, fixed (the vault's rim and edge light; never UI fills).
+    static let mint = Color(hex: 0x7CFFC4)
+    static let green = Color(hex: 0x39FF7A)
+    static let ice = Color(hex: 0x5CE1E6)
+    static let volt = Color(hex: 0xE9FF8A)
 
-    /// Signal Green (kit signal-green).
-    static let accent = Theme.positive
-    /// A deeper, quieter Signal Green for Add funds (light mode keeps the For Her accent).
-    static let accentCalm = Theme.dual(0x3DBE7E, 0x9E4F5B)
+    /// The accent: white (buttons, links, active states).
+    static let accent = Color.white
+    /// Add funds: the same white primary (kept for call sites).
+    static let accentCalm = Color.white
     /// The kit's holo foil: mint, green, volt, ice, deep green.
     static let holoStops: [Gradient.Stop] = [
         .init(color: mint, location: 0),
         .init(color: green, location: 0.28),
         .init(color: volt, location: 0.52),
         .init(color: ice, location: 0.76),
-        .init(color: Theme.dual(0x2BD96B, 0x8E4B55), location: 1),
+        .init(color: Color(hex: 0x2BD96B), location: 1),
     ]
     /// The holo foil, run across at the kit's 120° (CSS angle: start and end placed so the
     /// corners of a square land on 0 and 1, as `linear-gradient(120deg, …)` does).
@@ -30,7 +31,7 @@ enum Brand {
     }
     /// The holo foil round a circle (Ace's seal), closing back on mint so there is no seam.
     static var holoRing: AngularGradient {
-        AngularGradient(colors: [mint, green, volt, ice, Theme.dual(0x2BD96B, 0x8E4B55), mint], center: .center)
+        AngularGradient(colors: [mint, green, volt, ice, Color(hex: 0x2BD96B), mint], center: .center)
     }
 
     /// The vault's edge light, run around a circle.
@@ -51,10 +52,9 @@ enum Brand {
         .init(color: Color(hex: 0x030504), location: 1),
     ]
 
-    /// Kit glow (`0 0 24px rgba(57,255,122,.35)`) and strong glow (`0 0 48px …,.55`), as shadow
-    /// colour and radius (a CSS blur is about twice a SwiftUI shadow radius).
-    static let glow = (color: Theme.dual(0x39FF7A, 0xC98E8E, dark: 0.35, light: 0.30), radius: CGFloat(12))
-    static let glowStrong = (color: Theme.dual(0x39FF7A, 0xC98E8E, dark: 0.55, light: 0.45), radius: CGFloat(24))
+    /// No glows since the minimal pass (web: --glow: none); kept as clear for call sites.
+    static let glow = (color: Color.clear, radius: CGFloat(0))
+    static let glowStrong = (color: Color.clear, radius: CGFloat(0))
 
     // MARK: Type
 
@@ -66,13 +66,13 @@ enum Brand {
     /// The stamp weight (--font-stamp-weight): ExtraBold. Stamps and hit moments only.
     static let stampWeight: CGFloat = 800
 
-    /// The display face's tracking in caps, in em (--track-* on the web).
+    /// The drawn box's tracking, in em (--track-* on the web). UI text uses the system's own.
     enum Tracking {
-        static let h1: CGFloat = -0.01
+        static let h1: CGFloat = 0
         static let packName: CGFloat = 0.01
         static let price: CGFloat = 0
-        static let button: CGFloat = 0.04
-        static let label: CGFloat = 0.12
+        static let button: CGFloat = 0
+        static let label: CGFloat = 0
     }
 
     /// Inter Tight at `weight` (its wght axis) at a fixed size, or nil if it failed to register.
@@ -119,43 +119,39 @@ enum Brand {
     }
 }
 
-/// Brand type on any text: Inter Tight Bold (display) or ExtraBold (stamp), upper case, the
-/// tracking, scaled with Dynamic Type within the app's cap.
+/// UI type since the minimal pass: the system font (SF Pro), sentence case, medium titles, the
+/// system's own tracking. `display` is the title weight, `stamp` a touch heavier (hit moments).
+/// Scaled with Dynamic Type within the app's cap. Inter Tight stays for the drawn pack box only.
 struct BrandType: ViewModifier {
     enum Face { case display, stamp }
     var face: Face = .display
     var size: CGFloat = 34
     var style: UIFont.TextStyle = .largeTitle
-    /// In em.
-    var tracking: CGFloat = Brand.Tracking.h1
+    /// Kept for call sites; the system font tracks itself.
+    var tracking: CGFloat = 0
     /// The largest it grows with Dynamic Type (nil: as far as the style goes, within the app's cap).
     var maxSize: CGFloat? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     func body(content: Content) -> some View {
-        let base = face == .display ? Brand.displayFont(size) : Brand.stampFont(size)
-        let font = Brand.scaled(base, style: style, dynamicTypeSize: dynamicTypeSize, maxSize: maxSize)
-        content
-            .font(Font(font))
-            .textCase(.uppercase)
-            .tracking(font.pointSize * tracking)
+        let base = UIFont.systemFont(ofSize: size, weight: face == .display ? .medium : .semibold)
+        content.font(Font(Brand.scaled(base, style: style, dynamicTypeSize: dynamicTypeSize, maxSize: maxSize)))
     }
 }
 
 extension View {
-    /// The display face, upper case: titles, pack names, static prices, buttons.
-    func brandDisplay(_ size: CGFloat = 34, relativeTo style: UIFont.TextStyle = .largeTitle, tracking: CGFloat = Brand.Tracking.h1, maxSize: CGFloat? = nil) -> some View {
+    /// Titles, pack names, static prices, buttons: SF Pro Medium, sentence case.
+    func brandDisplay(_ size: CGFloat = 34, relativeTo style: UIFont.TextStyle = .largeTitle, tracking: CGFloat = 0, maxSize: CGFloat? = nil) -> some View {
         modifier(BrandType(face: .display, size: size, style: style, tracking: tracking, maxSize: maxSize))
     }
 
-    /// The stamp face, upper case: stamps and hit moments only.
-    func brandStamp(_ size: CGFloat = 12, relativeTo style: UIFont.TextStyle = .caption1, tracking: CGFloat = 0.04) -> some View {
+    /// Hit moments: SF Pro Semibold, sentence case.
+    func brandStamp(_ size: CGFloat = 12, relativeTo style: UIFont.TextStyle = .caption1, tracking: CGFloat = 0) -> some View {
         modifier(BrandType(face: .stamp, size: size, style: style, tracking: tracking))
     }
 
-    /// A navigation title in the brand's caps. UIKit's bar can't change case, so the string is
-    /// upper-cased here (as the tab titles always were); the display face comes from RipApp's appearance.
+    /// A navigation title, as written (sentence case); the type comes from RipApp's appearance.
     func brandNavigationTitle(_ title: String) -> some View {
-        navigationTitle(title.uppercased())
+        navigationTitle(title)
     }
 }

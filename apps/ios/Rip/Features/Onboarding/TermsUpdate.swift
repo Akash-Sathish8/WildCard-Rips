@@ -27,7 +27,7 @@ struct TermsUpdateView: View {
                 Text("Read the new [Terms of Service](\(Links.terms.absoluteString)) and accept them to keep ripping.")
                     .font(.ripBody)
                     .foregroundStyle(Theme.textSecondary)
-                    .tint(Theme.positive)
+                    .tint(Theme.textPrimary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if let error {

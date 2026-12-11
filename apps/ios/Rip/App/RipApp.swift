@@ -9,25 +9,21 @@ struct RipApp: App {
         // The system page dots (How it works) in the app's ink, in both themes.
         UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Theme.textPrimary)
         UIPageControl.appearance().pageIndicatorTintColor = UIColor(Theme.hairlineStrong)
-        // Segmented controls (For Him / For Her) on the kit's surface and line, not iOS grey:
-        // the track is surface, the selected segment the line colour, both with bone labels.
+        // Segmented controls (For Him / For Her): a graphite track, the selected segment a step
+        // lighter, white labels (web: .pk-segmented).
         let segments = UISegmentedControl.appearance()
-        segments.backgroundColor = Theme.dualUI(0x111A15, 0xEFD9D5)
-        segments.selectedSegmentTintColor = Theme.dualUI(0x1E2E25, 0xFFF7F5)
-        let bone = Theme.dualUI(0xF2F5F3, 0x3B1F2A)
-        let muted = Theme.dualUI(0xA7B3AC, 0x7A5560)
-        segments.setTitleTextAttributes([.foregroundColor: muted, .font: UIFont.systemFont(ofSize: 13, weight: .medium)], for: .normal)
-        segments.setTitleTextAttributes([.foregroundColor: bone, .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .selected)
-        // Titles in the brand's display type: Inter Tight Bold, caps (brandNavigationTitle), h1
-        // tracking. Capped at the sizes the xxxLarge text cap would reach.
-        let large = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: Brand.displayFont(30), maximumPointSize: 44)
-        let inline = UIFontMetrics(forTextStyle: .headline).scaledFont(for: Brand.displayFont(15), maximumPointSize: 22)
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: large, .kern: large.pointSize * Brand.Tracking.h1,
-                                                                 .foregroundColor: UIColor(Theme.textPrimary)]
-        UINavigationBar.appearance().titleTextAttributes = [.font: inline, .kern: inline.pointSize * Brand.Tracking.h1,
-                                                            .foregroundColor: UIColor(Theme.textPrimary)]
+        segments.backgroundColor = UIColor(hex: 0x1C1C1E)
+        segments.selectedSegmentTintColor = UIColor(hex: 0x3A3A3C)
+        segments.setTitleTextAttributes([.foregroundColor: UIColor(hex: 0xA1A1AA), .font: UIFont.systemFont(ofSize: 13, weight: .medium)], for: .normal)
+        segments.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 13, weight: .semibold)], for: .selected)
+        // Titles: SF Pro Medium in sentence case (minimal pass), capped at the sizes the
+        // xxxLarge text cap would reach.
+        let large = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 34, weight: .medium), maximumPointSize: 44)
+        let inline = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 22)
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: large, .foregroundColor: UIColor.white]
+        UINavigationBar.appearance().titleTextAttributes = [.font: inline, .foregroundColor: UIColor.white]
         #if DEBUG
-        // The brand faces come from UIAppFonts; a missing one silently falls back to the system font.
+        // The box art's face comes from UIAppFonts; a missing one silently falls back to the system font.
         if Brand.fontsLoaded {
             print("[brand] fonts loaded: \(Brand.face)")
         } else {
@@ -160,10 +156,10 @@ struct MainTabs: View {
             if Connectivity.shared.offline { OfflinePill().padding(.top, 2) }
         }
         .hapticFeedback(.selection, trigger: selection)
-        // The selected tab in Signal Green, the kit's active state.
-        .tint(Theme.positive)
-        // For Her turns the Packs tab to the vanity look, tab bar included; every other tab stays dark.
-        .preferredColorScheme(selection == .packs ? app.packsLook : .dark)
+        // The selected tab in white (minimal: green is an accent, not the active state).
+        .tint(Theme.textPrimary)
+        // One look: dark everywhere, For Her included (minimal pass, 12/11).
+        .preferredColorScheme(.dark)
         .environment(\.selectTab, SelectTabAction { select($0) })
         // A link: show its tab; the screen there opens the rest and clears the route.
         .onChange(of: app.route, initial: true) { _, route in
@@ -171,12 +167,7 @@ struct MainTabs: View {
         }
     }
 
-    /// The look a tab shows: the Packs tab follows its shelf; every other tab is dark.
-    private func look(_ tab: TabID) -> ColorScheme { tab == .packs ? app.packsLook : .dark }
-
-    /// Change tab; leaving or entering the For Her look fades across rather than flipping.
     private func select(_ tab: TabID) {
-        if look(tab) != look(selection) { LookCrossfade.run() }
         selection = tab
     }
 

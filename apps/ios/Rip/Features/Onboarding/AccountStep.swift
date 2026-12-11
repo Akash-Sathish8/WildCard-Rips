@@ -126,7 +126,7 @@ struct AccountStep: View {
             Text("18+. Availability varies by state.\n[Terms](\(Links.terms.absoluteString)) · [Privacy Policy](\(Links.privacy.absoluteString))")
                 .font(.ripFootnote)
                 .foregroundStyle(Theme.textTertiary)
-                .tint(Theme.positive)
+                .tint(Theme.textPrimary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)

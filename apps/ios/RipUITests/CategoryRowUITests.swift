@@ -54,7 +54,7 @@ final class CategoryRowUITests: XCTestCase {
         // tap where they are drawn (a missed tap fails the checks below).
         all.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["Golf"].waitForExistence(timeout: 5), "Vault lists every category")
-        XCTAssertTrue(app.staticTexts["GOLD & SILVER"].exists || app.buttons["Gold & Silver"].exists)
+        XCTAssertTrue(app.staticTexts["Gold & Silver"].exists || app.buttons["Gold & Silver"].exists)
         keep(app, "vault-all")
         app.scrollViews.buttons["Golf"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Golf Deuce'")).firstMatch.waitForExistence(timeout: 5))

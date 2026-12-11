@@ -178,20 +178,19 @@ struct AccountPill: View {
     var action: (() -> Void)? = nil
     @Environment(AppModel.self) private var app
     @Environment(\.requireAccount) private var requireAccount
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if app.phase == .signedOut {
             Button { requireAccount(.account) } label: {
                 Text("Sign in")
                     .font(.ripSubheadline.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary.fixed(scheme))
+                    .foregroundStyle(Theme.onInk)
                     .lineLimit(1)
                     .fixedSize()
                     .padding(.horizontal, 16)
                     .frame(minHeight: 44)
-                    .background(Theme.surfaceRaised.fixed(scheme), in: .capsule)
-                    .overlay { Capsule().strokeBorder(Theme.line.fixed(scheme)) }
+                    // The white pill, as on the web's bar.
+                    .background(Color.white, in: .capsule)
             }
             .buttonStyle(.pressable)
             .accessibilityIdentifier("account-sign-in")
@@ -233,7 +232,7 @@ struct SignedOutTab: View {
                     .frame(minHeight: 44)
                 }
             }
-            .tint(Theme.positive)
+            .tint(Theme.textPrimary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background)
             .brandNavigationTitle(title)

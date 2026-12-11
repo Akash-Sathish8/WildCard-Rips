@@ -227,6 +227,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const result = await payoutLimiter(req);
     if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
   };
+  // Deposits, wallet quotes and wallet charges each call Whop (600 calls/min per operation for the whole
+  // business): one account looping on them must not use that up for every player. Request rates only.
+  const userLimit = (name: string, max: number) => {
+    const limiter = app.createRateLimit({ max, timeWindow: '15 minutes', keyGenerator: (req) => `${name}|${req.user?.id ?? limitIp(req)}` });
+    return async (req: FastifyRequest) => {
+      const result = await limiter(req);
+      if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
+    };
+  };
+  const depositPerUser = userLimit('deposit', 40);
+  const walletQuotePerUser = userLimit('wallet-quote', 120);
   const reportPerIp = ipLimit('report');
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
   const signup = deps.signup ?? { inviteOnly: false };
@@ -887,6 +898,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.post('/wallet/deposit', { schema: { body: z.object({ amountCents: CentsString, method: z.literal('card').optional() }) } }, async (req) => {
     const user = requireUser(req);
+    await depositPerUser(req);
     if (!depositsOpen()) throw new DomainError('FEATURE_DISABLED', DEPOSITS_CLOSED_MESSAGE);
     const provider = deps.payments;
     await requireProfile(ctx.db, user);
@@ -936,6 +948,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // sheet, then the sheet's token is charged. The webhook credits it, exactly as for the checkout.
   const walletDeposit = async (req: FastifyRequest<{ Params: { id: string } }>) => {
     const user = requireUser(req);
+    await depositPerUser(req);
     const provider = deps.payments;
     if (!provider.quoteWallet || !provider.payWallet) throw new DomainError('FEATURE_DISABLED', 'Apple Pay is not available. Pay by card.');
     const [dep] = await ctx.db
@@ -953,6 +966,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // the card checkout alone) until the first deposit's details are in.
   app.post('/wallet/deposit/quote', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
+    await walletQuotePerUser(req);
     const provider = deps.payments;
     if (!depositsOpen() || !provider.quoteWallet) throw new DomainError('FEATURE_DISABLED', 'Pay by card.');
     await requireProfile(ctx.db, user);

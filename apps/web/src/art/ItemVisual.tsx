@@ -17,6 +17,7 @@ import { alpha, WHITE } from './color';
 import type { Tilt } from './drawBottle';
 import { cx, useImage, useReducedMotion, useSize } from './images';
 import { useGlass, type GlassStyle } from './glass/useGlass';
+import { IS_WEBKIT } from '../lib/webkit';
 import { layer, linear, prepare } from './paths';
 import './art.css';
 
@@ -95,7 +96,7 @@ export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawn
       ) : null}
       {image ? (
         <div className={`art-layer${instant ? '' : ' art-blur-in'}`}>
-          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} glintRef={glintRef} glass={bottle ? glass : null} />
+          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} glintRef={glintRef} glass={bottle && !IS_WEBKIT ? glass : null} />
         </div>
       ) : null}
     </div>

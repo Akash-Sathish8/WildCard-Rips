@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ItemCard, Rarity } from '../../api/types';
 import { ItemVisual, type GlintHandle } from '../../art/ItemVisual';
+import { IS_WEBKIT } from '../../lib/webkit';
 import type { GlassStyle } from '../../art/glass/useGlass';
 import { stageTint } from '../../art/products/productSpec';
 import { RarityChip } from '../../design/components';
@@ -781,7 +782,9 @@ export function VaultOpening(props: VaultOpeningProps) {
       // SwiftUI's brightness(-1 + revealed), an SVG filter the browser runs in software: only
       // while it's between its ends. At -1 it's brightness(0) (every color clamps to black, alpha
       // kept), at 0 nothing at all.
-      const lift = frozen || (rev > 0 && rev < 1) ? `url(#${filterId}) ` : rev <= 0 ? 'brightness(0) ' : '';
+      // Safari gets CSS brightness for the ramp (its SVG filter output goes stale between frames).
+      const ramp = IS_WEBKIT && !frozen ? `brightness(${rev}) ` : `url(#${filterId}) `;
+      const lift = frozen || (rev > 0 && rev < 1) ? ramp : rev <= 0 ? 'brightness(0) ' : '';
       put(bottle, 'filter', lift + shadow);
       put(bottle, 'visibility', op > 0.001 ? 'visible' : 'hidden');
       const g = reduced ? null : Math.round(v('glint') * 100) / 100;

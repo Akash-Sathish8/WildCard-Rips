@@ -48,6 +48,9 @@ export interface RipStageProps {
 
 /** Height of the top bar, kept clear above the vault. */
 const TOP_BAR = 52;
+// The panel on a phone takes the height its content needs, up to --min-stage (rip.css) under the
+// top bar (the vault steps back to fit): a short screen (Safari with its bars) never cuts the
+// pull's name off under the value.
 /** Width of the panel docked on the right on wide screens (rip.css). */
 const DOCK = 420;
 
@@ -358,7 +361,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
       )}
 
       {showPanel && pull && (
-        <div ref={panelRef} className={`rip-panel${reduced ? ' still' : ''}`} style={{ '--panel-max': wide ? 'none' : '62%' } as CSSProperties}>
+        <div ref={panelRef} className={`rip-panel${reduced ? ' still' : ''}`} style={{ '--panel-max': wide ? 'none' : `calc(100% - ${TOP_BAR}px - var(--min-stage) - var(--safe-top))` } as CSSProperties}>
           <DecisionPanel
             pull={pull}
             decision={model.decision}

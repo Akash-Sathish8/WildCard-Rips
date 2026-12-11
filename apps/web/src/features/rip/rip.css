@@ -4,6 +4,8 @@
   /* The app's (dark, brand) tokens; the panel's own surface is a step under them. */
   --panel-bg: #0a110d;
   --positive-stage: var(--positive);
+  /* The least the vault keeps above the decision panel on a phone (RipStage's --panel-max). */
+  --min-stage: 150px;
   color-scheme: dark;
   position: fixed;
   inset: 0;
@@ -743,5 +745,45 @@
 @media (prefers-reduced-motion: reduce) {
   .decision-error {
     animation-name: rip-fade;
+  }
+}
+
+/*
+ * Short phone screens (Safari with both bars, an SE): a tighter panel, so the pull's name, the
+ * value and the choices all fit without the details scrolling. The vault steps back above it.
+ */
+@media (max-width: 767px) and (max-height: 700px) {
+  .decision {
+    gap: 12px;
+    padding-top: 16px;
+  }
+  .decision-header {
+    gap: 10px;
+  }
+  .decision-title {
+    font-size: var(--text-title1);
+  }
+  .decision-stamp {
+    width: 60px;
+    height: 60px;
+  }
+}
+/* Very short (an SE in Safari): the vault gives up more room, and the choices put their icons beside the words. */
+@media (max-width: 767px) and (max-height: 620px) {
+  .rip {
+    --min-stage: 112px;
+  }
+  .decision-value {
+    padding: 12px 16px;
+  }
+  .tile {
+    padding: 12px;
+  }
+  .tile-body {
+    flex-direction: row;
+    align-items: center;
+  }
+  .decision-title {
+    font-size: var(--text-title2);
   }
 }

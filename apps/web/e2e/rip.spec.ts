@@ -38,12 +38,12 @@ async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Respo
   const vault = stage.getByRole('img', { name: /^Vault open\./ });
   await expect(vault).toBeVisible();
   const sell = stage.getByRole('button', { name: `Sell back for ${formatUsd(BigInt(body.pull.buyback.offerCents))}` });
-  // Skip. The tap goes to the upper part of the vault, which the panel (at most 62% of the
-  // height, from the bottom) never covers: on a slow machine the opening may already have ended
+  // Skip. The tap goes to the upper part of the vault, which the panel (it stops 202px under the
+  // top) never covers: on a slow machine the opening may already have ended
   // by now, and the tap is then a no-op instead of landing on the panel.
   if (isPhone) {
     const box = (await vault.boundingBox())!;
-    await vault.tap({ position: { x: box.width / 2, y: box.height * 0.25 } });
+    await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
   } else {
     await page.keyboard.press('Space');
   }

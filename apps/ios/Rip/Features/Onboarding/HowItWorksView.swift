@@ -240,21 +240,20 @@ private struct RipArt: View {
     }
 }
 
-/// A receipt: the checks an authenticated bottle passed, on the guilloche used for certificates.
+/// What authenticity rests on (the supplier's written guarantee), on the guilloche used for
+/// certificates. No dated per-bottle checks: none are run (web: HowItWorks.tsx ReceiptArt).
 private struct ReceiptArt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label {
-                Text("Authenticity receipt").foregroundStyle(Theme.textPrimary)
+                Text("Authenticity").foregroundStyle(Theme.textPrimary)
             } icon: {
                 Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.positive)
             }
             .font(.ripHeadline)
             Hairline()
-            LabeledContent("Batch code", value: "Verified")
-            LabeledContent("Seal", value: "Intact")
-            LabeledContent("Fill level", value: "100%")
-            LabeledContent("Authenticated", value: Date.now.formatted(date: .abbreviated, time: .omitted))
+            LabeledContent("Condition", value: "New and sealed")
+            LabeledContent("Source", value: "Guaranteed authentic")
         }
         .font(.ripSubheadline)
         .foregroundStyle(Theme.textSecondary)
@@ -278,11 +277,12 @@ private struct ChoicesArt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            choice("Keep", "Stored in your collection", "cabinet.fill", Theme.positive)
+            // Plain white icons (minimal; web: HowItWorks.tsx).
+            choice("Keep", "Stored in your collection", "cabinet.fill", Theme.textPrimary)
             Hairline()
-            choice("Sell back", "Instant credit", "arrow.uturn.backward.circle.fill", Theme.ice)
+            choice("Sell back", "Instant credit", "arrow.uturn.backward.circle.fill", Theme.textPrimary)
             Hairline()
-            choice("Ship it", "Sent to your door", "shippingbox.fill", Theme.volt)
+            choice("Ship it", "Sent to your door", "shippingbox.fill", Theme.textPrimary)
         }
         .padding(20)
         .background(Theme.surface, in: .rect(cornerRadius: Theme.radiusLarge, style: .continuous))

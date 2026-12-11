@@ -314,6 +314,7 @@ describe('repriceAndRebalance', () => {
     expect(out).toEqual({ packIds: [a.packId], entries: 2 });
     expect((await entryOf(a.packId, a.ids[1]!)).status).toBe('removed');
     expect((await entryOf(a.packId, a.ids[1]!)).removedReason).toBeNull();
+    expect((await packRow(a.packId)).status).toBe('paused');
     await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }) });
     expect((await entryOf(a.packId, a.ids[1]!)).status).toBe('removed');
     expect((await entryOf(a.packId, a.ids[3]!)).status).toBe('removed');

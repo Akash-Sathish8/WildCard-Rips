@@ -315,8 +315,8 @@ export async function pausePack(ctx: CoreContext, actor: Actor, packId: string, 
 
 /**
  * Take every unit of these products out of every pack, for good: a manual removal (null reason),
- * which the rebalance job never restores. Each pack is changed under its lock; its odds are stale
- * until re-solved, so follow with repriceAndRebalance({ feed: null, packIds }) for the packs returned.
+ * which the rebalance job never restores. Each pack is changed under its lock and paused (its odds
+ * are stale); follow with repriceAndRebalance({ feed: null, packIds }) to re-solve and resume them.
  */
 export async function removeProductsFromPools(
   ctx: CoreContext,
@@ -346,8 +346,16 @@ export async function removeProductsFromPools(
   for (const r of rows) byPack.set(r.packId, [...(byPack.get(r.packId) ?? []), r]);
   for (const [packId, entries] of byPack) {
     await inTransaction(ctx.db, async (tx) => {
-      await lockPack(tx, packId);
+      const pack = await lockPack(tx, packId);
       const now = ctx.now();
+      // Odds are stale the moment products leave: pause in the same transaction so nobody rips
+      // the old odds; the re-solve (repriceAndRebalance) resumes it.
+      if (pack.status === 'active') {
+        await tx
+          .update(schema.packs)
+          .set({ status: 'paused', pausedReason: 'Products removed; re-solving the odds', pausedBy: 'rebalance', pausedAt: now, updatedAt: now })
+          .where(eq(schema.packs.id, packId));
+      }
       for (let i = 0; i < entries.length; i += 400) {
         await tx
           .update(schema.poolEntries)

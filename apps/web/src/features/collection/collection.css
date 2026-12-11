@@ -390,6 +390,7 @@
   .item-sheet-stats {
     padding: 12px 16px;
   }
+}
 
 /* The Sell button: the price in the button's caps, the rate it's paying under it in plain type. */
 .item-sheet-sell {

@@ -1,13 +1,16 @@
-"""Add FragranceNet's cheapest genuine minis and sized sample vials to the catalog, so the $10 Deuce
-can reach its payout target on retail values (every bottle in it was worth more than $10).
+"""Add FragranceNet's cheapest genuine minis to the catalog, so the Deuce has real bottles near its
+price on retail values.
+
+No sample vials: a $10 Deuce needed them to reach its payout (3 in 4 pulls were a vial), so on
+2026-12-11 the Deuce went to $15 with minis only.
 
     python3 tools/catalog/fn_cheap.py <cheap.txt> <rows.txt>
 
 cheap.txt: one line per FragranceNet variant at $15 or less, read from the product pages,
 `sku:retail_cents:our_cents:flags:variant:size:/path~gender:name` (flags as in fn_verify.py).
-Kept: perfume concentrations only (no body sprays, mists, oils, sets), not a tester, unboxed,
-refill, decant or out of stock, with a size on the page, on a line the harvest knows (for the
-family and launch year). Vials and bottles up to 15 ml go to minis / her-minis, larger ones to
+Kept: perfume concentrations only (no body sprays, mists, oils, sets, vials), not a tester,
+unboxed, refill, decant or out of stock, with a size on the page, on a line the harvest knows (for
+the family and launch year). Bottles up to 15 ml go to minis / her-minis, larger ones to
 starter / her-starter, by the page's gender (unisex: both shelves).
 
 Each added SKU is appended to rows.txt in fn_verify.py's format, so fn_verify keeps and prices it.
@@ -58,6 +61,8 @@ def main(cheap_path, rows_path):
         designer, fn_line, h_gender, reviews, score, family, launched = h
         brand, nm = build.split_name(designer, fn_line)
         vial = "vial" in size or "vial" in name.lower()
+        if vial:
+            continue
         key = build.key_of(brand, nm, conc, ml) + ("-vial" if vial else "")
         if key in have or key in added or key in SKIP:
             continue

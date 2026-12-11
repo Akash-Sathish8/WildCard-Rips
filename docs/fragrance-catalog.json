@@ -6,9 +6,9 @@
    "name": "Deuce",
    "tier": "minis",
    "audience": "him",
-   "price": 10,
+   "price": 15,
    "pool": "minis",
-   "description": "Minis and sample vials from the houses everyone knows."
+   "description": "Minis from the houses everyone knows."
   },
   {
    "slug": "daily-wear",
@@ -33,7 +33,7 @@
    "name": "Ace",
    "tier": "elite",
    "audience": "him",
-   "price": 500,
+   "price": 250,
    "pool": "elite",
    "description": "Niche and luxury houses, up to Creed Absolu Aventus."
   },
@@ -42,9 +42,9 @@
    "name": "Deuce",
    "tier": "minis",
    "audience": "her",
-   "price": 10,
+   "price": 15,
    "pool": "her-minis",
-   "description": "Minis and sample vials of the perfumes everyone knows."
+   "description": "Minis of the perfumes everyone knows."
   },
   {
    "slug": "her-daily-wear",
@@ -92,7 +92,7 @@
     "reviews": 20,
     "rating": 4.9,
     "launched": 2015,
-    "mockWeight": 4,
+    "mockWeight": 1,
     "retailCents": 9099
    },
    {
@@ -111,7 +111,7 @@
     "reviews": 23,
     "rating": 4.6,
     "launched": 2014,
-    "mockWeight": 5,
+    "mockWeight": 1,
     "retailCents": 8499
    },
    {
@@ -130,7 +130,7 @@
     "reviews": 13,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 6,
+    "mockWeight": 1,
     "retailCents": 7899
    },
    {
@@ -149,7 +149,7 @@
     "reviews": 28,
     "rating": 4.5,
     "launched": 2017,
-    "mockWeight": 7,
+    "mockWeight": 1,
     "retailCents": 7499
    },
    {
@@ -168,7 +168,7 @@
     "reviews": 82,
     "rating": 4.5,
     "launched": 2020,
-    "mockWeight": 8,
+    "mockWeight": 1,
     "retailCents": 7099
    },
    {
@@ -186,7 +186,7 @@
     "sku": "510004",
     "reviews": 18,
     "rating": 4.6,
-    "mockWeight": 11,
+    "mockWeight": 1,
     "retailCents": 6299
    },
    {
@@ -205,7 +205,7 @@
     "reviews": 12,
     "rating": 4.4,
     "launched": 2019,
-    "mockWeight": 16,
+    "mockWeight": 1,
     "retailCents": 5499
    },
    {
@@ -223,7 +223,7 @@
     "sku": "509849",
     "reviews": 11,
     "rating": 4.9,
-    "mockWeight": 18,
+    "mockWeight": 1,
     "retailCents": 5199
    },
    {
@@ -241,7 +241,7 @@
     "sku": "509237",
     "reviews": 6,
     "rating": 5,
-    "mockWeight": 22,
+    "mockWeight": 1,
     "retailCents": 4799
    },
    {
@@ -260,7 +260,7 @@
     "reviews": 14,
     "rating": 4.9,
     "launched": 2014,
-    "mockWeight": 25,
+    "mockWeight": 1,
     "retailCents": 4599
    },
    {
@@ -279,7 +279,7 @@
     "reviews": 96,
     "rating": 4.6,
     "launched": 2006,
-    "mockWeight": 25,
+    "mockWeight": 1,
     "retailCents": 4599
    },
    {
@@ -298,7 +298,7 @@
     "reviews": 156,
     "rating": 4.7,
     "launched": 2006,
-    "mockWeight": 27,
+    "mockWeight": 1,
     "retailCents": 4500
    },
    {
@@ -317,7 +317,7 @@
     "reviews": 51,
     "rating": 4.6,
     "launched": 2015,
-    "mockWeight": 27,
+    "mockWeight": 1,
     "retailCents": 4499
    },
    {
@@ -336,7 +336,7 @@
     "reviews": 0,
     "rating": 0,
     "launched": 2023,
-    "mockWeight": 32,
+    "mockWeight": 1,
     "retailCents": 4199
    },
    {
@@ -355,7 +355,7 @@
     "reviews": 245,
     "rating": 4.7,
     "launched": 1995,
-    "mockWeight": 37,
+    "mockWeight": 2,
     "retailCents": 3999
    },
    {
@@ -373,7 +373,7 @@
     "sku": "497370",
     "reviews": 9,
     "rating": 4.9,
-    "mockWeight": 37,
+    "mockWeight": 2,
     "retailCents": 3999
    },
    {
@@ -391,7 +391,7 @@
     "sku": "507944",
     "reviews": 10,
     "rating": 4.7,
-    "mockWeight": 39,
+    "mockWeight": 2,
     "retailCents": 3899
    },
    {
@@ -409,7 +409,7 @@
     "sku": "507512",
     "reviews": 21,
     "rating": 4.7,
-    "mockWeight": 53,
+    "mockWeight": 5,
     "retailCents": 3499
    },
    {
@@ -428,7 +428,7 @@
     "reviews": 14,
     "rating": 4.6,
     "launched": 2022,
-    "mockWeight": 53,
+    "mockWeight": 5,
     "retailCents": 3499
    },
    {
@@ -446,7 +446,7 @@
     "sku": "512665",
     "reviews": 22,
     "rating": 4.8,
-    "mockWeight": 73,
+    "mockWeight": 11,
     "retailCents": 3099
    },
    {
@@ -465,7 +465,7 @@
     "reviews": 9,
     "rating": 5,
     "launched": 2003,
-    "mockWeight": 80,
+    "mockWeight": 13,
     "retailCents": 3000
    },
    {
@@ -484,7 +484,7 @@
     "reviews": 24,
     "rating": 4.7,
     "launched": 2019,
-    "mockWeight": 80,
+    "mockWeight": 13,
     "retailCents": 2999
    },
    {
@@ -503,7 +503,7 @@
     "reviews": 19,
     "rating": 4.8,
     "launched": 2014,
-    "mockWeight": 96,
+    "mockWeight": 21,
     "retailCents": 2800
    },
    {
@@ -521,7 +521,7 @@
     "sku": "536145",
     "reviews": 16,
     "rating": 4.8,
-    "mockWeight": 130,
+    "mockWeight": 44,
     "retailCents": 2500
    },
    {
@@ -539,7 +539,7 @@
     "sku": "527068",
     "reviews": 47,
     "rating": 4.4,
-    "mockWeight": 130,
+    "mockWeight": 44,
     "retailCents": 2500
    },
    {
@@ -558,7 +558,7 @@
     "reviews": 600,
     "rating": 4.7,
     "launched": 2012,
-    "mockWeight": 130,
+    "mockWeight": 44,
     "retailCents": 2500
    },
    {
@@ -577,7 +577,7 @@
     "reviews": 15,
     "rating": 4.2,
     "launched": 2024,
-    "mockWeight": 130,
+    "mockWeight": 44,
     "retailCents": 2500
    },
    {
@@ -596,7 +596,7 @@
     "reviews": 19,
     "rating": 4.8,
     "launched": 2020,
-    "mockWeight": 130,
+    "mockWeight": 44,
     "retailCents": 2500
    },
    {
@@ -614,7 +614,7 @@
     "sku": "463396",
     "reviews": 26,
     "rating": 4.5,
-    "mockWeight": 131,
+    "mockWeight": 44,
     "retailCents": 2499
    },
    {
@@ -633,7 +633,7 @@
     "reviews": 17,
     "rating": 4.6,
     "launched": 2016,
-    "mockWeight": 131,
+    "mockWeight": 44,
     "retailCents": 2499
    },
    {
@@ -651,7 +651,7 @@
     "sku": "471498",
     "reviews": 43,
     "rating": 4.7,
-    "mockWeight": 146,
+    "mockWeight": 58,
     "retailCents": 2399
    },
    {
@@ -669,7 +669,7 @@
     "sku": "504081",
     "reviews": 11,
     "rating": 4.9,
-    "mockWeight": 164,
+    "mockWeight": 77,
     "retailCents": 2299
    },
    {
@@ -687,7 +687,7 @@
     "sku": "504766",
     "reviews": 131,
     "rating": 4.7,
-    "mockWeight": 209,
+    "mockWeight": 141,
     "retailCents": 2099
    },
    {
@@ -706,7 +706,7 @@
     "reviews": 8,
     "rating": 3.4,
     "launched": 2020,
-    "mockWeight": 238,
+    "mockWeight": 193,
     "retailCents": 2000
    },
    {
@@ -724,7 +724,7 @@
     "sku": "500932",
     "reviews": 37,
     "rating": 3.9,
-    "mockWeight": 238,
+    "mockWeight": 193,
     "retailCents": 2000
    },
    {
@@ -743,7 +743,7 @@
     "reviews": 368,
     "rating": 4.7,
     "launched": 1994,
-    "mockWeight": 238,
+    "mockWeight": 193,
     "retailCents": 2000
    },
    {
@@ -762,7 +762,7 @@
     "reviews": 288,
     "rating": 4.7,
     "launched": 2011,
-    "mockWeight": 238,
+    "mockWeight": 193,
     "retailCents": 2000
    },
    {
@@ -780,7 +780,7 @@
     "sku": "423526",
     "reviews": 12,
     "rating": 4.2,
-    "mockWeight": 238,
+    "mockWeight": 193,
     "retailCents": 2000
    },
    {
@@ -800,7 +800,7 @@
     "reviews": 130,
     "rating": 4.7,
     "launched": 2017,
-    "mockWeight": 238
+    "mockWeight": 193
    },
    {
     "key": "hugo-boss-boss-the-scent-edt-5",
@@ -819,7 +819,7 @@
     "reviews": 42,
     "rating": 4.7,
     "launched": 2015,
-    "mockWeight": 238
+    "mockWeight": 193
    },
    {
     "key": "armaf-club-de-nuit-edt-10",
@@ -837,7 +837,7 @@
     "sku": "328461",
     "reviews": 119,
     "rating": 4.5,
-    "mockWeight": 238
+    "mockWeight": 193
    },
    {
     "key": "moschino-toy-2-edp-5",
@@ -856,7 +856,7 @@
     "reviews": 71,
     "rating": 4.4,
     "launched": 2018,
-    "mockWeight": 238
+    "mockWeight": 193
    },
    {
     "key": "moschino-toy-boy-edp-5",
@@ -875,7 +875,7 @@
     "reviews": 113,
     "rating": 4.4,
     "launched": 2019,
-    "mockWeight": 238
+    "mockWeight": 193
    },
    {
     "key": "jesus-del-pozo-halloween-man-x-edt-15",
@@ -893,7 +893,7 @@
     "reviews": 42,
     "rating": 4.4,
     "launched": 2019,
-    "mockWeight": 274,
+    "mockWeight": 272,
     "retailCents": 1899
    },
    {
@@ -912,7 +912,7 @@
     "reviews": 61,
     "rating": 4.7,
     "launched": 1998,
-    "mockWeight": 517,
+    "mockWeight": 1287,
     "retailCents": 1500
    },
    {
@@ -931,7 +931,7 @@
     "reviews": 98,
     "rating": 4.6,
     "launched": 2021,
-    "mockWeight": 518,
+    "mockWeight": 1293,
     "retailCents": 1499
    },
    {
@@ -950,7 +950,7 @@
     "reviews": 14,
     "rating": 4.8,
     "launched": 2022,
-    "mockWeight": 624,
+    "mockWeight": 2037,
     "retailCents": 1399
    },
    {
@@ -970,7 +970,7 @@
     "reviews": 80,
     "rating": 4.9,
     "launched": 1997,
-    "mockWeight": 762
+    "mockWeight": 3322
    },
    {
     "key": "michael-kors-pour-homme-edp-5",
@@ -989,85 +989,6 @@
     "reviews": 8,
     "rating": 4.9,
     "launched": 2024,
-    "mockWeight": 1196
-   },
-   {
-    "key": "dolce-gabbana-the-one-intense-edp-1-vial",
-    "brand": "Dolce & Gabbana",
-    "name": "The One Intense",
-    "conc": "edp",
-    "ml": 1,
-    "condition": "sealed",
-    "family": "woody",
-    "guideCents": 899,
-    "retailCents": 899,
-    "units": 1,
-    "gender": "men",
-    "source": "fragrancenet",
-    "sku": "524175",
-    "reviews": 26,
-    "rating": 4.7,
-    "launched": 2020,
-    "vial": true,
-    "mockWeight": 2056
-   },
-   {
-    "key": "prada-luna-rossa-ocean-parfum-1-vial",
-    "brand": "Prada",
-    "name": "Luna Rossa Ocean",
-    "conc": "parfum",
-    "ml": 1,
-    "condition": "sealed",
-    "family": "aromatic",
-    "guideCents": 699,
-    "retailCents": 699,
-    "units": 1,
-    "gender": "men",
-    "source": "fragrancenet",
-    "sku": "505682",
-    "reviews": 22,
-    "rating": 4.8,
-    "vial": true,
-    "mockWeight": 4052
-   },
-   {
-    "key": "jimmy-choo-jimmy-choo-edt-2-vial",
-    "brand": "Jimmy Choo",
-    "name": "Jimmy Choo",
-    "conc": "edt",
-    "ml": 2,
-    "condition": "sealed",
-    "family": "citrus",
-    "guideCents": 499,
-    "retailCents": 500,
-    "units": 1,
-    "gender": "men",
-    "source": "fragrancenet",
-    "sku": "364129",
-    "reviews": 447,
-    "rating": 4.5,
-    "launched": 2011,
-    "vial": true,
-    "mockWeight": 10000
-   },
-   {
-    "key": "dolce-gabbana-the-one-gold-edp-1-vial",
-    "brand": "Dolce & Gabbana",
-    "name": "The One Gold",
-    "conc": "edp",
-    "ml": 1,
-    "condition": "sealed",
-    "family": "floral",
-    "guideCents": 499,
-    "retailCents": 500,
-    "units": 1,
-    "gender": "men",
-    "source": "fragrancenet",
-    "sku": "437509",
-    "reviews": 7,
-    "rating": 4.6,
-    "launched": 2021,
-    "vial": true,
     "mockWeight": 10000
    }
   ],
@@ -8899,7 +8820,7 @@
     "reviews": 23,
     "rating": 4.7,
     "launched": 2023,
-    "mockWeight": 10000,
+    "mockWeight": 1561,
     "retailCents": 85699
    },
    {
@@ -8918,7 +8839,7 @@
     "reviews": 72,
     "rating": 4.5,
     "launched": 2015,
-    "mockWeight": 5029,
+    "mockWeight": 2168,
     "retailCents": 62599
    },
    {
@@ -8937,7 +8858,7 @@
     "reviews": 0,
     "rating": 0,
     "launched": 2012,
-    "mockWeight": 4650,
+    "mockWeight": 2251,
     "retailCents": 60399
    },
    {
@@ -8955,7 +8876,7 @@
     "sku": "345507",
     "reviews": 13,
     "rating": 4.8,
-    "mockWeight": 4583,
+    "mockWeight": 2266,
     "retailCents": 60000
    },
    {
@@ -8974,7 +8895,7 @@
     "reviews": 206,
     "rating": 4.6,
     "launched": 1985,
-    "mockWeight": 4385,
+    "mockWeight": 2315,
     "retailCents": 58799
    },
    {
@@ -8992,7 +8913,7 @@
     "sku": "294697",
     "reviews": 115,
     "rating": 4.4,
-    "mockWeight": 3925,
+    "mockWeight": 2440,
     "retailCents": 55899
    },
    {
@@ -9011,7 +8932,7 @@
     "reviews": 30,
     "rating": 4.9,
     "launched": 2018,
-    "mockWeight": 3508,
+    "mockWeight": 2575,
     "retailCents": 53099
    },
    {
@@ -9030,7 +8951,7 @@
     "reviews": 33,
     "rating": 4.5,
     "launched": 2015,
-    "mockWeight": 3379,
+    "mockWeight": 2621,
     "retailCents": 52199
    },
    {
@@ -9049,7 +8970,7 @@
     "reviews": 7,
     "rating": 4.7,
     "launched": 2021,
-    "mockWeight": 3337,
+    "mockWeight": 2637,
     "retailCents": 51899
    },
    {
@@ -9068,7 +8989,7 @@
     "reviews": 49,
     "rating": 4.8,
     "launched": 2005,
-    "mockWeight": 3281,
+    "mockWeight": 2659,
     "retailCents": 51499
    },
    {
@@ -9087,7 +9008,7 @@
     "reviews": 44,
     "rating": 4.6,
     "launched": 2002,
-    "mockWeight": 3184,
+    "mockWeight": 2697,
     "retailCents": 50799
    },
    {
@@ -9106,7 +9027,7 @@
     "reviews": 21,
     "rating": 4.7,
     "launched": 2009,
-    "mockWeight": 3170,
+    "mockWeight": 2702,
     "retailCents": 50699
    },
    {
@@ -9124,7 +9045,7 @@
     "sku": "249768",
     "reviews": 27,
     "rating": 3.9,
-    "mockWeight": 2812,
+    "mockWeight": 2861,
     "retailCents": 47999
    },
    {
@@ -9143,7 +9064,7 @@
     "reviews": 22,
     "rating": 5,
     "launched": 2016,
-    "mockWeight": 2761,
+    "mockWeight": 2887,
     "retailCents": 47599
    },
    {
@@ -9162,7 +9083,7 @@
     "reviews": 6,
     "rating": 4.7,
     "launched": 2013,
-    "mockWeight": 2761,
+    "mockWeight": 2887,
     "retailCents": 47599
    },
    {
@@ -9181,7 +9102,7 @@
     "reviews": 74,
     "rating": 4.4,
     "launched": 2013,
-    "mockWeight": 2686,
+    "mockWeight": 2925,
     "retailCents": 47000
    },
    {
@@ -9200,7 +9121,7 @@
     "reviews": 23,
     "rating": 4.2,
     "launched": 2004,
-    "mockWeight": 2442,
+    "mockWeight": 3061,
     "retailCents": 45000
    },
    {
@@ -9219,7 +9140,7 @@
     "reviews": 71,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 2371,
+    "mockWeight": 3104,
     "retailCents": 44399
    },
    {
@@ -9237,7 +9158,7 @@
     "sku": "463147",
     "reviews": 11,
     "rating": 4.9,
-    "mockWeight": 2211,
+    "mockWeight": 3210,
     "retailCents": 43000
    },
    {
@@ -9256,7 +9177,7 @@
     "reviews": 23,
     "rating": 4.6,
     "launched": 2014,
-    "mockWeight": 2188,
+    "mockWeight": 3226,
     "retailCents": 42799
    },
    {
@@ -9275,7 +9196,7 @@
     "reviews": 19,
     "rating": 5,
     "launched": 2009,
-    "mockWeight": 2013,
+    "mockWeight": 3357,
     "retailCents": 41199
    },
    {
@@ -9294,7 +9215,7 @@
     "reviews": 5,
     "rating": 4.8,
     "launched": 2017,
-    "mockWeight": 1929,
+    "mockWeight": 3426,
     "retailCents": 40399
    },
    {
@@ -9313,7 +9234,7 @@
     "reviews": 9,
     "rating": 5,
     "launched": 2015,
-    "mockWeight": 1639,
+    "mockWeight": 3704,
     "retailCents": 37500
    },
    {
@@ -9332,7 +9253,7 @@
     "reviews": 4,
     "rating": 5,
     "launched": 2018,
-    "mockWeight": 1638,
+    "mockWeight": 3704,
     "retailCents": 37499
    },
    {
@@ -9351,7 +9272,7 @@
     "reviews": 103,
     "rating": 4.6,
     "launched": 2016,
-    "mockWeight": 1453,
+    "mockWeight": 3922,
     "retailCents": 35499
    },
    {
@@ -9370,7 +9291,7 @@
     "reviews": 14,
     "rating": 4.9,
     "launched": 2016,
-    "mockWeight": 1400,
+    "mockWeight": 3993,
     "retailCents": 34899
    },
    {
@@ -9389,7 +9310,7 @@
     "reviews": 23,
     "rating": 4.9,
     "launched": 2020,
-    "mockWeight": 1357,
+    "mockWeight": 4053,
     "retailCents": 34399
    },
    {
@@ -9408,7 +9329,7 @@
     "reviews": 13,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 1357,
+    "mockWeight": 4053,
     "retailCents": 34399
    },
    {
@@ -9427,7 +9348,7 @@
     "reviews": 17,
     "rating": 4.8,
     "launched": 2020,
-    "mockWeight": 1305,
+    "mockWeight": 4129,
     "retailCents": 33799
    },
    {
@@ -9446,7 +9367,7 @@
     "reviews": 28,
     "rating": 4.5,
     "launched": 2017,
-    "mockWeight": 1255,
+    "mockWeight": 4207,
     "retailCents": 33199
    },
    {
@@ -9465,7 +9386,7 @@
     "reviews": 1,
     "rating": 5,
     "launched": 2022,
-    "mockWeight": 1239,
+    "mockWeight": 4233,
     "retailCents": 33000
    },
    {
@@ -9483,7 +9404,7 @@
     "sku": "461557",
     "reviews": 23,
     "rating": 4.6,
-    "mockWeight": 1174,
+    "mockWeight": 4343,
     "retailCents": 32199
    },
    {
@@ -9502,7 +9423,7 @@
     "reviews": 20,
     "rating": 4.9,
     "launched": 2015,
-    "mockWeight": 1158,
+    "mockWeight": 4372,
     "retailCents": 32000
    },
    {
@@ -9520,7 +9441,7 @@
     "sku": "433160",
     "reviews": 12,
     "rating": 4.9,
-    "mockWeight": 1134,
+    "mockWeight": 4415,
     "retailCents": 31699
    },
    {
@@ -9539,7 +9460,7 @@
     "reviews": 46,
     "rating": 4.1,
     "launched": 2012,
-    "mockWeight": 1134,
+    "mockWeight": 4415,
     "retailCents": 31699
    },
    {
@@ -9557,7 +9478,7 @@
     "sku": "360962",
     "reviews": 55,
     "rating": 4.6,
-    "mockWeight": 1096,
+    "mockWeight": 4489,
     "retailCents": 31199
    },
    {
@@ -9576,7 +9497,7 @@
     "reviews": 22,
     "rating": 4.8,
     "launched": 2020,
-    "mockWeight": 976,
+    "mockWeight": 4743,
     "retailCents": 29599
    },
    {
@@ -9595,7 +9516,7 @@
     "reviews": 18,
     "rating": 4.8,
     "launched": 2019,
-    "mockWeight": 955,
+    "mockWeight": 4794,
     "retailCents": 29299
    },
    {
@@ -9614,7 +9535,7 @@
     "reviews": 12,
     "rating": 4.8,
     "launched": 2016,
-    "mockWeight": 941,
+    "mockWeight": 4828,
     "retailCents": 29099
    },
    {
@@ -9633,7 +9554,7 @@
     "reviews": 27,
     "rating": 4.7,
     "launched": 2011,
-    "mockWeight": 934,
+    "mockWeight": 4845,
     "retailCents": 29000
    },
    {
@@ -9652,7 +9573,7 @@
     "reviews": 12,
     "rating": 4.4,
     "launched": 2019,
-    "mockWeight": 934,
+    "mockWeight": 4845,
     "retailCents": 28999
    },
    {
@@ -9671,7 +9592,7 @@
     "reviews": 14,
     "rating": 4.9,
     "launched": 2014,
-    "mockWeight": 792,
+    "mockWeight": 5242,
     "retailCents": 26899
    },
    {
@@ -9690,7 +9611,7 @@
     "reviews": 10,
     "rating": 4.7,
     "launched": 2015,
-    "mockWeight": 785,
+    "mockWeight": 5262,
     "retailCents": 26799
    },
    {
@@ -9708,7 +9629,7 @@
     "sku": "483917",
     "reviews": 19,
     "rating": 4.8,
-    "mockWeight": 760,
+    "mockWeight": 5345,
     "retailCents": 26399
    },
    {
@@ -9726,7 +9647,7 @@
     "sku": "470164",
     "reviews": 11,
     "rating": 4.8,
-    "mockWeight": 698,
+    "mockWeight": 5566,
     "retailCents": 25399
    },
    {
@@ -9745,7 +9666,7 @@
     "reviews": 36,
     "rating": 4.3,
     "launched": 2018,
-    "mockWeight": 623,
+    "mockWeight": 5880,
     "retailCents": 24099
    },
    {
@@ -9764,7 +9685,7 @@
     "reviews": 343,
     "rating": 4.7,
     "launched": 2015,
-    "mockWeight": 617,
+    "mockWeight": 5905,
     "retailCents": 23999
    },
    {
@@ -9782,7 +9703,7 @@
     "sku": "502429",
     "reviews": 6,
     "rating": 5,
-    "mockWeight": 606,
+    "mockWeight": 5957,
     "retailCents": 23799
    },
    {
@@ -9801,7 +9722,7 @@
     "reviews": 18,
     "rating": 4.7,
     "launched": 2022,
-    "mockWeight": 595,
+    "mockWeight": 6010,
     "retailCents": 23599
    },
    {
@@ -9820,7 +9741,7 @@
     "reviews": 9,
     "rating": 4.9,
     "launched": 2021,
-    "mockWeight": 589,
+    "mockWeight": 6037,
     "retailCents": 23499
    },
    {
@@ -9839,7 +9760,7 @@
     "reviews": 23,
     "rating": 4.4,
     "launched": 2016,
-    "mockWeight": 562,
+    "mockWeight": 6174,
     "retailCents": 23000
    },
    {
@@ -9857,7 +9778,7 @@
     "sku": "513541",
     "reviews": 16,
     "rating": 4.2,
-    "mockWeight": 551,
+    "mockWeight": 6230,
     "retailCents": 22800
    },
    {
@@ -9876,7 +9797,7 @@
     "reviews": 9,
     "rating": 4.7,
     "launched": 2021,
-    "mockWeight": 536,
+    "mockWeight": 6317,
     "retailCents": 22500
    },
    {
@@ -9895,7 +9816,7 @@
     "reviews": 5,
     "rating": 5,
     "launched": 2012,
-    "mockWeight": 490,
+    "mockWeight": 6593,
     "retailCents": 21599
    },
    {
@@ -9914,7 +9835,7 @@
     "reviews": 139,
     "rating": 4.8,
     "launched": 2023,
-    "mockWeight": 480,
+    "mockWeight": 6657,
     "retailCents": 21399
    },
    {
@@ -9932,7 +9853,7 @@
     "sku": "475252",
     "reviews": 29,
     "rating": 4.9,
-    "mockWeight": 437,
+    "mockWeight": 6963,
     "retailCents": 20500
    },
    {
@@ -9951,7 +9872,7 @@
     "reviews": 30,
     "rating": 4.4,
     "launched": 2010,
-    "mockWeight": 418,
+    "mockWeight": 7108,
     "retailCents": 20099
    },
    {
@@ -9970,7 +9891,7 @@
     "reviews": 18,
     "rating": 4.7,
     "launched": 2023,
-    "mockWeight": 414,
+    "mockWeight": 7145,
     "retailCents": 19999
    },
    {
@@ -9989,7 +9910,7 @@
     "reviews": 16,
     "rating": 4.6,
     "launched": 2021,
-    "mockWeight": 414,
+    "mockWeight": 7145,
     "retailCents": 19999
    },
    {
@@ -10008,7 +9929,7 @@
     "reviews": 116,
     "rating": 4.8,
     "launched": 2016,
-    "mockWeight": 392,
+    "mockWeight": 7337,
     "retailCents": 19499
    },
    {
@@ -10027,7 +9948,7 @@
     "reviews": 4,
     "rating": 4.3,
     "launched": 2017,
-    "mockWeight": 370,
+    "mockWeight": 7538,
     "retailCents": 19000
    },
    {
@@ -10045,7 +9966,7 @@
     "sku": "355493",
     "reviews": 59,
     "rating": 4.7,
-    "mockWeight": 370,
+    "mockWeight": 7538,
     "retailCents": 19000
    },
    {
@@ -10064,7 +9985,7 @@
     "reviews": 122,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 370,
+    "mockWeight": 7539,
     "retailCents": 18999
    },
    {
@@ -10082,7 +10003,7 @@
     "sku": "476972",
     "reviews": 9,
     "rating": 4.9,
-    "mockWeight": 362,
+    "mockWeight": 7622,
     "retailCents": 18800
    },
    {
@@ -10100,7 +10021,7 @@
     "sku": "122167",
     "reviews": 124,
     "rating": 4.7,
-    "mockWeight": 362,
+    "mockWeight": 7623,
     "retailCents": 18799
    },
    {
@@ -10118,7 +10039,7 @@
     "sku": "498644",
     "reviews": 9,
     "rating": 4.9,
-    "mockWeight": 353,
+    "mockWeight": 7708,
     "retailCents": 18600
    },
    {
@@ -10136,7 +10057,7 @@
     "sku": "482738",
     "reviews": 18,
     "rating": 4.6,
-    "mockWeight": 349,
+    "mockWeight": 7752,
     "retailCents": 18499
    },
    {
@@ -10154,7 +10075,7 @@
     "sku": "430508",
     "reviews": 54,
     "rating": 4.8,
-    "mockWeight": 345,
+    "mockWeight": 7796,
     "retailCents": 18399
    },
    {
@@ -10173,7 +10094,7 @@
     "reviews": 40,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 329,
+    "mockWeight": 7977,
     "retailCents": 18000
    },
    {
@@ -10192,7 +10113,7 @@
     "reviews": 23,
     "rating": 4.5,
     "launched": 2015,
-    "mockWeight": 329,
+    "mockWeight": 7977,
     "retailCents": 18000
    },
    {
@@ -10211,7 +10132,7 @@
     "reviews": 96,
     "rating": 4.6,
     "launched": 2006,
-    "mockWeight": 325,
+    "mockWeight": 8023,
     "retailCents": 17900
    },
    {
@@ -10230,7 +10151,7 @@
     "reviews": 0,
     "rating": 0,
     "launched": 2022,
-    "mockWeight": 305,
+    "mockWeight": 8265,
     "retailCents": 17399
    },
    {
@@ -10249,7 +10170,7 @@
     "reviews": 51,
     "rating": 4.6,
     "launched": 2015,
-    "mockWeight": 301,
+    "mockWeight": 8315,
     "retailCents": 17299
    },
    {
@@ -10268,7 +10189,7 @@
     "reviews": 14,
     "rating": 4.6,
     "launched": 2022,
-    "mockWeight": 298,
+    "mockWeight": 8365,
     "retailCents": 17199
    },
    {
@@ -10287,7 +10208,7 @@
     "reviews": 42,
     "rating": 4.8,
     "launched": 2017,
-    "mockWeight": 294,
+    "mockWeight": 8416,
     "retailCents": 17099
    },
    {
@@ -10305,7 +10226,7 @@
     "sku": "274338",
     "reviews": 16,
     "rating": 4.7,
-    "mockWeight": 294,
+    "mockWeight": 8416,
     "retailCents": 17099
    },
    {
@@ -10324,7 +10245,7 @@
     "reviews": 12,
     "rating": 4.6,
     "launched": 2024,
-    "mockWeight": 294,
+    "mockWeight": 8416,
     "retailCents": 17099
    },
    {
@@ -10343,7 +10264,7 @@
     "reviews": 64,
     "rating": 4.6,
     "launched": 2018,
-    "mockWeight": 286,
+    "mockWeight": 8521,
     "retailCents": 16899
    },
    {
@@ -10362,7 +10283,7 @@
     "reviews": 82,
     "rating": 4.5,
     "launched": 2020,
-    "mockWeight": 286,
+    "mockWeight": 8521,
     "retailCents": 16899
    },
    {
@@ -10380,7 +10301,7 @@
     "sku": "493453",
     "reviews": 22,
     "rating": 4.8,
-    "mockWeight": 286,
+    "mockWeight": 8521,
     "retailCents": 16899
    },
    {
@@ -10398,7 +10319,7 @@
     "sku": "314660",
     "reviews": 37,
     "rating": 4.8,
-    "mockWeight": 283,
+    "mockWeight": 8573,
     "retailCents": 16800
    },
    {
@@ -10417,7 +10338,7 @@
     "reviews": 16,
     "rating": 4.6,
     "launched": 1996,
-    "mockWeight": 283,
+    "mockWeight": 8574,
     "retailCents": 16799
    },
    {
@@ -10436,7 +10357,7 @@
     "reviews": 12,
     "rating": 4.9,
     "launched": 2024,
-    "mockWeight": 279,
+    "mockWeight": 8627,
     "retailCents": 16699
    },
    {
@@ -10454,7 +10375,7 @@
     "sku": "298957",
     "reviews": 75,
     "rating": 4.8,
-    "mockWeight": 272,
+    "mockWeight": 8737,
     "retailCents": 16499
    },
    {
@@ -10472,7 +10393,7 @@
     "sku": "496994",
     "reviews": 16,
     "rating": 4.9,
-    "mockWeight": 272,
+    "mockWeight": 8737,
     "retailCents": 16499
    },
    {
@@ -10491,7 +10412,7 @@
     "reviews": 47,
     "rating": 4.8,
     "launched": 2005,
-    "mockWeight": 265,
+    "mockWeight": 8849,
     "retailCents": 16299
    },
    {
@@ -10510,7 +10431,7 @@
     "reviews": 2,
     "rating": 5,
     "launched": 2006,
-    "mockWeight": 258,
+    "mockWeight": 8963,
     "retailCents": 16100
    },
    {
@@ -10528,7 +10449,7 @@
     "sku": "504838",
     "reviews": 10,
     "rating": 4.7,
-    "mockWeight": 257,
+    "mockWeight": 8964,
     "retailCents": 16099
    },
    {
@@ -10546,7 +10467,7 @@
     "sku": "508596",
     "reviews": 25,
     "rating": 4.9,
-    "mockWeight": 247,
+    "mockWeight": 9142,
     "retailCents": 15799
    },
    {
@@ -10564,7 +10485,7 @@
     "sku": "492750",
     "reviews": 11,
     "rating": 4.9,
-    "mockWeight": 247,
+    "mockWeight": 9142,
     "retailCents": 15799
    },
    {
@@ -10583,7 +10504,7 @@
     "reviews": 11,
     "rating": 4.2,
     "launched": 2017,
-    "mockWeight": 247,
+    "mockWeight": 9142,
     "retailCents": 15799
    },
    {
@@ -10602,7 +10523,7 @@
     "reviews": 33,
     "rating": 4.5,
     "launched": 2014,
-    "mockWeight": 244,
+    "mockWeight": 9202,
     "retailCents": 15699
    },
    {
@@ -10620,7 +10541,7 @@
     "sku": "447169",
     "reviews": 43,
     "rating": 4.7,
-    "mockWeight": 237,
+    "mockWeight": 9326,
     "retailCents": 15500
    },
    {
@@ -10639,7 +10560,7 @@
     "reviews": 81,
     "rating": 4.5,
     "launched": 2014,
-    "mockWeight": 237,
+    "mockWeight": 9327,
     "retailCents": 15499
    },
    {
@@ -10657,7 +10578,7 @@
     "sku": "470684",
     "reviews": 44,
     "rating": 4.7,
-    "mockWeight": 230,
+    "mockWeight": 9454,
     "retailCents": 15299
    },
    {
@@ -10676,7 +10597,7 @@
     "reviews": 35,
     "rating": 4.8,
     "launched": 2021,
-    "mockWeight": 230,
+    "mockWeight": 9454,
     "retailCents": 15299
    },
    {
@@ -10695,7 +10616,7 @@
     "reviews": 7,
     "rating": 5,
     "launched": 2024,
-    "mockWeight": 230,
+    "mockWeight": 9454,
     "retailCents": 15299
    },
    {
@@ -10713,7 +10634,7 @@
     "sku": "459479",
     "reviews": 22,
     "rating": 4.9,
-    "mockWeight": 230,
+    "mockWeight": 9454,
     "retailCents": 15299
    },
    {
@@ -10732,7 +10653,7 @@
     "reviews": 56,
     "rating": 4.7,
     "launched": 2008,
-    "mockWeight": 227,
+    "mockWeight": 9519,
     "retailCents": 15199
    },
    {
@@ -10751,7 +10672,7 @@
     "reviews": 26,
     "rating": 4.6,
     "launched": 2022,
-    "mockWeight": 227,
+    "mockWeight": 9519,
     "retailCents": 15199
    },
    {
@@ -10769,7 +10690,7 @@
     "sku": "508301",
     "reviews": 5,
     "rating": 5,
-    "mockWeight": 224,
+    "mockWeight": 9585,
     "retailCents": 15099
    },
    {
@@ -10788,7 +10709,7 @@
     "reviews": 70,
     "rating": 4.7,
     "launched": 2012,
-    "mockWeight": 214,
+    "mockWeight": 9788,
     "retailCents": 14799
    },
    {
@@ -10806,7 +10727,7 @@
     "sku": "502409",
     "reviews": 5,
     "rating": 5,
-    "mockWeight": 211,
+    "mockWeight": 9858,
     "retailCents": 14699
    },
    {
@@ -10825,7 +10746,7 @@
     "reviews": 56,
     "rating": 4.6,
     "launched": 2012,
-    "mockWeight": 205,
+    "mockWeight": 9999,
     "retailCents": 14500
    },
    {
@@ -10843,7 +10764,7 @@
     "sku": "476965",
     "reviews": 20,
     "rating": 5,
-    "mockWeight": 205,
+    "mockWeight": 9999,
     "retailCents": 14500
    },
    {
@@ -10862,7 +10783,7 @@
     "reviews": 21,
     "rating": 4.8,
     "launched": 2020,
-    "mockWeight": 205,
+    "mockWeight": 10000,
     "retailCents": 14499
    },
    {
@@ -10881,7 +10802,7 @@
     "reviews": 23,
     "rating": 4.9,
     "launched": 2021,
-    "mockWeight": 205,
+    "mockWeight": 10000,
     "retailCents": 14499
    }
   ],
@@ -10902,7 +10823,7 @@
     "reviews": 20,
     "rating": 4.9,
     "launched": 2015,
-    "mockWeight": 3,
+    "mockWeight": 1,
     "retailCents": 9099
    },
    {
@@ -10921,7 +10842,7 @@
     "reviews": 23,
     "rating": 4.6,
     "launched": 2014,
-    "mockWeight": 4,
+    "mockWeight": 1,
     "retailCents": 8499
    },
    {
@@ -10940,7 +10861,7 @@
     "reviews": 13,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 5,
+    "mockWeight": 1,
     "retailCents": 7899
    },
    {
@@ -10959,7 +10880,7 @@
     "reviews": 28,
     "rating": 4.5,
     "launched": 2017,
-    "mockWeight": 6,
+    "mockWeight": 1,
     "retailCents": 7499
    },
    {
@@ -10977,7 +10898,7 @@
     "sku": "509866",
     "reviews": 16,
     "rating": 4.9,
-    "mockWeight": 7,
+    "mockWeight": 1,
     "retailCents": 6899
    },
    {
@@ -10996,7 +10917,7 @@
     "reviews": 42,
     "rating": 4.6,
     "launched": 2017,
-    "mockWeight": 11,
+    "mockWeight": 1,
     "retailCents": 5999
    },
    {
@@ -11015,7 +10936,7 @@
     "reviews": 545,
     "rating": 4.8,
     "launched": 2012,
-    "mockWeight": 12,
+    "mockWeight": 1,
     "retailCents": 5799
    },
    {
@@ -11034,7 +10955,7 @@
     "reviews": 12,
     "rating": 4.4,
     "launched": 2019,
-    "mockWeight": 14,
+    "mockWeight": 1,
     "retailCents": 5499
    },
    {
@@ -11052,7 +10973,7 @@
     "sku": "509849",
     "reviews": 11,
     "rating": 4.9,
-    "mockWeight": 16,
+    "mockWeight": 1,
     "retailCents": 5199
    },
    {
@@ -11070,7 +10991,7 @@
     "sku": "496716",
     "reviews": 29,
     "rating": 4.6,
-    "mockWeight": 17,
+    "mockWeight": 1,
     "retailCents": 5099
    },
    {
@@ -11089,7 +11010,7 @@
     "reviews": 120,
     "rating": 4.6,
     "launched": 2019,
-    "mockWeight": 18,
+    "mockWeight": 1,
     "retailCents": 4999
    },
    {
@@ -11108,7 +11029,7 @@
     "reviews": 78,
     "rating": 4.3,
     "launched": 2003,
-    "mockWeight": 18,
+    "mockWeight": 1,
     "retailCents": 4999
    },
    {
@@ -11127,7 +11048,7 @@
     "reviews": 35,
     "rating": 4.5,
     "launched": 2021,
-    "mockWeight": 18,
+    "mockWeight": 1,
     "retailCents": 4999
    },
    {
@@ -11145,7 +11066,7 @@
     "sku": "509520",
     "reviews": 6,
     "rating": 5,
-    "mockWeight": 18,
+    "mockWeight": 1,
     "retailCents": 4999
    },
    {
@@ -11164,7 +11085,7 @@
     "reviews": 109,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 21,
+    "mockWeight": 1,
     "retailCents": 4699
    },
    {
@@ -11183,7 +11104,7 @@
     "reviews": 51,
     "rating": 4.6,
     "launched": 2015,
-    "mockWeight": 24,
+    "mockWeight": 1,
     "retailCents": 4499
    },
    {
@@ -11202,7 +11123,7 @@
     "reviews": 39,
     "rating": 4.7,
     "launched": 2023,
-    "mockWeight": 24,
+    "mockWeight": 1,
     "retailCents": 4499
    },
    {
@@ -11220,7 +11141,7 @@
     "sku": "120946",
     "reviews": 190,
     "rating": 4.8,
-    "mockWeight": 26,
+    "mockWeight": 2,
     "retailCents": 4399
    },
    {
@@ -11239,7 +11160,7 @@
     "reviews": 10,
     "rating": 4.6,
     "launched": 2013,
-    "mockWeight": 26,
+    "mockWeight": 2,
     "retailCents": 4399
    },
    {
@@ -11258,7 +11179,7 @@
     "reviews": 30,
     "rating": 4.6,
     "launched": 2022,
-    "mockWeight": 31,
+    "mockWeight": 2,
     "retailCents": 4099
    },
    {
@@ -11277,7 +11198,7 @@
     "reviews": 26,
     "rating": 5,
     "launched": 2024,
-    "mockWeight": 33,
+    "mockWeight": 3,
     "retailCents": 3999
    },
    {
@@ -11296,7 +11217,7 @@
     "reviews": 12,
     "rating": 4.7,
     "launched": 2022,
-    "mockWeight": 33,
+    "mockWeight": 3,
     "retailCents": 3999
    },
    {
@@ -11315,7 +11236,7 @@
     "reviews": 20,
     "rating": 4.8,
     "launched": 2020,
-    "mockWeight": 36,
+    "mockWeight": 3,
     "retailCents": 3899
    },
    {
@@ -11334,7 +11255,7 @@
     "reviews": 10,
     "rating": 4.6,
     "launched": 2010,
-    "mockWeight": 36,
+    "mockWeight": 3,
     "retailCents": 3899
    },
    {
@@ -11353,7 +11274,7 @@
     "reviews": 38,
     "rating": 4.2,
     "launched": 2016,
-    "mockWeight": 36,
+    "mockWeight": 3,
     "retailCents": 3897
    },
    {
@@ -11372,7 +11293,7 @@
     "reviews": 16,
     "rating": 4.4,
     "launched": 2022,
-    "mockWeight": 41,
+    "mockWeight": 4,
     "retailCents": 3699
    },
    {
@@ -11391,7 +11312,7 @@
     "reviews": 15,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 44,
+    "mockWeight": 5,
     "retailCents": 3600
    },
    {
@@ -11410,7 +11331,7 @@
     "reviews": 67,
     "rating": 4.7,
     "launched": 2020,
-    "mockWeight": 44,
+    "mockWeight": 5,
     "retailCents": 3600
    },
    {
@@ -11429,7 +11350,7 @@
     "reviews": 9,
     "rating": 5,
     "launched": 2024,
-    "mockWeight": 44,
+    "mockWeight": 5,
     "retailCents": 3600
    },
    {
@@ -11447,7 +11368,7 @@
     "sku": "505616",
     "reviews": 14,
     "rating": 4.9,
-    "mockWeight": 44,
+    "mockWeight": 5,
     "retailCents": 3600
    },
    {
@@ -11466,7 +11387,7 @@
     "reviews": 70,
     "rating": 4.8,
     "launched": 2017,
-    "mockWeight": 44,
+    "mockWeight": 5,
     "retailCents": 3597
    },
    {
@@ -11485,7 +11406,7 @@
     "reviews": 4,
     "rating": 5,
     "launched": 2022,
-    "mockWeight": 48,
+    "mockWeight": 6,
     "retailCents": 3500
    },
    {
@@ -11503,7 +11424,7 @@
     "sku": "507512",
     "reviews": 21,
     "rating": 4.7,
-    "mockWeight": 48,
+    "mockWeight": 6,
     "retailCents": 3499
    },
    {
@@ -11521,7 +11442,7 @@
     "sku": "485583",
     "reviews": 11,
     "rating": 4.2,
-    "mockWeight": 52,
+    "mockWeight": 7,
     "retailCents": 3400
    },
    {
@@ -11540,7 +11461,7 @@
     "reviews": 76,
     "rating": 4.7,
     "launched": 2022,
-    "mockWeight": 52,
+    "mockWeight": 7,
     "retailCents": 3399
    },
    {
@@ -11559,7 +11480,7 @@
     "reviews": 9,
     "rating": 4.9,
     "launched": 2024,
-    "mockWeight": 52,
+    "mockWeight": 7,
     "retailCents": 3399
    },
    {
@@ -11578,7 +11499,7 @@
     "reviews": 142,
     "rating": 4.7,
     "launched": 2018,
-    "mockWeight": 56,
+    "mockWeight": 8,
     "retailCents": 3300
    },
    {
@@ -11596,7 +11517,7 @@
     "sku": "476693",
     "reviews": 211,
     "rating": 4.5,
-    "mockWeight": 56,
+    "mockWeight": 8,
     "retailCents": 3300
    },
    {
@@ -11615,7 +11536,7 @@
     "reviews": 447,
     "rating": 4.5,
     "launched": 2011,
-    "mockWeight": 56,
+    "mockWeight": 8,
     "retailCents": 3300
    },
    {
@@ -11633,7 +11554,7 @@
     "sku": "513450",
     "reviews": 3,
     "rating": 5,
-    "mockWeight": 67,
+    "mockWeight": 12,
     "retailCents": 3099
    },
    {
@@ -11651,7 +11572,7 @@
     "sku": "477350",
     "reviews": 28,
     "rating": 4.6,
-    "mockWeight": 84,
+    "mockWeight": 20,
     "retailCents": 2850
    },
    {
@@ -11669,7 +11590,7 @@
     "sku": "326057",
     "reviews": 23,
     "rating": 5,
-    "mockWeight": 103,
+    "mockWeight": 31,
     "retailCents": 2650
    },
    {
@@ -11687,7 +11608,7 @@
     "sku": "528789",
     "reviews": 14,
     "rating": 4.7,
-    "mockWeight": 121,
+    "mockWeight": 44,
     "retailCents": 2500
    },
    {
@@ -11707,7 +11628,7 @@
     "reviews": 31,
     "rating": 4.7,
     "launched": 2021,
-    "mockWeight": 121
+    "mockWeight": 44
    },
    {
     "key": "armaf-club-de-nuit-edp-7",
@@ -11725,7 +11646,7 @@
     "sku": "531806",
     "reviews": 119,
     "rating": 4.5,
-    "mockWeight": 121
+    "mockWeight": 44
    },
    {
     "key": "aquolina-pink-sugar-edt-10",
@@ -11742,7 +11663,7 @@
     "sku": "200390",
     "reviews": 313,
     "rating": 4.5,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11760,7 +11681,7 @@
     "sku": "283043",
     "reviews": 269,
     "rating": 4.5,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11779,7 +11700,7 @@
     "reviews": 258,
     "rating": 4.7,
     "launched": 2004,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11798,7 +11719,7 @@
     "reviews": 8,
     "rating": 3.4,
     "launched": 2020,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11817,7 +11738,7 @@
     "reviews": 347,
     "rating": 4.8,
     "launched": 1988,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11835,7 +11756,7 @@
     "sku": "500932",
     "reviews": 37,
     "rating": 3.9,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11854,7 +11775,7 @@
     "reviews": 368,
     "rating": 4.7,
     "launched": 1994,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11873,7 +11794,7 @@
     "reviews": 136,
     "rating": 4.7,
     "launched": 2002,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11891,7 +11812,7 @@
     "sku": "141253",
     "reviews": 119,
     "rating": 4.6,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11910,7 +11831,7 @@
     "reviews": 48,
     "rating": 4.2,
     "launched": 2017,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 2000
    },
    {
@@ -11930,7 +11851,7 @@
     "reviews": 447,
     "rating": 4.5,
     "launched": 2011,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "coach-coach-edp-4",
@@ -11948,7 +11869,7 @@
     "sku": "290695",
     "reviews": 211,
     "rating": 4.5,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "jimmy-choo-illicit-edp-4",
@@ -11967,7 +11888,7 @@
     "reviews": 118,
     "rating": 4.7,
     "launched": 2015,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "coach-coach-edt-4",
@@ -11985,7 +11906,7 @@
     "sku": "296610",
     "reviews": 211,
     "rating": 4.5,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "missoni-missoni-edp-5",
@@ -12004,7 +11925,7 @@
     "reviews": 22,
     "rating": 4.6,
     "launched": 2017,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "missoni-missoni-edt-5",
@@ -12023,7 +11944,7 @@
     "reviews": 22,
     "rating": 4.6,
     "launched": 2017,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "moschino-toy-2-edp-5",
@@ -12042,7 +11963,7 @@
     "reviews": 71,
     "rating": 4.4,
     "launched": 2018,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "versace-dylan-purple-edp-5",
@@ -12060,7 +11981,7 @@
     "sku": "465860",
     "reviews": 106,
     "rating": 4.5,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "armaf-club-de-nuit-intense-edt-10",
@@ -12079,7 +12000,7 @@
     "reviews": 209,
     "rating": 4.5,
     "launched": 2015,
-    "mockWeight": 223
+    "mockWeight": 165
    },
    {
     "key": "calvin-klein-eternity-edp-10",
@@ -12097,7 +12018,7 @@
     "reviews": 497,
     "rating": 4.8,
     "launched": 1988,
-    "mockWeight": 223,
+    "mockWeight": 165,
     "retailCents": 1999
    },
    {
@@ -12116,7 +12037,7 @@
     "reviews": 38,
     "rating": 4.5,
     "launched": 2017,
-    "mockWeight": 257,
+    "mockWeight": 224,
     "retailCents": 1899
    },
    {
@@ -12134,7 +12055,7 @@
     "sku": "328446",
     "reviews": 119,
     "rating": 4.5,
-    "mockWeight": 297,
+    "mockWeight": 307,
     "retailCents": 1800
    },
    {
@@ -12153,7 +12074,7 @@
     "reviews": 10,
     "rating": 4.2,
     "launched": 2023,
-    "mockWeight": 348,
+    "mockWeight": 432,
     "retailCents": 1699
    },
    {
@@ -12173,7 +12094,7 @@
     "reviews": 54,
     "rating": 4.7,
     "launched": 2019,
-    "mockWeight": 491
+    "mockWeight": 906
    },
    {
     "key": "coty-sand-sable-cologne-11",
@@ -12191,7 +12112,7 @@
     "reviews": 54,
     "rating": 4.7,
     "launched": 1981,
-    "mockWeight": 592,
+    "mockWeight": 1358,
     "retailCents": 1400
    },
    {
@@ -12210,7 +12131,7 @@
     "reviews": 16,
     "rating": 4.1,
     "launched": 2022,
-    "mockWeight": 593,
+    "mockWeight": 1363,
     "retailCents": 1399
    },
    {
@@ -12230,7 +12151,7 @@
     "reviews": 42,
     "rating": 4.6,
     "launched": 2019,
-    "mockWeight": 593
+    "mockWeight": 1363
    },
    {
     "key": "michael-kors-pour-femme-edp-5",
@@ -12249,7 +12170,7 @@
     "reviews": 3,
     "rating": 5,
     "launched": 2024,
-    "mockWeight": 593
+    "mockWeight": 1363
    },
    {
     "key": "lattafa-yara-parfum-10",
@@ -12266,66 +12187,8 @@
     "sku": "502505",
     "reviews": 10,
     "rating": 5,
-    "mockWeight": 1496,
+    "mockWeight": 10000,
     "retailCents": 999
-   },
-   {
-    "key": "dolce-gabbana-dolce-garden-edp-1-vial",
-    "brand": "Dolce & Gabbana",
-    "name": "Dolce Garden",
-    "conc": "edp",
-    "ml": 1,
-    "condition": "sealed",
-    "family": "citrus",
-    "guideCents": 399,
-    "retailCents": 500,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "364831",
-    "reviews": 99,
-    "rating": 4.7,
-    "launched": 2018,
-    "vial": true,
-    "mockWeight": 10000
-   },
-   {
-    "key": "dolce-gabbana-dolce-lily-edt-1-vial",
-    "brand": "Dolce & Gabbana",
-    "name": "Dolce Lily",
-    "conc": "edt",
-    "ml": 1,
-    "condition": "sealed",
-    "family": "citrus",
-    "guideCents": 399,
-    "retailCents": 500,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "466727",
-    "reviews": 15,
-    "rating": 4.8,
-    "vial": true,
-    "mockWeight": 10000
-   },
-   {
-    "key": "dolce-gabbana-dolce-rose-edt-1-vial",
-    "brand": "Dolce & Gabbana",
-    "name": "Dolce Rose",
-    "conc": "edt",
-    "ml": 1,
-    "condition": "sealed",
-    "family": "floral",
-    "guideCents": 399,
-    "retailCents": 500,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "466729",
-    "reviews": 9,
-    "rating": 4.1,
-    "vial": true,
-    "mockWeight": 10000
    }
   ],
   "her-starter": [

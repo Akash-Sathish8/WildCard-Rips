@@ -91,6 +91,7 @@ import {
   categoryFlag,
   FEATURE_DEFAULTS,
   pausePack,
+  setPackPrice,
   REGION_RE,
   setKycStatus,
   rejectWithdrawal,
@@ -697,6 +698,17 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!p) throw new Error(`No pack ${args[0]}`);
       const pack = await pausePack(ctx, await adminActor(), p.id, args.slice(1).join(' '));
       io.out(`${pack.slug} is ${pack.status}.`);
+    },
+
+    async 'pack:price'(args) {
+      need(args, 3, 'pack:price <slug> <usd> <reason...>  (then re-solves its odds)');
+      const [p] = await db.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, args[0]!));
+      if (!p) throw new Error(`No pack ${args[0]}`);
+      const pack = await setPackPrice(ctx, await adminActor(), p.id, parseUsd(args[1]!), args.slice(2).join(' '));
+      const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, packIds: [p.id] });
+      io.out(summarize(report).text);
+      const [after] = await db.select({ status: schema.packs.status, pausedReason: schema.packs.pausedReason }).from(schema.packs).where(eq(schema.packs.id, p.id));
+      io.out(`${pack.slug}: ${usd(pack.priceCents)}, ${after!.status}${after!.status === 'paused' ? ` (${after!.pausedReason})` : ''}.`);
     },
 
     async 'pack:activate'(args) {

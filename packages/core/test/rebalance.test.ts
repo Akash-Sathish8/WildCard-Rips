@@ -14,6 +14,7 @@ import {
   refreshItemPrice,
   repriceAndRebalance,
   rotateSeed,
+  setPackPrice,
   setPriceOverride,
   solveWeights,
   verifyPull,
@@ -171,7 +172,7 @@ describe('repriceAndRebalance', () => {
     const levels = report.packs[0]!.levelsBps;
     expect(Math.abs(levels.classic! - 9000)).toBeLessThanOrEqual(1);
     expect(Math.abs(levels.steady! - 8800)).toBeLessThanOrEqual(2);
-    expect(Math.abs(levels.wild! - 9200)).toBeLessThanOrEqual(2);
+    expect(Math.abs(levels.wild! - 9000)).toBeLessThanOrEqual(2);
     const after = await loadActivePool(env.ctx.db, packId);
     expect(after.every((p) => p.weightSteady !== null && p.weightWild !== null)).toBe(true);
     // Classic odds didn't move: they were already solved.
@@ -293,6 +294,17 @@ describe('repriceAndRebalance', () => {
     const r2 = await repriceAndRebalance(env.ctx, env.admin, { feed: null });
     expect(r2.packs[0]).toMatchObject({ outcome: 'skipped' });
     expect((await packRow(a.packId)).status).toBe('paused');
+  });
+
+  it('a price change pauses the pack until its odds are re-solved for the new price', async () => {
+    const a = await keyedPack([400n, 600n, 900n, 1500n, 3000n], { priceCents: 1500n });
+    const paused = await setPackPrice(env.ctx, env.admin, a.packId, 1000n, 'Cheapest pack to $10');
+    expect(paused).toMatchObject({ priceCents: 1000n, status: 'paused', pausedBy: 'rebalance' });
+    const r = await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [a.packId] });
+    expect(r.packs[0]).toMatchObject({ statusBefore: 'paused', statusAfter: 'active' });
+    const check = await ratio(a.packId);
+    expect(Math.abs(check.ratioBps! - 9000)).toBeLessThanOrEqual(1);
+    await expect(setPackPrice(env.ctx, env.admin, a.packId, 1050n, 'cents')).rejects.toThrow(/whole number of dollars/);
   });
 
   it('pauses a pack whose odds cannot reach the band, and alerts', async () => {

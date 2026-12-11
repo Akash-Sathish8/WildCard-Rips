@@ -4,7 +4,7 @@
  *
  *   steady   most pulls land near the pack price; the top items are rarer      (pack target − 2%)
  *   classic  the pack's own odds (the default, unchanged)                      (pack target)
- *   wild     mostly smaller pulls, a much better shot at the top items         (pack target + 2%)
+ *   wild     mostly smaller pulls, a much better shot at the top items         (pack target)
  *
  * Every level's weights are stored on the pool entry (classic in `weight`, the others in
  * `weight_steady` / `weight_wild`), and a pull snapshots the weights it was drawn with, so every
@@ -20,8 +20,12 @@ export const VOLATILITY_LABEL: Record<Volatility, string> = { steady: 'Steady', 
 
 export const isVolatility = (v: unknown): v is Volatility => typeof v === 'string' && (VOLATILITIES as readonly string[]).includes(v);
 
-/** Payout target of each level relative to the pack's (bps of price). Wild pays a little more. */
-export const EV_OFFSET_BPS: Record<Volatility, number> = { steady: -200, classic: 0, wild: 200 };
+/**
+ * Payout target of each level relative to the pack's (bps of price). Wild pays the pack's own target:
+ * it changes the shape of the odds, not the house edge (it paid +2% until 2026-12-11, which gave the
+ * biggest spenders an 8% edge instead of 10%).
+ */
+export const EV_OFFSET_BPS: Record<Volatility, number> = { steady: -200, classic: 0, wild: 0 };
 
 /**
  * Shape of each level: κ in w ∝ (min/v)^α · exp(−κ · ln(v/price)²). κ > 0 pulls the odds toward

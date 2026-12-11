@@ -6,7 +6,7 @@ import Foundation
 /// to the tails (Wild). Keep the constants in step with the server.
 enum VolatilitySolver {
     static let maxWeight = 1_000_000
-    static let offsetBps: [Volatility: Int] = [.steady: -200, .classic: 0, .wild: 200]
+    static let offsetBps: [Volatility: Int] = [.steady: -200, .classic: 0, .wild: 0]
     static let kappa: [Volatility: Double] = [.steady: 1.5, .classic: 0, .wild: -0.8]
 
     /// Weights for `level`, or nil when even κ = 0 can't land within 0.5% of its target.

@@ -6,7 +6,7 @@
    "name": "Deuce",
    "tier": "minis",
    "audience": "him",
-   "price": 15,
+   "price": 10,
    "pool": "minis",
    "description": "Travel sprays and minis from the houses everyone knows."
   },
@@ -42,7 +42,7 @@
    "name": "Deuce",
    "tier": "minis",
    "audience": "her",
-   "price": 15,
+   "price": 10,
    "pool": "her-minis",
    "description": "Travel sprays and minis of the perfumes everyone knows."
   },

@@ -134,6 +134,6 @@ describe('volatility', () => {
     };
     expect(Math.abs(ratio('steady') - 8800)).toBeLessThanOrEqual(2);
     expect(Math.abs(ratio('classic') - 9000)).toBeLessThanOrEqual(1);
-    expect(Math.abs(ratio('wild') - 9200)).toBeLessThanOrEqual(2);
+    expect(Math.abs(ratio('wild') - 9000)).toBeLessThanOrEqual(2);
   });
 });

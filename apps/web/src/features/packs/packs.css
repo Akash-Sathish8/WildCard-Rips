@@ -226,42 +226,108 @@
   }
 }
 
-/* A shelf picked from the switch glides in from the side its tab is on (For Him ← → For Her);
-   the first one shown just fades up. Short, on the compositor, nothing held back. It starts part
-   lit, so the frame between the two shelves isn't an empty page. */
-.pk-shelf {
+/* A switch (For Him / For Her / Vault, or a category) is one motion on a shared axis (PacksView
+   Stage): at the tap the old view dims and drifts toward the side it's leaving; once the new view
+   has rendered, the old one fades the rest of the way (on its body, so the two multiply and the
+   fade picks up wherever the dim got to) while the new one slides in from its tab's side. Both
+   share one grid cell, so nothing below them jumps. Transform and opacity only: the compositor
+   keeps it moving while the new boxes are drawn. The page's first view just fades up. */
+.pk-stage {
+  display: grid;
+}
+.pk-stage > .pk-layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.pk-layer[data-in='appear'] {
   animation: pk-fade var(--dur-fade) var(--ease-fade);
 }
-.pk-shelf[data-dir='next'] {
-  animation: pk-in-next 260ms var(--ease-press);
+.pk-layer[data-in='next'] {
+  animation:
+    pk-slide-in-next 440ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
+    pk-fade 240ms 40ms cubic-bezier(0.33, 0, 0.67, 1) backwards;
 }
-.pk-shelf[data-dir='prev'] {
-  animation: pk-in-prev 260ms var(--ease-press);
+.pk-layer[data-in='prev'] {
+  animation:
+    pk-slide-in-prev 440ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
+    pk-fade 240ms 40ms cubic-bezier(0.33, 0, 0.67, 1) backwards;
 }
-/* The category row changes with the shelf (Fragrances / Wallets → Fragrances / Makeup / Bags). */
-.pk-segmented.pk-categories {
-  animation: pk-fade var(--dur-fade) var(--ease-fade);
+/* Leaving (after the [data-in] rules, so it wins): dim and drift at the tap, and hold. */
+.pk-layer[data-leaving] {
+  pointer-events: none;
+}
+.pk-layer[data-leaving='next'] {
+  animation: pk-dim-next 150ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+.pk-layer[data-leaving='prev'] {
+  animation: pk-dim-prev 150ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+/* The new view is in: the rest of the way out. */
+.pk-layer-body[data-gone='next'] {
+  animation: pk-gone-next 200ms cubic-bezier(0.33, 0, 0.67, 1) forwards;
+}
+.pk-layer-body[data-gone='prev'] {
+  animation: pk-gone-prev 200ms cubic-bezier(0.33, 0, 0.67, 1) forwards;
 }
 @keyframes pk-fade {
   from {
     opacity: 0;
   }
 }
-@keyframes pk-in-next {
+@keyframes pk-slide-in-next {
   from {
-    opacity: 0.3;
-    transform: translateX(20px);
+    transform: translate3d(32px, 0, 0);
   }
 }
-@keyframes pk-in-prev {
+@keyframes pk-slide-in-prev {
   from {
-    opacity: 0.3;
-    transform: translateX(-20px);
+    transform: translate3d(-32px, 0, 0);
+  }
+}
+@keyframes pk-dim-next {
+  to {
+    opacity: 0.5;
+    transform: translate3d(-10px, 0, 0);
+  }
+}
+@keyframes pk-dim-prev {
+  to {
+    opacity: 0.5;
+    transform: translate3d(10px, 0, 0);
+  }
+}
+@keyframes pk-gone-next {
+  to {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+}
+@keyframes pk-gone-prev {
+  to {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pk-shelf[data-dir] {
-    animation: pk-fade var(--dur-fade) var(--ease-fade);
+  .pk-layer[data-in='next'],
+  .pk-layer[data-in='prev'] {
+    animation: pk-fade var(--dur-fade) var(--ease-fade) backwards;
+  }
+  .pk-layer[data-leaving] {
+    animation: pk-fade-to 150ms linear forwards;
+  }
+  .pk-layer-body[data-gone] {
+    animation: pk-fade-out 200ms linear forwards;
+  }
+}
+@keyframes pk-fade-to {
+  to {
+    opacity: 0.5;
+  }
+}
+@keyframes pk-fade-out {
+  to {
+    opacity: 0;
   }
 }
 

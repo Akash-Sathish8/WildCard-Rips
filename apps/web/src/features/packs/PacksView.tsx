@@ -173,13 +173,25 @@ export default function PacksView() {
 
   // Where this view sits in the switch (For Him, For Her, ..., then Vault; categories within a
   // shelf): a switch slides the new shelf in from the side it was picked on.
-  const place = inVault ? 1e6 : groups.findIndex((g) => g === group) * 100 + (group?.tabs.findIndex((t) => t.key === tab?.key) ?? 0);
+  const placeOf = (key: string): number => {
+    if (key === VAULT) return 1e6;
+    const gi = groups.findIndex((g) => g.tabs.some((t) => t.key === key));
+    return gi * 100 + Math.max(0, groups[gi]?.tabs.findIndex((t) => t.key === key) ?? 0);
+  };
+  const place = inVault ? 1e6 : tab ? placeOf(tab.key) : 0;
   const lastPlace = useRef(place);
   const [dir, setDir] = useState<'next' | 'prev' | null>(null);
   if (place !== lastPlace.current) {
     setDir(place > lastPlace.current ? 'next' : 'prev');
     lastPlace.current = place;
   }
+  // From the tap, before the new shelf has rendered, the old one is already on its way out: the
+  // switch is one motion, not a pause and then a cut.
+  const aimDir = aiming !== null ? (placeOf(aiming) > place ? 'next' : 'prev') : null;
+  const aimGroup = aiming === null ? null : aiming === VAULT ? VAULT : (groups.find((g) => g.tabs.some((t) => t.key === aiming))?.id ?? null);
+  const stageId = inVault ? VAULT : (group?.id ?? 'none');
+  const groupLeaving = aimDir !== null && aimGroup !== stageId ? aimDir : null;
+  const shelfLeaving = aimDir !== null && aimGroup === stageId ? aimDir : null;
 
   // Every shelf's first boxes with their bottles ready before they're asked for: a switch then
   // shows the box as it will be, not an empty window that fills a moment later.
@@ -233,31 +245,94 @@ export default function PacksView() {
           label="Shelf"
         />
       ) : null}
-      {!inVault && group && group.tabs.length > 1 && tab ? (
-        <Segmented key={group.id} className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={aiming !== null && group.tabs.some((t) => t.key === aiming) ? aiming : tab.key} onChange={pickShelf} label="Category" />
-      ) : null}
-
-      {inVault ? (
-        <div className="pk-shelf" key="vault" data-dir={dir ?? undefined}>
+      <Stage id={stageId} dir={dir} leaving={groupLeaving} appear>
+        {inVault ? (
           <VaultView packs={all} categories={packs.data?.categories ?? []} />
-        </div>
-      ) : packs.error && all.length === 0 ? (
-        <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
-      ) : current ? (
-        <div className="pk-shelf" key={tab?.key} data-dir={dir ?? undefined}>
-          <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} />
-          <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
-        </div>
-      ) : packs.isPending ? (
-        <div className="pk-loading" aria-busy="true">
-          <span className="spinner tertiary" role="status" aria-label="Loading" />
-        </div>
-      ) : packs.isSuccess && all.length === 0 ? (
-        <NoPacks />
-      ) : null}
+        ) : packs.error && all.length === 0 ? (
+          <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
+        ) : current && group ? (
+          <>
+            {group.tabs.length > 1 && tab ? (
+              <Segmented className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={aiming !== null && group.tabs.some((t) => t.key === aiming) ? aiming : tab.key} onChange={pickShelf} label="Category" />
+            ) : null}
+            <Stage id={tab?.key ?? ''} dir={dir} leaving={shelfLeaving}>
+              <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} />
+              <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
+            </Stage>
+          </>
+        ) : packs.isPending ? (
+          <div className="pk-loading" aria-busy="true">
+            <span className="spinner tertiary" role="status" aria-label="Loading" />
+          </div>
+        ) : packs.isSuccess && all.length === 0 ? (
+          <NoPacks />
+        ) : null}
+      </Stage>
 
       <DepositSheet open={addingFunds} onClose={() => setAddingFunds(false)} />
     </main>
+  );
+}
+
+type Side = 'next' | 'prev';
+
+/**
+ * A shelf switch as one motion on a shared axis. At the tap (`leaving`), the view on stage dims
+ * and drifts a little toward the side it's leaving, then holds: the new view's render (the
+ * heaviest on this screen) happens under something already moving, and the page is never empty
+ * however long that render takes. When the new view commits, the old one fades the rest of the
+ * way out while the new one slides in from its tab's side. All of it CSS on transform and opacity
+ * (packs.css .pk-layer), so the compositor runs it even while the main thread is busy drawing the
+ * new boxes. The dim is on the layer and the fade on its body: the two multiply, so the fade
+ * carries on from wherever the dim got to, without reading or restarting anything. The leaving copy
+ * is the same mounted element, frozen as it was (no remount, no re-render), dropped when it's out.
+ */
+function Stage({ id, dir, leaving, appear, children }: { id: string; dir: Side | null; leaving: Side | null; appear?: boolean; children: ReactNode }) {
+  // The last committed copy of the children: the one on screen when the switch happens.
+  const latest = useRef<{ id: string; node: ReactNode }>({ id, node: children });
+  const [gone, setGone] = useState<{ id: string; node: ReactNode; dir: Side } | null>(null);
+  // How the view on stage came in: faded up with the page (`appear`), already there with the view
+  // around it (`still`), or from a side.
+  const [entered, setEntered] = useState<{ id: string; how: 'appear' | 'still' | Side }>({ id, how: appear ? 'appear' : 'still' });
+  if (entered.id !== id) {
+    const from = latest.current;
+    // Not a switch (the packs just arrived): the view fades up, nothing slides.
+    setGone(dir && from.id !== id ? { ...from, dir } : null);
+    setEntered({ id, how: dir ?? 'appear' });
+  }
+  useLayoutEffect(() => {
+    latest.current = { id, node: children };
+  });
+  // If the fade never runs (a hidden tab), the old copy still goes.
+  useEffect(() => {
+    if (!gone) return;
+    const t = setTimeout(() => setGone((g) => (g === gone ? null : g)), 700);
+    return () => clearTimeout(t);
+  }, [gone]);
+
+  return (
+    <div className="pk-stage">
+      {[
+        ...(gone && gone.id !== id
+          ? [
+              <div key={gone.id} className="pk-layer" data-leaving={gone.dir} inert aria-hidden="true">
+                <div
+                  className="pk-layer-body"
+                  data-gone={gone.dir}
+                  onAnimationEnd={(e) => {
+                    if (e.target === e.currentTarget) setGone((g) => (g === gone ? null : g));
+                  }}
+                >
+                  {gone.node}
+                </div>
+              </div>,
+            ]
+          : []),
+        <div key={id} className="pk-layer" data-in={entered.how} data-leaving={leaving ?? undefined}>
+          <div className="pk-layer-body">{children}</div>
+        </div>,
+      ]}
+    </div>
   );
 }
 

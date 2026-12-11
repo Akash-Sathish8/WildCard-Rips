@@ -38,6 +38,9 @@
  *                                            out of the balance, the rest owed; holds the user
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
+ *   catalog:photos [--images <https base>] [--dry-run]
+ *                                             point every catalog item at its current photo in docs/bottle-images.json
+ *                                             (a re-cut photo gets a new URL); items whose product has no photo keep theirs
  *   catalog:stock [--images <https base>] [--dry-run]
  *                                             stock every catalog pack the database doesn't have yet (new category or
  *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
@@ -102,7 +105,7 @@ import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayouts } from '../whop';
 import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysByTitle } from '../catalog';
-import { stockCatalogPacks } from '../stock';
+import { loadPhotos, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
@@ -458,6 +461,28 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
           UPDATE items SET product_key = v.key FROM v WHERE items.id = v.id`);
       }
       io.out(`Linked ${todo.length} items.`);
+    },
+
+    async 'catalog:photos'(args) {
+      const at = args.indexOf('--images');
+      const imageBaseUrl = at >= 0 ? args[at + 1] : process.env.IMAGE_BASE_URL;
+      if (!imageBaseUrl?.startsWith('https://')) throw new Error('Usage: catalog:photos [--images https://...] [--dry-run] (or set IMAGE_BASE_URL)');
+      const photos = loadPhotos(imageBaseUrl, env.NODE_ENV === 'production');
+      const items = await db.select({ id: schema.items.id, productKey: schema.items.productKey, photos: schema.items.photos }).from(schema.items);
+      const todo = items.flatMap((i) => {
+        const want = i.productKey ? photos.get(i.productKey) : undefined;
+        return want && i.photos[0] !== want.url ? [{ id: i.id, url: want.url, credit: want.credit }] : [];
+      });
+      const keys = new Set(todo.map((t) => items.find((i) => i.id === t.id)!.productKey));
+      io.out(`${items.length} items; ${todo.length} (${keys.size} products) have a newer photo.${keys.size ? ` ${[...keys].slice(0, 10).join(', ')}${keys.size > 10 ? ', ...' : ''}` : ''}`);
+      if (args.includes('--dry-run') || todo.length === 0) return;
+      for (let i = 0; i < todo.length; i += 500) {
+        const chunk = todo.slice(i, i + 500);
+        await rawRun(db, sql`
+          WITH v(id, photos, credit) AS (VALUES ${sql.join(chunk.map((c) => sql`(${c.id}, ${JSON.stringify([c.url])}, ${c.credit})`), sql`, `)})
+          UPDATE items SET photos = v.photos, photo_credit = v.credit FROM v WHERE items.id = v.id`);
+      }
+      io.out(`Updated ${todo.length} items.`);
     },
 
     async reprice(args) {

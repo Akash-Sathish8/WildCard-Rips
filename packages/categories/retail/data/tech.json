@@ -47,8 +47,8 @@
    "valueCents": 8000,
    "costCents": 8000,
    "units": 1,
-   "aspectMilli": 987,
-   "tint": "#353535",
+   "aspectMilli": 1039,
+   "tint": "#242325",
    "product": "Echo Dot (5th Gen)",
    "type": "Smart home",
    "spec": null
@@ -398,8 +398,8 @@
    "valueCents": 4900,
    "costCents": 4900,
    "units": 1,
-   "aspectMilli": 1000,
-   "tint": "#292929",
+   "aspectMilli": 1432,
+   "tint": "#242424",
    "product": "Xbox Wireless Controller",
    "type": "Controller",
    "spec": null
@@ -411,8 +411,8 @@
    "valueCents": 23000,
    "costCents": 23000,
    "units": 1,
-   "aspectMilli": 1000,
-   "tint": "#e57b7f",
+   "aspectMilli": 1550,
+   "tint": "#e14243",
    "product": "Nintendo Switch Lite",
    "type": "Gaming",
    "spec": null
@@ -437,8 +437,8 @@
    "valueCents": 7500,
    "costCents": 7500,
    "units": 1,
-   "aspectMilli": 1000,
-   "tint": "#b01e57",
+   "aspectMilli": 1506,
+   "tint": "#ae1f55",
    "product": "DualSense Wireless Controller for PS5",
    "type": "Controller",
    "spec": null

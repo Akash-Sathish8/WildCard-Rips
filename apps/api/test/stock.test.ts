@@ -46,4 +46,25 @@ describe('ops catalog:stock', () => {
     expect(await handle.db.select().from(schema.packs)).toHaveLength(4);
     expect(out.at(-1)).toMatch(/^Stocked 0 pack\(s\); 4 already there\./);
   });
+
+  it('catalog:photos moves items to a re-cut photo and leaves current ones alone', async () => {
+    const [item] = await handle.db.select().from(schema.items).where(eq(schema.items.categoryId, 'lego')).limit(1);
+    const old = 'https://img.example.com/bottles/dev/old.0000000000.webp';
+    await handle.db.update(schema.items).set({ photos: [old] }).where(eq(schema.items.id, item!.id));
+
+    out.length = 0;
+    await ops['catalog:photos']!(['--images', 'https://img.example.com/bottles', '--dry-run']);
+    expect(out.at(-1)).toMatch(/have a newer photo/);
+    let [after] = await handle.db.select().from(schema.items).where(eq(schema.items.id, item!.id));
+    expect(after!.photos).toEqual([old]);
+
+    await ops['catalog:photos']!(['--images', 'https://img.example.com/bottles']);
+    [after] = await handle.db.select().from(schema.items).where(eq(schema.items.id, item!.id));
+    expect(after!.photos[0]).toMatch(/^https:\/\/img\.example\.com\/bottles\/dev\/.+\.[0-9a-f]{10}\.webp$/);
+    expect(after!.photoCredit).toBeNull();
+
+    out.length = 0;
+    await ops['catalog:photos']!(['--images', 'https://img.example.com/bottles']);
+    expect(out.at(-1)).toMatch(/; 0 \(0 products\) have a newer photo\.$/);
+  });
 });

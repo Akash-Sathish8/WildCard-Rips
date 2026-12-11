@@ -2229,7 +2229,7 @@
     "reviews": 150,
     "rating": 4.6,
     "launched": 1978,
-    "mockWeight": 6,
+    "mockWeight": 5,
     "retailCents": 11600
    },
    {
@@ -2247,7 +2247,7 @@
     "sku": "470117",
     "reviews": 89,
     "rating": 4.5,
-    "mockWeight": 6,
+    "mockWeight": 5,
     "retailCents": 11600
    },
    {
@@ -2266,7 +2266,7 @@
     "reviews": 70,
     "rating": 4.5,
     "launched": 1999,
-    "mockWeight": 6,
+    "mockWeight": 5,
     "retailCents": 11599
    },
    {
@@ -2661,7 +2661,7 @@
     "reviews": 32,
     "rating": 4.7,
     "launched": 2019,
-    "mockWeight": 10,
+    "mockWeight": 9,
     "retailCents": 10000
    },
    {
@@ -2718,7 +2718,7 @@
     "reviews": 102,
     "rating": 4.6,
     "launched": 2014,
-    "mockWeight": 13,
+    "mockWeight": 12,
     "retailCents": 9300
    },
    {
@@ -2756,7 +2756,7 @@
     "reviews": 30,
     "rating": 4.8,
     "launched": 2014,
-    "mockWeight": 14,
+    "mockWeight": 13,
     "retailCents": 9100
    },
    {
@@ -2848,7 +2848,7 @@
     "reviews": 142,
     "rating": 4.8,
     "launched": 1994,
-    "mockWeight": 17,
+    "mockWeight": 16,
     "retailCents": 8600
    },
    {
@@ -2961,7 +2961,7 @@
     "reviews": 104,
     "rating": 4.6,
     "launched": 1995,
-    "mockWeight": 22,
+    "mockWeight": 21,
     "retailCents": 8000
    },
    {
@@ -2980,7 +2980,7 @@
     "reviews": 282,
     "rating": 4.3,
     "launched": 2008,
-    "mockWeight": 22,
+    "mockWeight": 21,
     "retailCents": 8000
    },
    {
@@ -2999,7 +2999,7 @@
     "reviews": 358,
     "rating": 4.6,
     "launched": 1986,
-    "mockWeight": 22,
+    "mockWeight": 21,
     "retailCents": 8000
    },
    {
@@ -3130,7 +3130,7 @@
     "sku": "325997",
     "reviews": 71,
     "rating": 4.6,
-    "mockWeight": 28,
+    "mockWeight": 27,
     "retailCents": 7500
    },
    {
@@ -3149,7 +3149,7 @@
     "reviews": 63,
     "rating": 4.4,
     "launched": 1994,
-    "mockWeight": 28,
+    "mockWeight": 27,
     "retailCents": 7500
    },
    {
@@ -3168,7 +3168,7 @@
     "reviews": 368,
     "rating": 4.7,
     "launched": 1994,
-    "mockWeight": 28,
+    "mockWeight": 27,
     "retailCents": 7500
    },
    {
@@ -3187,7 +3187,7 @@
     "reviews": 28,
     "rating": 4.5,
     "launched": 2017,
-    "mockWeight": 28,
+    "mockWeight": 27,
     "retailCents": 7499
    },
    {
@@ -3225,7 +3225,7 @@
     "reviews": 82,
     "rating": 4.5,
     "launched": 2020,
-    "mockWeight": 34,
+    "mockWeight": 33,
     "retailCents": 7099
    },
    {
@@ -3413,7 +3413,7 @@
     "reviews": 72,
     "rating": 4.2,
     "launched": 1999,
-    "mockWeight": 42,
+    "mockWeight": 41,
     "retailCents": 6700
    },
    {
@@ -3432,7 +3432,7 @@
     "reviews": 60,
     "rating": 4.6,
     "launched": 1993,
-    "mockWeight": 42,
+    "mockWeight": 41,
     "retailCents": 6700
    },
    {
@@ -3489,7 +3489,7 @@
     "reviews": 40,
     "rating": 4.7,
     "launched": 2000,
-    "mockWeight": 75,
+    "mockWeight": 74,
     "retailCents": 5700
    },
    {
@@ -3508,7 +3508,7 @@
     "reviews": 43,
     "rating": 4.8,
     "launched": 1985,
-    "mockWeight": 80,
+    "mockWeight": 79,
     "retailCents": 5600
    },
    {
@@ -3527,7 +3527,7 @@
     "reviews": 87,
     "rating": 4.5,
     "launched": 2005,
-    "mockWeight": 86,
+    "mockWeight": 85,
     "retailCents": 5500
    },
    {
@@ -3546,7 +3546,7 @@
     "reviews": 32,
     "rating": 3.9,
     "launched": 2020,
-    "mockWeight": 86,
+    "mockWeight": 85,
     "retailCents": 5499
    },
    {
@@ -3564,7 +3564,7 @@
     "sku": "116446",
     "reviews": 308,
     "rating": 4.5,
-    "mockWeight": 95,
+    "mockWeight": 94,
     "retailCents": 5350
    },
    {
@@ -3583,26 +3583,8 @@
     "reviews": 158,
     "rating": 4.7,
     "launched": 1978,
-    "mockWeight": 105,
+    "mockWeight": 104,
     "retailCents": 5200
-   },
-   {
-    "key": "al-rehab-choco-musk-edp-49",
-    "brand": "Al Rehab",
-    "name": "Choco Musk",
-    "conc": "edp",
-    "ml": 49,
-    "condition": "sealed",
-    "family": "amber",
-    "guideCents": 1299,
-    "retailCents": 5000,
-    "units": 1,
-    "gender": "unisex",
-    "source": "fragrancenet",
-    "sku": "497242",
-    "reviews": 29,
-    "rating": 4.6,
-    "mockWeight": 121
    },
    {
     "key": "jesus-del-pozo-halloween-man-x-edt-75",
@@ -3657,7 +3639,7 @@
     "reviews": 536,
     "rating": 4.5,
     "launched": 2015,
-    "mockWeight": 141,
+    "mockWeight": 140,
     "retailCents": 4799
    },
    {
@@ -3676,7 +3658,7 @@
     "reviews": 27,
     "rating": 4.4,
     "launched": 2002,
-    "mockWeight": 146,
+    "mockWeight": 145,
     "retailCents": 4750
    },
    {
@@ -3695,7 +3677,7 @@
     "reviews": 79,
     "rating": 4.7,
     "launched": 2023,
-    "mockWeight": 165,
+    "mockWeight": 164,
     "retailCents": 4599
    },
    {
@@ -3714,7 +3696,7 @@
     "reviews": 96,
     "rating": 4.6,
     "launched": 2006,
-    "mockWeight": 165,
+    "mockWeight": 164,
     "retailCents": 4599
    },
    {
@@ -3733,7 +3715,7 @@
     "reviews": 156,
     "rating": 4.7,
     "launched": 2006,
-    "mockWeight": 179,
+    "mockWeight": 177,
     "retailCents": 4500
    },
    {
@@ -3752,7 +3734,7 @@
     "reviews": 32,
     "rating": 4.8,
     "launched": 2005,
-    "mockWeight": 179,
+    "mockWeight": 177,
     "retailCents": 4500
    },
    {
@@ -3770,7 +3752,7 @@
     "sku": "164868",
     "reviews": 47,
     "rating": 4.4,
-    "mockWeight": 179,
+    "mockWeight": 177,
     "retailCents": 4500
    },
    {
@@ -3789,7 +3771,7 @@
     "reviews": 51,
     "rating": 4.6,
     "launched": 2015,
-    "mockWeight": 179,
+    "mockWeight": 177,
     "retailCents": 4499
    },
    {
@@ -3808,7 +3790,7 @@
     "reviews": 156,
     "rating": 4.4,
     "launched": 1975,
-    "mockWeight": 220,
+    "mockWeight": 219,
     "retailCents": 4250
    },
    {
@@ -3827,26 +3809,8 @@
     "reviews": 113,
     "rating": 4.7,
     "launched": 1995,
-    "mockWeight": 230,
+    "mockWeight": 229,
     "retailCents": 4199
-   },
-   {
-    "key": "cuba-gold-edt-100",
-    "brand": "Cuba",
-    "name": "Gold",
-    "conc": "edt",
-    "ml": 100,
-    "condition": "sealed",
-    "family": "citrus",
-    "guideCents": 1299,
-    "units": 1,
-    "gender": "men",
-    "source": "fragrancenet",
-    "sku": "202894",
-    "reviews": 87,
-    "rating": 4.7,
-    "mockWeight": 275,
-    "retailCents": 4000
    },
    {
     "key": "jean-paul-gaultier-jean-paul-gaultier-edt-15",
@@ -3864,7 +3828,7 @@
     "reviews": 245,
     "rating": 4.7,
     "launched": 1995,
-    "mockWeight": 275,
+    "mockWeight": 273,
     "retailCents": 3999
    },
    {
@@ -3883,8 +3847,44 @@
     "reviews": 98,
     "rating": 4.6,
     "launched": 2021,
-    "mockWeight": 302,
+    "mockWeight": 300,
     "retailCents": 3899
+   },
+   {
+    "key": "cuba-gold-edt-100",
+    "brand": "Cuba",
+    "name": "Gold",
+    "conc": "edt",
+    "ml": 100,
+    "condition": "sealed",
+    "family": "citrus",
+    "guideCents": 1299,
+    "units": 1,
+    "gender": "men",
+    "source": "fragrancenet",
+    "sku": "202894",
+    "reviews": 87,
+    "rating": 4.7,
+    "mockWeight": 301,
+    "retailCents": 3897
+   },
+   {
+    "key": "al-rehab-choco-musk-edp-49",
+    "brand": "Al Rehab",
+    "name": "Choco Musk",
+    "conc": "edp",
+    "ml": 49,
+    "condition": "sealed",
+    "family": "amber",
+    "guideCents": 1299,
+    "retailCents": 3897,
+    "units": 1,
+    "gender": "unisex",
+    "source": "fragrancenet",
+    "sku": "497242",
+    "reviews": 29,
+    "rating": 4.6,
+    "mockWeight": 301
    },
    {
     "key": "lattafa-badee-al-oud-for-glory-edp-100",
@@ -3902,7 +3902,7 @@
     "reviews": 53,
     "rating": 4.4,
     "launched": 2020,
-    "mockWeight": 332,
+    "mockWeight": 330,
     "retailCents": 3799
    },
    {
@@ -3921,7 +3921,7 @@
     "reviews": 73,
     "rating": 4.9,
     "launched": 2023,
-    "mockWeight": 405,
+    "mockWeight": 402,
     "retailCents": 3599
    },
    {
@@ -3939,7 +3939,7 @@
     "sku": "463736",
     "reviews": 34,
     "rating": 4.5,
-    "mockWeight": 405,
+    "mockWeight": 402,
     "retailCents": 3599
    },
    {
@@ -3957,7 +3957,7 @@
     "sku": "448107",
     "reviews": 31,
     "rating": 4.3,
-    "mockWeight": 405,
+    "mockWeight": 402,
     "retailCents": 3599
    },
    {
@@ -3976,7 +3976,7 @@
     "reviews": 211,
     "rating": 4.7,
     "launched": 1982,
-    "mockWeight": 449,
+    "mockWeight": 446,
     "retailCents": 3499
    },
    {
@@ -3994,7 +3994,7 @@
     "sku": "511042",
     "reviews": 29,
     "rating": 4.6,
-    "mockWeight": 700,
+    "mockWeight": 697,
     "retailCents": 3099
    },
    {
@@ -4012,7 +4012,7 @@
     "sku": "120207",
     "reviews": 63,
     "rating": 4.5,
-    "mockWeight": 788,
+    "mockWeight": 785,
     "retailCents": 3000
    },
    {
@@ -4030,7 +4030,7 @@
     "sku": "527068",
     "reviews": 47,
     "rating": 4.4,
-    "mockWeight": 1537,
+    "mockWeight": 1532,
     "retailCents": 2500
    },
    {
@@ -4049,7 +4049,7 @@
     "reviews": 600,
     "rating": 4.7,
     "launched": 2012,
-    "mockWeight": 1537,
+    "mockWeight": 1532,
     "retailCents": 2500
    },
    {
@@ -4067,7 +4067,7 @@
     "sku": "451110",
     "reviews": 77,
     "rating": 4.6,
-    "mockWeight": 1539,
+    "mockWeight": 1534,
     "retailCents": 2499
    },
    {
@@ -4085,7 +4085,7 @@
     "sku": "463396",
     "reviews": 26,
     "rating": 4.5,
-    "mockWeight": 1539,
+    "mockWeight": 1534,
     "retailCents": 2499
    },
    {
@@ -4103,7 +4103,7 @@
     "sku": "471498",
     "reviews": 43,
     "rating": 4.7,
-    "mockWeight": 1787,
+    "mockWeight": 1782,
     "retailCents": 2399
    },
    {
@@ -4121,7 +4121,7 @@
     "sku": "504766",
     "reviews": 131,
     "rating": 4.7,
-    "mockWeight": 2915,
+    "mockWeight": 2908,
     "retailCents": 2099
    },
    {
@@ -4139,7 +4139,7 @@
     "sku": "500932",
     "reviews": 37,
     "rating": 3.9,
-    "mockWeight": 3479,
+    "mockWeight": 3472,
     "retailCents": 2000
    },
    {
@@ -4158,7 +4158,7 @@
     "reviews": 368,
     "rating": 4.7,
     "launched": 1994,
-    "mockWeight": 3479,
+    "mockWeight": 3472,
     "retailCents": 2000
    },
    {
@@ -4177,7 +4177,7 @@
     "reviews": 288,
     "rating": 4.7,
     "launched": 2011,
-    "mockWeight": 3479,
+    "mockWeight": 3472,
     "retailCents": 2000
    },
    {
@@ -4196,7 +4196,7 @@
     "sku": "122385",
     "reviews": 87,
     "rating": 4.7,
-    "mockWeight": 3479
+    "mockWeight": 3472
    },
    {
     "key": "4711-4711-cologne-100",
@@ -4213,7 +4213,7 @@
     "sku": "488694",
     "reviews": 142,
     "rating": 4.6,
-    "mockWeight": 3485,
+    "mockWeight": 3479,
     "retailCents": 1999
    },
    {
@@ -4232,7 +4232,7 @@
     "reviews": 42,
     "rating": 4.4,
     "launched": 2019,
-    "mockWeight": 4206,
+    "mockWeight": 4199,
     "retailCents": 1899
    },
    {
@@ -4250,7 +4250,7 @@
     "sku": "331117",
     "reviews": 33,
     "rating": 4.7,
-    "mockWeight": 4628,
+    "mockWeight": 4622,
     "retailCents": 1850
    },
    {
@@ -10902,7 +10902,7 @@
     "reviews": 20,
     "rating": 4.9,
     "launched": 2015,
-    "mockWeight": 4,
+    "mockWeight": 3,
     "retailCents": 9099
    },
    {
@@ -10944,25 +10944,6 @@
     "retailCents": 7899
    },
    {
-    "key": "elizabeth-and-james-nirvana-bourbon-edp-10",
-    "brand": "Elizabeth and James",
-    "name": "Nirvana Bourbon",
-    "conc": "edp",
-    "ml": 10,
-    "condition": "sealed",
-    "family": "floral",
-    "guideCents": 1299,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "320531",
-    "reviews": 38,
-    "rating": 4.2,
-    "launched": 2016,
-    "mockWeight": 6,
-    "retailCents": 7500
-   },
-   {
     "key": "nishane-hacivat-extrait-15",
     "brand": "Nishane",
     "name": "Hacivat",
@@ -10996,7 +10977,7 @@
     "sku": "509866",
     "reviews": 16,
     "rating": 4.9,
-    "mockWeight": 8,
+    "mockWeight": 7,
     "retailCents": 6899
    },
    {
@@ -11093,25 +11074,6 @@
     "retailCents": 5099
    },
    {
-    "key": "elizabeth-arden-white-tea-edt-10",
-    "brand": "Elizabeth Arden",
-    "name": "White Tea",
-    "conc": "edt",
-    "ml": 10,
-    "condition": "sealed",
-    "family": "citrus",
-    "guideCents": 1199,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "509599",
-    "reviews": 70,
-    "rating": 4.8,
-    "launched": 2017,
-    "mockWeight": 18,
-    "retailCents": 5000
-   },
-   {
     "key": "yves-saint-laurent-libre-edp-10",
     "brand": "Yves Saint Laurent",
     "name": "Libre",
@@ -11202,7 +11164,7 @@
     "reviews": 109,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 22,
+    "mockWeight": 21,
     "retailCents": 4699
    },
    {
@@ -11315,7 +11277,7 @@
     "reviews": 26,
     "rating": 5,
     "launched": 2024,
-    "mockWeight": 34,
+    "mockWeight": 33,
     "retailCents": 3999
    },
    {
@@ -11334,7 +11296,7 @@
     "reviews": 12,
     "rating": 4.7,
     "launched": 2022,
-    "mockWeight": 34,
+    "mockWeight": 33,
     "retailCents": 3999
    },
    {
@@ -11376,6 +11338,25 @@
     "retailCents": 3899
    },
    {
+    "key": "elizabeth-and-james-nirvana-bourbon-edp-10",
+    "brand": "Elizabeth and James",
+    "name": "Nirvana Bourbon",
+    "conc": "edp",
+    "ml": 10,
+    "condition": "sealed",
+    "family": "floral",
+    "guideCents": 1299,
+    "units": 1,
+    "gender": "women",
+    "source": "fragrancenet",
+    "sku": "320531",
+    "reviews": 38,
+    "rating": 4.2,
+    "launched": 2016,
+    "mockWeight": 36,
+    "retailCents": 3897
+   },
+   {
     "key": "gucci-guilty-pour-femme-intense-edp-10",
     "brand": "Gucci",
     "name": "Guilty Pour Femme Intense",
@@ -11391,7 +11372,7 @@
     "reviews": 16,
     "rating": 4.4,
     "launched": 2022,
-    "mockWeight": 42,
+    "mockWeight": 41,
     "retailCents": 3699
    },
    {
@@ -11410,7 +11391,7 @@
     "reviews": 15,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 45,
+    "mockWeight": 44,
     "retailCents": 3600
    },
    {
@@ -11429,7 +11410,7 @@
     "reviews": 67,
     "rating": 4.7,
     "launched": 2020,
-    "mockWeight": 45,
+    "mockWeight": 44,
     "retailCents": 3600
    },
    {
@@ -11448,7 +11429,7 @@
     "reviews": 9,
     "rating": 5,
     "launched": 2024,
-    "mockWeight": 45,
+    "mockWeight": 44,
     "retailCents": 3600
    },
    {
@@ -11466,8 +11447,27 @@
     "sku": "505616",
     "reviews": 14,
     "rating": 4.9,
-    "mockWeight": 45,
+    "mockWeight": 44,
     "retailCents": 3600
+   },
+   {
+    "key": "elizabeth-arden-white-tea-edt-10",
+    "brand": "Elizabeth Arden",
+    "name": "White Tea",
+    "conc": "edt",
+    "ml": 10,
+    "condition": "sealed",
+    "family": "citrus",
+    "guideCents": 1199,
+    "units": 1,
+    "gender": "women",
+    "source": "fragrancenet",
+    "sku": "509599",
+    "reviews": 70,
+    "rating": 4.8,
+    "launched": 2017,
+    "mockWeight": 44,
+    "retailCents": 3597
    },
    {
     "key": "marc-jacobs-perfect-edt-10",
@@ -11503,7 +11503,7 @@
     "sku": "507512",
     "reviews": 21,
     "rating": 4.7,
-    "mockWeight": 49,
+    "mockWeight": 48,
     "retailCents": 3499
    },
    {
@@ -11540,7 +11540,7 @@
     "reviews": 76,
     "rating": 4.7,
     "launched": 2022,
-    "mockWeight": 53,
+    "mockWeight": 52,
     "retailCents": 3399
    },
    {
@@ -11559,7 +11559,7 @@
     "reviews": 9,
     "rating": 4.9,
     "launched": 2024,
-    "mockWeight": 53,
+    "mockWeight": 52,
     "retailCents": 3399
    },
    {
@@ -11578,7 +11578,7 @@
     "reviews": 142,
     "rating": 4.7,
     "launched": 2018,
-    "mockWeight": 57,
+    "mockWeight": 56,
     "retailCents": 3300
    },
    {
@@ -11596,7 +11596,7 @@
     "sku": "476693",
     "reviews": 211,
     "rating": 4.5,
-    "mockWeight": 57,
+    "mockWeight": 56,
     "retailCents": 3300
    },
    {
@@ -11615,7 +11615,7 @@
     "reviews": 447,
     "rating": 4.5,
     "launched": 2011,
-    "mockWeight": 57,
+    "mockWeight": 56,
     "retailCents": 3300
    },
    {
@@ -11633,7 +11633,7 @@
     "sku": "513450",
     "reviews": 3,
     "rating": 5,
-    "mockWeight": 68,
+    "mockWeight": 67,
     "retailCents": 3099
    },
    {
@@ -11651,7 +11651,7 @@
     "sku": "477350",
     "reviews": 28,
     "rating": 4.6,
-    "mockWeight": 85,
+    "mockWeight": 84,
     "retailCents": 2850
    },
    {
@@ -11669,7 +11669,7 @@
     "sku": "326057",
     "reviews": 23,
     "rating": 5,
-    "mockWeight": 104,
+    "mockWeight": 103,
     "retailCents": 2650
    },
    {
@@ -11687,7 +11687,7 @@
     "sku": "528789",
     "reviews": 14,
     "rating": 4.7,
-    "mockWeight": 122,
+    "mockWeight": 121,
     "retailCents": 2500
    },
    {
@@ -11707,7 +11707,7 @@
     "reviews": 31,
     "rating": 4.7,
     "launched": 2021,
-    "mockWeight": 122
+    "mockWeight": 121
    },
    {
     "key": "armaf-club-de-nuit-edp-7",
@@ -11725,7 +11725,7 @@
     "sku": "531806",
     "reviews": 119,
     "rating": 4.5,
-    "mockWeight": 122
+    "mockWeight": 121
    },
    {
     "key": "aquolina-pink-sugar-edt-10",
@@ -11742,7 +11742,7 @@
     "sku": "200390",
     "reviews": 313,
     "rating": 4.5,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11760,7 +11760,7 @@
     "sku": "283043",
     "reviews": 269,
     "rating": 4.5,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11779,7 +11779,7 @@
     "reviews": 258,
     "rating": 4.7,
     "launched": 2004,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11798,7 +11798,7 @@
     "reviews": 8,
     "rating": 3.4,
     "launched": 2020,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11817,7 +11817,7 @@
     "reviews": 347,
     "rating": 4.8,
     "launched": 1988,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11835,7 +11835,7 @@
     "sku": "500932",
     "reviews": 37,
     "rating": 3.9,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11854,7 +11854,7 @@
     "reviews": 368,
     "rating": 4.7,
     "launched": 1994,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11873,7 +11873,7 @@
     "reviews": 136,
     "rating": 4.7,
     "launched": 2002,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11891,7 +11891,7 @@
     "sku": "141253",
     "reviews": 119,
     "rating": 4.6,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11910,7 +11910,7 @@
     "reviews": 48,
     "rating": 4.2,
     "launched": 2017,
-    "mockWeight": 224,
+    "mockWeight": 223,
     "retailCents": 2000
    },
    {
@@ -11930,7 +11930,7 @@
     "reviews": 447,
     "rating": 4.5,
     "launched": 2011,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "coach-coach-edp-4",
@@ -11948,7 +11948,7 @@
     "sku": "290695",
     "reviews": 211,
     "rating": 4.5,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "jimmy-choo-illicit-edp-4",
@@ -11967,7 +11967,7 @@
     "reviews": 118,
     "rating": 4.7,
     "launched": 2015,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "coach-coach-edt-4",
@@ -11985,7 +11985,7 @@
     "sku": "296610",
     "reviews": 211,
     "rating": 4.5,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "missoni-missoni-edp-5",
@@ -12004,7 +12004,7 @@
     "reviews": 22,
     "rating": 4.6,
     "launched": 2017,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "missoni-missoni-edt-5",
@@ -12023,7 +12023,7 @@
     "reviews": 22,
     "rating": 4.6,
     "launched": 2017,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "moschino-toy-2-edp-5",
@@ -12042,7 +12042,7 @@
     "reviews": 71,
     "rating": 4.4,
     "launched": 2018,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "versace-dylan-purple-edp-5",
@@ -12060,7 +12060,7 @@
     "sku": "465860",
     "reviews": 106,
     "rating": 4.5,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "armaf-club-de-nuit-intense-edt-10",
@@ -12079,7 +12079,7 @@
     "reviews": 209,
     "rating": 4.5,
     "launched": 2015,
-    "mockWeight": 224
+    "mockWeight": 223
    },
    {
     "key": "calvin-klein-eternity-edp-10",
@@ -12097,7 +12097,7 @@
     "reviews": 497,
     "rating": 4.8,
     "launched": 1988,
-    "mockWeight": 225,
+    "mockWeight": 223,
     "retailCents": 1999
    },
    {
@@ -12116,7 +12116,7 @@
     "reviews": 38,
     "rating": 4.5,
     "launched": 2017,
-    "mockWeight": 259,
+    "mockWeight": 257,
     "retailCents": 1899
    },
    {
@@ -12134,7 +12134,7 @@
     "sku": "328446",
     "reviews": 119,
     "rating": 4.5,
-    "mockWeight": 300,
+    "mockWeight": 297,
     "retailCents": 1800
    },
    {
@@ -12153,7 +12153,7 @@
     "reviews": 10,
     "rating": 4.2,
     "launched": 2023,
-    "mockWeight": 351,
+    "mockWeight": 348,
     "retailCents": 1699
    },
    {
@@ -12173,7 +12173,7 @@
     "reviews": 54,
     "rating": 4.7,
     "launched": 2019,
-    "mockWeight": 494
+    "mockWeight": 491
    },
    {
     "key": "coty-sand-sable-cologne-11",
@@ -12191,7 +12191,7 @@
     "reviews": 54,
     "rating": 4.7,
     "launched": 1981,
-    "mockWeight": 596,
+    "mockWeight": 592,
     "retailCents": 1400
    },
    {
@@ -12210,7 +12210,7 @@
     "reviews": 16,
     "rating": 4.1,
     "launched": 2022,
-    "mockWeight": 597,
+    "mockWeight": 593,
     "retailCents": 1399
    },
    {
@@ -12230,7 +12230,7 @@
     "reviews": 42,
     "rating": 4.6,
     "launched": 2019,
-    "mockWeight": 597
+    "mockWeight": 593
    },
    {
     "key": "michael-kors-pour-femme-edp-5",
@@ -12249,7 +12249,7 @@
     "reviews": 3,
     "rating": 5,
     "launched": 2024,
-    "mockWeight": 597
+    "mockWeight": 593
    },
    {
     "key": "lattafa-yara-parfum-10",
@@ -12266,7 +12266,7 @@
     "sku": "502505",
     "reviews": 10,
     "rating": 5,
-    "mockWeight": 1502,
+    "mockWeight": 1496,
     "retailCents": 999
    },
    {
@@ -13528,7 +13528,7 @@
     "reviews": 447,
     "rating": 4.5,
     "launched": 2011,
-    "mockWeight": 2,
+    "mockWeight": 1,
     "retailCents": 13200
    },
    {
@@ -13547,7 +13547,7 @@
     "reviews": 83,
     "rating": 4.5,
     "launched": 2020,
-    "mockWeight": 2,
+    "mockWeight": 1,
     "retailCents": 13200
    },
    {
@@ -13565,7 +13565,7 @@
     "sku": "452589",
     "reviews": 106,
     "rating": 4.5,
-    "mockWeight": 2,
+    "mockWeight": 1,
     "retailCents": 13099
    },
    {
@@ -13957,7 +13957,7 @@
     "reviews": 63,
     "rating": 4.6,
     "launched": 2020,
-    "mockWeight": 3,
+    "mockWeight": 2,
     "retailCents": 11699
    },
    {
@@ -13976,7 +13976,7 @@
     "reviews": 109,
     "rating": 4.6,
     "launched": 2013,
-    "mockWeight": 3,
+    "mockWeight": 2,
     "retailCents": 11600
    },
    {
@@ -13995,7 +13995,7 @@
     "reviews": 62,
     "rating": 4.8,
     "launched": 2017,
-    "mockWeight": 3,
+    "mockWeight": 2,
     "retailCents": 11550
    },
    {
@@ -14070,7 +14070,7 @@
     "reviews": 352,
     "rating": 4.8,
     "launched": 1997,
-    "mockWeight": 4,
+    "mockWeight": 3,
     "retailCents": 10800
    },
    {
@@ -14089,7 +14089,7 @@
     "reviews": 89,
     "rating": 4.9,
     "launched": 2000,
-    "mockWeight": 4,
+    "mockWeight": 3,
     "retailCents": 10799
    },
    {
@@ -14126,7 +14126,7 @@
     "reviews": 93,
     "rating": 4.7,
     "launched": 1999,
-    "mockWeight": 5,
+    "mockWeight": 4,
     "retailCents": 10200
    },
    {
@@ -14145,7 +14145,7 @@
     "reviews": 73,
     "rating": 4.8,
     "launched": 2008,
-    "mockWeight": 5,
+    "mockWeight": 4,
     "retailCents": 10099
    },
    {
@@ -14292,7 +14292,7 @@
     "sku": "201018",
     "reviews": 107,
     "rating": 4.7,
-    "mockWeight": 6,
+    "mockWeight": 5,
     "retailCents": 9800
    },
    {
@@ -14311,7 +14311,7 @@
     "reviews": 248,
     "rating": 4.8,
     "launched": 1995,
-    "mockWeight": 6,
+    "mockWeight": 5,
     "retailCents": 9800
    },
    {
@@ -14330,7 +14330,7 @@
     "reviews": 58,
     "rating": 5,
     "launched": 2002,
-    "mockWeight": 6,
+    "mockWeight": 5,
     "retailCents": 9800
    },
    {
@@ -14349,7 +14349,7 @@
     "reviews": 149,
     "rating": 4.7,
     "launched": 2006,
-    "mockWeight": 6,
+    "mockWeight": 5,
     "retailCents": 9800
    },
    {
@@ -14500,7 +14500,7 @@
     "reviews": 74,
     "rating": 4.5,
     "launched": 2000,
-    "mockWeight": 8,
+    "mockWeight": 7,
     "retailCents": 9100
    },
    {
@@ -14519,7 +14519,7 @@
     "reviews": 65,
     "rating": 4.6,
     "launched": 2004,
-    "mockWeight": 8,
+    "mockWeight": 7,
     "retailCents": 9100
    },
    {
@@ -14538,7 +14538,7 @@
     "reviews": 105,
     "rating": 4.6,
     "launched": 2009,
-    "mockWeight": 9,
+    "mockWeight": 8,
     "retailCents": 8900
    },
    {
@@ -14556,7 +14556,7 @@
     "sku": "119442",
     "reviews": 133,
     "rating": 4.9,
-    "mockWeight": 10,
+    "mockWeight": 9,
     "retailCents": 8600
    },
    {
@@ -14575,7 +14575,7 @@
     "reviews": 91,
     "rating": 4.6,
     "launched": 2003,
-    "mockWeight": 10,
+    "mockWeight": 9,
     "retailCents": 8600
    },
    {
@@ -14594,7 +14594,7 @@
     "reviews": 624,
     "rating": 4.6,
     "launched": 2011,
-    "mockWeight": 11,
+    "mockWeight": 10,
     "retailCents": 8500
    },
    {
@@ -14613,7 +14613,7 @@
     "reviews": 204,
     "rating": 4.7,
     "launched": 2018,
-    "mockWeight": 12,
+    "mockWeight": 11,
     "retailCents": 8199
    },
    {
@@ -14632,7 +14632,7 @@
     "reviews": 239,
     "rating": 4.8,
     "launched": 1991,
-    "mockWeight": 13,
+    "mockWeight": 12,
     "retailCents": 8150
    },
    {
@@ -14650,7 +14650,7 @@
     "sku": "140862",
     "reviews": 119,
     "rating": 4.6,
-    "mockWeight": 13,
+    "mockWeight": 12,
     "retailCents": 8100
    },
    {
@@ -14669,7 +14669,7 @@
     "reviews": 171,
     "rating": 4.6,
     "launched": 2008,
-    "mockWeight": 14,
+    "mockWeight": 13,
     "retailCents": 8000
    },
    {
@@ -14688,7 +14688,7 @@
     "reviews": 70,
     "rating": 4.8,
     "launched": 2017,
-    "mockWeight": 15,
+    "mockWeight": 13,
     "retailCents": 7900
    },
    {
@@ -14707,7 +14707,7 @@
     "reviews": 89,
     "rating": 4.6,
     "launched": 2022,
-    "mockWeight": 15,
+    "mockWeight": 13,
     "retailCents": 7899
    },
    {
@@ -14726,7 +14726,7 @@
     "reviews": 161,
     "rating": 4.8,
     "launched": 1989,
-    "mockWeight": 17,
+    "mockWeight": 16,
     "retailCents": 7600
    },
    {
@@ -14745,7 +14745,7 @@
     "reviews": 71,
     "rating": 4.7,
     "launched": 1987,
-    "mockWeight": 18,
+    "mockWeight": 17,
     "retailCents": 7500
    },
    {
@@ -14764,7 +14764,7 @@
     "reviews": 368,
     "rating": 4.7,
     "launched": 1994,
-    "mockWeight": 18,
+    "mockWeight": 17,
     "retailCents": 7500
    },
    {
@@ -14782,7 +14782,7 @@
     "sku": "160949",
     "reviews": 120,
     "rating": 4.7,
-    "mockWeight": 18,
+    "mockWeight": 17,
     "retailCents": 7500
    },
    {
@@ -14800,7 +14800,7 @@
     "sku": "115634",
     "reviews": 129,
     "rating": 4.8,
-    "mockWeight": 19,
+    "mockWeight": 18,
     "retailCents": 7399
    },
    {
@@ -14819,7 +14819,7 @@
     "reviews": 347,
     "rating": 4.8,
     "launched": 1988,
-    "mockWeight": 28,
+    "mockWeight": 26,
     "retailCents": 6800
    },
    {
@@ -14838,7 +14838,7 @@
     "reviews": 218,
     "rating": 4.7,
     "launched": 1986,
-    "mockWeight": 28,
+    "mockWeight": 26,
     "retailCents": 6800
    },
    {
@@ -14857,7 +14857,7 @@
     "reviews": 148,
     "rating": 4.7,
     "launched": 2000,
-    "mockWeight": 28,
+    "mockWeight": 26,
     "retailCents": 6800
    },
    {
@@ -14876,7 +14876,7 @@
     "reviews": 102,
     "rating": 4.6,
     "launched": 1991,
-    "mockWeight": 35,
+    "mockWeight": 32,
     "retailCents": 6500
    },
    {
@@ -14895,7 +14895,7 @@
     "reviews": 58,
     "rating": 4.4,
     "launched": 2013,
-    "mockWeight": 35,
+    "mockWeight": 32,
     "retailCents": 6500
    },
    {
@@ -14914,27 +14914,8 @@
     "reviews": 76,
     "rating": 4.5,
     "launched": 2016,
-    "mockWeight": 37,
+    "mockWeight": 34,
     "retailCents": 6399
-   },
-   {
-    "key": "ellen-tracy-ellen-tracy-edp-100",
-    "brand": "Ellen Tracy",
-    "name": "Ellen Tracy",
-    "conc": "edp",
-    "ml": 100,
-    "condition": "sealed",
-    "family": "floral",
-    "guideCents": 1899,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "116849",
-    "reviews": 74,
-    "rating": 4.7,
-    "launched": 2001,
-    "mockWeight": 43,
-    "retailCents": 6200
    },
    {
     "key": "elizabeth-arden-fifth-avenue-edp-75",
@@ -14952,7 +14933,7 @@
     "reviews": 164,
     "rating": 4.7,
     "launched": 1996,
-    "mockWeight": 46,
+    "mockWeight": 43,
     "retailCents": 6100
    },
    {
@@ -14970,7 +14951,7 @@
     "sku": "139493",
     "reviews": 313,
     "rating": 4.5,
-    "mockWeight": 49,
+    "mockWeight": 46,
     "retailCents": 6000
    },
    {
@@ -14989,7 +14970,7 @@
     "reviews": 66,
     "rating": 4.6,
     "launched": 2002,
-    "mockWeight": 49,
+    "mockWeight": 46,
     "retailCents": 6000
    },
    {
@@ -15008,7 +14989,7 @@
     "reviews": 98,
     "rating": 4.4,
     "launched": 2008,
-    "mockWeight": 53,
+    "mockWeight": 50,
     "retailCents": 5900
    },
    {
@@ -15027,7 +15008,7 @@
     "reviews": 76,
     "rating": 4.6,
     "launched": 2004,
-    "mockWeight": 57,
+    "mockWeight": 53,
     "retailCents": 5800
    },
    {
@@ -15046,7 +15027,7 @@
     "reviews": 67,
     "rating": 4.5,
     "launched": 2006,
-    "mockWeight": 57,
+    "mockWeight": 53,
     "retailCents": 5800
    },
    {
@@ -15065,7 +15046,7 @@
     "reviews": 148,
     "rating": 4.6,
     "launched": 2005,
-    "mockWeight": 57,
+    "mockWeight": 53,
     "retailCents": 5800
    },
    {
@@ -15084,7 +15065,7 @@
     "reviews": 545,
     "rating": 4.8,
     "launched": 2012,
-    "mockWeight": 57,
+    "mockWeight": 54,
     "retailCents": 5799
    },
    {
@@ -15103,8 +15084,27 @@
     "reviews": 76,
     "rating": 4.6,
     "launched": 2005,
-    "mockWeight": 62,
+    "mockWeight": 58,
     "retailCents": 5700
+   },
+   {
+    "key": "ellen-tracy-ellen-tracy-edp-100",
+    "brand": "Ellen Tracy",
+    "name": "Ellen Tracy",
+    "conc": "edp",
+    "ml": 100,
+    "condition": "sealed",
+    "family": "floral",
+    "guideCents": 1899,
+    "units": 1,
+    "gender": "women",
+    "source": "fragrancenet",
+    "sku": "116849",
+    "reviews": 74,
+    "rating": 4.7,
+    "launched": 2001,
+    "mockWeight": 58,
+    "retailCents": 5697
    },
    {
     "key": "jessica-simpson-fancy-love-edp-100",
@@ -15121,7 +15121,7 @@
     "sku": "181857",
     "reviews": 145,
     "rating": 4.7,
-    "mockWeight": 72,
+    "mockWeight": 68,
     "retailCents": 5500
    },
    {
@@ -15140,7 +15140,7 @@
     "reviews": 78,
     "rating": 4.3,
     "launched": 1999,
-    "mockWeight": 101,
+    "mockWeight": 95,
     "retailCents": 5100
    },
    {
@@ -15159,7 +15159,7 @@
     "reviews": 129,
     "rating": 4.7,
     "launched": 2003,
-    "mockWeight": 101,
+    "mockWeight": 95,
     "retailCents": 5099
    },
    {
@@ -15178,45 +15178,8 @@
     "reviews": 57,
     "rating": 4.4,
     "launched": 2007,
-    "mockWeight": 110,
+    "mockWeight": 104,
     "retailCents": 5000
-   },
-   {
-    "key": "elizabeth-arden-white-tea-edt-10",
-    "brand": "Elizabeth Arden",
-    "name": "White Tea",
-    "conc": "edt",
-    "ml": 10,
-    "condition": "sealed",
-    "family": "citrus",
-    "guideCents": 1199,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "509599",
-    "reviews": 70,
-    "rating": 4.8,
-    "launched": 2017,
-    "mockWeight": 110,
-    "retailCents": 5000
-   },
-   {
-    "key": "al-rehab-choco-musk-edp-49",
-    "brand": "Al Rehab",
-    "name": "Choco Musk",
-    "conc": "edp",
-    "ml": 49,
-    "condition": "sealed",
-    "family": "amber",
-    "guideCents": 1299,
-    "retailCents": 5000,
-    "units": 1,
-    "gender": "unisex",
-    "source": "fragrancenet",
-    "sku": "497242",
-    "reviews": 29,
-    "rating": 4.6,
-    "mockWeight": 110
    },
    {
     "key": "yves-saint-laurent-libre-edp-10",
@@ -15234,7 +15197,7 @@
     "reviews": 120,
     "rating": 4.6,
     "launched": 2019,
-    "mockWeight": 110,
+    "mockWeight": 104,
     "retailCents": 4999
    },
    {
@@ -15253,7 +15216,7 @@
     "reviews": 78,
     "rating": 4.3,
     "launched": 2003,
-    "mockWeight": 110,
+    "mockWeight": 104,
     "retailCents": 4999
    },
    {
@@ -15271,25 +15234,7 @@
     "sku": "139687",
     "reviews": 269,
     "rating": 4.5,
-    "mockWeight": 120,
-    "retailCents": 4900
-   },
-   {
-    "key": "revlon-charlie-blue-edt-100",
-    "brand": "Revlon",
-    "name": "Charlie Blue",
-    "conc": "edt",
-    "ml": 100,
-    "condition": "sealed",
-    "family": "floral",
-    "guideCents": 1199,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "122374",
-    "reviews": 50,
-    "rating": 4.4,
-    "mockWeight": 120,
+    "mockWeight": 114,
     "retailCents": 4900
    },
    {
@@ -15308,7 +15253,7 @@
     "reviews": 109,
     "rating": 4.9,
     "launched": 2019,
-    "mockWeight": 145,
+    "mockWeight": 137,
     "retailCents": 4699
    },
    {
@@ -15327,7 +15272,7 @@
     "reviews": 119,
     "rating": 4.9,
     "launched": 1993,
-    "mockWeight": 175,
+    "mockWeight": 166,
     "retailCents": 4500
    },
    {
@@ -15346,7 +15291,7 @@
     "reviews": 51,
     "rating": 4.6,
     "launched": 2015,
-    "mockWeight": 175,
+    "mockWeight": 166,
     "retailCents": 4499
    },
    {
@@ -15364,7 +15309,7 @@
     "sku": "120946",
     "reviews": 190,
     "rating": 4.8,
-    "mockWeight": 194,
+    "mockWeight": 184,
     "retailCents": 4399
    },
    {
@@ -15382,7 +15327,7 @@
     "sku": "298259",
     "reviews": 119,
     "rating": 4.5,
-    "mockWeight": 194,
+    "mockWeight": 184,
     "retailCents": 4399
    },
    {
@@ -15401,7 +15346,7 @@
     "reviews": 73,
     "rating": 4.7,
     "launched": 2001,
-    "mockWeight": 194,
+    "mockWeight": 184,
     "retailCents": 4399
    },
    {
@@ -15419,7 +15364,7 @@
     "sku": "435501",
     "reviews": 66,
     "rating": 4.3,
-    "mockWeight": 194,
+    "mockWeight": 184,
     "retailCents": 4399
    },
    {
@@ -15438,7 +15383,7 @@
     "reviews": 72,
     "rating": 4.7,
     "launched": 2005,
-    "mockWeight": 295,
+    "mockWeight": 282,
     "retailCents": 3999
    },
    {
@@ -15456,8 +15401,26 @@
     "sku": "122249",
     "reviews": 140,
     "rating": 4.8,
-    "mockWeight": 329,
+    "mockWeight": 315,
     "retailCents": 3900
+   },
+   {
+    "key": "al-rehab-choco-musk-edp-49",
+    "brand": "Al Rehab",
+    "name": "Choco Musk",
+    "conc": "edp",
+    "ml": 49,
+    "condition": "sealed",
+    "family": "amber",
+    "guideCents": 1299,
+    "retailCents": 3897,
+    "units": 1,
+    "gender": "unisex",
+    "source": "fragrancenet",
+    "sku": "497242",
+    "reviews": 29,
+    "rating": 4.6,
+    "mockWeight": 316
    },
    {
     "key": "lattafa-yara-edp-100",
@@ -15475,7 +15438,7 @@
     "reviews": 184,
     "rating": 4.7,
     "launched": 2020,
-    "mockWeight": 370,
+    "mockWeight": 355,
     "retailCents": 3799
    },
    {
@@ -15494,7 +15457,7 @@
     "reviews": 108,
     "rating": 4.6,
     "launched": 2003,
-    "mockWeight": 416,
+    "mockWeight": 400,
     "retailCents": 3699
    },
    {
@@ -15513,8 +15476,45 @@
     "reviews": 67,
     "rating": 4.7,
     "launched": 2020,
-    "mockWeight": 469,
+    "mockWeight": 451,
     "retailCents": 3600
+   },
+   {
+    "key": "elizabeth-arden-white-tea-edt-10",
+    "brand": "Elizabeth Arden",
+    "name": "White Tea",
+    "conc": "edt",
+    "ml": 10,
+    "condition": "sealed",
+    "family": "citrus",
+    "guideCents": 1199,
+    "units": 1,
+    "gender": "women",
+    "source": "fragrancenet",
+    "sku": "509599",
+    "reviews": 70,
+    "rating": 4.8,
+    "launched": 2017,
+    "mockWeight": 453,
+    "retailCents": 3597
+   },
+   {
+    "key": "revlon-charlie-blue-edt-100",
+    "brand": "Revlon",
+    "name": "Charlie Blue",
+    "conc": "edt",
+    "ml": 100,
+    "condition": "sealed",
+    "family": "floral",
+    "guideCents": 1199,
+    "units": 1,
+    "gender": "women",
+    "source": "fragrancenet",
+    "sku": "122374",
+    "reviews": 50,
+    "rating": 4.4,
+    "mockWeight": 453,
+    "retailCents": 3597
    },
    {
     "key": "jimmy-choo-i-want-choo-forever-edp-10",
@@ -15532,7 +15532,7 @@
     "reviews": 76,
     "rating": 4.7,
     "launched": 2022,
-    "mockWeight": 604,
+    "mockWeight": 583,
     "retailCents": 3399
    },
    {
@@ -15551,7 +15551,7 @@
     "reviews": 142,
     "rating": 4.7,
     "launched": 2018,
-    "mockWeight": 688,
+    "mockWeight": 665,
     "retailCents": 3300
    },
    {
@@ -15569,7 +15569,7 @@
     "sku": "476693",
     "reviews": 211,
     "rating": 4.5,
-    "mockWeight": 688,
+    "mockWeight": 665,
     "retailCents": 3300
    },
    {
@@ -15588,7 +15588,7 @@
     "reviews": 447,
     "rating": 4.5,
     "launched": 2011,
-    "mockWeight": 688,
+    "mockWeight": 665,
     "retailCents": 3300
    },
    {
@@ -15608,7 +15608,7 @@
     "reviews": 119,
     "rating": 4.9,
     "launched": 1993,
-    "mockWeight": 688
+    "mockWeight": 665
    },
    {
     "key": "coty-sand-sable-cologne-60",
@@ -15626,7 +15626,7 @@
     "reviews": 54,
     "rating": 4.7,
     "launched": 1981,
-    "mockWeight": 1050,
+    "mockWeight": 1021,
     "retailCents": 2999
    },
    {
@@ -15644,7 +15644,7 @@
     "sku": "451110",
     "reviews": 77,
     "rating": 4.6,
-    "mockWeight": 2349,
+    "mockWeight": 2307,
     "retailCents": 2499
    },
    {
@@ -15663,7 +15663,7 @@
     "reviews": 80,
     "rating": 4.9,
     "launched": 1982,
-    "mockWeight": 6280,
+    "mockWeight": 6244,
     "retailCents": 2000
    },
    {
@@ -15681,7 +15681,7 @@
     "sku": "200390",
     "reviews": 313,
     "rating": 4.5,
-    "mockWeight": 6280,
+    "mockWeight": 6244,
     "retailCents": 2000
    },
    {
@@ -15699,7 +15699,7 @@
     "sku": "283043",
     "reviews": 269,
     "rating": 4.5,
-    "mockWeight": 6280,
+    "mockWeight": 6244,
     "retailCents": 2000
    },
    {
@@ -15718,7 +15718,7 @@
     "reviews": 258,
     "rating": 4.7,
     "launched": 2004,
-    "mockWeight": 6280,
+    "mockWeight": 6244,
     "retailCents": 2000
    },
    {
@@ -15737,7 +15737,7 @@
     "reviews": 347,
     "rating": 4.8,
     "launched": 1988,
-    "mockWeight": 6280,
+    "mockWeight": 6244,
     "retailCents": 2000
    },
    {
@@ -15756,7 +15756,7 @@
     "reviews": 368,
     "rating": 4.7,
     "launched": 1994,
-    "mockWeight": 6280,
+    "mockWeight": 6244,
     "retailCents": 2000
    },
    {
@@ -15775,7 +15775,7 @@
     "reviews": 136,
     "rating": 4.7,
     "launched": 2002,
-    "mockWeight": 6280,
+    "mockWeight": 6244,
     "retailCents": 2000
    },
    {
@@ -15793,7 +15793,7 @@
     "sku": "141253",
     "reviews": 119,
     "rating": 4.6,
-    "mockWeight": 6280,
+    "mockWeight": 6244,
     "retailCents": 2000
    },
    {
@@ -15811,7 +15811,7 @@
     "sku": "488694",
     "reviews": 142,
     "rating": 4.6,
-    "mockWeight": 6294,
+    "mockWeight": 6258,
     "retailCents": 1999
    },
    {
@@ -15830,7 +15830,7 @@
     "reviews": 497,
     "rating": 4.8,
     "launched": 1988,
-    "mockWeight": 6294,
+    "mockWeight": 6258,
     "retailCents": 1999
    },
    {
@@ -16789,7 +16789,7 @@
     "reviews": 62,
     "rating": 4.8,
     "launched": 2019,
-    "mockWeight": 170,
+    "mockWeight": 169,
     "retailCents": 19400
    },
    {
@@ -16956,7 +16956,7 @@
     "sku": "337913",
     "reviews": 63,
     "rating": 4.6,
-    "mockWeight": 180,
+    "mockWeight": 179,
     "retailCents": 18999
    },
    {
@@ -16975,7 +16975,7 @@
     "reviews": 76,
     "rating": 4.8,
     "launched": 2015,
-    "mockWeight": 180,
+    "mockWeight": 179,
     "retailCents": 18999
    },
    {
@@ -17013,7 +17013,7 @@
     "reviews": 17,
     "rating": 4.8,
     "launched": 2018,
-    "mockWeight": 188,
+    "mockWeight": 187,
     "retailCents": 18700
    },
    {
@@ -17206,25 +17206,6 @@
     "retailCents": 17900
    },
    {
-    "key": "lalique-lalique-edp-100",
-    "brand": "Lalique",
-    "name": "Lalique",
-    "conc": "edp",
-    "ml": 100,
-    "condition": "sealed",
-    "family": "floral",
-    "guideCents": 4799,
-    "units": 1,
-    "gender": "women",
-    "source": "fragrancenet",
-    "sku": "126195",
-    "reviews": 32,
-    "rating": 4.8,
-    "launched": 1992,
-    "mockWeight": 222,
-    "retailCents": 17600
-   },
-   {
     "key": "burberry-goddess-intense-edp-100",
     "brand": "Burberry",
     "name": "Goddess Intense",
@@ -17372,7 +17353,7 @@
     "reviews": 74,
     "rating": 4.5,
     "launched": 2023,
-    "mockWeight": 244,
+    "mockWeight": 243,
     "retailCents": 17000
    },
    {
@@ -17448,7 +17429,7 @@
     "reviews": 42,
     "rating": 4.6,
     "launched": 2017,
-    "mockWeight": 265,
+    "mockWeight": 264,
     "retailCents": 16499
    },
    {
@@ -17485,7 +17466,7 @@
     "sku": "362243",
     "reviews": 31,
     "rating": 4.7,
-    "mockWeight": 274,
+    "mockWeight": 273,
     "retailCents": 16299
    },
    {
@@ -17504,7 +17485,7 @@
     "reviews": 18,
     "rating": 4.8,
     "launched": 2012,
-    "mockWeight": 274,
+    "mockWeight": 273,
     "retailCents": 16299
    },
    {
@@ -17672,7 +17653,7 @@
     "sku": "491945",
     "reviews": 41,
     "rating": 5,
-    "mockWeight": 320,
+    "mockWeight": 319,
     "retailCents": 15400
    },
    {
@@ -17727,7 +17708,7 @@
     "reviews": 28,
     "rating": 4.9,
     "launched": 2017,
-    "mockWeight": 344,
+    "mockWeight": 343,
     "retailCents": 15000
    },
    {
@@ -17746,7 +17727,7 @@
     "reviews": 42,
     "rating": 4.6,
     "launched": 2019,
-    "mockWeight": 344,
+    "mockWeight": 343,
     "retailCents": 15000
    },
    {
@@ -17765,7 +17746,7 @@
     "reviews": 40,
     "rating": 4.5,
     "launched": 2007,
-    "mockWeight": 344,
+    "mockWeight": 343,
     "retailCents": 15000
    },
    {
@@ -17783,7 +17764,7 @@
     "sku": "380407",
     "reviews": 24,
     "rating": 4.7,
-    "mockWeight": 344,
+    "mockWeight": 343,
     "retailCents": 15000
    },
    {
@@ -17802,7 +17783,7 @@
     "reviews": 1078,
     "rating": 4.7,
     "launched": 2001,
-    "mockWeight": 344,
+    "mockWeight": 343,
     "retailCents": 15000
    },
    {
@@ -17859,7 +17840,7 @@
     "reviews": 28,
     "rating": 4.5,
     "launched": 2023,
-    "mockWeight": 357,
+    "mockWeight": 356,
     "retailCents": 14800
    },
    {
@@ -17939,6 +17920,25 @@
     "retailCents": 14499
    },
    {
+    "key": "lalique-lalique-edp-100",
+    "brand": "Lalique",
+    "name": "Lalique",
+    "conc": "edp",
+    "ml": 100,
+    "condition": "sealed",
+    "family": "floral",
+    "guideCents": 4799,
+    "units": 1,
+    "gender": "women",
+    "source": "fragrancenet",
+    "sku": "126195",
+    "reviews": 32,
+    "rating": 4.8,
+    "launched": 1992,
+    "mockWeight": 384,
+    "retailCents": 14397
+   },
+   {
     "key": "chloe-love-story-edp-75",
     "brand": "Chloé",
     "name": "Love Story",
@@ -17990,7 +17990,7 @@
     "reviews": 65,
     "rating": 4.8,
     "launched": 2000,
-    "mockWeight": 400,
+    "mockWeight": 399,
     "retailCents": 14199
    },
    {
@@ -18009,7 +18009,7 @@
     "reviews": 59,
     "rating": 4.6,
     "launched": 1995,
-    "mockWeight": 400,
+    "mockWeight": 399,
     "retailCents": 14199
    },
    {
@@ -18028,7 +18028,7 @@
     "reviews": 30,
     "rating": 4.7,
     "launched": 2017,
-    "mockWeight": 400,
+    "mockWeight": 399,
     "retailCents": 14199
    },
    {
@@ -18196,7 +18196,7 @@
     "reviews": 44,
     "rating": 4.8,
     "launched": 2014,
-    "mockWeight": 424,
+    "mockWeight": 423,
     "retailCents": 13900
    },
    {
@@ -18215,7 +18215,7 @@
     "reviews": 148,
     "rating": 4.7,
     "launched": 1996,
-    "mockWeight": 424,
+    "mockWeight": 423,
     "retailCents": 13900
    },
    {
@@ -18402,7 +18402,7 @@
     "sku": "508329",
     "reviews": 38,
     "rating": 4.8,
-    "mockWeight": 469,
+    "mockWeight": 468,
     "retailCents": 13399
    },
    {
@@ -18477,7 +18477,7 @@
     "sku": "452589",
     "reviews": 106,
     "rating": 4.5,
-    "mockWeight": 499,
+    "mockWeight": 498,
     "retailCents": 13099
    },
    {
@@ -18648,7 +18648,7 @@
     "reviews": 217,
     "rating": 4.8,
     "launched": 2013,
-    "mockWeight": 532,
+    "mockWeight": 531,
     "retailCents": 12799
    },
    {
@@ -18925,7 +18925,7 @@
     "reviews": 258,
     "rating": 4.7,
     "launched": 2004,
-    "mockWeight": 635,
+    "mockWeight": 634,
     "retailCents": 11999
    },
    {
@@ -18944,7 +18944,7 @@
     "reviews": 22,
     "rating": 4.2,
     "launched": 2019,
-    "mockWeight": 635,
+    "mockWeight": 634,
     "retailCents": 11999
    },
    {
@@ -19132,7 +19132,7 @@
     "reviews": 62,
     "rating": 4.8,
     "launched": 2017,
-    "mockWeight": 705,
+    "mockWeight": 704,
     "retailCents": 11550
    },
    {
@@ -19226,7 +19226,7 @@
     "reviews": 40,
     "rating": 4.5,
     "launched": 2016,
-    "mockWeight": 749,
+    "mockWeight": 748,
     "retailCents": 11299
    },
    {
@@ -19263,7 +19263,7 @@
     "reviews": 48,
     "rating": 4.7,
     "launched": 2013,
-    "mockWeight": 806,
+    "mockWeight": 805,
     "retailCents": 11000
    },
    {
@@ -19282,7 +19282,7 @@
     "reviews": 35,
     "rating": 4.7,
     "launched": 2016,
-    "mockWeight": 848,
+    "mockWeight": 847,
     "retailCents": 10800
    },
    {
@@ -19301,7 +19301,7 @@
     "reviews": 352,
     "rating": 4.8,
     "launched": 1997,
-    "mockWeight": 848,
+    "mockWeight": 847,
     "retailCents": 10800
    },
    {
@@ -19320,7 +19320,7 @@
     "reviews": 89,
     "rating": 4.9,
     "launched": 2000,
-    "mockWeight": 848,
+    "mockWeight": 847,
     "retailCents": 10799
    },
    {
@@ -19338,7 +19338,7 @@
     "sku": "117869",
     "reviews": 241,
     "rating": 4.8,
-    "mockWeight": 916,
+    "mockWeight": 915,
     "retailCents": 10500
    },
    {
@@ -19357,7 +19357,7 @@
     "reviews": 93,
     "rating": 4.7,
     "launched": 1999,
-    "mockWeight": 992,
+    "mockWeight": 991,
     "retailCents": 10200
    },
    {
@@ -19560,7 +19560,7 @@
     "sku": "256537",
     "reviews": 58,
     "rating": 4.6,
-    "mockWeight": 1077,
+    "mockWeight": 1076,
     "retailCents": 9899
    },
    {
@@ -19578,7 +19578,7 @@
     "sku": "201018",
     "reviews": 107,
     "rating": 4.7,
-    "mockWeight": 1107,
+    "mockWeight": 1106,
     "retailCents": 9800
    },
    {
@@ -19597,7 +19597,7 @@
     "reviews": 248,
     "rating": 4.8,
     "launched": 1995,
-    "mockWeight": 1107,
+    "mockWeight": 1106,
     "retailCents": 9800
    },
    {
@@ -19616,7 +19616,7 @@
     "reviews": 58,
     "rating": 5,
     "launched": 2002,
-    "mockWeight": 1107,
+    "mockWeight": 1106,
     "retailCents": 9800
    },
    {
@@ -19635,7 +19635,7 @@
     "reviews": 149,
     "rating": 4.7,
     "launched": 2006,
-    "mockWeight": 1107,
+    "mockWeight": 1106,
     "retailCents": 9800
    },
    {
@@ -19673,7 +19673,7 @@
     "reviews": 294,
     "rating": 4.9,
     "launched": 1985,
-    "mockWeight": 1206,
+    "mockWeight": 1205,
     "retailCents": 9500
    },
    {
@@ -19692,7 +19692,7 @@
     "reviews": 19,
     "rating": 5,
     "launched": 2023,
-    "mockWeight": 1206,
+    "mockWeight": 1205,
     "retailCents": 9500
    },
    {
@@ -19711,7 +19711,7 @@
     "reviews": 107,
     "rating": 4.8,
     "launched": 1978,
-    "mockWeight": 1317,
+    "mockWeight": 1316,
     "retailCents": 9200
    },
    {
@@ -19730,7 +19730,7 @@
     "reviews": 84,
     "rating": 4.7,
     "launched": 1998,
-    "mockWeight": 1317,
+    "mockWeight": 1316,
     "retailCents": 9200
    },
    {
@@ -19748,7 +19748,7 @@
     "sku": "243652",
     "reviews": 45,
     "rating": 4.8,
-    "mockWeight": 1317,
+    "mockWeight": 1316,
     "retailCents": 9200
    },
    {
@@ -19766,7 +19766,7 @@
     "sku": "288403",
     "reviews": 229,
     "rating": 4.5,
-    "mockWeight": 1317,
+    "mockWeight": 1316,
     "retailCents": 9200
    },
    {
@@ -19785,7 +19785,7 @@
     "reviews": 105,
     "rating": 4.9,
     "launched": 1996,
-    "mockWeight": 1317,
+    "mockWeight": 1316,
     "retailCents": 9200
    },
    {
@@ -19804,7 +19804,7 @@
     "reviews": 74,
     "rating": 4.5,
     "launched": 2000,
-    "mockWeight": 1357,
+    "mockWeight": 1356,
     "retailCents": 9100
    },
    {
@@ -19823,7 +19823,7 @@
     "reviews": 65,
     "rating": 4.6,
     "launched": 2004,
-    "mockWeight": 1357,
+    "mockWeight": 1356,
     "retailCents": 9100
    },
    {
@@ -19879,7 +19879,7 @@
     "reviews": 45,
     "rating": 4.7,
     "launched": 2013,
-    "mockWeight": 1399,
+    "mockWeight": 1398,
     "retailCents": 9000
    },
    {
@@ -19898,7 +19898,7 @@
     "reviews": 34,
     "rating": 4.7,
     "launched": 2014,
-    "mockWeight": 1399,
+    "mockWeight": 1398,
     "retailCents": 9000
    },
    {
@@ -19936,7 +19936,7 @@
     "reviews": 32,
     "rating": 4.8,
     "launched": 2007,
-    "mockWeight": 1488,
+    "mockWeight": 1487,
     "retailCents": 8800
    },
    {
@@ -19955,7 +19955,7 @@
     "reviews": 31,
     "rating": 4.6,
     "launched": 2010,
-    "mockWeight": 1488,
+    "mockWeight": 1487,
     "retailCents": 8800
    },
    {
@@ -19992,7 +19992,7 @@
     "reviews": 36,
     "rating": 4.8,
     "launched": 2018,
-    "mockWeight": 1536,
+    "mockWeight": 1535,
     "retailCents": 8699
    },
    {
@@ -20010,7 +20010,7 @@
     "sku": "119442",
     "reviews": 133,
     "rating": 4.9,
-    "mockWeight": 1585,
+    "mockWeight": 1584,
     "retailCents": 8600
    },
    {
@@ -20029,7 +20029,7 @@
     "reviews": 91,
     "rating": 4.6,
     "launched": 2003,
-    "mockWeight": 1585,
+    "mockWeight": 1584,
     "retailCents": 8600
    },
    {
@@ -20048,7 +20048,7 @@
     "reviews": 38,
     "rating": 4.2,
     "launched": 2016,
-    "mockWeight": 1637,
+    "mockWeight": 1636,
     "retailCents": 8500
    },
    {
@@ -20067,7 +20067,7 @@
     "reviews": 624,
     "rating": 4.6,
     "launched": 2011,
-    "mockWeight": 1637,
+    "mockWeight": 1636,
     "retailCents": 8500
    },
    {
@@ -20086,7 +20086,7 @@
     "reviews": 47,
     "rating": 4.8,
     "launched": 2014,
-    "mockWeight": 1637,
+    "mockWeight": 1636,
     "retailCents": 8500
    },
    {
@@ -20124,7 +20124,7 @@
     "reviews": 19,
     "rating": 4.2,
     "launched": 2023,
-    "mockWeight": 1807,
+    "mockWeight": 1806,
     "retailCents": 8199
    },
    {
@@ -20143,7 +20143,7 @@
     "reviews": 204,
     "rating": 4.7,
     "launched": 2018,
-    "mockWeight": 1807,
+    "mockWeight": 1806,
     "retailCents": 8199
    },
    {
@@ -20162,7 +20162,7 @@
     "reviews": 37,
     "rating": 4.3,
     "launched": 1994,
-    "mockWeight": 1837,
+    "mockWeight": 1836,
     "retailCents": 8150
    },
    {
@@ -20218,7 +20218,7 @@
     "reviews": 89,
     "rating": 4.6,
     "launched": 2022,
-    "mockWeight": 2002,
+    "mockWeight": 2001,
     "retailCents": 7899
    },
    {
@@ -20237,7 +20237,7 @@
     "reviews": 33,
     "rating": 4.5,
     "launched": 2011,
-    "mockWeight": 2073,
+    "mockWeight": 2072,
     "retailCents": 7800
    },
    {
@@ -20312,7 +20312,7 @@
     "sku": "115634",
     "reviews": 129,
     "rating": 4.8,
-    "mockWeight": 2396,
+    "mockWeight": 2395,
     "retailCents": 7399
    },
    {
@@ -20386,7 +20386,7 @@
     "reviews": 76,
     "rating": 4.5,
     "launched": 2016,
-    "mockWeight": 3571,
+    "mockWeight": 3570,
     "retailCents": 6399
    },
    {
@@ -20442,7 +20442,7 @@
     "sku": "181857",
     "reviews": 145,
     "rating": 4.7,
-    "mockWeight": 5413,
+    "mockWeight": 5412,
     "retailCents": 5500
    },
    {
@@ -20460,7 +20460,7 @@
     "sku": "460956",
     "reviews": 36,
     "rating": 3.9,
-    "mockWeight": 5696,
+    "mockWeight": 5695,
     "retailCents": 5399
    },
    {
@@ -20479,7 +20479,7 @@
     "reviews": 129,
     "rating": 4.7,
     "launched": 2003,
-    "mockWeight": 6665,
+    "mockWeight": 6664,
     "retailCents": 5099
    },
    {

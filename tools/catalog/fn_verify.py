@@ -14,7 +14,8 @@ decant or set). Everything else is written to docs/catalog-removed.txt with the 
 
 Retail = the retail price FragranceNet shows on the page (flag S), or its own price when it shows
 none (an unshown retailPrice is a placeholder: 99.00 or 25.00 on most such lines). A shown retail
-below FragranceNet's own price is an old MSRP, so the higher of the two wins. Cost = FragranceNet's price.
+below FragranceNet's own price is an old MSRP, so the higher of the two wins; one over 3x its price
+is capped at 3x. Cost = FragranceNet's price.
 
 Writes:
   docs/catalog-prices.csv        retail_cents and cost_cents for every kept bottle
@@ -63,8 +64,14 @@ def ml_of(text: str):
     return float(m.group(1)) if m else None
 
 
+# A shown retail over 3x FragranceNet's price is the full bottle's MSRP on a mini or an old list
+# price (Nirvana Bourbon 10 ml "retail" $75 at $12.99): capped there.
+MAX_RETAIL_MARKUP = 3
+
+
 def retail_of(f):
-    return max(f["retail"], f["our"]) if "S" in f["flags"] else f["our"]
+    shown = max(f["retail"], f["our"]) if "S" in f["flags"] else f["our"]
+    return min(shown, f["our"] * MAX_RETAIL_MARKUP)
 
 
 def same_conc(a, b):

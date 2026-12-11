@@ -40,3 +40,4 @@ export * from './shipping/shipments';
 export * from './compliance/regions';
 export * from './views/views';
 export * from './packs/restore';
+export * from './maintenance';

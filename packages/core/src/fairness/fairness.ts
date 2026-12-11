@@ -66,6 +66,12 @@ export function canonicalizePool(entries: readonly PoolSnapshotEntry[]): PoolSna
   return canonicalOrder(entries.map((e) => ({ entryId: e.entryId, itemId: e.itemId, weight: e.weight })));
 }
 
+/** The key a snapshot is stored under in pool_snapshots: sha256 of its canonical JSON. */
+export function poolSnapshotKey(snapshot: readonly PoolSnapshotEntry[]): { hash: string; json: string } {
+  const json = JSON.stringify(snapshot.map((e) => ({ entryId: e.entryId, itemId: e.itemId, weight: e.weight })));
+  return { hash: createHash('sha256').update(json, 'utf8').digest('hex'), json };
+}
+
 export function draw(params: {
   serverSeed: string;
   clientSeed: string;

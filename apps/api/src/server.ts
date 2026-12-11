@@ -16,7 +16,7 @@ import { fakePayouts, manualPayouts, retryWithdrawalPayouts } from './payouts';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from './whop';
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
-import { runDbVerifyTick, runTick } from './jobs';
+import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { checkWebhookCoverage } from './deposit-credit';
 import { openDatabase, verifyDatabase } from './database';
 import { opsRunner } from './ops/run';
@@ -88,6 +88,7 @@ const app = await buildApp({
         tick: async () => {
           await retryWithdrawalPayouts(ctx, payouts, app.log).catch((err: unknown) => app.log.error({ err }, 'payout retry failed'));
           if (verifyDatabase) await runDbVerifyTick(ctx, verifyDatabase).catch((err: unknown) => app.log.error({ err }, 'database check failed'));
+          await runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC).catch((err: unknown) => app.log.error({ err }, 'maintenance failed'));
           return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC });
         },
       }

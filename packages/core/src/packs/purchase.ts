@@ -4,7 +4,7 @@ import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
-import { draw, oddsVersionOf } from '../fairness/fairness';
+import { draw, oddsVersionOf, poolSnapshotKey } from '../fairness/fairness';
 import { claimNonce } from '../fairness/seeds';
 import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
@@ -134,6 +134,13 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           if (!copy) throw new Error('integrity: selected item was not available');
           await postInventoryIntake(tx, { itemId: copy.id, cost: copy.costBasisCents });
 
+          // The pool is stored once and shared by every pull drawn from it (see schema.poolSnapshots).
+          const snap = poolSnapshotKey(result.snapshot);
+          await tx
+            .insert(schema.poolSnapshots)
+            .values({ hash: snap.hash, entries: result.snapshot, createdAt: now })
+            .onConflictDoNothing({ target: schema.poolSnapshots.hash });
+
           const pullId = randomUUID();
           const sale = await postPackSale(tx, {
             pullId,
@@ -160,7 +167,8 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             hmacHex: result.hmacHex,
             roll: result.roll.toString(),
             totalWeight: result.totalWeight,
-            poolSnapshot: result.snapshot,
+            poolSnapshot: [],
+            poolSnapshotHash: snap.hash,
             selectedIndex: result.selectedIndex,
             volatility: level,
             purchaseTransactionId: sale.transactionId,

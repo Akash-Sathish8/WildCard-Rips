@@ -726,6 +726,15 @@ export const pullStatus = enumOf([
   'shipped',
 ] as const);
 
+/** One copy of each distinct pool a pull was drawn from (see pulls.poolSnapshotHash). Never changes. */
+export const poolSnapshots = sqliteTable('pool_snapshots', {
+  /** sha256 hex of `entries` as JSON text. */
+  hash: text('hash').primaryKey(),
+  /** [{ entryId, itemId, weight }] in canonical order. */
+  entries: json<unknown>('entries').notNull(),
+  createdAt: ts('created_at').notNull().default(NOW_MS),
+});
+
 export const pulls = sqliteTable(
   'pulls',
   {
@@ -756,8 +765,13 @@ export const pulls = sqliteTable(
     hmacHex: text('hmac_hex').notNull(),
     roll: text('roll').notNull(),
     totalWeight: money('total_weight').notNull(),
-    /** Pool at draw time in canonical order: [{ entryId, itemId, weight }]. */
+    /**
+     * Pool at draw time in canonical order: [{ entryId, itemId, weight }]. Pulls since 2026-12-11
+     * store `[]` here and point at the shared copy in pool_snapshots (poolSnapshotHash): a pool is
+     * ~30 KB and every pull of the same pack and odds drew from the same one.
+     */
     poolSnapshot: json<unknown>('pool_snapshot').notNull(),
+    poolSnapshotHash: text('pool_snapshot_hash').references(() => poolSnapshots.hash),
     selectedIndex: integer('selected_index').notNull(),
     /** The odds the player picked: 'steady' | 'classic' | 'wild'. poolSnapshot holds that level's weights. */
     volatility: text('volatility').notNull().default('classic'),

@@ -408,20 +408,24 @@ const LIVE_STATUSES: PullStatus[] = ['revealed', 'vaulted'];
 
 async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit: number, includePool: boolean): Promise<PullViewDto[]> {
   const p = schema.pulls;
+  const s = schema.poolSnapshots;
   const { poolSnapshot: _pool, ...pullColumns } = getTableColumns(p);
+  // Newer pulls keep their pool in pool_snapshots; older ones still carry it inline.
+  const poolJson = sql`coalesce(${s.entries}, ${p.poolSnapshot})`;
   const rows = await ctx.db
     .select({
       pull: pullColumns,
-      pool: includePool ? p.poolSnapshot : sql<null>`null`,
-      poolSize: sql<number>`json_array_length(${p.poolSnapshot})`,
+      pool: includePool ? sql<string>`${poolJson}` : sql<null>`null`,
+      poolSize: sql<number>`json_array_length(${poolJson})`,
       // The drawn entry's item, which the proof re-derives. Since draws are with replacement the
       // pull's own item is a copy of it.
-      drawnItemId: sql<string>`${p.poolSnapshot} -> ${p.selectedIndex} ->> 'itemId'`,
+      drawnItemId: sql<string>`${poolJson} -> ${p.selectedIndex} ->> 'itemId'`,
       packName: schema.packs.name,
       item: schema.items,
       serverSeed: schema.fairnessSeeds.serverSeedRevealed,
     })
     .from(p)
+    .leftJoin(s, eq(s.hash, p.poolSnapshotHash))
     .innerJoin(schema.packs, eq(schema.packs.id, p.packId))
     .innerJoin(schema.items, eq(schema.items.id, p.itemId))
     .innerJoin(schema.fairnessSeeds, eq(schema.fairnessSeeds.id, p.seedId))
@@ -432,7 +436,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
   return rows.map(({ pull, pool, poolSize, drawnItemId, packName, item, serverSeed }) => {
     const live = LIVE_STATUSES.includes(pull.status);
     const offer = live ? buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now) : null;
-    const snapshot = pool as PoolSnapshotEntry[] | null;
+    const snapshot = typeof pool === 'string' ? (JSON.parse(pool) as PoolSnapshotEntry[]) : null;
     return {
       id: pull.id,
       packId: pull.packId,

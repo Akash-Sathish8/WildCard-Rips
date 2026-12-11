@@ -57,6 +57,8 @@
  *                                             the ones a player still holds. Then run `ops rebalance` to re-solve the
  *                                             odds and lift the automatic pauses
  *
+ *   db:maintain                                the daily housekeeping now: move old pulls' pools to pool_snapshots, delete
+ *                                             expired sessions, sign-in codes and idempotency keys older than 30 days
  *   flag:list                                  feature flag rows (region and per-user) and each category's default
  *   flag:set <flag> <region|*> <on|off|clear> switch a flag for a region ("*" = everywhere), e.g.
  *                                             flag:set category:makeup US-WA off   (hides a category in one state, no deploy)
@@ -104,7 +106,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayouts } from '../whop';
-import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
+import { compactAllPullSnapshots, parseFeedCsv, parseUsd, pruneExpired, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysByTitle } from '../catalog';
 import { loadPhotos, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
@@ -683,6 +685,12 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         await writeAudit(tx, { actor, action: 'ops.user_role', entityType: 'user', entityId: u.id, before: u.role, after: role });
       });
       io.out(`${u.email} is now ${role}.`);
+    },
+
+    async 'db:maintain'() {
+      const compacted = await compactAllPullSnapshots(ctx);
+      const pruned = await pruneExpired(ctx);
+      io.out(`Moved ${compacted} pull pools to pool_snapshots. Deleted ${pruned.sessions} sessions, ${pruned.emailCodes} sign-in codes, ${pruned.idempotencyKeys} idempotency keys, ${pruned.walletLinkRequests} wallet-link requests.`);
     },
 
     async 'db:verify'() {

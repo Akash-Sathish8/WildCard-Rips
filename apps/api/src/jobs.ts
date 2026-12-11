@@ -12,7 +12,9 @@ import { and, eq, sql } from 'drizzle-orm';
 import { rawAll, schema } from '@rip/db';
 import { randomUUID } from 'node:crypto';
 import {
+  compactAllPullSnapshots,
   csvFeed,
+  pruneExpired,
   formatUsd,
   repriceAndRebalance,
   type Actor,
@@ -172,5 +174,26 @@ export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ 
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
     return { ran: true, ok: false };
+  }
+}
+
+/**
+ * Once a day, after `hourUtc` (the quiet hour): move old pulls' inline pools to pool_snapshots and
+ * delete expired sessions, sign-in codes and old idempotency keys (see @rip/core maintenance.ts).
+ */
+export async function runMaintenanceTick(ctx: CoreContext, hourUtc: number): Promise<{ ran: boolean; compacted?: number; pruned?: Awaited<ReturnType<typeof pruneExpired>> }> {
+  const now = ctx.now();
+  if (now.getUTCHours() < hourUtc) return { ran: false };
+  const lease = await takeLease(ctx, 'maintenance', now.toISOString().slice(0, 10));
+  if (!lease) return { ran: false };
+  try {
+    const compacted = await compactAllPullSnapshots(ctx);
+    const pruned = await pruneExpired(ctx);
+    await finishLease(ctx, lease, 'succeeded', { compacted, pruned } as unknown as RebalanceReport, null);
+    return { ran: true, compacted, pruned };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await finishLease(ctx, lease, 'failed', null, message);
+    return { ran: true };
   }
 }

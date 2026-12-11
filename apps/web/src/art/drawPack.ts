@@ -174,7 +174,7 @@ export const DISPLAY = '700 {size} "Inter Tight", system-ui, sans-serif';
 export const STAMP = '800 {size} "Inter Tight", system-ui, sans-serif';
 
 const FONTS = ['700 16px "Inter Tight"', '800 16px "Inter Tight"'];
-const WORDMARK_SRC = '/img/brand/wordmark-holo@2x.png';
+const WORDMARK_SRC = '/img/brand/wordmark-holo-2x.png';
 /** The wordmark's ink inside its image (the PNG is padded): x, y, w, h in its pixels. */
 const WORDMARK_INK = { x: 36, y: 106, w: 1810, h: 228 };
 let wordmark: HTMLImageElement | null = null;

@@ -68,13 +68,25 @@ export function lazyRetry<T extends ComponentType<any>>(load: () => Promise<{ de
  * load) instead of failing to exist.
  */
 export function preloadWhenIdle(screens: { preload: () => Promise<void> }[]): () => void {
+  // Not while the first screen is still coming in: on a phone's connection, two dozen chunks for
+  // the other tabs fought the open screen's own chunk, its data and its photos for the line (the
+  // Packs screen's script took a second longer). The page's load, a moment, then an idle spell.
+  let idle = 0;
+  let timer = 0;
   const run = () => {
     for (const s of screens) void s.preload();
   };
-  if ('requestIdleCallback' in window) {
-    const id = window.requestIdleCallback(run, { timeout: 4_000 });
-    return () => window.cancelIdleCallback(id);
-  }
-  const id = setTimeout(run, 1_500);
-  return () => clearTimeout(id);
+  const later = () => {
+    timer = window.setTimeout(() => {
+      if ('requestIdleCallback' in window) idle = window.requestIdleCallback(run, { timeout: 4_000 });
+      else run();
+    }, 2_500);
+  };
+  if (document.readyState === 'complete') later();
+  else window.addEventListener('load', later, { once: true });
+  return () => {
+    window.removeEventListener('load', later);
+    clearTimeout(timer);
+    if (idle && 'cancelIdleCallback' in window) window.cancelIdleCallback(idle);
+  };
 }

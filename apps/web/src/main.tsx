@@ -10,6 +10,7 @@ import { AppProvider } from './app/model';
 import { applyParity } from './app/parity';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { installPreloadRecovery } from './app/recovery';
+import { api } from './api/client';
 
 installPreloadRecovery();
 applyParity();
@@ -19,6 +20,9 @@ const queryClient = new QueryClient({
     queries: { staleTime: 15_000, refetchOnWindowFocus: true, retry: 1 },
   },
 });
+
+// The shelf's packs are asked for with the page, not once the Packs screen's own script is in.
+if (location.pathname === '/' || location.pathname.startsWith('/packs')) void queryClient.prefetchQuery({ queryKey: ['packs'], queryFn: () => api.packs() });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

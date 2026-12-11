@@ -42,7 +42,7 @@ export async function drawShareCard(pull: PullView, link: string): Promise<Blob 
   if (!ctx) return null;
   ctx.scale(SCALE, SCALE);
   await document.fonts?.load('700 26px "Inter Tight"').catch(() => undefined);
-  const [photo, mark] = await Promise.all([pull.item.imageUrl ? load(pull.item.imageUrl) : null, load('/img/brand/wordmark-holo@2x.png')]);
+  const [photo, mark] = await Promise.all([pull.item.imageUrl ? load(pull.item.imageUrl) : null, load('/img/brand/wordmark-holo-2x.png')]);
   const tint = RARITY_HEX[pull.rarity].core;
 
   ctx.fillStyle = '#050806';

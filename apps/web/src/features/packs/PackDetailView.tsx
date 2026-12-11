@@ -318,7 +318,6 @@ function PackContent({
         <PackHero detail={detail} paused={paused} />
         <div className="pk-detail-head">
           <h2 ref={headRef} className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
-          {detail.description && <p>{detail.description}</p>}
         </div>
         {buyBar}
       </div>

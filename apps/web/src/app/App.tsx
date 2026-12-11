@@ -229,21 +229,14 @@ function MainTabs() {
       <nav className="tabbar" aria-label="Main">
         {/* The logo goes home (Packs) from anywhere. */}
         <Link to="/packs" className="tabbar-brand" aria-label="Wildcard, home" onClick={tabLook('/packs')}>
+          {/* Lazy: the tab bar hides the logo on a phone, and a hidden lazy image isn't fetched. */}
           <img
             src="/img/brand/lockup-compact-holo.png"
             srcSet="/img/brand/lockup-compact-holo.png 1x, /img/brand/lockup-compact-holo@2x.png 2x, /img/brand/lockup-compact-holo@3x.png 3x"
             alt="Wildcard"
             width={133}
             height={36}
-          />
-          {/* The vanity look (For Her): the kit's lockup in berry and rose gold, since the holo one is drawn for black. */}
-          <img
-            className="tabbar-brand-vanity"
-            src="/img/brand/lockup-compact-vanity.png"
-            srcSet="/img/brand/lockup-compact-vanity.png 1x, /img/brand/lockup-compact-vanity@2x.png 2x, /img/brand/lockup-compact-vanity@3x.png 3x"
-            alt="Wildcard"
-            width={133}
-            height={36}
+            loading="lazy"
           />
         </Link>
         <span ref={capsuleRef} className="tabbar-capsule" aria-hidden="true" />

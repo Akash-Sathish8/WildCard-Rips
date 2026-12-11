@@ -753,12 +753,6 @@
   margin: 0;
   line-height: 39.67px;
 }
-.pk-detail-head p {
-  margin: 0;
-  font-size: var(--text-body);
-  line-height: var(--lh-body);
-  color: var(--text-secondary);
-}
 
 .pk-pool {
   display: flex;

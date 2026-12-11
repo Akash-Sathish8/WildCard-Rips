@@ -378,13 +378,3 @@
     opacity: 0.6;
   }
 }
-
-/* The vanity look (For Her): the kit's lockup in berry and rose gold (lockup-compact-vanity, made from
-   the holo one by tools/images/vanity-lockup.py), since the holo one is drawn for black. */
-.tabbar-brand-vanity,
-:root[data-look='vanity'] .tabbar-brand img:not(.tabbar-brand-vanity) {
-  display: none;
-}
-:root[data-look='vanity'] .tabbar-brand-vanity {
-  display: block;
-}

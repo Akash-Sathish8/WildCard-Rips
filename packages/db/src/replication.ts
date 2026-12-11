@@ -10,7 +10,7 @@
  * fence shows whether the batch did.
  */
 import { randomUUID } from 'node:crypto';
-import { APPLY_TABLE, D1_BOOTSTRAP, LEDGER_BALANCE_DRIFT, LEDGER_UNBALANCED, LIST_GENERATED_TRIGGERS, applyTriggers, dropTrigger, guardTriggers } from './ddl';
+import { APPLY_TABLE, D1_BOOTSTRAP, LEDGER_DELTA_MISMATCH, LEDGER_UNBALANCED, LIST_GENERATED_TRIGGERS, applyTriggers, dropTrigger, guardTriggers } from './ddl';
 
 export interface Statement {
   sql: string;
@@ -121,9 +121,10 @@ export class D1Replicator implements Replicator {
   async ship(chunks: string[]): Promise<void> {
     const body: Statement[] = [
       ...chunks.map((c) => ({ sql: APPLY_INSERT, params: [c] })),
+      // Checked on this commit's rows only (a full re-sum would grow with every sale): see ddl.ts.
+      { sql: `INSERT INTO _guard (ok, why) SELECT 0, 'ledger balance drift' FROM (${LEDGER_DELTA_MISMATCH}) LIMIT 1` },
       { sql: `DELETE FROM _apply` },
       { sql: `INSERT INTO _guard (ok, why) SELECT 0, 'unbalanced ledger transaction' FROM (${LEDGER_UNBALANCED}) LIMIT 1` },
-      { sql: `INSERT INTO _guard (ok, why) SELECT 0, 'ledger balance drift' FROM (${LEDGER_BALANCE_DRIFT}) LIMIT 1` },
       { sql: `DELETE FROM _pending_ledger_tx` },
     ];
     await this.run(body);

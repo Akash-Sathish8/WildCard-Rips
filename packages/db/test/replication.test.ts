@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { inTransaction, migrations, openReplicated, rawAll, schema, verifyAgainstD1, type DbHandle } from '../src/index';
-import { tables } from '../src/ddl';
+import { rowJsonSql, tables } from '../src/ddl';
 import { LedgerUnbalanced, type Db } from '../src/runtime';
 import { NotApplied, ReplicationFatal } from '../src/replication';
 import { testDbFile } from '../src/testing';
@@ -239,6 +239,40 @@ describe('local copy + D1', () => {
     await fails(h.db.update(schema.users).set({ displayName: 'mine' }).where(eq(schema.users.id, u!.id)), /replication drift in users/);
     expect(fatal.length).toBe(1);
     expect(d1.db.prepare(`SELECT display_name FROM users WHERE id = ?`).pluck().get(u!.id)).toBe('tampered');
+    await h.close();
+  });
+
+  it('D1 refuses a commit whose balance change is not the sum of the entries it carries', async () => {
+    const d1 = new FakeD1();
+    const fatal: Error[] = [];
+    const h = await boot(d1, 1, fatal);
+    const { capital, inventory } = await accounts(h.db);
+    // Earlier entries: the per-commit check reads only this commit's rows.
+    for (let i = 0; i < 40; i++) await post(h.db, inventory.id, capital.id, 1n);
+    const accountsTable = T.find((t) => t.name === 'ledger_accounts')!;
+    const rowOf = (id: string) => JSON.parse(d1.db.prepare(`SELECT ${rowJsonSql(accountsTable)} FROM ledger_accounts WHERE id = ?`).pluck().get(id) as string) as Record<string, unknown>;
+    const before = rowOf(inventory.id);
+    const after = { ...before, balance: Number(before.balance) + 5 };
+    const image = JSON.stringify([{ s: 1, t: 'ledger_accounts', o: 'U', k: { id: inventory.id }, b: before, a: after }]);
+    await fails(h.replicator.ship([image]), /refused a commit/);
+    expect(rowOf(inventory.id).balance).toBe(40);
+    await h.close();
+  });
+
+  it('the daily check re-sums every ledger account in D1', async () => {
+    const d1 = new FakeD1();
+    const h = await boot(d1);
+    const { capital, inventory } = await accounts(h.db);
+    await post(h.db, inventory.id, capital.id, 7n);
+    expect(await verifyAgainstD1(h.runtime, d1)).toMatchObject({ ok: true });
+    // A balance changed behind both copies' backs, the same way on each: rows still hash equal.
+    for (const db of [d1.db, h.runtime.writer]) {
+      db.exec(`DROP TRIGGER IF EXISTS _g_ledger_accounts_guard_balance`);
+      db.prepare(`UPDATE ledger_accounts SET balance = 8 WHERE id = ?`).run(inventory.id);
+    }
+    const report = await verifyAgainstD1(h.runtime, d1);
+    expect(report.ok).toBe(false);
+    expect(report.mismatches[0]!.table).toMatch(/ledger_accounts.balance/);
     await h.close();
   });
 

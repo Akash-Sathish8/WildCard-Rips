@@ -117,10 +117,34 @@ export const LEDGER_UNBALANCED = `SELECT p.tx_id AS tx_id FROM _pending_ledger_t
   WHERE (SELECT count(*) FROM ledger_entries e WHERE e.transaction_id = p.tx_id) < 2
      OR (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e WHERE e.transaction_id = p.tx_id) <> 0`;
 
-/** Accounts touched in this commit whose balance isn't the sum of their entries. */
+/**
+ * Accounts touched in this commit whose balance isn't the sum of their entries. Re-sums every entry
+ * an account has ever had, so it grows with history: the daily check only (verify.ts), never per commit.
+ */
 export const LEDGER_BALANCE_DRIFT = `SELECT a.id AS account_id FROM ledger_accounts a
   WHERE a.id IN (SELECT e.account_id FROM ledger_entries e WHERE e.transaction_id IN (SELECT tx_id FROM _pending_ledger_tx))
     AND a.balance <> (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e WHERE e.account_id = a.id)`;
+
+/** Every account whose balance isn't the sum of all its entries (boot and the daily check). */
+export const LEDGER_FULL_DRIFT = `SELECT a.id AS id FROM ledger_accounts a
+  WHERE a.balance <> (SELECT coalesce(sum(e.amount), 0) FROM ledger_entries e WHERE e.account_id = a.id) LIMIT 10`;
+
+/**
+ * The per-commit balance check in D1, read from the commit's own row images in `_apply` (before
+ * they are cleared): for every account, the balance change the commit carries must equal the sum
+ * of the entries it adds. Costs only the rows in the commit. With the apply triggers refusing any
+ * row whose before-image doesn't match D1, a balance that was right stays right (the daily
+ * LEDGER_BALANCE_DRIFT re-check covers the start).
+ */
+export const LEDGER_DELTA_MISMATCH = `SELECT acct FROM (
+    SELECT json_extract(coalesce(new, old), '$.id') AS acct,
+           coalesce(json_extract(new, '$.balance'), 0) - coalesce(json_extract(old, '$.balance'), 0) AS d
+      FROM _apply WHERE tbl = 'ledger_accounts'
+    UNION ALL
+    SELECT json_extract(coalesce(new, old), '$.account_id'),
+           coalesce(json_extract(old, '$.amount'), 0) - coalesce(json_extract(new, '$.amount'), 0)
+      FROM _apply WHERE tbl = 'ledger_entries'
+  ) GROUP BY acct HAVING sum(d) <> 0`;
 
 // ---------------------------------------------------------------------------------------------
 // D1 (and its test stand-in): applying row images

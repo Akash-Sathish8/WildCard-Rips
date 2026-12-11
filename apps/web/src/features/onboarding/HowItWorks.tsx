@@ -332,10 +332,10 @@ function ReceiptArt() {
 /** The three things you can do with a pull. */
 function ChoicesArt() {
   const choices: { title: string; detail: string; Icon: typeof CabinetFill; tint: string }[] = [
-    // The kit's colours for each outcome's badge: Vaulted green, Sold Back ice, Shipped volt.
-    { title: 'Keep', detail: 'Stored in your collection', Icon: CabinetFill, tint: 'var(--accent)' },
-    { title: 'Sell back', detail: 'Instant credit', Icon: UturnCircleFill, tint: 'var(--ice)' },
-    { title: 'Ship it', detail: 'Sent to your door', Icon: ShippingBoxFill, tint: 'var(--volt)' },
+    // Plain white icons (minimal pass): colour stays an accent elsewhere.
+    { title: 'Keep', detail: 'Stored in your collection', Icon: CabinetFill, tint: 'var(--text-primary)' },
+    { title: 'Sell back', detail: 'Instant credit', Icon: UturnCircleFill, tint: 'var(--text-primary)' },
+    { title: 'Ship it', detail: 'Sent to your door', Icon: ShippingBoxFill, tint: 'var(--text-primary)' },
   ];
   return (
     <div className="hiw-card-wrap">

@@ -42,6 +42,11 @@ struct ItemFrontCard: View {
                 // Stage
                 ZStack {
                     LinearGradient(colors: [Color(hex: 0x1C1C20), Color(hex: 0x0C0C0E)], startPoint: .top, endPoint: .bottom)
+                    // A neutral pool of light under the item, so a black bottle or bag never sinks into the stage.
+                    RadialGradient(
+                        colors: [Color.white.opacity(0.14), Color.white.opacity(0)],
+                        center: UnitPoint(x: 0.5 + tilt.width * 0.06, y: 0.60), startRadius: 0, endRadius: w * 0.55
+                    )
                     RadialGradient(
                         colors: [tint.opacity(0.30), tint.opacity(0.06), .clear],
                         center: UnitPoint(x: 0.5 + tilt.width * 0.06, y: 0.62), startRadius: 0, endRadius: w * 0.62
@@ -63,15 +68,13 @@ struct ItemFrontCard: View {
                 .overlay(alignment: .topLeading) {
                     if let badge = item.display.highlight {
                         // Scales with the card, but never below a legible 9pt on a grid-sized card.
-                        Text(badge.uppercased())
-                            .font(.system(size: max(w * 0.036, 9), weight: .semibold))
-                            .tracking(max(w * 0.004, 0.6))
+                        Text(badge)
+                            .font(.system(size: max(w * 0.04, 9), weight: .medium))
                             .lineLimit(1)
                             .foregroundStyle(rarity.highlight)
                             .padding(.horizontal, w * 0.03)
                             .padding(.vertical, w * 0.014)
                             .background(rarity.color.opacity(0.16), in: .capsule)
-                            .overlay { Capsule().strokeBorder(rarity.color.opacity(0.35), lineWidth: 0.75) }
                             .padding(w * 0.05)
                     }
                 }
@@ -81,7 +84,7 @@ struct ItemFrontCard: View {
                     Text((item.display.brand ?? "").uppercased())
                         .font(.system(size: w * 0.04, weight: .semibold))
                         .tracking(w * 0.008)
-                        .foregroundStyle(Color(hex: 0xA7B3AC))
+                        .foregroundStyle(Color(hex: 0xA1A1AA))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Text(item.display.name)
@@ -91,7 +94,7 @@ struct ItemFrontCard: View {
                         .minimumScaleFactor(0.55)
                     Text(item.display.detail ?? "")
                         .font(.system(size: w * 0.038, weight: .medium))
-                        .foregroundStyle(Color(hex: 0xA7B3AC))
+                        .foregroundStyle(Color(hex: 0xA1A1AA))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
@@ -99,8 +102,8 @@ struct ItemFrontCard: View {
                 .padding(.top, h * 0.028)
                 .padding(.bottom, h * 0.032)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // The kit's surface with bone and muted type: no white or cream panels (kit rule).
-                .background(Color(hex: 0x111A15))
+                // A graphite label with white and grey type (web: ItemFrontCard).
+                .background(Color(hex: 0x161618))
                 .overlay(alignment: .top) { Rectangle().fill(rarity.color).frame(height: max(h * 0.006, 2)) }
             }
             .clipShape(.rect(cornerRadius: CardMetrics.corner, style: .continuous))

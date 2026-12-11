@@ -268,7 +268,8 @@ private struct ShipmentThumb: View {
 
     var body: some View {
         ZStack {
-            Color(hex: 0x16161A)
+            Theme.surfacePressed
+            RadialGradient(colors: [.white.opacity(0.14), .white.opacity(0)], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 30)
             if let image {
                 Image(uiImage: image).resizable().interpolation(.high).scaledToFit().padding(.vertical, 4)
             } else {

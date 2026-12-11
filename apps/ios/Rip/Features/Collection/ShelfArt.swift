@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The shelves' materials: boards in the kit's Deep Vault, Surface and Line tones under a mint
-/// lamp, on the brand's near-black wall (the app is dark only; the kit bans brown and gold).
+/// The shelves' materials (minimal, 12/11): graphite boards on a black wall, lit in plain white.
+/// Web: features/collection/ShelfArt.tsx SHELF_DARK (same values).
 struct ShelfPalette {
     let wallTop: Color
     let wallBottom: Color
@@ -28,14 +28,14 @@ struct ShelfPalette {
     let wallText: Color
 
     static let dark = ShelfPalette(
-        wallTop: Color(hex: 0x0A110D), wallBottom: Color(hex: 0x050806), wallLight: Theme.mint,
-        // Deep Vault at the wall, rising to Line toward you; the front edge Line into Surface.
-        topBack: Color(hex: 0x0B2216), topFront: Color(hex: 0x1E2E25), gloss: Theme.mint.opacity(0.10),
-        edgeTop: Color(hex: 0x1E2E25), edgeBottom: Color(hex: 0x111A15), edgeHighlight: Theme.mint.opacity(0.35),
+        wallTop: Color(hex: 0x111112), wallBottom: Color(hex: 0x000000), wallLight: Color.white,
+        // Graphite at the wall, a step lighter toward you; the front edge the same two steps.
+        topBack: Color(hex: 0x1C1C1E), topFront: Color(hex: 0x2C2C2E), gloss: Color.white.opacity(0.12),
+        edgeTop: Color(hex: 0x2C2C2E), edgeBottom: Color(hex: 0x1C1C1E), edgeHighlight: Color.white.opacity(0.22),
         underShelf: Color.black.opacity(0.6),
-        grainDark: Color(hex: 0x050806, opacity: 0.30), grainLight: Theme.mint.opacity(0.04),
-        seam: Color(hex: 0x050806, opacity: 0.6),
-        contact: Color.black.opacity(0.55), reflection: 0.24, wallText: Theme.textSecondary
+        grainDark: Color(hex: 0x000000, opacity: 0.22), grainLight: Color.white.opacity(0.03),
+        seam: Color(hex: 0x000000, opacity: 0.6),
+        contact: Color.black.opacity(0.55), reflection: 0.2, wallText: Theme.textSecondary
     )
 
 }
@@ -47,7 +47,7 @@ struct ShelfWall: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [palette.wallTop, palette.wallBottom], startPoint: .top, endPoint: .bottom)
-            // A lamp above: a mint pool on the wall that fades into the room.
+            // A lamp above: a white pool on the wall that fades into the room.
             GeometryReader { geo in
                 RadialGradient(
                     colors: [palette.wallLight.opacity(0.14), palette.wallLight.opacity(0.04), .clear],

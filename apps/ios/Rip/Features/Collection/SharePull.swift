@@ -96,13 +96,12 @@ struct SharePullCard: View {
                     .scaledToFit()
                     .frame(height: 22)
                 Spacer()
-                Text(pull.rarity.label.uppercased())
-                    .font(.system(size: 12, weight: .bold))
-                    .tracking(1.4)
+                Text(pull.rarity.label)
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(tint)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .overlay { Capsule().strokeBorder(tint.opacity(0.7)) }
+                    .background(tint.opacity(0.16), in: .capsule)
             }
             .padding(.horizontal, 24)
             .padding(.top, 24)
@@ -128,7 +127,7 @@ struct SharePullCard: View {
                         .foregroundStyle(Theme.stageSecondary)
                 }
                 Text(pull.item.display.name)
-                    .font(Font(Brand.displayFont(26)))
+                    .font(.system(size: 26, weight: .medium))
                     .foregroundStyle(Theme.stageText)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -151,6 +150,8 @@ struct SharePullCard: View {
                 Theme.stage
                 // The rarity's light behind the bottle, fading out well before the edges.
                 RadialGradient(colors: [tint.opacity(0.42), tint.opacity(0.08), .clear], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 200)
+                // A neutral light under the item, so a black bottle doesn't sink into the card.
+                RadialGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0)], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 0, endRadius: 150)
             }
         }
         .environment(\.colorScheme, .dark)

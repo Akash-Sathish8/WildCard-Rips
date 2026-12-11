@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// First-run hero: the kit's Holo logo (the tilted Vault Card) on black, in a pool of the brand
-/// green, as on ripwildcard.com's hero. Two ghost cards (K, A) stand behind it; the logo floats a
+/// First-run hero: the kit's Holo logo (the tilted Vault Card) on black, in a soft pool of white
+/// light, as on ripwildcard.com's hero. Two ghost cards (K, A) stand behind it; the logo floats a
 /// few points. Reduce Motion holds it still. The logo is used as the kit asks: its own tilt, no
 /// added shadow, glow or turn. Web: features/auth/BrandHero.tsx.
 struct BrandHero: View {
@@ -14,7 +14,7 @@ struct BrandHero: View {
             let logoH = h * 0.64 / 0.89
             let ghostH = h * 0.48
             ZStack {
-                // A pool of green light behind the card.
+                // A pool of white light behind the card.
                 RadialGradient(colors: [Brand.accent.opacity(0.16), Brand.accent.opacity(0.05), .clear],
                                center: .center, startRadius: 0, endRadius: max(geo.size.width, h) * 0.62)
                     .padding(-h * 0.35)
@@ -45,14 +45,14 @@ struct BrandHero: View {
 
     private func ghost(_ letter: String, height: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .fill(LinearGradient(colors: [Color(hex: 0x0F1A14), Color(hex: 0x08100C)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .fill(LinearGradient(colors: [Theme.surfaceRaised, Color(hex: 0x0E0E0F)], startPoint: .topLeading, endPoint: .bottomTrailing))
             .overlay {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(Brand.accent.opacity(0.2), lineWidth: 2)
             }
             .overlay {
                 Text(letter)
-                    .font(Font(Brand.displayFont(height * 0.3)))
+                    .font(.system(size: height * 0.3, weight: .medium))
                     .foregroundStyle(Brand.accent.opacity(0.26))
             }
             .frame(width: height * 5 / 6.3, height: height)

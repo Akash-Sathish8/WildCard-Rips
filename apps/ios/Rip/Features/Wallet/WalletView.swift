@@ -433,7 +433,7 @@ struct DepositSheet: View {
                         .overlay {
                             // One ring that slides to the picked amount, like the volatility thumb.
                             if amount.value == p && custom.isEmpty {
-                                RoundedRectangle(cornerRadius: Theme.radiusSmall + 2, style: .continuous).strokeBorder(Theme.positive, lineWidth: 1.5)
+                                Capsule().strokeBorder(Theme.textPrimary, lineWidth: 1.5)
                                     .matchedGeometryEffect(id: "preset-ring", in: presetRing)
                             }
                         }

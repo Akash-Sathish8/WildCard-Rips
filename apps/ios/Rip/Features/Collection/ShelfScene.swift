@@ -119,6 +119,22 @@ private struct ShelfBottle<Entry: ShelfEntry>: View {
     var body: some View {
         Button(action: action) {
             ItemVisual(item: pull.item, reflection: palette.reflection, drawnWhileLoading: false)
+                .background {
+                    // A soft light behind each item, so dark glass and black leather don't sink
+                    // into the wall (web: .shelf-bottle::before).
+                    GeometryReader { geo in
+                        let w = geo.size.width * 1.24
+                        let h = geo.size.height * 0.96
+                        EllipticalGradient(stops: [
+                            .init(color: .white.opacity(0.12), location: 0),
+                            .init(color: .white.opacity(0.04), location: 0.55),
+                            .init(color: .white.opacity(0), location: 1),
+                        ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
+                            .frame(width: w, height: h)
+                            .position(x: geo.size.width / 2, y: geo.size.height * 0.08 + h / 2)
+                    }
+                    .allowsHitTesting(false)
+                }
                 .background(alignment: .bottom) {
                     // Where the glass meets the board.
                     GeometryReader { geo in

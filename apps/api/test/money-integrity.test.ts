@@ -219,6 +219,20 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await releaseHold(ctx, OPS, u.id);
   });
 
+  it('a refund in the dashboard-made webhook shape (payment.id, bare amount) is reversed too; an unmatched one alerts', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_L1');
+    alerts.length = 0;
+    await whopWebhook('refund.created', { id: 'rf_l', payment: { id: 'pay_L1' }, status: 'succeeded', amount: 10 });
+    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    expect(await balance(u)).toBe(1500n);
+    alerts.length = 0;
+    await whopWebhook('refund.created', { id: 'rf_x', payment: { id: 'pay_nobody' }, status: 'succeeded', amount: 10 });
+    expect(codes()).toEqual(['REFUND_UNMATCHED']);
+    await releaseHold(ctx, OPS, u.id);
+    await expectBalancedBooks();
+  });
+
   it('our own refund of a second payment is not reversed, and a retried webhook neither refunds again nor alerts again (#36)', async () => {
     const u = await newUser();
     const depositId = await credited(u, 'pay_B100');

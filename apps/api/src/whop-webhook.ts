@@ -84,10 +84,22 @@ export async function handleWhopEvent(
 
   if (type === 'refund.created' || type === 'refund.updated') {
     if (d.status && d.status !== 'succeeded') return;
-    const dep = await depositByPayment(ctx, d.payment_id);
-    if (!dep || dep.status !== 'succeeded') return;
+    // Newer API versions send payment_id; webhooks made in the dashboard (older shape) nest it as payment.id.
+    const paymentId = d.payment_id ?? d.payment?.id ?? null;
+    const dep = await depositByPayment(ctx, paymentId);
+    if (!dep || dep.status !== 'succeeded') {
+      if (!(await isOwnRefund(ctx, 'whop', [d.id, paymentId]))) {
+        await ctx.alerts.send({
+          severity: 'warning',
+          code: 'REFUND_UNMATCHED',
+          message: 'Whop: a refund went through that matches no credited deposit. Check it in the Whop dashboard.',
+          data: { refundId: d.id ?? null, paymentId, depositId: dep?.id ?? null, depositStatus: dep?.status ?? null },
+        });
+      }
+      return;
+    }
     // Our own refunds (a second payment for one deposit, a deleted account) never touch the credited payment.
-    if (await isOwnRefund(ctx, 'whop', [d.id, d.payment_id])) {
+    if (await isOwnRefund(ctx, 'whop', [d.id, paymentId])) {
       log.info({ type, depositId: dep.id }, 'whop refund we sent ourselves');
       return;
     }

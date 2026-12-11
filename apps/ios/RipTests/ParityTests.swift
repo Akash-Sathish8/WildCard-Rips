@@ -67,7 +67,14 @@ import Testing
     }
 
     @Test func offerCaptionWithoutAWindow() {
-        #expect(Rules.sellOfferCaption(bps: 10_000, nextBps: nil, remaining: nil) == "100% of market value")
+        #expect(Rules.sellOfferCaption(bps: 10_000, nextBps: nil, remaining: nil) == "100% of value")
+        #expect(Rules.sellOfferCaption(bps: 8_000, nextBps: nil, remaining: nil) == "80% of value")
+    }
+
+    @Test func offerCaptionInEachWindow() {
+        #expect(Rules.sellOfferCaption(bps: 10_000, nextBps: 9_000, remaining: 102) == "Full value for 1:42 · then 90%")
+        #expect(Rules.sellOfferCaption(bps: 9_000, nextBps: 8_000, remaining: 23 * 3600 + 5 * 60 + 30) == "90% of value for 23h 5m · then 80%")
+        #expect(Rules.sellOfferCaption(bps: 9_000, nextBps: 8_000, remaining: 20) == "90% of value for 1m · then 80%")
     }
 }
 

@@ -211,7 +211,7 @@ struct CollectionItemSheet: View {
                     if let error { Text(error).font(.ripFootnote).foregroundStyle(Theme.negative) }
 
                     VStack(spacing: 10) {
-                        Text("Sell back for \(Ratio.percent(bps: pull.buyback.bps, decimals: 0)) of the value when you pulled it. Shipping is free on \(app.noun(for: pull.item.categoryId).many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Rules.shippingFee.formatted).")
+                        Text("Sell back: \(Rules.sellBackSchedule) Shipping is free on \(app.noun(for: pull.item.categoryId).many) worth \(Shipping.freeFrom.formattedCompact)+, otherwise \(Rules.shippingFee.formatted).")
                             .font(.ripFootnote).foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
@@ -247,8 +247,21 @@ struct CollectionItemSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 (typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))) {
                     // The money button gets the room; Ship it takes what its label needs.
-                    Button("Sell back \(pull.buyback.offerCents.formatted)") { Task { await sell() } }
+                    Button { Task { await sell() } } label: {
+                        VStack(spacing: 1) {
+                            Text("Sell back \(pull.buyback.offerCents.formatted)")
+                            if pull.buyback.available {
+                                // The rate it pays right now, kept current (a clock in the full-value minutes).
+                                TimelineView(.periodic(from: .now, by: pull.buyback.bps == 10_000 ? 1 : 30)) { context in
+                                    Text(Rules.sellOfferCaption(bps: pull.buyback.bps, nextBps: pull.buyback.nextBps,
+                                                                remaining: pull.buyback.nextChangeAt.map { max(0, $0.timeIntervalSince(context.date)) }))
+                                        .font(.ripCaption).textCase(nil).tracking(0).monospacedDigit().opacity(0.7)
+                                }
+                            }
+                        }
+                    }
                         .buttonStyle(.primary(loading: selling))
+                        .accessibilityLabel("Sell back for \(pull.buyback.offerCents.formatted)")
                         .disabled(!pull.buyback.available || selling)
                     Button { shipping = true } label: { Text("Ship it").padding(.horizontal, typeSize < .xxLarge ? 18 : 0) }
                         .buttonStyle(.secondary)

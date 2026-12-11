@@ -63,16 +63,23 @@ export const isValidPostalCode = (s: string): boolean => /^\d{5}(-\d{4})?$/.test
 /** The full-value window the Sell button's light band drains over (the server's 2 minutes). */
 export const FULL_VALUE_WINDOW_SECONDS = 120;
 
-/** DecisionPanel.caption: "Full value for 1:42 · then 90%", "90% for 23h 5m · then 80%", "80% of market value". */
+/**
+ * The sell-back rate, said on the Sell button (the rip's panel and the collection): "Full value
+ * for 1:42 · then 90%", "90% of value for 23h 5m · then 80%", "80% of value". The rate is of the
+ * value at pull (the server's schedule: 100% for 2 minutes, 90% until 24 hours, then 80%).
+ */
 export function sellOfferCaption(bps: number, nextBps: number | null, remainingSeconds: number | null): string {
   const pct = percentFromBps(bps, 0);
-  if (remainingSeconds === null || nextBps === null) return `${pct} of market value`;
+  if (remainingSeconds === null || nextBps === null) return `${pct} of value`;
   if (remainingSeconds <= 0) return 'Offer updating…';
   const s = Math.ceil(remainingSeconds);
-  const time = s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-  const lead = bps === 10_000 ? 'Full value' : pct;
-  return `${lead} for ${time} · then ${percentFromBps(nextBps, 0)}`;
+  if (bps === 10_000) return `Full value for ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · then ${percentFromBps(nextBps, 0)}`;
+  const time = s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.max(1, Math.ceil(s / 60))}m`;
+  return `${pct} of value for ${time} · then ${percentFromBps(nextBps, 0)}`;
 }
+
+/** The whole schedule in one line, for the explainers (collection, terms, help). */
+export const SELL_BACK_SCHEDULE = 'Full value for 2 minutes after the pull, 90% for 24 hours, then 80% of the value at pull.';
 
 /** Shipping is free on bottles worth this much or more (the server decides; this is the label). */
 export const FREE_SHIPPING_FROM_CENTS = 10_000n;

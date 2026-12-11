@@ -132,7 +132,7 @@ struct SharePullCard: View {
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
-                Text("\(pull.item.fmvCents.formatted) market value · from a \(pull.packName) pack")
+                Text("\(pull.item.fmvCents.formatted) retail value · from a \(pull.packName) pack")
                     .font(.system(size: 13, weight: .medium).monospacedDigit())
                     .foregroundStyle(Theme.stageSecondary)
             }

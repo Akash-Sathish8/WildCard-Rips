@@ -36,7 +36,7 @@ struct DecisionPanel: View {
 
     var body: some View {
         // Actions stay pinned; at large text sizes the item details scroll above them, and the
-        // market value stays pinned with the actions, so the number is always on screen.
+        // retail value stays pinned with the actions, so the number is always on screen.
         VStack(alignment: .leading, spacing: 18) {
             ViewThatFits(in: .vertical) {
                 VStack(alignment: .leading, spacing: 16) {
@@ -190,7 +190,7 @@ struct DecisionPanel: View {
         let won = delta.value >= 0
         return AdaptiveStack(horizontalAlignment: .leading, verticalAlignment: .lastTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Market value").font(.ripCaption).foregroundStyle(Theme.stageSecondary)
+                Text("Retail value").font(.ripCaption).foregroundStyle(Theme.stageSecondary)
                 // The final figure holds the space; the running one is drawn over it.
                 Text(pull.fmvAtRevealCents.formatted)
                     .font(.system(.title, design: .default).weight(.semibold).monospacedDigit())

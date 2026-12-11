@@ -185,7 +185,7 @@ struct CollectionItemSheet: View {
                         .padding(.top, 8)
                     statusRow
                     HStack {
-                        StatView(label: "Market value", value: pull.item.fmvCents.formatted)
+                        StatView(label: "Retail value", value: pull.item.fmvCents.formatted)
                         StatView(label: "Value at pull", value: pull.fmvAtRevealCents.formatted)
                     }
                     .padding(16)

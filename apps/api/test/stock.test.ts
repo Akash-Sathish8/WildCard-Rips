@@ -80,7 +80,7 @@ describe('ops catalog:stock', () => {
     await handle.db.delete(schema.poolEntries).where(inArray(schema.poolEntries.id, entries.filter((e) => e.key === a).map((e) => e.id)));
 
     out.length = 0;
-    await ops['catalog:restock']!(['--packs', pack!.slug]);
+    await ops['catalog:restock']!(['--packs', pack!.slug, '--images', 'https://img.example.com/bottles']);
     expect(out.at(-1)).toMatch(/^1 pack\(s\) restocked with \d+ units\.$/);
     const active = async (key: string) =>
       (
@@ -102,7 +102,7 @@ describe('ops catalog:stock', () => {
     expect(await active(b!)).toBe(0);
 
     out.length = 0;
-    await ops['catalog:restock']!(['--packs', pack!.slug]);
+    await ops['catalog:restock']!(['--packs', pack!.slug, '--images', 'https://img.example.com/bottles']);
     expect(out.at(-1)).toBe('0 pack(s) restocked with 0 units.');
   });
 });

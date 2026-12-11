@@ -37,6 +37,8 @@
  *   deposit:reverse <depositId> <reason...>  take a credited deposit back (refund/chargeback found by hand):
  *                                            out of the balance, the rest owed; holds the user
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
+ *   catalog:restock --images <base> [--packs a,b] [--dry-run]  add catalog products packs on sale lack, sync descriptions, re-solve
+ *   pool:remove --keys <file> <reason...>      take products out of every pack for good (never restored), re-solve
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
  *   catalog:photos [--images <https base>] [--dry-run]
  *                                             point every catalog item at its current photo in docs/bottle-images.json
@@ -523,6 +525,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const imageBaseUrl = at >= 0 ? args[at + 1] : process.env.IMAGE_BASE_URL;
       const si = args.indexOf('--packs');
       const slugs = si >= 0 ? args[si + 1]?.split(',').filter(Boolean) : undefined;
+      if (!imageBaseUrl && env.NODE_ENV === 'production' && !args.includes('--dry-run')) {
+        throw new Error('Pass --images <base URL> (e.g. https://img.ripwildcard.com/bottles): new stock would have no photos');
+      }
       const report = await restockCatalogPacks(ctx, await adminActor(), {
         imageBaseUrl,
         hidePlaceholderCredit: env.NODE_ENV === 'production',

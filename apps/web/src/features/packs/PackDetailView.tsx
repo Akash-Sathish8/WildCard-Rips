@@ -212,7 +212,6 @@ export default function PackDetailView() {
               rippable={rippable}
               affordable={affordable}
               signedIn={app.phase !== 'signedOut'}
-              payAmount={payAmount}
               onOpen={() => rip(openRip)}
               onPay={() => rip(() => setPaying(true))}
             />
@@ -472,7 +471,6 @@ function BuyBar({
   rippable,
   affordable,
   signedIn,
-  payAmount,
   onOpen,
   onPay,
 }: {
@@ -482,7 +480,6 @@ function BuyBar({
   affordable: boolean;
   /** Signed out: no balance to compare, just Rip pack (which asks for an account). */
   signedIn: boolean;
-  payAmount: Cents;
   onOpen: () => void;
   onPay: () => void;
 }) {

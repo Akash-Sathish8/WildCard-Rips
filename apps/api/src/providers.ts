@@ -241,11 +241,32 @@ export const noPayments: PaymentsProvider = {
  * Logs every alert and emails warnings and critical ones (reports, shipments, withdrawals,
  * payment problems) to the team. Email failures never break the caller.
  */
-export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch): AlertSink {
+/** Alert emails per rolling hour before the rest are logged only: they share Resend's quota with sign-in codes. */
+export const ALERT_EMAILS_PER_HOUR = 40;
+
+export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now): AlertSink {
+  let sentAt: number[] = [];
+  let suppressed = 0;
+  let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
   return {
     async send(alert) {
       consoleAlerts.send(alert);
       if (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') return;
+      // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
+      const t = now();
+      sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
+      if (sentAt.length >= ALERT_EMAILS_PER_HOUR) {
+        suppressed++;
+        if (t - suppressionNoticeAt < 60 * 60_000) return;
+        suppressionNoticeAt = t;
+        alert = {
+          severity: 'critical',
+          code: 'ALERTS_SUPPRESSED',
+          message: `More than ${ALERT_EMAILS_PER_HOUR} alerts in an hour: further alert emails are paused for the hour (still in the API logs). Latest: ${alert.code}: ${alert.message}`,
+          data: { suppressedSoFar: suppressed },
+        };
+      }
+      sentAt.push(t);
       try {
         await doFetch('https://api.resend.com/emails', {
           method: 'POST',

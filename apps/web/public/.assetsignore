@@ -1,0 +1,2 @@
+# Not served: source maps stay in the build output for local debugging only.
+*.map

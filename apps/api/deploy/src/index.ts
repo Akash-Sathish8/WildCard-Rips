@@ -294,15 +294,47 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    const res = await api(env).fetch(new Request('https://api/health/ready', { headers: { 'x-origin-secret': env.ORIGIN_SECRET } }));
-    if (!res.ok) throw new Error(`health/ready answered ${res.status}`);
-    if (env.JOB_SECRET) {
-      // Answers at once; the container runs the tick in the background.
-      const tick = await api(env).fetch(
-        new Request('https://api/internal/jobs/tick', { method: 'POST', headers: { 'x-origin-secret': env.ORIGIN_SECRET, 'x-job-secret': env.JOB_SECRET } }),
-      );
-      await tick.body?.cancel();
-      if (tick.status !== 202) throw new Error(`jobs/tick answered ${tick.status}`);
+    try {
+      await tick(env);
+    } catch (err) {
+      // The uptime alarm: the API itself can't email when it is the thing that's down.
+      await notifyDown(env, err instanceof Error ? err.message : String(err));
+      throw err;
     }
   },
 } satisfies ExportedHandler<Env>;
+
+/** Email ops that the API (or the site) is down, at most once every 30 minutes per Cloudflare location. */
+async function notifyDown(env: Env, reason: string): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.ALERT_EMAIL || !env.EMAIL_FROM) return;
+  const marker = new Request('https://api.ripwildcard.com/__alerts/down-notified');
+  const cache = caches.default;
+  if (await cache.match(marker)) return;
+  await cache.put(marker, new Response('1', { headers: { 'cache-control': 'max-age=1800' } }));
+  await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      from: env.EMAIL_FROM,
+      to: [env.ALERT_EMAIL],
+      subject: `[Wildcard critical] DOWN: ${reason}`.slice(0, 200),
+      text: `The 5-minute check failed: ${reason}\n\nCheck https://api.ripwildcard.com/health/ready and https://ripwildcard.com, then Workers Logs for wildcard-api. Never wrangler rollback the API; roll forward (TODO.md "Deploying").`,
+    }),
+  }).catch(() => undefined);
+}
+
+async function tick(env: Env): Promise<void> {
+  const res = await api(env).fetch(new Request('https://api/health/ready', { headers: { 'x-origin-secret': env.ORIGIN_SECRET } }));
+  if (!res.ok) throw new Error(`api health/ready answered ${res.status}`);
+  await res.body?.cancel();
+  const site = await fetch('https://ripwildcard.com/', { method: 'HEAD' }).catch((err: unknown) => err);
+  if (!(site instanceof Response) || !site.ok) throw new Error(`ripwildcard.com answered ${site instanceof Response ? site.status : String(site)}`);
+  if (env.JOB_SECRET) {
+    // Answers at once; the container runs the tick in the background.
+    const jobs = await api(env).fetch(
+      new Request('https://api/internal/jobs/tick', { method: 'POST', headers: { 'x-origin-secret': env.ORIGIN_SECRET, 'x-job-secret': env.JOB_SECRET } }),
+    );
+    await jobs.body?.cancel();
+    if (jobs.status !== 202) throw new Error(`jobs/tick answered ${jobs.status}`);
+  }
+}

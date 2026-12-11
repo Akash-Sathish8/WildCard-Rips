@@ -11,6 +11,7 @@ import {
   checkLedgerInvariants,
   createPack,
   ensureSystemAccounts,
+  holdUser,
   intakeItem,
   markShipmentShipped,
   setKycStatus,
@@ -373,6 +374,26 @@ describe('Withdrawals', () => {
     expect(await balance(open, token)).toBe('3000');
     payoutMode.next = 'ok';
     expect(await retryWithdrawalPayouts(later, testPayouts, log)).toBe(0);
+  });
+
+  it('a waiting payout is not sent once the player is put on hold (refund, chargeback, ops hold)', async () => {
+    const token = await signIn(open);
+    await completeProfile(open, token);
+    await deposit(open, token, 5000);
+    const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
+    await setKycStatus(ctx, userId, 'verified', 'test');
+    await handle.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, userId));
+    await open.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '011000015', accountNumber: '55554444', accountType: 'savings' } });
+    payoutMode.next = 'down';
+    const waiting = (await open.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '2000' } })).json().withdrawal;
+    expect(waiting.status).toBe('requested');
+    payoutMode.next = 'ok';
+    await holdUser(ctx, { type: 'system', name: 'test' }, userId, 'chargeback');
+    const later = { ...ctx, now: () => new Date(Date.now() + 2 * 60_000) };
+    const before = sent.length;
+    expect(await retryWithdrawalPayouts(later, testPayouts, log)).toBe(0);
+    expect(sent.length).toBe(before);
+    expect((await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, waiting.id)))[0]!.status).toBe('requested');
   });
 
   it('check routing numbers by their check digit', () => {

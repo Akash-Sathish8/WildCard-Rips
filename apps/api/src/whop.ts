@@ -352,36 +352,48 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         if (p.status === 'failed' || p.status === 'denied' || p.status === 'canceled') throw new PayoutRefused(`payout ${p.id} is ${p.status}`);
         return { reference: p.id };
       };
+      // A retry after an unclear answer: the payout may already exist. Never send a second one. This
+      // lookup is the guard (each attempt uses a new quote, so a new idempotency key): it fails closed,
+      // and its own errors only ever mean "try again later", never "refused".
+      const listed = await call<{ data?: { id?: string; status?: string; metadata?: Record<string, unknown> | null }[]; page_info?: { has_next_page?: boolean } }>(
+        'GET',
+        `/payouts?account_id=${acct}&payout_method_id=${encodeURIComponent(account.token)}&first=100`,
+      ).catch((err: unknown) => {
+        throw new Error(`could not list earlier Whop payouts: ${err instanceof Error ? err.message : String(err)}`);
+      });
+      const earlier = (listed.data ?? []).find((p) => p.metadata?.withdrawal_id === withdrawalId);
+      if (earlier) return settle(earlier);
+      if (listed.page_info?.has_next_page) throw new Error('too many payouts on this bank to rule out an earlier one; not sending (ops: check Whop)');
+      // Whop pays out of settled money only: short of it, the withdrawal waits (in progress) for the next
+      // tick. A balance Whop won't show doesn't block it: Whop's own answer decides.
+      const available = await availableCents().catch(() => null);
+      if (available !== null && available < amount) throw new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`);
       try {
-        // A retry after an unclear answer: the payout may already exist. Never send a second one.
-        const { data } = await call<{ data?: { id?: string; status?: string; metadata?: Record<string, unknown> | null }[] }>(
-          'GET',
-          `/payouts?account_id=${acct}&payout_method_id=${encodeURIComponent(account.token)}&source=api&first=50`,
-        );
-        const earlier = (data ?? []).find((p) => p.metadata?.withdrawal_id === withdrawalId);
-        if (earlier) return settle(earlier);
-        // Whop pays out of settled money only: short of it, the withdrawal waits (in progress) for the next
-        // tick. A balance Whop won't show doesn't block it: Whop's own answer decides.
-        const available = await availableCents().catch(() => null);
-        if (available !== null && available < amount) throw new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`);
-        // The amount includes the fee: the player receives the quote's net amount.
+        // The amount includes the fee: the player receives the quote's net amount. The payout body must
+        // match its quote (Whop refuses a payout that adds fields such as statement_descriptor).
         const q = await call<{ quote_token?: string }>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${withdrawalId}:quote:${Date.now()}`, body: payout });
         if (!q.quote_token) throw new Error('Whop returned no payout quote');
         const paid = await call<{ id?: string; status?: string }>('POST', '/payouts', {
-          idempotencyKey: `withdrawal:${withdrawalId}`,
+          // One key per quote: Whop answers 400 idempotency_key_mismatch when a key comes back with a
+          // different body (a new quote_token), which must never read as a refusal.
+          idempotencyKey: `withdrawal:${withdrawalId}:${q.quote_token}`,
           body: {
             ...payout,
             quote_token: q.quote_token,
             metadata: { withdrawal_id: withdrawalId, user_id: userId },
             notes: `Wildcard withdrawal ${withdrawalId}`,
-            statement_descriptor: 'WILDCARD WITHDRAWAL',
           },
         });
         return settle(paid);
       } catch (err) {
-        // Whop answers 400 "insufficient balance" when settled money ran short in between: wait, don't refuse.
-        if (err instanceof WhopError && err.permanent && /insufficient|balance/i.test(err.message)) throw new PayoutWaiting(err.message);
-        if (err instanceof WhopError && err.permanent) throw new PayoutRefused(err.message);
+        if (err instanceof WhopError) {
+          const code = String((err.body as { error?: { code?: string } } | null)?.error?.code ?? '');
+          // Whop answers 400 "insufficient balance" when settled money ran short in between: wait, don't refuse.
+          if (err.permanent && /insufficient|balance/i.test(`${code} ${err.message}`)) throw new PayoutWaiting(err.message);
+          // Idempotency trouble means "unclear", not "no": leave it in progress and look again next tick.
+          if (/idempotency/i.test(`${code} ${err.message}`)) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
+          if (err.permanent) throw new PayoutRefused(err.message);
+        }
         throw err;
       }
     },

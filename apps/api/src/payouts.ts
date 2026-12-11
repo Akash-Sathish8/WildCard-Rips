@@ -13,7 +13,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, lt } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { markWithdrawalPaid, rejectWithdrawal, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
+import { holdStateOf, markWithdrawalPaid, rejectWithdrawal, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
 
 export interface PayoutAccount {
   /** The provider's id for it (Whop: the payout method `potk_…`). */
@@ -127,6 +127,14 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
     const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
     const account = w ? accountOf(w) : null;
     if (!w || w.status !== 'requested' || !account) return 'skipped';
+    // A refund or chargeback (reverseDeposit), ops user:hold or user:block can land while a payout
+    // waits for Whop's balance: check right before any money leaves. It stays "Payout in progress"
+    // until ops release the hold (user:release) or reject the withdrawal (wd:reject).
+    const hold = await holdStateOf(ctx.db, w.userId);
+    if (!hold || hold.blockedAt || hold.paymentsHoldAt || hold.deletedAt) {
+      log.warn({ withdrawalId: w.id, userId: w.userId, reason: hold?.holdReason ?? null }, 'withdrawal held; not paying');
+      return 'skipped';
+    }
     const actor: Actor = { type: 'system', name: payouts.name };
     try {
       const { reference } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account });

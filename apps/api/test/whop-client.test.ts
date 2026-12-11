@@ -195,8 +195,11 @@ describe("Whop payouts to a player's bank", () => {
     expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toEqual({ reference: 'wdrl_1' });
     expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts', 'GET /accounts/biz_ours', 'POST /payouts/quotes', 'POST /payouts']);
     expect(requests[0]!.url).toContain('payout_method_id=potk_abc');
-    expect(requests[3]!.headers['idempotency-key']).toBe('withdrawal:wd-1');
+    expect(requests[3]!.headers['idempotency-key']).toBe('withdrawal:wd-1:qt_1');
     expect(requests[3]!.body).toMatchObject({ account_id: 'biz_ours', payout_method_id: 'potk_abc', amount: 25, currency: 'usd', quote_token: 'qt_1', metadata: { withdrawal_id: 'wd-1', user_id: 'user-1' } });
+    // The payout matches its quote: nothing the quote didn't carry (Whop refuses a payout that adds fields).
+    expect(requests[3]!.body).not.toHaveProperty('statement_descriptor');
+    expect(requests[2]!.body).not.toHaveProperty('statement_descriptor');
 
     // Retried after an unclear answer: the payout Whop already has is used, not a second one.
     earlier = [{ id: 'wdrl_1', status: 'processing', metadata: { withdrawal_id: 'wd-1' } }];
@@ -212,6 +215,29 @@ describe("Whop payouts to a player's bank", () => {
     await expect(failing(422).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutRefused);
     await expect(failing(503).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
     await expect(failing(429).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
+  });
+
+  it('never refuses on an idempotency answer or a failed lookup, and never pays when the lookup is unsure', async () => {
+    const account = { token: 'potk_abc', label: 'Bank' };
+    const mismatch = fakeFetch((r) => {
+      const p = path(r);
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [] };
+      if (r.method === 'GET') return { balances: [{ symbol: 'USD', breakdown: { available: '100.00' } }] };
+      if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_2' };
+      return new Response(JSON.stringify({ error: { code: 'idempotency_key_mismatch', message: 'Keys for idempotent requests can only be used with the same parameters' } }), { status: 400 });
+    });
+    const err = await whopPayouts(cfg(mismatch.doFetch), memoryStore()).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(PayoutRefused);
+    expect(err).not.toBeInstanceOf(PayoutWaiting);
+
+    const lookupDown = fakeFetch((r) => (r.method === 'GET' && path(r).startsWith('/payouts?') ? new Response(JSON.stringify({ error: { message: 'forbidden' } }), { status: 403 }) : { id: 'po_x', status: 'requested', quote_token: 'qt' }));
+    await expect(whopPayouts(cfg(lookupDown.doFetch), memoryStore()).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
+    expect(lookupDown.requests.some((r) => r.method === 'POST')).toBe(false);
+
+    const unsure = fakeFetch((r) => (r.method === 'GET' && path(r).startsWith('/payouts?') ? { data: [], page_info: { has_next_page: true } } : { id: 'po_x', status: 'requested', quote_token: 'qt' }));
+    await expect(whopPayouts(cfg(unsure.doFetch), memoryStore()).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
+    expect(unsure.requests.some((r) => r.method === 'POST')).toBe(false);
   });
 
   it("waits, never refuses, while Whop's settled balance is short", async () => {

@@ -376,3 +376,22 @@
 .share-pull-note {
   text-align: center;
 }
+
+/* The Sell button: the price in the button's caps, the rate it's paying under it in plain type. */
+.item-sheet-sell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.item-sheet-sell-rate {
+  font-family: var(--font-sans);
+  font-size: var(--text-caption);
+  line-height: normal;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+  white-space: nowrap;
+}

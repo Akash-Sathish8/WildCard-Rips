@@ -23,8 +23,10 @@ describe('rules (mirrors the iOS app)', () => {
 
   it('sell offer caption', () => {
     expect(sellOfferCaption(10000, 9000, 102)).toBe('Full value for 1:42 · then 90%');
-    expect(sellOfferCaption(9000, 8000, 23 * 3600 + 5 * 60 + 30)).toBe('90% for 23h 5m · then 80%');
-    expect(sellOfferCaption(8000, null, null)).toBe('80% of market value');
+    expect(sellOfferCaption(9000, 8000, 23 * 3600 + 5 * 60 + 30)).toBe('90% of value for 23h 5m · then 80%');
+    expect(sellOfferCaption(9000, 8000, 59 * 60 + 1)).toBe('90% of value for 60m · then 80%');
+    expect(sellOfferCaption(9000, 8000, 20)).toBe('90% of value for 1m · then 80%');
+    expect(sellOfferCaption(8000, null, null)).toBe('80% of value');
     expect(sellOfferCaption(10000, 9000, 0)).toBe('Offer updating…');
   });
 

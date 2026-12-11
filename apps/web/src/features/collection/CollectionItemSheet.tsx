@@ -8,8 +8,8 @@ import type { PullStatus, PullView } from '../../api/types';
 import { useApp } from '../../app/model';
 import { KitBadge, statusBadge } from '../../design/badges';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar, StatView } from '../../design/components';
-import { cents, formatMoney, formatMoneyCompact, percentFromBps } from '../../lib/money';
-import { FREE_SHIPPING_FROM_CENTS, SHIPPING_FEE_CENTS } from '../../lib/rules';
+import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
+import { FREE_SHIPPING_FROM_CENTS, SELL_BACK_SCHEDULE, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../lib/rules';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
 import { useStableCallback } from './chrome';
@@ -148,7 +148,7 @@ export function CollectionItemSheet({
             )}
             <div className="item-sheet-actions">
               <p className="t-footnote tertiary">
-                Sell back for {percentFromBps(pull.buyback.bps, 0)} of the value when you pulled it. Shipping is free on {noun.many} worth{' '}
+                Sell back: {SELL_BACK_SCHEDULE} Shipping is free on {noun.many} worth{' '}
                 {formatMoneyCompact(FREE_SHIPPING_FROM_CENTS)}+, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.
               </p>
               {canAR && (
@@ -164,8 +164,11 @@ export function CollectionItemSheet({
           </div>
           {/* The two actions, pinned at the bottom of the sheet. */}
           <div className="sheet-cta item-sheet-cta">
-            <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()}>
-              Sell back {formatMoney(offer)}
+            <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()} aria-label={`Sell back for ${formatMoney(offer)}`}>
+              <span className="item-sheet-sell">
+                <span>Sell back {formatMoney(offer)}</span>
+                {pull.buyback.available && <OfferRate bps={pull.buyback.bps} nextBps={pull.buyback.nextBps} nextChangeAt={pull.buyback.nextChangeAt} />}
+              </span>
             </PrimaryButton>
             <SecondaryButton disabled={!canShip} onClick={() => setShipping(true)}>
               Ship it
@@ -186,4 +189,17 @@ export function CollectionItemSheet({
       <PullFairnessSheet pull={pull} open={showProof} onClose={closeProof} />
     </>
   );
+}
+
+/** The rate under the Sell button's price ("90% of value for 23h 5m · then 80%"), kept current. */
+function OfferRate({ bps, nextBps, nextChangeAt }: { bps: number; nextBps: number | null; nextChangeAt: string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!nextChangeAt) return;
+    // Every second in the full-value window (a clock), every 30 s after (hours and minutes).
+    const id = setInterval(() => setNow(Date.now()), bps === 10_000 ? 1000 : 30_000);
+    return () => clearInterval(id);
+  }, [bps, nextChangeAt]);
+  const remaining = nextChangeAt ? Math.max(0, (new Date(nextChangeAt).getTime() - now) / 1000) : null;
+  return <span className="item-sheet-sell-rate">{sellOfferCaption(bps, nextBps, remaining)}</span>;
 }

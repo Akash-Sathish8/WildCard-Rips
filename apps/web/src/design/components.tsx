@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import type { Rarity } from '../api/types';
 import { formatMoney, type Cents } from '../lib/money';
 import { isHit, RARITY_LABEL } from '../lib/rarity';
-import { Motion, springWith, type Curve } from '../features/vault/curves';
+import { Motion, springWith } from '../features/vault/curves';
 import { curveTiming, EXIT, FADE, MODAL } from './motion';
 import { WalletIcon } from './icons';
 import { useBackDismiss } from './backDismiss';

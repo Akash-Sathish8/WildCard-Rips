@@ -158,7 +158,6 @@ export function useTilt(target: RefObject<HTMLElement | null>, paused = false, a
       cleanups.forEach((c) => c());
     };
     // `apply` is read through a ref by callers that rebuild it each render; it isn't a dependency.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, paused]);
 }
 

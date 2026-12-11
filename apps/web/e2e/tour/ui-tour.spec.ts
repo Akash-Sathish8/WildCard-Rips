@@ -250,7 +250,8 @@ for (const state of STATES) {
     const touch = !!info.project.use.hasTouch;
     const findings: Finding[] = [];
     page.on('console', (m) => {
-      if (m.type() === 'error') findings.push({ check: 'console', detail: m.text().slice(0, 200) });
+      // Linux WebKit (CI) logs the viewport meta's interactive-widget, which it doesn't know, as an error.
+      if (m.type() === 'error' && !m.text().startsWith('Viewport argument key')) findings.push({ check: 'console', detail: m.text().slice(0, 200) });
     });
     page.on('pageerror', (e) => findings.push({ check: 'pageerror', detail: e.message.slice(0, 200) }));
     page.on('response', (r) => {

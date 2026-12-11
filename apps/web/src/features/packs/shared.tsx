@@ -1,5 +1,5 @@
 /** Small pieces shared by the shelf and the pack page. */
-import type { CSSProperties, SVGProps } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject, type SVGProps } from 'react';
 import type { ItemCard } from '../../api/types';
 import { ItemVisual } from '../../art/ItemVisual';
 import { stageTint } from '../../art/products/productSpec';
@@ -10,8 +10,10 @@ import { ShippingBoxIcon } from '../wallet/icons';
 
 /** BottleArt.swift BottleThumb: the bottle on a small dark tile. */
 export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; corner?: number; size?: number }) {
+  const [ref, near] = useNearScreen<HTMLDivElement>();
   return (
     <div
+      ref={ref}
       className="pk-thumb"
       style={
         {
@@ -23,9 +25,35 @@ export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; c
       }
       aria-hidden="true"
     >
-      <ItemVisual item={item} className="pk-thumb-visual" />
+      {near ? <ItemVisual item={item} className="pk-thumb-visual" /> : null}
     </div>
   );
+}
+
+/**
+ * True once the element comes within a screen of the viewport (and stays true). A list of a few
+ * hundred items (a pack's "Show all") draws only the photos it gets near, not all of them in the
+ * frame the list opens.
+ */
+function useNearScreen<T extends Element>(): [RefObject<T | null>, boolean] {
+  const ref = useRef<T>(null);
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    const el = ref.current;
+    if (near || !el) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setNear(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '100% 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  return [ref, near];
 }
 
 /** PacksView.swift's ContentUnavailableView: the load worked but nothing is on sale here (a region with no packs). */

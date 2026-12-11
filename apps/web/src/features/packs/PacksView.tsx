@@ -36,6 +36,7 @@ import { cents, formatMoney } from '../../lib/money';
 import { DepositSheet } from '../wallet/DepositSheet';
 import { BottleThumb, ErrorState, NoPacks, loadMessage } from './shared';
 import { packColors, tierClass } from './theme';
+import { loadImage } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
 import './packs.css';
 
@@ -138,10 +139,19 @@ export default function PacksView() {
       // Private mode: not remembered.
     }
   }, [group, tab]);
+  // The switch answers the tap at once (its capsule slides to the new tab) while the new shelf
+  // renders behind it as a transition: a shelf of boxes is the heaviest render on this screen, and
+  // it must never hold the capsule (or a second tap) back.
+  const [aiming, setAiming] = useState<string | null>(null);
+  if (aiming !== null && aiming === (inVault ? VAULT : tab?.key)) setAiming(null);
+  const go = (key: string, update: () => void) => {
+    setAiming(key);
+    startTransition(update);
+  };
   const pickGroup = (id: string) => {
     if (id === VAULT) {
       if (inVault) return;
-      changeLook('dark', () => setPicked(VAULT));
+      changeLook('dark', () => go(VAULT, () => setPicked(VAULT)));
       return;
     }
     const g = groups.find((x) => x.id === id);
@@ -161,15 +171,49 @@ export default function PacksView() {
   usePackLook(inVault ? undefined : shelf[0]?.palette);
   const carousel = useRef<CarouselApi | null>(null);
 
+  // Where this view sits in the switch (For Him, For Her, ..., then Vault; categories within a
+  // shelf): a switch slides the new shelf in from the side it was picked on.
+  const place = inVault ? 1e6 : groups.findIndex((g) => g === group) * 100 + (group?.tabs.findIndex((t) => t.key === tab?.key) ?? 0);
+  const lastPlace = useRef(place);
+  const [dir, setDir] = useState<'next' | 'prev' | null>(null);
+  if (place !== lastPlace.current) {
+    setDir(place > lastPlace.current ? 'next' : 'prev');
+    lastPlace.current = place;
+  }
+
+  // Every shelf's first boxes with their bottles ready before they're asked for: a switch then
+  // shows the box as it will be, not an empty window that fills a moment later.
+  useEffect(() => {
+    if (all.length === 0) return;
+    const run = () => {
+      const seen = new Set<string>();
+      for (const p of all) {
+        const key = shelfKey(p);
+        const n = [...seen].filter((k) => k.startsWith(`${key}|`)).length;
+        if (n >= 2) continue;
+        seen.add(`${key}|${p.id}`);
+        for (const item of p.topItems.slice(0, 2)) if (item.imageUrl) void loadImage(item.imageUrl);
+      }
+    };
+    const idle = typeof requestIdleCallback === 'function' ? requestIdleCallback(run, { timeout: 2000 }) : null;
+    const timer = idle === null ? window.setTimeout(run, 400) : null;
+    return () => {
+      if (idle !== null) cancelIdleCallback(idle);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [all]);
+
   const pickShelf = (key: string) => {
     if (key === tab?.key && !inVault) return;
     const next = all.find((p) => shelfKey(p) === key);
     // The old shelf cross-fades into the new one when the look changes with it.
-    changeLook(isVanity(next?.palette) ? 'vanity' : 'dark', () => {
-      // A new shelf starts at its first pack.
-      setFocused(null);
-      setPicked(key);
-    });
+    changeLook(isVanity(next?.palette) ? 'vanity' : 'dark', () =>
+      go(key, () => {
+        // A new shelf starts at its first pack.
+        setFocused(null);
+        setPicked(key);
+      }),
+    );
   };
   const open = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
 
@@ -184,21 +228,23 @@ export default function PacksView() {
       {groups.length + (vaultOn ? 1 : 0) > 1 && (group || inVault) ? (
         <Segmented
           tabs={[...groups.map((g) => ({ key: g.id, label: g.label })), ...(vaultOn ? [{ key: VAULT, label: 'Vault' }] : [])]}
-          value={inVault ? VAULT : group!.id}
+          value={aiming === VAULT ? VAULT : aiming !== null ? (groups.find((g) => g.tabs.some((t) => t.key === aiming))?.id ?? group?.id ?? VAULT) : inVault ? VAULT : group!.id}
           onChange={pickGroup}
           label="Shelf"
         />
       ) : null}
       {!inVault && group && group.tabs.length > 1 && tab ? (
-        <Segmented className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={tab.key} onChange={pickShelf} label="Category" />
+        <Segmented key={group.id} className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={aiming !== null && group.tabs.some((t) => t.key === aiming) ? aiming : tab.key} onChange={pickShelf} label="Category" />
       ) : null}
 
       {inVault ? (
-        <VaultView packs={all} categories={packs.data?.categories ?? []} />
+        <div className="pk-shelf" key="vault" data-dir={dir ?? undefined}>
+          <VaultView packs={all} categories={packs.data?.categories ?? []} />
+        </div>
       ) : packs.error && all.length === 0 ? (
         <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
       ) : current ? (
-        <div className="pk-shelf" key={tab?.key}>
+        <div className="pk-shelf" key={tab?.key} data-dir={dir ?? undefined}>
           <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} />
           <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
         </div>

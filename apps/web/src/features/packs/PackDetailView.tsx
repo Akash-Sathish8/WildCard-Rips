@@ -8,7 +8,7 @@
  * opens the pack once the balance covers it, but only for a "Pay and rip" this tab paid for
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -310,7 +310,7 @@ function PackContent({
     io.observe(el);
     return () => io.disconnect();
   }, [onHeadOnScreen]);
-  const groups = groupOdds(detail.odds);
+  const groups = useMemo(() => groupOdds(detail.odds), [detail.odds]);
   const rows = showAll ? groups : groups.slice(0, 6);
   return (
     <div className="pk-detail">
@@ -342,7 +342,7 @@ function PackContent({
             ))}
           </ul>
           {groups.length > 6 && (
-            <SecondaryButton compact className="pk-show-all" onClick={() => setShowAll((s) => !s)}>
+            <SecondaryButton compact className="pk-show-all" onClick={() => startTransition(() => setShowAll((s) => !s))}>
               {showAll ? 'Show less' : 'Show all'}
             </SecondaryButton>
           )}

@@ -37,6 +37,11 @@ let darkThemeColor: string | null = null;
 
 // One look since the minimal pass (12/11): For Her keeps the same black page; its pink is an accent.
 const wanted = (): Look => 'dark';
+/** The look a screen asking for `look` actually gets (see `wanted`). */
+const resolve = (look: Look): Look => {
+  void look;
+  return 'dark';
+};
 
 /** The look on screen now. */
 export const currentLook = (): Look => applied;
@@ -128,7 +133,9 @@ export function usePackLook(palette: PackPalette | null | undefined): void {
  * is reduced, it just runs `update`.
  */
 export function changeLook(to: Look, update: () => void): void {
-  if (to === applied || !canTransition()) {
+  // A look that won't really change must not open a transition: it would hold the old frame until
+  // WAIT_MS gave up (600ms frozen on every For Him ↔ For Her switch, 12/11).
+  if (resolve(to) === applied || !canTransition()) {
     update();
     return;
   }

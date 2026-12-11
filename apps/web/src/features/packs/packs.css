@@ -226,17 +226,41 @@
   }
 }
 
+/* A shelf picked from the switch glides in from the side its tab is on (For Him ← → For Her);
+   the first one shown just fades up. Short, on the compositor, nothing held back. */
 .pk-shelf {
   animation: pk-fade var(--dur-fade) var(--ease-fade);
 }
-/* Changing look (For Him ↔ For Her) already cross-fades the whole page: a second fade of the new
-   shelf inside it would dim it mid-way. */
-:root[data-look-fade] .pk-shelf {
-  animation: none;
+.pk-shelf[data-dir='next'] {
+  animation: pk-in-next 260ms var(--ease-press);
+}
+.pk-shelf[data-dir='prev'] {
+  animation: pk-in-prev 260ms var(--ease-press);
+}
+/* The category row changes with the shelf (Fragrances / Wallets → Fragrances / Makeup / Bags). */
+.pk-segmented.pk-categories {
+  animation: pk-fade var(--dur-fade) var(--ease-fade);
 }
 @keyframes pk-fade {
   from {
     opacity: 0;
+  }
+}
+@keyframes pk-in-next {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+@keyframes pk-in-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pk-shelf[data-dir] {
+    animation: pk-fade var(--dur-fade) var(--ease-fade);
   }
 }
 
@@ -753,6 +777,11 @@
   align-self: flex-start;
 }
 
+/* A long pool ("Show all") lays out and paints only the rows near the screen. */
+.pk-pool-list > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
 .pk-row {
   display: flex;
   align-items: flex-start;

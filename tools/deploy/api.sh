@@ -14,7 +14,7 @@ export PATH="/Applications/Docker.app/Contents/Resources/bin:$HOME/.local/bin:$P
 docker info >/dev/null 2>&1 || { echo "Docker Desktop isn't running: start it, then run this again." >&2; exit 1; }
 
 cd "$ROOT/apps/api/deploy"
-npx -y wrangler@4.156.0 deploy
+npx -y wrangler@4.156.0 deploy --env=""
 
 for i in $(seq 1 60); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' https://api.ripwildcard.com/health/ready)" = 200 ] && { echo "api.ripwildcard.com is ready"; exit 0; }

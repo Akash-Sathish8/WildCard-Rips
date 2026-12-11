@@ -57,8 +57,14 @@ const PASSTHROUGH = [
   'APPLE_WEB_CLIENT_ID',
 ] as const;
 
+type RateLimiter = { limit(opts: { key: string }): Promise<{ success: boolean }> };
+
 type Env = {
   API: DurableObjectNamespace<ApiContainer>;
+  /** Per-IP caps (wrangler.jsonc "ratelimits"); absent in the soak environment. */
+  CATALOG_LIMIT?: RateLimiter;
+  EMAIL_LIMIT?: RateLimiter;
+  GENERAL_LIMIT?: RateLimiter;
   DB: D1Database;
   ORIGIN_SECRET: string;
   INSTANCE_TYPE?: string;
@@ -230,11 +236,54 @@ function forApi(request: Request, env: Env): Request {
 
 const api = (env: Env) => env.API.getByName('api');
 
+/**
+ * Which per-IP cap a request counts against: the public catalog, the routes that send email to any
+ * address, or everything else. Whop's webhooks come from Whop's shared IPs and are never capped.
+ */
+function limiterFor(path: string, method: string, env: Env): RateLimiter | undefined {
+  if (path.startsWith('/webhooks/')) return undefined;
+  if (method === 'POST' && (path === '/auth/email/start' || path === '/auth/password/reset/start')) return env.EMAIL_LIMIT;
+  if (method === 'GET' && (path === '/packs' || path.startsWith('/packs/') || path === '/categories')) return env.CATALOG_LIMIT;
+  if (method === 'OPTIONS') return undefined;
+  return env.GENERAL_LIMIT;
+}
+
+function tooMany(request: Request, env: Env): Response {
+  const headers = new Headers({ 'retry-after': '30', 'cache-control': 'no-store' });
+  // Let the web app read the answer (a bare 429 without CORS headers looks like a network failure).
+  const origin = request.headers.get('origin');
+  if (origin && (env.WEB_ORIGINS ?? '').split(',').map((o) => o.trim()).includes(origin)) {
+    headers.set('access-control-allow-origin', origin);
+    headers.set('access-control-allow-credentials', 'true');
+    headers.set('vary', 'origin');
+  }
+  return Response.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.', details: {} } }, { status: 429, headers });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    // Scheduled-job routes are for the cron below only.
-    if (new URL(request.url).pathname.startsWith('/internal/')) {
+    const url = new URL(request.url);
+    // Plain http never reaches the API (cookies, tokens and card flows are https only).
+    if (url.protocol === 'http:') {
+      url.protocol = 'https:';
+      return Response.redirect(url.toString(), 308);
+    }
+    // Scheduled-job routes are for the cron below only. (Decoded, so %2F tricks don't slip past.)
+    let path = url.pathname;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // Malformed escapes: keep the raw path.
+    }
+    if (/^\/+internal(\/|$)/i.test(path)) {
       return Response.json({ error: { code: 'NOT_FOUND', message: 'Not found', details: {} } }, { status: 404 });
+    }
+    const limiter = limiterFor(url.pathname, request.method, env);
+    const ip = request.headers.get('cf-connecting-ip');
+    if (limiter && ip) {
+      // A failing limiter never blocks players.
+      const { success } = await limiter.limit({ key: ip }).catch(() => ({ success: true }));
+      if (!success) return tooMany(request, env);
     }
     try {
       return await api(env).fetch(forApi(request, env));

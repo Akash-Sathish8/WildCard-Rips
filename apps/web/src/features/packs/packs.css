@@ -227,7 +227,8 @@
 }
 
 /* A shelf picked from the switch glides in from the side its tab is on (For Him ← → For Her);
-   the first one shown just fades up. Short, on the compositor, nothing held back. */
+   the first one shown just fades up. Short, on the compositor, nothing held back. It starts part
+   lit, so the frame between the two shelves isn't an empty page. */
 .pk-shelf {
   animation: pk-fade var(--dur-fade) var(--ease-fade);
 }
@@ -248,13 +249,13 @@
 }
 @keyframes pk-in-next {
   from {
-    opacity: 0;
+    opacity: 0.3;
     transform: translateX(20px);
   }
 }
 @keyframes pk-in-prev {
   from {
-    opacity: 0;
+    opacity: 0.3;
     transform: translateX(-20px);
   }
 }

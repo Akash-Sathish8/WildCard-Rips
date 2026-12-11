@@ -2,6 +2,10 @@
 
 > **Every known gap, and why Wildcard will struggle to grow: [docs/gaps.md](docs/gaps.md). Come back and fix those.**
 
+## Deploying (2026-12-10)
+
+GitHub `main` IS production. Deploy only from `main`, clean and pushed: `tools/deploy/api.sh` then `tools/deploy/web.sh` (both refuse otherwise; `DEPLOY_ANY_BRANCH=1` overrides in an emergency). Never `wrangler rollback` the API (an older version can't retake the D1 writer): roll forward instead. Unmerged work lives in `archive/*` branches.
+
 ## LIVE since 2026-11-23
 
 - app.ripwildcard.com + api.ripwildcard.com are live with open sign-up (Apple, Google, email) and **deposits off** (`PAYMENTS_PROVIDER=none`: Add funds says it opens soon). ripwildcard.com is `data-phase="live"` with the waitlist forms removed from the HTML.

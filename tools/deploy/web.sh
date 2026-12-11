@@ -6,6 +6,8 @@
 #   tools/deploy/web.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+source "$ROOT/tools/deploy/guard.sh"
+deploy_guard "$ROOT"
 ENV_FILE="$HOME/.config/wildcard/prod.env"
 export PATH="$HOME/.local/bin:$PATH"
 

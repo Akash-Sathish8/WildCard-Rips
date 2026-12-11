@@ -325,7 +325,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         });
       } catch (err) {
         // Whop's validation message names the bad field ("routing number is invalid").
-        if (err instanceof WhopError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+        if (err instanceof WhopError && (err.status === 400 || err.status === 422)) {
           throw new DomainError('VALIDATION', "Those bank details didn't work. Check the routing and account numbers.");
         }
         throw err;
@@ -346,7 +346,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return { amountCents: amount, feeCents: fee, receiveCents: net };
     },
 
-    async sendPayout({ withdrawalId, userId, amount, account }) {
+    async sendPayout({ withdrawalId, userId, amount, account, createdAt }) {
       const payout = { account_id: cfg.accountId, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard' as const };
       const settle = (p: { id?: string; status?: string }) => {
         if (!p.id) throw new Error('Whop returned no payout');
@@ -358,7 +358,9 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       // and its own errors only ever mean "try again later", never "refused".
       const listed = await call<{ data?: { id?: string; status?: string; metadata?: Record<string, unknown> | null }[]; page_info?: { has_next_page?: boolean } }>(
         'GET',
-        `/payouts?account_id=${acct}&payout_method_id=${encodeURIComponent(account.token)}&first=100`,
+        // Every payout on the account since the withdrawal was asked for (less 10 min of clock skew). Not
+        // filtered by payout method: Whop's filter wants a pytk_ id and an unknown id matches nothing.
+        `/payouts?account_id=${acct}&created_after=${encodeURIComponent(new Date((createdAt ?? new Date(Date.now() - 30 * 86_400_000)).getTime() - 10 * 60_000).toISOString())}&first=100`,
       ).catch((err: unknown) => {
         throw new Error(`could not list earlier Whop payouts: ${err instanceof Error ? err.message : String(err)}`);
       });

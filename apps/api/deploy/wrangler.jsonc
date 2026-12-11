@@ -63,7 +63,7 @@
     "PAYOUTS_PROVIDER": "whop",
     "WHOP_ENV": "production",
     "WHOP_ACCOUNT_ID": "biz_nBo93Zj6DK3APi",
-    "WHOP_RETURN_URL": "wildcardrips://wallet/return",
+    "WHOP_RETURN_URL": "https://ripwildcard.com/wallet/return",
     "WHOP_RETURN_URL_WEB": "https://ripwildcard.com/wallet/return",
     // ID checks: "manual" (ops check a photo ID, then `ops user:kyc`) or "whop" (Whop's hosted
     // check; tools/launch/kyc-on.sh checks the key's permissions and switches it on).

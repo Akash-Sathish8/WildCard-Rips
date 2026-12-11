@@ -255,7 +255,8 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
       // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
       const t = now();
       sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
-      if (sentAt.length >= ALERT_EMAILS_PER_HOUR) {
+      // Critical alerts always go out; only routine ones count against the cap.
+      if (alert.severity !== 'critical' && sentAt.length >= ALERT_EMAILS_PER_HOUR) {
         suppressed++;
         if (t - suppressionNoticeAt < 60 * 60_000) return;
         suppressionNoticeAt = t;

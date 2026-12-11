@@ -17,6 +17,9 @@ describe('Alert emails', () => {
       for (let i = 0; i < ALERT_EMAILS_PER_HOUR + 30; i++) await sink.send({ severity: 'warning', code: 'PRICE_FEED', message: `item ${i}` });
       expect(subjects).toHaveLength(ALERT_EMAILS_PER_HOUR + 1);
       expect(subjects.at(-1)).toContain('ALERTS_SUPPRESSED');
+      // A critical alert is never held back by the routine burst.
+      await sink.send({ severity: 'critical', code: 'PAYOUT_STUCK', message: 'now' });
+      expect(subjects.at(-1)).toContain('PAYOUT_STUCK');
       t += 61 * 60_000;
       await sink.send({ severity: 'critical', code: 'DEPOSIT_REVERSED', message: 'later' });
       expect(subjects.at(-1)).toContain('DEPOSIT_REVERSED');

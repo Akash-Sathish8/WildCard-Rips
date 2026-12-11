@@ -68,7 +68,7 @@ export interface PayoutsProvider {
    * Send `amount` to the account. Idempotent per withdrawal. Throws PayoutRefused when the provider
    * refused it for good; any other error is temporary (retried later).
    */
-  sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount }): Promise<{ reference: string }>;
+  sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount; createdAt?: Date }): Promise<{ reference: string }>;
 }
 
 /** "Pays" instantly. Dev and test only. */
@@ -137,7 +137,7 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
     }
     const actor: Actor = { type: 'system', name: payouts.name };
     try {
-      const { reference } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account });
+      const { reference } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account, createdAt: w.createdAt });
       await markWithdrawalPaid(ctx, actor, w.id, reference);
       return 'paid';
     } catch (err) {

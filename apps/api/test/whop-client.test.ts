@@ -194,7 +194,8 @@ describe("Whop payouts to a player's bank", () => {
     requests.length = 0;
     expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toEqual({ reference: 'wdrl_1' });
     expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts', 'GET /accounts/biz_ours', 'POST /payouts/quotes', 'POST /payouts']);
-    expect(requests[0]!.url).toContain('payout_method_id=potk_abc');
+    expect(requests[0]!.url).toContain('created_after=');
+    expect(requests[0]!.url).not.toContain('payout_method_id=');
     expect(requests[3]!.headers['idempotency-key']).toBe('withdrawal:wd-1:qt_1');
     expect(requests[3]!.body).toMatchObject({ account_id: 'biz_ours', payout_method_id: 'potk_abc', amount: 25, currency: 'usd', quote_token: 'qt_1', metadata: { withdrawal_id: 'wd-1', user_id: 'user-1' } });
     // The payout matches its quote: nothing the quote didn't carry (Whop refuses a payout that adds fields).

@@ -98,7 +98,13 @@ OPS_SECRET="$(prod_key OPS_SECRET)"
 [ -n "$OPS_SECRET" ] || { echo "No OPS_SECRET in $PROD_ENV (needed for ops db:verify)." >&2; exit 1; }
 
 psql "$PG_URL" -X -q -c 'select 1' >/dev/null 2>&1 || { echo "Can't connect to PG_URL with psql (database '$pg_db')." >&2; exit 1; }
-players="$(psql "$PG_URL" -X -q -t -A -c "select case when to_regclass('public.users') is null then 0 else (select count(*) from users) end" 2>/dev/null || echo error)"
+# (A plain subquery on users fails to plan on a fresh database without the table.)
+has_users="$(psql "$PG_URL" -X -q -t -A -c "select to_regclass('public.users') is not null" 2>/dev/null || echo error)"
+case "$has_users" in
+  f) players=0 ;;
+  t) players="$(psql "$PG_URL" -X -q -t -A -c "select count(*) from users" 2>/dev/null || echo error)" ;;
+  *) players=error ;;
+esac
 case "$players" in
   0) replace_flag=() ;;
   error | '') echo "Couldn't count players in the target database." >&2; exit 1 ;;

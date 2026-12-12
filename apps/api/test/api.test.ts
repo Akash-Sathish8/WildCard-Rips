@@ -251,7 +251,7 @@ describe('Public collections', () => {
     const view = (who: string, username: string) => app.inject({ method: 'GET', url: `/users/${encodeURIComponent(username)}/collection`, headers: auth(who) });
     expect((await view(viewer, name)).statusCode).toBe(404); // private by default
     expect((await view(viewer, 'nobody_here')).statusCode).toBe(404); // looks the same as unknown
-    expect((await app.inject({ method: 'GET', url: `/users/${name}/collection`, headers: REGION })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: `/users/${name}/collection`, headers: REGION })).statusCode).toBe(404); // signed out: still private
 
     const pub = await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(owner), payload: { public: true } });
     expect(pub.json().user.collectionPublic).toBe(true);
@@ -259,6 +259,8 @@ describe('Public collections', () => {
     expect(seen.statusCode).toBe(200);
     expect(seen.json()).toMatchObject({ username: name.toLowerCase(), totalValueCents: pull.item.fmvCents });
     expect(seen.json().items).toEqual([{ id: pull.id, item: pull.item, rarity: pull.rarity, packName: 'API Test Pack' }]);
+    // A shared link works signed out once it's public.
+    expect((await app.inject({ method: 'GET', url: `/users/${name}/collection`, headers: REGION })).json()).toMatchObject({ username: name.toLowerCase() });
 
     // What we paid for a bottle stays on the server, everywhere the app reads items.
     const detail = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(viewer) });

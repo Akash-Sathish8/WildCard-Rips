@@ -24,6 +24,8 @@ export const FragranceCatalogItem = z
     discontinued: z.boolean().optional(),
     gender: z.enum(GENDERS).optional(),
     launched: z.number().int().optional(), // launch year of the line
+    vial: z.boolean().optional(), // the brand's own sample vial, not a bottle
+    sku: z.string().min(1).optional(), // FragranceNet's SKU: the daily price feed is keyed by it
   })
   .refine((c) => c.guide !== undefined || c.guideCents !== undefined, { message: 'item needs guide or guideCents' });
 export type FragranceCatalogItem = z.infer<typeof FragranceCatalogItem>;
@@ -37,6 +39,7 @@ const FragranceCatalogPack = z.object({
   price: z.number().int().positive(), // whole dollars
   pool: z.string().min(1),
   description: z.string(),
+  ev: z.number().int().min(50).max(99).optional(), // payout target in percent; 90 when absent
 });
 
 // Catalog v2: packs name a pool; pools are lists of catalog items (an item can sit in several).
@@ -46,10 +49,10 @@ const FragranceCatalogFile = z.object({
   pools: z.record(z.string(), z.array(FragranceCatalogItem)),
 });
 
-/** "Creed Aventus EDP 250 ml, 2010 batch" */
+/** "Creed Aventus EDP 250 ml, 2010 batch"; "Prada Luna Rossa Ocean Parfum 1 ml vial" */
 export function fragranceTitle(c: FragranceCatalogItem): string {
   const label = c.name.toLowerCase() === c.brand.toLowerCase() ? c.brand : `${c.brand} ${c.name}`;
-  const base = `${label} ${CONCENTRATION_ABBR[c.conc]} ${c.ml} ml`;
+  const base = `${label} ${CONCENTRATION_ABBR[c.conc]} ${c.ml} ml${c.vial ? ' vial' : ''}`;
   return c.discontinued && c.year ? `${base}, ${c.year} batch` : base;
 }
 
@@ -80,6 +83,7 @@ export function parseFragranceCatalog(json: unknown): CategoryCatalog<FragranceA
       key: c.key,
       title: fragranceTitle(c),
       valueCents,
+      ...(c.sku ? { supplierSku: c.sku } : {}),
       units: c.units,
       unitAttributes: () => ({
         brand: c.brand,
@@ -108,6 +112,7 @@ export function parseFragranceCatalog(json: unknown): CategoryCatalog<FragranceA
       priceCents: BigInt(p.price) * 100n,
       pool: p.pool,
       description: p.description,
+      ...(p.ev ? { targetEvBps: p.ev * 100 } : {}),
     })),
     pools: Object.fromEntries(Object.entries(file.pools).map(([name, items]) => [name, items.map(product)])),
   };

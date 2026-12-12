@@ -1,7 +1,7 @@
 /**
  * Port of apps/ios/Rip/Features/Onboarding/HowItWorksView.swift: what Wildcard is, in five
  * swipeable pages (Pick a pack, Rip it open with the small looping vault, Keep/sell/ship,
- * Verified real, Provable Odds). The last onboarding step ends with "Start ripping"; from Profile
+ * New and sealed, Provable Odds). The last onboarding step ends with "Start ripping"; from Profile
  * it's a sheet with Done. The art is the app's own pieces: pack faces, the rip stage, the proof row.
  */
 import { ProofRow } from '../fairness/ProofRow';
@@ -13,7 +13,7 @@ import { PackBox } from '../../art/PackBox';
 import { GlassButton, Hairline, PrimaryButton, SecondaryButton, SheetBar } from '../../design/components';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { VaultLoop } from '../rip/VaultLoop';
-import { CabinetFill, CheckSealFill, CheckShield, CheckShieldFill, ShippingBoxFill, UturnCircleFill } from './icons';
+import { CabinetFill, CheckShield, CheckShieldFill, ShippingBoxFill, UturnCircleFill } from './icons';
 import { pickShowcase, useShowcase } from './showcase';
 import './onboarding.css';
 import { useNoun, type Noun } from '../../lib/categories';
@@ -34,7 +34,7 @@ const pagesFor = (noun: Noun): { title: string; body: string; art: Art }[] => [
   { title: 'Pick a pack', body: 'Rip a pack. Keep the hit. Ship it home.', art: 'packs' },
   { title: 'Rip it open', body: `Each rip pulls one ${noun.one} by the pack's odds.`, art: 'rip' },
   { title: 'Keep, sell back, or ship', body: 'Keep it, sell it back for instant credit, or ship it home.', art: 'choices' },
-  { title: 'Verified real', body: `Every ${noun.one} is real and authenticated.`, art: 'verified' },
+  { title: 'New and sealed', body: `Every ${noun.one} is new and sealed, from a US retailer.`, art: 'verified' },
   { title: 'Provable Odds', body: 'Every pull is locked before you pay. Check it yourself.', art: 'fair' },
 ];
 const PAGE_COUNT = 5;
@@ -300,12 +300,12 @@ function rosettePath(loops: number, layers: number, inner: number, amplitude: nu
   return d;
 }
 
-/** What authenticity rests on (decisions.md 2026-11-13: the supplier's written guarantee), on the guilloche used for certificates. No dated per-bottle checks: none are run. */
+/** What a bottle is, on the guilloche used for certificates. No authenticity claim: we don't inspect bottles (Akash, 2026-12-11). */
 function ReceiptArt() {
   const rosette = useMemo(() => rosettePath(11, 9, 0.3, 0.16), []);
   const rows: [string, string][] = [
     ['Condition', 'New and sealed'],
-    ['Source', 'Guaranteed authentic'],
+    ['Ships from', 'US retailer'],
   ];
   return (
     <div className="hiw-card-wrap">
@@ -314,8 +314,8 @@ function ReceiptArt() {
           <path d={rosette} fill="none" stroke="var(--hairline-strong)" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />
         </svg>
         <div className="hiw-card-head">
-          <CheckSealFill size={20} style={{ color: 'var(--positive)' }} />
-          <span>Authenticity</span>
+          <ShippingBoxFill size={20} style={{ color: 'var(--text-primary)' }} />
+          <span>Every pull</span>
         </div>
         <Hairline />
         {rows.map(([label, value]) => (

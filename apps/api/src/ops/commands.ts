@@ -37,6 +37,8 @@
  *   deposit:reverse <depositId> <reason...>  take a credited deposit back (refund/chargeback found by hand):
  *                                            out of the balance, the rest owed; holds the user
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
+ *   catalog:restock --images <base> [--packs a,b] [--dry-run]  add catalog products packs on sale lack, sync descriptions, re-solve
+ *   pool:remove --keys <file> <reason...>      take products out of every pack for good (never restored), re-solve
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
  *   catalog:photos [--images <https base>] [--dry-run]
  *                                             point every catalog item at its current photo in docs/bottle-images.json
@@ -45,7 +47,7 @@
  *                                             stock every catalog pack the database doesn't have yet (new category or
  *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
  *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles
- *   reprice --feed <csv> [--category <id>[,<id>]] [--dry-run] [--accept-moves]
+ *   reprice (--feed <csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves]
  *                                             (--category: the feed prices only those categories' packs)
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
  *                                             unpriced ones, and re-solve every pack's odds to its target. --accept-moves
@@ -68,6 +70,8 @@
  *   user:role <username|email> <admin|user>   admins see every category, even one switched off
  *   pack:pause <slug> <reason...>             stop sales of one pack (never lifted automatically)
  *   pack:activate <slug>                      put a paused or draft pack on sale (its odds must be in band)
+ *   pack:price <slug> <usd> <reason...>       change a pack's price, re-solve its odds
+ *   pack:ev <slug> <percent> <reason...>      change a pack's payout target (band ±5 points), re-solve its odds
  *
  *   db:verify                                 recompute the ledger's invariants from every entry
  *
@@ -94,7 +98,9 @@ import {
   categoryFlag,
   FEATURE_DEFAULTS,
   pausePack,
+  setPackEvTarget,
   setPackPrice,
+  removeProductsFromPools,
   REGION_RE,
   setKycStatus,
   rejectWithdrawal,
@@ -107,9 +113,9 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayouts } from '../whop';
-import { compactAllPullSnapshots, parseFeedCsv, parseUsd, pruneExpired, repriceAndRebalance, setPriceOverride } from '@rip/core';
-import { loadCatalogs, productKeysByTitle } from '../catalog';
-import { loadPhotos, stockCatalogPacks } from '../stock';
+import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, setPriceOverride } from '@rip/core';
+import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
+import { loadPhotos, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
@@ -491,9 +497,14 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async reprice(args) {
       const at = args.indexOf('--feed');
-      const file = at >= 0 ? args[at + 1] : undefined;
-      if (!file) throw new Error('Usage: reprice --feed <csv> [--category <id>[,<id>]] [--dry-run] [--accept-moves]');
-      const rows = parseFeedCsv(await readFile(file, 'utf8'));
+      const skuAt = args.indexOf('--sku-feed');
+      const file = at >= 0 ? args[at + 1] : skuAt >= 0 ? args[skuAt + 1] : undefined;
+      if (!file) throw new Error('Usage: reprice (--feed <our csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves]');
+      const text = await readFile(file, 'utf8');
+      const rows =
+        skuAt >= 0
+          ? parseSkuFeed(text, { keysBySku: productKeysBySku(await loadCatalogs(ctx.registry)), source: basename(file), asOf: ctx.now() })
+          : parseFeedCsv(text);
       const ci = args.indexOf('--category');
       const categories = ci >= 0 ? args[ci + 1]?.split(',').filter(Boolean) : undefined;
       for (const c of categories ?? []) if (!ctx.registry.has(c)) throw new Error(`No installed category "${c}"`);
@@ -518,6 +529,24 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         log: (line) => io.out(line),
       });
       io.out(`${dryRun ? 'Would stock' : 'Stocked'} ${report.created.length} pack(s); ${report.skipped} already there.${imageBaseUrl ? '' : ' No --images or IMAGE_BASE_URL: items get no photos.'}`);
+    },
+
+    async 'catalog:restock'(args) {
+      const at = args.indexOf('--images');
+      const imageBaseUrl = at >= 0 ? args[at + 1] : process.env.IMAGE_BASE_URL;
+      const si = args.indexOf('--packs');
+      const slugs = si >= 0 ? args[si + 1]?.split(',').filter(Boolean) : undefined;
+      if (!imageBaseUrl && env.NODE_ENV === 'production' && !args.includes('--dry-run')) {
+        throw new Error('Pass --images <base URL> (e.g. https://img.ripwildcard.com/bottles): new stock would have no photos');
+      }
+      const report = await restockCatalogPacks(ctx, await adminActor(), {
+        imageBaseUrl,
+        hidePlaceholderCredit: env.NODE_ENV === 'production',
+        dryRun: args.includes('--dry-run'),
+        slugs,
+        log: (line) => io.out(line),
+      });
+      io.out(`${report.packs.length} pack(s) restocked with ${report.packs.reduce((n, p) => n + p.added, 0)} units.`);
     },
 
     async rebalance(args) {
@@ -721,6 +750,30 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(summarize(report).text);
       const [after] = await db.select({ status: schema.packs.status, pausedReason: schema.packs.pausedReason }).from(schema.packs).where(eq(schema.packs.id, p.id));
       io.out(`${pack.slug}: ${usd(pack.priceCents)}, ${after!.status}${after!.status === 'paused' ? ` (${after!.pausedReason})` : ''}.`);
+    },
+
+    async 'pack:ev'(args) {
+      need(args, 3, 'pack:ev <slug> <percent> <reason...>  (payout target, band ±5 points; then re-solves its odds)');
+      const [p] = await db.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, args[0]!));
+      if (!p) throw new Error(`No pack ${args[0]}`);
+      const pct = Number(args[1]);
+      if (!Number.isFinite(pct)) throw new Error(`"${args[1]}" is not a percent`);
+      const pack = await setPackEvTarget(ctx, await adminActor(), p.id, Math.round(pct * 100), args.slice(2).join(' '));
+      const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, packIds: [p.id] });
+      io.out(summarize(report).text);
+      const [after] = await db.select({ status: schema.packs.status, pausedReason: schema.packs.pausedReason }).from(schema.packs).where(eq(schema.packs.id, p.id));
+      io.out(`${pack.slug}: payout target ${pack.targetEvBps / 100}%, ${after!.status}${after!.status === 'paused' ? ` (${after!.pausedReason})` : ''}.`);
+    },
+
+    async 'pool:remove'(args) {
+      const at = args.indexOf('--keys');
+      const file = at >= 0 ? args[at + 1] : undefined;
+      const reason = args.filter((_, i) => i !== at && i !== at + 1).join(' ');
+      if (!file || !reason) throw new Error('Usage: pool:remove --keys <file: one product_key per line> <reason...>  (for good; then re-solves those packs)');
+      const keys = (await readFile(file, 'utf8')).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
+      const { packIds, entries } = await removeProductsFromPools(ctx, await adminActor(), keys, reason);
+      io.out(`${keys.length} products: ${entries} pool entries removed from ${packIds.length} packs.`);
+      if (packIds.length) io.out(summarize(await repriceAndRebalance(ctx, await adminActor(), { feed: null, packIds })).text);
     },
 
     async 'pack:activate'(args) {

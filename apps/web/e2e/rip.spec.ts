@@ -48,7 +48,7 @@ async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Respo
     await page.keyboard.press('Space');
   }
   await expect(sell).toBeVisible();
-  await expect(stage.getByText('Market value')).toBeVisible();
+  await expect(stage.getByText('Retail value')).toBeVisible();
   return { pull: body.pull, balance: Number(body.balanceCents) };
 }
 

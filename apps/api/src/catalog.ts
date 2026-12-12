@@ -34,3 +34,19 @@ export function productKeysByTitle(catalogs: readonly CategoryCatalog[]): Map<st
   }
   return byTitle;
 }
+
+/** Every catalog product key by its supplier SKU (CatalogProduct.supplierSku), for SKU-keyed price feeds. */
+export function productKeysBySku(catalogs: readonly CategoryCatalog[]): Map<string, string[]> {
+  const bySku = new Map<string, string[]>();
+  for (const catalog of catalogs) {
+    for (const pool of Object.values(catalog.pools)) {
+      for (const c of pool) {
+        if (!c.supplierSku) continue;
+        const keys = bySku.get(c.supplierSku) ?? [];
+        if (!keys.includes(c.key)) keys.push(c.key);
+        bySku.set(c.supplierSku, keys);
+      }
+    }
+  }
+  return bySku;
+}

@@ -9,7 +9,7 @@ import { useApp } from '../../app/model';
 import { KitBadge, statusBadge } from '../../design/badges';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar, StatView } from '../../design/components';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
-import { FREE_SHIPPING_FROM_CENTS, SELL_BACK_SCHEDULE, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../lib/rules';
+import { FREE_SHIPPING_OVER_CENTS, SELL_BACK_SCHEDULE, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../lib/rules';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
 import { useStableCallback } from './chrome';
@@ -127,7 +127,7 @@ export function CollectionItemSheet({
               </p>
             </div>
             <div className="card item-sheet-stats">
-              <StatView label="Market value" value={formatMoney(cents(pull.item.fmvCents))} />
+              <StatView label="Retail value" value={formatMoney(cents(pull.item.fmvCents))} />
               <StatView label="Value at pull" value={formatMoney(cents(pull.fmvAtRevealCents))} />
             </div>
             {facts.length > 0 && (
@@ -148,8 +148,8 @@ export function CollectionItemSheet({
             )}
             <div className="item-sheet-actions">
               <p className="t-footnote tertiary">
-                Sell back: {SELL_BACK_SCHEDULE} Shipping is free on {noun.many} worth{' '}
-                {formatMoneyCompact(FREE_SHIPPING_FROM_CENTS)}+, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.
+                Sell back: {SELL_BACK_SCHEDULE} Shipping is free on {noun.many} worth over{' '}
+                {formatMoneyCompact(FREE_SHIPPING_OVER_CENTS)}, otherwise {formatMoney(SHIPPING_FEE_CENTS)}.
               </p>
               {canAR && (
                 <SecondaryButton loading={arBusy} onClick={() => void viewInAR()}>

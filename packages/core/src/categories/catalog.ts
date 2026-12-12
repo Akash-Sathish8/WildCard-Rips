@@ -25,6 +25,8 @@ export interface CatalogPackSpec {
   /** Key into `pools`. */
   pool: string;
   description: string;
+  /** Payout target in basis points (band ±500 around it). 9000 when absent. */
+  targetEvBps?: number;
 }
 
 export interface CatalogProduct<TAttrs = unknown> {
@@ -36,6 +38,8 @@ export interface CatalogProduct<TAttrs = unknown> {
   valueCents: Cents;
   /** What one unit costs us, if known. The seed assumes 85% of value otherwise. */
   costCents?: Cents;
+  /** The supplier's SKU for exactly this product: a SKU-keyed price feed (skuFeed) finds it by this. */
+  supplierSku?: string;
   /** Physical units to stock. */
   units: number;
   /** Attributes for one physical unit (called once per unit, so each can get its own serial or batch code). */

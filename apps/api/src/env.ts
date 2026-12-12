@@ -68,12 +68,14 @@ const EnvSchema = z.object({
   OPS_SECRET: optional(z.string().min(32, 'OPS_SECRET must be at least 32 characters')),
   /**
    * Where the daily reprice gets prices: `csv:<https url>` (our feed format, see
-   * packages/core/src/pricing/feed.ts). Unset: the daily run only rebalances odds on current prices.
+   * packages/core/src/pricing/feed.ts) or `sku:<https url>` (a supplier's SKU-keyed file, see
+   * pricing/skuFeed.ts), optionally `<category>=` first. Unset: the daily run only rebalances odds
+   * on current prices, and alerts.
    */
   PRICE_FEED: optional(
     z
       .string()
-      .regex(/^((?:[a-z0-9+_-]+=)?csv:https:\/\/[^\s,]+)(\s*,\s*(?:[a-z0-9+_-]+=)?csv:https:\/\/[^\s,]+)*$/, 'PRICE_FEED must look like csv:https://... (comma-separated; optionally <category>=csv:https://...)'),
+      .regex(/^((?:[a-z0-9+_-]+=)?(?:csv|sku):https:\/\/[^\s,]+)(\s*,\s*(?:[a-z0-9+_-]+=)?(?:csv|sku):https:\/\/[^\s,]+)*$/, 'PRICE_FEED must look like csv:https://... or sku:https://... (comma-separated; optionally <category>=...)'),
   ),
   /** Spot prices for Gold & Silver: gold-api.com (no key), or off (harvest values; tests, offline). */
   SPOT_PRICES: z.enum(['gold-api', 'off']).default('gold-api'),

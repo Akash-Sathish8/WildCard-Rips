@@ -78,6 +78,8 @@ describe('runTick', () => {
       ['2026-11-20', 'succeeded'],
       ['2026-11-21', 'succeeded'],
     ]);
+    // With no feed, prices weren't refreshed: one alert per daily run, never silent.
+    expect(alerts.filter((a) => a.code === 'prices_not_refreshed')).toHaveLength(2);
   });
 
   it('retries a failed run on later ticks, at most six times a day, and alerts', async () => {
@@ -111,6 +113,15 @@ describe('runTick', () => {
     // An untagged source prices every category.
     expect(feedFromConfig('csv:https://a.example.com/f.csv,makeup=csv:https://b.example.com/f.csv', fetchImpl)!.categories).toBeUndefined();
     expect(() => feedFromConfig('makeup=ftp://x')).toThrow(/PRICE_FEED entry/);
+  });
+
+  it("reads a supplier's sku: feed with the retail rule, keyed to our products by SKU", async () => {
+    const fetchImpl = (async () => new Response('SKU,Retail Price,Our Price,Qty\n115521,$495.00,$389.99,2\n424242,$20,$10,1\n')) as unknown as typeof fetch;
+    const keysBySku = async () => new Map([['115521', ['creed-aventus-edp-100']]]);
+    const feed = feedFromConfig('fragrances=sku:https://feeds.example.com/fn.csv', fetchImpl, keysBySku)!;
+    expect(feed.categories).toEqual(['fragrances']);
+    expect(await feed.load()).toMatchObject([{ productKey: 'creed-aventus-edp-100', retailCents: 49500n, costCents: 38999n, inStock: true }]);
+    expect(() => feedFromConfig('sku:https://feeds.example.com/fn.csv', fetchImpl)).toThrow(/needs the catalogs/);
   });
 });
 

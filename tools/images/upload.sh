@@ -3,12 +3,13 @@
 # (img.ripwildcard.com, ripswildcard Cloudflare account). Paths are content-addressed, so
 # objects are cached for a year and re-running only re-sends what's there already.
 #
-#   tools/images/upload.sh [bucket=wildcard-img]
+#   tools/images/upload.sh [bucket=wildcard-images]
 #
 # Needs wrangler logged in as the ripswildcard account. Run tools/images/manifest.py first.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-BUCKET="${1:-wildcard-img}"
+BUCKET="${1:-wildcard-images}"
+export CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-ac70971995455ea013592df704d40a3a}"  # ripswildcard
 WRANGLER="npx -y wrangler@4.40.0"
 
 python3 - <<'PY' > /tmp/rip-bottle-uploads.tsv

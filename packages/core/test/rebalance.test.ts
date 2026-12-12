@@ -14,7 +14,9 @@ import {
   refreshItemPrice,
   repriceAndRebalance,
   rotateSeed,
+  setPackEvTarget,
   setPackPrice,
+  removeProductsFromPools,
   setPriceOverride,
   solveWeights,
   verifyPull,
@@ -305,6 +307,30 @@ describe('repriceAndRebalance', () => {
     const check = await ratio(a.packId);
     expect(Math.abs(check.ratioBps! - 9000)).toBeLessThanOrEqual(1);
     await expect(setPackPrice(env.ctx, env.admin, a.packId, 1050n, 'cents')).rejects.toThrow(/whole number of dollars/);
+  });
+
+  it('a payout target change pauses the pack and re-solves its odds to the new target', async () => {
+    const a = await keyedPack([400n, 600n, 900n, 1500n, 3000n], { priceCents: 1500n });
+    const paused = await setPackEvTarget(env.ctx, env.admin, a.packId, 8500, 'Ace pays 85%');
+    expect(paused).toMatchObject({ targetEvBps: 8500, evBandLowBps: 8000, evBandHighBps: 9000, status: 'paused', pausedBy: 'rebalance' });
+    const r = await repriceAndRebalance(env.ctx, env.admin, { feed: null, packIds: [a.packId] });
+    expect(r.packs[0]).toMatchObject({ statusBefore: 'paused', statusAfter: 'active' });
+    expect(Math.abs((await ratio(a.packId)).ratioBps! - 8500)).toBeLessThanOrEqual(1);
+    await expect(setPackEvTarget(env.ctx, env.admin, a.packId, 10_500, 'too generous')).rejects.toThrow(/50% to 99%/);
+  });
+
+  it('removes products for good: the next feed run does not put them back', async () => {
+    const a = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const out = await removeProductsFromPools(env.ctx, env.admin, ['k1', 'k3'], 'Not what FragranceNet sells');
+    expect(out).toEqual({ packIds: [a.packId], entries: 2 });
+    expect((await entryOf(a.packId, a.ids[1]!)).status).toBe('removed');
+    expect((await entryOf(a.packId, a.ids[1]!)).removedReason).toBeNull();
+    expect((await packRow(a.packId)).status).toBe('paused');
+    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }) });
+    expect((await entryOf(a.packId, a.ids[1]!)).status).toBe('removed');
+    expect((await entryOf(a.packId, a.ids[3]!)).status).toBe('removed');
+    expect((await packRow(a.packId)).status).toBe('active');
+    expect(Math.abs((await ratio(a.packId)).ratioBps! - 9000)).toBeLessThanOrEqual(1);
   });
 
   it('pauses a pack whose odds cannot reach the band, and alerts', async () => {

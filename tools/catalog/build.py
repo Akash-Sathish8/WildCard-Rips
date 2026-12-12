@@ -89,24 +89,26 @@ def solve(fmvs, price, target=0.90):
     return w, ev(w)
 
 # Two shelves, one per audience. Each mirrors the same four tiers; a pack's pool only draws
-# its audience's bottles plus unisex ones. Her Ace is priced at $250 because the
-# women's market tops out lower: at $500 its best bottle would be under 2x the price.
+# its audience's bottles plus unisex ones. Both Aces are $250: the best bottle FragranceNet sells
+# (Creed Absolu Aventus, $857 retail) would be under 2x a $500 price.
+# ev: the pack's payout target in percent (default 90). The Aces pay 85%: niche bottles carry no
+# retail markup over FragranceNet's price, so a shipped Ace hit cost ~97% of its value (2026-12-11).
 PACKS = [
     dict(slug="minis", name="Deuce", tier="minis", audience="him", price=15, pool="minis",
-         description="Travel sprays and minis from the houses everyone knows."),
+         description="Minis from the houses everyone knows."),
     dict(slug="daily-wear", name="Jack", tier="starter", audience="him", price=25, pool="starter",
-         description="Everyday colognes and travel sprays, with a shot at niche."),
+         description="Everyday colognes and minis, with a shot at niche."),
     dict(slug="designer-edit", name="King", tier="core", audience="him", price=100, pool="core",
          description="Full-size designer bottles, with niche houses at the top."),
-    dict(slug="niche-reserve", name="Ace", tier="elite", audience="him", price=500, pool="elite",
-         description="Niche and luxury houses, up to a 2010 Aventus flacon."),
+    dict(slug="niche-reserve", name="Ace", tier="elite", audience="him", price=250, pool="elite", ev=85,
+         description="Niche and luxury houses, up to Creed Absolu Aventus."),
     dict(slug="her-minis", name="Deuce", tier="minis", audience="her", price=15, pool="her-minis",
-         description="Travel sprays and minis of the perfumes everyone knows."),
+         description="Minis of the perfumes everyone knows."),
     dict(slug="her-daily-wear", name="Jack", tier="starter", audience="her", price=25, pool="her-starter",
-         description="Everyday perfumes and travel sprays, with a shot at niche."),
+         description="Everyday perfumes and minis, with a shot at niche."),
     dict(slug="her-designer-edit", name="King", tier="core", audience="her", price=100, pool="her-core",
          description="Full-size designer perfumes, with niche houses at the top."),
-    dict(slug="her-niche-reserve", name="Ace", tier="elite", audience="her", price=250, pool="her-elite",
+    dict(slug="her-niche-reserve", name="Ace", tier="elite", audience="her", price=250, pool="her-elite", ev=85,
          description="Niche and luxury houses, from Kurkdjian to Bond No. 9."),
 ]
 

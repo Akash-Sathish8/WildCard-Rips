@@ -43,7 +43,8 @@ export interface PayBreakdown {
   footnote?: string;
 }
 
-const PRESETS: Cents[] = [2_500n, 5_000n, 10_000n, 25_000n];
+/** One of each pack price: Deuce, Jack, King, Ace. */
+const PRESETS: Cents[] = [1_500n, 2_500n, 10_000n, 25_000n];
 const FAILED = 'That payment didn’t go through. Try again.';
 
 /** The details sheet over this one, and what carries the deposit on once they're saved. */

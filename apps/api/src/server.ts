@@ -17,6 +17,7 @@ import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } fro
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
 import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
+import { loadCatalogs, productKeysBySku } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
 import { openDatabase, verifyLedger } from './database';
 import { opsRunner } from './ops/run';
@@ -88,7 +89,7 @@ const app = await buildApp({
           await retryWithdrawalPayouts(ctx, payouts, app.log).catch((err: unknown) => app.log.error({ err }, 'payout retry failed'));
           await runDbVerifyTick(ctx, () => verifyLedger(db)).catch((err: unknown) => app.log.error({ err }, 'ledger check failed'));
           await runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC).catch((err: unknown) => app.log.error({ err }, 'maintenance failed'));
-          return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC });
+          return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) });
         },
       }
     : undefined,

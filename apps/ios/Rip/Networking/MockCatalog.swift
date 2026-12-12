@@ -144,7 +144,8 @@ enum MockCatalog {
 
     /// Mirrors the fragrance plug-in's presentItem().
     static func card(for f: Fragrance, id: String) -> ItemCard {
-        var badges = [f.condition.label]
+        // A sealed bottle has no condition tag or fact (we don't inspect bottles, so we don't claim it).
+        var badges = f.condition == .sealed ? [] : [f.condition.label]
         if f.discontinued {
             badges.append("Discontinued")
             if let year = f.year { badges.append("\(year) batch") }
@@ -154,10 +155,10 @@ enum MockCatalog {
             ItemFact(label: "Fragrance", value: f.name),
             ItemFact(label: "Concentration", value: f.conc.label),
             ItemFact(label: "Size", value: "\(f.ml) ml"),
-            ItemFact(label: "Condition", value: f.condition.label),
             ItemFact(label: "Family", value: f.family.capitalized),
             ItemFact(label: "Batch", value: f.batch),
         ]
+        if f.condition != .sealed { facts.insert(ItemFact(label: "Condition", value: f.condition.label), at: 4) }
         if let year = f.year { facts.append(ItemFact(label: "Produced", value: String(year))) }
         if let launched = f.launched { facts.append(ItemFact(label: "Launched", value: String(launched))) }
         if let gender = f.gender { facts.append(ItemFact(label: "For", value: gender == "unisex" ? "Everyone" : gender.capitalized)) }

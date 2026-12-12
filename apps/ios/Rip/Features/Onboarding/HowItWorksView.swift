@@ -29,7 +29,7 @@ struct HowItWorksView: View {
             Page(id: 0, title: "Pick a pack", body: "Rip a pack. Keep the hit. Ship it home.", art: .packs),
             Page(id: 1, title: "Rip it open", body: "Each rip pulls one \(noun.one) by the pack's odds.", art: .rip),
             Page(id: 2, title: "Keep, sell back, or ship", body: "Keep it, sell it back for instant credit, or ship it home.", art: .choices),
-            Page(id: 3, title: "New and sealed", body: "Every \(noun.one) is new and sealed, from a US retailer.", art: .verified),
+            Page(id: 3, title: "Brand new", body: "Every \(noun.one) is new, from a US retailer.", art: .verified),
             Page(id: 4, title: "Provable Odds", body: "Every pull is locked before you pay. Check it yourself.", art: .fair),
         ]
     }
@@ -216,7 +216,7 @@ private struct RipArt: View {
         facts: [
             ItemFact(label: "Brand", value: "Creed"), ItemFact(label: "Fragrance", value: "Aventus"),
             ItemFact(label: "Concentration", value: "Eau de Parfum"), ItemFact(label: "Size", value: "100 ml"),
-            ItemFact(label: "Condition", value: "Sealed"), ItemFact(label: "Family", value: "Woody"),
+            ItemFact(label: "Family", value: "Woody"),
         ],
         imageUrl: MockCatalog.photo(for: "creed-aventus-edp-100")?.url, fmvCents: Cents(49_500),
         displayInfo: ItemDisplay(brand: "Creed", name: "Aventus", detail: "Eau de Parfum · 100 ml", highlight: nil, scale: 0.9, heightCm: 13,
@@ -252,7 +252,7 @@ private struct ReceiptArt: View {
             }
             .font(.ripHeadline)
             Hairline()
-            LabeledContent("Condition", value: "New and sealed")
+            LabeledContent("Condition", value: "New")
             LabeledContent("Ships from", value: "US retailer")
         }
         .font(.ripSubheadline)

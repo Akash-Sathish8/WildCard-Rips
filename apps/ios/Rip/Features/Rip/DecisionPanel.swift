@@ -179,7 +179,7 @@ struct DecisionPanel: View {
     private var winColor: Color { Theme.positive }
 
     private var metaLine: String {
-        // The detail line plus the first badge (fragrance: "Eau de Parfum · 100 ml · Sealed").
+        // The detail line plus the first badge (fragrance: "Eau de Parfum · 100 ml · Tester"; a sealed bottle has no badge).
         [pull.item.display.detail, pull.item.badges.first]
             .compactMap(\.self)
             .joined(separator: " · ")

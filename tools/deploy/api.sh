@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Build and deploy the API (Worker + Container) to api.ripwildcard.com. Needs Docker Desktop running.
-# The old container keeps serving until the new one has loaded the database (~15-20 s of waiting at
-# the swap). NEVER use `wrangler rollback` for the API: roll forward only
-# back, so the API stays down. To undo, check out the earlier commit on a branch and deploy it forward
-# with DEPLOY_ANY_BRANCH=1.
+# The new container replaces the old one (a few seconds of waiting at the swap; Postgres holds the
+# data, nothing is copied). NEVER use `wrangler rollback` for the API: a migration may have run, so
+# roll forward only. To undo, check out the earlier commit on a branch and deploy it forward with
+# DEPLOY_ANY_BRANCH=1.
 #
 #   tools/deploy/api.sh
 set -euo pipefail

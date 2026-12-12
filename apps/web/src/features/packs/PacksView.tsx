@@ -39,6 +39,7 @@ import { packColors, tierClass } from './theme';
 import { loadImage } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
 import { onHome, takeHome } from '../../lib/home';
+import { SHORT_SCREEN, shelfHeight, useSmallViewportHeight } from '../../design/viewport';
 import './packs.css';
 
 const SHELF_KEY = 'packs.shelf';
@@ -245,9 +246,11 @@ export default function PacksView() {
     else carousel.current?.go(0);
   };
   useEffect(() => onHome(() => goHome.current()), []);
+  // On a short phone the title shares the account pill's row, and the shelf gets its height.
+  const short = useSmallViewportHeight() <= SHORT_SCREEN;
 
   return (
-    <main className="page pk-shelf-page">
+    <main className="page pk-shelf-page" data-short={short || undefined}>
       <ShelfGlow shelf={all} current={current} />
       <h1 className="page-title">Packs</h1>
       <div className="page-toolbar pk-toolbar">
@@ -405,6 +408,42 @@ function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   return [ref, width];
 }
 
+/** A phone box's width over its shelf's height: 0.54 W wide in a shelf W / 1.3 tall. */
+const BOX_PER_SHELF = 0.54 * 1.3;
+/** Clear space kept between View pack and the tab bar. */
+const SHELF_GAP = 12;
+
+/**
+ * The height left for the phone shelf on the first screen: the screen with the browser's bars
+ * showing, less everything above the shelf, the name/price/View pack block under it and the tab
+ * bar. Measured from layout offsets (not rects), so a slide or a lean mid-animation doesn't count.
+ * null until measured.
+ */
+function useShelfRoom(frame: RefObject<HTMLElement | null>, width: number, packs: PackSummary[]): number | null {
+  const [room, setRoom] = useState<number | null>(null);
+  // A "Restocking" chip sits over the name of a paused pack: room is kept for it on a shelf that
+  // has one, so the shelf doesn't change height as the middle pack changes.
+  const anyPaused = packs.some((p) => p.status === 'paused');
+  const screen = useSmallViewportHeight();
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = frame.current;
+      if (!el) return;
+      let top = 0;
+      for (let n: HTMLElement | null = el; n; n = n.offsetParent as HTMLElement | null) top += n.offsetTop;
+      const head = el.parentElement?.querySelector<HTMLElement>('.pk-xfade-head .pk-xfade-in');
+      const chip = head?.querySelector<HTMLElement>('.pk-restocking');
+      const chipRoom = 28;
+      const under = (head ? head.offsetHeight - (chip ? chipRoom : 0) : 136) + (anyPaused ? chipRoom : 0);
+      const bar = document.querySelector<HTMLElement>('.tabbar');
+      const barRoom = bar ? bar.offsetHeight + (parseFloat(getComputedStyle(bar).bottom) || 0) : 82;
+      setRoom(Math.round(screen - barRoom - top - under - SHELF_GAP));
+    };
+    measure();
+  }, [frame, width, anyPaused, screen]);
+  return room;
+}
+
 /** Whether packs.css leans and shrinks the slots on the compositor (animation-timeline: view()). */
 const SCROLL_DRIVEN = typeof CSS !== 'undefined' && CSS.supports('animation-timeline: view()');
 
@@ -438,9 +477,13 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
   const reduceMotion = useReducedMotion();
 
   // Geometry (PacksView.swift: slot = width * 0.5, box = min(width * 0.54, 250), height = width / 1.3).
+  // On a phone the shelf also gives way to the screen's height: the name, price and View pack
+  // under it stay above the tab bar, and the box shrinks with the shelf (same proportions).
+  const room = useShelfRoom(frame, width, packs);
   const slot = wide ? width / (width >= 960 ? 5 : 3) : width * 0.5;
-  const box = Math.min(wide ? slot * 1.08 : width * 0.54, 250);
-  const height = wide ? (box / 0.8) * 1.14 : width / 1.3;
+  const phoneHeight = shelfHeight(width / 1.3, room);
+  const box = wide ? Math.min(slot * 1.08, 250) : Math.min(width * 0.54, 250, phoneHeight * BOX_PER_SHELF);
+  const height = wide ? (box / 0.8) * 1.14 : phoneHeight;
   /** How many slots away a pack is fully shrunk: 1 on phones, 2 when five show. */
   const reach = wide && width >= 960 ? 2 : 1;
   const focusedIndex = Math.max(

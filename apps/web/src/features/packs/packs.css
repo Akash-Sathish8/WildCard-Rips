@@ -85,6 +85,14 @@
 
 .pk-shelf-page {
   position: relative;
+  /*
+   * Nothing on this page may make it wider than the screen. A shelf sliding in from 32px to the
+   * right did, for the length of the slide: Android Chrome then grows its layout viewport to
+   * fit, and everything fixed to it (the tab bar, the account pill) jumped down and off the right
+   * edge for a third of a second (12/12 user test, speed-04). clip, not hidden: no scroll
+   * container, so sticky and scroll-driven effects inside still see the page's scroll.
+   */
+  overflow-x: clip;
 }
 /* Above the glow. Not the sheets presented from here: they're fixed over the whole screen. */
 .pk-shelf-page > :not(.pk-glow, .page-toolbar, .sheet-backdrop) {
@@ -101,6 +109,16 @@
 }
 .pk-shelf-page .page-toolbar {
   z-index: 20;
+}
+/*
+ * A short phone (data-short, from the screen's height with Safari's bars showing: an iPhone SE is
+ * 548pt): the title moves up beside the account pill, and the shelf gets the 50pt it stood on.
+ * Set from script, not a height media query: that would flip as Safari's bar tucks away on scroll.
+ */
+@media (max-width: 767px) {
+  .pk-shelf-page[data-short] {
+    padding-top: calc(var(--safe-top) + 4px);
+  }
 }
 
 /* The page lit in the middle pack's colour: RadialGradient centred at (0.5, 0.34), radius 0.9 × width. */

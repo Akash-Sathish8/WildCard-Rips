@@ -102,9 +102,10 @@ await inTransaction(db, async () => {
     const absent = cols.filter((c) => !have.has(c.name)).map((c) => c.name);
     const copy = cols.filter((c) => have.has(c.name));
     if (absent.length) console.warn(`  ${table}: D1 lacks ${absent.join(', ')} (Postgres defaults used)`);
-    const key = table === 'ledger_entries' || table === 'audit_log' ? 'ORDER BY id' : 'ORDER BY rowid';
-    const stmt = lite.prepare(`SELECT ${copy.map((c) => `"${c.name}"`).join(', ')} FROM "${table}" ${key}`);
-    stmt.setReadBigInts(true);
+    // Pages by rowid (every D1 table has one; ledger_entries/audit_log ids are the rowid), so no
+    // statement stays open across the awaits below.
+    const page = lite.prepare(`SELECT rowid AS __rowid, ${copy.map((c) => `"${c.name}"`).join(', ')} FROM "${table}" WHERE rowid > ? ORDER BY rowid LIMIT 1000`);
+    page.setReadBigInts(true);
     const names = copy.map((c) => `"${c.name}"`).join(', ');
     let batch: Record<string, unknown>[] = [];
     let rows = 0;
@@ -114,13 +115,19 @@ await inTransaction(db, async () => {
       rows += batch.length;
       batch = [];
     };
-    for (const raw of stmt.iterate() as Iterable<Record<string, unknown>>) {
-      const row: Record<string, unknown> = {};
-      for (const c of copy) row[c.name] = toPg(c.udt, raw[c.name]);
-      // The entries rebuild every balance (trigger ledger_entries_apply).
-      if (table === 'ledger_accounts') row.balance = '0';
-      batch.push(row);
-      if (batch.length >= 1000) await flush();
+    let after: bigint = -1n;
+    for (;;) {
+      const chunk = page.all(after) as Array<Record<string, unknown>>;
+      if (!chunk.length) break;
+      for (const raw of chunk) {
+        const row: Record<string, unknown> = {};
+        for (const c of copy) row[c.name] = toPg(c.udt, raw[c.name]);
+        // The entries rebuild every balance (trigger ledger_entries_apply).
+        if (table === 'ledger_accounts') row.balance = '0';
+        batch.push(row);
+      }
+      after = chunk[chunk.length - 1]!.__rowid as bigint;
+      await flush();
     }
     await flush();
     report.push({ table, rows });

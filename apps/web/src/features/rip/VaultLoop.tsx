@@ -23,7 +23,6 @@ const BOTTLE: ItemCard = {
     { label: 'Fragrance', value: 'Aventus' },
     { label: 'Concentration', value: 'Eau de Parfum' },
     { label: 'Size', value: '100 ml' },
-    { label: 'Condition', value: 'Sealed' },
     { label: 'Family', value: 'Woody' },
   ],
   display: {

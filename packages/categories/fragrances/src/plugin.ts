@@ -165,11 +165,12 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
     },
 
     presentItem(a) {
+      // A sealed bottle carries no condition tag or fact: we don't inspect bottles, so we don't claim it (Akash, 2026-12-12).
       const conditionLabel = CONDITION_LABEL[a.condition];
-      const condition = a.condition === 'partial' ? `${conditionLabel}, ${a.fillPercent}% full` : conditionLabel;
+      const condition = a.condition === 'sealed' ? null : a.condition === 'partial' ? `${conditionLabel}, ${a.fillPercent}% full` : conditionLabel;
       const badges = [
         // First: the reveal and decision panel show it next to the detail line, so a partial says how full.
-        condition,
+        ...(condition ? [condition] : []),
         ...(a.discontinued ? ['Discontinued'] : []),
         ...(a.discontinued && a.productionYear !== null ? [`${a.productionYear} batch`] : []),
       ];
@@ -178,7 +179,7 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
         { label: 'Fragrance', value: a.name },
         { label: 'Concentration', value: CONCENTRATION_LABEL[a.concentration] },
         { label: 'Size', value: `${a.sizeMl} ml` },
-        { label: 'Condition', value: condition },
+        ...(condition ? [{ label: 'Condition', value: condition }] : []),
         { label: 'Family', value: FAMILY_LABEL[a.family] },
         { label: 'Batch', value: a.batchCode },
       ];

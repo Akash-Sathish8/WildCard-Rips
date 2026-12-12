@@ -160,7 +160,7 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
           ...(a.shade ? [{ label: 'Shade', value: a.shade }] : []),
           { label: 'Type', value: TYPE_LABEL[a.type] },
           ...(a.size ? [{ label: 'Size', value: a.size }] : []),
-          { label: 'Condition', value: 'New, sealed' },
+          { label: 'Condition', value: 'New' },
         ],
         display: {
           brand: a.brand,

@@ -1,7 +1,7 @@
 /**
  * Port of apps/ios/Rip/Features/Onboarding/HowItWorksView.swift: what Wildcard is, in five
  * swipeable pages (Pick a pack, Rip it open with the small looping vault, Keep/sell/ship,
- * New and sealed, Provable Odds). The last onboarding step ends with "Start ripping"; from Profile
+ * Brand new, Provable Odds). The last onboarding step ends with "Start ripping"; from Profile
  * it's a sheet with Done. The art is the app's own pieces: pack faces, the rip stage, the proof row.
  */
 import { ProofRow } from '../fairness/ProofRow';
@@ -34,7 +34,7 @@ const pagesFor = (noun: Noun): { title: string; body: string; art: Art }[] => [
   { title: 'Pick a pack', body: 'Rip a pack. Keep the hit. Ship it home.', art: 'packs' },
   { title: 'Rip it open', body: `Each rip pulls one ${noun.one} by the pack's odds.`, art: 'rip' },
   { title: 'Keep, sell back, or ship', body: 'Keep it, sell it back for instant credit, or ship it home.', art: 'choices' },
-  { title: 'New and sealed', body: `Every ${noun.one} is new and sealed, from a US retailer.`, art: 'verified' },
+  { title: 'Brand new', body: `Every ${noun.one} is new, from a US retailer.`, art: 'verified' },
   { title: 'Provable Odds', body: 'Every pull is locked before you pay. Check it yourself.', art: 'fair' },
 ];
 const PAGE_COUNT = 5;
@@ -304,7 +304,7 @@ function rosettePath(loops: number, layers: number, inner: number, amplitude: nu
 function ReceiptArt() {
   const rosette = useMemo(() => rosettePath(11, 9, 0.3, 0.16), []);
   const rows: [string, string][] = [
-    ['Condition', 'New and sealed'],
+    ['Condition', 'New'],
     ['Ships from', 'US retailer'],
   ];
   return (

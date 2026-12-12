@@ -1133,5 +1133,5 @@ function FitName({ text, ref }: { text: string; ref: Ref<HTMLDivElement> }) {
 
 export const brandOf = (item: ItemCard) => item.display.brand;
 export const nameOf = (item: ItemCard) => item.display.name;
-/** The detail line plus the first badge (for fragrance: "Eau de Parfum · 100 ml · Sealed"). */
+/** The detail line plus the first badge (for fragrance: "Eau de Parfum · 100 ml · Tester"; a sealed bottle has no badge). */
 export const metaOf = (item: ItemCard) => [item.display.detail, item.badges[0]].filter(Boolean).join(' · ');

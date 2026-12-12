@@ -94,7 +94,7 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
           { label: 'Product', value: a.product },
           { label: 'Type', value: a.type },
           ...(a.spec ? [{ label: 'Ships as', value: a.spec }] : []),
-          { label: 'Condition', value: 'New, sealed' },
+          { label: 'Condition', value: 'New' },
         ],
         display: {
           brand: a.brand,

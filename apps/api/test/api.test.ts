@@ -168,8 +168,8 @@ describe('API main flow', () => {
     expect(pull.fairness.selectedItemId).toBe(pull.fairness.poolSnapshot[pull.fairness.selectedIndex].itemId);
     expect(pull.item.id).not.toBe(pull.fairness.selectedItemId);
     expect(detail.json().odds.map((o: { item: { id: string } }) => o.item.id)).toContain(pull.fairness.selectedItemId);
-    expect(pull.item).toMatchObject({ categoryId: 'fragrances', subtitle: 'Eau de Parfum · 100 ml', badges: ['Sealed'] });
-    expect(pull.item.facts.map((f: { label: string }) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Condition', 'Family', 'Batch']);
+    expect(pull.item).toMatchObject({ categoryId: 'fragrances', subtitle: 'Eau de Parfum · 100 ml', badges: [] });
+    expect(pull.item.facts.map((f: { label: string }) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Family', 'Batch']);
     expect(pull.item.facts[0]).toEqual({ label: 'Brand', value: 'Test House' });
     expect(pull.createdAt).toBe('2026-11-06T15:00:00.000Z');
 

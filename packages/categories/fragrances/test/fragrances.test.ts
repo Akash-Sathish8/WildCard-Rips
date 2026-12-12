@@ -218,13 +218,12 @@ describe('fragrance item cards', () => {
   it('describes a discontinued, dated bottle', () => {
     expect(present(vintageAventus)).toEqual({
       subtitle: 'Eau de Parfum · 250 ml',
-      badges: ['Sealed', 'Discontinued', '2010 batch'],
+      badges: ['Discontinued', '2010 batch'],
       facts: [
         { label: 'Brand', value: 'Creed' },
         { label: 'Fragrance', value: 'Aventus' },
         { label: 'Concentration', value: 'Eau de Parfum' },
         { label: 'Size', value: '250 ml' },
-        { label: 'Condition', value: 'Sealed' },
         { label: 'Family', value: 'Woody' },
         { label: 'Batch', value: 'A1310W01' },
         { label: 'Produced', value: '2010' },
@@ -264,7 +263,9 @@ describe('fragrance item cards', () => {
   });
 
   it('only shows the batch year badge on discontinued bottles', () => {
-    expect(present({ ...aventus, productionYear: 2022 }).badges).toEqual(['Sealed']);
+    // A sealed bottle has no condition tag or fact (we don't inspect bottles, so we don't claim it).
+    expect(present({ ...aventus, productionYear: 2022 }).badges).toEqual([]);
+    expect(present({ ...aventus, productionYear: 2022 }).facts.map((f) => f.label)).not.toContain('Condition');
     expect(present({ ...aventus, productionYear: 2022 }).facts.at(-1)).toEqual({ label: 'Produced', value: '2022' });
     expect(present({ ...diorHomme, productionYear: null }).badges).toEqual(['Unboxed', 'Discontinued']);
     expect(present(leMaleTester).badges).toEqual(['Tester']);

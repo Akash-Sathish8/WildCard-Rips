@@ -11,12 +11,14 @@ import { applyParity } from './app/parity';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { installPreloadRecovery } from './app/recovery';
 import { installProblemReports } from './app/problems';
+import { installViewportVars } from './design/viewport';
 import { api } from './api/client';
 
 installPreloadRecovery();
 // From the first script on: a resource the site's policy blocks is reported, not just missing.
 installProblemReports();
 applyParity();
+installViewportVars();
 
 const queryClient = new QueryClient({
   defaultOptions: {

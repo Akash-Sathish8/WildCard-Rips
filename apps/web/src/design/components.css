@@ -359,11 +359,15 @@
   }
   /*
    * Medium: laid out at the screen's width, drawn scaled by (W - 16) / W and floating 8pt above
-   * the bottom, so it sits 8pt in from both sides. tan(atan2(a, b)) is a / b as a plain number.
+   * the bottom, so it sits 8pt in from both sides. --sheet-scale is set on the root by
+   * design/viewport.ts (never with CSS trig: Safari 26.5 got a negative number from it and the
+   * sheet had no height); 0.96 here until that has run.
    * Sizes below are divided by the scale so they come out as measured once it's applied.
    */
+  :root {
+    --sheet-scale: 0.96;
+  }
   .sheet.detent-medium {
-    --sheet-scale: tan(atan2(100vw - 16px, 100vw));
     flex: none;
     width: 100vw;
     /*

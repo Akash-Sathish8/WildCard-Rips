@@ -1,8 +1,20 @@
 # Fragrance prices: monthly refresh
 
-Every bottle's value is FragranceNet's retail and its cost is FragranceNet's price, both read off
-its product pages. Both drift: in one month (11/09 to 12/11) 28% of our SKUs left its pages.
-A stale SKU is a bottle we can't buy when a player ships it. Refresh on the 1st of each month.
+Every bottle's value is FragranceNet's retail and its cost is FragranceNet's price. Both drift: in
+one month (11/09 to 12/11) 28% of our SKUs left its pages. A stale SKU is a bottle we can't buy when
+a player ships it.
+
+## Daily (the goal)
+The API reprices every day at 08:00 UTC from `PRICE_FEED`. Set it to the supplier's own price file:
+`PRICE_FEED=fragrances=sku:https://<feed url>` (wrangler var on wildcard-api, then deploy). The file
+is read by SKU (every catalog product carries FragranceNet's) with the retail rule below; header
+names are matched loosely (packages/core/src/pricing/skuFeed.ts). Moves over 50% are held for a
+person (`ops reprice --sku-feed <file> --accept-moves`). Until it's set, the job emails
+`prices_not_refreshed` every day.
+
+The feed has to come from FragranceNet itself (its drop-ship program's inventory file, or an
+affiliate-network product feed): fragrancenet.com answers servers with a "Security check" 403, and
+we don't work around that. Until then, the monthly re-crawl below (by hand, in a normal browser).
 
 ## Rules (tools/catalog/fn_verify.py)
 - Value = the retail FragranceNet shows (flag S), or its own price when it shows none; the higher

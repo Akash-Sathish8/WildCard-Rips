@@ -45,6 +45,7 @@ import {
   writeAudit,
 } from '@rip/core';
 import type { AppDeps } from './app';
+import { ClientProblem, clientProblemAlerts } from './client-problems';
 import {
   PASSWORD_MAX,
   addressFor,
@@ -260,6 +261,17 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   };
 
   app.get('/health', async () => ({ ok: true }));
+
+  // The web app says when a browser blocked something the site's policy doesn't allow, or a pay
+  // button failed (client-problems.ts): the only place that sees it. Open to signed-out visitors
+  // (they browse and reach the pay sheet's gate); a noisy IP is dropped without an error.
+  const tellClientProblem = clientProblemAlerts({ send: (alert) => ctx.alerts.send(alert) }, () => ctx.now().getTime());
+  const clientProblemsPerIp = app.createRateLimit({ max: 20, timeWindow: '15 minutes', keyGenerator: (req) => `client-problem|${limitIp(req)}` });
+  app.post('/client/problems', { schema: { body: ClientProblem } }, async (req) => {
+    const limit = await clientProblemsPerIp(req);
+    if (limit.isAllowed || !limit.isExceeded) await tellClientProblem(req.body, { userId: req.user?.id ?? null, userAgent: req.headers['user-agent'] ?? null });
+    return { ok: true };
+  });
 
   // For uptime checks: also proves the database answers.
   app.get('/health/ready', async (_req, reply) => {

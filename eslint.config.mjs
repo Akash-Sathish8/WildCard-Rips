@@ -20,6 +20,11 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser } },
   },
   {
+    // The pay check drives a browser from Node: its page callbacks use the page's globals.
+    files: ['apps/web/paycheck/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
     // The core must stay category-agnostic and use exact money math.
     files: ['packages/core/src/**/*.ts'],
     rules: {

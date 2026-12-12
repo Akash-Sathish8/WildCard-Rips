@@ -99,6 +99,42 @@ async function webSignIn(email = `${randomUUID()}@test.local`) {
   return { email, verify, cookie: sessionCookie(verify) };
 }
 
+describe('problems the web app reports', () => {
+  it('takes a report from a signed-out or signed-in browser on our origin and tells ops', async () => {
+    const sent: { code: string; data?: Record<string, unknown> }[] = [];
+    const original = ctx.alerts;
+    ctx.alerts = { send: (a) => void sent.push(a) };
+    try {
+      const blocked = { kind: 'blocked', directive: 'frame-src', url: 'https://pay.google.com/gp/p/ui/payframe?x=1', page: '/wallet', paying: true };
+      // The browser's preflight for the app's own report.
+      const pre = await app.inject({ method: 'OPTIONS', url: '/client/problems', headers: { origin: ORIGIN, 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type,x-rip-client' } });
+      expect(pre.statusCode).toBe(204);
+      const out = await app.inject({ method: 'POST', url: '/client/problems', headers: WEB, payload: blocked });
+      expect(out.statusCode, out.body).toBe(200);
+      expect(sent.map((a) => a.code)).toEqual(['WEB_BLOCKED']);
+      expect(sent[0]!.data).toMatchObject({ origin: 'https://pay.google.com', userId: null });
+      // Signed in: the report names the player, so support can ask what they saw.
+      const { cookie } = await webSignIn();
+      const mine = await app.inject({ method: 'POST', url: '/client/problems', headers: { ...WEB, cookie }, payload: { kind: 'pay', step: 'wallet_sheet', message: 'did not open' } });
+      expect(mine.statusCode, mine.body).toBe(200);
+      expect(sent[1]).toMatchObject({ code: 'WEB_PAY_PROBLEM' });
+      expect(sent[1]!.data!.userId).toEqual(expect.any(String));
+      // Not a report: refused, nothing said.
+      const bad = await app.inject({ method: 'POST', url: '/client/problems', headers: WEB, payload: { kind: 'blocked', directive: 'img-src' } });
+      expect(bad.statusCode).toBe(400);
+      expect(sent).toHaveLength(2);
+      // One address hammering it: answered the same, passed on no further.
+      for (let i = 0; i < 30; i++) {
+        const res = await app.inject({ method: 'POST', url: '/client/problems', headers: WEB, payload: { kind: 'blocked', directive: 'img-src', url: `https://n${i}.whop.com/x.png`, paying: true } });
+        expect(res.statusCode).toBe(200);
+      }
+      expect(sent.length).toBeLessThanOrEqual(20);
+    } finally {
+      ctx.alerts = original;
+    }
+  });
+});
+
 describe('CORS', () => {
   it('answers the web app’s preflight', async () => {
     const res = await app.inject({

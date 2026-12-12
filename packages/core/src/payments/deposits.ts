@@ -61,6 +61,24 @@ export interface PaymentsProvider {
     status: string;
     clientSecret: string | null;
   }>;
+  /**
+   * Every payment the processor took (paid, by its own records) since `since`, newest first. For
+   * checking that each one was credited when its webhook may never have arrived.
+   */
+  paidPayments?(since: Date): Promise<PaidPayment[]>;
+}
+
+/** A payment the processor says it collected. */
+export interface PaidPayment {
+  paymentId: string;
+  /** The deposit it was for (our id, carried in the payment's metadata), when it names one. */
+  depositId: string | null;
+  /** What the deposit is credited: the price before any sales tax on top. */
+  amountCents: Cents | null;
+  currency: string;
+  paidAt: Date;
+  /** Some or all of it has been given back. */
+  refunded: boolean;
 }
 
 /** A refund or void sent to the processor. */

@@ -304,6 +304,30 @@ describe('Whop idempotency keys', () => {
   });
 });
 
+describe("Whop's list of paid payments", () => {
+  it('reads every page, newest first, with what the webhook would have said', async () => {
+    const row = (n: number, over: Record<string, unknown> = {}) => ({ id: `pay_${n}`, status: 'paid', currency: 'usd', paid_at: '2026-12-12T04:07:00.000Z', metadata: { deposit_id: `dep-${n}` }, subtotal: { amount: '20.00', currency: 'usd' }, refunded_amount: { amount: '0.00', currency: 'usd' }, ...over });
+    const { requests, doFetch } = fakeFetch((r) =>
+      r.url.includes('after=cur_2')
+        ? { data: [row(3, { refunded_amount: { amount: '5.00', currency: 'usd' } }), row(4, { status: 'open' }), row(5, { metadata: null, paid_at: null, created_at: '2026-12-11T00:00:00.000Z' })], page_info: { has_next_page: false } }
+        : { data: [row(1), row(2)], page_info: { has_next_page: true, end_cursor: 'cur_2' } },
+    );
+    const since = new Date('2026-12-10T00:00:00.000Z');
+    const paid = await whopPayments(cfg(doFetch)).paidPayments!(since);
+    expect(requests.map(path)).toEqual([
+      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=paid_at&direction=desc&first=100',
+      '/payments?account_id=biz_ours&statuses%5B%5D=paid&created_after=2026-12-10T00%3A00%3A00.000Z&order=paid_at&direction=desc&first=100&after=cur_2',
+    ]);
+    expect(paid).toEqual([
+      { paymentId: 'pay_1', depositId: 'dep-1', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), refunded: false },
+      { paymentId: 'pay_2', depositId: 'dep-2', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), refunded: false },
+      { paymentId: 'pay_3', depositId: 'dep-3', amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-12T04:07:00.000Z'), refunded: true },
+      // Not paid: left out. No paid time: its creation time. No metadata: no deposit.
+      { paymentId: 'pay_5', depositId: null, amountCents: 2000n, currency: 'usd', paidAt: new Date('2026-12-11T00:00:00.000Z'), refunded: false },
+    ]);
+  });
+});
+
 describe('Whop refusals reach a person', () => {
   it('reports every refused or unanswered call, whatever the caller makes of it, with ids out of the path', async () => {
     const failures: WhopFailure[] = [];

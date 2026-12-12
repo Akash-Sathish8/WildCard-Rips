@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
+import { payingNow } from '../../app/problems';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
 import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
@@ -54,7 +55,9 @@ export function DepositSheet(props: DepositSheetProps) {
   const [details, setDetails] = useState<DetailsRequest | null>(null);
   // The checkout needs the room: the sheet grows to the large detent while it shows.
   const [checkingOut, setCheckingOut] = useState(false);
-  const { onExited } = props;
+  const { onExited, open } = props;
+  // While this sheet is open, anything the browser blocks is about paying (app/problems.ts).
+  useEffect(() => (open ? payingNow() : undefined), [open]);
   // A fresh sheet (amount, key, errors) every time it opens, like a SwiftUI sheet's @State.
   return (
     <>

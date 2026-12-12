@@ -14,7 +14,7 @@
  * account API key as a Bearer token.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type Payer, type PaymentsProvider } from '@rip/core';
+import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Env } from './env';
@@ -307,6 +307,34 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
     async paymentStanding(paymentId) {
       const payment = await call<{ refunded_amount?: Money; status?: string }>('GET', `/payments/${encodeURIComponent(paymentId)}`);
       return payment.status === 'paid' && (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) === 0n;
+    },
+    async paidPayments(since) {
+      type Row = { id?: string; status?: string; paid_at?: string | null; created_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
+      const out: PaidPayment[] = [];
+      let after: string | null = null;
+      // Newest first, a hundred a page; 20 pages is far past two days of deposits.
+      for (let page = 0; page < 20; page++) {
+        const query = new URLSearchParams({ account_id: cfg.accountId, 'statuses[]': 'paid', created_after: since.toISOString(), order: 'paid_at', direction: 'desc', first: '100' });
+        if (after) query.set('after', after);
+        const res: { data?: Row[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call('GET', `/payments?${query.toString()}`);
+        for (const r of res.data ?? []) {
+          const at = r.paid_at ?? r.created_at;
+          if (!r.id || r.status !== 'paid' || !at) continue;
+          const depositId = r.metadata?.deposit_id;
+          out.push({
+            paymentId: r.id,
+            depositId: typeof depositId === 'string' ? depositId : null,
+            // The same reading as the webhook's (whop-webhook.ts): the subtotal is what's credited.
+            amountCents: centsFromDecimal(r.subtotal?.amount),
+            currency: r.subtotal?.currency ?? r.currency ?? '',
+            paidAt: new Date(at),
+            refunded: (centsFromDecimal(r.refunded_amount?.amount) ?? 0n) > 0n,
+          });
+        }
+        after = res.page_info?.has_next_page ? (res.page_info.end_cursor ?? null) : null;
+        if (!after) break;
+      }
+      return out;
     },
   };
 }

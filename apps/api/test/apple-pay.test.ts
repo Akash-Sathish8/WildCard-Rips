@@ -7,11 +7,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { checkLedgerInvariants, ensureSystemAccounts, type CoreContext } from '@rip/core';
+import { checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { whopPayments } from '../src/whop';
+import { creditMissedDeposits } from '../src/deposit-watch';
 import { testIdentity } from './identity-keys';
 import { whopSignedHeaders } from './whop-sign';
 
@@ -29,6 +30,8 @@ const REGION = { 'x-dev-region': 'US-NC' };
 type Call = { method: string; path: string; headers: Record<string, string>; body: Record<string, unknown> };
 const calls: Call[] = [];
 let refuseCharge = false;
+/** What Whop's own payment list says was paid (GET /payments), newest first. */
+let paidAtWhop: Record<string, unknown>[] = [];
 const fakeWhop = (async (url: string, init: RequestInit) => {
   const c: Call = {
     method: init.method ?? 'GET',
@@ -45,16 +48,23 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     const total = v.override_tax_type === 'inclusive' ? v.initial_price : v.initial_price * 1.0725;
     return json({ id: `pq_${calls.length}`, total: { amount: total.toFixed(2), currency: 'usd' } });
   }
+  if (c.method === 'GET' && c.path.startsWith('/payments?')) {
+    // Whop's list filters: our account, paid only, since a time, newest paid first.
+    const q = new URL(`https://x${c.path}`).searchParams;
+    if (q.get('account_id') !== 'biz_ours' || q.get('statuses[]') !== 'paid' || q.get('order') !== 'paid_at' || Number.isNaN(Date.parse(q.get('created_after') ?? ''))) return json({ error: { message: 'bad list query' } }, 400);
+    return json({ data: paidAtWhop, page_info: { has_next_page: false, end_cursor: null } });
+  }
   if (c.path === '/payments' && refuseCharge) return json({ error: { type: 'invalid_request', message: 'Your card was declined.' } }, 400);
   if (c.path === '/payments') return json({ id: `pay_${calls.length}`, status: 'pending', client_secret: 'secret_1' });
   return json({ error: { message: `fake Whop has no ${c.method} ${c.path}` } }, 404);
 }) as unknown as typeof fetch;
 
 let app: FastifyInstance;
+let whop: PaymentsProvider;
 beforeAll(async () => {
   await truncateAll();
   await ensureSystemAccounts(handle.db);
-  const whop = whopPayments({ env: 'sandbox', apiKey: 'whop_test', accountId: 'biz_ours', returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.test/wallet/return' }, fetch: fakeWhop });
+  whop = whopPayments({ env: 'sandbox', apiKey: 'whop_test', accountId: 'biz_ours', returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.test/wallet/return' }, fetch: fakeWhop });
   app = await buildApp({
     ctx,
     geo: headerGeoProvider,
@@ -183,5 +193,81 @@ describe('Apple Pay deposits', () => {
     // Still pending: the card checkout (or Apple Pay again) can pay it.
     expect((await app.inject({ method: 'GET', url: `/wallet/deposits/${id}`, headers: p.h() })).json().deposit.status).toBe('pending');
     expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_again')).json().status).toBe('pending');
+  });
+});
+
+describe('a paid deposit whose webhook never arrived', () => {
+  const quiet = { info() {}, error() {}, warn() {} } as never;
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const paid = (id: string, depositId: string, subtotal: string, paidMinutesAgo: number, over: Record<string, unknown> = {}) => ({
+    id,
+    status: 'paid',
+    substatus: 'succeeded',
+    currency: 'usd',
+    paid_at: minutesAgo(paidMinutesAgo),
+    created_at: minutesAgo(paidMinutesAgo + 1),
+    metadata: { deposit_id: depositId },
+    subtotal: { amount: subtotal, currency: 'usd' },
+    refunded_amount: { amount: '0.00', currency: 'usd' },
+    ...over,
+  });
+  const watch = async () => {
+    const alerts: Alert[] = [];
+    const out = await creditMissedDeposits({ ...ctx, alerts: { send: (a) => void alerts.push(a) } }, whop, quiet);
+    return { out, alerts };
+  };
+
+  it('is credited from Whop\'s own payment list after ten minutes, once, and ops are told the webhook is failing', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '2000');
+    // The player paid; no webhook came. A few minutes in, the webhook may still be on its way.
+    paidAtWhop = [paid('pay_missed1', id, '20.00', 4)];
+    expect((await watch()).out).toEqual({ credited: 0, unresolved: 0 });
+    expect(await balance(p)).toBe('0');
+    // Ten minutes on: credited, with the same amount check the webhook has.
+    paidAtWhop = [paid('pay_missed1', id, '20.00', 11)];
+    const first = await watch();
+    expect(first.out).toEqual({ credited: 1, unresolved: 0 });
+    expect(await balance(p)).toBe('2000');
+    expect(first.alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical DEPOSIT_CREDITED_WITHOUT_WEBHOOK']);
+    expect(first.alerts[0]!.message).toContain('$20.00');
+    // The next ticks, and the webhook if it turns up late: nothing more, never credited twice.
+    expect((await watch()).alerts).toEqual([]);
+    const late = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_missed1', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '20.00', currency: 'usd' } } });
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(late, SECRET), payload: late })).statusCode).toBe(200);
+    expect(await balance(p)).toBe('2000');
+    expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
+  });
+
+  it('leaves alone what the webhook credited, what was refunded, and payments for no deposit of ours', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1500');
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_normal1', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '15.00', currency: 'usd' } } });
+    await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body });
+    const refunded = await openDeposit(p, '1000');
+    paidAtWhop = [
+      paid('pay_normal1', id, '15.00', 30),
+      paid('pay_refunded1', refunded, '10.00', 30, { refunded_amount: { amount: '10.00', currency: 'usd' } }),
+      paid('pay_elsewhere1', randomUUID(), '10.00', 30),
+      paid('pay_nodeposit1', 'not-a-deposit', '10.00', 30, { metadata: {} }),
+    ];
+    const { out, alerts } = await watch();
+    expect(out).toEqual({ credited: 0, unresolved: 0 });
+    expect(alerts).toEqual([]);
+    expect(await balance(p)).toBe('1500');
+  });
+
+  it('never credits a different amount: ops are told, once, and it stays uncredited', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '5000');
+    paidAtWhop = [paid('pay_wrong1', id, '5.00', 20)];
+    const first = await watch();
+    expect(first.out).toEqual({ credited: 0, unresolved: 1 });
+    expect(first.alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical DEPOSIT_AMOUNT_MISMATCH', 'critical DEPOSIT_PAID_NOT_CREDITED']);
+    expect(first.alerts[1]!.message).toContain('pay_wrong1');
+    expect(await balance(p)).toBe('0');
+    // Five minutes later: not said again (it repeats after six hours).
+    expect((await watch()).alerts).toEqual([]);
+    paidAtWhop = [];
   });
 });

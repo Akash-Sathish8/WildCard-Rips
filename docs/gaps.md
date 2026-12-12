@@ -43,6 +43,9 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 - [ ] Stolen-card loop (top up → rip → sell back → withdraw): only narrowed by the play-through rule and KYC. Counsel hasn't weighed in.
 - [ ] Deposit presets ($25 / 50 / 100 / 250) don't fit pack prices ($15, $500). *(from TODO.md)*
 
+- [ ] A deposit is credited by Whop's webhook. If the webhook never arrives, `deposit-watch.ts` credits it from Whop's payment list after 10 minutes and raises `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (critical). Built 2026-12-12, tested on a fake Whop; not yet seen to fire in production.
+- [ ] Browser problem reports (`POST /client/problems`: something the site's security headers blocked, a wallet button that failed) email ops as `WEB_BLOCKED` / `WEB_PAY_PROBLEM`. Browser extensions can cause a few false ones.
+
 ## Money out (withdrawals)
 
 - [ ] Whop recipient payouts (to the player's bank, no Whop account) never run live. Payouts come out of Whop's balance for the business: Whop pays only from settled money (card payments take ~2 days), so with nothing settled a withdrawal stays "Payout in progress" (checked before asking Whop; Whop's 400 "insufficient balance" also just waits) until it settles or Whop is topped up; `WITHDRAWALS_NOT_PAID` tells ops after 30 minutes, with why, and every six hours after (any unpaid withdrawal, whatever the reason). Keep a float in Whop.

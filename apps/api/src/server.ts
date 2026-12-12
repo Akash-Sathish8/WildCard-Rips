@@ -19,6 +19,7 @@ import { buildRegistry } from './registry';
 import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { loadCatalogs, productKeysBySku } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
+import { creditMissedDeposits } from './deposit-watch';
 import { openDatabase, verifyLedger } from './database';
 import { opsRunner } from './ops/run';
 import { RequestMetrics, startMetricsLog } from './metrics';
@@ -90,6 +91,8 @@ const app = await buildApp({
         secret: env.JOB_SECRET,
         tick: async () => {
           await retryWithdrawalPayouts(ctx, payouts, app.log).catch((err: unknown) => app.log.error({ err }, 'payout retry failed'));
+          // A payment Whop took whose webhook never came: credited here, and ops told (deposit-watch.ts).
+          for (const provider of paymentProviders) await creditMissedDeposits(ctx, provider, app.log).catch((err: unknown) => app.log.error({ err }, 'paid-deposit check failed'));
           await runDbVerifyTick(ctx, () => verifyLedger(db)).catch((err: unknown) => app.log.error({ err }, 'ledger check failed'));
           await runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC).catch((err: unknown) => app.log.error({ err }, 'maintenance failed'));
           return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) });

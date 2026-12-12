@@ -13,7 +13,8 @@
 import { useEffect, useState } from 'react';
 import { WhopElements, useWhop } from '@whop/elements-react';
 import type { Whop } from '@whop/elements';
-import { api } from '../../api/client';
+import { ApiError, api } from '../../api/client';
+import { reportPayProblem } from '../../app/problems';
 import type { Cents } from '../../lib/money';
 import { WHOP_ENVIRONMENT, whop } from './whopLoader';
 
@@ -42,7 +43,7 @@ const REPRICE_MS = 10 * 60_000;
 
 export default function WalletPay(props: WalletPayProps) {
   return (
-    <WhopElements elements={whop()} environment={WHOP_ENVIRONMENT} skipPixel>
+    <WhopElements elements={whop()} environment={WHOP_ENVIRONMENT} skipPixel onLoadError={(err) => reportPayProblem('whop_load', err instanceof Error ? err.message : String(err))}>
       <WalletButton {...props} />
     </WhopElements>
   );
@@ -88,7 +89,10 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
         if (!live) return;
         if (!type) return setReady(null);
         setReady({ request, type, quoteId: q.quoteId, amount, art: can.wallets?.[type]?.button?.dark ?? null });
-      } catch {
+      } catch (e) {
+        // The server declining to quote (details not on file yet, signed out) is the card's turn.
+        // Anything else is Whop's or the browser's payment code failing: ops hear of it.
+        if (!(e instanceof ApiError)) reportPayProblem('wallet_setup', describe(e));
         if (live) setReady(null);
       }
     }, 350);
@@ -119,7 +123,9 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
       try {
         ctok = (await sheet).ctok;
       } catch (e) {
-        return onFail(isCancel(e) ? null : 'The wallet didn’t open. Pay by card instead.');
+        if (isCancel(e)) return onFail(null);
+        reportPayProblem('wallet_sheet', `${ready.type}: ${describe(e)}`);
+        return onFail('The wallet didn’t open. Pay by card instead.');
       } finally {
         // The quote is spent (or the sheet closed): price again for the next tap.
         setRound((r) => r + 1);
@@ -148,9 +154,27 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
   const art = ready.art && ready.art.image !== failedArt ? ready.art : null;
   return (
     <button type="button" className="wallet-pay google-pay" aria-label="Pay with Google Pay" disabled={disabled} aria-disabled={stale || undefined} onClick={tap} style={art ? { background: art.color } : undefined}>
-      {art ? <img src={art.image} alt="" onError={() => setFailedArt(art.image)} /> : 'Google Pay'}
+      {art ? (
+        <img
+          src={art.image}
+          alt=""
+          onError={() => {
+            reportPayProblem('wallet_art', art.image.split(/[?#]/)[0]);
+            setFailedArt(art.image);
+          }}
+        />
+      ) : (
+        'Google Pay'
+      )}
     </button>
   );
+}
+
+/** An error's code and words, for the report. */
+function describe(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  const message = e instanceof Error ? e.message : String(e);
+  return (typeof code === 'string' && code ? `${code}: ${message}` : message).slice(0, 280);
 }
 
 function isCancel(e: unknown): boolean {

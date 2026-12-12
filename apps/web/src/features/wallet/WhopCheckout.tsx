@@ -9,6 +9,7 @@
 import { useState } from 'react';
 import { Checkout, CheckoutElement, WhopElements } from '@whop/elements-react';
 import { SecondaryButton } from '../../design/components';
+import { reportPayProblem } from '../../app/problems';
 import { WHOP_ENVIRONMENT as ENVIRONMENT, whop } from './whopLoader';
 
 export interface WhopCheckoutProps {
@@ -25,7 +26,10 @@ export default function WhopCheckout({ checkoutId, email, onPaid }: WhopCheckout
   return (
     <WhopElements
       elements={whop()}
-      onLoadError={(_err, retry) => setFailed(() => retry)}
+      onLoadError={(err, retry) => {
+        reportPayProblem('whop_load', err instanceof Error ? err.message : String(err));
+        setFailed(() => retry);
+      }}
       environment={ENVIRONMENT}
       skipPixel
       appearance={{ theme: { appearance: 'dark', accentColor: 'green', grayColor: 'slate' } }}

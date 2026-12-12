@@ -1,0 +1,38 @@
+# Rules for changing this repo
+
+`main` on GitHub is production. Deploy only from `main` with `tools/deploy/api.sh` and
+`tools/deploy/web.sh` (they refuse anything else). Never `wrangler rollback` the API: roll forward.
+
+## Money paths: deposits, wallet pay, withdrawals, refunds, webhooks
+
+On 2026-12-11 two things were broken in production and nothing on our side knew. Every withdrawal
+was refused by Whop (our `Idempotency-Key` was over its 255-byte limit; the test fake accepted any
+key and used a 4-character quote token where real ones are 634). And the site's own security
+headers blocked Google Pay's logo and frame (every test stubbed Whop's script). A partner found
+both. These rules exist so that cannot happen again; a change that touches money follows all of them.
+
+1. **A provider's refusal is never silent.** Whatever the code decides to do with an error from
+   Whop (retry, decline, wait), a person hears about it. `whopClient` already reports every refused
+   or unanswered call (`whopErrorAlerts`); do not catch a provider error anywhere else without an
+   alert, and never classify an error by matching words in its message.
+2. **Money that hasn't moved is never silent.** A withdrawal unpaid after 30 minutes
+   (`WITHDRAWALS_NOT_PAID`) and a payment Whop took that we haven't credited after 10
+   (`deposit-watch.ts`) both tell ops. A new money flow gets the same kind of check before it ships.
+3. **Test fakes obey the provider's real limits.** A fake Whop enforces what the real one does
+   (header sizes, required fields, the shape and size of real tokens) and fails the request when we
+   break them. When a real response surprises us, the fake learns it in the same change.
+4. **The browser's side is tested with the provider's real scripts.** `pnpm --filter @rip/web
+   paycheck` loads the real wallet button with Whop's and Google's own scripts in Chrome under
+   `apps/web/public/_headers`. Run it after touching those headers, `@whop/elements`, or
+   `apps/web/src/features/wallet`. The web deploy runs it and stops if it fails; do not deploy
+   around it. `apps/web/test/headers.test.ts` pins what the headers must allow.
+5. **A money path is not done until real money has gone through it in production** and the
+   provider's own record was checked (the Whop payment or payout id, and its status). Until then,
+   say "not proven live" wherever it is reported, and list it in `docs/gaps.md`.
+6. **After a deploy that touches money, look.** The API's alert emails, `ops wd:list`, and the
+   pay sheet on the live site. A deploy that "went fine" proves the code started, nothing more.
+
+## Everything else
+
+- Copy stays short on every screen. No spending or deposit limits, ever.
+- Secrets live in `~/.config/wildcard/prod.env`; never print or commit them.

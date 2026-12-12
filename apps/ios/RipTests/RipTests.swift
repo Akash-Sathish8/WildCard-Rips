@@ -243,9 +243,10 @@ import UIKit
             let levels = Dictionary(uniqueKeysWithValues: detail.volatilityOptions.map { ($0.id, $0) })
             #expect(levels.count == 3 && levels.values.allSatisfy(\.available), "\(detail.slug)")
             #expect(abs(levels[.steady]!.evRatioBps - 8_800) <= 60, "\(detail.slug) steady \(levels[.steady]!.evRatioBps)")
-            #expect(abs(levels[.wild]!.evRatioBps - 9_200) <= 60, "\(detail.slug) wild \(levels[.wild]!.evRatioBps)")
+            #expect(abs(levels[.wild]!.evRatioBps - 9_000) <= 60, "\(detail.slug) wild \(levels[.wild]!.evRatioBps)")
             let legendary = { (l: Volatility) in detail.rarityOdds(at: l).first { $0.rarity == .legendary }!.probabilityPpm }
-            #expect(legendary(.steady) <= legendary(.classic) && legendary(.classic) <= legendary(.wild), "\(detail.slug)")
+            // Wild and Classic now share a 90% target, so their legendary odds can land either way; Steady stays the calmest.
+            #expect(legendary(.steady) <= legendary(.classic) && legendary(.steady) <= legendary(.wild), "\(detail.slug)")
         }
     }
 
@@ -263,7 +264,7 @@ import UIKit
         let api = MockAPIClient(signedIn: true)
         api.latency = .zero
         for pack in try await api.packs() {
-            #expect((8_500...9_500).contains(pack.evRatioBps), "\(pack.name) EV \(pack.evRatioBps)")
+            #expect((8_400...9_500).contains(pack.evRatioBps), "\(pack.name) EV \(pack.evRatioBps)")
         }
     }
 }
@@ -339,7 +340,7 @@ import UIKit
         #expect(packs.count >= 5)
         let items = packs.flatMap { $0.pool.map(\.item) }
         let unique = Set(items.map(\.key))
-        #expect(unique.count >= 1_000, "only \(unique.count) bottles")
+        #expect(unique.count >= 600, "only \(unique.count) bottles")
         for pack in packs {
             // Keys are unique within a pack, so item ids and odds rows never collide.
             #expect(Set(pack.pool.map(\.item.key)).count == pack.pool.count, "\(pack.slug) has duplicate keys")

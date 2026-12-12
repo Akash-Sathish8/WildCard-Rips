@@ -2,10 +2,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
-import { inTransaction, runtimeOf } from '@rip/db';
-import { createTestDb, truncateAll } from '@rip/db/testing';
+import { inTransaction, openDb, rawAll } from '@rip/db';
+import { createTestDb, testDatabaseUrl, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -384,34 +384,40 @@ async function balanceOf(code: string): Promise<bigint> {
 }
 
 describe('Database timeouts', () => {
-  it('answers 503 BUSY when the writer queue is too long, and the purchase can be retried', async () => {
+  it('answers 503 BUSY when a row lock wait times out, and the purchase can be retried', async () => {
     const token = await signIn();
     await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '5000' } });
     const [pack] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
-    // Another transaction holds the writer until the request has given up waiting.
-    const rt = runtimeOf(handle.db);
-    const before = rt.busyTimeoutMs;
-    rt.busyTimeoutMs = 300;
-    let started!: () => void;
+    // Hold the pack's row lock in another session until the request is done.
+    const blocker = openDb({ url: testDatabaseUrl(), max: 1 });
+    let locked!: () => void;
     let release!: () => void;
-    const holdingWriter = new Promise<void>((r) => (started = r));
+    const lockHeld = new Promise<void>((r) => (locked = r));
     const released = new Promise<void>((r) => (release = r));
-    const holding = inTransaction(handle.db, async () => {
-      started();
+    const holding = inTransaction(blocker.db, async (tx) => {
+      await rawAll(tx, sql`select id from packs where id = ${pack!.id} for update`);
+      locked();
       await released;
     });
-    await holdingWriter;
+    await lockHeld;
+    const timed = openDb({ url: testDatabaseUrl(), max: 2, lockTimeoutMs: 300 });
+    const [setting] = await rawAll<{ lt: string }>(timed.db, sql`select current_setting('lock_timeout') as lt`);
+    expect(setting!.lt).toBe('300ms');
+    const busyApp = await buildApp({ ...appDeps, ctx: { ...ctx, db: timed.db } });
     const idem = `buy-${randomUUID()}`;
     try {
-      const res = await app.inject({ method: 'POST', url: `/packs/${pack!.id}/purchase`, headers: { ...auth(token), 'idempotency-key': idem }, payload: {} });
+      const res = await busyApp.inject({ method: 'POST', url: `/packs/${pack!.id}/purchase`, headers: { ...auth(token), 'idempotency-key': idem }, payload: {} });
       expect(res.statusCode).toBe(503);
       expect(res.json().error.code).toBe('BUSY');
     } finally {
       release();
       await holding;
-      rt.busyTimeoutMs = before;
+      await busyApp.close();
+      await timed.close();
+      await blocker.close();
     }
     const retry = await app.inject({ method: 'POST', url: `/packs/${pack!.id}/purchase`, headers: { ...auth(token), 'idempotency-key': idem }, payload: {} });
     expect(retry.statusCode).toBe(200);
   });
 });
+

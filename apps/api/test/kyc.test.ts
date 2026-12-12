@@ -199,7 +199,7 @@ describe('ID check session per KYC provider', () => {
 });
 
 describe('KYC_PROVIDER setting', () => {
-  const base = { DB_MODE: 'd1', D1_GATEWAY_SECRET: 'g'.repeat(40), DEPLOY_VERSION_TS: '1', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k' };
+  const base = { DATABASE_URL: 'postgres://u:p@db.example.com/wildcard', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k' };
   const whopKeys = { WHOP_API_KEY: 'whop-api-key', WHOP_ACCOUNT_ID: 'biz_test123', WHOP_WEBHOOK_SECRET: 'ws_secret' };
 
   it('defaults to fake with fake payouts, manual otherwise, and can be set on its own', () => {

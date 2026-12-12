@@ -56,7 +56,7 @@ export async function loadActivePool(db: DbOrTx, packId: string): Promise<PoolRo
 }
 
 export async function lockPack(tx: Tx, packId: string): Promise<PackRow> {
-  const [pack] = await tx.select().from(schema.packs).where(eq(schema.packs.id, packId));
+  const [pack] = await tx.select().from(schema.packs).where(eq(schema.packs.id, packId)).for('update');
   if (!pack) throw new DomainError('NOT_FOUND', 'Pack not found', { packId });
   return pack;
 }
@@ -230,7 +230,7 @@ export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entrie
   return mutatePool(ctx, actor, packId, 'pool.items_added', async (tx, pack) => {
     for (const e of entries) {
       assertWeights(e);
-      const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, e.itemId));
+      const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, e.itemId)).for('update');
       if (!item) throw new DomainError('NOT_FOUND', 'Item not found', { itemId: e.itemId });
       if (item.categoryId !== pack.categoryId) throw new DomainError('VALIDATION', 'Item category does not match pack', { itemId: e.itemId });
       if (item.status !== 'available') throw new DomainError('INVALID_STATE', `Item is ${item.status}, not available`, { itemId: e.itemId });

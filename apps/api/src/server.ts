@@ -18,10 +18,9 @@ import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
 import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { checkWebhookCoverage } from './deposit-credit';
-import { openDatabase, verifyDatabase } from './database';
+import { openDatabase, verifyLedger } from './database';
 import { opsRunner } from './ops/run';
 import { RequestMetrics, startMetricsLog } from './metrics';
-import { backupToR2 } from './backup';
 import { runtimeOf } from '@rip/db';
 
 const env = loadEnv();
@@ -29,16 +28,7 @@ function alertSink() {
   return env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL) : consoleAlerts;
 }
 const whop = whopConfigFromEnv(env);
-// The database can stop trusting its local copy (D1 refused a commit, another deploy took over, D1
-// unreachable): stop, so the container restarts and reloads from D1. Nothing is served meanwhile.
-const { db, close } = await openDatabase(env, {
-  onFatal: (err) => {
-    console.error(`[db] FATAL, restarting: ${err.message}`);
-    void Promise.resolve(alertSink().send({ severity: 'critical', code: 'DB_RESTART', message: `The API stopped to reload its database from D1: ${err.message}` })).finally(() =>
-      setTimeout(() => process.exit(1), 500),
-    );
-  },
-});
+const { db, close } = await openDatabase(env);
 
 const ctx: CoreContext = {
   db,
@@ -96,9 +86,8 @@ const app = await buildApp({
         secret: env.JOB_SECRET,
         tick: async () => {
           await retryWithdrawalPayouts(ctx, payouts, app.log).catch((err: unknown) => app.log.error({ err }, 'payout retry failed'));
-          if (verifyDatabase) await runDbVerifyTick(ctx, verifyDatabase).catch((err: unknown) => app.log.error({ err }, 'database check failed'));
-          const backup = env.BACKUP_URL && env.D1_GATEWAY_SECRET ? () => backupToR2(runtimeOf(db), { url: env.BACKUP_URL!, secret: env.D1_GATEWAY_SECRET!, now: ctx.now() }) : undefined;
-          await runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC, backup).catch((err: unknown) => app.log.error({ err }, 'maintenance failed'));
+          await runDbVerifyTick(ctx, () => verifyLedger(db)).catch((err: unknown) => app.log.error({ err }, 'ledger check failed'));
+          await runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC).catch((err: unknown) => app.log.error({ err }, 'maintenance failed'));
           return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC });
         },
       }

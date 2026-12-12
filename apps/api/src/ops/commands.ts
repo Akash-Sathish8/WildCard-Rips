@@ -57,8 +57,7 @@
  *                                             the ones a player still holds. Then run `ops rebalance` to re-solve the
  *                                             odds and lift the automatic pauses
  *
- *   db:stats                                   the writer's counters since the last minute's [metrics] line
- *   db:backup                                  copy the database to R2 now (wildcard-backups/d1/; also nightly)
+ *   db:stats                                   transaction counters since the last minute's [metrics] line
  *   db:maintain                                the daily housekeeping now: move old pulls' pools to pool_snapshots, delete
  *                                             expired sessions, sign-in codes and idempotency keys older than 30 days
  *   flag:list                                  feature flag rows (region and per-user) and each category's default
@@ -70,13 +69,13 @@
  *   pack:pause <slug> <reason...>             stop sales of one pack (never lifted automatically)
  *   pack:activate <slug>                      put a paused or draft pack on sale (its odds must be in band)
  *
- *   db:verify                                 D1 holds exactly the API's working copy (row counts and a hash per table)
+ *   db:verify                                 recompute the ledger's invariants from every entry
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
-import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
-import { d1Timings, rawRun, runtimeOf, schema } from '@rip/db';
+import type { PgColumn } from 'drizzle-orm/pg-core';
+import { rawRun, runtimeOf, schema } from '@rip/db';
 import {
   assertNoHold,
   blockUser,
@@ -115,8 +114,7 @@ import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import type { Env } from '../env';
-import { verifyDatabase } from '../database';
-import { backupToR2 } from '../backup';
+import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, upsertDemoAccount } from '../demo';
 
@@ -228,36 +226,36 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         ['All time', null],
       ];
       // Real money only: demo accounts play with $10,000 that was never paid in.
-      const real = (userId: SQLiteColumn) =>
+      const real = (userId: PgColumn) =>
         withDemo ? undefined : sql`${userId} NOT IN (SELECT ${schema.users.id} FROM ${schema.users} WHERE ${schema.users.email} LIKE ${'%@' + DEMO_EMAIL_DOMAIN})`;
-      const since = (col: SQLiteColumn, from: Date | null) => (from ? gte(col, from) : undefined);
+      const since = (col: PgColumn, from: Date | null) => (from ? gte(col, from) : undefined);
       const n = (v: unknown) => BigInt(String(v ?? 0));
 
       io.out(withDemo ? 'Including demo accounts (play money).' : 'Real money only (demo accounts left out).');
       for (const [label, from] of windows) {
         const [rips] = await db
           .select({
-            packs: sql<number>`count(*)`,
+            packs: sql<number>`count(*)::int`,
             gmv: sql<string>`coalesce(sum(${schema.pulls.priceCents}), 0)`,
-            players: sql<number>`count(distinct ${schema.pulls.userId})`,
+            players: sql<number>`count(distinct ${schema.pulls.userId})::int`,
           })
           .from(schema.pulls)
           .where(and(since(schema.pulls.createdAt, from), real(schema.pulls.userId)));
         // Sell-backs by when they were sold, kept bottles by when they were pulled.
         const [sold] = await db
-          .select({ count: sql<number>`count(*)`, cents: sql<string>`coalesce(sum(${schema.pulls.soldForCents}), 0)` })
+          .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.pulls.soldForCents}), 0)` })
           .from(schema.pulls)
           .where(and(eq(schema.pulls.status, 'sold'), since(schema.pulls.soldAt, from), real(schema.pulls.userId)));
         const [kept] = await db
-          .select({ count: sql<number>`count(*)`, cents: sql<string>`coalesce(sum(${schema.pulls.fmvAtRevealCents}), 0)` })
+          .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.pulls.fmvAtRevealCents}), 0)` })
           .from(schema.pulls)
           .where(and(sql`${schema.pulls.status} <> 'sold'`, since(schema.pulls.createdAt, from), real(schema.pulls.userId)));
         const [dep] = await db
-          .select({ count: sql<number>`count(*)`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
+          .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.deposits.amountCents}), 0)` })
           .from(schema.deposits)
           .where(and(eq(schema.deposits.status, 'succeeded'), since(schema.deposits.createdAt, from), real(schema.deposits.userId)));
         const [wd] = await db
-          .select({ count: sql<number>`count(*)`, cents: sql<string>`coalesce(sum(${schema.withdrawals.amountCents}), 0)` })
+          .select({ count: sql<number>`count(*)::int`, cents: sql<string>`coalesce(sum(${schema.withdrawals.amountCents}), 0)` })
           .from(schema.withdrawals)
           .where(and(eq(schema.withdrawals.status, 'paid'), since(schema.withdrawals.createdAt, from), real(schema.withdrawals.userId)));
         const gmv = n(rips!.gmv);
@@ -463,7 +461,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       for (let i = 0; i < todo.length; i += 500) {
         const chunk = todo.slice(i, i + 500);
         await rawRun(db, sql`
-          WITH v(id, key) AS (VALUES ${sql.join(chunk.map((c) => sql`(${c.id}, ${byTitle.get(c.title)!})`), sql`, `)})
+          WITH v(id, key) AS (VALUES ${sql.join(chunk.map((c) => sql`(${c.id}::uuid, ${byTitle.get(c.title)!})`), sql`, `)})
           UPDATE items SET product_key = v.key FROM v WHERE items.id = v.id`);
       }
       io.out(`Linked ${todo.length} items.`);
@@ -485,7 +483,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       for (let i = 0; i < todo.length; i += 500) {
         const chunk = todo.slice(i, i + 500);
         await rawRun(db, sql`
-          WITH v(id, photos, credit) AS (VALUES ${sql.join(chunk.map((c) => sql`(${c.id}, ${JSON.stringify([c.url])}, ${c.credit})`), sql`, `)})
+          WITH v(id, photos, credit) AS (VALUES ${sql.join(chunk.map((c) => sql`(${c.id}::uuid, ${JSON.stringify([c.url])}::jsonb, ${c.credit})`), sql`, `)})
           UPDATE items SET photos = v.photos, photo_credit = v.credit FROM v WHERE items.id = v.id`);
       }
       io.out(`Updated ${todo.length} items.`);
@@ -691,17 +689,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'db:stats'() {
-      const rt = runtimeOf(db);
-      const w = rt.peekStats();
-      const rep = rt.opts.replicator as { unknownOutcomes?: number; lastUnknown?: string } | null;
-      const d1 = Object.fromEntries([...d1Timings.entries()].map(([k, v]) => [k, { n: v.n, avgMs: Math.round((v.ms / v.n) * 100) / 100 }]));
-      io.out(JSON.stringify({ ...w, d1, unknownOutcomes: rep?.unknownOutcomes ?? 0, lastUnknown: rep?.lastUnknown ?? '', d1MsAvg: w.groups ? Math.round(w.shipMsTotal / w.groups) : 0, perBatch: w.groups ? Math.round((w.transactions / w.groups) * 10) / 10 : 0 }));
-    },
-
-    async 'db:backup'() {
-      if (!env.BACKUP_URL || !env.D1_GATEWAY_SECRET) throw new Error('no BACKUP_URL here: backups run in production only');
-      const r = await backupToR2(runtimeOf(db), { url: env.BACKUP_URL, secret: env.D1_GATEWAY_SECRET, now: ctx.now() });
-      io.out(`Backed up to R2 wildcard-backups/d1/${r.name}: ${(r.bytes / 1e6).toFixed(1)} MB, ${(r.gzBytes / 1e6).toFixed(1)} MB gzipped, ${r.ms} ms.`);
+      io.out(JSON.stringify(runtimeOf(db).peekStats()));
     },
 
     async 'db:maintain'() {
@@ -711,10 +699,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'db:verify'() {
-      if (!verifyDatabase) throw new Error('no D1 here (DB_MODE=local): nothing to compare');
-      const r = await verifyDatabase();
-      io.out(r.ok ? `D1 matches the working copy: ${r.tables} tables, ${r.rows} rows (${r.ms} ms).` : `MISMATCH: ${JSON.stringify(r.mismatches)}`);
-      if (!r.ok) throw new Error('D1 and the working copy differ');
+      const r = await verifyLedger(db);
+      io.out(r.ok ? `The ledger checks out: every balance equals its entries, every transaction balances, nobody is overdrawn (${r.ms} ms).` : `PROBLEMS: ${r.problems.join('; ')}`);
+      if (!r.ok) throw new Error('the ledger check failed');
     },
 
     async 'pack:pause'(args) {

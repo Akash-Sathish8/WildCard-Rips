@@ -181,7 +181,7 @@ export async function settleDeposit(ctx: CoreContext, depositId: string): Promis
     const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
     if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
     await lockUserCash(tx, peek.userId);
-    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId));
+    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     if (dep.status === 'succeeded') return dep;
     if (dep.status === 'failed') throw new DomainError('INVALID_STATE', 'Deposit already failed');

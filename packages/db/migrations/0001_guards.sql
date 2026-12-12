@@ -1,5 +1,4 @@
--- Database-level guarantees for money and audit data (ported from pg-archive 0001_ledger_guards.sql),
--- plus the allowed values of every enum-like text column.
+-- Database-level guarantees for money and audit data (ported from pg-archive 0001_ledger_guards.sql).
 
 
 -- 1. Every ledger transaction balances to zero and has at least two entries.
@@ -106,29 +105,3 @@ INSERT INTO ledger_accounts (code, kind, type) VALUES
 -- 6. Default compliance configuration (editable in admin; no deploy needed).
 INSERT INTO blocked_regions (code, reason) VALUES
   ('US-WA', 'Default block pending legal review');
---> statement-breakpoint
-ALTER TABLE "auth_identities" ADD CONSTRAINT "auth_identities_provider_known" CHECK ("provider" IN ('apple', 'google'));
---> statement-breakpoint
-ALTER TABLE "deposits" ADD CONSTRAINT "deposits_status_known" CHECK ("status" IN ('pending', 'succeeded', 'failed'));
---> statement-breakpoint
-ALTER TABLE "email_login_codes" ADD CONSTRAINT "email_login_codes_purpose_known" CHECK ("purpose" IN ('login', 'password_reset'));
---> statement-breakpoint
-ALTER TABLE "fairness_seeds" ADD CONSTRAINT "fairness_seeds_status_known" CHECK ("status" IN ('active', 'revealed'));
---> statement-breakpoint
-ALTER TABLE "items" ADD CONSTRAINT "items_status_known" CHECK ("status" IN ('pending_auth', 'auth_failed', 'available', 'owned', 'ship_requested', 'shipped', 'retired'));
---> statement-breakpoint
-ALTER TABLE "ledger_accounts" ADD CONSTRAINT "ledger_accounts_type_known" CHECK ("type" IN ('asset', 'liability', 'equity', 'revenue', 'expense'));
---> statement-breakpoint
-ALTER TABLE "packs" ADD CONSTRAINT "packs_status_known" CHECK ("status" IN ('draft', 'active', 'paused', 'archived'));
---> statement-breakpoint
-ALTER TABLE "pool_entries" ADD CONSTRAINT "pool_entries_status_known" CHECK ("status" IN ('active', 'pulled', 'removed'));
---> statement-breakpoint
-ALTER TABLE "pulls" ADD CONSTRAINT "pulls_status_known" CHECK ("status" IN ('revealed', 'vaulted', 'sold', 'ship_requested', 'shipped'));
---> statement-breakpoint
-ALTER TABLE "shipments" ADD CONSTRAINT "shipments_status_known" CHECK ("status" IN ('requested', 'shipped', 'delivered', 'canceled'));
---> statement-breakpoint
-ALTER TABLE "users" ADD CONSTRAINT "users_role_known" CHECK ("role" IN ('user', 'admin'));
---> statement-breakpoint
-ALTER TABLE "users" ADD CONSTRAINT "users_kyc_status_known" CHECK ("kyc_status" IN ('none', 'pending', 'verified', 'rejected'));
---> statement-breakpoint
-ALTER TABLE "withdrawals" ADD CONSTRAINT "withdrawals_status_known" CHECK ("status" IN ('requested', 'paid', 'rejected', 'returned'));

@@ -79,7 +79,8 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
     .select({ id: schema.pulls.id, itemId: schema.pulls.itemId, decidedAt: schema.pulls.decidedAt, status: schema.pulls.status })
     .from(schema.pulls)
     .where(and(eq(schema.pulls.userId, userId), inArray(schema.pulls.status, [...FORFEITABLE])))
-    .orderBy(schema.pulls.id);
+    .orderBy(schema.pulls.id)
+    .for('update');
 
   const pending = await tx
     .select({ id: schema.withdrawals.id })
@@ -112,7 +113,7 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
   const shipping = pulls.filter((p) => p.status === 'ship_requested');
   if (pulls.length > 0) {
     const itemIds = pulls.map((p) => p.itemId);
-    await tx.select({ id: schema.items.id }).from(schema.items).where(inArray(schema.items.id, itemIds)).orderBy(schema.items.id);
+    await tx.select({ id: schema.items.id }).from(schema.items).where(inArray(schema.items.id, itemIds)).orderBy(schema.items.id).for('update');
     if (shipping.length > 0) {
       await tx
         .update(schema.shipments)

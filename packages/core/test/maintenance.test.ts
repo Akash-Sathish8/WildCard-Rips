@@ -11,7 +11,7 @@ beforeEach(() => resetData(env));
 const DAY = 24 * 60 * 60 * 1000;
 
 async function pullRow(id: string) {
-  const [row] = await rawAll<{ inline: string; hash: string | null }>(env.ctx.db, sql`SELECT pool_snapshot AS inline, pool_snapshot_hash AS hash FROM pulls WHERE id = ${id}`);
+  const [row] = await rawAll<{ inline: unknown; hash: string | null }>(env.ctx.db, sql`SELECT pool_snapshot AS inline, pool_snapshot_hash AS hash FROM pulls WHERE id = ${id}`);
   return row!;
 }
 
@@ -22,7 +22,7 @@ describe('pool snapshots', () => {
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
     const a = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
     const b = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
-    expect((await pullRow(a.pullId)).inline).toBe('[]');
+    expect((await pullRow(a.pullId)).inline).toEqual([]);
     expect((await pullRow(a.pullId)).hash).toBe((await pullRow(b.pullId)).hash);
     expect(await env.ctx.db.select().from(schema.poolSnapshots)).toHaveLength(1);
     const view = await getPullView(env.ctx, a.pullId, user);
@@ -44,7 +44,7 @@ describe('pool snapshots', () => {
     expect(await getPullView(env.ctx, pullId, user)).toEqual(before);
 
     expect(await compactAllPullSnapshots(env.ctx, 1)).toBe(1);
-    expect((await pullRow(pullId)).inline).toBe('[]');
+    expect((await pullRow(pullId)).inline).toEqual([]);
     const after = await getPullView(env.ctx, pullId, user);
     expect(after).toEqual(before);
     expect(await compactAllPullSnapshots(env.ctx)).toBe(0);

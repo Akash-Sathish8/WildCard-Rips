@@ -16,7 +16,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /** Move up to `limit` inline pull pools into pool_snapshots. Returns how many pulls moved. */
 export async function compactPullSnapshots(ctx: CoreContext, limit = 50): Promise<number> {
-  const rows = await rawAll<{ id: string; pool: string }>(
+  const rows = await rawAll<{ id: string; pool: string | PoolSnapshotEntry[] }>(
     ctx.db,
     sql`SELECT id, pool_snapshot AS pool FROM pulls WHERE pool_snapshot_hash IS NULL AND pool_snapshot <> '[]' LIMIT ${limit}`,
   );
@@ -24,7 +24,7 @@ export async function compactPullSnapshots(ctx: CoreContext, limit = 50): Promis
   const now = ctx.now();
   await inTransaction(ctx.db, async (tx) => {
     for (const r of rows) {
-      const entries = JSON.parse(r.pool) as PoolSnapshotEntry[];
+      const entries = (typeof r.pool === 'string' ? JSON.parse(r.pool) : r.pool) as PoolSnapshotEntry[];
       const snap = poolSnapshotKey(entries);
       // The stored JSON must be exactly what the pull held, so the proof re-derives the same draw.
       await tx.insert(schema.poolSnapshots).values({ hash: snap.hash, entries, createdAt: now }).onConflictDoNothing({ target: schema.poolSnapshots.hash });

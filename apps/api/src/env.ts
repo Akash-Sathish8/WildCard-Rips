@@ -9,22 +9,10 @@ const optional = <T extends z.ZodType>(schema: T) => z.preprocess((v) => (v === 
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  /**
-   * `local`: a SQLite file only (development, tests). `d1`: the file is a working copy of Cloudflare
-   * D1, loaded at boot and written back on every commit through the Worker's D1 gateway
-   * (@rip/db). Production must use `d1`.
-   */
-  DB_MODE: z.enum(['local', 'd1']).default('local'),
-  /** The SQLite file. In `d1` mode it is rebuilt from D1 at every boot. */
-  DB_FILE: z.string().default('.data/rip.sqlite'),
-  /** Where the container reaches the Worker's D1 gateway (intercepted, never public). */
-  D1_GATEWAY_URL: z.string().url().default('http://d1.internal'),
-  /** Where the nightly database copy goes (the API Worker's BackupGateway); unset = no backup. */
-  BACKUP_URL: z.string().url().optional(),
-  /** Shared with the gateway: requests without it are refused. */
-  D1_GATEWAY_SECRET: optional(z.string().min(32)),
-  /** The deploy's timestamp (ms), from the Worker: an older deploy can never take D1 back. */
-  DEPLOY_VERSION_TS: z.coerce.number().int().nonnegative().default(0),
+  /** Postgres. Production: the provider's pooled connection string (sslmode=require). */
+  DATABASE_URL: z.string().url().default('postgres://localhost:5432/rip_dev'),
+  /** Connections this process keeps (Neon's pooler multiplexes them onto the server). */
+  DB_POOL_MAX: z.coerce.number().int().positive().default(20),
   /** Some hosts set PORT; loadEnv copies it here when API_PORT is unset. */
   API_PORT: z.coerce.number().int().default(4000),
   API_HOST: z.string().default('0.0.0.0'),
@@ -166,9 +154,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     env.WEB_ORIGINS ??= 'http://localhost:5173';
     env.WHOP_RETURN_URL_WEB ??= 'http://localhost:5173/wallet/return';
   }
-  if (env.NODE_ENV === 'production' && env.DB_MODE !== 'd1') throw new Error('production needs DB_MODE=d1 (a local-only database would lose everything on restart)');
-  if (env.DB_MODE === 'd1' && !env.D1_GATEWAY_SECRET) throw new Error('DB_MODE=d1 needs D1_GATEWAY_SECRET');
-  if (env.DB_MODE === 'd1' && env.DEPLOY_VERSION_TS === 0 && env.NODE_ENV === 'production') throw new Error('DB_MODE=d1 needs DEPLOY_VERSION_TS in production (set by the Worker)');
+  if (env.NODE_ENV === 'production' && /localhost|127\.0\.0\.1/.test(env.DATABASE_URL)) throw new Error('production needs DATABASE_URL (the managed Postgres)');
   if (env.NODE_ENV === 'production' && env.GEOIP_PROVIDER === 'header') {
     throw new Error('GEOIP_PROVIDER=header trusts a client header and is not allowed in production');
   }

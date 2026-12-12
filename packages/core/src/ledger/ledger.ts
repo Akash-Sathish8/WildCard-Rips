@@ -1,5 +1,5 @@
 import { eq, inArray, sql } from 'drizzle-orm';
-import { rawAll, schema, type DbOrTx, type Tx } from '@rip/db';
+import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { DomainError } from '../errors';
 import type { Cents } from '../money';
 
@@ -117,8 +117,9 @@ export async function getUserReceivable(db: DbOrTx, userId: string): Promise<Cen
  */
 export async function lockUserCash(tx: Tx, userId: string): Promise<{ accountCode: string; available: Cents }> {
   const code = await ensureUserCashAccount(tx, userId);
-  // No row lock needed: transactions run one at a time (see @rip/db).
-  const rows = await rawAll<{ balance: string }>(tx, sql`SELECT CAST(balance AS TEXT) AS balance FROM ledger_accounts WHERE code = ${code}`);
+  const rows = await tx.execute<{ balance: string }>(
+    sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${code} FOR UPDATE`,
+  );
   const row = rows[0];
   if (!row) throw new Error(`cash account missing for ${userId}`);
   // Liability account: signed balance is <= 0; the user's money is its negation.
@@ -224,17 +225,15 @@ export interface LedgerInvariantReport {
 
 /** Recompute every invariant from raw entries. Used by tests and an ops health check. */
 export async function checkLedgerInvariants(db: DbOrTx): Promise<LedgerInvariantReport> {
-  const [total] = await rawAll<{ s: string }>(db, sql`SELECT CAST(COALESCE(SUM(amount), 0) AS TEXT) AS s FROM ledger_entries`);
-  const unbalanced = await rawAll<{ id: string }>(
-    db,
+  const [total] = await db.execute<{ s: string }>(sql`SELECT COALESCE(SUM(amount), 0)::text AS s FROM ledger_entries`);
+  const unbalanced = await db.execute<{ id: string }>(
     sql`SELECT transaction_id AS id FROM ledger_entries GROUP BY transaction_id HAVING SUM(amount) <> 0 OR COUNT(*) < 2`,
   );
-  const mismatches = await rawAll<{ code: string; cached: string; actual: string }>(db, sql`
-    SELECT a.code, CAST(a.balance AS TEXT) AS cached, CAST(COALESCE(SUM(e.amount), 0) AS TEXT) AS actual
+  const mismatches = await db.execute<{ code: string; cached: string; actual: string }>(sql`
+    SELECT a.code, a.balance::text AS cached, COALESCE(SUM(e.amount), 0)::text AS actual
     FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.account_id = a.id
     GROUP BY a.id HAVING a.balance <> COALESCE(SUM(e.amount), 0)`);
-  const overdrawn = await rawAll<{ code: string }>(
-    db,
+  const overdrawn = await db.execute<{ code: string }>(
     sql`SELECT code FROM ledger_accounts WHERE kind = 'user_cash' AND balance > 0`,
   );
   return {

@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
-import { rawAll, schema, type DbOrTx, type Tx } from '@rip/db';
+import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
 import type { Item } from '../categories/plugin';
 import { inTransaction, type Actor, type CoreContext } from '../context';
@@ -109,19 +109,18 @@ export async function copyItem(
   opts: { anyStatus?: boolean } = {},
 ): Promise<{ id: string; costBasisCents: Cents } | null> {
   const owner = to.status === 'owned' ? to.ownerUserId : null;
-  const statusOk = opts.anyStatus ? sql`1` : sql`status = 'available'`;
-  // The new row's id comes from the column's SQL default (a random UUID).
-  const rows = await rawAll<{ id: string; cost_basis_cents: string }>(tx, sql`
+  const statusOk = opts.anyStatus ? sql`TRUE` : sql`status = 'available'`;
+  const rows = await tx.execute<{ id: string; cost_basis_cents: string }>(sql`
     INSERT INTO items (
       category_id, title, product_key, attributes, status, owner_user_id, cost_basis_cents,
       oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
       auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, created_at, updated_at)
     SELECT
-      category_id, title, product_key, attributes, ${to.status}, ${owner}, cost_basis_cents,
+      category_id, title, product_key, attributes, ${to.status}::item_status, ${owner}::uuid, cost_basis_cents,
       oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
-      auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, ${now.getTime()}, ${now.getTime()}
+      auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz
     FROM items WHERE id = ${templateId} AND ${statusOk}
-    RETURNING id, CAST(cost_basis_cents AS TEXT) AS cost_basis_cents`);
+    RETURNING id, cost_basis_cents::text`);
   const row = rows[0];
   return row ? { id: row.id, costBasisCents: BigInt(row.cost_basis_cents) } : null;
 }

@@ -65,10 +65,11 @@ function pendingEntries(tx: Tx, packId: string) {
       and(
         eq(pe.packId, packId),
         eq(pe.status, 'pulled'),
-        sql`NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.entity_type = 'pool_entry' AND a.entity_id = ${pe.id} AND a.action = ${POOL_ENTRY_RESTORED})`,
+        sql`NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.entity_type = 'pool_entry' AND a.entity_id = ${pe.id}::text AND a.action = ${POOL_ENTRY_RESTORED})`,
       ),
     )
-    .orderBy(asc(pe.pulledAt), asc(pe.id));
+    .orderBy(asc(pe.pulledAt), asc(pe.id))
+    .for('update', { of: pe });
 }
 
 async function restorePack(ctx: CoreContext, actor: Actor, packId: string, dryRun: boolean): Promise<{ pack: RestoredPack; alert: Alert | null }> {

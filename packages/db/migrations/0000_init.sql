@@ -1,3 +1,16 @@
+CREATE TYPE "public"."auth_provider" AS ENUM('apple', 'google');--> statement-breakpoint
+CREATE TYPE "public"."deposit_status" AS ENUM('pending', 'succeeded', 'failed');--> statement-breakpoint
+CREATE TYPE "public"."email_code_purpose" AS ENUM('login', 'password_reset');--> statement-breakpoint
+CREATE TYPE "public"."fairness_seed_status" AS ENUM('active', 'revealed');--> statement-breakpoint
+CREATE TYPE "public"."item_status" AS ENUM('pending_auth', 'auth_failed', 'available', 'owned', 'ship_requested', 'shipped', 'retired');--> statement-breakpoint
+CREATE TYPE "public"."kyc_status" AS ENUM('none', 'pending', 'verified', 'rejected');--> statement-breakpoint
+CREATE TYPE "public"."ledger_account_type" AS ENUM('asset', 'liability', 'equity', 'revenue', 'expense');--> statement-breakpoint
+CREATE TYPE "public"."pack_status" AS ENUM('draft', 'active', 'paused', 'archived');--> statement-breakpoint
+CREATE TYPE "public"."pool_entry_status" AS ENUM('active', 'pulled', 'removed');--> statement-breakpoint
+CREATE TYPE "public"."pull_status" AS ENUM('revealed', 'vaulted', 'sold', 'ship_requested', 'shipped');--> statement-breakpoint
+CREATE TYPE "public"."shipment_status" AS ENUM('requested', 'shipped', 'delivered', 'canceled');--> statement-breakpoint
+CREATE TYPE "public"."user_role" AS ENUM('user', 'admin');--> statement-breakpoint
+CREATE TYPE "public"."withdrawal_status" AS ENUM('requested', 'paid', 'rejected', 'returned');--> statement-breakpoint
 CREATE TABLE "addresses" (
 	"user_id" uuid PRIMARY KEY NOT NULL,
 	"recipient_name" text,
@@ -27,7 +40,7 @@ CREATE TABLE "audit_log" (
 CREATE TABLE "auth_identities" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
-	"provider" text NOT NULL,
+	"provider" "auth_provider" NOT NULL,
 	"subject" text NOT NULL,
 	"email" text,
 	"refresh_token_enc" text,
@@ -94,7 +107,7 @@ CREATE TABLE "deposits" (
 	"provider" text NOT NULL,
 	"provider_ref" text,
 	"amount_cents" bigint NOT NULL,
-	"status" text DEFAULT 'pending' NOT NULL,
+	"status" "deposit_status" DEFAULT 'pending' NOT NULL,
 	"idempotency_key" text NOT NULL,
 	"ledger_transaction_id" uuid,
 	"failure_reason" text,
@@ -110,7 +123,7 @@ CREATE TABLE "email_login_codes" (
 	"email" text NOT NULL,
 	"code_hash" text NOT NULL,
 	"pending_password_hash" text,
-	"purpose" text DEFAULT 'login' NOT NULL,
+	"purpose" "email_code_purpose" DEFAULT 'login' NOT NULL,
 	"attempts" integer DEFAULT 0 NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"consumed_at" timestamp with time zone,
@@ -125,7 +138,7 @@ CREATE TABLE "fairness_seeds" (
 	"server_seed_revealed" text,
 	"client_seed" text NOT NULL,
 	"next_nonce" integer DEFAULT 0 NOT NULL,
-	"status" text DEFAULT 'active' NOT NULL,
+	"status" "fairness_seed_status" DEFAULT 'active' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"revealed_at" timestamp with time zone
 );
@@ -171,7 +184,7 @@ CREATE TABLE "items" (
 	"title" text NOT NULL,
 	"product_key" text,
 	"attributes" jsonb NOT NULL,
-	"status" text DEFAULT 'pending_auth' NOT NULL,
+	"status" "item_status" DEFAULT 'pending_auth' NOT NULL,
 	"owner_user_id" uuid,
 	"cost_basis_cents" bigint NOT NULL,
 	"oracle_fmv_cents" bigint,
@@ -209,7 +222,7 @@ CREATE TABLE "ledger_accounts" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"code" text NOT NULL,
 	"kind" text NOT NULL,
-	"type" text NOT NULL,
+	"type" "ledger_account_type" NOT NULL,
 	"user_id" uuid,
 	"currency" text DEFAULT 'USD' NOT NULL,
 	"balance" bigint DEFAULT 0 NOT NULL,
@@ -260,7 +273,7 @@ CREATE TABLE "packs" (
 	"target_ev_bps" integer NOT NULL,
 	"ev_band_low_bps" integer NOT NULL,
 	"ev_band_high_bps" integer NOT NULL,
-	"status" text DEFAULT 'draft' NOT NULL,
+	"status" "pack_status" DEFAULT 'draft' NOT NULL,
 	"paused_reason" text,
 	"paused_by" text,
 	"paused_at" timestamp with time zone,
@@ -297,7 +310,7 @@ CREATE TABLE "pool_entries" (
 	"weight" integer NOT NULL,
 	"weight_steady" integer,
 	"weight_wild" integer,
-	"status" text DEFAULT 'active' NOT NULL,
+	"status" "pool_entry_status" DEFAULT 'active' NOT NULL,
 	"added_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"removed_at" timestamp with time zone,
 	"removed_reason" text,
@@ -359,7 +372,7 @@ CREATE TABLE "pulls" (
 	"selected_index" integer NOT NULL,
 	"volatility" text DEFAULT 'classic' NOT NULL,
 	"purchase_transaction_id" uuid NOT NULL,
-	"status" text DEFAULT 'revealed' NOT NULL,
+	"status" "pull_status" DEFAULT 'revealed' NOT NULL,
 	"decided_at" timestamp with time zone,
 	"sold_for_cents" bigint,
 	"sold_at" timestamp with time zone,
@@ -391,7 +404,7 @@ CREATE TABLE "shipments" (
 	"user_id" uuid NOT NULL,
 	"pull_id" uuid NOT NULL,
 	"item_id" uuid NOT NULL,
-	"status" text DEFAULT 'requested' NOT NULL,
+	"status" "shipment_status" DEFAULT 'requested' NOT NULL,
 	"fee_cents" bigint NOT NULL,
 	"fee_transaction_id" uuid,
 	"recipient_name" text NOT NULL,
@@ -414,8 +427,8 @@ CREATE TABLE "users" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"email" text NOT NULL,
 	"display_name" text,
-	"role" text DEFAULT 'user' NOT NULL,
-	"kyc_status" text DEFAULT 'none' NOT NULL,
+	"role" "user_role" DEFAULT 'user' NOT NULL,
+	"kyc_status" "kyc_status" DEFAULT 'none' NOT NULL,
 	"kyc_verified_at" timestamp with time zone,
 	"date_of_birth" date,
 	"legal_first_name" text,
@@ -460,7 +473,7 @@ CREATE TABLE "withdrawals" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,
 	"amount_cents" bigint NOT NULL,
-	"status" text DEFAULT 'requested' NOT NULL,
+	"status" "withdrawal_status" DEFAULT 'requested' NOT NULL,
 	"idempotency_key" text NOT NULL,
 	"reference" text,
 	"payout_method" text,

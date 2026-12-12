@@ -9,8 +9,7 @@
  *     two at once, and a failed run is retried by the next tick.
  */
 import { and, eq, sql } from 'drizzle-orm';
-import { rawAll, schema } from '@rip/db';
-import { randomUUID } from 'node:crypto';
+import { schema } from '@rip/db';
 import {
   compactAllPullSnapshots,
   csvFeed,
@@ -70,14 +69,14 @@ export function feedFromConfig(spec: string | undefined, fetchImpl: typeof fetch
 /** Take today's lease for `job`, or return null if it already ran today or is running. */
 async function takeLease(ctx: CoreContext, job: string, runDate: string): Promise<string | null> {
   const now = ctx.now();
-  const staleBefore = now.getTime() - STALE_RUN_MS;
-  const rows = await rawAll<{ id: string }>(ctx.db, sql`
-    INSERT INTO job_runs (id, job, run_date, status, started_at)
-    VALUES (${randomUUID()}, ${job}, ${runDate}, 'running', ${now.getTime()})
+  const staleBefore = new Date(now.getTime() - STALE_RUN_MS).toISOString();
+  const rows = await ctx.db.execute<{ id: string }>(sql`
+    INSERT INTO job_runs (job, run_date, status, started_at)
+    VALUES (${job}, ${runDate}::date, 'running', ${now.toISOString()}::timestamptz)
     ON CONFLICT (job, run_date) DO UPDATE
       SET status = 'running', attempts = job_runs.attempts + 1, started_at = excluded.started_at, finished_at = NULL, error = NULL
       WHERE (job_runs.status = 'failed' AND job_runs.attempts < ${MAX_ATTEMPTS})
-         OR (job_runs.status = 'running' AND job_runs.started_at < ${staleBefore})
+         OR (job_runs.status = 'running' AND job_runs.started_at < ${staleBefore}::timestamptz)
     RETURNING id`);
   return rows[0]?.id ?? null;
 }
@@ -155,19 +154,20 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
 }
 
 /**
- * Once a day (after `hourUtc`): check D1 holds exactly what the API's copy holds (see @rip/db
- * verify.ts). A difference means a write went missing somewhere: ops must look before anything else.
+ * Once a day, after `hourUtc`: recompute the ledger's invariants from every entry (balances equal
+ * their entries, every transaction balances, nobody overdrawn). A failure means money moved wrongly
+ * somewhere: ops must look before anything else.
  */
-export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ ok: boolean; mismatches: unknown[]; rows: number; ms: number }>, hourUtc = 9): Promise<{ ran: boolean; ok?: boolean }> {
+export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ ok: boolean; problems: string[]; ms: number }>, hourUtc = 9): Promise<{ ran: boolean; ok?: boolean }> {
   const now = ctx.now();
   if (now.getUTCHours() < hourUtc) return { ran: false };
   const lease = await takeLease(ctx, 'db_verify', now.toISOString().slice(0, 10));
   if (!lease) return { ran: false };
   try {
     const r = await verify();
-    await finishLease(ctx, lease, 'succeeded', r as unknown as RebalanceReport, r.ok ? null : JSON.stringify(r.mismatches).slice(0, 1000));
+    await finishLease(ctx, lease, 'succeeded', r as unknown as RebalanceReport, r.ok ? null : r.problems.join('; ').slice(0, 1000));
     if (!r.ok) {
-      await ctx.alerts.send({ severity: 'critical', code: 'DB_DRIFT', message: `D1 and the API's working copy differ: ${JSON.stringify(r.mismatches)}. Writes may be refused; check before restarting.`, data: { mismatches: r.mismatches } });
+      await ctx.alerts.send({ severity: 'critical', code: 'LEDGER_DRIFT', message: `The ledger check failed: ${r.problems.join('; ')}. Look before anything else.`, data: { problems: r.problems } });
     }
     return { ran: true, ok: r.ok };
   } catch (err) {
@@ -181,11 +181,7 @@ export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ 
  * Once a day, after `hourUtc` (the quiet hour): move old pulls' inline pools to pool_snapshots and
  * delete expired sessions, sign-in codes and old idempotency keys (see @rip/core maintenance.ts).
  */
-export async function runMaintenanceTick(
-  ctx: CoreContext,
-  hourUtc: number,
-  backup?: () => Promise<unknown>,
-): Promise<{ ran: boolean; compacted?: number; pruned?: Awaited<ReturnType<typeof pruneExpired>>; backup?: unknown }> {
+export async function runMaintenanceTick(ctx: CoreContext, hourUtc: number): Promise<{ ran: boolean; compacted?: number; pruned?: Awaited<ReturnType<typeof pruneExpired>> }> {
   const now = ctx.now();
   if (now.getUTCHours() < hourUtc) return { ran: false };
   const lease = await takeLease(ctx, 'maintenance', now.toISOString().slice(0, 10));
@@ -193,13 +189,12 @@ export async function runMaintenanceTick(
   try {
     const compacted = await compactAllPullSnapshots(ctx);
     const pruned = await pruneExpired(ctx);
-    const copy = backup ? await backup() : undefined;
-    await finishLease(ctx, lease, 'succeeded', { compacted, pruned, backup: copy } as unknown as RebalanceReport, null);
-    return { ran: true, compacted, pruned, backup: copy };
+    await finishLease(ctx, lease, 'succeeded', { compacted, pruned } as unknown as RebalanceReport, null);
+    return { ran: true, compacted, pruned };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
-    await ctx.alerts.send({ severity: 'warning', code: 'maintenance_failed', message: `The nightly maintenance (housekeeping and database backup) failed; the next tick retries: ${message}` });
+    await ctx.alerts.send({ severity: 'warning', code: 'maintenance_failed', message: `The nightly housekeeping failed; the next tick retries: ${message}` });
     return { ran: true };
   }
 }

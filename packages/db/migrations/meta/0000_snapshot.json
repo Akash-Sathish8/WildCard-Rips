@@ -1,5 +1,5 @@
 {
-  "id": "c749b48e-e266-4ecd-be83-c97a66e932fe",
+  "id": "a62c4bee-9c53-4f06-8224-35d0a00f6464",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -222,7 +222,8 @@
         },
         "provider": {
           "name": "provider",
-          "type": "text",
+          "type": "auth_provider",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
@@ -791,7 +792,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "deposit_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'pending'"
@@ -952,7 +954,8 @@
         },
         "purpose": {
           "name": "purpose",
-          "type": "text",
+          "type": "email_code_purpose",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'login'"
@@ -1064,7 +1067,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "fairness_seed_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'active'"
@@ -1416,7 +1420,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "item_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'pending_auth'"
@@ -1732,7 +1737,8 @@
         },
         "type": {
           "name": "type",
-          "type": "text",
+          "type": "ledger_account_type",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true
         },
@@ -2162,7 +2168,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "pack_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'draft'"
@@ -2450,7 +2457,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "pool_entry_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'active'"
@@ -2920,7 +2928,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "pull_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'revealed'"
@@ -3273,7 +3282,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "shipment_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'requested'"
@@ -3521,14 +3531,16 @@
         },
         "role": {
           "name": "role",
-          "type": "text",
+          "type": "user_role",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'user'"
         },
         "kyc_status": {
           "name": "kyc_status",
-          "type": "text",
+          "type": "kyc_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'none'"
@@ -3832,7 +3844,8 @@
         },
         "status": {
           "name": "status",
-          "type": "text",
+          "type": "withdrawal_status",
+          "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
           "default": "'requested'"
@@ -4000,7 +4013,133 @@
       "isRLSEnabled": false
     }
   },
-  "enums": {},
+  "enums": {
+    "public.auth_provider": {
+      "name": "auth_provider",
+      "schema": "public",
+      "values": [
+        "apple",
+        "google"
+      ]
+    },
+    "public.deposit_status": {
+      "name": "deposit_status",
+      "schema": "public",
+      "values": [
+        "pending",
+        "succeeded",
+        "failed"
+      ]
+    },
+    "public.email_code_purpose": {
+      "name": "email_code_purpose",
+      "schema": "public",
+      "values": [
+        "login",
+        "password_reset"
+      ]
+    },
+    "public.fairness_seed_status": {
+      "name": "fairness_seed_status",
+      "schema": "public",
+      "values": [
+        "active",
+        "revealed"
+      ]
+    },
+    "public.item_status": {
+      "name": "item_status",
+      "schema": "public",
+      "values": [
+        "pending_auth",
+        "auth_failed",
+        "available",
+        "owned",
+        "ship_requested",
+        "shipped",
+        "retired"
+      ]
+    },
+    "public.kyc_status": {
+      "name": "kyc_status",
+      "schema": "public",
+      "values": [
+        "none",
+        "pending",
+        "verified",
+        "rejected"
+      ]
+    },
+    "public.ledger_account_type": {
+      "name": "ledger_account_type",
+      "schema": "public",
+      "values": [
+        "asset",
+        "liability",
+        "equity",
+        "revenue",
+        "expense"
+      ]
+    },
+    "public.pack_status": {
+      "name": "pack_status",
+      "schema": "public",
+      "values": [
+        "draft",
+        "active",
+        "paused",
+        "archived"
+      ]
+    },
+    "public.pool_entry_status": {
+      "name": "pool_entry_status",
+      "schema": "public",
+      "values": [
+        "active",
+        "pulled",
+        "removed"
+      ]
+    },
+    "public.pull_status": {
+      "name": "pull_status",
+      "schema": "public",
+      "values": [
+        "revealed",
+        "vaulted",
+        "sold",
+        "ship_requested",
+        "shipped"
+      ]
+    },
+    "public.shipment_status": {
+      "name": "shipment_status",
+      "schema": "public",
+      "values": [
+        "requested",
+        "shipped",
+        "delivered",
+        "canceled"
+      ]
+    },
+    "public.user_role": {
+      "name": "user_role",
+      "schema": "public",
+      "values": [
+        "user",
+        "admin"
+      ]
+    },
+    "public.withdrawal_status": {
+      "name": "withdrawal_status",
+      "schema": "public",
+      "values": [
+        "requested",
+        "paid",
+        "rejected",
+        "returned"
+      ]
+    }
+  },
   "schemas": {},
   "sequences": {},
   "roles": {},

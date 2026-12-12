@@ -150,7 +150,7 @@ export async function refundOrAlert(
 export async function checkWebhookCoverage(ctx: CoreContext, webhooks: Record<string, boolean>, days = 30): Promise<string[]> {
   const since = new Date(ctx.now().getTime() - days * 86_400_000);
   const rows = await ctx.db
-    .select({ provider: schema.deposits.provider, n: sql<number>`count(*)` })
+    .select({ provider: schema.deposits.provider, n: sql<number>`count(*)::int` })
     .from(schema.deposits)
     .where(and(eq(schema.deposits.status, 'pending'), gte(schema.deposits.createdAt, since)))
     .groupBy(schema.deposits.provider);

@@ -9,7 +9,7 @@
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
-import { openLocal } from '@rip/db';
+import { openDatabase } from '../database';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
 import { makeOps } from '../ops/commands';
@@ -36,8 +36,7 @@ if (url) {
   }
 } else {
   const env = loadEnv();
-  if (env.DB_MODE !== 'local') throw new Error('DB_MODE=d1: run ops through the API (set OPS_URL and OPS_SECRET); opening D1 from here would stop the API');
-  const { db, close } = openLocal({ file: env.DB_FILE, persist: true });
+  const { db, close } = await openDatabase(env);
   const ctx: CoreContext = { db, registry: buildRegistry(env), seedKey: parseSeedKey(env.SEED_ENCRYPTION_KEY), alerts: consoleAlerts, now: () => new Date() };
   const commands = makeOps(env, ctx, { out: console.log, err: console.error });
   try {

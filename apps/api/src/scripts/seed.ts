@@ -13,7 +13,8 @@
  */
 import { hash as hashPassword } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';
-import { openLocal, schema } from '@rip/db';
+import { schema } from '@rip/db';
+import { openDatabase } from '../database';
 import { consoleAlerts, parseSeedKey, startDeposit, type Actor, type CoreContext } from '@rip/core';
 import { loadEnv } from '../env';
 import { TERMS_VERSION } from '../profile';
@@ -40,7 +41,7 @@ if (SEED_DEMO && process.env.NODE_ENV === 'production' && (!process.env.REVIEW_A
 
 async function main() {
   const env = loadEnv();
-  const { db, close } = openLocal({ file: env.DB_FILE, persist: true });
+  const { db, close } = await openDatabase(env);
   const ctx: CoreContext = {
     db,
     registry: buildRegistry(env),

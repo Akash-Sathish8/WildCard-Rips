@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { rawAll, schema } from '@rip/db';
+import { schema } from '@rip/db';
 import { placeHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
@@ -44,7 +44,7 @@ export async function reverseDeposit(
     const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
     if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
     const cash = await lockUserCash(tx, peek.userId);
-    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId));
+    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     if (dep.status !== 'succeeded') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}; only a credited deposit can be reversed`);
 
@@ -67,7 +67,7 @@ export async function reverseDeposit(
     await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason });
     await tx
       .update(schema.users)
-      .set({ unplayedDepositCents: sql`MAX(${schema.users.unplayedDepositCents} - ${amount}, 0)` })
+      .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${amount}, 0)` })
       .where(eq(schema.users.id, dep.userId));
     await placeHold(tx, actor, dep.userId, `deposit reversed: ${reason}`, ctx.now());
     await writeAudit(tx, {
@@ -108,7 +108,9 @@ export async function reverseDeposit(
 export async function collectReceivable(ctx: CoreContext, actor: Actor, userId: string): Promise<Cents> {
   return inTransaction(ctx.db, async (tx) => {
     const cash = await lockUserCash(tx, userId);
-    const rows = await rawAll<{ balance: string }>(tx, sql`SELECT CAST(balance AS TEXT) AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(userId)}`);
+    const rows = await tx.execute<{ balance: string }>(
+      sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(userId)} FOR UPDATE`,
+    );
     const owed = BigInt(rows[0]?.balance ?? '0');
     const amount = cash.available < owed ? cash.available : owed;
     if (amount <= 0n) return 0n;

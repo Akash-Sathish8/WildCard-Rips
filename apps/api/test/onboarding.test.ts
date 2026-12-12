@@ -726,15 +726,14 @@ describe('Production wiring', () => {
   });
 
   it('refuses to boot in production without real providers', () => {
-    const base = { DB_MODE: 'd1', D1_GATEWAY_SECRET: 'g'.repeat(40), DEPLOY_VERSION_TS: '1', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', NODE_ENV: 'production' };
+    const base = { DATABASE_URL: 'postgres://u:p@db.example.com/wildcard', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', NODE_ENV: 'production' };
     const apple = { APPLE_TEAM_ID: 'T', APPLE_KEY_ID: 'K', APPLE_PRIVATE_KEY: 'pem' };
     const geo = { GEOIP_PROVIDER: 'cloudflare', ORIGIN_SECRET: SECRET };
     const email = { EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're', EMAIL_FROM: 'a@b.co' };
     const whop = { PAYMENTS_PROVIDER: 'whop', WHOP_API_KEY: 'whop-api-key', WHOP_ACCOUNT_ID: 'biz_test123', WHOP_WEBHOOK_SECRET: 'ws_secret', WHOP_RETURN_URL_WEB: 'https://app.example.com/wallet/return' };
     expect(() => loadEnv({ ...base, ...apple, ...geo, ...email })).toThrow(/PAYMENTS_PROVIDER=fake/);
-    // The database must be D1 in production, and the gateway secret set.
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, DB_MODE: 'local' })).toThrow(/DB_MODE=d1/);
-    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, D1_GATEWAY_SECRET: '' })).toThrow(/D1_GATEWAY_SECRET/);
+    // Production needs the managed Postgres, not a local one.
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, DATABASE_URL: 'postgres://localhost:5432/rip_dev' })).toThrow(/DATABASE_URL/);
     expect(() => loadEnv({ ...base, ...apple, ...email, ...whop })).toThrow(/GEOIP_PROVIDER=header/);
     expect(() => loadEnv({ ...base, ...apple, ...email, ...whop, GEOIP_PROVIDER: 'cloudflare' })).toThrow(/ORIGIN_SECRET/);
     expect(() => loadEnv({ ...base, ...apple, ...geo, ...whop })).toThrow(/EMAIL_PROVIDER=console/);

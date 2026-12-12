@@ -3,7 +3,6 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
-import { NotApplied } from '@rip/db';
 import { DomainError, dbErrorCode, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
 import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-session';
@@ -168,13 +167,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
         }),
       );
     }
-    // The writer queue was too long, a commit couldn't reach D1 (not applied), or the database is
-    // reloading: busy, not broken. Nothing was committed.
+    // Too many transactions waiting, a row lock or statement that timed out, or the database
+    // refusing connections: busy, not broken. Nothing was committed.
     const dbCode = dbErrorCode(err);
-    if (dbCode === 'DB_BUSY' || dbCode === 'DB_FATAL') {
+    const reason =
+      dbCode === 'DB_BUSY' ? 'queue' : dbCode === '55P03' ? 'lock_timeout' : dbCode === '57014' ? 'statement_timeout' : dbCode === '53300' || dbCode === '57P03' || dbCode === '08006' || dbCode === '08001' ? 'unavailable' : null;
+    if (reason) {
       req.log.warn({ dbCode, message: (err as Error).message }, 'database busy');
-      // Which kind, for whoever reads a 503 (queue full, commit not applied, reloading); nothing private.
-      const reason = causeIs(err, NotApplied) ? 'not_applied' : dbCode === 'DB_FATAL' ? 'reloading' : 'queue';
       return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again in a moment.', { reason }));
     }
     if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') {
@@ -249,8 +248,3 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   return app;
 }
 
-/** Whether `err` or any error in its cause chain (Drizzle wraps a failing statement's) is a `type`. */
-function causeIs(err: unknown, type: new (...a: never[]) => Error): boolean {
-  for (let e: unknown = err, i = 0; e && i < 10; e = (e as { cause?: unknown }).cause, i++) if (e instanceof type) return true;
-  return false;
-}

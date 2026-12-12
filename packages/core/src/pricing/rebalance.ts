@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
-import { rawRun, schema, type Tx } from '@rip/db';
+import { schema, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
-import { dbErrorCode, inTransaction, isUniqueViolation, type Actor, type Alert, type CoreContext } from '../context';
+import { inTransaction, isUniqueViolation, type Actor, type Alert, type CoreContext } from '../context';
 import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
 import { activateLocked, loadActivePool, lockPack, type PackRow } from '../packs/pool';
@@ -100,7 +100,13 @@ class DryRunRollback extends Error {
 
 /** True for lock timeouts and unique violations: one pack failing should not stop the others. */
 function isPerPackConflict(err: unknown): boolean {
-  return isUniqueViolation(err) || dbErrorCode(err) === 'DB_BUSY';
+  if (isUniqueViolation(err)) return true;
+  let e: unknown = err;
+  for (let i = 0; i < 4 && e && typeof e === 'object'; i++) {
+    if ((e as { code?: unknown }).code === '55P03') return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 function movedTooFar(from: Cents | null, to: Cents): boolean {
@@ -301,8 +307,8 @@ async function rebalancePack(
   const pe = schema.poolEntries;
   const it = schema.items;
   // The pack's active entries, plus entries this job took out (one row per item, the active one first).
-  const rows: Candidate[] = await tx
-    .select({
+  const candidates: Candidate[] = await tx
+    .selectDistinctOn([pe.itemId], {
       entryId: pe.id,
       itemId: pe.itemId,
       entryStatus: pe.status,
@@ -315,8 +321,7 @@ async function rebalancePack(
     .from(pe)
     .innerJoin(it, eq(it.id, pe.itemId))
     .where(and(eq(pe.packId, packId), sql`(${pe.status} = 'active' OR (${pe.status} = 'removed' AND ${pe.removedReason} IN ('unpriced','out_of_stock','held')))`))
-    .orderBy(pe.itemId, sql`(${pe.status} = 'active') DESC`, sql`${pe.removedAt} DESC NULLS LAST`, pe.id);
-  const candidates = rows.filter((r, i) => i === 0 || rows[i - 1]!.itemId !== r.itemId);
+    .orderBy(pe.itemId, sql`(${pe.status} = 'active') DESC`, sql`${pe.removedAt} DESC NULLS LAST`);
 
   // Items this pack wants back but that are active in another pack (they can only be in one).
   const removedIds = candidates.filter((c) => c.entryStatus === 'removed').map((c) => c.itemId);
@@ -359,25 +364,25 @@ async function rebalancePack(
 
   if (priceChanges.length) {
     const source = `feed:${feed ? opts.feed!.name : 'none'}`;
-    await rawRun(tx, sql`
-      WITH v(id, cents, as_of) AS (VALUES ${valuesSql(priceChanges.map((p) => sql`(${p.itemId}, CAST(${p.toCents} AS INTEGER), ${p.asOf.getTime()})`))})
-      UPDATE items SET oracle_fmv_cents = v.cents, oracle_fmv_source = ${source}, oracle_fmv_at = v.as_of, updated_at = ${now.getTime()}
-      FROM v WHERE items.id = v.id`);
+    await tx.execute(sql`
+      UPDATE items SET oracle_fmv_cents = v.cents, oracle_fmv_source = ${source}, oracle_fmv_at = v.as_of, updated_at = ${now.toISOString()}::timestamptz
+      FROM (VALUES ${valuesSql(priceChanges.map((p) => sql`(${p.itemId}::uuid, ${p.toCents}::bigint, ${p.asOf.toISOString()}::timestamptz)`))}) AS v(id, cents, as_of)
+      WHERE items.id = v.id`);
     await tx.insert(schema.priceQuotes).values(
       priceChanges.map((p) => ({ itemId: p.itemId, cents: BigInt(p.toCents), source, asOf: p.asOf, components: { previousCents: p.fromCents, rounding: 'ceil_dollar' } })),
     );
   }
   if (pulls.length) {
-    await rawRun(tx, sql`
-      WITH v(id, reason) AS (VALUES ${valuesSql(pulls.map((p) => sql`(${p.entryId}, ${p.reason})`))})
-      UPDATE pool_entries SET status = 'removed', removed_at = ${now.getTime()}, removed_reason = v.reason
-      FROM v WHERE pool_entries.id = v.id AND pool_entries.status = 'active'`);
+    await tx.execute(sql`
+      UPDATE pool_entries SET status = 'removed', removed_at = ${now.toISOString()}::timestamptz, removed_reason = v.reason
+      FROM (VALUES ${valuesSql(pulls.map((p) => sql`(${p.entryId}::uuid, ${p.reason})`))}) AS v(id, reason)
+      WHERE pool_entries.id = v.id AND pool_entries.status = 'active'`);
   }
   if (reasonChanges.length) {
-    await rawRun(tx, sql`
-      WITH v(id, reason) AS (VALUES ${valuesSql(reasonChanges.map((p) => sql`(${p.entryId}, ${p.reason})`))})
+    await tx.execute(sql`
       UPDATE pool_entries SET removed_reason = v.reason
-      FROM v WHERE pool_entries.id = v.id AND pool_entries.status = 'removed'`);
+      FROM (VALUES ${valuesSql(reasonChanges.map((p) => sql`(${p.entryId}::uuid, ${p.reason})`))}) AS v(id, reason)
+      WHERE pool_entries.id = v.id AND pool_entries.status = 'removed'`);
   }
   if (restores.length) {
     await tx
@@ -410,10 +415,10 @@ async function rebalancePack(
     const changed = next.filter((w, i) => w.weight !== pool[i]!.weight || w.weightSteady !== pool[i]!.weightSteady || w.weightWild !== pool[i]!.weightWild);
     weightsChanged = changed.length;
     if (changed.length) {
-      await rawRun(tx, sql`
-        WITH v(id, weight, steady, wild) AS (VALUES ${valuesSql(changed.map((w) => sql`(${w.entryId}, ${w.weight}, ${w.weightSteady}, ${w.weightWild})`))})
+      await tx.execute(sql`
         UPDATE pool_entries SET weight = v.weight, weight_steady = v.steady, weight_wild = v.wild
-        FROM v WHERE pool_entries.id = v.id`);
+        FROM (VALUES ${valuesSql(changed.map((w) => sql`(${w.entryId}::uuid, ${w.weight}::int, ${w.weightSteady}::int, ${w.weightWild}::int)`))}) AS v(id, weight, steady, wild)
+        WHERE pool_entries.id = v.id`);
     }
     finalPool = pool.map((p, i) => ({ ...p, weight: next[i]!.weight, weightSteady: next[i]!.weightSteady, weightWild: next[i]!.weightWild }));
     afterRatio = solved.check.ratioBps;
@@ -542,10 +547,11 @@ async function repriceUnpooledItems(ctx: CoreContext, feed: Map<string, FeedRow>
   for (let i = 0; i < changes.length; i += 500) {
     const chunk = changes.slice(i, i + 500);
     await inTransaction(ctx.db, async (tx) => {
-      await rawRun(tx, sql`
-        WITH v(id, cents, as_of) AS (VALUES ${valuesSql(chunk.map((c) => sql`(${c.id}, CAST(${c.to.toString()} AS INTEGER), ${c.asOf.getTime()})`))})
-        UPDATE items SET oracle_fmv_cents = v.cents, oracle_fmv_source = ${source}, oracle_fmv_at = v.as_of, updated_at = ${ctx.now().getTime()}
-        FROM v WHERE items.id = v.id`);
+      await tx.select({ id: it.id }).from(it).where(inArray(it.id, chunk.map((c) => c.id))).orderBy(asc(it.id)).for('update');
+      await tx.execute(sql`
+        UPDATE items SET oracle_fmv_cents = v.cents, oracle_fmv_source = ${source}, oracle_fmv_at = v.as_of, updated_at = ${ctx.now().toISOString()}::timestamptz
+        FROM (VALUES ${valuesSql(chunk.map((c) => sql`(${c.id}::uuid, ${c.to.toString()}::bigint, ${c.asOf.toISOString()}::timestamptz)`))}) AS v(id, cents, as_of)
+        WHERE items.id = v.id`);
       await tx.insert(schema.priceQuotes).values(chunk.map((c) => ({ itemId: c.id, cents: c.to, source, asOf: c.asOf, components: { previousCents: c.oracleCents?.toString() ?? null, rounding: 'ceil_dollar' } })));
     });
   }

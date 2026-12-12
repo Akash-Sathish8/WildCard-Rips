@@ -8,7 +8,6 @@
  *  - ledger_accounts.balance can only change via the entry-insert trigger
  *  - user cash balances can never be overdrawn (CHECK)
  *  - audit_log is append-only
- *  - enum-like text columns only take their listed values (CHECK)
  */
 import { sql } from 'drizzle-orm';
 import {
@@ -20,6 +19,7 @@ import {
   index,
   integer,
   jsonb,
+  pgEnum,
   pgTable,
   primaryKey,
   text,
@@ -42,19 +42,14 @@ const bool = (name: string) => boolean(name);
 /** A Postgres `date` (YYYY-MM-DD) as a string. */
 const date = (name: string) => pgDate(name, { mode: 'string' });
 
-/** The allowed values of an enum-like text column (CHECK constraints: see migrations/0001_guards.sql). */
-function enumOf<const T extends readonly [string, ...string[]]>(values: T) {
-  const column = (name: string) => text(name, { enum: values as unknown as [T[number], ...T[number][]] });
-  return Object.assign(column, { enumValues: values });
-}
 
 // ---------------------------------------------------------------------------
 // Users and auth
 // ---------------------------------------------------------------------------
 
-export const userRole = enumOf(['user', 'admin'] as const);
-export const kycStatus = enumOf(['none', 'pending', 'verified', 'rejected'] as const);
-export const emailCodePurpose = enumOf(['login', 'password_reset'] as const);
+export const userRole = pgEnum('user_role', ['user', 'admin']);
+export const kycStatus = pgEnum('kyc_status', ['none', 'pending', 'verified', 'rejected']);
+export const emailCodePurpose = pgEnum('email_code_purpose', ['login', 'password_reset']);
 
 export const users = pgTable('users', {
   id: id(),
@@ -125,7 +120,7 @@ export const users = pgTable('users', {
   holdReason: text('hold_reason'),
 }, (t) => [uniqueIndex('users_username_uq').on(sql`lower(${t.username})`)]);
 
-export const authProvider = enumOf(['apple', 'google'] as const);
+export const authProvider = pgEnum('auth_provider', ['apple', 'google']);
 
 /** A Sign in with Apple / Google account linked to a user. */
 export const authIdentities = pgTable(
@@ -229,13 +224,13 @@ export const invites = pgTable('invites', {
 // Double-entry ledger
 // ---------------------------------------------------------------------------
 
-export const ledgerAccountType = enumOf([
+export const ledgerAccountType = pgEnum('ledger_account_type', [
   'asset',
   'liability',
   'equity',
   'revenue',
   'expense',
-] as const);
+]);
 
 export const ledgerAccounts = pgTable(
   'ledger_accounts',
@@ -302,7 +297,7 @@ export const ledgerEntries = pgTable(
 // Payments
 // ---------------------------------------------------------------------------
 
-export const depositStatus = enumOf(['pending', 'succeeded', 'failed'] as const);
+export const depositStatus = pgEnum('deposit_status', ['pending', 'succeeded', 'failed']);
 
 export const deposits = pgTable(
   'deposits',
@@ -506,7 +501,7 @@ export const paymentDeclines = pgTable(
 // Inventory and pricing
 // ---------------------------------------------------------------------------
 
-export const itemStatus = enumOf([
+export const itemStatus = pgEnum('item_status', [
   'pending_auth', // intake started, authentication not yet passed
   'auth_failed', // authentication failed; never sellable
   'available', // platform-owned, in vault, may be placed in a pool
@@ -514,7 +509,7 @@ export const itemStatus = enumOf([
   'ship_requested',
   'shipped',
   'retired',
-] as const);
+]);
 
 export const items = pgTable(
   'items',
@@ -609,7 +604,7 @@ export const productPrices = pgTable(
 // Packs, pools, fairness, pulls
 // ---------------------------------------------------------------------------
 
-export const packStatus = enumOf(['draft', 'active', 'paused', 'archived'] as const);
+export const packStatus = pgEnum('pack_status', ['draft', 'active', 'paused', 'archived']);
 
 export const packs = pgTable(
   'packs',
@@ -645,7 +640,7 @@ export const packs = pgTable(
   ],
 );
 
-export const poolEntryStatus = enumOf(['active', 'pulled', 'removed'] as const);
+export const poolEntryStatus = pgEnum('pool_entry_status', ['active', 'pulled', 'removed']);
 
 export const poolEntries = pgTable(
   'pool_entries',
@@ -685,7 +680,7 @@ export const poolEntries = pgTable(
   ],
 );
 
-export const fairnessSeedStatus = enumOf(['active', 'revealed'] as const);
+export const fairnessSeedStatus = pgEnum('fairness_seed_status', ['active', 'revealed']);
 
 export const fairnessSeeds = pgTable(
   'fairness_seeds',
@@ -713,13 +708,13 @@ export const fairnessSeeds = pgTable(
   ],
 );
 
-export const pullStatus = enumOf([
+export const pullStatus = pgEnum('pull_status', [
   'revealed', // drawn and shown; user has not chosen yet (item is held in vault)
   'vaulted',
   'sold',
   'ship_requested',
   'shipped',
-] as const);
+]);
 
 /** One copy of each distinct pool a pull was drawn from (see pulls.poolSnapshotHash). Never changes. */
 export const poolSnapshots = pgTable('pool_snapshots', {
@@ -795,7 +790,7 @@ export const pulls = pgTable(
 // Shipping and withdrawals
 // ---------------------------------------------------------------------------
 
-export const shipmentStatus = enumOf(['requested', 'shipped', 'delivered', 'canceled'] as const);
+export const shipmentStatus = pgEnum('shipment_status', ['requested', 'shipped', 'delivered', 'canceled']);
 
 /** A bottle the user asked us to ship. Fulfilled by hand (ops CLI) for now. */
 export const shipments = pgTable(
@@ -840,7 +835,7 @@ export const shipments = pgTable(
 );
 
 /** returned: paid, then the payout bounced or failed and the money went back to the balance. */
-export const withdrawalStatus = enumOf(['requested', 'paid', 'rejected', 'returned'] as const);
+export const withdrawalStatus = pgEnum('withdrawal_status', ['requested', 'paid', 'rejected', 'returned']);
 
 /** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */
 export const withdrawals = pgTable(

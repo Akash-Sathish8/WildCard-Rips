@@ -69,7 +69,7 @@ export async function setPriceOverride(
   if (!reason.trim()) throw new DomainError('VALIDATION', 'A reason is required for a price override');
   if (cents !== null && cents < 0n) throw new DomainError('VALIDATION', 'Price cannot be negative');
   await inTransaction(ctx.db, async (tx) => {
-    const [before] = await tx.select().from(schema.items).where(eq(schema.items.id, itemId));
+    const [before] = await tx.select().from(schema.items).where(eq(schema.items.id, itemId)).for('update');
     if (!before) throw new DomainError('NOT_FOUND', 'Item not found');
     const now = ctx.now();
     await tx

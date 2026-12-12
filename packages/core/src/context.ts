@@ -51,29 +51,28 @@ export function errorChain(err: unknown): unknown[] {
   return out;
 }
 
-/** The first database error code in the chain: SQLite's (`SQLITE_CONSTRAINT_UNIQUE`) or ours (`DB_BUSY`). */
+/**
+ * The first database error code in the chain: ours (`DB_BUSY`, `LEDGER_UNBALANCED`) or Postgres's
+ * SQLSTATE (`23505` unique violation, …).
+ */
 export function dbErrorCode(err: unknown): string | undefined {
   for (const e of errorChain(err)) {
     const code = (e as { code?: unknown }).code;
-    if (typeof code === 'string' && /^(SQLITE_|DB_|D1_|LEDGER_)/.test(code)) return code;
+    if (typeof code === 'string' && (/^(DB_|LEDGER_)/.test(code) || /^[0-9A-Z]{5}$/.test(code))) return code;
   }
   return undefined;
 }
 
-/**
- * A UNIQUE or PRIMARY KEY violation. `constraint` (an index name) is matched against the message
- * when SQLite names it; SQLite reports columns ("users.email"), so pass `table.column` for those.
- */
+/** A UNIQUE or PRIMARY KEY violation; with `constraint`, only of that constraint or index. */
 export function isUniqueViolation(err: unknown, constraint?: string): boolean {
-  const code = dbErrorCode(err);
-  if (code !== 'SQLITE_CONSTRAINT_UNIQUE' && code !== 'SQLITE_CONSTRAINT_PRIMARYKEY') return false;
+  if (dbErrorCode(err) !== '23505') return false;
   if (!constraint) return true;
-  return errorChain(err).some((e) => String((e as Error).message ?? '').includes(constraint));
+  return errorChain(err).some((e) => (e as { constraint_name?: unknown }).constraint_name === constraint || String((e as Error).message ?? '').includes(constraint));
 }
 
 /**
- * Run `fn` as one transaction. Transactions run one at a time (see @rip/db runtime): no deadlocks or
- * serialization failures to retry, and no row locks needed. `tx` is the same handle as `db`.
+ * Run `fn` as one transaction (see @rip/db runtime). `tx` is the same handle as `db`. A deadlock or
+ * serialization failure re-runs `fn`; take row locks (SELECT … FOR UPDATE) before read-then-write.
  */
 export function inTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return dbInTransaction(db, fn);

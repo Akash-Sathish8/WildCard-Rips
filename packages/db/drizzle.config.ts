@@ -1,8 +1,9 @@
 import { defineConfig } from 'drizzle-kit';
 
-// SQLite (the API's local working copy and Cloudflare D1). The Postgres history is in pg-archive/.
+// Postgres (the API's database). The SQLite/D1 history (2026-11-24 to 12-11) is in sqlite-archive/,
+// the earlier Postgres history in pg-archive/.
 export default defineConfig({
-  dialect: 'sqlite',
+  dialect: 'postgresql',
   schema: './src/schema.ts',
   out: './migrations',
   strict: true,

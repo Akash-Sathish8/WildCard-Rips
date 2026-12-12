@@ -1,40 +1,19 @@
 {
   "version": "7",
-  "dialect": "sqlite",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "6",
-      "when": 1795562908410,
+      "version": "7",
+      "when": 1797034418718,
       "tag": "0000_init",
       "breakpoints": true
     },
     {
       "idx": 1,
-      "version": "6",
-      "when": 1795562908798,
+      "version": "7",
+      "when": 1797034431235,
       "tag": "0001_guards",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1795571836721,
-      "tag": "0002_linked_wallets",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1796912836276,
-      "tag": "0003_whop_kyc",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "6",
-      "when": 1797029913966,
-      "tag": "0004_pool_snapshots",
       "breakpoints": true
     }
   ]

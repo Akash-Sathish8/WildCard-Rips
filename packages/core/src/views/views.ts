@@ -443,7 +443,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
     .select({
       pull: pullColumns,
       pool: includePool ? sql<string>`${poolJson}` : sql<null>`null`,
-      poolSize: sql<number>`json_array_length(${poolJson})`,
+      poolSize: sql<number>`jsonb_array_length(${poolJson})`,
       // The drawn entry's item, which the proof re-derives. Since draws are with replacement the
       // pull's own item is a copy of it.
       drawnItemId: sql<string>`${poolJson} -> ${p.selectedIndex} ->> 'itemId'`,
@@ -463,7 +463,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
   return rows.map(({ pull, pool, poolSize, drawnItemId, packName, item, serverSeed }) => {
     const live = LIVE_STATUSES.includes(pull.status);
     const offer = live ? buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now) : null;
-    const snapshot = typeof pool === 'string' ? (JSON.parse(pool) as PoolSnapshotEntry[]) : null;
+    const snapshot = pool == null ? null : ((typeof pool === 'string' ? JSON.parse(pool) : pool) as PoolSnapshotEntry[]);
     return {
       id: pull.id,
       packId: pull.packId,

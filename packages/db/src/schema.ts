@@ -1,52 +1,48 @@
 /**
- * Database schema (SQLite: a local working copy in the API container, Cloudflare D1 as the durable
- * store; see packages/db/src/runtime). Money columns are always integer cents, surfaced to
- * TypeScript as `bigint` (never `number`), and must stay within ±(2^53 - 1).
+ * Database schema (Postgres). Money columns are always integer cents in `bigint`, surfaced to
+ * TypeScript as `bigint` (never `number`).
  *
- * Invariants enforced in SQL (see src/ddl.ts):
- *  - ledger entries per transaction sum to zero and number at least two (checked at every commit)
+ * Invariants enforced in SQL (see migrations/0001_guards.sql):
+ *  - ledger entries per transaction sum to zero and number at least two (deferred constraint trigger)
  *  - ledger entries/transactions are immutable
  *  - ledger_accounts.balance can only change via the entry-insert trigger
  *  - user cash balances can never be overdrawn (CHECK)
  *  - audit_log is append-only
- *  - enum-like text columns only take their listed values (generated triggers)
+ *  - enum-like text columns only take their listed values (CHECK)
  */
-import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
-import { check, customType, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  bigint,
+  bigserial,
+  boolean,
+  check,
+  date as pgDate,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid as pgUuid,
+} from 'drizzle-orm/pg-core';
 
-const SAFE = 9007199254740991n;
-
-/** Integer cents (or other exact integers) as `bigint`. SQLite INTEGER, within ±(2^53 - 1). */
-const money = customType<{ data: bigint; driverData: number | bigint | string }>({
-  dataType: () => 'integer',
-  toDriver: (v) => {
-    if (typeof v !== 'bigint') throw new TypeError(`expected a bigint, got ${typeof v}`);
-    if (v > SAFE || v < -SAFE) throw new RangeError(`integer out of range: ${v}`);
-    return v;
-  },
-  fromDriver: (v) => {
-    if (typeof v === 'bigint') return v;
-    if (typeof v === 'string') return BigInt(v);
-    if (!Number.isSafeInteger(v)) throw new RangeError(`integer out of range: ${v}`);
-    return BigInt(v);
-  },
-});
-
-/** Milliseconds since the epoch, surfaced as Date. */
-const ts = (name: string) => integer(name, { mode: 'timestamp_ms' });
-/** The current time in ms, evaluated by SQLite (the local copy; D1 receives the stored value). */
-export const NOW_MS = sql`(cast(unixepoch('subsec') * 1000 as integer))`;
+/** Integer cents (or other exact integers) as `bigint`. */
+const money = (name: string) => bigint(name, { mode: 'bigint' });
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+/** The current time, evaluated by Postgres. */
+export const NOW_MS = sql`now()`;
 /** A random v4 UUID, for rows inserted by raw SQL without an id. */
-export const UUID_SQL = sql`(lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))))`;
-const uuid = (name: string) => text(name);
-const id = () => text('id').primaryKey().$defaultFn(() => randomUUID()).default(UUID_SQL);
-const json = <T>(name: string) => text(name, { mode: 'json' }).$type<T>();
-const bool = (name: string) => integer(name, { mode: 'boolean' });
-/** A Postgres `date` (YYYY-MM-DD) kept as text: compares correctly as a string. */
-const date = (name: string) => text(name);
+export const UUID_SQL = sql`gen_random_uuid()`;
+const uuid = (name: string) => pgUuid(name);
+const id = () => pgUuid('id').primaryKey().defaultRandom();
+const json = <T>(name: string) => jsonb(name).$type<T>();
+const bool = (name: string) => boolean(name);
+/** A Postgres `date` (YYYY-MM-DD) as a string. */
+const date = (name: string) => pgDate(name, { mode: 'string' });
 
-/** The allowed values of an enum-like text column (checked by generated triggers, see ddl.ts). */
+/** The allowed values of an enum-like text column (CHECK constraints: see migrations/0001_guards.sql). */
 function enumOf<const T extends readonly [string, ...string[]]>(values: T) {
   const column = (name: string) => text(name, { enum: values as unknown as [T[number], ...T[number][]] });
   return Object.assign(column, { enumValues: values });
@@ -60,7 +56,7 @@ export const userRole = enumOf(['user', 'admin'] as const);
 export const kycStatus = enumOf(['none', 'pending', 'verified', 'rejected'] as const);
 export const emailCodePurpose = enumOf(['login', 'password_reset'] as const);
 
-export const users = sqliteTable('users', {
+export const users = pgTable('users', {
   id: id(),
   /** Always stored lower-cased and trimmed. */
   email: text('email').notNull().unique(),
@@ -132,7 +128,7 @@ export const users = sqliteTable('users', {
 export const authProvider = enumOf(['apple', 'google'] as const);
 
 /** A Sign in with Apple / Google account linked to a user. */
-export const authIdentities = sqliteTable(
+export const authIdentities = pgTable(
   'auth_identities',
   {
     id: id(),
@@ -156,7 +152,7 @@ export const authIdentities = sqliteTable(
 );
 
 /** The user's home address. Self-reported; `verifiedAt` is set by KYC. One per user for now. */
-export const addresses = sqliteTable('addresses', {
+export const addresses = pgTable('addresses', {
   userId: uuid('user_id')
     .primaryKey()
     .references(() => users.id),
@@ -174,7 +170,7 @@ export const addresses = sqliteTable('addresses', {
   updatedAt: ts('updated_at').notNull().default(NOW_MS),
 });
 
-export const sessions = sqliteTable(
+export const sessions = pgTable(
   'sessions',
   {
     id: id(),
@@ -193,7 +189,7 @@ export const sessions = sqliteTable(
   (t) => [index('sessions_user_idx').on(t.userId)],
 );
 
-export const emailLoginCodes = sqliteTable(
+export const emailLoginCodes = pgTable(
   'email_login_codes',
   {
     id: id(),
@@ -218,7 +214,7 @@ export const emailLoginCodes = sqliteTable(
  * Invite-only launch: with INVITE_ONLY on, only these emails can create an account
  * (existing accounts are unaffected). Added with `ops invite:add` / `invite:import`.
  */
-export const invites = sqliteTable('invites', {
+export const invites = pgTable('invites', {
   /** Lower-cased and trimmed, like users.email. */
   email: text('email').primaryKey(),
   /** Who added it (an ops actor email, or `import:<file>`). */
@@ -241,7 +237,7 @@ export const ledgerAccountType = enumOf([
   'expense',
 ] as const);
 
-export const ledgerAccounts = sqliteTable(
+export const ledgerAccounts = pgTable(
   'ledger_accounts',
   {
     id: id(),
@@ -271,7 +267,7 @@ export const ledgerAccounts = sqliteTable(
   ],
 );
 
-export const ledgerTransactions = sqliteTable('ledger_transactions', {
+export const ledgerTransactions = pgTable('ledger_transactions', {
   id: id(),
   kind: text('kind').notNull(),
   /** Globally unique. Re-posting the same key is a no-op at the app layer. */
@@ -281,10 +277,10 @@ export const ledgerTransactions = sqliteTable('ledger_transactions', {
   createdAt: ts('created_at').notNull().default(NOW_MS),
 });
 
-export const ledgerEntries = sqliteTable(
+export const ledgerEntries = pgTable(
   'ledger_entries',
   {
-    id: money('id').primaryKey().default(sql`NULL`), // INTEGER PRIMARY KEY: NULL takes the next rowid
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
     transactionId: uuid('transaction_id')
       .notNull()
       .references(() => ledgerTransactions.id),
@@ -308,7 +304,7 @@ export const ledgerEntries = sqliteTable(
 
 export const depositStatus = enumOf(['pending', 'succeeded', 'failed'] as const);
 
-export const deposits = sqliteTable(
+export const deposits = pgTable(
   'deposits',
   {
     id: id(),
@@ -347,7 +343,7 @@ export const deposits = sqliteTable(
  * Every transaction that touched Wildcard's USDC account on Solana (the Altitude vault's token
  * account), recorded by the watcher before anything is credited. One row per transaction.
  */
-export const chainTransfers = sqliteTable(
+export const chainTransfers = pgTable(
   'chain_transfers',
   {
     id: id(),
@@ -386,7 +382,7 @@ export const chainTransfers = sqliteTable(
 );
 
 /** How far the watcher has read each account, and who holds the right to read it now (a lease). */
-export const chainCursors = sqliteTable('chain_cursors', {
+export const chainCursors = pgTable('chain_cursors', {
   account: text('account').primaryKey(),
   /** The newest signature fully processed; the next pass reads only what came after it. */
   lastSignature: text('last_signature'),
@@ -407,7 +403,7 @@ export const chainCursors = sqliteTable('chain_cursors', {
  * Only self-custody wallets can link: an exchange or Cash App can't sign, and their shared sending
  * addresses must never be tied to one player.
  */
-export const linkedWallets = sqliteTable(
+export const linkedWallets = pgTable(
   'linked_wallets',
   {
     id: id(),
@@ -429,7 +425,7 @@ export const linkedWallets = sqliteTable(
  * player's session (a wallet's in-app browser, opened from the iOS app) ask for and return a
  * signature for that player. Expires after 15 minutes.
  */
-export const walletLinkRequests = sqliteTable('wallet_link_requests', {
+export const walletLinkRequests = pgTable('wallet_link_requests', {
   id: id(),
   userId: uuid('user_id')
     .notNull()
@@ -444,7 +440,7 @@ export const walletLinkRequests = sqliteTable('wallet_link_requests', {
 });
 
 /** Where a player's withdrawals go. No row: a bank transfer (details by email), as before. */
-export const payoutDestinations = sqliteTable(
+export const payoutDestinations = pgTable(
   'payout_destinations',
   {
     userId: uuid('user_id')
@@ -466,7 +462,7 @@ export const payoutDestinations = sqliteTable(
  * payment for a deleted account). The refund webhook looks here so it doesn't treat our own refund
  * as the cardholder taking a credited deposit back, and a retry doesn't refund twice.
  */
-export const depositRefunds = sqliteTable(
+export const depositRefunds = pgTable(
   'deposit_refunds',
   {
     id: id(),
@@ -491,7 +487,7 @@ export const depositRefunds = sqliteTable(
 );
 
 /** Every declined card charge, kept server-side with the processor's raw reason (card-testing caps). */
-export const paymentDeclines = sqliteTable(
+export const paymentDeclines = pgTable(
   'payment_declines',
   {
     id: id(),
@@ -520,7 +516,7 @@ export const itemStatus = enumOf([
   'retired',
 ] as const);
 
-export const items = sqliteTable(
+export const items = pgTable(
   'items',
   {
     id: id(),
@@ -546,7 +542,6 @@ export const items = sqliteTable(
     /** Effective FMV: a manual override wins over the oracle. */
     fmvCents: money('fmv_cents').generatedAlwaysAs(
       sql`COALESCE(fmv_override_cents, oracle_fmv_cents)`,
-      { mode: 'virtual' },
     ),
     authResult: json<Record<string, unknown>>('auth_result'),
     authenticatedAt: ts('authenticated_at'),
@@ -570,7 +565,7 @@ export const items = sqliteTable(
   ],
 );
 
-export const priceQuotes = sqliteTable(
+export const priceQuotes = pgTable(
   'price_quotes',
   {
     id: id(),
@@ -595,7 +590,7 @@ export const priceQuotes = sqliteTable(
  * retail_cents is the supplier's own selling price; items show it rounded up to the dollar.
  * cost_cents is what the supplier charges us (margin checks only; never an item's cost basis).
  */
-export const productPrices = sqliteTable(
+export const productPrices = pgTable(
   'product_prices',
   {
     productKey: text('product_key').primaryKey(),
@@ -616,7 +611,7 @@ export const productPrices = sqliteTable(
 
 export const packStatus = enumOf(['draft', 'active', 'paused', 'archived'] as const);
 
-export const packs = sqliteTable(
+export const packs = pgTable(
   'packs',
   {
     id: id(),
@@ -652,7 +647,7 @@ export const packs = sqliteTable(
 
 export const poolEntryStatus = enumOf(['active', 'pulled', 'removed'] as const);
 
-export const poolEntries = sqliteTable(
+export const poolEntries = pgTable(
   'pool_entries',
   {
     id: id(),
@@ -692,7 +687,7 @@ export const poolEntries = sqliteTable(
 
 export const fairnessSeedStatus = enumOf(['active', 'revealed'] as const);
 
-export const fairnessSeeds = sqliteTable(
+export const fairnessSeeds = pgTable(
   'fairness_seeds',
   {
     id: id(),
@@ -727,7 +722,7 @@ export const pullStatus = enumOf([
 ] as const);
 
 /** One copy of each distinct pool a pull was drawn from (see pulls.poolSnapshotHash). Never changes. */
-export const poolSnapshots = sqliteTable('pool_snapshots', {
+export const poolSnapshots = pgTable('pool_snapshots', {
   /** sha256 hex of `entries` as JSON text. */
   hash: text('hash').primaryKey(),
   /** [{ entryId, itemId, weight }] in canonical order. */
@@ -735,7 +730,7 @@ export const poolSnapshots = sqliteTable('pool_snapshots', {
   createdAt: ts('created_at').notNull().default(NOW_MS),
 });
 
-export const pulls = sqliteTable(
+export const pulls = pgTable(
   'pulls',
   {
     id: id(),
@@ -803,7 +798,7 @@ export const pulls = sqliteTable(
 export const shipmentStatus = enumOf(['requested', 'shipped', 'delivered', 'canceled'] as const);
 
 /** A bottle the user asked us to ship. Fulfilled by hand (ops CLI) for now. */
-export const shipments = sqliteTable(
+export const shipments = pgTable(
   'shipments',
   {
     id: id(),
@@ -848,7 +843,7 @@ export const shipments = sqliteTable(
 export const withdrawalStatus = enumOf(['requested', 'paid', 'rejected', 'returned'] as const);
 
 /** A cash-out request. Paid by hand (ops CLI) once the switch is on; see WITHDRAWALS_ENABLED. */
-export const withdrawals = sqliteTable(
+export const withdrawals = pgTable(
   'withdrawals',
   {
     id: id(),
@@ -884,7 +879,7 @@ export const withdrawals = sqliteTable(
 // Idempotency, audit, compliance config
 // ---------------------------------------------------------------------------
 
-export const idempotencyKeys = sqliteTable(
+export const idempotencyKeys = pgTable(
   'idempotency_keys',
   {
     id: id(),
@@ -900,10 +895,10 @@ export const idempotencyKeys = sqliteTable(
   (t) => [uniqueIndex('idempotency_keys_uq').on(t.principal, t.scope, t.key)],
 );
 
-export const auditLog = sqliteTable(
+export const auditLog = pgTable(
   'audit_log',
   {
-    id: money('id').primaryKey().default(sql`NULL`), // INTEGER PRIMARY KEY: NULL takes the next rowid
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
     actorUserId: uuid('actor_user_id').references(() => users.id),
     actorType: text('actor_type').notNull(), // 'admin' | 'user' | 'system'
     action: text('action').notNull(),
@@ -918,7 +913,7 @@ export const auditLog = sqliteTable(
 );
 
 /** ISO 3166-1 alpha-2 ("KP") or ISO 3166-2 ("US-WA") codes where the product is blocked. */
-export const blockedRegions = sqliteTable('blocked_regions', {
+export const blockedRegions = pgTable('blocked_regions', {
   code: text('code').primaryKey(),
   reason: text('reason'),
   createdAt: ts('created_at').notNull().default(NOW_MS),
@@ -928,7 +923,7 @@ export const blockedRegions = sqliteTable('blocked_regions', {
  * Per-jurisdiction feature switches. region "*" is the global default;
  * a more specific region row (country, then subdivision) overrides it.
  */
-export const featureFlags = sqliteTable(
+export const featureFlags = pgTable(
   'feature_flags',
   {
     flag: text('flag').notNull(),
@@ -943,7 +938,7 @@ export const featureFlags = sqliteTable(
  * One flag switched for one user, over whatever the region rows say: how a hidden category
  * (default off) is tested in production by named people before it launches.
  */
-export const featureFlagUsers = sqliteTable(
+export const featureFlagUsers = pgTable(
   'feature_flag_users',
   {
     flag: text('flag').notNull(),
@@ -957,7 +952,7 @@ export const featureFlagUsers = sqliteTable(
 );
 
 /** Runtime-editable policy values (JSON), so policy changes need no deploy. */
-export const settings = sqliteTable('settings', {
+export const settings = pgTable('settings', {
   key: text('key').primaryKey(),
   value: json<unknown>('value').notNull(),
   updatedAt: ts('updated_at').notNull().default(NOW_MS),
@@ -967,7 +962,7 @@ export const settings = sqliteTable('settings', {
  * Scheduled job runs: a lease so a job runs once per day (and never twice at once), plus the
  * report of what it did.
  */
-export const jobRuns = sqliteTable(
+export const jobRuns = pgTable(
   'job_runs',
   {
     id: id(),

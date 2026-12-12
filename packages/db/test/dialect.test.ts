@@ -2,20 +2,16 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// The database is SQLite (local copy + D1). Postgres-only SQL would only fail at runtime, so the
-// source is checked for it here.
+// The database is Postgres. SQLite-only SQL (from the D1 months) would only fail at runtime, so
+// the source is checked for it here.
 const root = join(import.meta.dirname, '../../..');
 const dirs = ['packages/core/src', 'packages/db/src', 'apps/api/src'];
 const banned: Array<[RegExp, string]> = [
-  [/FOR UPDATE/i, 'row locks (transactions run one at a time)'],
-  [/::(int|text|uuid|bigint|timestamptz|date|numeric|jsonb)\b/, 'Postgres casts'],
-  [/(?<![\w.])now\(\)/, 'now() (pass the time, or NOW_MS)'],
-  [/\bGREATEST\(|\bLEAST\(/, 'GREATEST/LEAST (SQLite: MAX/MIN with several arguments)'],
-  [/\bILIKE\b/, 'ILIKE'],
-  [/\bjsonb_/, 'jsonb functions'],
-  [/pg_advisory|pg_trigger_depth|hashtext\(/, 'Postgres functions'],
-  [/\.execute\(/, 'db.execute (use rawAll/rawRun from @rip/db)'],
-  [/selectDistinctOn|DISTINCT ON/, 'DISTINCT ON'],
+  [/\bjson_(extract|each|group_array|group_object|array_length|object|set|insert|remove|patch|valid|quote)\(/i, 'SQLite JSON functions'],
+  [/\b(unixepoch|strftime|julianday|datetime|randomblob|group_concat|ifnull|instr|printf|total)\(/i, 'SQLite functions'],
+  [/\bINSERT OR (IGNORE|REPLACE)\b/i, 'INSERT OR … (use ON CONFLICT)'],
+  [/\browid\b|\bPRAGMA\b|sqlite_master|sqlite_sequence/i, 'SQLite internals'],
+  [/'\$\.[\w"]/, "SQLite JSON paths ('$.x')"],
 ];
 
 function files(dir: string): string[] {
@@ -25,17 +21,16 @@ function files(dir: string): string[] {
   });
 }
 
-describe('no Postgres-only SQL in the source', () => {
+describe('no SQLite-only SQL in the source', () => {
   it.each(dirs)('%s', (dir) => {
     const hits: string[] = [];
-    // import-pg-backup.ts reads the old Postgres backup: Postgres SQL on purpose.
-    for (const f of files(join(root, dir)).filter((f) => !f.endsWith('import-pg-backup.ts'))) {
+    // The D1 importer reads the old SQLite copy: SQLite SQL on purpose.
+    for (const f of files(join(root, dir)).filter((f) => !/import-d1|scripts\/sqlite/.test(f))) {
       readFileSync(f, 'utf8')
         .split('\n')
         .forEach((line, i) => {
           if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
-          // SQL lives in template literals; a JS function called now() elsewhere is fine.
-          for (const [re, why] of banned) if (re.test(line) && (!why.startsWith('now()') || line.includes('`'))) hits.push(`${f.slice(root.length + 1)}:${i + 1} ${why}`);
+          for (const [re, why] of banned) if (re.test(line)) hits.push(`${f.slice(root.length + 1)}:${i + 1} ${why}: ${line.trim().slice(0, 120)}`);
         });
     }
     expect(hits).toEqual([]);

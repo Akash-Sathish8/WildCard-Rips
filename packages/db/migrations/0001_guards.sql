@@ -1,56 +1,96 @@
--- Database-level guarantees for money and audit data, applied to D1 and to every local copy.
--- The application enforces these too; the database is the last line of defence.
--- (Ported from the Postgres pg-archive/migrations/0001_ledger_guards.sql.)
---
--- What lives here runs identically wherever rows land. The triggers that *derive* data (the
--- balance applied from each entry) are local-only, in src/ddl.ts: D1 receives the derived rows.
+-- Database-level guarantees for money and audit data (ported from pg-archive 0001_ledger_guards.sql),
+-- plus the allowed values of every enum-like text column.
 
--- 1. Ledger transactions that changed in the current write: checked at commit (see src/ddl.ts
---    LEDGER_UNBALANCED) to balance to zero with at least two entries, then cleared.
-CREATE TABLE `_pending_ledger_tx` (`tx_id` text PRIMARY KEY NOT NULL);
---> statement-breakpoint
-CREATE TRIGGER ledger_transactions_pending AFTER INSERT ON ledger_transactions
+
+-- 1. Every ledger transaction balances to zero and has at least two entries.
+--    Checked at COMMIT (deferred) so entries can be inserted one at a time.
+CREATE OR REPLACE FUNCTION ledger_assert_balanced() RETURNS trigger AS $$
+DECLARE
+  txn_id uuid;
+  total numeric;
+  n int;
 BEGIN
-  INSERT INTO _pending_ledger_tx (tx_id) VALUES (NEW.id) ON CONFLICT DO NOTHING;
-END;
+  -- Separate branches: PL/pgSQL resolves NEW.<field> per row type, so a CASE
+  -- that mentions transaction_id fails for ledger_transactions rows.
+  IF TG_TABLE_NAME = 'ledger_transactions' THEN
+    txn_id := NEW.id;
+  ELSE
+    txn_id := NEW.transaction_id;
+  END IF;
+  SELECT COALESCE(SUM(amount), 0), COUNT(*) INTO total, n
+    FROM ledger_entries WHERE transaction_id = txn_id;
+  IF n < 2 THEN
+    RAISE EXCEPTION 'ledger transaction % has % entries; at least 2 required', txn_id, n
+      USING ERRCODE = 'check_violation';
+  END IF;
+  IF total <> 0 THEN
+    RAISE EXCEPTION 'ledger transaction % is unbalanced (sum = %)', txn_id, total
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$ LANGUAGE plpgsql;
 --> statement-breakpoint
-CREATE TRIGGER ledger_entries_pending AFTER INSERT ON ledger_entries
+CREATE CONSTRAINT TRIGGER ledger_entries_balanced
+  AFTER INSERT ON ledger_entries
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION ledger_assert_balanced();
+--> statement-breakpoint
+CREATE CONSTRAINT TRIGGER ledger_transactions_have_entries
+  AFTER INSERT ON ledger_transactions
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION ledger_assert_balanced();
+--> statement-breakpoint
+
+-- 2. Cached balances are maintained by the database from entries.
+CREATE OR REPLACE FUNCTION ledger_apply_entry() RETURNS trigger AS $$
 BEGIN
-  INSERT INTO _pending_ledger_tx (tx_id) VALUES (NEW.transaction_id) ON CONFLICT DO NOTHING;
-END;
+  UPDATE ledger_accounts SET balance = balance + NEW.amount WHERE id = NEW.account_id;
+  RETURN NEW;
+END
+$$ LANGUAGE plpgsql;
+--> statement-breakpoint
+CREATE TRIGGER ledger_entries_apply
+  AFTER INSERT ON ledger_entries
+  FOR EACH ROW EXECUTE FUNCTION ledger_apply_entry();
 --> statement-breakpoint
 
--- 2. A failed guard: inserting ok = 0 violates the CHECK, which aborts the whole write (locally:
---    the transaction; in D1: the batch). `why` says which guard.
-CREATE TABLE IF NOT EXISTS `_guard` (`ok` integer NOT NULL CHECK (`ok` = 1), `why` text);
+-- 3. Nobody updates a balance directly. Only the trigger above (nested, depth >= 2) may.
+CREATE OR REPLACE FUNCTION ledger_guard_balance() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' AND NEW.balance <> 0 THEN
+    RAISE EXCEPTION 'ledger accounts must be created with a zero balance';
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.balance IS DISTINCT FROM OLD.balance AND pg_trigger_depth() < 2 THEN
+    RAISE EXCEPTION 'ledger_accounts.balance is derived from ledger_entries and cannot be set directly';
+  END IF;
+  RETURN NEW;
+END
+$$ LANGUAGE plpgsql;
+--> statement-breakpoint
+CREATE TRIGGER ledger_accounts_guard_balance
+  BEFORE INSERT OR UPDATE ON ledger_accounts
+  FOR EACH ROW EXECUTE FUNCTION ledger_guard_balance();
 --> statement-breakpoint
 
--- 3. Append-only tables.
-CREATE TRIGGER ledger_entries_no_update BEFORE UPDATE ON ledger_entries
-BEGIN SELECT RAISE(ABORT, 'ledger_entries is append-only (UPDATE rejected)'); END;
+-- 4. Append-only tables.
+CREATE OR REPLACE FUNCTION forbid_mutation() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only (% rejected)', TG_TABLE_NAME, TG_OP;
+END
+$$ LANGUAGE plpgsql;
 --> statement-breakpoint
-CREATE TRIGGER ledger_entries_no_delete BEFORE DELETE ON ledger_entries
-BEGIN SELECT RAISE(ABORT, 'ledger_entries is append-only (DELETE rejected)'); END;
+CREATE TRIGGER ledger_entries_immutable BEFORE UPDATE OR DELETE ON ledger_entries
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 --> statement-breakpoint
-CREATE TRIGGER ledger_transactions_no_update BEFORE UPDATE ON ledger_transactions
-BEGIN SELECT RAISE(ABORT, 'ledger_transactions is append-only (UPDATE rejected)'); END;
---> statement-breakpoint
-CREATE TRIGGER ledger_transactions_no_delete BEFORE DELETE ON ledger_transactions
-BEGIN SELECT RAISE(ABORT, 'ledger_transactions is append-only (DELETE rejected)'); END;
+CREATE TRIGGER ledger_transactions_immutable BEFORE UPDATE OR DELETE ON ledger_transactions
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 --> statement-breakpoint
 CREATE TRIGGER ledger_accounts_no_delete BEFORE DELETE ON ledger_accounts
-BEGIN SELECT RAISE(ABORT, 'ledger_accounts is append-only (DELETE rejected)'); END;
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 --> statement-breakpoint
-CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
-BEGIN SELECT RAISE(ABORT, 'audit_log is append-only (UPDATE rejected)'); END;
---> statement-breakpoint
-CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
-BEGIN SELECT RAISE(ABORT, 'audit_log is append-only (DELETE rejected)'); END;
---> statement-breakpoint
-
--- 4. Accounts start at zero.
-CREATE TRIGGER ledger_accounts_zero_on_insert BEFORE INSERT ON ledger_accounts WHEN NEW.balance <> 0
-BEGIN SELECT RAISE(ABORT, 'ledger accounts must be created with a zero balance'); END;
+CREATE TRIGGER audit_log_immutable BEFORE UPDATE OR DELETE ON audit_log
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
 --> statement-breakpoint
 
 -- 5. Singleton system accounts.
@@ -64,4 +104,31 @@ INSERT INTO ledger_accounts (code, kind, type) VALUES
 --> statement-breakpoint
 
 -- 6. Default compliance configuration (editable in admin; no deploy needed).
-INSERT INTO blocked_regions (code, reason) VALUES ('US-WA', 'Default block pending legal review');
+INSERT INTO blocked_regions (code, reason) VALUES
+  ('US-WA', 'Default block pending legal review');
+--> statement-breakpoint
+ALTER TABLE "auth_identities" ADD CONSTRAINT "auth_identities_provider_known" CHECK ("provider" IN ('apple', 'google'));
+--> statement-breakpoint
+ALTER TABLE "deposits" ADD CONSTRAINT "deposits_status_known" CHECK ("status" IN ('pending', 'succeeded', 'failed'));
+--> statement-breakpoint
+ALTER TABLE "email_login_codes" ADD CONSTRAINT "email_login_codes_purpose_known" CHECK ("purpose" IN ('login', 'password_reset'));
+--> statement-breakpoint
+ALTER TABLE "fairness_seeds" ADD CONSTRAINT "fairness_seeds_status_known" CHECK ("status" IN ('active', 'revealed'));
+--> statement-breakpoint
+ALTER TABLE "items" ADD CONSTRAINT "items_status_known" CHECK ("status" IN ('pending_auth', 'auth_failed', 'available', 'owned', 'ship_requested', 'shipped', 'retired'));
+--> statement-breakpoint
+ALTER TABLE "ledger_accounts" ADD CONSTRAINT "ledger_accounts_type_known" CHECK ("type" IN ('asset', 'liability', 'equity', 'revenue', 'expense'));
+--> statement-breakpoint
+ALTER TABLE "packs" ADD CONSTRAINT "packs_status_known" CHECK ("status" IN ('draft', 'active', 'paused', 'archived'));
+--> statement-breakpoint
+ALTER TABLE "pool_entries" ADD CONSTRAINT "pool_entries_status_known" CHECK ("status" IN ('active', 'pulled', 'removed'));
+--> statement-breakpoint
+ALTER TABLE "pulls" ADD CONSTRAINT "pulls_status_known" CHECK ("status" IN ('revealed', 'vaulted', 'sold', 'ship_requested', 'shipped'));
+--> statement-breakpoint
+ALTER TABLE "shipments" ADD CONSTRAINT "shipments_status_known" CHECK ("status" IN ('requested', 'shipped', 'delivered', 'canceled'));
+--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_role_known" CHECK ("role" IN ('user', 'admin'));
+--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_kyc_status_known" CHECK ("kyc_status" IN ('none', 'pending', 'verified', 'rejected'));
+--> statement-breakpoint
+ALTER TABLE "withdrawals" ADD CONSTRAINT "withdrawals_status_known" CHECK ("status" IN ('requested', 'paid', 'rejected', 'returned'));

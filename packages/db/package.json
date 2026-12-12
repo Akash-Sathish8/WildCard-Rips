@@ -13,11 +13,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "better-sqlite3": "^12.11.1",
-    "drizzle-orm": "0.45.4"
+    "drizzle-orm": "0.45.4",
+    "postgres": "4.1.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0",
     "drizzle-kit": "0.31.11"
   }
 }

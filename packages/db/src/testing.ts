@@ -1,22 +1,40 @@
 /**
- * Test databases: each is a fresh local SQLite file (no D1). `truncateAll` empties every database
- * this process created, as TRUNCATE did on Postgres (append-only guards included).
+ * Test databases: one Postgres database per test run (TEST_DATABASE_URL, default a local
+ * `rip_test` database), created fresh by `resetTestDatabase` (vitest global setup) and emptied by
+ * `truncateAll` between tests, as before.
  */
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { openLocal, type DbHandle } from './index';
-import type { Replicator } from './replication';
+import postgres from 'postgres';
+import { migrate, openDb, type DbHandle } from './index';
 import type { Runtime } from './runtime';
+
+export function testDatabaseUrl(name = process.env.RIP_TEST_DB ?? 'rip_test'): string {
+  return process.env.TEST_DATABASE_URL ?? `postgres://localhost:5432/${name}`;
+}
+
+/** Drop and recreate the test database, then migrate it. Call once per run (global setup). */
+export async function resetTestDatabase(url = testDatabaseUrl()): Promise<void> {
+  const u = new URL(url);
+  const name = u.pathname.slice(1);
+  if (!/^rip_test[a-z0-9_]*$/.test(name)) throw new Error(`refusing to reset ${name}: test databases are named rip_test*`);
+  const admin = postgres({ host: u.hostname, port: Number(u.port || 5432), username: u.username || undefined, password: u.password || undefined, database: 'postgres', onnotice: () => {} });
+  try {
+    await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await admin.unsafe(`CREATE DATABASE "${name}"`);
+  } finally {
+    await admin.end({ timeout: 5 });
+  }
+  const h = openDb({ url, max: 2 });
+  try {
+    await migrate(h.runtime);
+  } finally {
+    await h.close();
+  }
+}
 
 const live = new Set<Runtime>();
 
-export function testDbFile(): string {
-  return join(mkdtempSync(join(tmpdir(), 'rip-test-')), 'db.sqlite');
-}
-
-export function createTestDb(opts: { replicator?: Replicator | null; busyTimeoutMs?: number } = {}): DbHandle {
-  const h = openLocal({ file: testDbFile(), replicator: opts.replicator ?? null, busyTimeoutMs: opts.busyTimeoutMs ?? 30_000 });
+export function createTestDb(opts: { busyTimeoutMs?: number; max?: number } = {}): DbHandle {
+  const h = openDb({ url: testDatabaseUrl(), max: opts.max ?? 10, busyTimeoutMs: opts.busyTimeoutMs ?? 30_000 });
   live.add(h.runtime);
   return {
     ...h,
@@ -27,21 +45,14 @@ export function createTestDb(opts: { replicator?: Replicator | null; busyTimeout
   };
 }
 
-/** Empty every table of every open test database (system accounts included, as before). */
+/** Empty every table (system accounts included, as before; TRUNCATE skips the append-only triggers). */
 export async function truncateAll(): Promise<void> {
-  for (const rt of live) emptyAll(rt);
-}
-
-export function emptyAll(rt: Runtime): void {
-  const w = rt.writer;
-  const triggers = w.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger'`).all() as Array<{ name: string; sql: string }>;
-  const tables = w.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'`).pluck().all() as string[];
-  w.pragma('foreign_keys = OFF');
-  w.transaction(() => {
-    for (const t of triggers) w.exec(`DROP TRIGGER "${t.name}"`);
-    for (const t of tables) w.exec(`DELETE FROM "${t}"`);
-    if (w.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'`).get()) w.exec(`DELETE FROM sqlite_sequence`);
-    for (const t of triggers) w.exec(t.sql);
-  })();
-  w.pragma('foreign_keys = ON');
+  const h = live.values().next().value ?? null;
+  const sql = h ? h.sql : postgres(testDatabaseUrl(), { max: 1, onnotice: () => {} });
+  try {
+    const tables = await sql<Array<{ tablename: string }>>`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_migrations'`;
+    if (tables.length) await sql.unsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`);
+  } finally {
+    if (!h) await sql.end({ timeout: 5 });
+  }
 }

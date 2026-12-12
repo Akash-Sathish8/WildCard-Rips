@@ -47,7 +47,7 @@
  *                                             stock every catalog pack the database doesn't have yet (new category or
  *                                             pack), same as the seed: intake, solve odds, put on sale. Photos from
  *                                             --images (else IMAGE_BASE_URL), e.g. https://img.ripwildcard.com/bottles
- *   reprice --feed <csv> [--category <id>[,<id>]] [--dry-run] [--accept-moves]
+ *   reprice (--feed <csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves]
  *                                             (--category: the feed prices only those categories' packs)
  *                                             reprice every bottle from a feed CSV (rounded up to the dollar), pull the
  *                                             unpriced ones, and re-solve every pack's odds to its target. --accept-moves
@@ -107,8 +107,8 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayouts } from '../whop';
-import { parseFeedCsv, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
-import { loadCatalogs, productKeysByTitle } from '../catalog';
+import { parseFeedCsv, parseSkuFeed, parseUsd, repriceAndRebalance, setPriceOverride } from '@rip/core';
+import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
 import { loadPhotos, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
@@ -491,9 +491,14 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async reprice(args) {
       const at = args.indexOf('--feed');
-      const file = at >= 0 ? args[at + 1] : undefined;
-      if (!file) throw new Error('Usage: reprice --feed <csv> [--category <id>[,<id>]] [--dry-run] [--accept-moves]');
-      const rows = parseFeedCsv(await readFile(file, 'utf8'));
+      const skuAt = args.indexOf('--sku-feed');
+      const file = at >= 0 ? args[at + 1] : skuAt >= 0 ? args[skuAt + 1] : undefined;
+      if (!file) throw new Error('Usage: reprice (--feed <our csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves]');
+      const text = await readFile(file, 'utf8');
+      const rows =
+        skuAt >= 0
+          ? parseSkuFeed(text, { keysBySku: productKeysBySku(await loadCatalogs(ctx.registry)), source: basename(file), asOf: ctx.now() })
+          : parseFeedCsv(text);
       const ci = args.indexOf('--category');
       const categories = ci >= 0 ? args[ci + 1]?.split(',').filter(Boolean) : undefined;
       for (const c of categories ?? []) if (!ctx.registry.has(c)) throw new Error(`No installed category "${c}"`);

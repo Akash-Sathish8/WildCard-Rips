@@ -15,6 +15,7 @@ import {
   csvFeed,
   formatUsd,
   repriceAndRebalance,
+  skuFeed,
   type Actor,
   type CoreContext,
   type PriceFeed,
@@ -30,28 +31,43 @@ const MAX_ATTEMPTS = 6;
 export interface JobsConfig {
   priceFeed: string | undefined;
   repriceHourUtc: number;
+  /** Our product keys by supplier SKU, for `sku:` feeds (from the catalogs). */
+  keysBySku?: () => Promise<ReadonlyMap<string, readonly string[]>>;
 }
 
 /**
  * PRICE_FEED as a feed, or null when none is configured. A comma-separated list of sources, each
  * `csv:<url>` (prices every category) or `<category>[+<category>]=csv:<url>` (only those
  * categories' packs; e.g. `fragrances=csv:https://a.example/feed.csv,makeup+bags=csv:https://b.example/x.csv`).
+ * `sku:<url>` instead of `csv:` reads a supplier's own SKU-keyed price file (FragranceNet's
+ * drop-ship feed) with the retail rule (packages/core/src/pricing/skuFeed.ts).
  * Categories no source covers are re-solved on their current prices.
  */
-export function feedFromConfig(spec: string | undefined, fetchImpl: typeof fetch = fetch): PriceFeed | null {
+export function feedFromConfig(
+  spec: string | undefined,
+  fetchImpl: typeof fetch = fetch,
+  keysBySku?: () => Promise<ReadonlyMap<string, readonly string[]>>,
+  now: () => Date = () => new Date(),
+): PriceFeed | null {
   const sources = (spec ?? '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
     .map((entry) => {
-      const m = /^(?:([a-z0-9+_-]+)=)?(?:csv:)?(https?:\/\/.+)$/.exec(entry);
-      if (!m) throw new Error(`PRICE_FEED entry "${entry}" must be csv:<url> or <category>=csv:<url>`);
-      const url = m[2]!;
-      return { categories: m[1] ? m[1].split('+') : undefined, feed: csvFeed(new URL(url).hostname, async () => {
-        const res = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) });
+      const m = /^(?:([a-z0-9+_-]+)=)?(?:(csv|sku):)?(https?:\/\/.+)$/.exec(entry);
+      if (!m) throw new Error(`PRICE_FEED entry "${entry}" must be csv:<url>, sku:<url> or <category>=csv:<url>`);
+      const url = m[3]!;
+      const read = async () => {
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(120_000) });
         if (!res.ok) throw new Error(`Price feed ${url} answered ${res.status}`);
         return res.text();
-      }) };
+      };
+      const name = new URL(url).hostname;
+      if (m[2] === 'sku') {
+        if (!keysBySku) throw new Error(`PRICE_FEED entry "${entry}" is a sku: feed, which needs the catalogs`);
+        return { categories: m[1] ? m[1].split('+') : undefined, feed: skuFeed(name, read, keysBySku, now) };
+      }
+      return { categories: m[1] ? m[1].split('+') : undefined, feed: csvFeed(name, read) };
     });
   if (!sources.length) return null;
   if (sources.length === 1 && !sources[0]!.categories) return sources[0]!.feed;
@@ -92,7 +108,11 @@ export interface TickResult {
   daily: { ran: boolean; report?: RebalanceReport; error?: string };
 }
 
-export async function runTick(ctx: CoreContext, config: JobsConfig, feed: PriceFeed | null = feedFromConfig(config.priceFeed)): Promise<TickResult> {
+export async function runTick(
+  ctx: CoreContext,
+  config: JobsConfig,
+  feed: PriceFeed | null = feedFromConfig(config.priceFeed, fetch, config.keysBySku, () => ctx.now()),
+): Promise<TickResult> {
   // 1. Packs the EV guard paused: re-solve on current prices and put them back on sale.
   const resumed = await repriceAndRebalance(ctx, ACTOR, { feed: null, onlyAutoPaused: true });
 
@@ -102,6 +122,8 @@ export async function runTick(ctx: CoreContext, config: JobsConfig, feed: PriceF
   const lease = await takeLease(ctx, 'reprice', now.toISOString().slice(0, 10));
   if (!lease) return { resumed, daily: { ran: false } };
   try {
+    // Prices must move with the supplier every day: no feed is never silent.
+    if (!feed) await ctx.alerts.send({ severity: 'warning', code: 'prices_not_refreshed', message: 'No PRICE_FEED is set, so bottle prices were not refreshed today (odds were re-solved on current prices). Set it to the supplier feed: docs/fragrance-prices.md.' });
     const rows = feed ? await feed.load() : null;
     const report = await repriceAndRebalance(ctx, ACTOR, { feed: feed && rows ? { name: feed.name, rows, categories: feed.categories } : null });
     // An abort is a data problem (the feed covers too little, bottles aren't linked): retrying won't help, and it already alerted.

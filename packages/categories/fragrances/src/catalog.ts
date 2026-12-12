@@ -25,6 +25,7 @@ export const FragranceCatalogItem = z
     gender: z.enum(GENDERS).optional(),
     launched: z.number().int().optional(), // launch year of the line
     vial: z.boolean().optional(), // the brand's own sample vial, not a bottle
+    sku: z.string().min(1).optional(), // FragranceNet's SKU: the daily price feed is keyed by it
   })
   .refine((c) => c.guide !== undefined || c.guideCents !== undefined, { message: 'item needs guide or guideCents' });
 export type FragranceCatalogItem = z.infer<typeof FragranceCatalogItem>;
@@ -81,6 +82,7 @@ export function parseFragranceCatalog(json: unknown): CategoryCatalog<FragranceA
       key: c.key,
       title: fragranceTitle(c),
       valueCents,
+      ...(c.sku ? { supplierSku: c.sku } : {}),
       units: c.units,
       unitAttributes: () => ({
         brand: c.brand,

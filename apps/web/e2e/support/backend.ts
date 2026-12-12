@@ -1,5 +1,5 @@
 /**
- * The test's hands on the backend: SQL on the e2e database (its SQLite file), the ops CLI, and direct API
+ * The test's hands on the backend: SQL on the e2e database (Postgres), the ops CLI, and direct API
  * calls (Bearer token, like the iOS app) for setup that isn't the journey under test.
  */
 import { execFileSync } from 'node:child_process';
@@ -8,20 +8,20 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext } from '@playwright/test';
-import { API_ENV, API_URL, DB_FILE, DEV_REGION } from '../env';
+import { API_ENV, API_URL, DATABASE_URL, DEV_REGION } from '../env';
 
 const webDir = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 /**
- * Run SQL on the e2e database (the API's SQLite file, written beside the running API: it waits
- * for the API's writer); returns rows as `a|b` lines, like psql -At. Only test-built values go in.
+ * Run SQL on the e2e database (the running API's Postgres database), synchronously; returns rows
+ * as `a|b` lines, like psql -At (booleans print as true/false). Only test-built values go in.
  */
 export function sql(statement: string): string {
-  return execFileSync(process.execPath, [resolve(webDir, 'e2e/support/sql-runner.mjs'), DB_FILE, statement], { encoding: 'utf8' }).trim();
+  return execFileSync(process.execPath, [resolve(webDir, 'e2e/support/sql-runner.mjs'), DATABASE_URL, statement], { encoding: 'utf8' }).trim();
 }
 
-/** Now, in the database's time unit (ms since the epoch). */
-const NOW = `cast(unixepoch('subsec') * 1000 as integer)`;
+/** Now, as the database's timestamptz columns take it. */
+const NOW = 'now()';
 
 /** The API's current Terms version (apps/api/src/terms.ts), so seeded users have accepted it. */
 export const TERMS_VERSION = /TERMS_VERSION = '([^']+)'/.exec(readFileSync(resolve(webDir, '../api/src/terms.ts'), 'utf8'))![1]!;
@@ -79,7 +79,7 @@ export function createSession(userId: string): string {
   const hash = createHash('sha256').update(token).digest('hex');
   sql(
     `insert into sessions (token_hash, user_id, created_at, last_seen_at, expires_at, user_agent, ip)
-     values ('${hash}', '${userId}', ${NOW}, ${NOW}, ${NOW} + ${30 * 86_400_000}, 'e2e', '127.0.0.1')`,
+     values ('${hash}', '${userId}', ${NOW}, ${NOW}, ${NOW} + interval '30 days', 'e2e', '127.0.0.1')`,
   );
   return token;
 }
@@ -93,7 +93,7 @@ export function revokeSession(token: string): void {
 
 /** Pretend the session was opened `minutes` ago (account deletion wants a sign-in within 10). */
 export function ageSession(token: string, minutes: number): void {
-  sql(`update sessions set created_at = ${NOW} - ${Math.floor(minutes) * 60_000} where token_hash = '${tokenHash(token)}'`);
+  sql(`update sessions set created_at = ${NOW} - interval '${Math.floor(minutes)} minutes' where token_hash = '${tokenHash(token)}'`);
 }
 
 /** Sign the browser in with the user's session: the API's httpOnly cookie, as sign-in sets it. */

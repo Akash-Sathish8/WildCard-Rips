@@ -1,17 +1,19 @@
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 /**
  * Where the end-to-end run lives: its own database, API and web dev server, on ports nothing
  * else in this repo uses (4000/5173 are the everyday dev servers).
- * Override with E2E_API_PORT, E2E_WEB_PORT or E2E_DB_FILE.
+ * Override with E2E_API_PORT, E2E_WEB_PORT or E2E_DATABASE_URL.
  */
 export const API_PORT = Number(process.env.E2E_API_PORT ?? 4200);
 export const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 5190);
 export const API_URL = `http://localhost:${API_PORT}`;
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 
-/** The run's SQLite file (DB_MODE=local): deleted and rebuilt every run. */
-export const DB_FILE = process.env.E2E_DB_FILE ?? resolve(dirname(fileURLToPath(import.meta.url)), '../test-results/e2e.sqlite');
+/**
+ * The run's Postgres database: dropped, recreated and migrated every run (e2e/start-api.ts), so
+ * it must be named rip_test* (packages/db/src/testing.ts refuses anything else). PGUSER and
+ * PGPASSWORD fill in the credentials when the URL has none (CI sets them).
+ */
+export const DATABASE_URL = process.env.E2E_DATABASE_URL ?? 'postgres://localhost:5432/rip_test_e2e';
 
 /** The region the web app sends as X-Dev-Region (the API runs with GEOIP_PROVIDER=header). */
 export const DEV_REGION = 'US-NC';
@@ -22,8 +24,7 @@ export const DEV_REGION = 'US-NC';
  */
 export const API_ENV: Record<string, string> = {
   NODE_ENV: 'development',
-  DB_MODE: 'local',
-  DB_FILE,
+  DATABASE_URL,
   API_PORT: String(API_PORT),
   API_HOST: '127.0.0.1',
   // Test-only secrets: this database is thrown away after the run.

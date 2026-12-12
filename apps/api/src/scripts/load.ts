@@ -2,8 +2,8 @@
  * A launch day against a test deployment (never production): signed-out visitors browsing the
  * shelves and pack pages, and players who sign up, add funds (fake payments) and rip at a human pace
  * (open a pack, watch the vault, sell or keep), with wallet and collection reads between. Reports
- * latency percentiles and status counts per endpoint, then asks the API (ops db:verify) whether D1
- * holds exactly what the API holds.
+ * latency percentiles and status counts per endpoint, then asks the API (ops db:verify) whether the
+ * ledger still checks out.
  *
  *   SOAK_URL=https://wildcard-api-soak.<account>.workers.dev OPS_SECRET=… \
  *     pnpm --filter @rip/api exec tsx src/scripts/load.ts [minutes=10] [rippers=100] [visitors=200] [rampSeconds=60]

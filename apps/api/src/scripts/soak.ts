@@ -1,7 +1,7 @@
 /**
  * Synthetic players against a test deployment (never production): sign up, deposit (fake
  * payments), rip packs, sell back, vault, withdraw, all at once, with retried and duplicated
- * requests. Then asks the API (ops db:verify) whether D1 holds exactly what the API holds.
+ * requests. Then asks the API (ops db:verify) whether the ledger still checks out.
  *
  *   SOAK_URL=https://wildcard-api-soak.<account>.workers.dev OPS_SECRET=… \
  *     pnpm --filter @rip/api exec tsx src/scripts/soak.ts [minutes=10] [players=8]

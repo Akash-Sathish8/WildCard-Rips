@@ -66,10 +66,12 @@ type RateLimiter = { limit(opts: { key: string }): Promise<{ success: boolean }>
  *   open      normal (also when the key or the binding is missing)
  *   readonly  reads work; every write answers 503 MAINTENANCE (Whop webhooks still land)
  *   closed    everything answers 503 MAINTENANCE except Whop webhooks and health checks
+ *   frozen    closed, and Whop's webhooks too (Whop retries them: 30 s, 2, 8, 30 min, ...), and the
+ *             5-minute jobs tick is skipped: nothing writes at all. For moving the database.
  *   npx wrangler kv key put mode readonly --binding MODE --remote   (from apps/api/deploy)
  * Each Worker isolate re-reads it at most every 10 s.
  */
-type Mode = 'open' | 'readonly' | 'closed';
+type Mode = 'open' | 'readonly' | 'closed' | 'frozen';
 let modeCache: { value: Mode; until: number } | null = null;
 
 async function currentMode(env: Env): Promise<Mode> {
@@ -77,7 +79,7 @@ async function currentMode(env: Env): Promise<Mode> {
   const now = Date.now();
   if (modeCache && modeCache.until > now) return modeCache.value;
   const raw = await env.MODE.get('mode').catch(() => null);
-  const value: Mode = raw === 'readonly' || raw === 'closed' ? raw : 'open';
+  const value: Mode = raw === 'readonly' || raw === 'closed' || raw === 'frozen' ? raw : 'open';
   modeCache = { value, until: now + 10_000 };
   return value;
 }
@@ -302,7 +304,9 @@ export default {
       return Response.json({ error: { code: 'NOT_FOUND', message: 'Not found', details: {} } }, { status: 404 });
     }
     const mode = await currentMode(env);
-    if (mode !== 'open' && !path.startsWith('/webhooks/') && path !== '/health' && path !== '/health/ready') {
+    const health = path === '/health' || path === '/health/ready';
+    if (mode === 'frozen' && !health && request.method !== 'OPTIONS') return maintenance(request, env);
+    if (mode !== 'open' && !path.startsWith('/webhooks/') && !health) {
       const write = request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS';
       if (mode === 'closed' ? request.method !== 'OPTIONS' : write) return maintenance(request, env);
     }
@@ -324,6 +328,8 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    // Frozen: the database is being moved; no job may write to the old one.
+    if ((await currentMode(env)) === 'frozen') return;
     try {
       await tick(env);
     } catch (err) {

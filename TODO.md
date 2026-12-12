@@ -4,7 +4,7 @@
 
 ## Deploying (2026-12-10)
 
-GitHub `main` IS production. Deploy only from `main`, clean and pushed: `tools/deploy/api.sh` then `tools/deploy/web.sh` (both refuse otherwise; `DEPLOY_ANY_BRANCH=1` overrides in an emergency). Never `wrangler rollback` the API (an older version can't retake the D1 writer): roll forward instead. Unmerged work lives in `archive/*` branches.
+GitHub `main` IS production. Deploy only from `main`, clean and pushed: `tools/deploy/api.sh` then `tools/deploy/web.sh` (both refuse otherwise; `DEPLOY_ANY_BRANCH=1` overrides in an emergency). Never `wrangler rollback` the API (versions before 2026-12-11 talk to D1, not Postgres): roll forward instead. Unmerged work lives in `archive/*` branches.
 
 ## LIVE since 2026-11-23
 
@@ -32,9 +32,9 @@ Done:
 Needs a person (cards, logins):
 - [ ] Cloudflare (ripswildcard account): Workers Paid plan ($5/mo) and enable R2. Optionally add akakash.sathish@gmail.com as Super Administrator so the dashboard works from the usual login.
 - [ ] Resend: account as ripswildcard@gmail.com (Google sign-in), then verify ripwildcard.com (DNS records go in Cloudflare).
-- [x] ~~Neon paid plan~~: the database moved to Cloudflare D1 (2026-11-25; branch `feat/d1`). Time Travel = 30-day point-in-time restore.
-- [ ] **Dec 1: Neon unpauses.** Compare it with the 2026-11-23 13:42 backup (`apps/api/src/scripts/import-pg-backup.ts` on a fresh CSV export); anything newer (sign-ups after launch) is re-entered through ops, never by merging rows. Then delete the Neon project.
-- [ ] Nightly `wrangler d1 export` to R2 (needs an R2 bucket on the account) on top of Time Travel.
+- [x] ~~Neon paid plan~~: the database moved to Cloudflare D1 (2026-11-25), then back to Postgres on Neon (2026-12-11, launch-day load; docs/decisions.md). Neon's point-in-time restore is the backup.
+- [ ] **Dec 1: Neon unpauses.** Compare it with the 2026-11-23 13:42 backup (`apps/api/src/scripts/import-pg-backup.ts` on a fresh CSV export); anything newer (sign-ups after launch) is re-entered through ops, never by merging rows. Production runs on Neon again: check which project before deleting anything.
+- [x] ~~Nightly `wrangler d1 export` to R2~~: gone with D1 (2026-12-11). Neon's point-in-time restore replaces it.
 
 Engineering, in order:
 - [ ] Finish the web port to pixel parity (in progress: art, packs, collection, wallet + shipping, profile + fairness, onboarding, rip).

@@ -9,7 +9,7 @@
  * Re-runnable: a pack whose slug already exists is skipped, so after adding a category (or a pack)
  * running it again stocks only what's new. The admin and demo accounts are created once.
  *
- *   pnpm db:migrate && pnpm db:seed
+ *   pnpm db:seed    (migrates DATABASE_URL first)
  */
 import { hash as hashPassword } from '@node-rs/argon2';
 import { eq } from 'drizzle-orm';

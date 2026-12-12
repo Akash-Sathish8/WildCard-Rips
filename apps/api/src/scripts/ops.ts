@@ -2,10 +2,10 @@
  * Ops CLI: `pnpm --filter @rip/api ops <command> [args...]`. Commands are in src/ops/commands.ts
  * (run with no command to list them).
  *
- * Production (D1): set OPS_URL (https://api.ripwildcard.com) and OPS_SECRET. The command runs in
- * the API, the only process allowed to write the database; files named in the arguments are sent
- * along. OPS_ACTOR_EMAIL names the admin recorded in the audit log.
- * Development: with no OPS_URL the command runs here against DB_FILE (DB_MODE=local only).
+ * Production: set OPS_URL (https://api.ripwildcard.com) and OPS_SECRET. The command runs in the
+ * API; files named in the arguments are sent along. OPS_ACTOR_EMAIL names the admin recorded in
+ * the audit log.
+ * Development: with no OPS_URL the command runs here against DATABASE_URL.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';

@@ -5,8 +5,9 @@
  *   pnpm --filter @rip/web e2e                 # all journeys, WebKit + Chromium, phone + desktop
  *   pnpm --filter @rip/web e2e --project=webkit-phone e2e/rip.spec.ts
  *
- * Needs nothing beyond the browsers (the API runs on a throwaway SQLite file, E2E_DB_FILE) and the browsers
- * (`pnpm --filter @rip/web exec playwright install chromium webkit`). The API's log is in
+ * Needs a local Postgres (the API runs on a throwaway database, rip_test_e2e, dropped and
+ * recreated every run; E2E_DATABASE_URL to move it, PGUSER/PGPASSWORD for credentials) and the
+ * browsers (`pnpm --filter @rip/web exec playwright install chromium webkit`). The API's log is in
  * test-results/e2e-api.log, the HTML report (traces of failures) in test-results/e2e-report.
  */
 import { defineConfig, devices } from '@playwright/test';

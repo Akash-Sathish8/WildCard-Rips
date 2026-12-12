@@ -48,7 +48,7 @@ test('forgot password: reset with the emailed code, signed in; the old password 
   // Signed in where they left off (Profile, the URL they signed out from).
   await expectSignedIn(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
-  expect(sql(`select iif(revoked_at is not null, 'true', 'false') from sessions where token_hash = '${tokenHash(otherDevice)}'`)).toBe('true');
+  expect(sql(`select revoked_at is not null from sessions where token_hash = '${tokenHash(otherDevice)}'`)).toBe('true');
 
   // The old password no longer works: the API says so only after the code proves the inbox…
   await openTab(page, 'Profile');
@@ -99,7 +99,7 @@ test('delete account with a fresh session: confirmed, then signed out', async ({
   await expectSignedOut(page);
 
   // Gone for good: the row is blanked and no session is left; a reload stays signed out.
-  expect(sql(`select iif(deleted_at is not null, 'true', 'false') || ',' || iif(email = '${user.email}', 'true', 'false') from users where id = '${user.id}'`)).toBe('true,false');
+  expect(sql(`select (deleted_at is not null)::text || ',' || (email = '${user.email}')::text from users where id = '${user.id}'`)).toBe('true,false');
   expect(sql(`select count(*) from sessions where user_id = '${user.id}' and revoked_at is null`)).toBe('0');
   await page.reload();
   await expectSignedOut(page);
@@ -127,7 +127,7 @@ test('delete account with an old session: REAUTH_REQUIRED asks to sign in again'
   await alert.getByRole('button', { name: 'Sign in again' }).click();
   await expectSignedOut(page);
   // The account is still there; only this session ended.
-  expect(sql(`select iif(deleted_at is null, 'true', 'false') from users where id = '${user.id}'`)).toBe('true');
+  expect(sql(`select deleted_at is null from users where id = '${user.id}'`)).toBe('true');
   expect(sql(`select count(*) from sessions where user_id = '${user.id}' and revoked_at is null`)).toBe('0');
 });
 

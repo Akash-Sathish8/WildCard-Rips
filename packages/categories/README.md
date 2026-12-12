@@ -51,8 +51,8 @@ apps draw it by its art kind. The apps need no release: they read the new catego
 noun and art from `GET /packs`. A new category is live as soon as it's installed; set
 `rippable: false` on the plug-in to show its packs without selling them yet ("Not available yet").
 Switch it off per region without a deploy with the `category:<id>` feature flag. In production,
-stock its packs with `ops catalog:stock --images https://img.ripwildcard.com/bottles` (the API is
-the only writer to D1).
+stock its packs with `ops catalog:stock --images https://img.ripwildcard.com/bottles` (it runs in
+the API, through OPS_URL).
 
 ## What the apps rely on
 

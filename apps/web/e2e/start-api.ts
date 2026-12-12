@@ -1,19 +1,20 @@
 /**
  * Playwright's first web server (see playwright.config.ts): a fresh database, then the API.
  *
- *   1. delete the run's SQLite file (the API and the seed rebuild it from the migrations),
- *   3. seed the catalog, packs and the admin (`pnpm --filter @rip/api seed`),
- *   4. run the API (`pnpm --filter @rip/api start`) until Playwright stops it.
+ *   1. drop, recreate and migrate the run's Postgres database (DATABASE_URL in e2e/env.ts),
+ *   2. seed the catalog, packs and the admin (`pnpm --filter @rip/api seed`),
+ *   3. run the API (`pnpm --filter @rip/api start`) until Playwright stops it.
  *
- * Steps 1-3 run here, not in a globalSetup, because Playwright starts web servers before
+ * Steps 1-2 run here, not in a globalSetup, because Playwright starts web servers before
  * globalSetup: the API must not come up on yesterday's database. Output goes to
  * test-results/e2e-api.log; failures are printed too.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { createWriteStream, mkdirSync, rmSync } from 'node:fs';
+import { createWriteStream, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { API_ENV, DB_FILE } from './env';
+import { resetTestDatabase } from '@rip/db/testing';
+import { API_ENV, DATABASE_URL } from './env';
 
 const webDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const logPath = resolve(webDir, 'test-results/e2e-api.log');
@@ -32,11 +33,20 @@ function step(title: string, cmd: string, args: string[]): void {
   }
 }
 
-// 1-2. A fresh database file.
-for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) rmSync(f, { force: true });
+// 1. A fresh database.
+const dbShown = DATABASE_URL.replace(/\/\/[^@/]*@/, '//');
+log.write(`\n$ reset ${dbShown}\n`);
+try {
+  await resetTestDatabase(DATABASE_URL);
+} catch (err) {
+  process.stderr.write(`[e2e] resetting the database (${dbShown}) failed: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+}
+
+// 2. The catalog, packs and the admin.
 step('seed', 'pnpm', ['--silent', '--filter', '@rip/api', 'seed']);
 
-// 4. The API, in the foreground of this process.
+// 3. The API, in the foreground of this process.
 log.write('\n$ pnpm --filter @rip/api start\n');
 const api: ChildProcess = spawn('pnpm', ['--silent', '--filter', '@rip/api', 'start'], { cwd: webDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
 api.stdout!.pipe(log, { end: false });

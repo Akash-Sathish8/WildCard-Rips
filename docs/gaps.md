@@ -17,13 +17,12 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
    - ID checks: Whop's hosted check (`KYC_PROVIDER=whop`, live 2026-12-10); `ops user:kyc` still overrides by hand.
    - Shipping is manual (`ops ship:*`).
    - One person reads the alert emails. This doesn't scale past a few dozen active players.
-5. **One server, one writer.**
-   - The API is one container. Every write takes a single lock and waits for a D1 round trip before it commits.
-   - Every boot and deploy copies the whole database into the container. That took 15 s at 24k rows, and players see 503s while it loads.
-   - It can't run a second copy (D1 fencing allows one writer), and rate limits live in its memory.
-   - The most tested was a soak at about 17 requests/s; the real ceiling has never been measured.
-   - D1 caps a database at 10 GB.
-   - Revisit with real traffic numbers, or move back to a managed Postgres on a paid plan.
+5. ~~**One server, one writer.**~~ Mostly fixed 2026-12-11: the database is Postgres on Neon (see decisions).
+   - ~~Every write takes a single lock and waits for a D1 round trip.~~ Writes run concurrently in Postgres with row locks.
+   - ~~Every boot copies the whole database into the container.~~ Nothing is copied at boot.
+   - ~~D1 caps a database at 10 GB.~~
+   - Measured: 300 concurrent rippers against a local Postgres, writes p95 24 ms, 0 errors. Not yet measured against Neon itself.
+   - Still one container. A second one is possible now (payouts already claim each withdrawal), but rate limits live in its memory.
 6. **No App Store app.** iOS is TestFlight only. App Review is blocked on the legal opinion (5.3 gambling), licensed photos, the authenticity process, and an organization account.
 7. **Legal and regulatory unknowns.** No counsel opinion yet on:
    - money transmission (balances plus payouts to players' banks);
@@ -55,15 +54,15 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 - [ ] Accounts that signed up after the 2026-11-23 13:42 backup aren't in production. On Dec 1, when Neon unpauses:
   1. compare Neon with the backup;
   2. re-add newer sign-ups through ops;
-  3. delete the Neon project.
-- [ ] No off-site backup: only D1 Time Travel (30 days). Add a nightly `wrangler d1 export` to R2 (needs an R2 bucket on the account).
+  3. ~~delete the Neon project.~~ Production runs on Neon again (2026-12-11): check which project before deleting anything.
+- [ ] Backups are Neon's point-in-time restore only (the D1 Time Travel and nightly R2 plans are gone with D1). Check the restore window on our Neon plan, and consider a periodic `pg_dump` kept outside Neon.
 - [ ] No 24-hour soak; the longest run was 20 minutes with a forced restart.
-- [ ] Production runs from branch `feat/d1`, not `main`: 120 commits ahead, not merged. These branches are also unmerged:
+- [x] ~~Production runs from branch `feat/d1`.~~ GitHub `main` is production since 2026-12-10. These branches are still unmerged:
   - `fix/pricing-margin` (pricing review findings, waiting on Akash's call);
   - `feat/brand-kit`;
   - the `review/*` branches.
 - [ ] No uptime or health alerts in Cloudflare on `/health/ready`. Alerts are email only (Resend; domain verification is still on the list).
-- [ ] Deploys cause about 15 s or more of 503s, and that grows with the data.
+- [ ] Deploys restart the one container, so players see a short window of 503s. It no longer grows with the data (nothing is copied at boot).
 - [ ] Workers Paid plan and R2 not confirmed on the Cloudflare account. *(from TODO.md)*
 - [ ] Anonymous browsing (2026-11-25) sends every visitor's `GET /packs` and `/packs/:id` to the one container, uncached (`no-store`) and without a rate limit; `/packs` loads every pack's pool and the compliance snapshot three times per call. Add a generous per-IP limit on the public catalog reads and a short cache keyed by region before driving traffic.
 
@@ -78,7 +77,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Apps (web and iOS)
 
-- [ ] iOS: no TestFlight build with Whop, D1, the categories or browse-first sign-up (2026-12-07). Before April 2027 it must build with the Xcode 27 SDK.
+- [ ] iOS: no TestFlight build with Whop, the categories or browse-first sign-up (2026-12-07). Before April 2027 it must build with the Xcode 27 SDK.
 - [ ] The web port isn't at pixel parity yet. *(from TODO.md)*
 - [ ] AR is off behind a flag: never checked on a real iPhone, and no Android AR.
 - [ ] Nobody has listened to the sound.

@@ -40,7 +40,9 @@ interface Col { name: string; udt: string; generated: boolean }
 const columns = new Map<string, Col[]>();
 for (const r of await pg<Array<{ table_name: string; column_name: string; udt_name: string; is_generated: string }>>`
   SELECT table_name, column_name, udt_name, is_generated FROM information_schema.columns
-  WHERE table_schema = 'public' AND table_name <> '_migrations' ORDER BY table_name, ordinal_position`) {
+  WHERE table_schema = 'public' AND table_name <> '_migrations'
+    AND table_name IN (SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE')
+  ORDER BY table_name, ordinal_position`) {
   const list = columns.get(r.table_name) ?? [];
   list.push({ name: r.column_name, udt: r.udt_name, generated: r.is_generated === 'ALWAYS' });
   columns.set(r.table_name, list);
@@ -60,8 +62,14 @@ const visit = (t: string, path: string[] = []) => {
 };
 for (const t of [...columns.keys()].sort()) visit(t);
 
-const missing = order.filter((t) => !liteTables.has(t));
+// Tables newer than production's D1 (pool_snapshots: prod pulls still carry their pool inline,
+// which the nightly maintenance moves later) start empty; any other missing table is a wrong file.
+const NEWER_THAN_D1 = new Set(['pool_snapshots']);
+const missing = order.filter((t) => !liteTables.has(t) && !NEWER_THAN_D1.has(t));
 if (missing.length) throw new Error(`D1 has no table ${missing.join(', ')}: is this the right file?`);
+const skipped = order.filter((t) => !liteTables.has(t));
+if (skipped.length) console.warn(`  not in D1, left empty: ${skipped.join(', ')}`);
+order.splice(0, order.length, ...order.filter((t) => liteTables.has(t)));
 
 const toPg = (udt: string, v: unknown): unknown => {
   if (v === null || v === undefined) return null;

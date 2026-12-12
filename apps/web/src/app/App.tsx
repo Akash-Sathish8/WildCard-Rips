@@ -18,6 +18,7 @@ const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
 const PackDetailView = lazy(() => import('../features/packs/PackDetailView'));
 const CollectionView = lazy(() => import('../features/collection/CollectionView'));
+const CollectorSearch = lazy(() => import('../features/collectors/CollectorSearch').then((m) => ({ default: m.CollectorSearch })));
 const WalletView = lazy(() => import('../features/wallet/WalletView'));
 const WalletReturn = lazy(() => import('../features/wallet/WalletReturn'));
 const ProfileView = lazy(() => import('../features/profile/ProfileView'));
@@ -72,6 +73,29 @@ export function App() {
 function Personal({ title, line, children }: { title: string; line: string; children: ReactNode }) {
   const { phase } = useApp();
   return phase === 'signedOut' ? <SignedOutPanel title={title} line={line} /> : <>{children}</>;
+}
+
+/**
+ * Collection: yours once there's an account. Signed out, a shared link (`?collector=<name>`) still
+ * opens that person's public shelves; closing it goes to the packs.
+ */
+function CollectionRoute() {
+  const { phase } = useApp();
+  const { search } = useLocation();
+  const navigate = useNavigate();
+  if (phase === 'signedOut' && new URLSearchParams(search).has('collector')) {
+    return (
+      <>
+        <SignedOutPanel title="Collection" line="Sign in to see your collection." />
+        <CollectorSearch open onClose={() => navigate('/packs', { replace: true })} />
+      </>
+    );
+  }
+  return (
+    <Personal title="Collection" line="Sign in to see your collection.">
+      <CollectionView />
+    </Personal>
+  );
 }
 
 /** Profile: the account's screen, or Sign in and How it works before there is one. */
@@ -206,14 +230,7 @@ function MainTabs() {
           <Route path="/" element={<Navigate to="/packs" replace />} />
           <Route path="/packs" element={<PacksView />} />
           <Route path="/packs/:slug" element={<PackDetailView />} />
-          <Route
-            path="/collection"
-            element={
-              <Personal title="Collection" line="Sign in to see your collection.">
-                <CollectionView />
-              </Personal>
-            }
-          />
+          <Route path="/collection" element={<CollectionRoute />} />
           <Route
             path="/wallet"
             element={

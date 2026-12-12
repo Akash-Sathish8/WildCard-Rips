@@ -564,10 +564,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   const UsernameParams = z.object({ username: z.string().min(1).max(40) });
 
-  app.get('/users/:username/collection', { schema: { params: UsernameParams } }, async (req) => {
-    requireUser(req);
-    return publicCollection(ctx, req.params.username);
-  });
+  // Open to signed-out visitors, so a shared link works for anyone: only collections their owner
+  // made public are served (others look like an unknown name).
+  app.get('/users/:username/collection', { schema: { params: UsernameParams } }, async (req) => publicCollection(ctx, req.params.username));
 
   app.post(
     '/users/:username/report',

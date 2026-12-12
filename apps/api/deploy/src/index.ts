@@ -7,19 +7,19 @@
  *   GEOIP_PROVIDER=cloudflare code reads these headers unchanged.
  * - One named instance ("api"): rate limits live in the API's memory, so there must be one.
  *   A new deploy replaces its container (the cron alone would keep the old one running forever).
- * - The database is Cloudflare D1 (binding DB). The API keeps a working copy in the container and
- *   ships every commit to D1 through D1Gateway below, reached at http://d1.internal: the
- *   container's outbound request is intercepted to this Worker, so the gateway is never public.
+ * - The database is managed Postgres (DATABASE_URL, a secret): the container connects to it
+ *   directly, so a restart only has to start Node (no copy of the database to load).
  * - A cron pings /health/ready every 5 minutes, keeping the container warm and the database checked,
  *   then calls /internal/jobs/tick (with JOB_SECRET) for scheduled jobs: the daily reprice and
  *   putting EV-guard-paused packs back on sale. /internal/* is never reachable from the internet.
  */
-import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+import { DurableObject } from 'cloudflare:workers';
 
 /** Settings passed from the Worker's vars and secrets into the container's environment. */
 const PASSTHROUGH = [
   'NODE_ENV',
-  'D1_GATEWAY_SECRET',
+  'DATABASE_URL',
+  'DB_POOL_MAX',
   'OPS_SECRET',
   'SESSION_SECRET',
   'SEED_ENCRYPTION_KEY',
@@ -96,9 +96,6 @@ type Env = {
   CATALOG_LIMIT?: RateLimiter;
   EMAIL_LIMIT?: RateLimiter;
   GENERAL_LIMIT?: RateLimiter;
-  DB: D1Database;
-  /** Nightly copies of the database (BackupGateway). */
-  BACKUPS?: R2Bucket;
   /** The maintenance switch (key "mode"); optional, absent means open. */
   MODE?: KVNamespace;
   ORIGIN_SECRET: string;
@@ -109,12 +106,6 @@ type Env = {
 >;
 
 const PORT = 4000;
-/** The container's file: rebuilt from D1 at every start. */
-const DB_FILE = '/tmp/wildcard.sqlite';
-/** The host the container calls for D1; intercepted to D1Gateway (never resolved on the internet). */
-const D1_HOST = 'd1.internal';
-/** The host the container sends its nightly database copy to; intercepted to BackupGateway. */
-const BACKUP_HOST = 'backup.internal';
 /** Kept running this long after the last request; the 5-minute cron keeps it from ever idling out. */
 const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
 
@@ -160,38 +151,18 @@ export class ApiContainer extends DurableObject<Env> {
       await container.destroy();
       for (let i = 0; i < 150 && container.running; i++) await scheduler.wait(200);
       // Still up: don't serve the old image as if it were this deploy. The next request tries again.
-      // (Even if both ran, D1 takes writes only from the newest claimer: see @rip/db.)
       if (container.running) throw new Error('the previous container has not stopped yet');
     }
     this.versionChecked = true;
-  }
-
-  /** Whether this object has routed the running container's D1 calls to the gateway. */
-  private intercepting = false;
-
-  private async interceptD1(container: Container): Promise<void> {
-    const exports = (this.ctx as unknown as { exports: Record<string, unknown> }).exports;
-    const c = container as unknown as { interceptOutboundHttp(host: string, target: unknown): Promise<void> };
-    await c.interceptOutboundHttp(D1_HOST, exports.D1Gateway);
-    await c.interceptOutboundHttp(BACKUP_HOST, exports.BackupGateway);
-    this.intercepting = true;
   }
 
   private async ensureRunning(): Promise<void> {
     const container = this.ctx.container!;
     await this.replaceIfStale(container);
     if (!container.running) {
-      // Before start: the API calls D1 as soon as it boots. (An intercept ends with its container.)
-      await this.interceptD1(container);
       const env: Record<string, string> = {
         API_PORT: String(PORT),
         API_HOST: '0.0.0.0',
-        DB_MODE: 'd1',
-        DB_FILE,
-        D1_GATEWAY_URL: `http://${D1_HOST}`,
-        BACKUP_URL: `http://${BACKUP_HOST}`,
-        // A newer deploy's container can take D1 from an older one, never the reverse.
-        DEPLOY_VERSION_TS: String(Date.parse(this.env.CF_VERSION_METADATA?.timestamp ?? '') || Date.now()),
       };
       for (const key of PASSTHROUGH) {
         const value = this.env[key];
@@ -200,17 +171,14 @@ export class ApiContainer extends DurableObject<Env> {
       container.start({
         image: container.images.base,
         instance: this.env.INSTANCE_TYPE ?? 'standard-1',
-        // The API calls Resend, Whop, Apple and Google (D1 goes through the intercept).
+        // The API calls Postgres, Resend, Whop, Apple and Google.
         enableInternet: true,
         env,
       });
       if (this.env.CF_VERSION_METADATA?.id) await this.ctx.storage.put('startedByVersion', this.env.CF_VERSION_METADATA.id);
-    } else if (!this.intercepting) {
-      // This object restarted while its container kept running: route D1 again.
-      await this.interceptD1(container);
     }
     await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
-    // The API loads its copy of D1 (and migrates D1) before it listens: allow three minutes.
+    // The API migrates Postgres before it listens (seconds; a slow first connection is allowed for).
     const port = container.getTcpPort(PORT);
     let lastError: unknown;
     for (let attempt = 0; attempt < 900; attempt++) {
@@ -228,56 +196,7 @@ export class ApiContainer extends DurableObject<Env> {
   }
 }
 
-/**
- * D1 for the API container only (reached through the intercept above, plus a shared secret).
- *   POST /batch {statements: [{sql, params}]}: atomic. 200 applied; 409 refused by D1 (a
- *     constraint or guard: nothing applied); anything else: outcome unknown (the API settles it).
- *   POST /query {sql, params}: rows.
- * Reads go to the primary (no read replicas): the API's copy must never be loaded stale.
- */
-export class D1Gateway extends WorkerEntrypoint<Env> {
-  override async fetch(request: Request): Promise<Response> {
-    const secret = this.env.D1_GATEWAY_SECRET;
-    if (!secret || request.headers.get('x-d1-secret') !== secret || request.method !== 'POST') return new Response('not found', { status: 404 });
-    const path = new URL(request.url).pathname;
-    const body = (await request.json()) as { statements?: Array<{ sql: string; params?: unknown[] }>; sql?: string; params?: unknown[] };
-    const prepare = (sql: string, params: unknown[] = []) => this.env.DB.prepare(sql).bind(...params);
-    try {
-      if (path === '/batch' && Array.isArray(body.statements)) {
-        const results = await this.env.DB.batch(body.statements.map((st) => prepare(st.sql, st.params)));
-        // D1's own time per statement (ms), so the API can see where a batch's time goes.
-        return Response.json({ ok: true, ms: results.map((r) => r.meta?.duration ?? 0) });
-      }
-      if (path === '/query' && typeof body.sql === 'string') {
-        const { results } = await prepare(body.sql, body.params).all();
-        return Response.json({ rows: results });
-      }
-      return new Response('not found', { status: 404 });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      // SQL-level failures (a CHECK, a RAISE, a syntax error) mean D1 ran the batch and rolled it
-      // back. Everything else (network, overload, a reset) leaves the outcome unknown.
-      const definite = /SQLITE_(?!BUSY|IOERR|FULL|NOMEM|INTERRUPT)/.test(message) || /constraint failed/i.test(message);
-      return new Response(message, { status: definite ? 409 : 503 });
-    }
-  }
-}
 
-/**
- * The nightly database copy from the API container (reached through the intercept, plus the D1
- * gateway's secret): PUT /<name> with the gzipped SQLite file stores it in the private R2 bucket
- * wildcard-backups (deleted after 90 days by a lifecycle rule).
- */
-export class BackupGateway extends WorkerEntrypoint<Env> {
-  override async fetch(request: Request): Promise<Response> {
-    const secret = this.env.D1_GATEWAY_SECRET;
-    if (!secret || request.headers.get('x-d1-secret') !== secret || request.method !== 'PUT' || !this.env.BACKUPS) return new Response('not found', { status: 404 });
-    const name = new URL(request.url).pathname.slice(1);
-    if (!/^[0-9A-Za-z._-]{1,200}$/.test(name) || !request.body) return new Response('bad name', { status: 400 });
-    const obj = await this.env.BACKUPS.put(`d1/${name}`, request.body, { httpMetadata: { contentType: 'application/gzip' } });
-    return Response.json({ key: obj?.key, size: obj?.size });
-  }
-}
 
 function forApi(request: Request, env: Env): Request {
   const headers = new Headers(request.headers);
@@ -291,7 +210,8 @@ function forApi(request: Request, env: Env): Request {
   return new Request(request, { headers });
 }
 
-const api = (env: Env) => env.API.getByName('api');
+// Placed in eastern North America on first use, next to the database (Neon us-east-1).
+const api = (env: Env) => env.API.get(env.API.idFromName('api'), { locationHint: 'enam' });
 
 /**
  * Which per-IP cap a request counts against: the public catalog, the routes that send email to any

@@ -3,7 +3,7 @@
 //
 //   npx -y wrangler@4.156.0 deploy                  # api.ripwildcard.com (the only environment)
 //
-// Secrets (wrangler secret put <NAME>): D1_GATEWAY_SECRET, OPS_SECRET, SESSION_SECRET,
+// Secrets (wrangler secret put <NAME>): DATABASE_URL (Neon's pooled string), OPS_SECRET, SESSION_SECRET,
 // SEED_ENCRYPTION_KEY, ORIGIN_SECRET, RESEND_API_KEY, APPLE_PRIVATE_KEY, WHOP_API_KEY,
 // WHOP_WEBHOOK_SECRET, REVIEW_ACCOUNT_CODE, JOB_SECRET. Non-secret settings are the vars below.
 // After changing a secret, deploy again: the running container keeps its old environment until
@@ -41,18 +41,15 @@
   // Which deploy is running: a new one replaces the container (see src/index.ts).
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "exports": { "ApiContainer": { "type": "durable-object", "storage": "sqlite" } },
-  // The database. The API holds a working copy and writes back through D1Gateway (src/index.ts).
-  "d1_databases": [{ "binding": "DB", "database_name": "wildcard", "database_id": "c6108138-35a3-4b61-a531-b66534ec4024" }],
-  // Nightly gzipped copies of the database, written by the API container through BackupGateway.
-  // Private bucket; a lifecycle rule deletes copies after 90 days.
-  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "wildcard-backups" }],
+  // The database is Postgres (DATABASE_URL secret). The old D1 database "wildcard"
+  // (c6108138-35a3-4b61-a531-b66534ec4024) stays, untouched, as the pre-move copy.
   // The maintenance switch (src/index.ts currentMode): key "mode" = open | readonly | closed.
   //   npx -y wrangler@4.156.0 kv key put mode readonly --binding MODE --remote   (undo: ... put mode open)
   "kv_namespaces": [{ "binding": "MODE", "id": "ebe9f896bda34e04a832b5830aef9084" }],
   "vars": {
     // Container size (containers/platform/limits): standard-3 = 2 vCPU, 8 GiB, 16 GB disk (2026-12-11
     // launch; was standard-1, ½ vCPU). Node's event loop uses one core; the second takes argon2, GC
-    // and I/O. Writes are bound by the single writer + D1 round trip, not CPU.
+    // and I/O.
     "INSTANCE_TYPE": "standard-3",
     // The daily reprice at 08:00 UTC (3am ET), away from the busy hours (default 13:00 UTC = 8am ET).
     "REPRICE_HOUR_UTC": "8",
@@ -88,8 +85,8 @@
     "GOOGLE_CLIENT_IDS": "404178662972-9p152no3lo7vvpuv8d8u3545kjlrv3dn.apps.googleusercontent.com"
   }
   ,
-  // A second, throwaway deployment for testing the D1 path end to end (synthetic traffic, fake
-  // payments): wildcard-api-soak.<account>.workers.dev, its own D1 database and Durable Object.
+  // A second, throwaway deployment for load tests (synthetic traffic, fake payments):
+  // wildcard-api-soak.<account>.workers.dev, its own database (DATABASE_URL secret) and Durable Object.
   //   npx -y wrangler@4.156.0 deploy --env soak
   "env": {
     "soak": {
@@ -106,7 +103,6 @@
       ],
       "durable_objects": { "bindings": [{ "name": "API", "class_name": "ApiContainer" }] },
       "version_metadata": { "binding": "CF_VERSION_METADATA" },
-      "d1_databases": [{ "binding": "DB", "database_name": "wildcard-soak", "database_id": "18a459d8-52d2-47cb-9734-5185e8425de6" }],
       "vars": {
         // Same size as production, so load tests measure what launch day gets.
         "INSTANCE_TYPE": "standard-3",

@@ -28,5 +28,5 @@ ENV NODE_ENV=production
 ENV UV_THREADPOOL_SIZE=8
 EXPOSE 4000
 # node as PID 1 (no sh/pnpm wrapper) so SIGTERM reaches the server's graceful shutdown.
-# The API claims D1, migrates it and loads its working copy before it listens (see @rip/db).
+# The API migrates Postgres (DATABASE_URL) before it listens.
 CMD ["node", "--import", "tsx", "apps/api/src/main.ts"]

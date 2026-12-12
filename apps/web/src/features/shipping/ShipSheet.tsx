@@ -14,6 +14,7 @@ import { ItemFrontCard } from '../collection/ItemFrontCard';
 import { ExclamationCircleIcon, ShippingBoxFillIcon, ShippingBoxIcon } from '../wallet/icons';
 import { addressOneLine } from './address';
 import { AddressForm } from './AddressForm';
+import { DepositSheet } from '../wallet/DepositSheet';
 // The front card's styles live with the collection; the rip screen shows this sheet too.
 import '../collection/collection.css';
 import '../wallet/wallet.css';
@@ -46,6 +47,9 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
   const [working, setWorking] = useState(false);
   const [editingAddress, setEditingAddress] = useState(false);
   const [shipped, setShipped] = useState<Shipment | null>(null);
+  const [addingFunds, setAddingFunds] = useState(false);
+  // The server refused for funds though the balance here looked enough.
+  const [shortAtServer, setShortAtServer] = useState(false);
   // Reused across retries until the server definitely refuses, so a lost response can't ship twice.
   const key = useRef(newIdempotencyKey('ship'));
 
@@ -79,7 +83,10 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
         if (e.isDefiniteRefusal) key.current = newIdempotencyKey('ship');
         switch (e.code) {
           case 'INSUFFICIENT_FUNDS':
-            setError(`Shipping is ${formatMoney(cents(q.feeCents))} and your balance is lower. Add funds first.`);
+            // The balance here was out of date (or the fee went up): the server's is the one that
+            // counts. With it, the footer says what's short and offers Add funds.
+            await app.refresh();
+            setShortAtServer(true);
             break;
           case 'PRICE_CHANGED':
           case 'ADDRESS_REQUIRED':
@@ -121,7 +128,19 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
         </div>
       ) : quote ? (
         <div className="sheet-step" key="confirm">
-          <Confirm quote={quote} pull={pull} shipped={shipped} working={working} error={error} onChange={() => setEditingAddress(true)} onShip={() => void ship(quote)} onDone={onClose} />
+          <Confirm
+            quote={quote}
+            pull={pull}
+            shipped={shipped}
+            working={working}
+            error={error}
+            balance={app.balance}
+            shortAtServer={shortAtServer}
+            onChange={() => setEditingAddress(true)}
+            onShip={() => void ship(quote)}
+            onAddFunds={() => setAddingFunds(true)}
+            onDone={onClose}
+          />
         </div>
       ) : loadError ? (
         <div className="unavailable-view ship-unavailable">
@@ -137,8 +156,22 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
           <span className="spinner" role="status" aria-label="Loading" />
         </div>
       )}
+      {/* Over this sheet; when it has added funds the balance covers the fee and the button is Ship it again. */}
+      <DepositSheet
+        open={addingFunds}
+        onClose={() => setAddingFunds(false)}
+        onPaid={() => {
+          setShortAtServer(false);
+          setAddingFunds(false);
+        }}
+      />
     </>
   );
+}
+
+/** What stops a tap on Ship it from going through, known before the tap. */
+export function shipShortfall(fee: Cents, balance: Cents): Cents {
+  return fee > balance ? ((fee - balance) as Cents) : (0n as Cents);
 }
 
 function Confirm({
@@ -147,8 +180,11 @@ function Confirm({
   shipped,
   working,
   error,
+  balance,
+  shortAtServer,
   onChange,
   onShip,
+  onAddFunds,
   onDone,
 }: {
   quote: ShipQuote;
@@ -156,13 +192,18 @@ function Confirm({
   shipped: Shipment | null;
   working: boolean;
   error: string | null;
+  balance: Cents;
+  shortAtServer: boolean;
   onChange: () => void;
   onShip: () => void;
+  onAddFunds: () => void;
   onDone: () => void;
 }) {
   const noun = useCategoryNoun(pull.item.categoryId);
   const fee = cents(quote.feeCents);
   const free = fee === 0n;
+  // A fee the balance can't pay: said here, with the way out, instead of a tap that goes nowhere.
+  const short = quote.blockedReason === null && (shipShortfall(fee, balance) > 0n || (shortAtServer && !free));
   const freeOver = formatMoneyCompact(FREE_SHIPPING_OVER_CENTS);
   return (
     <div className="ship-confirm">
@@ -211,28 +252,41 @@ function Confirm({
             {quote.hazmat ? ' Ground shipping.' : ''}
           </p>
 
-          {quote.blockedReason === 'SHIP_REGION_BLOCKED' && (
-            <p className="ship-blocked" role="alert">
-              <ExclamationCircleIcon size={16} />
-              <span>
-                {quote.blockedMessage
-                  ? `${quote.blockedMessage}, so we can’t ship to ${stateName(quote.address?.region ?? '')}.`
-                  : `We can’t ship this to ${stateName(quote.address?.region ?? '')} yet.`}{' '}
-                Try another address.
-              </span>
-            </p>
-          )}
-          {error && (
-            <p className="ship-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          {/* Pinned at the bottom of the sheet, like every other sheet's action. */}
+          {/*
+            Pinned at the bottom of the sheet, like every other sheet's action. What's wrong sits in
+            here with the button, never in the scrolling part: on a short phone that put the message
+            behind this bar, and Ship it looked dead (12/12 user test, new-player-02).
+          */}
           <div className="sheet-cta ship-cta">
-            <PrimaryButton loading={working} disabled={quote.blockedReason !== null} onClick={onShip}>
-              Ship it
-            </PrimaryButton>
+            {quote.blockedReason === 'SHIP_REGION_BLOCKED' && (
+              <p className="ship-blocked" role="alert">
+                <ExclamationCircleIcon size={16} />
+                <span>
+                  {quote.blockedMessage
+                    ? `${quote.blockedMessage}, so we can’t ship to ${stateName(quote.address?.region ?? '')}.`
+                    : `We can’t ship this to ${stateName(quote.address?.region ?? '')} yet.`}{' '}
+                  Try another address.
+                </span>
+              </p>
+            )}
+            {short ? (
+              <p className="ship-error" role="status">
+                {`Shipping is ${formatMoney(fee)}. Your balance is ${formatMoney(balance)}.`}
+              </p>
+            ) : (
+              error && (
+                <p className="ship-error" role="alert">
+                  {error}
+                </p>
+              )
+            )}
+            {short ? (
+              <PrimaryButton onClick={onAddFunds}>Add funds</PrimaryButton>
+            ) : (
+              <PrimaryButton loading={working} disabled={quote.blockedReason !== null} onClick={onShip}>
+                Ship it
+              </PrimaryButton>
+            )}
           </div>
         </>
       )}

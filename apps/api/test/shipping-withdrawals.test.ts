@@ -363,8 +363,11 @@ describe('Withdrawals', () => {
     expect(down.status).toBe('requested');
     expect(await balance(open, token)).toBe('3000');
     payoutMode.next = 'ok';
-    // The tick leaves fresh requests alone (the request itself is paying them), then sends it.
-    const later = { ...ctx, now: () => new Date(Date.now() + 2 * 60_000) };
+    // The outcome of a failed send is unknown (Whop may have taken it), so nobody resends until the
+    // send's claim expires (10 minutes); then the tick sends it.
+    const soon = { ...ctx, now: () => new Date(Date.now() + 2 * 60_000) };
+    expect(await retryWithdrawalPayouts(soon, testPayouts, log)).toBe(0);
+    const later = { ...ctx, now: () => new Date(Date.now() + 11 * 60_000) };
     expect(await retryWithdrawalPayouts(later, testPayouts, log)).toBe(1);
     expect(await statusOf(down.id)).toBe('paid');
 

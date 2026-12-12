@@ -68,7 +68,7 @@ async function ensureDemoFundingAccount(db: DbOrTx): Promise<void> {
 
 /** Top the balance back up to DEMO_BALANCE_CENTS if it is below it. Only call for demo users. */
 export async function topUpDemo(ctx: CoreContext, userId: string): Promise<void> {
-  // Read first, outside a transaction: most calls find the balance full and need no turn at the writer.
+  // Read first, outside a transaction: most calls find the balance full and skip the write entirely.
   if ((await getUserCashBalance(ctx.db, userId)) >= DEMO_BALANCE_CENTS) return;
   await inTransaction(ctx.db, async (tx) => {
     await ensureDemoFundingAccount(tx);

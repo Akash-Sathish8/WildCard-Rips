@@ -221,8 +221,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const ops = deps.ops;
     const expected = Buffer.from(ops.secret);
     let busy = false;
-    // `pnpm ops` from a laptop (see src/scripts/ops.ts): the commands run here, in the process that
-    // owns the database. A wrong secret looks like no route. One command at a time.
+    // `pnpm ops` from a laptop (see src/scripts/ops.ts): the commands run here, next to the database
+    // and its settings. A wrong secret looks like no route. One command at a time per container.
     app.post('/ops/run', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
       const given = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {

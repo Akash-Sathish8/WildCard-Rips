@@ -4,8 +4,8 @@
  * odds to 90% EV inside an 85-95% band, create the pack and put it on sale. A pack whose slug
  * already exists is skipped, so it is safe to run again after adding a category or a pack.
  *
- * Used by the seed (`pnpm db:seed`) and, in production, by `ops catalog:stock` (the API is the
- * only writer to D1, so stocking runs inside it).
+ * Used by the seed (`pnpm db:seed`) and, in production, by `ops catalog:stock`. Run one at a time:
+ * two runs at once could both bring in the same pack's items (the second then stops at the slug).
  */
 import { readFileSync } from 'node:fs';
 import {

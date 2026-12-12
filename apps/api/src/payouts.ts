@@ -11,7 +11,7 @@
  * The ID check before the first withdrawal is separate (KYC_PROVIDER, kyc.ts).
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, isNull, lt, or } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { holdStateOf, markWithdrawalPaid, rejectWithdrawal, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
 
@@ -113,12 +113,35 @@ export function accountOf(w: { payoutMethod: string | null; payoutAddress: strin
 
 const inFlight = new Set<string>();
 
+/** Longer than every provider call of one send added up (sendPayout's timeouts). */
+const CLAIM_MS = 10 * 60_000;
+
+/**
+ * Claim a requested withdrawal for one send, across every container and ops process. A sender
+ * that dies mid-send leaves the claim to expire; the next one then finds the provider's existing
+ * payout (sendPayout checks) instead of sending a second.
+ */
+async function claimForSend(ctx: CoreContext, id: string): Promise<boolean> {
+  const now = ctx.now();
+  const rows = await ctx.db
+    .update(schema.withdrawals)
+    .set({ payoutClaimedUntil: new Date(now.getTime() + CLAIM_MS) })
+    .where(and(eq(schema.withdrawals.id, id), eq(schema.withdrawals.status, 'requested'), or(isNull(schema.withdrawals.payoutClaimedUntil), lt(schema.withdrawals.payoutClaimedUntil, now))))
+    .returning({ id: schema.withdrawals.id });
+  return rows.length === 1;
+}
+
+async function releaseClaim(ctx: CoreContext, id: string): Promise<void> {
+  await ctx.db.update(schema.withdrawals).set({ payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
+}
+
 export type PayResult = 'paid' | 'rejected' | 'retry' | 'skipped';
 
 /**
  * Pay a requested withdrawal through an automatic provider: paid (reference recorded), rejected
  * and refunded when the provider refuses it for good, or left requested for the next tick to retry.
- * Never runs twice at once for one withdrawal (the provider's idempotency key backs this up).
+ * Never runs twice at once for one withdrawal, across containers (claimForSend; the provider's
+ * existing-payout check backs this up).
  */
 export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, withdrawalId: string, log: FastifyBaseLogger): Promise<PayResult> {
   if (!payouts.auto || inFlight.has(withdrawalId)) return 'skipped';
@@ -127,6 +150,29 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
     const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
     const account = w ? accountOf(w) : null;
     if (!w || w.status !== 'requested' || !account) return 'skipped';
+    if (!(await claimForSend(ctx, w.id))) return 'skipped';
+    const result = await sendClaimed(ctx, payouts, w, account, log).catch((err: unknown) => {
+      log.error({ err, withdrawalId: w.id }, 'payout failed; the claim expires and a later tick retries it');
+      return 'unknown' as const;
+    });
+    // An unknown outcome (a timeout, a crash after the provider took it) keeps the claim until it
+    // expires, so nobody resends before the provider's own payout list can show the first one.
+    if (result === 'unknown') return 'retry';
+    await releaseClaim(ctx, w.id).catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not release the payout claim; it expires by itself'));
+    return result;
+  } finally {
+    inFlight.delete(withdrawalId);
+  }
+}
+
+async function sendClaimed(
+  ctx: CoreContext,
+  payouts: PayoutsProvider,
+  w: typeof schema.withdrawals.$inferSelect,
+  account: PayoutAccount,
+  log: FastifyBaseLogger,
+): Promise<PayResult | 'unknown'> {
+  {
     // A refund or chargeback (reverseDeposit), ops user:hold or user:block can land while a payout
     // waits for Whop's balance: check right before any money leaves. It stays "Payout in progress"
     // until ops release the hold (user:release) or reject the withdrawal (wd:reject).
@@ -142,7 +188,7 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
       return 'paid';
     } catch (err) {
       if (err instanceof PayoutRefused) {
-        await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${err.message}`.slice(0, 500));
+        await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${err.message}`.slice(0, 500), { duringSend: true });
         await ctx.alerts.send({
           severity: 'warning',
           code: 'WITHDRAWAL_PAYOUT_REFUSED',
@@ -151,12 +197,13 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
         });
         return 'rejected';
       }
-      if (err instanceof PayoutWaiting) log.info({ withdrawalId: w.id, reason: err.message }, 'payout waiting for funds; the next tick retries it');
-      else log.error({ err, withdrawalId: w.id }, 'payout failed; the next tick retries it');
-      return 'retry';
+      if (err instanceof PayoutWaiting) {
+        log.info({ withdrawalId: w.id, reason: err.message }, 'payout waiting for funds; the next tick retries it');
+        return 'retry';
+      }
+      log.error({ err, withdrawalId: w.id }, 'payout failed; the claim expires and a later tick retries it');
+      return 'unknown';
     }
-  } finally {
-    inFlight.delete(withdrawalId);
   }
 }
 
@@ -191,7 +238,8 @@ export async function retryWithdrawalPayouts(ctx: CoreContext, payouts: PayoutsP
         data: { withdrawalId: r.id },
       });
     }
-    if (result !== 'retry') slowAlerted.delete(r.id);
+    // Skipped (another sender holds it, or a hold) says nothing new: keep the reminder's timer.
+    if (result === 'paid' || result === 'rejected') slowAlerted.delete(r.id);
   }
   return paid;
 }

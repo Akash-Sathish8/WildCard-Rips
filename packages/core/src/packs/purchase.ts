@@ -91,12 +91,6 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
               priceCents: pack.priceCents.toString(),
             });
           }
-          // Spending plays through deposited money first.
-          await tx
-            .update(schema.users)
-            .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${pack.priceCents}, 0)` })
-            .where(eq(schema.users.id, input.userId));
-
           const pool = await loadActivePool(tx, pack.id);
           const pre = firstLevelFailure(pack, pool);
           if (pre) throw new EvOutOfBand(pre.check);
@@ -112,6 +106,12 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           if (notAvailable) throw new Error(`integrity: pooled item ${notAvailable.itemId} is ${notAvailable.itemStatus}`);
 
           const cash = await lockUserCash(tx, input.userId);
+          // Spending plays through deposited money first. After the cash lock: deposits take the cash
+          // row, then the user row, and the same order here means the two never deadlock.
+          await tx
+            .update(schema.users)
+            .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${pack.priceCents}, 0)` })
+            .where(eq(schema.users.id, input.userId));
           if (cash.available < pack.priceCents) {
             throw new DomainError('INSUFFICIENT_FUNDS', 'Not enough balance for this pack', {
               availableCents: cash.available.toString(),

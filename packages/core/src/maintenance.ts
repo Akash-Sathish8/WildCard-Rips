@@ -1,6 +1,5 @@
 /**
- * Housekeeping that keeps the database small: every byte in it is copied into the API at each boot
- * and shipped to D1 on every write that touches it.
+ * Housekeeping that keeps the database small (storage is billed, and smaller tables stay in cache).
  *
  * - compactPullSnapshots: pulls from before pool_snapshots carry their ~30 KB pool inline; move it
  *   to the shared copy (same proof, same answers from the API).

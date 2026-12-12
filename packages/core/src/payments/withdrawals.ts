@@ -175,11 +175,16 @@ async function ownerDeleted(tx: Tx, userId: string): Promise<boolean> {
  * Ops: refuse the payout. The money goes back to the user's balance, or, when the account was
  * deleted meanwhile, to platform revenue like the rest of its balance.
  */
-export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string): Promise<WithdrawalRow> {
+export async function rejectWithdrawal(ctx: CoreContext, actor: Actor, id: string, reason: string, opts: { duringSend?: boolean } = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'rejected') return row;
     if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}`);
+    // A payout being sent right now may still go out: refunding now could pay the player twice.
+    // (The sender itself rejects with duringSend when the provider refuses for good.)
+    if (!opts.duringSend && row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
+      throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
+    }
     const posted = (await ownerDeleted(tx, row.userId))
       ? await postClosedAccountForfeit(tx, { userId: row.userId, eventId: id, amount: row.amountCents, from: 'pending_withdrawals' })
       : await postWithdrawalReversed(tx, { withdrawalId: id, userId: row.userId, amount: row.amountCents });

@@ -858,6 +858,8 @@ export const withdrawals = pgTable(
     payoutAddress: text('payout_address'),
     requestTransactionId: uuid('request_transaction_id').references(() => ledgerTransactions.id),
     settleTransactionId: uuid('settle_transaction_id').references(() => ledgerTransactions.id),
+    /** A payout send in progress claims the withdrawal until then (one sender at a time, across containers). */
+    payoutClaimedUntil: ts('payout_claimed_until'),
     decidedAt: ts('decided_at'),
     createdAt: ts('created_at').notNull().default(NOW_MS),
   },

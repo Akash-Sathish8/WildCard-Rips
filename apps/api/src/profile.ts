@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
 import { DomainError, isRegionListed, loadComplianceSnapshot, writeAudit, type CoreContext } from '@rip/core';
 import { addressFor, type AddressRow, type UserRow } from './auth';
@@ -60,9 +60,11 @@ export async function updateProfile(ctx: CoreContext, user: UserRow, input: Prof
   const [row] = await ctx.db
     .update(schema.users)
     .set({ legalFirstName: input.legalFirstName.trim(), legalLastName: input.legalLastName.trim(), claimedDateOfBirth: input.dateOfBirth })
-    .where(eq(schema.users.id, user.id))
+    // Re-checked in the write: an ID check can complete between the read above and here.
+    .where(and(eq(schema.users.id, user.id), ne(schema.users.kycStatus, 'verified')))
     .returning();
-  return row!;
+  if (!row) throw new DomainError('INVALID_STATE', 'Verified details can only be changed by support.');
+  return row;
 }
 
 export interface AddressInput {

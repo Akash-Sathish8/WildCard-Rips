@@ -2,18 +2,21 @@
 #
 # CSP: scripts from this origin, Sign in with Apple (appleid.cdn-apple.com, a popup), MapKit JS
 # (address suggestions) and Whop's checkout; the API, Apple's search endpoints and the photo CDN
-# (glass/AR read pixels) for fetch; bottle photos from img.ripwildcard.com. The only frames are
+# (glass/AR read pixels) for fetch; bottle photos from img.ripwildcard.com and Whop's wallet button
+# art from content.whop.com (the Google Pay logo on our own button: Whop's CSP table leaves it out,
+# and without it the button is a blank white bar). Apple's pay SDK loads its own fonts. The only frames are
 # Whop's checkout (cdn.whop.com) and the Apple Pay / Google Pay / PayPal frames it opens: Whop's
-# production CSP table (docs.whop.com/elements/latest/getting-started). The Whop pixel is skipped
+# production CSP table (docs.whop.com/elements/latest/getting-started), plus pay.google.com, which
+# Google Pay's script frames on our page and that table leaves out (blocked, the sheet never opens). The Whop pixel is skipped
 # (skipPixel), so t.whop.tw is not allowed. Payment Request (Apple Pay / Google Pay) is allowed for
-# this page and Whop's frames only. Google sign-in is a popup. Cloudflare Web Analytics (injected
+# this page, Whop's frames and Google Pay's own frame only. Google sign-in is a popup. Cloudflare Web Analytics (injected
 # by the zone; cookie-free) may load its beacon and report. Inline style attributes are allowed
 # (React sets them; Whop's modal dims the page with one); inline scripts are not.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://appleid.cdn-apple.com https://cdn.apple-mapkit.com https://static.cloudflareinsights.com https://cdn.whop.com https://pay.google.com https://applepay.cdn-apple.com https://js.braintreegateway.com https://assets.braintreegateway.com https://www.paypal.com https://c.paypal.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.ripwildcard.com https://www.paypalobjects.com; font-src 'self' data:; connect-src 'self' https://img.ripwildcard.com https://api.ripwildcard.com https://*.apple-mapkit.com https://*.ls.apple.com https://cloudflareinsights.com https://api.whop.com https://pay.google.com https://google.com https://account.google.com https://www.google.com https://api.basistheory.com https://payments.braintree-api.com https://api.braintreegateway.com https://api-m.paypal.com https://www.paypal.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src https://cdn.whop.com https://checkout.paypal.com https://assets.braintreegateway.com https://www.paypal.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://appleid.cdn-apple.com https://cdn.apple-mapkit.com https://static.cloudflareinsights.com https://cdn.whop.com https://pay.google.com https://applepay.cdn-apple.com https://js.braintreegateway.com https://assets.braintreegateway.com https://www.paypal.com https://c.paypal.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.ripwildcard.com https://content.whop.com https://www.paypalobjects.com; font-src 'self' data: https://applepay.cdn-apple.com; connect-src 'self' https://img.ripwildcard.com https://api.ripwildcard.com https://*.apple-mapkit.com https://*.ls.apple.com https://cloudflareinsights.com https://api.whop.com https://pay.google.com https://google.com https://account.google.com https://www.google.com https://api.basistheory.com https://payments.braintree-api.com https://api.braintreegateway.com https://api-m.paypal.com https://www.paypal.com; media-src 'self' blob:; worker-src 'self' blob:; frame-src https://cdn.whop.com https://pay.google.com https://checkout.paypal.com https://assets.braintreegateway.com https://www.paypal.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://cdn.whop.com")
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self "https://cdn.whop.com" "https://pay.google.com")
   Strict-Transport-Security: max-age=31536000
 
 # Everything else is revalidated on each load (the Workers assets default), so a new deploy shows

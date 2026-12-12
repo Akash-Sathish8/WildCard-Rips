@@ -61,6 +61,8 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
   const [ready, setReady] = useState<Ready | null>(null);
   // Bumped to price again: a quote is used once, and lapses.
   const [round, setRound] = useState(0);
+  // Google Pay's logo that didn't load (blocked, offline): the button says its name instead, never a blank bar.
+  const [failedArt, setFailedArt] = useState<string | null>(null);
 
   useEffect(() => {
     if (!w) return;
@@ -101,7 +103,10 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
   const shown = ready !== null;
   /** Priced for another amount: on screen, but not tappable until the new quote lands. */
   const stale = ready !== null && ready.amount !== amount;
-  useEffect(() => onAvailable(shown), [shown, onAvailable]);
+  useEffect(() => {
+    // In braces: whatever the callback returns must not become this effect's cleanup.
+    onAvailable(shown);
+  }, [shown, onAvailable]);
   if (!shown || !ready) return null;
 
   const tap = () => {
@@ -140,9 +145,10 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
     // Safari draws Apple's own button.
     return <button type="button" className="wallet-pay apple-pay" aria-label="Pay with Apple Pay" disabled={disabled} aria-disabled={stale || undefined} onClick={tap} />;
   }
+  const art = ready.art && ready.art.image !== failedArt ? ready.art : null;
   return (
-    <button type="button" className="wallet-pay google-pay" aria-label="Pay with Google Pay" disabled={disabled} aria-disabled={stale || undefined} onClick={tap} style={ready.art ? { background: ready.art.color } : undefined}>
-      {ready.art ? <img src={ready.art.image} alt="" /> : 'Google Pay'}
+    <button type="button" className="wallet-pay google-pay" aria-label="Pay with Google Pay" disabled={disabled} aria-disabled={stale || undefined} onClick={tap} style={art ? { background: art.color } : undefined}>
+      {art ? <img src={art.image} alt="" onError={() => setFailedArt(art.image)} /> : 'Google Pay'}
     </button>
   );
 }

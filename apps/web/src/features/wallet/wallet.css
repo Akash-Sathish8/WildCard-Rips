@@ -516,9 +516,16 @@ button.ig-row:active:not(:disabled) {
   background: #fff;
   color: #000;
   font-weight: 600;
+  overflow: hidden;
 }
+/* Whop's art is a whole button (380 by 44, the logo in its middle), not a logo: as tall as ours and
+   centred, so the logo keeps its size on any width; its sides are cut off or carried on by the
+   button's own colour (the art's). At 24px tall the logo was 10px. */
 .wallet-pay.google-pay img {
-  height: 24px;
+  flex: none;
+  width: auto;
+  max-width: none;
+  height: 100%;
 }
 
 /* Loaded over the skeleton: a short fade, not a swap in one frame. */

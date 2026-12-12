@@ -21,6 +21,7 @@ import { checkWebhookCoverage } from './deposit-credit';
 import { openDatabase, verifyDatabase } from './database';
 import { opsRunner } from './ops/run';
 import { RequestMetrics, startMetricsLog } from './metrics';
+import { backupToR2 } from './backup';
 import { runtimeOf } from '@rip/db';
 
 const env = loadEnv();
@@ -62,6 +63,7 @@ startMetricsLog(metrics, () => runtimeOf(db).takeStats());
 const app = await buildApp({
   ctx,
   logLevel: env.LOG_LEVEL,
+  emailAuthPerIp: env.EMAIL_AUTH_PER_IP,
   metrics,
   geo: env.GEOIP_PROVIDER === 'cloudflare' ? cloudflareGeoProvider(env.ORIGIN_SECRET!) : headerGeoProvider,
   originSecret: env.GEOIP_PROVIDER === 'cloudflare' ? env.ORIGIN_SECRET : undefined,
@@ -95,7 +97,8 @@ const app = await buildApp({
         tick: async () => {
           await retryWithdrawalPayouts(ctx, payouts, app.log).catch((err: unknown) => app.log.error({ err }, 'payout retry failed'));
           if (verifyDatabase) await runDbVerifyTick(ctx, verifyDatabase).catch((err: unknown) => app.log.error({ err }, 'database check failed'));
-          await runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC).catch((err: unknown) => app.log.error({ err }, 'maintenance failed'));
+          const backup = env.BACKUP_URL && env.D1_GATEWAY_SECRET ? () => backupToR2(runtimeOf(db), { url: env.BACKUP_URL!, secret: env.D1_GATEWAY_SECRET!, now: ctx.now() }) : undefined;
+          await runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC, backup).catch((err: unknown) => app.log.error({ err }, 'maintenance failed'));
           return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC });
         },
       }

@@ -56,9 +56,39 @@ const PASSTHROUGH = [
   'KYC_PROVIDER',
   'APPLE_WEB_CLIENT_ID',
   'LOG_LEVEL',
+  'EMAIL_AUTH_PER_IP',
 ] as const;
 
 type RateLimiter = { limit(opts: { key: string }): Promise<{ success: boolean }> };
+
+/**
+ * The maintenance switch, flipped without a deploy (KV key "mode" in the MODE namespace):
+ *   open      normal (also when the key or the binding is missing)
+ *   readonly  reads work; every write answers 503 MAINTENANCE (Whop webhooks still land)
+ *   closed    everything answers 503 MAINTENANCE except Whop webhooks and health checks
+ *   npx wrangler kv key put mode readonly --binding MODE --remote   (from apps/api/deploy)
+ * Each Worker isolate re-reads it at most every 10 s.
+ */
+type Mode = 'open' | 'readonly' | 'closed';
+let modeCache: { value: Mode; until: number } | null = null;
+
+async function currentMode(env: Env): Promise<Mode> {
+  if (!env.MODE) return 'open';
+  const now = Date.now();
+  if (modeCache && modeCache.until > now) return modeCache.value;
+  const raw = await env.MODE.get('mode').catch(() => null);
+  const value: Mode = raw === 'readonly' || raw === 'closed' ? raw : 'open';
+  modeCache = { value, until: now + 10_000 };
+  return value;
+}
+
+function maintenance(request: Request, env: Env): Response {
+  const headers = errorHeaders(request, env, 60);
+  return Response.json(
+    { error: { code: 'MAINTENANCE', message: 'Wildcard is down for a few minutes of maintenance. Your balance and collection are safe.', details: {} } },
+    { status: 503, headers },
+  );
+}
 
 type Env = {
   API: DurableObjectNamespace<ApiContainer>;
@@ -67,6 +97,10 @@ type Env = {
   EMAIL_LIMIT?: RateLimiter;
   GENERAL_LIMIT?: RateLimiter;
   DB: D1Database;
+  /** Nightly copies of the database (BackupGateway). */
+  BACKUPS?: R2Bucket;
+  /** The maintenance switch (key "mode"); optional, absent means open. */
+  MODE?: KVNamespace;
   ORIGIN_SECRET: string;
   INSTANCE_TYPE?: string;
   CF_VERSION_METADATA?: WorkerVersionMetadata;
@@ -79,6 +113,8 @@ const PORT = 4000;
 const DB_FILE = '/tmp/wildcard.sqlite';
 /** The host the container calls for D1; intercepted to D1Gateway (never resolved on the internet). */
 const D1_HOST = 'd1.internal';
+/** The host the container sends its nightly database copy to; intercepted to BackupGateway. */
+const BACKUP_HOST = 'backup.internal';
 /** Kept running this long after the last request; the 5-minute cron keeps it from ever idling out. */
 const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
 
@@ -135,7 +171,9 @@ export class ApiContainer extends DurableObject<Env> {
 
   private async interceptD1(container: Container): Promise<void> {
     const exports = (this.ctx as unknown as { exports: Record<string, unknown> }).exports;
-    await (container as unknown as { interceptOutboundHttp(host: string, target: unknown): Promise<void> }).interceptOutboundHttp(D1_HOST, exports.D1Gateway);
+    const c = container as unknown as { interceptOutboundHttp(host: string, target: unknown): Promise<void> };
+    await c.interceptOutboundHttp(D1_HOST, exports.D1Gateway);
+    await c.interceptOutboundHttp(BACKUP_HOST, exports.BackupGateway);
     this.intercepting = true;
   }
 
@@ -151,6 +189,7 @@ export class ApiContainer extends DurableObject<Env> {
         DB_MODE: 'd1',
         DB_FILE,
         D1_GATEWAY_URL: `http://${D1_HOST}`,
+        BACKUP_URL: `http://${BACKUP_HOST}`,
         // A newer deploy's container can take D1 from an older one, never the reverse.
         DEPLOY_VERSION_TS: String(Date.parse(this.env.CF_VERSION_METADATA?.timestamp ?? '') || Date.now()),
       };
@@ -205,8 +244,9 @@ export class D1Gateway extends WorkerEntrypoint<Env> {
     const prepare = (sql: string, params: unknown[] = []) => this.env.DB.prepare(sql).bind(...params);
     try {
       if (path === '/batch' && Array.isArray(body.statements)) {
-        await this.env.DB.batch(body.statements.map((st) => prepare(st.sql, st.params)));
-        return Response.json({ ok: true });
+        const results = await this.env.DB.batch(body.statements.map((st) => prepare(st.sql, st.params)));
+        // D1's own time per statement (ms), so the API can see where a batch's time goes.
+        return Response.json({ ok: true, ms: results.map((r) => r.meta?.duration ?? 0) });
       }
       if (path === '/query' && typeof body.sql === 'string') {
         const { results } = await prepare(body.sql, body.params).all();
@@ -220,6 +260,22 @@ export class D1Gateway extends WorkerEntrypoint<Env> {
       const definite = /SQLITE_(?!BUSY|IOERR|FULL|NOMEM|INTERRUPT)/.test(message) || /constraint failed/i.test(message);
       return new Response(message, { status: definite ? 409 : 503 });
     }
+  }
+}
+
+/**
+ * The nightly database copy from the API container (reached through the intercept, plus the D1
+ * gateway's secret): PUT /<name> with the gzipped SQLite file stores it in the private R2 bucket
+ * wildcard-backups (deleted after 90 days by a lifecycle rule).
+ */
+export class BackupGateway extends WorkerEntrypoint<Env> {
+  override async fetch(request: Request): Promise<Response> {
+    const secret = this.env.D1_GATEWAY_SECRET;
+    if (!secret || request.headers.get('x-d1-secret') !== secret || request.method !== 'PUT' || !this.env.BACKUPS) return new Response('not found', { status: 404 });
+    const name = new URL(request.url).pathname.slice(1);
+    if (!/^[0-9A-Za-z._-]{1,200}$/.test(name) || !request.body) return new Response('bad name', { status: 400 });
+    const obj = await this.env.BACKUPS.put(`d1/${name}`, request.body, { httpMetadata: { contentType: 'application/gzip' } });
+    return Response.json({ key: obj?.key, size: obj?.size });
   }
 }
 
@@ -249,16 +305,20 @@ function limiterFor(path: string, method: string, env: Env): RateLimiter | undef
   return env.GENERAL_LIMIT;
 }
 
-function tooMany(request: Request, env: Env): Response {
-  const headers = new Headers({ 'retry-after': '30', 'cache-control': 'no-store' });
-  // Let the web app read the answer (a bare 429 without CORS headers looks like a network failure).
+/** Headers for an answer the Worker gives itself: CORS for our web origins (a bare error without them looks like a network failure). */
+function errorHeaders(request: Request, env: Env, retryAfterSeconds: number): Headers {
+  const headers = new Headers({ 'retry-after': String(retryAfterSeconds), 'cache-control': 'no-store' });
   const origin = request.headers.get('origin');
   if (origin && (env.WEB_ORIGINS ?? '').split(',').map((o) => o.trim()).includes(origin)) {
     headers.set('access-control-allow-origin', origin);
     headers.set('access-control-allow-credentials', 'true');
     headers.set('vary', 'origin');
   }
-  return Response.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.', details: {} } }, { status: 429, headers });
+  return headers;
+}
+
+function tooMany(request: Request, env: Env): Response {
+  return Response.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.', details: {} } }, { status: 429, headers: errorHeaders(request, env, 30) });
 }
 
 /** Signed-out catalog answers are the same for every visitor from one region: shared for this long. */
@@ -321,6 +381,11 @@ export default {
     if (/^\/+internal(\/|$)/i.test(path)) {
       return Response.json({ error: { code: 'NOT_FOUND', message: 'Not found', details: {} } }, { status: 404 });
     }
+    const mode = await currentMode(env);
+    if (mode !== 'open' && !path.startsWith('/webhooks/') && path !== '/health' && path !== '/health/ready') {
+      const write = request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS';
+      if (mode === 'closed' ? request.method !== 'OPTIONS' : write) return maintenance(request, env);
+    }
     const limiter = limiterFor(url.pathname, request.method, env);
     const ip = request.headers.get('cf-connecting-ip');
     if (limiter && ip) {
@@ -334,7 +399,7 @@ export default {
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
       console.error('api unavailable', err);
-      return Response.json({ error: { code: 'BUSY', message: 'Busy right now. Try again in a moment.', details: {} } }, { status: 503 });
+      return Response.json({ error: { code: 'BUSY', message: 'Busy right now. Try again in a moment.', details: { reason: 'edge' } } }, { status: 503, headers: errorHeaders(request, env, 2) });
     }
   },
 

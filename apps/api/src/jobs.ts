@@ -181,7 +181,11 @@ export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ 
  * Once a day, after `hourUtc` (the quiet hour): move old pulls' inline pools to pool_snapshots and
  * delete expired sessions, sign-in codes and old idempotency keys (see @rip/core maintenance.ts).
  */
-export async function runMaintenanceTick(ctx: CoreContext, hourUtc: number): Promise<{ ran: boolean; compacted?: number; pruned?: Awaited<ReturnType<typeof pruneExpired>> }> {
+export async function runMaintenanceTick(
+  ctx: CoreContext,
+  hourUtc: number,
+  backup?: () => Promise<unknown>,
+): Promise<{ ran: boolean; compacted?: number; pruned?: Awaited<ReturnType<typeof pruneExpired>>; backup?: unknown }> {
   const now = ctx.now();
   if (now.getUTCHours() < hourUtc) return { ran: false };
   const lease = await takeLease(ctx, 'maintenance', now.toISOString().slice(0, 10));
@@ -189,11 +193,13 @@ export async function runMaintenanceTick(ctx: CoreContext, hourUtc: number): Pro
   try {
     const compacted = await compactAllPullSnapshots(ctx);
     const pruned = await pruneExpired(ctx);
-    await finishLease(ctx, lease, 'succeeded', { compacted, pruned } as unknown as RebalanceReport, null);
-    return { ran: true, compacted, pruned };
+    const copy = backup ? await backup() : undefined;
+    await finishLease(ctx, lease, 'succeeded', { compacted, pruned, backup: copy } as unknown as RebalanceReport, null);
+    return { ran: true, compacted, pruned, backup: copy };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
+    await ctx.alerts.send({ severity: 'warning', code: 'maintenance_failed', message: `The nightly maintenance (housekeeping and database backup) failed; the next tick retries: ${message}` });
     return { ran: true };
   }
 }

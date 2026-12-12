@@ -19,6 +19,8 @@ const EnvSchema = z.object({
   DB_FILE: z.string().default('.data/rip.sqlite'),
   /** Where the container reaches the Worker's D1 gateway (intercepted, never public). */
   D1_GATEWAY_URL: z.string().url().default('http://d1.internal'),
+  /** Where the nightly database copy goes (the API Worker's BackupGateway); unset = no backup. */
+  BACKUP_URL: z.string().url().optional(),
   /** Shared with the gateway: requests without it are refused. */
   D1_GATEWAY_SECRET: optional(z.string().min(32)),
   /** The deploy's timestamp (ms), from the Worker: an older deploy can never take D1 back. */
@@ -88,6 +90,8 @@ const EnvSchema = z.object({
   /** Spot prices for Gold & Silver: gold-api.com (no key), or off (harvest values; tests, offline). */
   SPOT_PRICES: z.enum(['gold-api', 'off']).default('gold-api'),
   /** The hour (UTC) after which the daily reprice runs; it retries every tick until it succeeds. */
+  /** Email sign-ins (start, verify) per IP per 15 minutes. Default 100; the soak deployment raises it (one load-test machine). */
+  EMAIL_AUTH_PER_IP: z.coerce.number().int().positive().optional(),
   /** pino log level. Production: warn (failures and slow requests only; metrics print once a minute). */
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   REPRICE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(13),

@@ -91,7 +91,7 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
     try {
       return await sendOnce<T>(method, path, opts);
     } catch (err) {
-      const busy = err instanceof ApiError && (err.status === 503 || err.code === 'NETWORK');
+      const busy = err instanceof ApiError && ((err.status === 503 && err.code !== 'MAINTENANCE') || err.code === 'NETWORK');
       if (!busy || !opts.idempotencyKey || attempt >= BUSY_RETRIES || opts.signal?.aborted) throw err;
       await sleep((attempt + 1) * (300 + Math.random() * 600));
     }

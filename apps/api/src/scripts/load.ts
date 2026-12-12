@@ -1,0 +1,167 @@
+/**
+ * A launch day against a test deployment (never production): signed-out visitors browsing the
+ * shelves and pack pages, and players who sign up, add funds (fake payments) and rip at a human pace
+ * (open a pack, watch the vault, sell or keep), with wallet and collection reads between. Reports
+ * latency percentiles and status counts per endpoint, then asks the API (ops db:verify) whether D1
+ * holds exactly what the API holds.
+ *
+ *   SOAK_URL=https://wildcard-api-soak.<account>.workers.dev OPS_SECRET=… \
+ *     pnpm --filter @rip/api exec tsx src/scripts/load.ts [minutes=10] [rippers=100] [visitors=200] [rampSeconds=60]
+ *
+ * Pace (per person): a ripper opens a pack about every 8-12 s (the vault opening takes ~6 s), so 100
+ * rippers ≈ 10 rips/s ≈ 25 writes/s; a visitor loads a page every 3-6 s. Rippers ramp up over
+ * rampSeconds (0 = everyone at once: the spike).
+ */
+import { randomUUID } from 'node:crypto';
+
+const base = process.env.SOAK_URL;
+if (!base || /api\.ripwildcard\.com/.test(base)) throw new Error('SOAK_URL must be a test deployment');
+const minutes = Number(process.argv[2] ?? 10);
+const rippers = Number(process.argv[3] ?? 100);
+const visitors = Number(process.argv[4] ?? 200);
+const rampSeconds = Number(process.argv[5] ?? 60);
+const REGION = { 'x-dev-region': 'US-NC' };
+
+const latencies = new Map<string, number[]>();
+const statuses = new Map<string, number>();
+const reasons = new Map<string, number>();
+let busy = 0;
+let retried = 0;
+const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- loose JSON from many endpoints
+type Res = { status: number; json: any };
+
+async function once(token: string | null, method: string, path: string, body?: unknown, idem?: string): Promise<Res> {
+  const headers: Record<string, string> = { ...REGION };
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (idem) headers['idempotency-key'] = idem;
+  const started = performance.now();
+  const res = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch(
+    (e: Error) => ({ status: 0, json: async () => ({ error: e.message }) }) as unknown as Response,
+  );
+  const json = (await res.json().catch(() => null)) as Res['json'];
+  const key = `${method} ${path.replace(/[0-9a-f-]{36}/g, ':id').replace(/\?.*$/, '')}`;
+  const list = latencies.get(key) ?? [];
+  list.push(performance.now() - started);
+  latencies.set(key, list);
+  bump(statuses, `${key} ${res.status}`);
+  if (res.status === 503) {
+    busy++;
+    bump(reasons, `${res.status} ${json?.error?.code ?? '?'} ${json?.error?.details?.reason ?? ''}`);
+  } else if (res.status === 0 || res.status >= 500) bump(reasons, `${res.status} ${String(json?.error ?? '').slice(0, 80)}`);
+  return { status: res.status, json };
+}
+
+/** Like the apps: a keyed write that meets a 503 or a dropped connection is sent again, same key. */
+async function call(token: string | null, method: string, path: string, body?: unknown, idem?: string): Promise<Res> {
+  for (let attempt = 0; ; attempt++) {
+    const r = await once(token, method, path, body, idem);
+    if (!idem || attempt >= 2 || (r.status !== 503 && r.status !== 0)) return r;
+    retried++;
+    await sleep((attempt + 1) * between(300, 900));
+  }
+}
+
+async function signUp(i: number): Promise<string> {
+  const email = `load-${i}-${randomUUID().slice(0, 8)}@soak.test`;
+  const start = await call(null, 'POST', '/auth/email/start', { email, password: 'load-password-123' });
+  const code = start.json?.devCode;
+  if (!code) throw new Error(`no devCode: ${start.status} ${JSON.stringify(start.json)}`);
+  const v = await call(null, 'POST', '/auth/email/verify', { email, code });
+  const token = v.json?.token as string;
+  if (!token) throw new Error(`no token: ${v.status} ${JSON.stringify(v.json)}`);
+  await call(token, 'PUT', '/me/profile', { legalFirstName: 'Load', legalLastName: `Player${i}`, dateOfBirth: '1990-04-12' });
+  await call(token, 'PUT', '/me/address', { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' });
+  await call(token, 'POST', '/me/terms');
+  await call(token, 'POST', '/me/onboarding/complete');
+  return token;
+}
+
+const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]!;
+type Pack = { id: string; priceCents: string; status: string; categoryId: string };
+
+async function shelves(token: string | null): Promise<Pack[]> {
+  const { json } = await call(token, 'GET', '/packs');
+  // Only fragrances are rippable today; the other categories answer "Not available yet".
+  return ((json?.packs ?? []) as Pack[]).filter((p) => p.status === 'active' && p.categoryId === 'fragrances' && BigInt(p.priceCents) <= 10_000n);
+}
+
+async function visitor(until: number) {
+  await sleep(between(0, 5_000));
+  const packs = await shelves(null);
+  while (Date.now() < until) {
+    if (Math.random() < 0.2 || !packs.length) await call(null, 'GET', '/packs');
+    else await call(null, 'GET', `/packs/${pick(packs).id}`);
+    if (Math.random() < 0.05) await call(null, 'GET', '/categories');
+    await sleep(between(3_000, 6_000));
+  }
+}
+
+async function ripper(i: number, until: number) {
+  await sleep(rampSeconds > 0 ? (i / Math.max(1, rippers)) * rampSeconds * 1000 : 0);
+  const token = await signUp(i);
+  const packs = await shelves(token);
+  if (!packs.length) throw new Error('no rippable packs');
+  await call(token, 'POST', '/wallet/deposit', { amountCents: '50000' }, `dep-${randomUUID()}`);
+  while (Date.now() < until) {
+    const p = pick(packs);
+    await call(token, 'GET', `/packs/${p.id}`);
+    await sleep(between(1_000, 3_000));
+    const buy = await call(token, 'POST', `/packs/${p.id}/purchase`, { expectedPriceCents: p.priceCents }, `buy-${randomUUID()}`);
+    const pullId = buy.json?.pull?.id as string | undefined;
+    if (buy.json?.error?.code === 'INSUFFICIENT_FUNDS') {
+      await call(token, 'POST', '/wallet/deposit', { amountCents: '50000' }, `dep-${randomUUID()}`);
+      continue;
+    }
+    await sleep(between(5_000, 7_000)); // the vault opening
+    if (pullId) {
+      if (Math.random() < 0.6) await call(token, 'POST', `/pulls/${pullId}/sell`, {}, `sell-${randomUUID()}`);
+      else await call(token, 'POST', `/pulls/${pullId}/vault`);
+    }
+    const r = Math.random();
+    if (r < 0.15) await call(token, 'GET', '/wallet');
+    else if (r < 0.25) await call(token, 'GET', '/vault');
+    else if (r < 0.3) await call(token, 'GET', '/me');
+    await sleep(between(1_000, 3_000));
+  }
+}
+
+const pct = (xs: number[], q: number) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? Math.round(s[Math.min(s.length - 1, Math.floor(q * s.length))]!) : 0;
+};
+
+const until = Date.now() + minutes * 60_000;
+console.log(`load: ${rippers} rippers (ramp ${rampSeconds}s) + ${visitors} visitors for ${minutes} min against ${base}`);
+const started = Date.now();
+const results = await Promise.allSettled([
+  ...Array.from({ length: rippers }, (_, i) => ripper(i, until)),
+  ...Array.from({ length: visitors }, () => visitor(until)),
+]);
+const failed = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+for (const r of failed.slice(0, 5)) console.log('person failed:', (r.reason as Error).message);
+const seconds = (Date.now() - started) / 1000;
+
+console.log('\nendpoint                               count    p50    p95    p99   (ms)');
+const total = [...latencies.values()].reduce((s, l) => s + l.length, 0);
+for (const [k, l] of [...latencies.entries()].sort((a, b) => b[1].length - a[1].length)) {
+  console.log(`${k.padEnd(36)} ${String(l.length).padStart(7)} ${String(pct(l, 0.5)).padStart(6)} ${String(pct(l, 0.95)).padStart(6)} ${String(pct(l, 0.99)).padStart(6)}`);
+}
+console.log('\nstatus counts:');
+for (const [k, n] of [...statuses.entries()].sort((a, b) => b[1] - a[1])) console.log(`${String(n).padStart(7)}  ${k}`);
+console.log('\nserver errors by reason:');
+for (const [k, n] of [...reasons.entries()].sort((a, b) => b[1] - a[1])) console.log(`${String(n).padStart(7)}  ${k}`);
+const serverErrors = [...statuses.entries()].filter(([k]) => / 5\d\d$| 0$/.test(k)).reduce((s, [, n]) => s + n, 0);
+const writes = [...latencies.entries()].filter(([k]) => !k.startsWith('GET')).flatMap(([, l]) => l);
+console.log(
+  `\n${total} requests in ${seconds.toFixed(0)} s (${(total / seconds).toFixed(1)}/s); writes p95 ${pct(writes, 0.95)} ms; 503s ${busy} (retried ${retried}); 5xx/network ${serverErrors}; people failed ${failed.length}`,
+);
+
+if (process.env.OPS_SECRET) {
+  const res = await fetch(`${base}/ops/run`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ops-secret': process.env.OPS_SECRET }, body: JSON.stringify({ command: 'db:verify', args: [] }) });
+  console.log('db:verify:', res.status, JSON.stringify(await res.json()));
+}

@@ -625,7 +625,7 @@ describe('Production wiring', () => {
   it('limits email sign-in per IP across addresses', async () => {
     const from = viaCloudflare({ 'cf-connecting-ip': '198.51.100.9' });
     const startAs = (email: string) => prod.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: from });
-    for (let i = 0; i < 30; i++) expect((await startAs(`${randomUUID()}@test.local`)).statusCode).toBe(200);
+    for (let i = 0; i < 100; i++) expect((await startAs(`${randomUUID()}@test.local`)).statusCode).toBe(200);
     const limited = await startAs(`${randomUUID()}@test.local`);
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error.code).toBe('RATE_LIMITED');

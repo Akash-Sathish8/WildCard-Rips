@@ -101,15 +101,15 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await ship.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
   await ship.getByRole('button', { name: 'Continue', exact: true }).click();
 
-  // Free from $100 of value, $9.99 under it, from the balance.
-  const free = BigInt(third.pull.item.fmvCents) >= 10_000n;
+  // Free over $100 of value, $9.99 otherwise, from the balance.
+  const free = BigInt(third.pull.item.fmvCents) > 10_000n;
   const fee = free ? 0 : 999;
   await expect(ship.getByText('Ship to', { exact: true })).toBeVisible();
   await expect(ship.getByText('Avery Tester')).toBeVisible();
   await expect(ship.getByText('100 E Franklin St, Apt 2, Chapel Hill, NC 27514')).toBeVisible();
   await expect(ship.getByText(free ? 'Free' : '$9.99', { exact: true })).toBeVisible();
   await expect(
-    ship.getByText(free ? 'Free on bottles worth $100 or more. Ground shipping.' : 'Paid from your balance. Free on bottles worth $100 or more. Ground shipping.'),
+    ship.getByText(free ? 'Free on bottles worth over $100. Ground shipping.' : 'Paid from your balance. Free on bottles worth over $100. Ground shipping.'),
   ).toBeVisible();
   const shipped = page.waitForResponse((r) => r.url().endsWith(`/pulls/${third.pull.id}/ship`));
   await ship.getByRole('button', { name: 'Ship it' }).click();

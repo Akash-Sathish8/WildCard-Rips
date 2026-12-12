@@ -13,7 +13,7 @@ import {
   resendEmailSender,
 } from './providers';
 import { fakePayouts, manualPayouts, retryWithdrawalPayouts } from './payouts';
-import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from './whop';
+import { dbPayoutMethodStore, whopConfigFromEnv, whopErrorAlerts, whopPayments, whopPayouts } from './whop';
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
 import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
@@ -40,6 +40,9 @@ const ctx: CoreContext = {
   // A burst of shelf views (launch traffic, the refetch after every rip) costs one catalog build per 10 s.
   catalogCacheMs: 10_000,
 };
+
+// Whatever a caller makes of a call Whop refuses (declined, retry later), ops hear what Whop said.
+if (whop) whop.onError = whopErrorAlerts(ctx.alerts);
 
 // Whop stays wired while its keys are set, so webhooks for its deposits still work if Add funds is closed.
 const paymentProviders = whop ? [whopPayments(whop)] : [];

@@ -2,7 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Payer } from '@rip/core';
 import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
-import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopPayments, whopPayouts, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig } from '../src/whop';
+import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopErrorAlerts, whopPayments, whopPayouts, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -301,6 +301,71 @@ describe('Whop idempotency keys', () => {
     });
     expect(Buffer.byteLength(requests[0]!.headers['idempotency-key']!)).toBeLessThanOrEqual(255);
     expect(requests[0]!.headers['idempotency-key']!.startsWith('wallet:dep-1:ctok_')).toBe(true);
+  });
+});
+
+describe('Whop refusals reach a person', () => {
+  it('reports every refused or unanswered call, whatever the caller makes of it, with ids out of the path', async () => {
+    const failures: WhopFailure[] = [];
+    const onError = (f: WhopFailure) => void failures.push(f);
+    // Refused: the caller turns it into its own error; the report carries Whop's status and words.
+    const refused = fakeFetch(() => new Response(JSON.stringify({ error: { type: 'bad_request', code: 'invalid_key', message: 'Idempotency-Key must be 1-255 non-blank bytes' } }), { status: 400 }));
+    await expect(whopPayments(cfg(refused.doFetch, { onError })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 400/);
+    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 400, type: 'bad_request', code: 'invalid_key', message: 'Whop error 400: Idempotency-Key must be 1-255 non-blank bytes' }]);
+    // A refund that fails names the payment in its path: reported as the kind of call, not the id.
+    failures.length = 0;
+    const down = fakeFetch(() => new Response('<html>bad gateway</html>', { status: 502 }));
+    await expect(whopPayments(cfg(down.doFetch, { onError })).refundPayment!('pay_9XyZ12abCD', 'dep-1')).rejects.toThrow();
+    expect(failures[0]).toMatchObject({ method: 'GET', path: '/payments/:id', status: 502 });
+    // No answer at all (a timeout, a dropped connection): status 0.
+    failures.length = 0;
+    const dead = (async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+    await expect(whopPayments(cfg(dead, { onError })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow('fetch failed');
+    expect(failures).toEqual([{ method: 'POST', path: '/checkout_configurations', status: 0, type: null, code: null, message: 'TypeError: fetch failed' }]);
+    // A reporter that throws changes nothing for the caller.
+    const ok = fakeFetch(() => new Response(JSON.stringify({ error: { message: 'no' } }), { status: 422 }));
+    const broken = () => {
+      throw new Error('reporter broke');
+    };
+    await expect(whopPayments(cfg(ok.doFetch, { onError: broken })).createPayment({ depositId: 'd', userId: 'u', amount: 1000n, payer })).rejects.toThrow(/Whop error 422: no/);
+  });
+
+  it('emails ops once per kind of refusal, again after six hours, and critical when our key is refused', async () => {
+    const sent: { severity: string; code: string; message: string }[] = [];
+    let now = 1_000_000;
+    const tell = whopErrorAlerts({ send: (a) => void sent.push(a) }, () => now);
+    const refusal = (over: Partial<WhopFailure> = {}): WhopFailure => ({ method: 'POST', path: '/payouts', status: 400, type: 'bad_request', code: null, message: 'Whop error 400: Idempotency-Key must be 1-255 non-blank bytes', ...over });
+    // The night of 2026-12-11: the same refusal every ten minutes. One email, with Whop's words.
+    for (let i = 0; i < 30; i++) {
+      tell(refusal());
+      now += 10 * 60_000;
+    }
+    expect(sent.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WHOP_REFUSED']);
+    expect(sent[0]!.message).toBe('Whop answered 400 to POST /payouts: Whop error 400: Idempotency-Key must be 1-255 non-blank bytes');
+    // Still refusing six hours on: said again.
+    now += 60 * 60_000;
+    tell(refusal());
+    expect(sent).toHaveLength(2);
+    // The same words about another payment or amount are the same kind; a new refusal is a new email.
+    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402: Payment pay_1AbCdEfG2 of 15.90 was declined' }));
+    tell(refusal({ path: '/payments', status: 402, message: 'Whop error 402: Payment pay_9ZyXwVuT8 of 21.20 was declined' }));
+    expect(sent).toHaveLength(3);
+    // Our key lost a permission: nobody can pay or be paid, so critical. Whop down or silent: said too.
+    tell(refusal({ status: 403, message: 'Whop error 403: missing permission payout:create' }));
+    tell(refusal({ status: 503, message: 'Whop error 503: unavailable' }));
+    tell(refusal({ status: 0, message: 'TimeoutError: The operation was aborted due to timeout' }));
+    expect(sent.slice(3).map((a) => `${a.severity} ${a.code}`)).toEqual(['critical WHOP_REFUSED', 'warning WHOP_ERROR', 'warning WHOP_NO_ANSWER']);
+  });
+
+  it('keeps telling when the alert itself fails to send', async () => {
+    const tell = whopErrorAlerts({
+      send: () => {
+        throw new Error('email down');
+      },
+    });
+    expect(() => tell({ method: 'GET', path: '/accounts/:id', status: 500, type: null, code: null, message: 'Whop error 500: x' })).not.toThrow();
   });
 });
 

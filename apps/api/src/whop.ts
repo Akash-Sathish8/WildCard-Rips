@@ -14,7 +14,7 @@
  * account API key as a Bearer token.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type Cents, type ClientKind, type CoreContext, type Payer, type PaymentsProvider } from '@rip/core';
+import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type Payer, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Env } from './env';
@@ -34,6 +34,24 @@ export interface WhopConfig {
   /** Where Whop's checkout sends the player back after an off-site step (3-D Secure, a bank page). */
   returnUrls: Record<ClientKind, string>;
   fetch?: typeof fetch;
+  /**
+   * Told about every call Whop refused or that never got an answer, before the caller sees it.
+   * Callers turn refusals into "declined", "retry" or a message for the player; this is how a
+   * person still hears what Whop actually said (whopErrorAlerts). Must not throw.
+   */
+  onError?: (failure: WhopFailure) => void;
+}
+
+/** One call Whop refused (its status and words) or that got no answer (status 0). */
+export interface WhopFailure {
+  method: string;
+  /** The path without its query, ids replaced: `/payments/:id/refund`. */
+  path: string;
+  status: number;
+  /** Whop's `error.type` and `error.code`, when it sent them. */
+  type: string | null;
+  code: string | null;
+  message: string;
 }
 
 /** Whop's settings when its keys are set (PAYMENTS_PROVIDER or PAYOUTS_PROVIDER whop, or still taking its webhooks), else null. */
@@ -92,21 +110,94 @@ export function whopClient(cfg: WhopConfig) {
     };
     if (opts.idempotencyKey) headers['idempotency-key'] = idempotencyHeader(opts.idempotencyKey);
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
-    const res = await doFetch(`${whopApiBase(cfg.env)}${path}`, {
-      method,
-      headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      signal: AbortSignal.timeout(20_000),
-    });
-    const text = await res.text();
+    const report = (failure: Omit<WhopFailure, 'method' | 'path'>) => {
+      try {
+        cfg.onError?.({ method, path: pathTemplate(path), ...failure });
+      } catch {
+        // Reporting is the extra: it never changes what the caller gets.
+      }
+    };
+    let res: Response;
+    let text: string;
+    try {
+      res = await doFetch(`${whopApiBase(cfg.env)}${path}`, {
+        method,
+        headers,
+        body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+        signal: AbortSignal.timeout(20_000),
+      });
+      text = await res.text();
+    } catch (err) {
+      report({ status: 0, type: null, code: null, message: err instanceof Error ? `${err.name}: ${err.message}` : String(err) });
+      throw err;
+    }
     let json: unknown = null;
     try {
       json = text ? JSON.parse(text) : null;
     } catch {
       json = { message: text.slice(0, 200) };
     }
-    if (!res.ok) throw new WhopError(res.status, json);
+    if (!res.ok) {
+      const err = new WhopError(res.status, json);
+      const e = (json as { error?: { type?: unknown; code?: unknown } } | null)?.error;
+      report({ status: res.status, type: typeof e?.type === 'string' ? e.type : null, code: typeof e?.code === 'string' ? e.code : null, message: err.message });
+      throw err;
+    }
     return json as T;
+  };
+}
+
+/** A Whop id (`pay_1AbC…`, `potk_…`): a short prefix, then letters and digits with a capital or a digit among them (so not `payment_quotes`). */
+const WHOP_ID = '[a-z]{2,8}_(?=[A-Za-z0-9]*[A-Z0-9])[A-Za-z0-9]{6,}';
+const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}';
+
+/** A path as a kind of call: no query, Whop ids and UUIDs as `:id`. */
+function pathTemplate(path: string): string {
+  const id = new RegExp(`^(${WHOP_ID}|${UUID})$`);
+  return path
+    .split('?')[0]!
+    .split('/')
+    .map((part) => (id.test(part) ? ':id' : part))
+    .join('/');
+}
+
+/** The same refusal tells ops again this often. */
+const WHOP_ALERT_EVERY_MS = 6 * 60 * 60_000;
+/** Different refusals remembered at once (the oldest are forgotten past this). */
+const WHOP_ALERT_KINDS = 500;
+
+/**
+ * `onError` for the running API: every kind of failed Whop call emails ops once, then at most every
+ * six hours. A kind is the call, the status and Whop's words with ids and numbers taken out, so a
+ * hundred declined cards are one email and a new way of failing is a new one.
+ *
+ * Why: on 2026-12-11 Whop was answering 400 to every payout (our Idempotency-Key was too long) and
+ * the code read it as "retry later". Whatever a caller makes of a refusal, a person sees it too.
+ * A 401 or 403 means our key lost a permission, which stops money for everyone: critical.
+ */
+export function whopErrorAlerts(alerts: AlertSink, now: () => number = Date.now): (failure: WhopFailure) => void {
+  const alertedAt = new Map<string, number>();
+  return (f) => {
+    const words = f.message.replace(new RegExp(`${WHOP_ID}|${UUID}|\\d+(\\.\\d+)?`, 'g'), '#').slice(0, 160);
+    const kind = `${f.method} ${f.path} ${f.status} ${f.code ?? f.type ?? ''} ${words}`;
+    const t = now();
+    if (t - (alertedAt.get(kind) ?? Number.NEGATIVE_INFINITY) < WHOP_ALERT_EVERY_MS) return;
+    alertedAt.delete(kind);
+    alertedAt.set(kind, t);
+    if (alertedAt.size > WHOP_ALERT_KINDS) alertedAt.delete(alertedAt.keys().next().value!);
+    const call = `${f.method} ${f.path}`;
+    // An alert that fails to send (now or later) never reaches the Whop call that reported.
+    void (async () =>
+      alerts.send(
+        f.status === 0
+          ? { severity: 'warning', code: 'WHOP_NO_ANSWER', message: `Whop did not answer ${call} (${f.message.slice(0, 200)}).`, data: { ...f } }
+          : {
+              severity: f.status === 401 || f.status === 403 ? 'critical' : 'warning',
+              code: f.status >= 500 ? 'WHOP_ERROR' : 'WHOP_REFUSED',
+              message: `Whop answered ${f.status} to ${call}: ${f.message.slice(0, 300)}`,
+              data: { ...f },
+            },
+      ))().catch(() => undefined);
   };
 }
 

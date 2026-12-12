@@ -644,7 +644,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } });
     const statusOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!.status;
     const alerts: string[] = [];
-    const later = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string }) => void alerts.push(a.code) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const said: string[] = [];
+    const later = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; message: string }) => void (alerts.push(a.code), said.push(a.message)) }, now: () => new Date(Date.now() + minutes * 60_000) });
     const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
     const quiet = { info() {}, error() {}, warn() {} } as never;
 
@@ -662,12 +663,20 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     insufficientOnPayout = true;
     expect(await retryWithdrawalPayouts(later(2), payouts, quiet)).toBe(0);
     expect(await statusOf(first.id)).toBe('requested');
-    // Hours of waiting are normal: no email. Over a day: ops hear once (not again on the next tick).
-    await retryWithdrawalPayouts(later(6 * 60), payouts, quiet);
+    // A few minutes of waiting says nothing. Half an hour unpaid: ops hear once, with why (not again
+    // on the next ticks), and again six hours on while it still hasn't gone out.
+    await retryWithdrawalPayouts(later(20), payouts, quiet);
     expect(alerts).toEqual([]);
-    await retryWithdrawalPayouts(later(25 * 60), payouts, quiet);
-    await retryWithdrawalPayouts(later(25 * 60 + 5), payouts, quiet);
-    expect(alerts).toEqual(['WITHDRAWAL_PAYOUT_IN_PROGRESS']);
+    await retryWithdrawalPayouts(later(31), payouts, quiet);
+    await retryWithdrawalPayouts(later(36), payouts, quiet);
+    await retryWithdrawalPayouts(later(5 * 60), payouts, quiet);
+    expect(alerts).toEqual(['WITHDRAWALS_NOT_PAID']);
+    expect(said[0]).toContain(first.id);
+    expect(said[0]).toContain('$10.00');
+    expect(said[0]).toMatch(/waiting on whop/i);
+    await retryWithdrawalPayouts(later(6 * 60 + 40), payouts, quiet);
+    await retryWithdrawalPayouts(later(6 * 60 + 45), payouts, quiet);
+    expect(alerts).toEqual(['WITHDRAWALS_NOT_PAID', 'WITHDRAWALS_NOT_PAID']);
 
     // The money settles: the next tick pays it.
     insufficientOnPayout = false;
@@ -701,15 +710,18 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     payoutsDown = true;
     for (const minutes of [2, 13, 24, 35]) expect(await retryWithdrawalPayouts(later(minutes), payouts, quiet)).toBe(0);
     expect(await statusOf(id)).toBe('requested');
-    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WITHDRAWAL_PAYOUT_ERROR', 'critical WITHDRAWAL_PAYOUT_ERROR']);
+    // Half an hour unpaid, whatever the cause: the late-withdrawals email says so too, with why.
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WITHDRAWAL_PAYOUT_ERROR', 'critical WITHDRAWAL_PAYOUT_ERROR', 'warning WITHDRAWALS_NOT_PAID']);
     expect(alerts[1]!.message).toContain('Whop error 500: Something went wrong');
+    expect(alerts[2]!.message).toContain(id);
+    expect(alerts[2]!.message).toMatch(/whop is failing \(Whop error 500/);
 
     // Whop is back: the next tick pays it, once.
     payoutsDown = false;
     expect(await retryWithdrawalPayouts(later(46), payouts, quiet)).toBe(1);
     expect(await statusOf(id)).toBe('paid');
     expect(await retryWithdrawalPayouts(later(57), payouts, quiet)).toBe(0);
-    expect(alerts).toHaveLength(2);
+    expect(alerts).toHaveLength(3);
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 

@@ -11,9 +11,9 @@
  * The ID check before the first withdrawal is separate (KYC_PROVIDER, kyc.ts).
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { holdStateOf, markWithdrawalPaid, rejectWithdrawal, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
+import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
 
 export interface PayoutAccount {
   /** The provider's id for it (Whop: the payout method `potk_…`). */
@@ -179,6 +179,7 @@ async function sendClaimed(
     const hold = await holdStateOf(ctx.db, w.userId);
     if (!hold || hold.blockedAt || hold.paymentsHoldAt || hold.deletedAt) {
       log.warn({ withdrawalId: w.id, userId: w.userId, reason: hold?.holdReason ?? null }, 'withdrawal held; not paying');
+      lastWhy.set(w.id, `the account is on hold${hold?.holdReason ? ` (${hold.holdReason})` : ''}: release it (user:release) or reject the withdrawal (wd:reject)`);
       return 'skipped';
     }
     const actor: Actor = { type: 'system', name: payouts.name };
@@ -201,6 +202,7 @@ async function sendClaimed(
       }
       if (err instanceof PayoutWaiting) {
         log.info({ withdrawalId: w.id, reason: err.message }, 'payout waiting for funds; the next tick retries it');
+        lastWhy.set(w.id, `waiting on ${payouts.name} (${err.message.slice(0, 200)}): it goes out on its own once ${payouts.name} can pay it; top its balance up to send it now`);
         return 'retry';
       }
       log.error({ err, withdrawalId: w.id }, 'payout failed; the claim expires and a later tick retries it');
@@ -225,9 +227,10 @@ async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: {
   const f = failing.get(w.id) ?? { count: 0, alertedAt: 0 };
   f.count++;
   failing.set(w.id, f);
+  const reason = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+  lastWhy.set(w.id, `${payouts.name} is failing (${reason.slice(0, 200)}), ${f.count} ${f.count === 1 ? 'time' : 'times'} so far`);
   if (f.count !== 1 && f.count !== 3 && now - f.alertedAt < ERROR_ALERT_EVERY_MS) return;
   f.alertedAt = now;
-  const reason = (err instanceof Error ? err.message : String(err)).slice(0, 500);
   try {
     await ctx.alerts.send({
       severity: f.count >= 3 ? 'critical' : 'warning',
@@ -244,40 +247,59 @@ async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: {
 }
 
 /**
- * A withdrawal still in progress after this long tells ops, at most once every six hours each. A day:
- * waiting for Whop's balance to settle (card payments take ~2 days) sorts itself out; past a day,
- * topping Whop up sends it now.
+ * A withdrawal not paid this long after it was requested tells ops, with why. One email lists every
+ * such withdrawal; it goes out when a new one joins the list, and again every six hours while any
+ * is still on it. Whatever the reason (waiting on Whop's balance, a hold, an error, one nobody
+ * planned for), money a player asked for that has not moved is never silent. Until 2026-12-11 this
+ * waited a day and only spoke for payouts known to be waiting; a payout failing some other way sat
+ * unpaid with nothing said.
  */
-const SLOW_MS = 24 * 60 * 60_000;
-const SLOW_ALERT_EVERY_MS = 6 * 60 * 60_000;
-const slowAlerted = new Map<string, number>();
+export const UNPAID_AFTER_MS = 30 * 60_000;
+const UNPAID_REMIND_EVERY_MS = 6 * 60 * 60_000;
+const unpaidTold = new Map<string, number>();
+/** Why each open withdrawal didn't go out, at its last try (in memory: a restart forgets, the next try says again). */
+const lastWhy = new Map<string, string>();
 
-/** Jobs tick: retry automatic payouts a temporary error left unpaid (requested over a minute ago). */
+const ago = (ms: number): string => (ms < 90 * 60_000 ? `${Math.round(ms / 60_000)} minutes` : ms < 48 * 60 * 60_000 ? `${Math.round(ms / (60 * 60_000))} hours` : `${Math.round(ms / (24 * 60 * 60_000))} days`);
+
+/** Jobs tick: retry automatic payouts a temporary error left unpaid (requested over a minute ago), and tell ops about any that are late. */
 export async function retryWithdrawalPayouts(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger): Promise<number> {
   if (!payouts.auto) return 0;
   const before = new Date(ctx.now().getTime() - 60_000);
   const rows = await ctx.db
-    .select({ id: schema.withdrawals.id, createdAt: schema.withdrawals.createdAt })
+    .select({ id: schema.withdrawals.id, createdAt: schema.withdrawals.createdAt, amountCents: schema.withdrawals.amountCents, userId: schema.withdrawals.userId })
     .from(schema.withdrawals)
     .where(and(eq(schema.withdrawals.status, 'requested'), eq(schema.withdrawals.payoutMethod, 'whop_bank'), lt(schema.withdrawals.createdAt, before)));
   let paid = 0;
+  const unpaid: typeof rows = [];
   for (const r of rows) {
     const result = await payWithdrawal(ctx, payouts, r.id, log);
     if (result === 'paid') paid++;
-    const now = ctx.now().getTime();
-    if (result === 'retry' && now - r.createdAt.getTime() > SLOW_MS && now - (slowAlerted.get(r.id) ?? 0) > SLOW_ALERT_EVERY_MS) {
-      slowAlerted.set(r.id, now);
-      await ctx.alerts.send({
-        severity: 'warning',
-        code: 'WITHDRAWAL_PAYOUT_IN_PROGRESS',
-        message: `Withdrawal ${r.id} is still in progress after an hour. It goes out on its own once ${payouts.name} can pay it (usually its balance is waiting for card payments to settle: top it up to send it now).`,
-        data: { withdrawalId: r.id },
-      });
-    }
-    // Skipped (another sender holds it, or a hold) says nothing new: keep the reminder's timer.
-    if (result === 'paid' || result === 'rejected') slowAlerted.delete(r.id);
+    if (result === 'paid' || result === 'rejected') lastWhy.delete(r.id);
+    else unpaid.push(r);
   }
+  await tellOpsAboutLate(ctx, unpaid).catch((err: unknown) => log.error({ err }, 'could not tell ops about late withdrawals'));
   return paid;
+}
+
+async function tellOpsAboutLate(ctx: CoreContext, unpaid: { id: string; createdAt: Date; amountCents: Cents; userId: string }[]): Promise<void> {
+  const now = ctx.now().getTime();
+  const old = unpaid.filter((w) => now - w.createdAt.getTime() >= UNPAID_AFTER_MS);
+  // Another sender may have just paid one this process skipped: only what is still requested counts.
+  const open = old.length
+    ? new Set((await ctx.db.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(and(eq(schema.withdrawals.status, 'requested'), inArray(schema.withdrawals.id, old.map((w) => w.id))))).map((r) => r.id))
+    : new Set<string>();
+  const late = old.filter((w) => open.has(w.id));
+  for (const id of unpaidTold.keys()) if (!open.has(id)) unpaidTold.delete(id);
+  if (!late.some((w) => now - (unpaidTold.get(w.id) ?? Number.NEGATIVE_INFINITY) >= UNPAID_REMIND_EVERY_MS)) return;
+  for (const w of late) unpaidTold.set(w.id, now);
+  const line = (w: (typeof late)[number]) => `${w.id} (${formatUsd(w.amountCents)}), asked for ${ago(now - w.createdAt.getTime())} ago: ${lastWhy.get(w.id) ?? 'no reason on record yet (another sender had it, or the API restarted); the next try says'}`;
+  await ctx.alerts.send({
+    severity: 'warning',
+    code: 'WITHDRAWALS_NOT_PAID',
+    message: late.length === 1 ? `Withdrawal ${line(late[0]!)}.` : `${late.length} withdrawals have not been paid. ${late.map(line).join('. ')}.`,
+    data: { withdrawals: late.map((w) => ({ withdrawalId: w.id, userId: w.userId, amountCents: w.amountCents.toString(), requestedAt: w.createdAt.toISOString(), why: lastWhy.get(w.id) ?? null })) },
+  });
 }
 
 /** A US (ABA) routing number's check digit: 3·(d1+d4+d7) + 7·(d2+d5+d8) + (d3+d6+d9) is a multiple of 10. */

@@ -223,7 +223,10 @@ export interface LedgerInvariantReport {
   overdrawnUsers: string[];
 }
 
-/** Recompute every invariant from raw entries. Used by tests and an ops health check. */
+/**
+ * Recompute every invariant from raw entries. Used by tests and an ops health check. Only players'
+ * accounts keep a stored balance; a house account's is the sum of its entries (view ledger_balances).
+ */
 export async function checkLedgerInvariants(db: DbOrTx): Promise<LedgerInvariantReport> {
   const [total] = await db.execute<{ s: string }>(sql`SELECT COALESCE(SUM(amount), 0)::text AS s FROM ledger_entries`);
   const unbalanced = await db.execute<{ id: string }>(
@@ -232,6 +235,7 @@ export async function checkLedgerInvariants(db: DbOrTx): Promise<LedgerInvariant
   const mismatches = await db.execute<{ code: string; cached: string; actual: string }>(sql`
     SELECT a.code, a.balance::text AS cached, COALESCE(SUM(e.amount), 0)::text AS actual
     FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.account_id = a.id
+    WHERE a.user_id IS NOT NULL
     GROUP BY a.id HAVING a.balance <> COALESCE(SUM(e.amount), 0)`);
   const overdrawn = await db.execute<{ code: string }>(
     sql`SELECT code FROM ledger_accounts WHERE kind = 'user_cash' AND balance > 0`,

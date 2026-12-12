@@ -155,7 +155,8 @@ await inTransaction(db, async () => {
   }
   // The balances the entries rebuilt equal the ones D1 stored.
   const stored = new Map((lite.prepare(`SELECT id, balance FROM ledger_accounts`).all() as Array<{ id: string; balance: number | bigint }>).map((r) => [r.id, BigInt(r.balance)]));
-  for (const r of await rawAll<{ id: string; code: string; balance: string }>(db, sql`SELECT id::text, code, balance::text FROM ledger_accounts`)) {
+  // (House accounts keep no stored balance in Postgres: theirs is the sum of their entries.)
+  for (const r of await rawAll<{ id: string; code: string; balance: string }>(db, sql`SELECT id::text, code, balance::text FROM ledger_balances`)) {
     if (stored.get(r.id) !== BigInt(r.balance)) problems.push(`${r.code}: D1 stored ${stored.get(r.id)}, entries give ${r.balance}`);
   }
   const inv = await checkLedgerInvariants(db);

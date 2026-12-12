@@ -43,7 +43,7 @@ async function expectLedgerClean() {
   expect(report.cacheMismatches).toEqual([]);
   expect(report.overdrawnUsers).toEqual([]);
   const [row] = await rawAll<{ inv: string; items: string }>(env.ctx.db, sql`
-    SELECT CAST((SELECT balance FROM ledger_accounts WHERE code = 'system:inventory') AS TEXT) AS inv,
+    SELECT CAST((SELECT balance FROM ledger_balances WHERE code = 'system:inventory') AS TEXT) AS inv,
            CAST((SELECT COALESCE(SUM(cost_basis_cents), 0) FROM items WHERE owner_user_id IS NULL) AS TEXT) AS items`);
   expect(BigInt(row!.inv)).toBe(BigInt(row!.items));
 }

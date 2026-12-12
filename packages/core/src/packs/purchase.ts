@@ -82,7 +82,8 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
         async () => {
           alerts.length = 0; // a retried transaction starts clean
           const now = ctx.now();
-          const pack = await lockPack(tx, input.packId);
+          // Shared: buyers of one pack don't wait for each other; a reprice or pause still waits for them.
+          const pack = await lockPack(tx, input.packId, 'share');
           if (pack.status !== 'active') {
             throw new DomainError('PACK_UNAVAILABLE', 'This pack is not on sale right now', { status: pack.status });
           }

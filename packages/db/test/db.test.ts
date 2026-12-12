@@ -15,7 +15,8 @@ beforeEach(async () => {
 });
 
 async function accounts(d: Db) {
-  const rows = await d.select().from(schema.ledgerAccounts);
+  // House accounts keep no stored balance: theirs is the sum of their entries (view ledger_balances).
+  const rows = (await rawAll<{ id: string; code: string; balance: string }>(d, sql`SELECT id::text, code, balance::text FROM ledger_balances`)).map((r) => ({ ...r, balance: BigInt(r.balance) }));
   const by = (code: string) => rows.find((r) => r.code === code)!;
   return { capital: by('system:platform_capital'), inventory: by('system:inventory') };
 }
@@ -105,7 +106,7 @@ describe('Postgres runtime', () => {
     const { capital, inventory } = await accounts(db);
     await Promise.all(Array.from({ length: 40 }, (_, i) => post(db, inventory.id, capital.id, BigInt(i + 1))));
     expect((await accounts(db)).inventory.balance).toBe(820n);
-    const [drift] = await rawAll<{ n: string }>(db, sql`SELECT count(*)::text AS n FROM ledger_accounts a WHERE a.balance <> (SELECT coalesce(sum(amount), 0) FROM ledger_entries e WHERE e.account_id = a.id)`);
+    const [drift] = await rawAll<{ n: string }>(db, sql`SELECT count(*)::text AS n FROM ledger_balances a WHERE a.balance <> (SELECT coalesce(sum(amount), 0) FROM ledger_entries e WHERE e.account_id = a.id)`);
     expect(drift!.n).toBe('0');
   });
 

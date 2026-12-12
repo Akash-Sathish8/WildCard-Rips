@@ -55,8 +55,13 @@ export async function loadActivePool(db: DbOrTx, packId: string): Promise<PoolRo
     .where(and(eq(pe.packId, packId), eq(pe.status, 'active')));
 }
 
-export async function lockPack(tx: Tx, packId: string): Promise<PackRow> {
-  const [pack] = await tx.select().from(schema.packs).where(eq(schema.packs.id, packId)).for('update');
+/**
+ * Lock a pack row. 'update' (pool changes, price, pause) excludes everyone; 'share' (a purchase,
+ * which draws with replacement and leaves the pack as it is) lets buyers of one pack run side by
+ * side while still waiting out any change to it.
+ */
+export async function lockPack(tx: Tx, packId: string, mode: 'update' | 'share' = 'update'): Promise<PackRow> {
+  const [pack] = await tx.select().from(schema.packs).where(eq(schema.packs.id, packId)).for(mode);
   if (!pack) throw new DomainError('NOT_FOUND', 'Pack not found', { packId });
   return pack;
 }

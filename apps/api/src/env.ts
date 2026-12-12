@@ -12,7 +12,7 @@ const EnvSchema = z.object({
   /** Postgres. Production: the provider's pooled connection string (sslmode=require). */
   DATABASE_URL: z.string().url().default('postgres://localhost:5432/rip_dev'),
   /** Connections this process keeps (Neon's pooler multiplexes them onto the server). */
-  DB_POOL_MAX: z.coerce.number().int().positive().default(20),
+  DB_POOL_MAX: z.coerce.number().int().positive().default(40),
   /** Some hosts set PORT; loadEnv copies it here when API_PORT is unset. */
   API_PORT: z.coerce.number().int().default(4000),
   API_HOST: z.string().default('0.0.0.0'),

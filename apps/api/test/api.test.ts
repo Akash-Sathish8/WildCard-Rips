@@ -379,8 +379,8 @@ describe('Deleting an account with money and bottles in it', () => {
 });
 
 async function balanceOf(code: string): Promise<bigint> {
-  const [row] = await handle.db.select({ balance: schema.ledgerAccounts.balance }).from(schema.ledgerAccounts).where(eq(schema.ledgerAccounts.code, code));
-  return row!.balance;
+  const [row] = await rawAll<{ balance: string }>(handle.db, sql`SELECT balance::text FROM ledger_balances WHERE code = ${code}`);
+  return BigInt(row!.balance);
 }
 
 describe('Database timeouts', () => {

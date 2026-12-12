@@ -31,6 +31,8 @@ export interface D1Transport {
 /** The commit was not applied anywhere: safe to report a temporary failure and carry on. */
 export class NotApplied extends Error {
   readonly code = 'DB_BUSY';
+  /** D1 had said it was overloaded: the writer should pace its next batches. */
+  overloaded = false;
 }
 
 /** The local copy can no longer be trusted (fenced, drifted, D1 unreachable): the process must restart. */
@@ -66,6 +68,9 @@ export interface WriterState {
 export class D1Replicator implements Replicator {
   epoch = '';
   seq = 0;
+  /** Batches whose outcome was unknown (then settled), and the last reason, for ops db:stats. */
+  unknownOutcomes = 0;
+  lastUnknown = '';
   private readonly resolveForMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly log: (msg: string) => void;
@@ -143,15 +148,26 @@ export class D1Replicator implements Replicator {
         // local copy no longer matches D1.
         throw new ReplicationFatal(`D1 refused a commit: ${err.message}`);
       }
+      this.unknownOutcomes++;
+      this.lastUnknown = (err as Error).message.slice(0, 300);
       this.log(`batch ${id} outcome unknown (${(err as Error).message}); settling it`);
+      const overloaded = /overloaded/i.test((err as Error).message);
+      try {
+        await this.settle(id, overloaded);
+      } catch (e) {
+        if (e instanceof NotApplied) e.overloaded = overloaded;
+        throw e;
+      }
+      return;
     }
-    await this.settle(id);
   }
 
   /** Decide whether batch `id` (sent at this.seq) was applied. Returns if it was; else throws. */
-  private async settle(id: string): Promise<void> {
+  private async settle(id: string, overloaded = false): Promise<void> {
     const deadline = Date.now() + this.resolveForMs;
     let wait = 250;
+    // D1 said it is overloaded: asking again at once only adds to that.
+    if (overloaded) await this.sleep(500);
     while (Date.now() < deadline) {
       const tomb = `tombstone:${randomUUID()}`;
       try {

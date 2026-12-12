@@ -4,7 +4,7 @@ import { testDbFile } from '../src/testing';
 import { migrations } from '../src/index';
 import { D1Rejected, type D1Transport, type Statement } from '../src/replication';
 
-export type Fault = 'none' | 'lose-request' | 'lose-response' | 'down';
+export type Fault = 'none' | 'lose-request' | 'lose-response' | 'down' | 'overloaded';
 
 export class FakeD1 implements D1Transport {
   readonly db: Database.Database;
@@ -12,6 +12,8 @@ export class FakeD1 implements D1Transport {
   /** How many upcoming batches the fault applies to. */
   faultCount = 0;
   batches = 0;
+  /** Simulated round trip for every batch (ms). */
+  delayMs = 0;
 
   constructor() {
     this.db = new Database(testDbFile());
@@ -32,8 +34,10 @@ export class FakeD1 implements D1Transport {
 
   async batch(statements: Statement[]): Promise<void> {
     this.batches++;
+    if (this.delayMs > 0) await new Promise((r) => setTimeout(r, this.delayMs));
     const f = this.faulty();
     if (f === 'down' || f === 'lose-request') throw new Error('network connection lost');
+    if (f === 'overloaded') throw new Error('D1 gateway: HTTP 503 D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window.');
     try {
       this.db.transaction(() => {
         for (const s of statements) this.db.prepare(s.sql).run(...(s.params ?? []));

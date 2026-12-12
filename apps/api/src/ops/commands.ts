@@ -57,6 +57,8 @@
  *                                             the ones a player still holds. Then run `ops rebalance` to re-solve the
  *                                             odds and lift the automatic pauses
  *
+ *   db:stats                                   the writer's counters since the last minute's [metrics] line
+ *   db:backup                                  copy the database to R2 now (wildcard-backups/d1/; also nightly)
  *   db:maintain                                the daily housekeeping now: move old pulls' pools to pool_snapshots, delete
  *                                             expired sessions, sign-in codes and idempotency keys older than 30 days
  *   flag:list                                  feature flag rows (region and per-user) and each category's default
@@ -74,7 +76,7 @@
  */
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
-import { rawRun, schema } from '@rip/db';
+import { d1Timings, rawRun, runtimeOf, schema } from '@rip/db';
 import {
   assertNoHold,
   blockUser,
@@ -114,6 +116,7 @@ import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite,
 import { setUsername } from '../community';
 import type { Env } from '../env';
 import { verifyDatabase } from '../database';
+import { backupToR2 } from '../backup';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, upsertDemoAccount } from '../demo';
 
@@ -685,6 +688,20 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         await writeAudit(tx, { actor, action: 'ops.user_role', entityType: 'user', entityId: u.id, before: u.role, after: role });
       });
       io.out(`${u.email} is now ${role}.`);
+    },
+
+    async 'db:stats'() {
+      const rt = runtimeOf(db);
+      const w = rt.peekStats();
+      const rep = rt.opts.replicator as { unknownOutcomes?: number; lastUnknown?: string } | null;
+      const d1 = Object.fromEntries([...d1Timings.entries()].map(([k, v]) => [k, { n: v.n, avgMs: Math.round((v.ms / v.n) * 100) / 100 }]));
+      io.out(JSON.stringify({ ...w, d1, unknownOutcomes: rep?.unknownOutcomes ?? 0, lastUnknown: rep?.lastUnknown ?? '', d1MsAvg: w.groups ? Math.round(w.shipMsTotal / w.groups) : 0, perBatch: w.groups ? Math.round((w.transactions / w.groups) * 10) / 10 : 0 }));
+    },
+
+    async 'db:backup'() {
+      if (!env.BACKUP_URL || !env.D1_GATEWAY_SECRET) throw new Error('no BACKUP_URL here: backups run in production only');
+      const r = await backupToR2(runtimeOf(db), { url: env.BACKUP_URL, secret: env.D1_GATEWAY_SECRET, now: ctx.now() });
+      io.out(`Backed up to R2 wildcard-backups/d1/${r.name}: ${(r.bytes / 1e6).toFixed(1)} MB, ${(r.gzBytes / 1e6).toFixed(1)} MB gzipped, ${r.ms} ms.`);
     },
 
     async 'db:maintain'() {

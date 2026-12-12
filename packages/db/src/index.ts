@@ -15,7 +15,7 @@ export type DbOrTx = Db;
 export { DbBusy, LedgerUnbalanced, inTransaction, rawAll, rawRun, runtimeOf, Runtime, type WriterStats } from './runtime';
 export { D1Rejected, D1Replicator, NotApplied, ReplicationFatal, type D1Transport, type Replicator, type Statement } from './replication';
 export { NOW_MS, UUID_SQL } from './schema';
-export { gatewayTransport } from './gateway-client';
+export { d1Timings, gatewayTransport } from './gateway-client';
 export { verifyAgainstD1, type VerifyReport } from './verify';
 
 export interface DbHandle {

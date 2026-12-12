@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { hasZodFastifySchemaValidationErrors, serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod';
+import { NotApplied } from '@rip/db';
 import { DomainError, dbErrorCode, isDomainError, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { bearerToken, sessionForToken, type SignupPolicy, type UserRow } from './auth';
 import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-session';
@@ -172,7 +173,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const dbCode = dbErrorCode(err);
     if (dbCode === 'DB_BUSY' || dbCode === 'DB_FATAL') {
       req.log.warn({ dbCode, message: (err as Error).message }, 'database busy');
-      return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again in a moment.'));
+      // Which kind, for whoever reads a 503 (queue full, commit not applied, reloading); nothing private.
+      const reason = causeIs(err, NotApplied) ? 'not_applied' : dbCode === 'DB_FATAL' ? 'reloading' : 'queue';
+      return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again in a moment.', { reason }));
     }
     if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') {
       req.log.error({ message: (err as Error).message }, 'email provider unavailable');
@@ -244,4 +247,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   await registerRoutes(app, deps);
   return app;
+}
+
+/** Whether `err` or any error in its cause chain (Drizzle wraps a failing statement's) is a `type`. */
+function causeIs(err: unknown, type: new (...a: never[]) => Error): boolean {
+  for (let e: unknown = err, i = 0; e && i < 10; e = (e as { cause?: unknown }).cause, i++) if (e instanceof type) return true;
+  return false;
 }

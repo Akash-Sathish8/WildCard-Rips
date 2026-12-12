@@ -391,3 +391,109 @@ describe('the writer queue', () => {
     await h.close();
   });
 });
+
+describe('group commit', () => {
+  it('writes that queue during a D1 round trip ship together, and every one lands once', async () => {
+    const d1 = new FakeD1();
+    const h = await boot(d1);
+    const { capital, inventory } = await accounts(h.db);
+    d1.delayMs = 20;
+    const before = d1.batches;
+    await Promise.all(Array.from({ length: 30 }, (_, i) => post(h.db, inventory.id, capital.id, BigInt(i + 1))));
+    expect((await accounts(h.db)).inventory.balance).toBe(465n);
+    expect(d1.batches - before).toBeLessThan(10);
+    same(d1, h);
+    expect(await verifyAgainstD1(h.runtime, d1)).toMatchObject({ ok: true });
+    const stats = h.runtime.takeStats();
+    expect(stats.transactions).toBe(30);
+    expect(stats.groups).toBe(d1.batches - before);
+    await h.close();
+  });
+
+  it('a member that fails takes only its own writes back; the rest of its group lands', async () => {
+    const d1 = new FakeD1();
+    const h = await boot(d1);
+    const { capital, inventory } = await accounts(h.db);
+    d1.delayMs = 20;
+    const bad = inTransaction(h.db, async (tx) => {
+      await tx.insert(schema.users).values({ email: 'bad@t.t' });
+      throw new Error('validation failed');
+    });
+    const unbalanced = inTransaction(h.db, async (tx) => {
+      const [t] = await tx.insert(schema.ledgerTransactions).values({ kind: 'test', idempotencyKey: randomUUID() }).returning();
+      await tx.insert(schema.ledgerEntries).values({ transactionId: t!.id, accountId: inventory.id, amount: 5n });
+    });
+    const good = Array.from({ length: 6 }, () => post(h.db, inventory.id, capital.id, 10n));
+    const dup = h.db.insert(schema.users).values({ email: 'dup@t.t' });
+    const dup2 = h.db.insert(schema.users).values({ email: 'dup@t.t' });
+    await fails(bad, /validation failed/);
+    await fails(unbalanced, LedgerUnbalanced);
+    await Promise.all(good);
+    await dup;
+    await fails(dup2, /UNIQUE/);
+    expect((await accounts(h.db)).inventory.balance).toBe(60n);
+    expect(await h.db.select().from(schema.users).where(eq(schema.users.email, 'bad@t.t'))).toEqual([]);
+    expect((await h.db.select().from(schema.users).where(eq(schema.users.email, 'dup@t.t'))).length).toBe(1);
+    same(d1, h);
+    await h.close();
+  });
+
+  it("when a group's batch doesn't land, every member fails and nothing is written; the next group works", async () => {
+    const d1 = new FakeD1();
+    const fatal: Error[] = [];
+    const h = await boot(d1, 1, fatal);
+    const { capital, inventory } = await accounts(h.db);
+    d1.delayMs = 20;
+    await post(h.db, inventory.id, capital.id, 1n);
+    d1.fault = 'lose-request';
+    d1.faultCount = 1;
+    const before = d1.batches;
+    const results = await Promise.allSettled(Array.from({ length: 6 }, () => post(h.db, inventory.id, capital.id, 100n)));
+    d1.fault = 'none';
+    expect(results.map((r) => r.status === 'rejected' && root(r.reason) instanceof NotApplied)).toEqual(Array(6).fill(true));
+    expect(d1.batches - before).toBe(2); // the lost batch, then the tombstone that settled it
+    expect((await accounts(h.db)).inventory.balance).toBe(1n);
+    same(d1, h);
+    await post(h.db, inventory.id, capital.id, 2n);
+    expect((await accounts(h.db)).inventory.balance).toBe(3n);
+    same(d1, h);
+    expect(fatal).toEqual([]);
+    await h.close();
+  });
+
+  it('after D1 says it is overloaded, writes go out as fewer, paced batches', async () => {
+    const d1 = new FakeD1();
+    const fatal: Error[] = [];
+    const h = await boot(d1, 1, fatal);
+    const { capital, inventory } = await accounts(h.db);
+    d1.fault = 'overloaded';
+    d1.faultCount = 1;
+    await fails(post(h.db, inventory.id, capital.id, 1n), NotApplied);
+    d1.fault = 'none';
+    const before = d1.batches;
+    const writes: Array<Promise<void>> = [];
+    for (let i = 0; i < 12; i++) {
+      writes.push(post(h.db, inventory.id, capital.id, 1n));
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    await Promise.all(writes);
+    expect((await accounts(h.db)).inventory.balance).toBe(12n);
+    expect(d1.batches - before).toBeLessThanOrEqual(4); // ~500 ms of writes, one batch per 250 ms
+    same(d1, h);
+    expect(fatal).toEqual([]);
+    await h.close();
+  });
+
+  it('readers never see a write before its group is in D1', async () => {
+    const d1 = new FakeD1();
+    const h = await boot(d1);
+    const { capital, inventory } = await accounts(h.db);
+    d1.delayMs = 50;
+    const write = post(h.db, inventory.id, capital.id, 7n);
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await accounts(h.db)).inventory.balance).toBe(0n);
+    await write;
+    expect((await accounts(h.db)).inventory.balance).toBe(7n);
+    await h.close();
+  });
+});

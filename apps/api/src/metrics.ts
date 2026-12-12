@@ -36,12 +36,14 @@ export class RequestMetrics {
   }
 }
 
-export function startMetricsLog(metrics: RequestMetrics, writer: (() => WriterStats & { queued: number; holdMsAvg: number }) | null, everyMs = 60_000): () => void {
+type Writer = WriterStats & { queued: number; holdMsAvg: number; shipMsAvg: number };
+
+export function startMetricsLog(metrics: RequestMetrics, writer: (() => Writer) | null, everyMs = 60_000): () => void {
   const timer = setInterval(() => {
     const req = metrics.take();
     const w = writer?.() ?? null;
     if (req.requests === 0 && (!w || w.transactions === 0)) return;
-    console.log(`[metrics] ${JSON.stringify({ ...req, ...(w ? { writes: w.transactions, writeHoldAvgMs: w.holdMsAvg, writeHoldMaxMs: Math.round(w.holdMsMax), dbBusy: w.busy, writeQueueMax: w.queuedMax, writeQueueNow: w.queued } : {}), rssMb: Math.round(process.memoryUsage().rss / 1e6) })}`);
+    console.log(`[metrics] ${JSON.stringify({ ...req, ...(w ? { writes: w.transactions, writeHoldAvgMs: w.holdMsAvg, writeHoldMaxMs: Math.round(w.holdMsMax), dbBusy: w.busy, writeQueueMax: w.queuedMax, writeQueueNow: w.queued, d1Batches: w.groups, d1MsAvg: w.groups ? Math.round(w.shipMsTotal / w.groups) : 0, d1MsMax: Math.round(w.shipMsMax) } : {}), rssMb: Math.round(process.memoryUsage().rss / 1e6) })}`);
   }, everyMs);
   timer.unref();
   return () => clearInterval(timer);

@@ -9,6 +9,13 @@
  * - Commit: the ledger guard (every ledger transaction written balances, with ≥2 entries), then the
  *   captured row images go to D1 (see replication.ts), then the local COMMIT. If D1 didn't take
  *   them, the local transaction rolls back.
+ * - Group commit: while one D1 round trip is in flight, the writes that arrive queue up; then each
+ *   runs as a SAVEPOINT inside one local transaction (each sees the ones before it), and all of them
+ *   ship to D1 in ONE batch and commit locally together. Nobody's call returns before its group is
+ *   in D1 and committed; readers only ever see committed data. If the group's batch doesn't land,
+ *   every member fails as before (NotApplied: a 503 the apps retry with the same key). Under light
+ *   load a group is a single transaction, as before; under load the writer pays one D1 round trip
+ *   per group instead of per write.
  * - Postgres semantics kept: after any error inside a transaction, every later statement fails and
  *   the transaction rolls back; transactions don't nest.
  */
@@ -36,6 +43,26 @@ interface TxState {
   failed: unknown;
   id: number;
 }
+
+/** Transactions that commit together: one local transaction, one D1 batch. */
+interface Group {
+  members: number;
+  openedAt: number;
+  done: Promise<void>;
+  resolve: () => void;
+  reject: (err: unknown) => void;
+}
+
+/** A group ships when nobody is waiting to join it, or when it reaches either bound. */
+const GROUP_MAX_MEMBERS = 64;
+const GROUP_MAX_MS = 50;
+/**
+ * When D1 pushes back (it answers "overloaded" past a per-database budget), commits are paced: at
+ * most one batch every PACE_GAP_MS for PACE_FOR_MS, so the same writes reach D1 as fewer, larger
+ * batches instead of more retries.
+ */
+const PACE_GAP_MS = 250;
+const PACE_FOR_MS = 15_000;
 
 type Param = string | number | bigint | null | Buffer;
 
@@ -111,9 +138,13 @@ export interface WriterStats {
   busy: number;
   /** Longest queue seen. */
   queuedMax: number;
+  /** D1 batches sent for commits (one per group), and their total and longest round trip (ms). */
+  groups: number;
+  shipMsTotal: number;
+  shipMsMax: number;
 }
 
-const emptyStats = (): WriterStats => ({ transactions: 0, holdMsTotal: 0, holdMsMax: 0, busy: 0, queuedMax: 0 });
+const emptyStats = (): WriterStats => ({ transactions: 0, holdMsTotal: 0, holdMsMax: 0, busy: 0, queuedMax: 0, groups: 0, shipMsTotal: 0, shipMsMax: 0 });
 
 export class Runtime {
   readonly writer: Database.Database;
@@ -128,14 +159,27 @@ export class Runtime {
   /** Mutable so tests can shorten it. */
   busyTimeoutMs: number;
   private stats = emptyStats();
-  /** Recent average time a transaction holds the writer (ms), for the queue-length check. */
+  /** The group open on the writer connection (held open between members, or until a paced flush). */
+  private group: Group | null = null;
+  private lastShipAt = 0;
+  private paceUntil = 0;
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Recent average time a transaction holds the writer (ms), D1 round trip included when it shipped its group. */
   private holdMsAvg = 0;
+  /** Recent averages for the queue-length check: local work per transaction, and one D1 round trip. */
+  private localMsAvg = 0;
+  private shipMsAvg = 0;
 
   /** The counters since the last call, then reset. */
-  takeStats(): WriterStats & { queued: number; holdMsAvg: number } {
-    const out = { ...this.stats, queued: this.mutex.queued, holdMsAvg: Math.round(this.holdMsAvg) };
+  takeStats(): WriterStats & { queued: number; holdMsAvg: number; localMsAvg: number; shipMsAvg: number } {
+    const out = this.peekStats();
     this.stats = emptyStats();
     return out;
+  }
+
+  /** The same counters, without resetting them. */
+  peekStats(): WriterStats & { queued: number; holdMsAvg: number; localMsAvg: number; shipMsAvg: number } {
+    return { ...this.stats, queued: this.mutex.queued, holdMsAvg: Math.round(this.holdMsAvg), localMsAvg: Math.round(this.localMsAvg * 10) / 10, shipMsAvg: Math.round(this.shipMsAvg) };
   }
 
   /**
@@ -145,7 +189,7 @@ export class Runtime {
   private async acquireWriter(timeoutMs: number): Promise<() => void> {
     const queued = this.mutex.queued;
     if (queued > this.stats.queuedMax) this.stats.queuedMax = queued;
-    if (queued > 0 && this.holdMsAvg > 0 && queued * this.holdMsAvg > timeoutMs) {
+    if (queued > 0 && this.holdMsAvg > 0 && this.drainMs(queued) > timeoutMs) {
       this.stats.busy++;
       throw new DbBusy(`the database is busy (${queued} writes queued)`);
     }
@@ -155,6 +199,16 @@ export class Runtime {
       if (err instanceof DbBusy) this.stats.busy++;
       throw err;
     }
+  }
+
+  /**
+   * How long `queued` waiting transactions take to get through: each one's local work, plus one D1
+   * round trip per group (a group closes at GROUP_MAX_MEMBERS or after GROUP_MAX_MS).
+   */
+  private drainMs(queued: number): number {
+    const local = Math.max(this.localMsAvg, 0.5);
+    const perGroup = Math.max(1, Math.min(GROUP_MAX_MEMBERS, Math.floor(GROUP_MAX_MS / local)));
+    return queued * local + Math.ceil(queued / perGroup) * this.shipMsAvg;
   }
 
   private recordHold(ms: number) {
@@ -241,28 +295,137 @@ export class Runtime {
     this.checkHealthy();
     if (this.als.getStore()?.open) throw new Error('transactions do not nest: this code is already inside one');
     const release = await this.acquireWriter(this.busyTimeoutMs);
-    const st: TxState = { open: true, failed: null, id: ++this.txCounter };
     const heldFrom = performance.now();
+    const st: TxState = { open: false, failed: null, id: ++this.txCounter };
+    let joined: Group | null = null;
+    let result!: T;
     try {
       this.checkHealthy();
-      this.writer.exec('BEGIN IMMEDIATE');
-      let result: T;
+      const g = (this.group ??= this.openGroup());
+      this.writer.exec('SAVEPOINT tx');
+      st.open = true;
       try {
         result = await this.als.run(st, fn);
         if (st.failed) throw st.failed;
+        st.open = false;
+        this.checkLedger();
+        this.writer.exec('RELEASE tx');
       } catch (err) {
         st.open = false;
-        this.rollback();
+        this.undoMember(g);
         throw err;
       }
-      st.open = false;
-      await this.commit();
-      return result;
+      g.members++;
+      joined = g;
     } finally {
       st.open = false;
+      const g = this.group;
+      const localMs = performance.now() - heldFrom;
+      this.localMsAvg = this.localMsAvg === 0 ? localMs : this.localMsAvg * 0.9 + localMs * 0.1;
+      if (g) {
+        const now = Date.now();
+        const wait = now < this.paceUntil ? this.lastShipAt + PACE_GAP_MS - now : 0;
+        if (g.members >= GROUP_MAX_MEMBERS) await this.flushGroup();
+        else if (wait > 0) this.flushAfter(wait); // more may join meanwhile
+        else if (this.mutex.queued === 0 || now - g.openedAt >= GROUP_MAX_MS) await this.flushGroup();
+      }
       this.recordHold(performance.now() - heldFrom);
       release();
     }
+    await joined.done;
+    return result;
+  }
+
+  private openGroup(): Group {
+    this.writer.exec('BEGIN IMMEDIATE');
+    let resolve!: () => void;
+    let reject!: (err: unknown) => void;
+    const done = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    done.catch(() => {}); // a group whose members all failed has nobody awaiting it
+    return { members: 0, openedAt: Date.now(), done, resolve, reject };
+  }
+
+  /** Undo one member's writes; the group's earlier members keep theirs. */
+  private undoMember(g: Group) {
+    try {
+      if (this.writer.inTransaction) {
+        this.writer.exec('ROLLBACK TO tx');
+        this.writer.exec('RELEASE tx');
+        return;
+      }
+    } catch {
+      // fall through: the local transaction is gone
+    }
+    // SQLite abandoned the whole local transaction: the members before this one are lost too.
+    this.rollback();
+    if (this.group === g) this.group = null;
+    g.reject(new NotApplied('commit not applied (the local transaction was abandoned); nothing was written'));
+  }
+
+  /** Flush the open group once `ms` have passed (taking the writer like anyone else). */
+  private flushAfter(ms: number) {
+    if (this.flushTimer) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.mutex.acquire(60_000).then(
+        async (release) => {
+          try {
+            await this.flushGroup();
+          } finally {
+            release();
+          }
+        },
+        () => {},
+      );
+    }, ms);
+  }
+
+  /** Ship the open group to D1 and commit it locally; settles every member. Never throws. */
+  private async flushGroup(): Promise<void> {
+    const g = this.group;
+    if (!g) return;
+    this.group = null;
+    this.lastShipAt = Date.now();
+    let chunks: string[];
+    try {
+      chunks = this.takeChanges();
+    } catch (err) {
+      this.rollback();
+      g.reject(err);
+      return;
+    }
+    if (chunks.length > 0 && this.opts.replicator) {
+      const shipFrom = performance.now();
+      try {
+        await this.opts.replicator.ship(chunks);
+      } catch (err) {
+        this.rollback();
+        if (!(err instanceof NotApplied)) this.die(err as Error);
+        else if (err.overloaded) this.paceUntil = Date.now() + PACE_FOR_MS;
+        g.reject(err);
+        return;
+      } finally {
+        const ms = performance.now() - shipFrom;
+        this.shipMsAvg = this.shipMsAvg === 0 ? ms : this.shipMsAvg * 0.9 + ms * 0.1;
+        this.stats.groups++;
+        this.stats.shipMsTotal += ms;
+        if (ms > this.stats.shipMsMax) this.stats.shipMsMax = ms;
+      }
+    }
+    try {
+      this.writer.exec('COMMIT');
+    } catch (err) {
+      // D1 has the commit and the local copy doesn't: only a reload from D1 fixes that.
+      this.rollback();
+      const fatal = new ReplicationFatal(`local commit failed after D1 accepted it: ${(err as Error).message}`);
+      this.die(fatal);
+      g.reject(fatal);
+      return;
+    }
+    g.resolve();
   }
 
   /** Run `fn` holding the writer (no transaction): nothing commits meanwhile. */
@@ -270,6 +433,7 @@ export class Runtime {
     if (this.als.getStore()?.open) throw new Error('exclusive() inside a transaction');
     const release = await this.mutex.acquire(timeoutMs);
     try {
+      await this.flushGroup();
       return await fn();
     } finally {
       release();
@@ -280,31 +444,10 @@ export class Runtime {
     if (this.writer.inTransaction) this.writer.exec('ROLLBACK');
   }
 
-  private async commit(): Promise<void> {
+  /** Every ledger transaction written so far balances (the earlier members' already did). */
+  private checkLedger() {
     const unbalanced = this.writer.prepare(LEDGER_UNBALANCED).all() as Array<{ tx_id: string }>;
-    if (unbalanced.length > 0) {
-      this.rollback();
-      throw new LedgerUnbalanced(`ledger transaction ${unbalanced[0]!.tx_id} doesn't balance to zero with at least two entries`);
-    }
-    const chunks = this.takeChanges();
-    if (chunks.length > 0 && this.opts.replicator) {
-      try {
-        await this.opts.replicator.ship(chunks);
-      } catch (err) {
-        this.rollback();
-        if (err instanceof NotApplied) throw err;
-        this.die(err as Error);
-        throw err;
-      }
-    }
-    try {
-      this.writer.exec('COMMIT');
-    } catch (err) {
-      // D1 has the commit and the local copy doesn't: only a reload from D1 fixes that.
-      this.rollback();
-      this.die(new ReplicationFatal(`local commit failed after D1 accepted it: ${(err as Error).message}`));
-      throw err;
-    }
+    if (unbalanced.length > 0) throw new LedgerUnbalanced(`ledger transaction ${unbalanced[0]!.tx_id} doesn't balance to zero with at least two entries`);
   }
 
   /** The commit's row images as JSON array chunks (built and joined as text: exact integers). */

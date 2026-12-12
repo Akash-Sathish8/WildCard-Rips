@@ -5,6 +5,9 @@
  */
 import { D1Rejected, type D1Transport, type Statement } from './replication';
 
+/** D1's own execution time, summed by statement (first 60 characters), since boot: ops db:stats. */
+export const d1Timings = new Map<string, { n: number; ms: number }>();
+
 export function gatewayTransport(baseUrl: string, secret: string, opts: { timeoutMs?: number; fetch?: typeof fetch } = {}): D1Transport {
   const doFetch = opts.fetch ?? fetch;
   const timeoutMs = opts.timeoutMs ?? 20_000;
@@ -19,7 +22,17 @@ export function gatewayTransport(baseUrl: string, secret: string, opts: { timeou
   return {
     async batch(statements: Statement[]) {
       const res = await post('/batch', { statements });
-      if (res.status === 200) return;
+      if (res.status === 200) {
+        const body = (await res.json().catch(() => null)) as { ms?: number[] } | null;
+        body?.ms?.forEach((ms, i) => {
+          const key = (statements[i]?.sql ?? '').replace(/\s+/g, ' ').slice(0, 60);
+          const t = d1Timings.get(key) ?? { n: 0, ms: 0 };
+          t.n++;
+          t.ms += ms;
+          if (d1Timings.size < 50 || d1Timings.has(key)) d1Timings.set(key, t);
+        });
+        return;
+      }
       const text = await res.text().catch(() => '');
       if (res.status === 409) throw new D1Rejected(text || 'D1 refused the batch');
       throw new Error(`D1 gateway: HTTP ${res.status} ${text.slice(0, 300)}`);

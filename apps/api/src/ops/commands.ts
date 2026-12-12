@@ -67,6 +67,8 @@
  *   user:role <username|email> <admin|user>   admins see every category, even one switched off
  *   pack:pause <slug> <reason...>             stop sales of one pack (never lifted automatically)
  *   pack:activate <slug>                      put a paused or draft pack on sale (its odds must be in band)
+ *   pack:price <slug> <usd> <reason...>       change a pack's price, re-solve its odds
+ *   pack:ev <slug> <percent> <reason...>      change a pack's payout target (band ±5 points), re-solve its odds
  *
  *   db:verify                                 D1 holds exactly the API's working copy (row counts and a hash per table)
  *
@@ -93,6 +95,7 @@ import {
   categoryFlag,
   FEATURE_DEFAULTS,
   pausePack,
+  setPackEvTarget,
   setPackPrice,
   removeProductsFromPools,
   REGION_RE,
@@ -735,6 +738,19 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(summarize(report).text);
       const [after] = await db.select({ status: schema.packs.status, pausedReason: schema.packs.pausedReason }).from(schema.packs).where(eq(schema.packs.id, p.id));
       io.out(`${pack.slug}: ${usd(pack.priceCents)}, ${after!.status}${after!.status === 'paused' ? ` (${after!.pausedReason})` : ''}.`);
+    },
+
+    async 'pack:ev'(args) {
+      need(args, 3, 'pack:ev <slug> <percent> <reason...>  (payout target, band ±5 points; then re-solves its odds)');
+      const [p] = await db.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, args[0]!));
+      if (!p) throw new Error(`No pack ${args[0]}`);
+      const pct = Number(args[1]);
+      if (!Number.isFinite(pct)) throw new Error(`"${args[1]}" is not a percent`);
+      const pack = await setPackEvTarget(ctx, await adminActor(), p.id, Math.round(pct * 100), args.slice(2).join(' '));
+      const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, packIds: [p.id] });
+      io.out(summarize(report).text);
+      const [after] = await db.select({ status: schema.packs.status, pausedReason: schema.packs.pausedReason }).from(schema.packs).where(eq(schema.packs.id, p.id));
+      io.out(`${pack.slug}: payout target ${pack.targetEvBps / 100}%, ${after!.status}${after!.status === 'paused' ? ` (${after!.pausedReason})` : ''}.`);
     },
 
     async 'pool:remove'(args) {

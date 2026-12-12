@@ -131,10 +131,11 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
           units.push({ id: item.id, fmv: item.fmvCents! });
         }
       }
-      const band = { priceCents: spec.priceCents, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 };
+      const target = spec.targetEvBps ?? 9000;
+      const band = { priceCents: spec.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
       const values = units.map((u) => u.fmv);
       const solved = solveWeights(values, band);
-      if (!solved.ok) throw new Error(`pack ${spec.slug}: its pool can't reach 90% EV (${solved.reason})`);
+      if (!solved.ok) throw new Error(`pack ${spec.slug}: its pool can't reach ${target / 100}% EV (${solved.reason})`);
       const weights = solved.weights;
       // Steady and Wild odds; a level that can't reach its target is left unsolved (not offered).
       const steady = solveVolatility(values, band, 'steady');
@@ -147,9 +148,9 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         tier: spec.tier,
         shelf: spec.shelf,
         priceCents: spec.priceCents,
-        targetEvBps: 9000,
-        evBandLowBps: 8500,
-        evBandHighBps: 9500,
+        targetEvBps: band.targetEvBps,
+        evBandLowBps: band.evBandLowBps,
+        evBandHighBps: band.evBandHighBps,
       });
       const check = await addToPool(
         ctx,

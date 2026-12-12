@@ -39,6 +39,7 @@ const FragranceCatalogPack = z.object({
   price: z.number().int().positive(), // whole dollars
   pool: z.string().min(1),
   description: z.string(),
+  ev: z.number().int().min(50).max(99).optional(), // payout target in percent; 90 when absent
 });
 
 // Catalog v2: packs name a pool; pools are lists of catalog items (an item can sit in several).
@@ -111,6 +112,7 @@ export function parseFragranceCatalog(json: unknown): CategoryCatalog<FragranceA
       priceCents: BigInt(p.price) * 100n,
       pool: p.pool,
       description: p.description,
+      ...(p.ev ? { targetEvBps: p.ev * 100 } : {}),
     })),
     pools: Object.fromEntries(Object.entries(file.pools).map(([name, items]) => [name, items.map(product)])),
   };

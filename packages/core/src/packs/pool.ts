@@ -376,6 +376,39 @@ export async function removeProductsFromPools(
 }
 
 /**
+ * Change a pack's payout target (basis points; its band is ±500 around it). Like a price change,
+ * the odds were solved for the old target, so an active pack is paused in the same transaction and
+ * must be re-solved right after (repriceAndRebalance({ feed: null, packIds: [packId] })).
+ */
+export async function setPackEvTarget(ctx: CoreContext, actor: Actor, packId: string, targetEvBps: number, reason: string): Promise<PackRow> {
+  if (!reason.trim()) throw new DomainError('VALIDATION', 'A reason is required');
+  if (!Number.isInteger(targetEvBps) || targetEvBps < 5_000 || targetEvBps > 9_900) throw new DomainError('VALIDATION', 'The payout target must be 50% to 99%');
+  return inTransaction(ctx.db, async (tx) => {
+    const pack = await lockPack(tx, packId);
+    if (pack.status === 'archived') throw new DomainError('INVALID_STATE', 'Pack is archived');
+    if (pack.targetEvBps === targetEvBps) return pack;
+    const now = ctx.now();
+    const pause = pack.status === 'active' ? { status: 'paused' as const, pausedReason: 'Payout target changed; re-solving the odds', pausedBy: 'rebalance', pausedAt: now } : {};
+    const band = { targetEvBps, evBandLowBps: targetEvBps - 500, evBandHighBps: targetEvBps + 500 };
+    const [updated] = await tx
+      .update(schema.packs)
+      .set({ ...band, ...pause, updatedAt: now })
+      .where(eq(schema.packs.id, packId))
+      .returning();
+    await writeAudit(tx, {
+      actor,
+      action: 'pack.ev_target_changed',
+      entityType: 'pack',
+      entityId: packId,
+      before: { targetEvBps: pack.targetEvBps, evBandLowBps: pack.evBandLowBps, evBandHighBps: pack.evBandHighBps, status: pack.status },
+      after: { ...band, status: updated!.status },
+      reason,
+    });
+    return updated!;
+  });
+}
+
+/**
  * Change a pack's price. Its odds were solved for the old price, so an active pack is paused
  * (as the rebalance job pauses, which the next rebalance lifts once the odds are back in band) in
  * the same transaction: no one buys at the new price on the old odds. Re-solve right after with

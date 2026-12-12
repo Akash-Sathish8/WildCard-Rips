@@ -25,6 +25,8 @@ export interface CatalogPackSpec {
   /** Key into `pools`. */
   pool: string;
   description: string;
+  /** Payout target in basis points (band ±500 around it). 9000 when absent. */
+  targetEvBps?: number;
 }
 
 export interface CatalogProduct<TAttrs = unknown> {

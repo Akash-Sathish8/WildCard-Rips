@@ -222,17 +222,19 @@ describe('a paid deposit whose webhook never arrived', () => {
     const id = await openDeposit(p, '2000');
     // The player paid; no webhook came. A few minutes in, the webhook may still be on its way.
     paidAtWhop = [paid('pay_missed1', id, '20.00', 4)];
-    expect((await watch()).out).toEqual({ credited: 0, unresolved: 0 });
+    expect((await watch()).out).toMatchObject({ seen: 1, waiting: 1, credited: 0, unresolved: 0 });
     expect(await balance(p)).toBe('0');
     // Ten minutes on: credited, with the same amount check the webhook has.
     paidAtWhop = [paid('pay_missed1', id, '20.00', 11)];
     const first = await watch();
-    expect(first.out).toEqual({ credited: 1, unresolved: 0 });
+    expect(first.out).toMatchObject({ seen: 1, credited: 1, unresolved: 0, missed: ['pay_missed1'] });
     expect(await balance(p)).toBe('2000');
     expect(first.alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical DEPOSIT_CREDITED_WITHOUT_WEBHOOK']);
     expect(first.alerts[0]!.message).toContain('$20.00');
     // The next ticks, and the webhook if it turns up late: nothing more, never credited twice.
-    expect((await watch()).alerts).toEqual([]);
+    const again = await watch();
+    expect(again.alerts).toEqual([]);
+    expect(again.out).toMatchObject({ alreadyCredited: 1, credited: 0, missed: [] });
     const late = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_missed1', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '20.00', currency: 'usd' } } });
     expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(late, SECRET), payload: late })).statusCode).toBe(200);
     expect(await balance(p)).toBe('2000');
@@ -252,7 +254,7 @@ describe('a paid deposit whose webhook never arrived', () => {
       paid('pay_nodeposit1', 'not-a-deposit', '10.00', 30, { metadata: {} }),
     ];
     const { out, alerts } = await watch();
-    expect(out).toEqual({ credited: 0, unresolved: 0 });
+    expect(out).toMatchObject({ seen: 2, alreadyCredited: 1, unknown: 1, credited: 0, unresolved: 0, missed: [] });
     expect(alerts).toEqual([]);
     expect(await balance(p)).toBe('1500');
   });
@@ -261,8 +263,12 @@ describe('a paid deposit whose webhook never arrived', () => {
     const p = await newPlayer();
     const id = await openDeposit(p, '5000');
     paidAtWhop = [paid('pay_wrong1', id, '5.00', 20)];
+    // Looking only (ops deposit:check --dry-run): found, nothing done, nobody told.
+    const alerts: Alert[] = [];
+    expect(await creditMissedDeposits({ ...ctx, alerts: { send: (a) => void alerts.push(a) } }, whop, quiet, { dryRun: true })).toMatchObject({ credited: 0, unresolved: 1, missed: ['pay_wrong1'] });
+    expect(alerts).toEqual([]);
     const first = await watch();
-    expect(first.out).toEqual({ credited: 0, unresolved: 1 });
+    expect(first.out).toMatchObject({ credited: 0, unresolved: 1 });
     expect(first.alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical DEPOSIT_AMOUNT_MISMATCH', 'critical DEPOSIT_PAID_NOT_CREDITED']);
     expect(first.alerts[1]!.message).toContain('pay_wrong1');
     expect(await balance(p)).toBe('0');

@@ -34,6 +34,8 @@
  *   user:hold <username|email> <reason...>   payments hold: no withdrawal, payout, shipment or card charge
  *   user:release <username|email>            lift a payments hold (a blocked user stays blocked)
  *   user:collect <username|email>            let the balance pay down what a reversed deposit left owed
+ *   deposit:check [--dry-run]                 check every payment Whop took in the last 48 hours has its deposit credited;
+ *                                             credits one whose webhook never came (the 5-minute tick does this too)
  *   deposit:reverse <depositId> <reason...>  take a credited deposit back (refund/chargeback found by hand):
  *                                            out of the balance, the rest owed; holds the user
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
@@ -112,7 +114,8 @@ import {
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts';
-import { dbPayoutMethodStore, whopConfigFromEnv, whopPayouts } from '../whop';
+import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
+import { creditMissedDeposits } from '../deposit-watch';
 import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
 import { loadPhotos, restockCatalogPacks, stockCatalogPacks } from '../stock';
@@ -597,6 +600,18 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const u = await findUser(args[0]!);
       const amount = await collectReceivable(ctx, await adminActor(), u.id);
       io.out(`Collected ${usd(amount)} of what ${u.email} owed from their balance.`);
+    },
+
+    async 'deposit:check'(args) {
+      const whop = whopConfigFromEnv(env);
+      if (!whop) throw new Error('Whop is not configured (WHOP_API_KEY)');
+      const dryRun = args.includes('--dry-run');
+      const r = await creditMissedDeposits(ctx, whopPayments(whop), opsLog, { dryRun });
+      io.out(
+        `Whop took ${r.seen} payment(s) for deposits in the last 48 hours: ${r.alreadyCredited} credited, ${r.waiting} paid under 10 minutes ago${r.unknown ? `, ${r.unknown} for deposits not in this database` : ''}.`,
+      );
+      if (!r.missed.length) return io.out('Every one that should be credited is.');
+      io.out(dryRun ? `Paid and NOT credited (nothing done, --dry-run): ${r.missed.join(', ')}` : `Paid and not credited: ${r.missed.join(', ')}. Credited now: ${r.credited}. Need a look: ${r.unresolved} (see the alert emails).`);
     },
 
     async 'deposit:reverse'(args) {

@@ -28,13 +28,34 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const handledAt = new Map<string, number>();
 
-export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger): Promise<{ credited: number; unresolved: number }> {
-  const result = { credited: 0, unresolved: 0 };
+export interface DepositWatchResult {
+  /** Payments the processor took for a deposit in the window (not refunded). */
+  seen: number;
+  /** Paid too recently to judge: the webhook may still be on its way. */
+  waiting: number;
+  /** Their deposit is credited: the normal case. */
+  alreadyCredited: number;
+  /** For a deposit this database never made (another environment's). */
+  unknown: number;
+  /** Credited by this run. */
+  credited: number;
+  /** Paid, not credited, and not creditable here: ops must look. */
+  unresolved: number;
+  /** The payments this run found paid and not credited (credited or not). */
+  missed: string[];
+}
+
+/** `dryRun`: look and report only; nothing is credited and nobody is alerted (`ops deposit:check --dry-run`). */
+export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, opts: { dryRun?: boolean } = {}): Promise<DepositWatchResult> {
+  const result: DepositWatchResult = { seen: 0, waiting: 0, alreadyCredited: 0, unknown: 0, credited: 0, unresolved: 0, missed: [] };
   if (!payments.paidPayments) return result;
   const now = ctx.now().getTime();
   for (const [id, at] of handledAt) if (now - at > LOOKBACK_MS) handledAt.delete(id);
 
-  const paid = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId) && !p.refunded && now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS);
+  const forDeposits = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId) && !p.refunded);
+  result.seen = forDeposits.length;
+  const paid = forDeposits.filter((p) => now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS);
+  result.waiting = forDeposits.length - paid.length;
   if (paid.length === 0) return result;
   const deposits = await ctx.db
     .select({ id: schema.deposits.id, status: schema.deposits.status, amountCents: schema.deposits.amountCents, userId: schema.deposits.userId, failureReason: schema.deposits.failureReason })
@@ -44,9 +65,23 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
 
   for (const p of paid) {
     const dep = byId.get(p.depositId!);
-    // Credited (the normal case), or a deposit this database never made (another environment's).
-    if (!dep || dep.status === 'succeeded') continue;
-    if (now - (handledAt.get(p.paymentId) ?? Number.NEGATIVE_INFINITY) < AGAIN_MS) continue;
+    if (!dep) {
+      result.unknown++;
+      continue;
+    }
+    if (dep.status === 'succeeded') {
+      result.alreadyCredited++;
+      continue;
+    }
+    result.missed.push(p.paymentId);
+    if (opts.dryRun) {
+      result.unresolved++;
+      continue;
+    }
+    if (now - (handledAt.get(p.paymentId) ?? Number.NEGATIVE_INFINITY) < AGAIN_MS) {
+      result.unresolved++;
+      continue;
+    }
     handledAt.set(p.paymentId, now);
     const data = { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, depositCents: dep.amountCents.toString(), paidCents: p.amountCents?.toString() ?? null, paidAt: p.paidAt.toISOString() };
     const minutes = Math.round((now - p.paidAt.getTime()) / 60_000);

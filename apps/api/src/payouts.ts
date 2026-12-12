@@ -153,7 +153,7 @@ export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, 
     if (!(await claimForSend(ctx, w.id))) return 'skipped';
     const result = await sendClaimed(ctx, payouts, w, account, log).catch((err: unknown) => {
       log.error({ err, withdrawalId: w.id }, 'payout failed; the claim expires and a later tick retries it');
-      return 'unknown' as const;
+      return alertPayoutError(ctx, payouts, w, err).then(() => 'unknown' as const);
     });
     // An unknown outcome (a timeout, a crash after the provider took it) keeps the claim until it
     // expires, so nobody resends before the provider's own payout list can show the first one.
@@ -185,10 +185,12 @@ async function sendClaimed(
     try {
       const { reference } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account, createdAt: w.createdAt });
       await markWithdrawalPaid(ctx, actor, w.id, reference);
+      failing.delete(w.id);
       return 'paid';
     } catch (err) {
       if (err instanceof PayoutRefused) {
         await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${err.message}`.slice(0, 500), { duringSend: true });
+        failing.delete(w.id);
         await ctx.alerts.send({
           severity: 'warning',
           code: 'WITHDRAWAL_PAYOUT_REFUSED',
@@ -202,8 +204,42 @@ async function sendClaimed(
         return 'retry';
       }
       log.error({ err, withdrawalId: w.id }, 'payout failed; the claim expires and a later tick retries it');
+      await alertPayoutError(ctx, payouts, w, err);
       return 'unknown';
     }
+  }
+}
+
+/** A payout that keeps erroring tells ops again this often. */
+const ERROR_ALERT_EVERY_MS = 60 * 60_000;
+const failing = new Map<string, { count: number; alertedAt: number }>();
+
+/**
+ * A payout attempt ended in an error nobody planned for (not a refusal, not a wait for funds). It
+ * is retried, but a retry that fails the same way every time pays nobody: ops hear about the first
+ * failure (often a blip), the third in a row (it isn't one, so critical) and then hourly, each with
+ * the provider's own words. Until 2026-12-11 these only reached the log, and a withdrawal sat unpaid.
+ */
+async function alertPayoutError(ctx: CoreContext, payouts: PayoutsProvider, w: { id: string; userId: string; amountCents: Cents }, err: unknown): Promise<void> {
+  const now = ctx.now().getTime();
+  const f = failing.get(w.id) ?? { count: 0, alertedAt: 0 };
+  f.count++;
+  failing.set(w.id, f);
+  if (f.count !== 1 && f.count !== 3 && now - f.alertedAt < ERROR_ALERT_EVERY_MS) return;
+  f.alertedAt = now;
+  const reason = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+  try {
+    await ctx.alerts.send({
+      severity: f.count >= 3 ? 'critical' : 'warning',
+      code: 'WITHDRAWAL_PAYOUT_ERROR',
+      message:
+        f.count >= 3
+          ? `Withdrawal ${w.id} is not going out: ${payouts.name} has failed ${f.count} times in a row (${reason}). It keeps retrying, but this needs a look now.`
+          : `Withdrawal ${w.id}: the payout attempt at ${payouts.name} failed (${reason}). It is retried in about ten minutes.`,
+      data: { withdrawalId: w.id, userId: w.userId, amountCents: w.amountCents.toString(), attempts: f.count, reason },
+    });
+  } catch {
+    // The alert is the extra: a failed email never changes what happens to the payout.
   }
 }
 

@@ -1,8 +1,8 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Payer } from '@rip/core';
 import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
-import { bankFields, centsFromDecimal, verifyWhopWebhook, whopPayments, whopPayouts, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig } from '../src/whop';
+import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopPayments, whopPayouts, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -181,9 +181,11 @@ describe("Whop payouts to a player's bank", () => {
 
   it('quotes the fee, then pays with the quote, once per withdrawal', async () => {
     let earlier: unknown[] = [];
+    // As long as Whop's real quote tokens (634 characters, 2026-12-11).
+    let quoteToken = `qt_1${'k'.repeat(630)}`;
     const { requests, doFetch } = fakeFetch((r) => {
       const p = path(r);
-      if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_1', fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '22.50', currency: 'usd' } };
+      if (p.startsWith('/payouts/quotes')) return { quote_token: quoteToken, fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '22.50', currency: 'usd' } };
       if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: earlier };
       return { id: 'wdrl_1', status: 'requested' };
     });
@@ -196,11 +198,23 @@ describe("Whop payouts to a player's bank", () => {
     expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts', 'GET /accounts/biz_ours', 'POST /payouts/quotes', 'POST /payouts']);
     expect(requests[0]!.url).toContain('created_after=');
     expect(requests[0]!.url).not.toContain('payout_method_id=');
-    expect(requests[3]!.headers['idempotency-key']).toBe('withdrawal:wd-1:qt_1');
-    expect(requests[3]!.body).toMatchObject({ account_id: 'biz_ours', payout_method_id: 'potk_abc', amount: 25, currency: 'usd', quote_token: 'qt_1', metadata: { withdrawal_id: 'wd-1', user_id: 'user-1' } });
+    // One key per quote, and short: Whop answers 400 to an Idempotency-Key over 255 bytes, so the key
+    // carries the token's hash, never the token (the token in the key left every withdrawal unpaid).
+    const payoutKey = requests[3]!.headers['idempotency-key']!;
+    expect(payoutKey).toBe(`withdrawal:wd-1:${createHash('sha256').update(quoteToken).digest('hex')}`);
+    expect(Buffer.byteLength(payoutKey)).toBeLessThanOrEqual(255);
+    for (const r of requests.filter((x) => x.method === 'POST')) expect(Buffer.byteLength(r.headers['idempotency-key']!)).toBeLessThanOrEqual(255);
+    expect(requests[3]!.body).toMatchObject({ account_id: 'biz_ours', payout_method_id: 'potk_abc', amount: 25, currency: 'usd', quote_token: quoteToken, metadata: { withdrawal_id: 'wd-1', user_id: 'user-1' } });
     // The payout matches its quote: nothing the quote didn't carry (Whop refuses a payout that adds fields).
     expect(requests[3]!.body).not.toHaveProperty('statement_descriptor');
     expect(requests[2]!.body).not.toHaveProperty('statement_descriptor');
+
+    // A new quote for the same withdrawal: a new key (the same key with a new token would be a 400).
+    quoteToken = `qt_2${'k'.repeat(630)}`;
+    requests.length = 0;
+    await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account });
+    expect(requests[3]!.headers['idempotency-key']).not.toBe(payoutKey);
+    expect(Buffer.byteLength(requests[3]!.headers['idempotency-key']!)).toBeLessThanOrEqual(255);
 
     // Retried after an unclear answer: the payout Whop already has is used, not a second one.
     earlier = [{ id: 'wdrl_1', status: 'processing', metadata: { withdrawal_id: 'wd-1' } }];
@@ -259,6 +273,34 @@ describe("Whop payouts to a player's bank", () => {
     const insufficient = whopWith('50.00', new Response(JSON.stringify({ error: { message: 'Insufficient balance' } }), { status: 400 }));
     await expect(insufficient.payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutWaiting);
     expect(await whopWith('10.00', null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toEqual({ reference: 'po_1' });
+  });
+});
+
+describe('Whop idempotency keys', () => {
+  it('never sends a key over 255 bytes: a long one is cut and ends in its hash, the same every time', async () => {
+    expect(idempotencyHeader('deposit:dep-1')).toBe('deposit:dep-1');
+    expect(idempotencyHeader('k'.repeat(255))).toBe('k'.repeat(255));
+    const long = `withdrawal:wd-1:${'t'.repeat(634)}`;
+    const sent = idempotencyHeader(long);
+    expect(Buffer.byteLength(sent)).toBeLessThanOrEqual(255);
+    expect(sent.startsWith('withdrawal:wd-1:')).toBe(true);
+    expect(idempotencyHeader(long)).toBe(sent);
+    expect(idempotencyHeader(`${long}x`)).not.toBe(sent);
+    // Bytes, not characters: 200 two-byte characters are 400 bytes.
+    expect(Buffer.byteLength(idempotencyHeader('é'.repeat(200)))).toBeLessThanOrEqual(255);
+
+    // Through the client, whatever a caller builds its key from (here a wallet token of any length).
+    const { requests, doFetch } = fakeFetch(() => ({ id: 'pay_1', status: 'paid' }));
+    await whopPayments(cfg(doFetch)).payWallet!({
+      depositId: 'dep-1',
+      userId: 'user-1',
+      amount: 1000n,
+      payer: { ...payer, address: { line1: '1 Main St', city: 'Durham', region: 'NC', postalCode: '27701', country: 'US' } },
+      quoteId: 'pq_1',
+      confirmationToken: `ctok_${'c'.repeat(600)}`,
+    });
+    expect(Buffer.byteLength(requests[0]!.headers['idempotency-key']!)).toBeLessThanOrEqual(255);
+    expect(requests[0]!.headers['idempotency-key']!.startsWith('wallet:dep-1:ctok_')).toBe(true);
   });
 });
 

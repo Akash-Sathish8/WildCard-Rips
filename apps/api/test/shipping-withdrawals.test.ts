@@ -469,7 +469,11 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   /** Our settled Whop balance, and whether Whop answers a payout "insufficient balance" anyway. */
   let available = '1000.00';
   let insufficientOnPayout = false;
+  /** Whop's payout endpoint is down (a 500): an error nobody planned for. */
+  let payoutsDown = false;
   let whop: WhopConfig;
+  /** A real payout quote token is this long (634 characters, 2026-12-11): longer than Whop lets an Idempotency-Key be. */
+  const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
 
   const fakeWhop = (async (url: string, init: RequestInit) => {
     const method = init.method ?? 'GET';
@@ -477,6 +481,11 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     const body = init.body ? JSON.parse(init.body as string) : undefined;
     whopCalls.push(`${method} ${p.split('?')[0]}`);
     const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200 });
+    // As Whop does: a key over 255 bytes is a 400, before anything else is looked at.
+    const idem = (init.headers as Record<string, string> | undefined)?.['idempotency-key'];
+    if (idem !== undefined && (Buffer.byteLength(idem) < 1 || Buffer.byteLength(idem) > 255)) {
+      return new Response(JSON.stringify({ error: { type: 'bad_request', message: 'Idempotency-Key must be 1-255 non-blank bytes' } }), { status: 400 });
+    }
     if (method === 'POST' && p === '/accounts') return json({ id: `biz_${body.external_id.slice(-8)}` });
     if (method === 'POST' && p.startsWith('/verifications?account_id=')) {
       const id = `idpf_${++nextCheck}`;
@@ -502,10 +511,12 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       });
     }
     if (method === 'POST' && p === '/payouts/methods') return json({ id: `potk_chain${nextBank++ || ''}`, institution_name: 'JPMorgan Chase', account_reference: '****6789' });
-    if (method === 'POST' && p === '/payouts/quotes') return json({ quote_token: 'qt_1', fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '7.50', currency: 'usd' } });
+    if (method === 'POST' && p === '/payouts/quotes') return json({ quote_token: QUOTE_TOKEN, fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '7.50', currency: 'usd' } });
     if (method === 'GET' && p.startsWith('/payouts?')) return json({ data: [] });
     if (method === 'GET' && p === '/accounts/biz_ours') return json({ id: 'biz_ours', balances: [{ symbol: 'USD', balance: '31.85', breakdown: { available, pending: '31.85' } }] });
     if (method === 'POST' && p === '/payouts' && insufficientOnPayout) return new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
+    if (method === 'POST' && p === '/payouts' && payoutsDown) return new Response(JSON.stringify({ error: { type: 'api_error', message: 'Something went wrong' } }), { status: 500 });
+    if (method === 'POST' && p === '/payouts' && body.quote_token !== QUOTE_TOKEN) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
     if (method === 'POST' && p === '/payouts') return json({ id: `po_${body.metadata.withdrawal_id.slice(0, 8)}`, status: 'requested' });
     return new Response(JSON.stringify({ error: { message: `fake Whop has no ${method} ${p}` } }), { status: 404 });
   }) as unknown as typeof fetch;
@@ -662,6 +673,43 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     insufficientOnPayout = false;
     expect(await retryWithdrawalPayouts(later(25 * 60 + 10), payouts, quiet)).toBe(1);
     expect(await statusOf(first.id)).toBe('paid');
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('tells ops when a payout keeps erroring, and pays once Whop answers again', async () => {
+    const { token } = await playerWithWinnings();
+    await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
+    const ref = (await userRow(token)).kycReference!;
+    checks.set(ref, 'approved');
+    await identityWebhook(ref);
+    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    const statusOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!.status;
+    const alerts: { code: string; severity: string; message: string }[] = [];
+    const later = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string; message: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+
+    // Asked for while nothing has settled: in progress, nothing wrong yet.
+    available = '0.0';
+    const res = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '1000' } });
+    expect(res.statusCode, res.body).toBe(200);
+    const id: string = res.json().withdrawal.id;
+    available = '1000.00';
+
+    // Whop's payouts break. Each try is ten minutes apart (the claim): ops hear of the first, the
+    // third (critical, with Whop's words) and nothing in between; the money never leaves the hold.
+    payoutsDown = true;
+    for (const minutes of [2, 13, 24, 35]) expect(await retryWithdrawalPayouts(later(minutes), payouts, quiet)).toBe(0);
+    expect(await statusOf(id)).toBe('requested');
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WITHDRAWAL_PAYOUT_ERROR', 'critical WITHDRAWAL_PAYOUT_ERROR']);
+    expect(alerts[1]!.message).toContain('Whop error 500: Something went wrong');
+
+    // Whop is back: the next tick pays it, once.
+    payoutsDown = false;
+    expect(await retryWithdrawalPayouts(later(46), payouts, quiet)).toBe(1);
+    expect(await statusOf(id)).toBe('paid');
+    expect(await retryWithdrawalPayouts(later(57), payouts, quiet)).toBe(0);
+    expect(alerts).toHaveLength(2);
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 

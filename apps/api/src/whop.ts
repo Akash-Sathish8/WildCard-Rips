@@ -13,7 +13,7 @@
  * Docs: https://docs.whop.com (checkout configurations, payments, payouts, webhooks). Auth is an
  * account API key as a Bearer token.
  */
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { DomainError, type Cents, type ClientKind, type CoreContext, type Payer, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -66,6 +66,22 @@ export class WhopError extends Error {
 
 type Method = 'GET' | 'POST';
 
+/** Whop takes an Idempotency-Key of 1 to 255 bytes and answers 400 to anything longer. */
+export const WHOP_IDEMPOTENCY_KEY_MAX_BYTES = 255;
+
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+
+/**
+ * The Idempotency-Key header for a key of any length. Whop refuses a key over 255 bytes, and keys
+ * built from Whop's own tokens run long (a payout quote token is ~630 characters): a longer key keeps
+ * its readable start and ends in the SHA-256 of the whole key, so the same key always sends the
+ * same header (a retry still finds the first request) and two different keys never share one.
+ */
+export function idempotencyHeader(key: string): string {
+  if (Buffer.byteLength(key) <= WHOP_IDEMPOTENCY_KEY_MAX_BYTES) return key;
+  return `${key.slice(0, 120).replace(/[^\x21-\x7e]/g, '_')}:sha256:${sha256(key)}`;
+}
+
 export function whopClient(cfg: WhopConfig) {
   const doFetch = cfg.fetch ?? fetch;
   return async function call<T>(method: Method, path: string, opts: { body?: unknown; idempotencyKey?: string } = {}): Promise<T> {
@@ -74,7 +90,7 @@ export function whopClient(cfg: WhopConfig) {
       accept: 'application/json',
       'api-version-date': WHOP_API_VERSION,
     };
-    if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
+    if (opts.idempotencyKey) headers['idempotency-key'] = idempotencyHeader(opts.idempotencyKey);
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
     const res = await doFetch(`${whopApiBase(cfg.env)}${path}`, {
       method,
@@ -378,8 +394,10 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         if (!q.quote_token) throw new Error('Whop returned no payout quote');
         const paid = await call<{ id?: string; status?: string }>('POST', '/payouts', {
           // One key per quote: Whop answers 400 idempotency_key_mismatch when a key comes back with a
-          // different body (a new quote_token), which must never read as a refusal.
-          idempotencyKey: `withdrawal:${withdrawalId}:${q.quote_token}`,
+          // different body (a new quote_token), which must never read as a refusal. The token's hash,
+          // not the token: it is ~630 characters and Whop refuses a key over 255 bytes (which left
+          // every withdrawal unpaid and retrying until 2026-12-11).
+          idempotencyKey: `withdrawal:${withdrawalId}:${sha256(q.quote_token)}`,
           body: {
             ...payout,
             quote_token: q.quote_token,

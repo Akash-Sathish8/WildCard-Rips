@@ -29,7 +29,7 @@ struct HowItWorksView: View {
             Page(id: 0, title: "Pick a pack", body: "Rip a pack. Keep the hit. Ship it home.", art: .packs),
             Page(id: 1, title: "Rip it open", body: "Each rip pulls one \(noun.one) by the pack's odds.", art: .rip),
             Page(id: 2, title: "Keep, sell back, or ship", body: "Keep it, sell it back for instant credit, or ship it home.", art: .choices),
-            Page(id: 3, title: "Verified real", body: "Every \(noun.one) is real and authenticated.", art: .verified),
+            Page(id: 3, title: "New and sealed", body: "Every \(noun.one) is new and sealed, from a US retailer.", art: .verified),
             Page(id: 4, title: "Provable Odds", body: "Every pull is locked before you pay. Check it yourself.", art: .fair),
         ]
     }
@@ -240,20 +240,20 @@ private struct RipArt: View {
     }
 }
 
-/// What authenticity rests on (the supplier's written guarantee), on the guilloche used for
-/// certificates. No dated per-bottle checks: none are run (web: HowItWorks.tsx ReceiptArt).
+/// What a bottle is, on the guilloche used for certificates. No authenticity claim: we don't
+/// inspect bottles (web: HowItWorks.tsx ReceiptArt).
 private struct ReceiptArt: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label {
-                Text("Authenticity").foregroundStyle(Theme.textPrimary)
+                Text("Every pull").foregroundStyle(Theme.textPrimary)
             } icon: {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.positive)
+                Image(systemName: "shippingbox.fill").foregroundStyle(Theme.textPrimary)
             }
             .font(.ripHeadline)
             Hairline()
             LabeledContent("Condition", value: "New and sealed")
-            LabeledContent("Source", value: "Guaranteed authentic")
+            LabeledContent("Ships from", value: "US retailer")
         }
         .font(.ripSubheadline)
         .foregroundStyle(Theme.textSecondary)

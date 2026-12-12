@@ -308,7 +308,8 @@ struct DepositSheet: View {
     @Namespace private var presetRing
 
 
-    private let presets: [Int64] = [2_500, 5_000, 10_000, 25_000]
+    /// One of each pack price: Deuce, Jack, King, Ace.
+    private let presets: [Int64] = [1_500, 2_500, 10_000, 25_000]
     private var amountAllowed: Bool { (Cents.minDeposit...Cents.maxDeposit).contains(amount) }
 
     init(fixedAmount: Cents? = nil, title: String = "Add funds", breakdown: [PayLine] = [], note: String? = nil, onPaid: (() -> Void)? = nil) {

@@ -48,6 +48,11 @@ export interface RuntimeOptions {
   lockTimeoutMs?: number;
   /** Cancel any single statement that runs longer than this. */
   statementTimeoutMs?: number;
+  /**
+   * Behind a transaction-mode pooler (Neon's `-pooler` host; the default when the URL names one),
+   * which refuses session settings at startup: the timeouts are set per transaction instead.
+   */
+  pooled?: boolean;
 }
 
 /** Counters since the last `takeStats()` (the API logs them once a minute). */
@@ -69,8 +74,8 @@ const emptyStats = (): WriterStats => ({ transactions: 0, holdMsTotal: 0, holdMs
 const RETRYABLE = new Set(['40001', '40P01']); // serialization_failure, deadlock_detected
 
 /**
- * Session settings as the startup `options` parameter (`-c name=value ...`). Neon's pooler drops
- * other startup parameters but passes `options` through; plain Postgres accepts it too.
+ * Session settings as the startup `options` parameter (`-c name=value ...`), for direct
+ * connections. Neon's pooler refuses them (Runtime sets them per transaction there instead).
  */
 export function sessionOptions(opts: Pick<RuntimeOptions, 'lockTimeoutMs' | 'statementTimeoutMs'>): string | undefined {
   const settings: string[] = [];
@@ -97,13 +102,15 @@ export class Runtime {
   readonly als = new AsyncLocalStorage<TxState>();
   private readonly maxWaiting: number;
   private readonly max: number;
+  private readonly pooled: boolean;
   private inFlight = 0;
   private stats = emptyStats();
 
   constructor(readonly opts: RuntimeOptions) {
     this.max = opts.max ?? 10;
     this.maxWaiting = opts.maxWaiting ?? 200;
-    const options = sessionOptions(opts);
+    this.pooled = opts.pooled ?? /-pooler\./.test(opts.url);
+    const options = this.pooled ? undefined : sessionOptions(opts);
     this.sql = postgres(opts.url, {
       max: this.max,
       onnotice: () => {},
@@ -200,6 +207,12 @@ export class Runtime {
         if (timedOut) throw new DbBusy('the database is busy');
         started = performance.now();
         clearTimeout(timer);
+        if (this.pooled && (this.opts.lockTimeoutMs || this.opts.statementTimeoutMs)) {
+          await sql.unsafe(`SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)`, [
+            `${this.opts.lockTimeoutMs ?? 0}ms`,
+            `${this.opts.statementTimeoutMs ?? 0}ms`,
+          ]);
+        }
         const st: TxState = { sql, open: true };
         try {
           return await this.als.run(st, fn);

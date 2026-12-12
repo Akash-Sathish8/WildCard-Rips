@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { DbBusy, inTransaction, LedgerUnbalanced, rawAll, rawRun, runtimeOf, schema, type Db } from '../src/index';
-import { createTestDb, truncateAll } from '../src/testing';
+import { DbBusy, inTransaction, LedgerUnbalanced, openDb, rawAll, rawRun, runtimeOf, schema, type Db } from '../src/index';
+import { createTestDb, testDatabaseUrl, truncateAll } from '../src/testing';
 
 const h = createTestDb();
 const db = h.db;
@@ -130,5 +130,19 @@ describe('Postgres runtime', () => {
     const results = await Promise.allSettled([slow(), slow(), slow(), slow()]);
     expect(results.filter((r) => r.status === 'rejected' && r.reason instanceof DbBusy).length).toBe(1);
     await small.close();
+  });
+});
+
+describe('Behind a transaction-mode pooler', () => {
+  it('sets the timeouts in each transaction instead of at startup (Neon refuses startup options)', async () => {
+    const pooled = openDb({ url: testDatabaseUrl(), max: 1, pooled: true, lockTimeoutMs: 300, statementTimeoutMs: 4000 });
+    const inside = await inTransaction(pooled.db, () =>
+      rawAll<{ lt: string; st: string }>(pooled.db, sql`select current_setting('lock_timeout') as lt, current_setting('statement_timeout') as st`),
+    );
+    expect(inside[0]).toEqual({ lt: '300ms', st: '4s' });
+    // Local to the transaction: nothing leaks onto the shared connection.
+    const [after] = await rawAll<{ lt: string }>(pooled.db, sql`select current_setting('lock_timeout') as lt`);
+    expect(after!.lt).toBe('0');
+    await pooled.close();
   });
 });

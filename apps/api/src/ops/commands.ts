@@ -527,7 +527,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     /**
      * What a player would see wrong in a pack on sale: a bottle in its pool with no photo (it is
-     * drawn instead), or one whose stored title is not the catalog's. Exits 1 when it finds any.
+     * drawn instead), or one whose stored title is not the catalog's. Fails when it finds any.
      */
     async 'catalog:check'() {
       const titles = new Map<string, string>();
@@ -550,7 +550,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`${rows.length} bottles in packs on sale; ${noPhoto.size} products without a photo; ${staleTitle.size} with an old title.`);
       for (const [title, slugs] of noPhoto) io.out(`  no photo: ${title} (${[...slugs].join(', ')})`);
       for (const [from, to] of [...staleTitle].slice(0, 12)) io.out(`  title: ${from}  ->  ${to}`);
-      if (noPhoto.size || staleTitle.size) process.exitCode = 1;
+      // Thrown, not an exit code: run through OPS_URL this is inside the API's own process.
+      if (noPhoto.size || staleTitle.size) throw new Error(`${noPhoto.size} without a photo, ${staleTitle.size} with an old title (listed above)`);
     },
 
     async reprice(args) {

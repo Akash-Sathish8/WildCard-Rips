@@ -76,20 +76,16 @@ describe('ops catalog:stock', () => {
       .innerJoin(schema.packs, eq(schema.packs.id, schema.poolEntries.packId))
       .where(eq(schema.packs.status, 'active'))
       .limit(1);
-    const before = process.exitCode;
     try {
       out.length = 0;
-      process.exitCode = undefined;
       await ops['catalog:check']!([]);
       expect(out[0]).toMatch(/ 0 products without a photo; 0 with an old title\.$/);
-      expect(process.exitCode).toBeUndefined();
 
       await handle.db.update(schema.items).set({ title: 'Old Name Old Name', photos: [] }).where(eq(schema.items.id, row!.id));
       out.length = 0;
-      await ops['catalog:check']!([]);
+      await expect(ops['catalog:check']!([])).rejects.toThrow('1 without a photo, 1 with an old title');
       expect(out[0]).toMatch(/ 1 products without a photo; 1 with an old title\.$/);
       expect(out.join('\n')).toContain(`title: Old Name Old Name  ->  ${row!.title}`);
-      expect(process.exitCode).toBe(1);
 
       out.length = 0;
       await ops['catalog:titles']!(['--dry-run']);
@@ -101,7 +97,6 @@ describe('ops catalog:stock', () => {
       expect(after!.title).toBe(row!.title);
     } finally {
       await handle.db.update(schema.items).set({ title: row!.title, photos: row!.photos }).where(eq(schema.items.id, row!.id));
-      process.exitCode = before;
     }
   });
 

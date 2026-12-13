@@ -16,8 +16,8 @@ const PHOTOS = 'https://img.ripwildcard.com/bottles/e2e/';
 /** A 24x48 cutout: a plain block standing on the bottom edge. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAwCAYAAAALiLqjAAAAQElEQVR42u3PsRUAEBBEQdSnAnUoQx0q0B8xKbL54QU770KQFM/DaGXeDObat830+wMAAAAAAAAAAAAAAADetQBwUgRQ9b3RlAAAAABJRU5ErkJggg==', 'base64');
 
-/** A 6x60 cutout: a sample vial's shape (1:10). */
-const VIAL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAYAAAA8CAYAAABFLcuDAAAAIElEQVR42mM8ceLSfwYsgIkBBxiVGJUYlRiVGJUY7BIAKjkD2cwaeS8AAAAASUVORK5CYII=', 'base64');
+/** A 12x120 cutout: a sample vial's shape (1:10). */
+const VIAL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAB4CAYAAADGxhMwAAAAbklEQVR4nO3LoQHAMBDDwI8GKs7+KLgLpdRQ5T4srZmZc947wt7PYn6ig4CJUgcDVYUOBqoKHQxUFToYqCp0MFBV6GCgqtDBQFWhg4GqQgcDVYUOBqoKHQxUFToYqCp0MFBV6GCgqtDBQFWhwwgfjloE8Jiur7UAAAAASUVORK5CYII=', 'base64');
 
 interface Item {
   id: string;

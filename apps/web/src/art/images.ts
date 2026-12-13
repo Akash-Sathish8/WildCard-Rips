@@ -22,12 +22,12 @@ export function loadImage(url: string): Promise<HTMLImageElement | null> {
     const img = new Image();
     img.decoding = 'async';
     img.src = url;
-    try {
-      await img.decode();
-    } catch {
-      return null;
-    }
-    if (!img.naturalWidth || !img.naturalHeight) return null;
+    // Decoded off the main thread when decode() answers; but WebKit's decode() sometimes never
+    // settles for a photo that loads fine (several at once, from its cache), and the row stayed
+    // drawn or empty for good (12 Dec 2026 user test, bottles-05: "about 1 in 10 rows arrives
+    // with no photo at all"). Whichever comes first: decoded, or loaded (drawn, it decodes then).
+    const ok = await Promise.race([img.decode().then(() => true, () => loaded(img)), loaded(img)]);
+    if (!ok || !img.naturalWidth || !img.naturalHeight) return null;
     if (memory.size >= LIMIT) memory.delete(memory.keys().next().value!);
     memory.set(url, img);
     return img;
@@ -35,6 +35,24 @@ export function loadImage(url: string): Promise<HTMLImageElement | null> {
   inFlight.set(url, task);
   void task.finally(() => inFlight.delete(url));
   return task;
+}
+
+/** True once the image has loaded with pixels, false if it failed (or nothing came in 10 s). */
+function loaded(img: HTMLImageElement): Promise<boolean> {
+  if (img.complete) return Promise.resolve(img.naturalWidth > 0);
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      img.removeEventListener('load', onLoad);
+      img.removeEventListener('error', onError);
+      resolve(ok && img.naturalWidth > 0);
+    };
+    const onLoad = () => done(true);
+    const onError = () => done(false);
+    const timer = setTimeout(() => done(false), 10_000);
+    img.addEventListener('load', onLoad);
+    img.addEventListener('error', onError);
+  });
 }
 
 /**
@@ -49,10 +67,14 @@ export function useImage(url: string | null | undefined): { image: HTMLImageElem
     setState(current);
   }
   useEffect(() => {
-    if (!url || cachedImage(url)) return;
+    if (!url) return;
     let live = true;
+    // Through loadImage even when it is in memory by now: another loader (a pack page fetching
+    // its rows' photos ahead) can finish between this render and this effect, and a photo that
+    // arrived in that gap was never picked up: the row stayed empty for good.
     void loadImage(url).then((image) => {
-      if (live) setState((s) => (s.url === url ? { url, image, missing: image === null, instant: false } : s));
+      // Already showing it (it was in memory at the first render): nothing changes.
+      if (live) setState((s) => (s.url === url && !(image && s.image === image) ? { url, image, missing: image === null, instant: false } : s));
     });
     return () => {
       live = false;

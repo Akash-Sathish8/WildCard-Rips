@@ -20,7 +20,7 @@ import {
   type CoreContext,
 } from '@rip/core';
 import { buildApp } from '../src/app';
-import { loadCatalogs, productKeysByTitle } from '../src/catalog';
+import { loadCatalogs, productKeysByTitle, supplierLinks } from '../src/catalog';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry, INSTALLED_CATEGORIES, type InstalledCategory } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -181,5 +181,16 @@ describe('plug-and-play categories', () => {
   it('rejects a category whose manifest is malformed', () => {
     const bad = { ...watches, manifest: { shelves: [{ id: 'Bad Id', label: '' }] } } as CategoryPlugin;
     expect(() => buildRegistry({}, [{ id: 'watches', plugin: () => bad }])).toThrow(/bad id "Bad Id"/);
+  });
+});
+
+describe('where ops buy a bottle', () => {
+  it('links every fragrance product to its FragranceNet item number', async () => {
+    const catalogs = await loadCatalogs(buildRegistry({}), INSTALLED_CATEGORIES.filter((c) => c.id === 'fragrances'));
+    const links = supplierLinks(catalogs);
+    // Item #480480 is Alien Hypersense EDP 3 oz on fragrancenet.com (checked 2026-12-13): the search opens that page.
+    expect(links.get('mugler-alien-hypersense-edp-90')).toBe('https://www.fragrancenet.com/search?search=480480');
+    const keys = new Set(Object.values(catalogs[0]!.pools).flat().map((c) => c.key));
+    expect([...keys].filter((k) => !links.has(k))).toEqual([]);
   });
 });

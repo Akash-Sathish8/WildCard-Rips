@@ -36,6 +36,8 @@ export interface CoreContext {
    * staleness can only mean PACK_UNAVAILABLE or ODDS_CHANGED, never a wrong charge.
    */
   catalogCacheMs?: number;
+  /** Where ops buy a product (its page at the supplier), for the ship email. Null when unknown. */
+  supplierLink?: (productKey: string) => Promise<string | null>;
 }
 
 export type { Db, DbOrTx, Tx };

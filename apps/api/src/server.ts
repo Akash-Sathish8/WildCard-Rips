@@ -17,7 +17,7 @@ import { dbPayoutMethodStore, whopConfigFromEnv, whopErrorAlerts, whopPayments, 
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
 import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
-import { loadCatalogs, productKeysBySku } from './catalog';
+import { loadCatalogs, productKeysBySku, supplierLinks } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
 import { creditMissedDeposits } from './deposit-watch';
 import { watchSentPayouts } from './payout-watch';
@@ -41,6 +41,14 @@ const ctx: CoreContext = {
   now: () => new Date(),
   // A burst of shelf views (launch traffic, the refetch after every rip) costs one catalog build per 10 s.
   catalogCacheMs: 10_000,
+  // The ship email links the bottle's FragranceNet page; the catalogs load on the first shipment.
+  supplierLink: (() => {
+    let links: Promise<Map<string, string>> | null = null;
+    return async (productKey: string) => {
+      links ??= loadCatalogs(ctx.registry).then(supplierLinks);
+      return (await links).get(productKey) ?? null;
+    };
+  })(),
 };
 
 // Whatever a caller makes of a call Whop refuses (declined, retry later), ops hear what Whop said.

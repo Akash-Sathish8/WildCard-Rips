@@ -15,10 +15,11 @@ describe('the ship email', () => {
   } as Parameters<typeof shipments.shipmentEmail>[0];
 
   it('says what to buy, where it goes and how to add the tracking', () => {
-    expect(shipments.shipmentEmail(row, 'Mugler Alien Hypersense EDP 90 ml', 18_500n).split('\n')).toEqual([
+    const link = 'https://www.fragrancenet.com/search?search=480480';
+    expect(shipments.shipmentEmail(row, 'Mugler Alien Hypersense EDP 90 ml', 18_500n, link).split('\n')).toEqual([
       'Buy this bottle:',
       'Mugler Alien Hypersense EDP 90 ml',
-      'Search: https://www.fragrancenet.com/search?q=Mugler%20Alien%20Hypersense%20EDP%2090%20ml',
+      link,
       'Worth $185.00. The player paid $9.99 shipping.',
       '',
       'Ship it to:',
@@ -29,6 +30,14 @@ describe('the ship email', () => {
       '',
       'When it ships, add the tracking:',
       'ops ship:mark ship-1 <carrier> <tracking number>',
+    ]);
+  });
+
+  it('falls back to a FragranceNet search by name when the item number is unknown', () => {
+    expect(shipments.shipmentEmail(row, 'Dior Sauvage EDT 100 ml', null, null).split('\n').slice(0, 3)).toEqual([
+      'Buy this bottle:',
+      'Dior Sauvage EDT 100 ml',
+      'Search FragranceNet: https://www.fragrancenet.com/search?search=Dior%20Sauvage%20EDT%20100%20ml',
     ]);
   });
 });

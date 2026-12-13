@@ -188,15 +188,19 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
   const [shipment] = await ctx.db.select().from(schema.shipments).where(eq(schema.shipments.id, result.id));
   if (!shipment) throw new Error(`shipment ${result.id} vanished`);
   if (!replayed) {
-    const [item] = await ctx.db.select({ title: schema.items.title, fmvCents: schema.items.fmvCents }).from(schema.items).where(eq(schema.items.id, shipment.itemId));
+    const [item] = await ctx.db
+      .select({ title: schema.items.title, fmvCents: schema.items.fmvCents, productKey: schema.items.productKey })
+      .from(schema.items)
+      .where(eq(schema.items.id, shipment.itemId));
     const title = item?.title ?? 'a bottle';
+    const link = item?.productKey && ctx.supplierLink ? await ctx.supplierLink(item.productKey).catch(() => null) : null;
     void Promise.resolve(
       ctx.alerts.send({
         severity: 'info',
         code: 'SHIPMENT_REQUESTED',
         message: `Ship ${title} to ${shipment.recipientName}, ${shipment.city}, ${shipment.region}`,
         data: { shipmentId: shipment.id, userId: input.userId, pullId: input.pullId },
-        text: shipmentEmail(shipment, title, item?.fmvCents ?? null),
+        text: shipmentEmail(shipment, title, item?.fmvCents ?? null, link),
       }),
     ).catch(() => {});
   }
@@ -204,11 +208,11 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
 }
 
 /** The ops email for a new shipment: what to buy, where it goes, and how to record the tracking. */
-export function shipmentEmail(s: ShipmentRow, title: string, valueCents: Cents | null): string {
+export function shipmentEmail(s: ShipmentRow, title: string, valueCents: Cents | null, link: string | null): string {
   return [
     'Buy this bottle:',
     title,
-    `Search: https://www.fragrancenet.com/search?q=${encodeURIComponent(title)}`,
+    link ?? `Search FragranceNet: https://www.fragrancenet.com/search?search=${encodeURIComponent(title)}`,
     ...(valueCents !== null ? [`Worth ${formatUsd(valueCents)}. The player paid ${formatUsd(s.feeCents)} shipping.`] : []),
     '',
     'Ship it to:',

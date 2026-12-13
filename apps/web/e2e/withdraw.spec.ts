@@ -39,6 +39,10 @@ test('withdraw a sell-back: ID check, then the amount, then it shows in activity
   await balance.getByRole('button', { name: 'Withdraw', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Withdraw' });
   await expect(sheet.getByRole('textbox', { name: 'Amount' })).toBeVisible();
+  // Junk is refused with a reason, never read as the whole balance (chaos-04).
+  await sheet.getByRole('textbox', { name: 'Amount' }).fill('-10');
+  await expect(sheet.getByText('Enter dollars and cents, like 25 or 25.50')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Withdraw', exact: true })).toBeDisabled();
   await sheet.getByRole('textbox', { name: 'Amount' }).fill('10');
   const sent = page.waitForResponse((r) => r.url().endsWith('/wallet/withdrawals') && r.request().method() === 'POST');
   await sheet.getByRole('button', { name: 'Withdraw $10.00' }).click();

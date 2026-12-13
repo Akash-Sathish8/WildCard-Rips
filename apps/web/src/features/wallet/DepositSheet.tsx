@@ -151,7 +151,11 @@ function DepositBody({
     };
   }, []);
 
-  const amountAllowed = amount >= MIN_DEPOSIT && amount <= MAX_DEPOSIT;
+  // What is typed in Other amount and can't be read as dollars and cents ("abc", "-10", "10.001"):
+  // nothing is offered for it. It used to keep paying the last amount that could (12 Dec 2026
+  // user test, chaos-04, new-player-07).
+  const unreadable = custom.trim() !== '' && parseMoney(custom) === null;
+  const amountAllowed = !unreadable && amount >= MIN_DEPOSIT && amount <= MAX_DEPOSIT;
 
   // The player pays the sales tax for their address on top: price it so the sheet shows the
   // amount, the tax and the total before any tap (as a checkout does). Before the first deposit's
@@ -307,7 +311,7 @@ function DepositBody({
       >
         {/* A fixed payment is a static price (the kit's display face); a chosen amount stays system type. */}
         <p className={`t-value deposit-amount${fixedAmount !== undefined ? ' fixed' : ''}`} aria-live="polite">
-          {formatMoney(amount)}
+          {unreadable ? '—' : formatMoney(amount)}
         </p>
         {breakdown && (
           <div className="pay-breakdown">
@@ -346,6 +350,7 @@ function DepositBody({
               inputMode="decimal"
               placeholder="Other amount"
               aria-label="Other amount"
+              maxLength={10}
               value={custom}
               disabled={locked}
               onChange={(e) => {
@@ -360,7 +365,9 @@ function DepositBody({
           <p className="ios-sheet-error" role="alert">
             {error}
           </p>
-        ) : custom !== '' && amount < MIN_DEPOSIT ? (
+        ) : unreadable ? (
+          <p className="ios-sheet-note">Enter dollars and cents, like 25 or 25.50</p>
+        ) : amount < MIN_DEPOSIT ? (
           <p className="ios-sheet-note">Minimum {formatMoney(MIN_DEPOSIT)}</p>
         ) : amount > MAX_DEPOSIT ? (
           <p className="ios-sheet-note">Up to {formatMoneyCompact(MAX_DEPOSIT)} at a time</p>
@@ -418,7 +425,7 @@ function DepositBody({
                 </SecondaryButton>
               ) : (
                 <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
-                  {fixedAmount === undefined ? `Add ${formatMoney(amount)}` : `Pay ${formatMoney(amount)}`}
+                  {fixedAmount !== undefined ? `Pay ${formatMoney(amount)}` : amountAllowed ? `Add ${formatMoney(amount)}` : 'Add funds'}
                 </PrimaryButton>
               )}
             </>

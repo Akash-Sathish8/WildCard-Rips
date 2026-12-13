@@ -29,6 +29,7 @@ import { IdentityDetailsSheet } from './IdentityDetailsSheet';
 import { missingDetails, type IdentityDetail } from './identityDetails';
 import { TransactionDetailSheet, signedMoney } from './TransactionDetail';
 import { activityFilters, activitySubject, activityTitle, matchesFilter, type ActivityFilter } from '../../lib/walletActivity';
+import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
 import './wallet.css';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
@@ -110,6 +111,7 @@ export default function WalletView() {
   useEffect(() => {
     void load();
   }, [load, holdingsVersion]);
+  useRetryWhenOnline(error !== null, () => void load());
 
   // Back from Whop's ID page (another tab): read the wallet again, and say so when the check passed.
   const kycBefore = useRef(wallet?.kycStatus);

@@ -1104,3 +1104,31 @@
     opacity: 0.6;
   }
 }
+
+/* "Your bottle is waiting": a rip left undecided (Back or refresh mid-opening). */
+.pk-waiting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+.pk-waiting-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.pk-waiting-title {
+  font-weight: 600;
+}
+.pk-waiting-name {
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

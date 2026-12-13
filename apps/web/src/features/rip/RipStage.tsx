@@ -42,8 +42,11 @@ export interface RipStageProps {
   volatility?: Volatility;
   /** Closed (Done, Close, or after an error). The pack page refreshes the balance. */
   onClose: () => void;
-  /** INSUFFICIENT_FUNDS: the pack page opens Add funds. */
-  onNeedFunds?: (error: ApiError) => void;
+  /**
+   * Not enough balance: the pack page opens Add funds, then rips. `error` is the refused
+   * purchase (INSUFFICIENT_FUNDS); null when "Rip another" knew before asking.
+   */
+  onNeedFunds?: (error: ApiError | null) => void;
 }
 
 /** Height of the top bar, kept clear above the vault. */
@@ -210,6 +213,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
    * under a panel that vanishes in the same frame.
    */
   const leavingPanel = useRef(false);
+  // The balance after this rip (and its sale) can't pay for another: the button says so.
+  const short = !!onNeedFunds && app.balance < cents(pack.priceCents);
   const again = useCallback(() => {
     const reset = () => {
       leavingPanel.current = false;
@@ -336,11 +341,14 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
       {error && (
         <div className="rip-error-wrap">
           <div className="rip-error" role="alert">
-            <p>{error.message}</p>
+            <p>{error.status >= 500 ? 'Something went wrong on our side.' : error.message}</p>
             {/* The one way on; closing is the close button at the top left. */}
             {error.code === 'INSUFFICIENT_FUNDS' && onNeedFunds ? (
               <PrimaryButton className="btn-calm" onClick={() => onNeedFunds(error)}>Add funds</PrimaryButton>
-            ) : error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' ? (
+            ) : error.code === 'BUSY' || error.code === 'NETWORK' || error.code === 'DECODING' || error.status >= 500 || error.status === 0 ? (
+              // Not a refusal: Try again sends the same key, so a rip that did go through comes
+              // back as itself, never as a second charge. A server error used to have no button
+              // at all (12 Dec 2026 user test, chaos-01).
               <PrimaryButton onClick={retry}>Try again</PrimaryButton>
             ) : error.code === 'UNAUTHENTICATED' ? (
               // The session ended mid-rip: close the stage, then sign in over the pack.
@@ -355,7 +363,10 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             ) : error.code === 'PRICE_CHANGED' || error.code === 'ODDS_CHANGED' ? (
               // Never a blind retry at the old price or odds: back to the pack, which reloads them.
               <PrimaryButton onClick={onClose}>Back to pack</PrimaryButton>
-            ) : null}
+            ) : (
+              // Any other refusal (the pack paused, gone, or a rule): a way back, never a dead end.
+              <PrimaryButton onClick={onClose}>Back to pack</PrimaryButton>
+            )}
           </div>
         </div>
       )}
@@ -369,7 +380,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             onVault={() => void keep()}
             onVerify={() => setVerifying(true)}
             onShip={() => setShipping(true)}
-            onAgain={again}
+            onAgain={short ? () => onNeedFunds!(null) : again}
+            short={short}
             onDone={onClose}
             onDismissError={model.clearDecisionError}
             onOfferExpired={() => void model.refreshOffer()}

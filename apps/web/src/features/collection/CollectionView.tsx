@@ -23,6 +23,7 @@ import { canQuickLook, viewShelfInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import './collection.css';
 import { countOf, useCategories, useNoun } from '../../lib/categories';
+import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
 import { categoriesIn, filterPulls, isSort, remember, remembered, sortPulls, SORTS, type CollectionSort } from '../../lib/collectionSort';
 
 interface Holdings {
@@ -36,6 +37,7 @@ export default function CollectionView() {
   const palette = SHELF_DARK;
   const [params, setParams] = useSearchParams();
   const deepSheet = useRef(params.get('sheet'));
+  const deepPull = useRef(params.get('pull'));
 
   const [holdings, setHoldings] = useState<Holdings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +85,9 @@ export default function CollectionView() {
       if ((deep === 'item' || deep === 'ship') && items[0]) {
         setSelected((s) => s ?? items[0]!);
       }
+      // ?pull=<id>: that bottle's sheet (the pack page's "Your bottle is waiting").
+      const wanted = deepPull.current ? items.find((i) => i.id === deepPull.current) : undefined;
+      if (wanted) setSelected((s) => s ?? wanted);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
     }
@@ -91,14 +96,17 @@ export default function CollectionView() {
   useEffect(() => {
     void load();
   }, [load, app.holdingsVersion]);
+  useRetryWhenOnline(error !== null, () => void load());
 
-  /** Drops `?sheet=` once its sheet closes, so a reload doesn't reopen it. */
+  /** Drops `?sheet=` and `?pull=` once their sheet closes, so a reload doesn't reopen it. */
   const clearDeepLink = useCallback(() => {
-    if (!deepSheet.current) return;
+    if (!deepSheet.current && !deepPull.current) return;
     deepSheet.current = null;
+    deepPull.current = null;
     setParams(
       (p) => {
         p.delete('sheet');
+        p.delete('pull');
         return p;
       },
       { replace: true },

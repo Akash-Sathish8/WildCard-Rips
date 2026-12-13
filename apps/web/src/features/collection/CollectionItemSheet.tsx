@@ -18,6 +18,7 @@ import { canQuickLook, viewBottleInAR } from '../../art/ar/quicklook';
 import { loadImage } from '../../art/images';
 import { useCategoryNoun } from '../../lib/categories';
 import { SharePullButton } from './SharePull';
+import { useOfferRefresh } from '../rip/useOfferRefresh';
 
 /** Where the pull is, beside its kit status badge (Vaulted, Shipped, Sold Back). */
 const STATUS_TEXT: Record<PullStatus, string> = {
@@ -79,6 +80,18 @@ export function CollectionItemSheet({
       setSelling(false);
     }
   };
+
+  // The offer's window ran out while the sheet is open: show the new one by itself.
+  useOfferRefresh(pull.buyback.available ? pull.buyback.nextChangeAt : null, () => {
+    if (selling) return;
+    void api.pull(pull.id).then(
+      (fresh) => {
+        if (fresh.buyback.offerCents !== pull.buyback.offerCents) sellKey.current = newIdempotencyKey('sell');
+        setPull(fresh);
+      },
+      () => {},
+    );
+  });
 
   // Esc closes only the topmost sheet.
   const close = useStableCallback(() => {

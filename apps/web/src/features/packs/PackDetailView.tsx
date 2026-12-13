@@ -209,6 +209,8 @@ export default function PackDetailView() {
           onFairness={() => setShowFairness(true)}
           onHeadOnScreen={setHeadOnScreen}
           buyBar={
+            <>
+            {app.phase !== 'signedOut' && !ripping && <WaitingPull />}
             <BuyBar
               detail={detail}
               rippable={rippable}
@@ -217,6 +219,7 @@ export default function PackDetailView() {
               onOpen={() => rip(openRip)}
               onPay={() => rip(() => setPaying(true))}
             />
+            </>
           }
         />
       ) : missing ? (
@@ -265,12 +268,14 @@ export default function PackDetailView() {
             setRipping(false);
             void detailQuery.refetch();
             void qc.invalidateQueries({ queryKey: ['packs'] });
+            // The rip just decided is not "waiting": ask afresh, don't show the old answer.
+            qc.removeQueries({ queryKey: ['pulls', 'latest'] });
           }}
           onNeedFunds={(e) => {
             // The client balance was stale (that's why the buy was refused): size the payment from the server's.
-            const available = e.details.availableCents;
+            const available = e?.details.availableCents;
             if (typeof available === 'string' && /^\d+$/.test(available)) app.setBalance(cents(available));
-            else void app.refresh();
+            else if (e) void app.refresh();
             setRipping(false);
             window.setTimeout(() => setPaying(true), 450);
           }}
@@ -440,6 +445,32 @@ function GuillocheWaves({ lines = 22, waves = 2 }: { lines?: number; waves?: num
  * A pool holds several of the same bottle (same item, condition and value): one row each, with
  * the count, instead of the same row four times. Order is kept (most valuable first).
  */
+/** How recent an undecided bottle must be for the pack page to point to it. */
+const WAITING_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * The player's newest bottle, opened in the last hour and not yet kept, sold or shipped: a rip
+ * left by Back or a refresh mid-opening. It was charged and sat silently in Collection; the
+ * pack page now says where it is (12 Dec 2026 user test, chaos-03).
+ */
+function WaitingPull() {
+  const navigate = useNavigate();
+  const latest = useQuery({ queryKey: ['pulls', 'latest'], queryFn: () => api.pulls(1), staleTime: 0 });
+  const pull = latest.data?.pulls[0];
+  if (!pull || pull.status !== 'revealed' || Date.now() - new Date(pull.createdAt).getTime() > WAITING_WINDOW_MS) return null;
+  return (
+    <div className="pk-waiting" role="status">
+      <span className="pk-waiting-text">
+        <span className="pk-waiting-title t-subheadline">Your bottle is waiting</span>
+        <span className="pk-waiting-name t-footnote">{itemLabel(pull.item)}</span>
+      </span>
+      <SecondaryButton compact onClick={() => navigate(`/collection?pull=${encodeURIComponent(pull.id)}`)}>
+        Open
+      </SecondaryButton>
+    </div>
+  );
+}
+
 /** Rows of the pool shown before "Show all", and how many more have their photos fetched ahead. */
 const POOL_PREVIEW = 6;
 const POOL_AHEAD = 24;

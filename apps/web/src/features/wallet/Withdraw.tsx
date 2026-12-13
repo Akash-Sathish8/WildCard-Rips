@@ -60,8 +60,12 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
   const [key, setKey] = useState(() => newIdempotencyKey('withdraw'));
   const [quote, setQuote] = useState<WithdrawalQuote | null>(null);
 
-  const amount = parseMoney(text) ?? withdrawable;
-  const allowed = amount >= MIN_WITHDRAWAL && amount <= withdrawable;
+  // Empty: everything there is. Typed: exactly that, or nothing when it can't be read as dollars
+  // and cents. It used to fall back to the whole balance for "abc" or "-10" (12 Dec 2026 user
+  // test, chaos-04).
+  const typed = text.trim() === '' ? withdrawable : parseMoney(text);
+  const amount = typed ?? (0n as Cents);
+  const allowed = typed !== null && amount >= MIN_WITHDRAWAL && amount <= withdrawable;
 
   // The fee and what arrives, for the amount as typed (after a pause in typing).
   useEffect(() => {
@@ -147,7 +151,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
       >
         <div>
           <p className="t-value" style={{ margin: 0 }}>
-            {formatMoney(amount)}
+            {typed === null ? '—' : formatMoney(amount)}
           </p>
           <p className="t-subheadline secondary" style={{ margin: '20px 0 0' }}>
             Up to {formatMoney(withdrawable)}
@@ -167,6 +171,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
           inputMode="decimal"
           placeholder="Amount"
           aria-label="Amount"
+          maxLength={10}
           value={text}
           disabled={working || outcome !== null}
           onChange={(e) => {
@@ -179,8 +184,12 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
           <p className="ios-sheet-error" role="alert">
             {error}
           </p>
+        ) : typed === null ? (
+          <p className="ios-sheet-note">Enter dollars and cents, like 25 or 25.50</p>
+        ) : amount > withdrawable ? (
+          <p className="ios-sheet-note">More than you can withdraw</p>
         ) : text !== '' && amount < MIN_WITHDRAWAL ? (
-          <p className="ios-sheet-note">Minimum $10.00</p>
+          <p className="ios-sheet-note">Minimum {formatMoney(MIN_WITHDRAWAL)}</p>
         ) : quote ? (
           <p className="ios-sheet-note" data-testid="withdraw-quote">
             {formatMoney(cents(quote.feeCents))} transfer fee. You receive {formatMoney(cents(quote.receiveCents))} in 1 to 5 business days.
@@ -202,7 +211,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
             </>
           ) : (
             <PrimaryButton type="submit" loading={working} disabled={!allowed}>
-              Withdraw {formatMoney(amount)}
+              {typed === null ? 'Withdraw' : `Withdraw ${formatMoney(amount)}`}
             </PrimaryButton>
           )}
         </div>

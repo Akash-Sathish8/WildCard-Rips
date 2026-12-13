@@ -21,6 +21,7 @@ import { Sounds, type Sound } from '../vault/sounds';
 import { brandOf, metaOf, nameOf } from '../vault/VaultOpening';
 import { Cabinet, CheckShield, ExclamationCircle, ShippingBox } from './icons';
 import type { Decision } from './useRipModel';
+import { useOfferRefresh } from './useOfferRefresh';
 import { SharePullButton } from '../collection/SharePull';
 
 export interface DecisionPanelProps {
@@ -31,6 +32,12 @@ export interface DecisionPanelProps {
   onVerify: () => void;
   onShip: () => void;
   onAgain: () => void;
+  /**
+   * The balance is under the pack's price: "Rip another" becomes "Pay and rip" (the pack page's own), which adds
+   * funds first instead of starting a rip that can only be refused (12 Dec 2026 user test,
+   * new-player-01).
+   */
+  short?: boolean;
   onDone: () => void;
   onDismissError: () => void;
   /** The sell offer's window ran out: the owner fetches the pull so the button shows the new offer. */
@@ -187,11 +194,11 @@ export function DecisionPanel(p: DecisionPanelProps) {
       </div>
       <div className="decision-actions">
         {decision.kind === 'sold' ? (
-          <Outcome pull={p.pull} badge="SoldBack_Ring" title={`Sold back for ${formatMoney(decision.amount)}`} detail="Added to your balance." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome pull={p.pull} badge="SoldBack_Ring" title={`Sold back for ${formatMoney(decision.amount)}`} detail="Added to your balance." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : decision.kind === 'vaulted' ? (
-          <Outcome pull={p.pull} badge="Vaulted_Tile" title="In your collection" detail="Sell it back any time." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome pull={p.pull} badge="Vaulted_Tile" title="In your collection" detail="Sell it back any time." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : decision.kind === 'shipped' ? (
-          <Outcome pull={p.pull} badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} />
+          <Outcome pull={p.pull} badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : (
           <div className="decision-choices">
             {decision.kind === 'failed' && (
@@ -230,18 +237,7 @@ function SellButton(p: { pull: PullView; loading: boolean; disabled: boolean; on
     const id = setInterval(() => setNow(clockNow()), 1000);
     return () => clearInterval(id);
   }, []);
-  // Once the window runs out, ask for the new offer (and again a few seconds later while it hasn't
-  // arrived), so the button doesn't sit on "Offer updating…" with the old price. A new offer has a
-  // new nextChangeAt, which restarts this.
-  const onExpiredRef = useRef(p.onExpired);
-  onExpiredRef.current = p.onExpired;
-  useEffect(() => {
-    if (FREEZE_AT !== null || !offer.nextChangeAt) return;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const first = Math.max(0, new Date(offer.nextChangeAt).getTime() - Date.now()) + 1000;
-    for (let i = 0; i < 3; i++) timers.push(setTimeout(() => onExpiredRef.current?.(), first + i * 3000));
-    return () => timers.forEach(clearTimeout);
-  }, [offer.nextChangeAt]);
+  useOfferRefresh(offer.nextChangeAt, p.onExpired);
   const remaining = offer.nextChangeAt ? Math.max(0, (new Date(offer.nextChangeAt).getTime() - now) / 1000) : null;
   const fraction = remaining === null ? 1 : offer.bps === 10_000 ? Math.min(1, remaining / FULL_VALUE_WINDOW_SECONDS) : 0;
   // The band drains in one continuous animation to the deadline (not a step a second). Reduce
@@ -286,7 +282,7 @@ function ActionTile(p: { icon: React.ReactNode; title: string; detail: string; s
 }
 
 /** The decision made: its kit status badge (Vaulted, Shipped, Sold Back) by what it means. */
-function Outcome(p: { pull: PullView; badge: KitBadgeName; title: string; detail: string; price: bigint; onDone: () => void; onAgain: () => void }) {
+function Outcome(p: { pull: PullView; badge: KitBadgeName; title: string; detail: string; price: bigint; short?: boolean; onDone: () => void; onAgain: () => void }) {
   // One tap, one rip: a second tap while the next rip starts does nothing.
   const [again, setAgain] = useState(false);
   return (
@@ -311,7 +307,7 @@ function Outcome(p: { pull: PullView; badge: KitBadgeName; title: string; detail
             p.onAgain();
           }}
         >
-          Rip another · {formatMoneyCompact(p.price)}
+          {p.short ? 'Pay and rip' : 'Rip another'} · {formatMoneyCompact(p.price)}
         </PrimaryButton>
       </div>
     </div>

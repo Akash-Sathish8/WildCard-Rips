@@ -14,6 +14,7 @@
  *   putting EV-guard-paused packs back on sale. /internal/* is never reachable from the internet.
  */
 import { DurableObject } from 'cloudflare:workers';
+import { EDGE_KEEP_SECONDS, STORED_AT_HEADER, edgeCopyState } from './edge-cache';
 
 /** Settings passed from the Worker's vars and secrets into the container's environment. */
 const PASSTHROUGH = [
@@ -243,8 +244,7 @@ function tooMany(request: Request, env: Env): Response {
   return Response.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.', details: {} } }, { status: 429, headers: errorHeaders(request, env, 30) });
 }
 
-/** Signed-out catalog answers are the same for every visitor from one region: shared for this long. */
-const EDGE_CATALOG_SECONDS = 10;
+// Signed-out catalog answers are the same for every visitor from one region: shared (edge-cache.ts).
 const SESSION_COOKIE = /(?:^|;\s*)(?:__Host-)?rip_session=/;
 
 /**
@@ -267,19 +267,30 @@ function edgeCatalogKey(request: Request, url: URL): Request | null {
 
 async function cachedCatalog(request: Request, env: Env, key: Request, ctx: ExecutionContext): Promise<Response> {
   const cache = caches.default;
+  /** Ask the API, and keep the answer for the next visitors. */
+  const refresh = async (): Promise<Response> => {
+    const res = await api(env).fetch(forApi(request, env));
+    if (res.status !== 200) return res;
+    const stored = new Response(res.clone().body, res);
+    stored.headers.set('cache-control', `public, max-age=${EDGE_KEEP_SECONDS}`);
+    stored.headers.set(STORED_AT_HEADER, String(Date.now()));
+    stored.headers.delete('set-cookie');
+    ctx.waitUntil(cache.put(key, stored).catch(() => undefined));
+    return res;
+  };
   const hit = await cache.match(key).catch(() => undefined);
   if (hit) {
+    const state = edgeCopyState(hit.headers.get(STORED_AT_HEADER), Date.now());
+    // Past fresh: this visitor still gets the copy now; the next one gets the new answer.
+    if (state === 'stale') ctx.waitUntil(refresh().then((r) => r.body?.cancel()).catch(() => undefined));
     const res = new Response(hit.body, hit);
     res.headers.set('cache-control', 'no-store');
-    res.headers.set('x-edge-cache', 'HIT');
+    res.headers.delete(STORED_AT_HEADER);
+    res.headers.set('x-edge-cache', state === 'fresh' ? 'HIT' : 'STALE');
     return res;
   }
-  const res = await api(env).fetch(forApi(request, env));
+  const res = await refresh();
   if (res.status !== 200) return res;
-  const stored = new Response(res.clone().body, res);
-  stored.headers.set('cache-control', `public, max-age=${EDGE_CATALOG_SECONDS}`);
-  stored.headers.delete('set-cookie');
-  ctx.waitUntil(cache.put(key, stored).catch(() => undefined));
   const out = new Response(res.body, res);
   out.headers.set('x-edge-cache', 'MISS');
   return out;

@@ -88,6 +88,9 @@ export async function layoutAudit(page: Page, touch: boolean): Promise<Finding[]
       if (bars.some((b) => b.contains(el) || el.contains(b))) return false;
       const s = getComputedStyle(el);
       if (s.position === 'fixed') return false;
+      // Part of a bar itself (a tab in the tab bar): a bar over another bar, as the tab bar sits
+      // over the page's soft bottom edge, isn't content covered.
+      for (let n = el.parentElement; n; n = n.parentElement) if (getComputedStyle(n).position === 'fixed') return false;
       const tag = el.tagName.toLowerCase();
       const leaf = el.children.length === 0 && (el.textContent ?? '').trim().length > 0;
       return leaf || ['button', 'a', 'input', 'img', 'select', 'textarea'].includes(tag);

@@ -32,7 +32,7 @@ import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import { navTransition } from '../../lib/navTransition';
-import { itemLabel } from '../../lib/itemLabel';
+import { itemLabel, keepUnits } from '../../lib/itemLabel';
 import { loadImage } from '../../art/images';
 import './packs.css';
 
@@ -495,7 +495,7 @@ function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number }[] {
 function OddsRowView({ row, count }: { row: OddsRow; count: number }) {
   const d = row.item.display;
   const title = itemLabel(row.item);
-  const sub = [d.detail ?? row.item.subtitle, d.highlight, count > 1 ? `${count} in pool` : null].filter(Boolean).join(' · ');
+  const sub = keepUnits([d.detail ?? row.item.subtitle, d.highlight, count > 1 ? `${count} in pool` : null].filter(Boolean).join(' · '));
   return (
     <div className="pk-row">
       <BottleThumb item={row.item} />

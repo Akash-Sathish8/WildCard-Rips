@@ -193,7 +193,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     if (d.kind === 'vaulted') {
       Haptics.keep();
       Sounds.play('land-even', 0.8);
-      setExit('toVault');
+      // The bottle stays on the stage: it used to drop out of sight, which read as the bottle
+      // vanishing (12 Dec 2026 user test, iphone-02). Only a sale sends it somewhere you can see.
     }
   }, [model]);
 
@@ -248,7 +249,6 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
     (res: Parameters<typeof model.markShipped>[0]) => {
       model.markShipped(res);
       Sounds.play('land-even', 0.8);
-      setExit('toVault');
     },
     [model],
   );

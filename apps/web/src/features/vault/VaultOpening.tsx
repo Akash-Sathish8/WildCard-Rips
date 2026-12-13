@@ -48,7 +48,7 @@ import { VaultFlags } from './flags';
 import { buildTimeline, CHAIN_STAGGER, lastHit, type TrackName, type VaultExit, type VaultTimeline } from './script';
 import { AirLayer } from './shaders';
 import { Sounds } from './sounds';
-import { itemLabel } from '../../lib/itemLabel';
+import { itemLabel, keepUnits } from '../../lib/itemLabel';
 import './vault.css';
 
 export type { VaultExit };
@@ -1135,4 +1135,4 @@ function FitName({ text, ref }: { text: string; ref: Ref<HTMLDivElement> }) {
 export const brandOf = (item: ItemCard) => item.display.brand;
 export const nameOf = (item: ItemCard) => item.display.name;
 /** The detail line plus the first badge (for fragrance: "Eau de Parfum · 100 ml · Tester"; a sealed bottle has no badge). */
-export const metaOf = (item: ItemCard) => [item.display.detail, item.badges[0]].filter(Boolean).join(' · ');
+export const metaOf = (item: ItemCard) => keepUnits([item.display.detail, item.badges[0]].filter(Boolean).join(' · '));

@@ -69,6 +69,11 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await stage.getByRole('button', { name: /^Keep/ }).click();
   await expect(stage.getByText('In your collection')).toBeVisible();
   await expect(stage.getByText('Sell it back any time.')).toBeVisible();
+  // The kept bottle stays on the stage (iphone-02: it dropped out of sight and read as vanished).
+  await page.waitForTimeout(1200);
+  const kept = await stage.locator('.vault-bottle').evaluate((e) => ({ v: getComputedStyle(e).visibility, o: Number(getComputedStyle(e).opacity) }));
+  expect(kept.v).toBe('visible');
+  expect(kept.o).toBeGreaterThan(0.9);
 
   // 2. Rip another → Sell back: the balance goes up by exactly the offer.
   purchase = purchased(page);

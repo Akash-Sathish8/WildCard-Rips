@@ -10,3 +10,11 @@ export function itemLabel(item: Pick<ItemCard, 'title' | 'display'>): string {
   const d = item.display;
   return d.label ?? ([d.brand, d.name].filter(Boolean).join(' ') || item.title);
 }
+
+/**
+ * A size stays with its unit when a line wraps: "100 ml" never leaves "ml" alone on the next line
+ * (12 Dec 2026 user test, sizes-05). The space becomes a no-break space.
+ */
+export function keepUnits(text: string): string {
+  return text.replace(/(\d)\s+(fl\.?\s?oz|ml|oz|mm|cm|g)\b/gi, (_, n: string, unit: string) => `${n}\u00a0${unit.replace(/\s/g, '\u00a0')}`);
+}

@@ -5,6 +5,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { ItemCard, Rarity } from '../api/types';
+import { keepUnits } from '../lib/itemLabel';
 import { RARITY_HEX, RARITY_LABEL } from '../lib/rarity';
 import { stageTint } from './products/productSpec';
 import { alpha, css, hex, WHITE } from './color';
@@ -133,7 +134,7 @@ export function ItemFrontCard({ item, rarity, tilt = { x: 0, y: 0 }, slosh = 0, 
   const clip = w > 0 ? `path('${continuousRectD(w, h, CardMetrics.corner)}')` : undefined;
   const brand = item.display.brand;
   const glintId = `glint-${useId().replace(/:/g, '')}`;
-  const line3 = item.display.detail ?? '';
+  const line3 = keepUnits(item.display.detail ?? '');
 
   return (
     <div

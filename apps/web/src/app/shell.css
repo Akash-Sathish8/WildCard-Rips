@@ -34,37 +34,44 @@
 }
 
 /*
- * iOS 26's scroll-edge effect: content fades into the background as it runs under the floating
- * tab bar, so the bar never sits on top of busy content. Phones only (desktop has a top bar).
+ * The bar edges (iOS 26's scroll-edge effect), phones only: desktop has a top bar.
+ *
+ * Real elements, not pseudo-elements: iPhone Safari 26 draws the page under its status bar and
+ * under its own toolbar, outside the viewport, and only a real fixed element at the edge has its
+ * colour carried out there. With ::before/::after the Packs title ran under the clock and the
+ * rows under the tab bar showed under Safari's toolbar (12 Dec 2026 user test: iphone-03, -04, -05).
  */
+.edge-top,
+.edge-bottom {
+  display: none;
+}
 @media (max-width: 767px) {
-  .app::after {
-    content: '';
+  /*
+   * Bottom: content fades out above the floating tab bar and is gone by its top edge, so nothing
+   * shows beside or under it (the tab bar's sides are open).
+   */
+  .edge-bottom {
+    display: block;
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
-    height: calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 28px);
+    height: calc(max(21px, calc(var(--safe-bottom) - 13px)) + 61px + 24px);
     z-index: 29;
     pointer-events: none;
-    background: linear-gradient(to bottom, color-mix(in srgb, var(--background) 0%, transparent), var(--background) 55%);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--background) 0%, transparent), var(--background) 24px);
   }
   /* Pages with their own fixed backdrop (the collection's wall) aren't faded to the plain background. */
-  .app:has(.shelf-wall)::after {
+  .app:has(.shelf-wall) > .edge-bottom {
     display: none;
   }
   /*
-   * The top edge, as iOS 26 draws it: once the page has scrolled, content fades out under the
-   * status bar and the floating back button instead of running through them. Where scroll-driven
-   * animations aren't supported it simply never shows.
+   * Top, one edge on every phone page (Packs, Wallet, Profile, Provable Odds, Shipments, a pack):
+   * once anything has scrolled under the title row, the bar behind its buttons turns solid in the
+   * page's colour down to just under them, then softens out. Solid, so nothing reads through it.
    */
-  /*
-   * One bar edge on every phone page (Packs, Wallet, Profile, Provable Odds, Shipments, a pack):
-   * once anything has scrolled under the title row, the bar behind its buttons turns solid
-   * (blurred, in the page's colour) down to just under them, then softens out.
-   */
-  .app::before {
-    content: '';
+  .edge-top {
+    display: block;
     position: fixed;
     top: 0;
     left: 0;
@@ -72,15 +79,14 @@
     height: calc(var(--safe-top) + 60px);
     z-index: 19;
     pointer-events: none;
-    /* Nearly solid, so no blur behind it: a backdrop-filter here was re-sampled on every frame
-       of every scroll, on every page, for a 6% see-through nobody could read anyway. */
-    background: color-mix(in srgb, var(--background) 94%, transparent);
+    background: var(--background);
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent);
     opacity: 0;
   }
+  /* Where scroll-driven animations aren't supported it simply never shows. */
   @supports (animation-timeline: scroll()) {
-    .app::before {
+    .edge-top {
       animation: scroll-edge-in linear both;
       animation-timeline: scroll(root);
       animation-range: 0 48px;
@@ -90,14 +96,14 @@
    * The collection's wall isn't the plain background, so its edge is iOS 26's soft one: what
    * scrolls under the top buttons blurs out, whatever colour the wall is there.
    */
-  .app:has(.shelf-wall)::before {
+  .app:has(.shelf-wall) > .edge-top {
     background: color-mix(in srgb, #000 60%, transparent);
     -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
   }
   /* A pushed screen: no floating tab bar (its own bar takes the bottom), so no fade for one either. */
   .app.pushed-route > .tabbar,
-  .app.pushed-route::after {
+  .app.pushed-route > .edge-bottom {
     display: none;
   }
 }
@@ -191,7 +197,10 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    background: color-mix(in srgb, var(--background) 82%, transparent);
+    /* Solid: at 82% the page title and rows read through the nav labels (sizes-06). */
+    background: var(--background);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     box-shadow: 0 0.5px 0 var(--hairline);
   }
   /* The kit's Compact lockup (the nav bar's): the card logo, then WILDCARD. As drawn: no glow, no turn. */

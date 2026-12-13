@@ -258,6 +258,9 @@ function MainTabs() {
           <Route path="*" element={<Navigate to="/packs" replace />} />
         </Routes>
       </Lazy>
+      {/* The bar edges on a phone (shell.css): real elements, so iPhone Safari carries them under its bars. */}
+      <div className="edge-top" aria-hidden="true" />
+      <div className="edge-bottom" aria-hidden="true" />
       <nav className="tabbar" aria-label="Main">
         {/* The logo goes home from anywhere: Packs at its start (lib/home.ts). */}
         <Link

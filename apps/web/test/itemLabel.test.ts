@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { itemLabel } from '../src/lib/itemLabel';
+import { itemLabel, keepUnits } from '../src/lib/itemLabel';
 
 const display = { detail: null, highlight: null, scale: 1, heightCm: null, aspect: null, art: { kind: 'bottle', hints: {} } };
 
@@ -30,5 +30,19 @@ describe('an item on one line', () => {
     };
     walk(join(__dirname, '../src'));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('keepUnits', () => {
+  const NB = '\u00a0';
+  it('keeps a size with its unit', () => {
+    expect(keepUnits('Eau de Parfum · 100 ml')).toBe(`Eau de Parfum · 100${NB}ml`);
+    expect(keepUnits('Parfum · 3.4 fl oz · Tester')).toBe(`Parfum · 3.4${NB}fl${NB}oz · Tester`);
+    expect(keepUnits('41 mm · Steel')).toBe(`41${NB}mm · Steel`);
+  });
+  it('leaves words alone', () => {
+    expect(keepUnits('Eau de Toilette')).toBe('Eau de Toilette');
+    expect(keepUnits('2 in pool')).toBe('2 in pool');
+    expect(keepUnits('10 milan')).toBe('10 milan');
   });
 });

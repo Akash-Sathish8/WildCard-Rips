@@ -36,10 +36,27 @@ export function reloadOnce(store: SessionStore | null = sessionStore(), reload: 
   return true;
 }
 
-/** Vite fires this when a dynamic import's preload fails: reload once, else let it throw to the error boundary. */
-export function installPreloadRecovery(): void {
-  window.addEventListener('vite:preloadError', (event) => {
-    if (reloadOnce()) event.preventDefault();
+/**
+ * Vite fires this when a dynamic import's preload fails: reload once, else let it throw to the
+ * error boundary. Not while the page is being left: Safari cancels the screens still preloading
+ * when a link, a sign-in or a checkout takes the tab elsewhere, and reloading then cancelled the
+ * way out and put the player back where they were (13 Dec 2026, every full-page navigation in
+ * the first seconds after a load).
+ */
+export function installPreloadRecovery(
+  target: Pick<Window, 'addEventListener' | 'setTimeout'> = window,
+  reload?: () => void,
+  store: SessionStore | null = sessionStore(),
+): void {
+  let leaving = false;
+  target.addEventListener('beforeunload', () => {
+    leaving = true;
+    // A navigation that is called off (a prompt, a download) leaves the page live again.
+    target.setTimeout(() => (leaving = false), 3000);
+  });
+  target.addEventListener('vite:preloadError', (event) => {
+    if (leaving) event.preventDefault();
+    else if (reloadOnce(store, reload)) event.preventDefault();
   });
 }
 

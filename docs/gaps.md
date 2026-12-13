@@ -15,7 +15,7 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 3. ~~The exact-amount trick runs out of room.~~ Gone with USDC.
 4. **Exceptions are by hand.**
    - ID checks: Whop's hosted check (`KYC_PROVIDER=whop`, live 2026-12-10); `ops user:kyc` still overrides by hand.
-   - Shipping is manual (`ops ship:*`).
+   - Shipping is manual (`ops ship:*`), and **not proven live**: no bottle has shipped yet (0 shipments by 2026-12-13). Each request emails ops the bottle, a FragranceNet search link and the address; ops buys it on fragrancenet.com shipped to the player, then `ops ship:mark`. $9.99 on every shipment, never free (Akash, 2026-12-13). Proven when one real bottle bought this way reaches someone.
    - One person reads the alert emails. This doesn't scale past a few dozen active players.
 5. ~~**One server, one writer.**~~ Mostly fixed 2026-12-11: the database is Postgres on Neon (see decisions).
    - ~~Every write takes a single lock and waits for a D1 round trip.~~ Writes run concurrently in Postgres with row locks.

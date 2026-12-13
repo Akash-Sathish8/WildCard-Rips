@@ -25,6 +25,9 @@ describe('Alert emails', () => {
       expect(subjects.at(-1)).toContain('WITHDRAWALS_NOT_PAID');
       await sink.send({ severity: 'info', code: 'WITHDRAWAL_SENT', message: 'routine' });
       expect(subjects.at(-1)).toContain('WITHDRAWALS_NOT_PAID');
+      // Nor is a bottle to ship: a player is waiting on it.
+      await sink.send({ severity: 'info', code: 'SHIPMENT_REQUESTED', message: 'Ship it' });
+      expect(subjects.at(-1)).toContain('SHIPMENT_REQUESTED');
       t += 61 * 60_000;
       await sink.send({ severity: 'critical', code: 'DEPOSIT_REVERSED', message: 'later' });
       expect(subjects.at(-1)).toContain('DEPOSIT_REVERSED');
@@ -32,6 +35,22 @@ describe('Alert emails', () => {
       console.warn = quiet;
       console.log = log;
     }
+  });
+
+  it('send an alert\'s own text as the body when it has one', async () => {
+    const bodies: string[] = [];
+    const doFetch = (async (_url: string, init: RequestInit) => (bodies.push(JSON.parse(String(init.body)).text), new Response('{}'))) as typeof fetch;
+    const sink = emailAlerts('key', 'from@x', 'to@x', doFetch, () => 0);
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await sink.send({ severity: 'info', code: 'SHIPMENT_REQUESTED', message: 'Ship it', data: { shipmentId: 's' }, text: 'Buy this bottle:\nX' });
+      await sink.send({ severity: 'critical', code: 'PAYOUT_STUCK', message: 'now', data: { id: 'w' } });
+    } finally {
+      console.log = log;
+    }
+    expect(bodies[0]).toBe('Buy this bottle:\nX');
+    expect(bodies[1]).toContain('"id": "w"');
   });
 
   it('retry once when Resend fails, and say so in the log when it still does', async () => {

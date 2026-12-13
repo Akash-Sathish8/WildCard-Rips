@@ -2,8 +2,8 @@
  * Shipping a pulled bottle home. Fulfilment is manual for now: the user asks,
  * ops packs and posts it, then records the carrier and tracking number.
  *
- * Fee: free for bottles worth over FREE_SHIPPING_OVER_CENTS, SHIPPING_FEE_CENTS
- * otherwise (a $100 bottle pays it), paid from the WildCard balance when the user asks.
+ * Fee: SHIPPING_FEE_CENTS on every shipment, whatever the item is worth (never free:
+ * Akash, 2026-12-13), paid from the WildCard balance when the user asks.
  */
 import { and, desc, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -15,14 +15,9 @@ import { DomainError } from '../errors';
 import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
 import { postShippingFee, postShippingFeeRefunded } from '../ledger/operations';
-import type { Cents } from '../money';
+import { formatUsd, type Cents } from '../money';
 
-export const FREE_SHIPPING_OVER_CENTS: Cents = 10_000n;
 export const SHIPPING_FEE_CENTS: Cents = 999n;
-
-export function shippingFeeFor(valueCents: Cents): Cents {
-  return valueCents > FREE_SHIPPING_OVER_CENTS ? 0n : SHIPPING_FEE_CENTS;
-}
 
 export type ShipmentRow = typeof schema.shipments.$inferSelect;
 
@@ -74,7 +69,7 @@ export async function shipQuote(ctx: CoreContext, userId: string, pullId: string
   return {
     pullId,
     valueCents,
-    feeCents: shippingFeeFor(valueCents),
+    feeCents: SHIPPING_FEE_CENTS,
     address: addr
       ? { recipientName: addr.recipientName, line1: addr.line1, line2: addr.line2, city: addr.city, region: addr.region, postalCode: addr.postalCode }
       : null,
@@ -135,7 +130,7 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
           throw new DomainError('SHIP_REGION_BLOCKED', blockedRegionMessage(ctx, item.categoryId, addr.region), { region: addr.region });
         }
 
-        const fee = shippingFeeFor(item.fmvCents ?? pull.fmvAtRevealCents);
+        const fee = SHIPPING_FEE_CENTS;
         if (input.expectedFeeCents !== undefined && fee !== input.expectedFeeCents) {
           throw new DomainError('PRICE_CHANGED', 'The shipping fee changed', { feeCents: fee.toString() });
         }
@@ -193,16 +188,38 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
   const [shipment] = await ctx.db.select().from(schema.shipments).where(eq(schema.shipments.id, result.id));
   if (!shipment) throw new Error(`shipment ${result.id} vanished`);
   if (!replayed) {
+    const [item] = await ctx.db.select({ title: schema.items.title, fmvCents: schema.items.fmvCents }).from(schema.items).where(eq(schema.items.id, shipment.itemId));
+    const title = item?.title ?? 'a bottle';
     void Promise.resolve(
       ctx.alerts.send({
         severity: 'info',
         code: 'SHIPMENT_REQUESTED',
-        message: `Ship ${shipment.id} to ${shipment.city}, ${shipment.region}`,
+        message: `Ship ${title} to ${shipment.recipientName}, ${shipment.city}, ${shipment.region}`,
         data: { shipmentId: shipment.id, userId: input.userId, pullId: input.pullId },
+        text: shipmentEmail(shipment, title, item?.fmvCents ?? null),
       }),
     ).catch(() => {});
   }
   return { shipment, replayed };
+}
+
+/** The ops email for a new shipment: what to buy, where it goes, and how to record the tracking. */
+export function shipmentEmail(s: ShipmentRow, title: string, valueCents: Cents | null): string {
+  return [
+    'Buy this bottle:',
+    title,
+    `Search: https://www.fragrancenet.com/search?q=${encodeURIComponent(title)}`,
+    ...(valueCents !== null ? [`Worth ${formatUsd(valueCents)}. The player paid ${formatUsd(s.feeCents)} shipping.`] : []),
+    '',
+    'Ship it to:',
+    s.recipientName,
+    s.line1,
+    ...(s.line2 ? [s.line2] : []),
+    `${s.city}, ${s.region} ${s.postalCode}`,
+    '',
+    'When it ships, add the tracking:',
+    `ops ship:mark ${s.id} <carrier> <tracking number>`,
+  ].join('\n');
 }
 
 /** What's in the parcel, so a list of shipments can say which bottle each one is. */

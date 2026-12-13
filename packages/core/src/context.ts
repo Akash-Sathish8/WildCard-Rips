@@ -6,6 +6,8 @@ export interface Alert {
   code: string;
   message: string;
   data?: Record<string, unknown>;
+  /** The email body, when it should read as a note rather than the message and its data. */
+  text?: string;
 }
 
 /** Where operational alerts go (Slack, PagerDuty, email). Never blocks a money path. */

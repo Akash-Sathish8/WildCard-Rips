@@ -82,8 +82,7 @@ export function sellOfferCaption(bps: number, nextBps: number | null, remainingS
 /** The whole schedule in one line, for the explainers (collection, terms, help). */
 export const SELL_BACK_SCHEDULE = 'Full value for 2 minutes after the pull, 90% for 24 hours, then 80% of the value at pull.';
 
-/** Shipping is free on bottles worth more than this (the server decides; this is the label). */
-export const FREE_SHIPPING_OVER_CENTS = 10_000n;
+/** Every shipment pays this, whatever the item is worth (the server decides; this is the label). */
 export const SHIPPING_FEE_CENTS = 999n;
 
 // ---------------------------------------------------------------------------

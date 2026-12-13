@@ -43,7 +43,7 @@ const admin = { type: 'system', name: 'test' } as const;
 let closed: FastifyInstance; // withdrawals switched off (the default)
 let open: FastifyInstance; // withdrawals switched on
 let cheapPack: string; // every bottle under $100: $9.99 shipping
-let dearPack: string; // every bottle over $100: free shipping
+let dearPack: string; // every bottle over $100: still $9.99 to ship
 
 async function makePack(slug: string, values: number[]): Promise<string> {
   const ids: string[] = [];
@@ -270,15 +270,15 @@ describe('Shipping', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it('ships bottles worth $100+ free', async () => {
+  it('charges $9.99 to ship even a bottle worth over $100: nothing ships free', async () => {
     const token = await signIn(closed);
     await completeProfile(closed, token);
-    await deposit(closed, token, 2500);
+    await deposit(closed, token, 3499);
     const pullId = await buy(closed, token, dearPack);
     await setAddress(closed, token, 'NC', 'Sam Doe');
     const res = await ship(closed, token, pullId);
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ shipment: { feeCents: '0' }, balanceCents: '0' });
+    expect(res.json()).toMatchObject({ shipment: { feeCents: '999' }, balanceCents: '0' });
   });
 
   it('refuses when the balance can not cover the fee', async () => {

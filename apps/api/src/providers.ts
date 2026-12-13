@@ -338,8 +338,8 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
       // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
       const t = now();
       sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
-      // Critical alerts and money warnings always go out; only routine ones count against the cap.
-      const routine = alert.severity === 'info' || (alert.severity === 'warning' && !MONEY_ALERT.test(alert.code));
+      // Critical alerts, money warnings and bottles to ship always go out; only routine ones count against the cap.
+      const routine = (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') || (alert.severity === 'warning' && !MONEY_ALERT.test(alert.code));
       if (routine && sentAt.length >= ALERT_EMAILS_PER_HOUR) {
         suppressed++;
         if (t - suppressionNoticeAt < 60 * 60_000) return;
@@ -358,7 +358,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
       await deliver(`ALERT EMAIL NOT SENT (${alert.code})`, {
         to: [to],
         subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
-        text: `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
+        text: alert.text ?? `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
       });
     },
   };

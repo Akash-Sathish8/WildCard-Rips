@@ -1,6 +1,6 @@
 /**
  * OWNER: wallet (shipping). Port of ShipSheet (apps/ios/Rip/Features/Shipping/ShippingGate.swift):
- * ship-to address with Change, fee (Free / $9.99), "Ship it"; ADDRESS_REQUIRED opens the address
+ * ship-to address with Change, fee ($9.99 on every shipment), "Ship it"; ADDRESS_REQUIRED opens the address
  * form (with who it goes to); SHIP_REGION_BLOCKED explains ground-only.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -8,8 +8,8 @@ import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import type { PullView, ShipQuote, Shipment } from '../../api/types';
 import { GlassButton, Hairline, PrimaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
-import { cents, formatMoney, formatMoneyCompact, type Cents } from '../../lib/money';
-import { FREE_SHIPPING_OVER_CENTS, stateName } from '../../lib/rules';
+import { cents, formatMoney, type Cents } from '../../lib/money';
+import { stateName } from '../../lib/rules';
 import { ItemFrontCard } from '../collection/ItemFrontCard';
 import { ExclamationCircleIcon, ShippingBoxFillIcon, ShippingBoxIcon } from '../wallet/icons';
 import { addressOneLine } from './address';
@@ -19,7 +19,6 @@ import { DepositSheet } from '../wallet/DepositSheet';
 import '../collection/collection.css';
 import '../wallet/wallet.css';
 import './shipping.css';
-import { useCategoryNoun } from '../../lib/categories';
 
 export interface ShipSheetProps {
   pull: PullView;
@@ -199,12 +198,9 @@ function Confirm({
   onAddFunds: () => void;
   onDone: () => void;
 }) {
-  const noun = useCategoryNoun(pull.item.categoryId);
   const fee = cents(quote.feeCents);
-  const free = fee === 0n;
   // A fee the balance can't pay: said here, with the way out, instead of a tap that goes nowhere.
-  const short = quote.blockedReason === null && (shipShortfall(fee, balance) > 0n || (shortAtServer && !free));
-  const freeOver = formatMoneyCompact(FREE_SHIPPING_OVER_CENTS);
+  const short = quote.blockedReason === null && (shipShortfall(fee, balance) > 0n || shortAtServer);
   return (
     <div className="ship-confirm">
       <ItemFrontCard item={pull.item} rarity={pull.rarity} className="ship-card" />
@@ -242,13 +238,12 @@ function Confirm({
             <Hairline />
             <div className="ship-fee">
               <span className="t-subheadline secondary">Shipping</span>
-              <span className={`ship-fee-value ${free ? 'free' : ''}`}>{free ? 'Free' : formatMoney(fee)}</span>
+              <span className="ship-fee-value">{formatMoney(fee)}</span>
             </div>
           </div>
 
           <p className="t-footnote tertiary ship-note">
-            {free ? '' : 'Paid from your balance. '}
-            {`Free on ${noun.many} worth over ${freeOver}.`}
+            Paid from your balance.
             {quote.hazmat ? ' Ground shipping.' : ''}
           </p>
 

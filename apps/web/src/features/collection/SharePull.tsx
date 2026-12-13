@@ -8,6 +8,7 @@ import { useState } from 'react';
 import type { PullView, User } from '../../api/types';
 import { useApp } from '../../app/model';
 import { formatMoney } from '../../lib/money';
+import { itemLabel } from '../../lib/itemLabel';
 import { RARITY_HEX, RARITY_LABEL } from '../../lib/rarity';
 import { ShareIcon } from './icons';
 
@@ -118,7 +119,7 @@ export function SharePullButton({ pull, className, iconOnly }: { pull: PullView;
     setBusy(true);
     setNote(null);
     const link = shareLink(app.user);
-    const name = [pull.item.display.brand, pull.item.display.name].filter(Boolean).join(' ') || pull.item.title;
+    const name = itemLabel(pull.item);
     const text = `I pulled ${name} (${RARITY_LABEL[pull.rarity]}) on Wildcard.`;
     try {
       const blob = await drawShareCard(pull, link).catch(() => null);

@@ -48,6 +48,7 @@ import { VaultFlags } from './flags';
 import { buildTimeline, CHAIN_STAGGER, lastHit, type TrackName, type VaultExit, type VaultTimeline } from './script';
 import { AirLayer } from './shaders';
 import { Sounds } from './sounds';
+import { itemLabel } from '../../lib/itemLabel';
 import './vault.css';
 
 export type { VaultExit };
@@ -1017,7 +1018,7 @@ export function VaultOpening(props: VaultOpeningProps) {
 
   const label = useMemo(() => {
     if (!item || !rarity || !announced) return 'Opening the vault';
-    return `Vault open. ${brandOf(item) ?? ''} ${nameOf(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}`;
+    return `Vault open. ${itemLabel(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}`;
   }, [item, rarity, announced]);
 
   const R = Math.max(size.w, size.h) * 0.85;

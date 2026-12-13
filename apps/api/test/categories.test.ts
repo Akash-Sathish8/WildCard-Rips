@@ -145,6 +145,7 @@ describe('plug-and-play categories', () => {
     expect(pack.topItems[0].display).toEqual({
       brand: 'Test Co',
       name: 'Model 3',
+      label: 'Test Co Model 3',
       detail: '40 mm',
       highlight: null,
       scale: 0.85,

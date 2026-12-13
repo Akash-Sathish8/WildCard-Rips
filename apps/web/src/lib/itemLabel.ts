@@ -1,0 +1,12 @@
+import type { ItemCard } from '../api/types';
+
+/**
+ * An item's brand and name on one line ("Creed Aventus", "Hugo Boss Bottled"). The API words it
+ * (a house is said once: 12 Dec 2026 user test, "Coach Coach", "Hugo Boss Boss Bottled"); never
+ * join `display.brand` and `display.name` in a screen. The join below is only for an answer from
+ * an API older than the label.
+ */
+export function itemLabel(item: Pick<ItemCard, 'title' | 'display'>): string {
+  const d = item.display;
+  return d.label ?? ([d.brand, d.name].filter(Boolean).join(' ') || item.title);
+}

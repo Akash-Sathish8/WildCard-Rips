@@ -498,6 +498,61 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`Updated ${todo.length} items.`);
     },
 
+    /**
+     * Stored item titles brought up to the catalog's (the catalog names a product; an item keeps
+     * the title it was taken in with). Run after a change to how a category words its titles.
+     */
+    async 'catalog:titles'(args) {
+      const titles = new Map<string, string>();
+      for (const catalog of await loadCatalogs(ctx.registry)) {
+        for (const pool of Object.values(catalog.pools)) for (const c of pool) titles.set(c.key, c.title);
+      }
+      const items = await db.select({ id: schema.items.id, productKey: schema.items.productKey, title: schema.items.title }).from(schema.items);
+      const todo = items.flatMap((i) => {
+        const want = i.productKey ? titles.get(i.productKey) : undefined;
+        return want && i.title !== want ? [{ id: i.id, key: i.productKey!, from: i.title, to: want }] : [];
+      });
+      const byKey = new Map(todo.map((t) => [t.key, t]));
+      io.out(`${items.length} items; ${todo.length} (${byKey.size} products) have a different title in the catalog.`);
+      for (const t of [...byKey.values()].slice(0, args.includes('--all') ? byKey.size : 12)) io.out(`  ${t.from}  ->  ${t.to}`);
+      if (args.includes('--dry-run') || todo.length === 0) return;
+      for (let i = 0; i < todo.length; i += 500) {
+        const chunk = todo.slice(i, i + 500);
+        await rawRun(db, sql`
+          WITH v(id, title) AS (VALUES ${sql.join(chunk.map((c) => sql`(${c.id}::uuid, ${c.to})`), sql`, `)})
+          UPDATE items SET title = v.title FROM v WHERE items.id = v.id`);
+      }
+      io.out(`Updated ${todo.length} items.`);
+    },
+
+    /**
+     * What a player would see wrong in a pack on sale: a bottle in its pool with no photo (it is
+     * drawn instead), or one whose stored title is not the catalog's. Exits 1 when it finds any.
+     */
+    async 'catalog:check'() {
+      const titles = new Map<string, string>();
+      for (const catalog of await loadCatalogs(ctx.registry)) {
+        for (const pool of Object.values(catalog.pools)) for (const c of pool) titles.set(c.key, c.title);
+      }
+      const rows = await db
+        .select({ slug: schema.packs.slug, title: schema.items.title, productKey: schema.items.productKey, photos: schema.items.photos })
+        .from(schema.poolEntries)
+        .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+        .innerJoin(schema.packs, eq(schema.packs.id, schema.poolEntries.packId))
+        .where(and(eq(schema.packs.status, 'active'), eq(schema.poolEntries.status, 'active')));
+      const noPhoto = new Map<string, Set<string>>();
+      const staleTitle = new Map<string, string>();
+      for (const r of rows) {
+        if (!r.photos[0]) noPhoto.set(r.title, (noPhoto.get(r.title) ?? new Set()).add(r.slug));
+        const want = r.productKey ? titles.get(r.productKey) : undefined;
+        if (want && want !== r.title) staleTitle.set(r.title, want);
+      }
+      io.out(`${rows.length} bottles in packs on sale; ${noPhoto.size} products without a photo; ${staleTitle.size} with an old title.`);
+      for (const [title, slugs] of noPhoto) io.out(`  no photo: ${title} (${[...slugs].join(', ')})`);
+      for (const [from, to] of [...staleTitle].slice(0, 12)) io.out(`  title: ${from}  ->  ${to}`);
+      if (noPhoto.size || staleTitle.size) process.exitCode = 1;
+    },
+
     async reprice(args) {
       const at = args.indexOf('--feed');
       const skuAt = args.indexOf('--sku-feed');

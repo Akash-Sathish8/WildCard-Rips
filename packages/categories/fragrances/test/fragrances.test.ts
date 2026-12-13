@@ -231,6 +231,7 @@ describe('fragrance item cards', () => {
       display: {
         brand: 'Creed',
         name: 'Aventus',
+        label: 'Creed Aventus',
         detail: 'Eau de Parfum · 250 ml',
         highlight: '2010 batch',
         scale: 1.1,

@@ -1,5 +1,6 @@
 import { DEFAULT_BUYBACK_POLICY, type CategoryPlugin, type Cents, type Item } from '@rip/core';
 import { createAttributeGuide, createFixtureBatchCodeVerifier, type BatchCodeVerifier, type PriceGuide } from './providers';
+import { fragranceName, fragranceNames } from './names';
 import { fragranceAttributesSchema, type Concentration, type Condition, type Family, type FragranceAttributes } from './schema';
 
 export interface FragrancePluginDeps {
@@ -176,7 +177,7 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
       ];
       const facts = [
         { label: 'Brand', value: a.brand },
-        { label: 'Fragrance', value: a.name },
+        { label: 'Fragrance', value: fragranceName(a.brand, a.name) },
         { label: 'Concentration', value: CONCENTRATION_LABEL[a.concentration] },
         { label: 'Size', value: `${a.sizeMl} ml` },
         ...(condition ? [{ label: 'Condition', value: condition }] : []),
@@ -187,13 +188,15 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
       if (a.launchYear !== null) facts.push({ label: 'Launched', value: String(a.launchYear) });
       if (a.gender !== null) facts.push({ label: 'For', value: a.gender === 'unisex' ? 'Everyone' : a.gender === 'men' ? 'Men' : 'Women' });
       const subtitle = `${CONCENTRATION_LABEL[a.concentration]} · ${a.sizeMl} ml`;
+      const shown = fragranceNames(a.brand, a.name);
       return {
         subtitle,
         badges,
         facts,
         display: {
-          brand: a.brand,
-          name: a.name,
+          brand: shown.brand,
+          name: shown.name,
+          label: shown.label,
           detail: subtitle,
           highlight: highlightFor(a),
           scale: bottleScale(a.sizeMl),

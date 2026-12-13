@@ -99,6 +99,8 @@ interface PullView {
 interface ItemDisplay {
   brand: string | null;        // small line above the name: "Creed"
   name: string;                // the big line: "Aventus" (default: title)
+  label: string;               // brand and name on one line, for rows and sentences: "Creed Aventus",
+                               // "Hugo Boss Bottled" (never brand + " " + name yourself: a house is said once)
   detail: string | null;       // one line under it: "Eau de Parfum · 100 ml" (default: subtitle)
   highlight: string | null;    // the one badge put on the art: "Tester", "2010 batch"
   scale: number;               // 0.1…1.1, how tall it stands on the collection shelves (1 = full size)

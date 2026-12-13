@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import type { CategoryCatalog, CatalogProduct } from '@rip/core';
+import { fragranceNames, nameSaysConcentration } from './names';
 import { CONCENTRATION_ABBR } from './plugin';
 import { CONCENTRATIONS, CONDITIONS, FAMILIES, GENDERS, type FragranceAttributes } from './schema';
 
@@ -51,8 +52,9 @@ const FragranceCatalogFile = z.object({
 
 /** "Creed Aventus EDP 250 ml, 2010 batch"; "Prada Luna Rossa Ocean Parfum 1 ml vial" */
 export function fragranceTitle(c: FragranceCatalogItem): string {
-  const label = c.name.toLowerCase() === c.brand.toLowerCase() ? c.brand : `${c.brand} ${c.name}`;
-  const base = `${label} ${CONCENTRATION_ABBR[c.conc]} ${c.ml} ml${c.vial ? ' vial' : ''}`;
+  const { name, label } = fragranceNames(c.brand, c.name);
+  const abbr = CONCENTRATION_ABBR[c.conc];
+  const base = `${label}${nameSaysConcentration(name, abbr) ? '' : ` ${abbr}`} ${c.ml} ml${c.vial ? ' vial' : ''}`;
   return c.discontinued && c.year ? `${base}, ${c.year} batch` : base;
 }
 

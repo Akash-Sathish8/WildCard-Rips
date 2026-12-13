@@ -212,6 +212,14 @@ describe('pack showcase', () => {
     expect(showcase(pool as never, elsewhere).map((r) => r.title)).toEqual(['Libre', 'Mon Paris', 'Wulong Cha']);
   });
 
+  it('leaves out a bottle whose chance rounds to nothing, while three others remain', () => {
+    const rare = { ...row('Wulong Cha', 9100n), weight: 1 };
+    const pool = [rare, { ...row('Profondo', 7100n), weight: 5 }, { ...row('Eros', 4800n), weight: 2_000_000 }, { ...row('Sauvage', 4000n), weight: 2_000_000 }];
+    expect(showcase(pool as never).map((r) => r.title)).toEqual(['Profondo', 'Eros', 'Sauvage']);
+    // A pool too small to choose from shows what it has.
+    expect(showcase(pool.slice(0, 3) as never).map((r) => r.title)).toEqual(['Wulong Cha', 'Profondo', 'Eros']);
+  });
+
   it('lists a fragrance once though the pool has two sizes of it: the most valuable', () => {
     const pool = [row('Profondo EDP 15 ml', 7100n), row('Profondo Parfum 10 ml', 6300n), row('Eros EDT 5 ml', 4800n), row('Sauvage EDT 10 ml', 4000n)];
     const nameOf = (r: { title: string }) => r.title.split(' ')[0]!;

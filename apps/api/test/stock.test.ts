@@ -68,6 +68,43 @@ describe('ops catalog:stock', () => {
     expect(out.at(-1)).toMatch(/; 0 \(0 products\) have a newer photo\.$/);
   });
 
+  it('catalog:titles brings a stored title up to the catalog; catalog:check finds it and a pooled bottle with no photo', async () => {
+    const [row] = await handle.db
+      .select({ id: schema.items.id, title: schema.items.title, photos: schema.items.photos })
+      .from(schema.poolEntries)
+      .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+      .innerJoin(schema.packs, eq(schema.packs.id, schema.poolEntries.packId))
+      .where(eq(schema.packs.status, 'active'))
+      .limit(1);
+    const before = process.exitCode;
+    try {
+      out.length = 0;
+      process.exitCode = undefined;
+      await ops['catalog:check']!([]);
+      expect(out[0]).toMatch(/ 0 products without a photo; 0 with an old title\.$/);
+      expect(process.exitCode).toBeUndefined();
+
+      await handle.db.update(schema.items).set({ title: 'Old Name Old Name', photos: [] }).where(eq(schema.items.id, row!.id));
+      out.length = 0;
+      await ops['catalog:check']!([]);
+      expect(out[0]).toMatch(/ 1 products without a photo; 1 with an old title\.$/);
+      expect(out.join('\n')).toContain(`title: Old Name Old Name  ->  ${row!.title}`);
+      expect(process.exitCode).toBe(1);
+
+      out.length = 0;
+      await ops['catalog:titles']!(['--dry-run']);
+      expect(out[0]).toMatch(/; 1 \(1 products\) have a different title in the catalog\.$/);
+      let [after] = await handle.db.select().from(schema.items).where(eq(schema.items.id, row!.id));
+      expect(after!.title).toBe('Old Name Old Name');
+      await ops['catalog:titles']!([]);
+      [after] = await handle.db.select().from(schema.items).where(eq(schema.items.id, row!.id));
+      expect(after!.title).toBe(row!.title);
+    } finally {
+      await handle.db.update(schema.items).set({ title: row!.title, photos: row!.photos }).where(eq(schema.items.id, row!.id));
+      process.exitCode = before;
+    }
+  });
+
   it('catalog:restock adds catalog products a pack lacks, re-solves it, and leaves pool:remove removals out', async () => {
     const [pack] = await handle.db.select().from(schema.packs).limit(1);
     const entries = await handle.db

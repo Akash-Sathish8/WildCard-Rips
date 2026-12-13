@@ -177,6 +177,12 @@ export interface ItemDisplay {
   brand: string | null;
   /** The big line ("Aventus", "Submariner"). Defaults to the item's title. */
   name: string;
+  /**
+   * Brand and name on one line ("Creed Aventus"), for rows and sentences. A category gives its own
+   * when the two don't simply join ("Hugo Boss" + "Boss Bottled" is "Hugo Boss Bottled").
+   * Defaults to the brand and the name, or the name alone.
+   */
+  label: string;
   /** One line under the name ("EDP · 100 ml", "41 mm · Steel"). Defaults to the subtitle. */
   detail: string | null;
   /** The one badge worth putting on the art ("Tester", "2010 batch"), if any. */

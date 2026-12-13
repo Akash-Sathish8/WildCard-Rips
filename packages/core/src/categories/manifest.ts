@@ -50,9 +50,11 @@ export function itemDisplay(
 ): ItemDisplay {
   const d = presentation.display ?? {};
   const scale = typeof d.scale === 'number' && Number.isFinite(d.scale) ? Math.min(MAX_ITEM_SCALE, Math.max(0.1, d.scale)) : 0.85;
+  const name = d.name ?? title;
   return {
     brand: d.brand ?? null,
-    name: d.name ?? title,
+    name,
+    label: d.label ?? (d.brand ? `${d.brand} ${name}` : name),
     // null means "no detail line"; only a missing detail falls back to the subtitle.
     detail: d.detail !== undefined ? d.detail : presentation.subtitle || null,
     highlight: d.highlight ?? null,

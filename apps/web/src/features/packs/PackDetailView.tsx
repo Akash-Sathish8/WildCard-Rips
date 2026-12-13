@@ -33,6 +33,7 @@ import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import { navTransition } from '../../lib/navTransition';
 import { itemLabel } from '../../lib/itemLabel';
+import { loadImage } from '../../art/images';
 import './packs.css';
 
 type SheetName = 'odds' | 'fairness' | 'pay';
@@ -312,7 +313,19 @@ function PackContent({
     return () => io.disconnect();
   }, [onHeadOnScreen]);
   const groups = useMemo(() => groupOdds(detail.odds), [detail.odds]);
-  const rows = showAll ? groups : groups.slice(0, 6);
+  const rows = showAll ? groups : groups.slice(0, POOL_PREVIEW);
+  // "Show all" opens on photos, not empty tiles: its first two screens of rows are fetched
+  // ahead, once the rows on screen have theirs (12 Dec 2026 user test, speed-14).
+  useEffect(() => {
+    let live = true;
+    const urls = (from: number, to: number) => groups.slice(from, to).flatMap((g) => g.row.item.imageUrl ?? []);
+    void Promise.all(urls(0, POOL_PREVIEW).map(loadImage)).then(() => {
+      if (live) for (const url of urls(POOL_PREVIEW, POOL_PREVIEW + POOL_AHEAD)) void loadImage(url);
+    });
+    return () => {
+      live = false;
+    };
+  }, [groups]);
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
@@ -341,7 +354,7 @@ function PackContent({
               </li>
             ))}
           </ul>
-          {groups.length > 6 && (
+          {groups.length > POOL_PREVIEW && (
             <SecondaryButton compact className="pk-show-all" onClick={() => startTransition(() => setShowAll((s) => !s))}>
               {showAll ? 'Show less' : 'Show all'}
             </SecondaryButton>
@@ -427,6 +440,10 @@ function GuillocheWaves({ lines = 22, waves = 2 }: { lines?: number; waves?: num
  * A pool holds several of the same bottle (same item, condition and value): one row each, with
  * the count, instead of the same row four times. Order is kept (most valuable first).
  */
+/** Rows of the pool shown before "Show all", and how many more have their photos fetched ahead. */
+const POOL_PREVIEW = 6;
+const POOL_AHEAD = 24;
+
 function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number }[] {
   const out: { row: OddsRow; count: number }[] = [];
   const at = new Map<string, number>();

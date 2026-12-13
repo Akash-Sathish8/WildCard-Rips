@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { heroRim } from '../src/art/drawPack';
 import { packTheme } from '../src/art/packTheme';
 import { kitGlow } from '../src/features/vault/metrics';
 import { packColors } from '../src/features/packs/theme';
@@ -19,6 +20,17 @@ describe('the For Her box', () => {
     expect(hex(her.shade)).toBe('#3A3A3C');
     expect(her.vanity).toBe(true);
     expect(packTheme('starter').vanity).toBeFalsy();
+  });
+
+  it('has no rim light round its bottle (the dark boxes do: black glass on a dark plate)', () => {
+    for (const tier of ['minis', 'starter', 'core', 'elite']) {
+      expect(heroRim(packTheme(tier, 'rose'), 120)).toBeNull();
+      const rim = heroRim(packTheme(tier), 120)!;
+      expect(rim.blur).toBeCloseTo(3.6);
+      expect(rim.color).toMatch(/^rgba?\(255[, ]+255[, ]+255/);
+    }
+    // Never thinner than a pixel and a half, however small the box.
+    expect(heroRim(packTheme('minis'), 20)!.blur).toBe(1.5);
   });
 
   it('lights each tier of the shelf in its own colour', () => {

@@ -258,7 +258,7 @@ export function BottleThumb({ item, corner = 8, className, style }: { item: Item
       }}
       aria-hidden="true"
     >
-      <ItemVisual item={item} style={{ position: 'absolute', left: 0, right: 0, top: 5, bottom: 5 }} />
+      <ItemVisual item={item} drawnWhileLoading={false} drawnWhenMissing={false} style={{ position: 'absolute', left: 0, right: 0, top: 5, bottom: 5 }} />
       {w > 0 ? (
         <svg width={w} height={w} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
           <path d={continuousRectD(w, w, corner, 0.5)} fill="none" stroke="#fff" strokeOpacity={0.08} strokeWidth={1} />

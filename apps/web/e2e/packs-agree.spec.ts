@@ -11,7 +11,7 @@ interface Card {
   id: string;
   title: string;
   imageUrl: string | null;
-  display: { brand: string; name: string };
+  display: { brand: string | null; name: string; label: string };
 }
 interface Pack {
   id: string;
@@ -36,7 +36,7 @@ test('every pack: the page leads with the shelf\'s bottles, each fragrance once'
   for (const pack of packs) {
     const page = await get<Pack>(`/packs/${pack.id}`);
     expect(page.topItems.map((i) => i.title), `${pack.slug}: page vs shelf`).toEqual(pack.topItems.map((i) => i.title));
-    const names = pack.topItems.map((i) => `${i.display.brand} ${i.display.name}`.toLowerCase());
+    const names = pack.topItems.map((i) => i.display.label.toLowerCase());
     expect(new Set(names).size, `${pack.slug}: ${names.join(', ')}`).toBe(names.length);
     expect(pack.topItems).toHaveLength(3);
   }

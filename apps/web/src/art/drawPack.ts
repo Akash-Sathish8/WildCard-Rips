@@ -476,8 +476,28 @@ function drawHeroPlate(ctx: CanvasRenderingContext2D, t: PackTheme, image: Canva
   ctx.stroke(archPath(r, topRadius, bottomRadius, line * 3 + line * 0.3));
   if (image) {
     const ir = heroImageRect(r, iw, ih);
+    const rim = heroRim(t, r.w);
+    if (rim) {
+      // The rim light: the bottle's own outline, lit from behind (a shadow that is light).
+      ctx.save();
+      ctx.shadowColor = rim.color;
+      // A canvas shadow is measured in the canvas's own pixels, whatever the scale.
+      ctx.shadowBlur = rim.blur * ctx.getTransform().a;
+      ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h);
+      ctx.restore();
+    }
     ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h);
   }
+}
+
+/**
+ * A soft light round the bottle in a dark box's window, so black glass (Club de Nuit Intense,
+ * Man in Black) is a bottle and not a hole in the plate (12 Dec 2026 user test, first-timer-17,
+ * desktop-14). On a pale bottle it is a faint halo. None on the blush boxes: their plate is light.
+ * `plateWidth` in CSS pixels; the same light as a CSS `drop-shadow(0 0 blur color)`.
+ */
+export function heroRim(t: PackTheme, plateWidth: number): { color: string; blur: number } | null {
+  return t.vanity ? null : { color: css(alpha(WHITE, 0.5)), blur: Math.max(plateWidth * 0.03, 1.5) };
 }
 
 export interface PackFaceOptions {
@@ -487,16 +507,23 @@ export interface PackFaceOptions {
   hero: HTMLImageElement | null;
   /** False while the bottle is drawn turning on a layer above (the plate stays). */
   drawsHero?: boolean;
+  /**
+   * The front has its bottle window, with or without a bottle in it. Default: when there is a
+   * `hero`. True with no hero is the box whose photo is still on its way: the same box, the
+   * window empty, so nothing on it moves when the bottle arrives.
+   */
+  window?: boolean;
 }
 
 /** Everything about the box that stays still: its three faces, the lid, the band, the print and the seal. */
-export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number, { theme: t, name, hero, drawsHero = true }: PackFaceOptions) {
+export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number, { theme: t, name, hero, drawsHero = true, window: windowed }: PackFaceOptions) {
   const box = new BoxGeometry(W, H);
   const f = box.front;
   const midX = f.x + f.w / 2;
-  // The band sits low under the bottle when there is one, and across the middle behind the
-  // big seal when there isn't.
-  const bandY = f.y + f.h * (hero ? 0.872 : 0.47);
+  const plate = windowed ?? hero !== null;
+  // The band sits low under the bottle window when there is one, and across the middle behind
+  // the big seal when there isn't.
+  const bandY = f.y + f.h * (plate ? 0.872 : 0.47);
   drawBoxBody(ctx, t, box, bandY);
 
   // Security print pressed into the front, below the lid.
@@ -516,11 +543,11 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
 
   drawLidMark(ctx, t, f, f.y + box.lid * 0.5);
 
-  if (hero) drawHeroPlate(ctx, t, drawsHero ? hero : null, hero.naturalWidth, hero.naturalHeight, box);
+  if (plate) drawHeroPlate(ctx, t, drawsHero ? hero : null, hero?.naturalWidth ?? 1, hero?.naturalHeight ?? 1, box);
 
   // The name in the kit's display face and pack-name tracking, in the tier's colour (Ace: holo).
   ctx.fillStyle = css(t.ink);
-  const nameSize = f.w * (hero ? 0.088 : 0.1);
+  const nameSize = f.w * (plate ? 0.088 : 0.1);
   ctx.save();
   if (t.vanity) {
     // Debossed into the blush: a berry shadow under the foil keeps even its palest stop whole.
@@ -528,10 +555,10 @@ export function drawPackFace(ctx: CanvasRenderingContext2D, W: number, H: number
     ctx.shadowOffsetY = nameSize * 0.035;
     ctx.shadowBlur = nameSize * 0.05;
   }
-  centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (hero ? 0.716 : 0.8), DISPLAY, nameSize, nameSize * 0.01, f.w * 0.88, 0.6, t.goldFoil ? (a, b) => gold(ctx, a, b) : t.holo ? (a, b) => holo(ctx, a, b) : t.vanity ? (a, b) => stamped(ctx, t, a, b) : undefined);
+  centredText(ctx, name.toUpperCase(), midX, f.y + f.h * (plate ? 0.716 : 0.8), DISPLAY, nameSize, nameSize * 0.01, f.w * 0.88, 0.6, t.goldFoil ? (a, b) => gold(ctx, a, b) : t.holo ? (a, b) => holo(ctx, a, b) : t.vanity ? (a, b) => stamped(ctx, t, a, b) : undefined);
   ctx.restore();
 
-  const d = f.w * (hero ? 0.22 : 0.46);
+  const d = f.w * (plate ? 0.22 : 0.46);
   drawSealRing(ctx, t, midX, bandY, d);
   drawFoilSeal(ctx, t.numeral, t.foil, t.foilLight, t.stamp, midX, bandY, d, t.holo, t.shade, t.goldFoil ? OPAL_RING : undefined);
 }

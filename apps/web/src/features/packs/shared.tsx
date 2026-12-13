@@ -8,7 +8,11 @@ import { SecondaryButton } from '../../design/components';
 import { OfflineIcon } from '../../design/icons';
 import { ShippingBoxIcon } from '../wallet/icons';
 
-/** BottleArt.swift BottleThumb: the bottle on a small dark tile. */
+/**
+ * BottleArt.swift BottleThumb: the bottle on a small dark tile. While its photo loads, and if it
+ * never comes, the tile is plain: a drawn stand-in that turned into the real bottle a moment
+ * later read as the wrong product (12 Dec 2026 user test, bottles-05).
+ */
 export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; corner?: number; size?: number }) {
   const [ref, near] = useNearScreen<HTMLDivElement>();
   return (
@@ -25,15 +29,18 @@ export function BottleThumb({ item, corner = 8, size = 40 }: { item: ItemCard; c
       }
       aria-hidden="true"
     >
-      {near ? <ItemVisual item={item} className="pk-thumb-visual" /> : null}
+      {near ? <ItemVisual item={item} drawnWhileLoading={false} drawnWhenMissing={false} minWidth={size * THIN_MIN} className="pk-thumb-visual" /> : null}
     </div>
   );
 }
 
+/** The least width of a bottle in its tile, as a share of the tile: a vial is never a hairline. */
+const THIN_MIN = 0.25;
+
 /**
- * True once the element comes within a screen of the viewport (and stays true). A list of a few
- * hundred items (a pack's "Show all") draws only the photos it gets near, not all of them in the
- * frame the list opens.
+ * True once the element comes within two screens of the viewport (and stays true). A list of a
+ * few hundred items (a pack's "Show all") draws only the photos it gets near, not all of them in
+ * the frame the list opens; two screens ahead, a photo is usually in before its row scrolls in.
  */
 function useNearScreen<T extends Element>(): [RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
@@ -48,7 +55,7 @@ function useNearScreen<T extends Element>(): [RefObject<T | null>, boolean] {
           io.disconnect();
         }
       },
-      { rootMargin: '100% 0px' },
+      { rootMargin: '200% 0px' },
     );
     io.observe(el);
     return () => io.disconnect();

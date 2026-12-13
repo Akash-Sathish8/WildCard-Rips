@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ItemCard, PackSummary } from '../api/types';
 import { alpha, css, WHITE } from './color';
-import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, PACK_ASPECT, packArtIsReady, packArtReady } from './drawPack';
+import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, heroRim, PACK_ASPECT, packArtIsReady, packArtReady } from './drawPack';
 import { cachedImage, cx, loadImage, useImage, useReducedMotion, useSize } from './images';
 import { EASE_OUT } from '../design/motion';
 import { prepare, SvgPath } from './paths';
@@ -46,10 +46,18 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
   const [box, size] = useSize<HTMLDivElement>();
   const W = size.w;
   const H = size.w / PACK_ASPECT;
-  const { image: hero, instant } = useImage(front?.imageUrl ?? null);
+  const url = front?.imageUrl ?? null;
+  const { image: hero, missing, instant } = useImage(url);
   const heroUrls = (heroes ?? []).map((i) => i.imageUrl).filter((u): u is string => !!u);
+  // The box has its bottle window from the first frame when a photo is coming: the photo
+  // arriving changes nothing but the bottle (it used to be a second box, with the seal in the
+  // middle and the name lower, cross-fading into this one: 12 Dec 2026 user test, speed-08).
+  const windowed = hero !== null || (url !== null && !missing);
   // Showing several bottles in turn: asked for, more than one to show, and the first one in.
   const cycling = rotatesHero && heroUrls.length > 1 && hero !== null;
+  // The bottle on a layer above the box: while they turn, and one that arrived after the box
+  // was drawn (it fades in alone). A photo already in memory is printed on the box itself.
+  const layered = hero !== null && url !== null && (cycling || !instant);
 
   return (
     <div
@@ -58,13 +66,12 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
       style={style}
       role="img"
       aria-label={`${pack.name} pack`}
+      data-front={hero ? 'bottle' : windowed ? 'window' : 'seal'}
     >
       {W > 0 ? (
         <>
-          {/* The photo arriving: the box with it fades in over the box without it (Motion.fade). */}
-          {hero && !instant ? <PackFace key="plain" theme={theme} name={pack.name} hero={null} drawsHero w={W} h={H} fade={false} /> : null}
-          <PackFace key={hero ? 'hero' : 'plain'} theme={theme} name={pack.name} hero={hero} drawsHero={!cycling} w={W} h={H} fade={!!hero && !instant} />
-          {cycling ? <RotatingHero urls={heroUrls} w={W} h={H} /> : null}
+          <PackFace theme={theme} name={pack.name} hero={hero} drawsHero={!layered} windowed={windowed} w={W} h={H} />
+          {layered ? <RotatingHero theme={theme} urls={cycling ? heroUrls : [url]} arrives={!instant} w={W} h={H} /> : null}
           <Sheen theme={theme} tilt={tilt} sheen={sheen} w={W} h={H} />
         </>
       ) : null}
@@ -72,7 +79,7 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
   );
 }
 
-function PackFace({ theme, name, hero, drawsHero, w, h, fade }: { theme: PackTheme; name: string; hero: HTMLImageElement | null; drawsHero: boolean; w: number; h: number; fade: boolean }) {
+function PackFace({ theme, name, hero, drawsHero, windowed, w, h }: { theme: PackTheme; name: string; hero: HTMLImageElement | null; drawsHero: boolean; windowed: boolean; w: number; h: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // The type is the brand's (Inter Tight, the wordmark), which a canvas only gets once
   // they have loaded: the box is drawn then, never with a stand-in face baked into it.
@@ -89,9 +96,9 @@ function PackFace({ theme, name, hero, drawsHero, w, h, fade }: { theme: PackThe
     const el = canvas.current;
     if (!el || !artReady) return;
     const ctx = prepare(el, w, h);
-    if (ctx) drawPackFace(ctx, w, h, { theme, name, hero, drawsHero });
-  }, [theme, name, hero, drawsHero, w, h, artReady]);
-  return <canvas ref={canvas} className={fade ? 'art-fade-in' : undefined} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h }} aria-hidden="true" />;
+    if (ctx) drawPackFace(ctx, w, h, { theme, name, hero, drawsHero, window: windowed });
+  }, [theme, name, hero, drawsHero, windowed, w, h, artReady]);
+  return <canvas ref={canvas} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h }} aria-hidden="true" />;
 }
 
 /** Where the standing highlight sits for a tilt: it slides across the box and a little down. */
@@ -151,9 +158,11 @@ function Sheen({ theme, tilt, sheen, w, h }: { theme: PackTheme; tilt: { x: numb
 
 /**
  * The window showing the pack's best bottles in turn: each holds for a moment, then the next
- * rises into place. Starts on the best one, the same bottle the still box shows.
+ * rises into place. Starts on the best one, the same bottle the still box shows. With one photo
+ * it is that bottle alone. `arrives`: the first bottle fades into the empty window (its photo
+ * came after the box was drawn); otherwise it is simply there.
  */
-function RotatingHero({ urls, w, h }: { urls: string[]; w: number; h: number }) {
+function RotatingHero({ theme, urls, arrives, w, h }: { theme: PackTheme; urls: string[]; arrives: boolean; w: number; h: number }) {
   const reduced = useReducedMotion();
   // The bottles already in memory, from the first render: the box is redrawn without its bottle
   // the moment this takes over, so the window is never empty for a frame.
@@ -196,9 +205,12 @@ function RotatingHero({ urls, w, h }: { urls: string[]; w: number; h: number }) 
   const r = plate.rect;
   const clip = `path('${archPath({ x: 0, y: 0, w: r.w, h: r.h }, plate.topRadius, plate.bottomRadius, plate.line, new SvgPath()).d}')`;
 
+  // The same rim light the box prints round a still bottle.
+  const rim = heroRim(theme, r.w);
+  const filter = rim ? `drop-shadow(0 0 ${rim.blur.toFixed(2)}px ${rim.color})` : undefined;
   const frame = (img: HTMLImageElement) => {
     const ir = heroImageRect({ x: 0, y: 0, w: r.w, h: r.h }, img.naturalWidth, img.naturalHeight);
-    return { position: 'absolute', left: ir.x, top: ir.y, width: ir.w, height: ir.h, transformOrigin: '50% 100%' } as const;
+    return { position: 'absolute', left: ir.x, top: ir.y, width: ir.w, height: ir.h, transformOrigin: '50% 100%', filter } as const;
   };
 
   return (
@@ -211,7 +223,7 @@ function RotatingHero({ urls, w, h }: { urls: string[]; w: number; h: number }) 
             key={i}
             src={img.src}
             style={{ ...frame(img), zIndex: i === index ? 1 : 0 }}
-            mode={i === index ? (previous === null ? 'still' : 'in') : 'out'}
+            mode={i === index ? (previous === null ? (arrives ? 'arrive' : 'still') : 'in') : 'out'}
             reduced={reduced}
             h={r.h}
           />
@@ -221,11 +233,20 @@ function RotatingHero({ urls, w, h }: { urls: string[]; w: number; h: number }) 
   );
 }
 
-function HeroImage({ src, style, mode, reduced, h }: { src: string; style: CSSProperties; mode: 'still' | 'in' | 'out'; reduced: boolean; h: number }) {
+function HeroImage({ src, style, mode, reduced, h }: { src: string; style: CSSProperties; mode: 'still' | 'arrive' | 'in' | 'out'; reduced: boolean; h: number }) {
   const ref = useRef<HTMLImageElement>(null);
+  // Arriving plays once, when the element appears: a resize doesn't fade the bottle again.
+  const arriving = useRef(mode === 'arrive');
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || mode === 'still') return;
+    if (mode === 'arrive') {
+      if (!arriving.current) return;
+      arriving.current = false;
+      // Motion.fade (200 ms, ease-out): light settling on the bottle, nothing moves.
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+      return;
+    }
     const easing = EASE_OUT;
     const frames: Keyframe[] =
       mode === 'in'

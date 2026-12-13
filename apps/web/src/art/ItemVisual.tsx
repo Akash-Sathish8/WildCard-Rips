@@ -16,6 +16,7 @@ import { isProductKind } from './products/productSpec';
 import { alpha, WHITE } from './color';
 import type { Tilt } from './drawBottle';
 import { cx, useImage, useReducedMotion, useSize } from './images';
+import { fitPhoto } from './fit';
 import { useGlass, type GlassStyle } from './glass/useGlass';
 import { IS_WEBKIT } from '../lib/webkit';
 import { layer, linear, prepare } from './paths';
@@ -29,8 +30,14 @@ export interface ItemVisualProps {
   slosh?: number;
   /** 0…1: how strongly the surface under the bottle mirrors it. */
   reflection?: number;
-  /** Show the drawn bottle while the photo loads (off on the collection's shelves). */
+  /** Show the drawn bottle while the photo loads (off on the collection's shelves and in list tiles). */
   drawnWhileLoading?: boolean;
+  /**
+   * Show the drawn bottle when the photo was asked for and didn't come. Off in list tiles: the
+   * tile stays plain rather than show a generic bottle beside a real name. An item with no photo
+   * at all is always drawn.
+   */
+  drawnWhenMissing?: boolean;
   /** 0…1: a band of light crossing the glass; null = none. */
   glint?: number | null;
   /**
@@ -44,6 +51,8 @@ export interface ItemVisualProps {
    * photo when WebGL2 isn't there.
    */
   glass?: GlassStyle | null;
+  /** Small tiles: the least width (px) a thin cutout is drawn at (see fitPhoto). */
+  minWidth?: number;
   className?: string;
   style?: CSSProperties;
 }
@@ -61,11 +70,11 @@ const ZERO: Tilt = { x: 0, y: 0 };
 /** Longest the drawing waits for its fade-out's end (--dur-snappy, 280 ms, plus a late start). */
 const SWAP_FALLBACK_MS = 600;
 
-export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, glint = null, glintRef, glass = null, className, style }: ItemVisualProps) {
+export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawnWhileLoading = true, drawnWhenMissing = true, glint = null, glintRef, glass = null, minWidth = 0, className, style }: ItemVisualProps) {
   const bottle = isBottle(item);
   const spec = useMemo(() => bottleSpec(item), [item]);
   const { image, missing, instant } = useImage(item.imageUrl);
-  const drawn = !image && (drawnWhileLoading || !item.imageUrl || missing);
+  const drawn = !image && (!item.imageUrl || (missing ? drawnWhenMissing : drawnWhileLoading));
 
   // Keep the drawing on screen while the photo blurs in over it, then let it go.
   const [leaving, setLeaving] = useState(false);
@@ -96,7 +105,7 @@ export function ItemVisual({ item, tilt = ZERO, slosh = 0, reflection = 0, drawn
       ) : null}
       {image ? (
         <div className={`art-layer${instant ? '' : ' art-blur-in'}`}>
-          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} glintRef={glintRef} glass={bottle && !IS_WEBKIT ? glass : null} />
+          <PhotoBottle image={image} tilt={tilt} reflection={reflection} glint={glint} glintRef={glintRef} glass={bottle && !IS_WEBKIT ? glass : null} minWidth={minWidth} />
         </div>
       ) : null}
     </div>
@@ -114,6 +123,7 @@ function PhotoBottle({
   glint,
   glintRef,
   glass,
+  minWidth,
 }: {
   image: HTMLImageElement;
   tilt: Tilt;
@@ -121,6 +131,7 @@ function PhotoBottle({
   glint: number | null;
   glintRef?: Ref<GlintHandle>;
   glass: GlassStyle | null;
+  minWidth: number;
 }) {
   const [box, size] = useSize<HTMLDivElement>();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -129,9 +140,7 @@ function PhotoBottle({
   const glassCanvas = useRef<HTMLCanvasElement>(null);
   const reduced = useReducedMotion();
   // scaledToFit: the largest copy of the photo that fits, standing on the bottom edge.
-  const k = size.w > 0 && size.h > 0 ? Math.min(size.w / image.naturalWidth, size.h / image.naturalHeight) : 0;
-  const w = image.naturalWidth * k;
-  const h = image.naturalHeight * k;
+  const { w, h, left, top } = fitPhoto(size, { w: image.naturalWidth, h: image.naturalHeight }, minWidth);
   const lit = useGlass(glassCanvas, image, { w, h }, glass, tilt, reduced, glint);
 
   useLayoutEffect(() => {
@@ -279,8 +288,8 @@ function PhotoBottle({
       <div
         style={{
           position: 'absolute',
-          left: (size.w - w) / 2,
-          top: size.h - h,
+          left,
+          top,
           width: w,
           height: h,
           transform,

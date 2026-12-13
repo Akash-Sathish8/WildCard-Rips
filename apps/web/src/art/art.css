@@ -73,13 +73,3 @@
     }
   }
 }
-
-/* A fade (Motion.fade) for the pack's photo arriving. */
-@keyframes art-fade-in {
-  from {
-    opacity: 0;
-  }
-}
-.art-fade-in {
-  animation: art-fade-in var(--dur-fade, 200ms) var(--ease-fade, ease-out) both;
-}

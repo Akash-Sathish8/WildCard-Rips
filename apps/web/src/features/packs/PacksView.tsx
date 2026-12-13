@@ -22,6 +22,7 @@ import {
   type RefObject,
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
@@ -38,6 +39,7 @@ import { BottleThumb, ErrorState, NoPacks, loadMessage } from './shared';
 import { packColors, tierClass } from './theme';
 import { loadImage } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
+import { prefetchPackDetails } from './prefetch';
 import { onHome, takeHome } from '../../lib/home';
 import { SHORT_SCREEN, shelfHeight, useSmallViewportHeight } from '../../design/viewport';
 import './packs.css';
@@ -127,6 +129,10 @@ export default function PacksView() {
   const packs = usePacks();
 
   const all = useMemo(() => packs.data?.packs ?? [], [packs.data]);
+  const qc = useQueryClient();
+  // Each pack's page, fetched once the shelf has settled: opening one then draws at once instead
+  // of a black page with a spinner (12 Dec 2026 user test, speed-01).
+  useEffect(() => prefetchPackDetails(qc, all), [qc, all]);
   const tabs = useMemo(() => shelvesFor(packs.data?.categories ?? [], all), [packs.data, all]);
   // The top switch is one tab per shelf (For Him, For Her); a shelf several categories share
   // gets a category row under it (Fragrances, Makeup, Bags). The unisex Vault shelf folds into the

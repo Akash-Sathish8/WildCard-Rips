@@ -9,6 +9,10 @@
    "source": "https://cdn.shopify.com/s/files/1/0875/1513/6299/files/Intense_Man_Bottle-2_copy.jpg",
    "pick": "largest"
   },
+  "calvin-klein-everyone-edt-100": {
+   "source": "https://slimages.macysassets.com/is/image/MCY/products/1/optimized/16336931_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
+   "pick": "largest"
+  },
   "chanel-bleu-de-chanel-edp-100": {
    "same_as": "chanel-bleu-de-chanel-edp-50"
   },
@@ -63,6 +67,10 @@
    "source": "https://cdn.shopify.com/s/files/1/0583/2350/1233/files/OUDFORGREATNESS_MasterProductPackshot_22edba13-5137-48ea-b47b-49f8bb94f161.png",
    "pick": "largest"
   },
+  "issey-miyake-l-eau-d-issey-edp-75": {
+   "source": "https://slimages.macysassets.com/is/image/MCY/products/1/optimized/1646771_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
+   "pick": "largest"
+  },
   "jean-paul-gaultier-le-male-edt-75": {
    "source": "https://medias.jeanpaulgaultier.com/medias/sys_master/images/hfd/hdd/10602973462558/10602973397022/10602973397022.png",
    "pick": "largest"
@@ -70,6 +78,21 @@
   "jean-paul-gaultier-le-male-elixir-parfum-125": {
    "source": "https://slimages.macysassets.com/is/image/MCY/products/2/optimized/25228132_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
    "pick": "largest"
+  },
+  "jimmy-choo-urban-hero-edp-100": {
+   "source": "https://slimages.macysassets.com/is/image/MCY/products/4/optimized/14467244_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
+   "pick": "largest"
+  },
+  "lanvin-eclat-d-arpege-edp-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0270/2635/8370/products/LanvinEclatD_ArpegeEauDeParfumPourFemme-100ml.webp",
+   "pick": "largest",
+   "crop": [
+    0.5,
+    0.05,
+    1,
+    0.95
+   ],
+   "note": "left edge trimmed to mirror the right (the clear box sat behind it)"
   },
   "lattafa-khamrah-edp-100": {
    "source": "https://cdn.shopify.com/s/files/1/0754/4936/8799/files/Khamrah-1_0ffa4f52-30e3-4dea-9399-9bae4b8cb4af.png",
@@ -83,8 +106,44 @@
    "source": "https://hrd-live.cdn.scayle.cloud/images/928a47003eedc37cb1fc66e70200f44b.jpg",
    "pick": "largest"
   },
+  "mancera-instant-crush-edp-120": {
+   "source": "https://images.bloomingdalesassets.com/is/image/BLM/products/6/optimized/10538266_fpx.tif?wid=1600&qlt=100,0&layer=comp&op_sharpen=0&resMode=bilin&op_usm=0.7,1.0,0.5,0&fmt=jpeg&4msn=.jpg",
+   "pick": "largest"
+  },
+  "marc-jacobs-perfect-elixir-edp-10": {
+   "source": "https://images.bloomingdalesassets.com/is/image/BLM/products/5/optimized/14077145_fpx.tif?wid=1600&qlt=100,0&layer=comp&op_sharpen=0&resMode=bilin&op_usm=0.7,1.0,0.5,0&fmt=jpeg&4msn=.jpg",
+   "pick": "largest"
+  },
+  "montale-paris-arabians-tonka-edp-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0248/7274/7092/files/img101-arabianstonkanew_3273_7425x7425_3317a3ed-76e4-4c92-89be-cb862c9d829c.png",
+   "pick": "largest",
+   "crop": [
+    0.2,
+    0.1,
+    0.8,
+    0.835
+   ]
+  },
+  "montblanc-explorer-ultra-blue-edp-4": {
+   "source": "https://i5.walmartimages.com/asr/87ae9602-3b10-4599-bf07-660ab5787f50.5c2ea47d5761349f232411e4a73bcc8a.jpeg?odnHeight=1500&odnWidth=1500&odnBg=ffffff",
+   "pick": "rightmost",
+   "crop": [
+    0.5,
+    0,
+    1,
+    1
+   ]
+  },
   "nautica-voyage-edt-100": {
    "source": "https://slimages.macysassets.com/is/image/MCY/products/6/optimized/220376_fpx.tif?wid=1600&fmt=jpeg&qlt=100",
+   "pick": "largest"
+  },
+  "nishane-hacivat-extrait-100": {
+   "source": "https://images.bloomingdalesassets.com/is/image/BLM/products/3/optimized/11864153_fpx.tif?wid=1600&qlt=100,0&layer=comp&op_sharpen=0&resMode=bilin&op_usm=0.7,1.0,0.5,0&fmt=jpeg&4msn=.jpg",
+   "pick": "largest"
+  },
+  "nishane-hacivat-extrait-15": {
+   "source": "https://images.bloomingdalesassets.com/is/image/BLM/products/3/optimized/11864153_fpx.tif?wid=1600&qlt=100,0&layer=comp&op_sharpen=0&resMode=bilin&op_usm=0.7,1.0,0.5,0&fmt=jpeg&4msn=.jpg",
    "pick": "largest"
   },
   "parfums-de-marly-layton-edp-125": {
@@ -97,6 +156,10 @@
   },
   "prada-luna-rossa-carbon-edt-100": {
    "source": "https://www.sephora.com/productimages/sku/s1918911-main-zoom.jpg?imwidth=1600",
+   "pick": "largest"
+  },
+  "ralph-lauren-polo-blue-parfum-10": {
+   "source": "https://n.nordstrommedia.com/id/sr3/43e9f4e0-df3b-454e-93ae-f7c7dd863dae.jpeg?w=1600",
    "pick": "largest"
   },
   "roja-diaghilev-parfum-100": {
@@ -141,6 +204,10 @@
   },
   "versace-pour-homme-edt-5": {
    "source": "https://i5.walmartimages.com/asr/8fd54680-e4ef-4490-b660-d5828efd3490_1.5161998ec333eab132cefa9a050cf231.jpeg?odnHeight=1500&odnWidth=1500&odnBg=ffffff",
+   "pick": "largest"
+  },
+  "vince-camuto-fiori-edp-100": {
+   "source": "https://cdn.shopify.com/s/files/1/0269/7763/2389/files/vince_Camuto_Fiori.jpg",
    "pick": "largest"
   },
   "xerjoff-erba-pura-edp-100": {

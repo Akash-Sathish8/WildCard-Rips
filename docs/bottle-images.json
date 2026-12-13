@@ -143,7 +143,7 @@
   },
   "armaf-club-de-nuit-milestone-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/armaf-club-de-nuit-milestone-edp-100.webp",
-   "path": "dev/armaf-club-de-nuit-milestone-edp-100.338939be56.webp",
+   "path": "dev/armaf-club-de-nuit-milestone-edp-100.61ec944bb5.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "armaf-club-de-nuit-precieux-1-extrait-10": {
@@ -1741,6 +1741,11 @@
    "path": "dev/calvin-klein-everyone-edt-10.8a0c4a1466.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "calvin-klein-everyone-edt-100": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/calvin-klein-everyone-edt-100.webp",
+   "path": "dev/calvin-klein-everyone-edt-100.743a8b43c1.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "calvin-klein-in2u-edt-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/calvin-klein-in2u-edt-100.webp",
    "path": "dev/calvin-klein-in2u-edt-100.4eb291aa5b.webp",
@@ -1933,7 +1938,7 @@
   },
   "coach-coach-edp-4": {
    "source": "apps/ios/Rip/Resources/BottlesDev/coach-coach-edp-4.webp",
-   "path": "dev/coach-coach-edp-4.7bb42873ee.webp",
+   "path": "dev/coach-coach-edp-4.74ecbc5c6e.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "coach-coach-edp-90": {
@@ -1973,7 +1978,7 @@
   },
   "coach-green-edt-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/coach-green-edt-100.webp",
-   "path": "dev/coach-green-edt-100.03c7ed2992.webp",
+   "path": "dev/coach-green-edt-100.4ae0e9ff20.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "coach-love-edp-90": {
@@ -2043,7 +2048,7 @@
   },
   "creed-spring-flower-edp-75": {
    "source": "apps/ios/Rip/Resources/BottlesDev/creed-spring-flower-edp-75.webp",
-   "path": "dev/creed-spring-flower-edp-75.d551cc2b0a.webp",
+   "path": "dev/creed-spring-flower-edp-75.03e3de3bae.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "cuba-gold-edt-100": {
@@ -2063,7 +2068,7 @@
   },
   "davidoff-cool-water-intense-edp-125": {
    "source": "apps/ios/Rip/Resources/BottlesDev/davidoff-cool-water-intense-edp-125.webp",
-   "path": "dev/davidoff-cool-water-intense-edp-125.77cb433809.webp",
+   "path": "dev/davidoff-cool-water-intense-edp-125.1e54a6aeec.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "dior-fahrenheit-edt-100": {
@@ -2146,24 +2151,9 @@
    "path": "dev/dolce-gabbana-dolce-gabbana-edt-75.e5d0a7330c.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
-  "dolce-gabbana-dolce-garden-edp-1-vial": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/dolce-gabbana-dolce-garden-edp-1-vial.webp",
-   "path": "dev/dolce-gabbana-dolce-garden-edp-1-vial.ec8bc187d2.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
   "dolce-gabbana-dolce-garden-edp-75": {
    "source": "apps/ios/Rip/Resources/BottlesDev/dolce-gabbana-dolce-garden-edp-75.webp",
    "path": "dev/dolce-gabbana-dolce-garden-edp-75.bda24fdfbd.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
-  "dolce-gabbana-dolce-lily-edt-1-vial": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/dolce-gabbana-dolce-lily-edt-1-vial.webp",
-   "path": "dev/dolce-gabbana-dolce-lily-edt-1-vial.7258e9b7c6.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
-  "dolce-gabbana-dolce-rose-edt-1-vial": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/dolce-gabbana-dolce-rose-edt-1-vial.webp",
-   "path": "dev/dolce-gabbana-dolce-rose-edt-1-vial.866e5ff6c0.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "dolce-gabbana-intenso-edp-75": {
@@ -2201,19 +2191,9 @@
    "path": "dev/dolce-gabbana-the-one-edp-75.06fd3551b2.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
-  "dolce-gabbana-the-one-gold-edp-1-vial": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/dolce-gabbana-the-one-gold-edp-1-vial.webp",
-   "path": "dev/dolce-gabbana-the-one-gold-edp-1-vial.9605e1b638.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
   "dolce-gabbana-the-one-gold-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/dolce-gabbana-the-one-gold-edp-100.webp",
    "path": "dev/dolce-gabbana-the-one-gold-edp-100.117cef4e3f.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
-  "dolce-gabbana-the-one-intense-edp-1-vial": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/dolce-gabbana-the-one-intense-edp-1-vial.webp",
-   "path": "dev/dolce-gabbana-the-one-intense-edp-1-vial.bde574716b.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "dolce-gabbana-the-one-intense-edp-100": {
@@ -2493,7 +2473,7 @@
   },
   "givenchy-gentleman-reserve-privee-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/givenchy-gentleman-reserve-privee-edp-100.webp",
-   "path": "dev/givenchy-gentleman-reserve-privee-edp-100.91d59c878e.webp",
+   "path": "dev/givenchy-gentleman-reserve-privee-edp-100.d4cfeaa17f.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "givenchy-hot-couture-by-edp-100": {
@@ -2503,7 +2483,7 @@
   },
   "givenchy-irresistible-edp-77": {
    "source": "apps/ios/Rip/Resources/BottlesDev/givenchy-irresistible-edp-77.webp",
-   "path": "dev/givenchy-irresistible-edp-77.b768f06c63.webp",
+   "path": "dev/givenchy-irresistible-edp-77.d4b95742ce.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "givenchy-l-interdit-edp-100": {
@@ -3718,7 +3698,7 @@
   },
   "hugo-boss-boss-bottled-parfum-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/hugo-boss-boss-bottled-parfum-100.webp",
-   "path": "dev/hugo-boss-boss-bottled-parfum-100.d7ac4288dc.webp",
+   "path": "dev/hugo-boss-boss-bottled-parfum-100.931c4618de.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "hugo-boss-boss-edt-100": {
@@ -3771,6 +3751,11 @@
    "path": "dev/issey-miyake-a-drop-d-issey-edp-90.a523ec286d.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "issey-miyake-l-eau-d-issey-edp-75": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/issey-miyake-l-eau-d-issey-edp-75.webp",
+   "path": "dev/issey-miyake-l-eau-d-issey-edp-75.2a38a5227c.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "issey-miyake-l-eau-d-issey-edt-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/issey-miyake-l-eau-d-issey-edt-100.webp",
    "path": "dev/issey-miyake-l-eau-d-issey-edt-100.317a6cdbbb.webp",
@@ -3796,14 +3781,9 @@
    "path": "dev/jean-paul-gaultier-elixir-parfum-75.0cff574d93.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
-  "jean-paul-gaultier-jean-paul-gaultier-edt-100": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/jean-paul-gaultier-jean-paul-gaultier-edt-100.webp",
-   "path": "dev/jean-paul-gaultier-jean-paul-gaultier-edt-100.0db81471cf.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
   "jean-paul-gaultier-jean-paul-gaultier-edt-15": {
    "source": "apps/ios/Rip/Resources/BottlesDev/jean-paul-gaultier-jean-paul-gaultier-edt-15.webp",
-   "path": "dev/jean-paul-gaultier-jean-paul-gaultier-edt-15.0db81471cf.webp",
+   "path": "dev/jean-paul-gaultier-jean-paul-gaultier-edt-15.d42356a458.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "jean-paul-gaultier-la-belle-edp-100": {
@@ -3849,6 +3829,11 @@
   "jean-paul-gaultier-scandal-pour-homme-edt-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/jean-paul-gaultier-scandal-pour-homme-edt-100.webp",
    "path": "dev/jean-paul-gaultier-scandal-pour-homme-edt-100.5c10330e03.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "jean-paul-gaultier-ultra-male-edt-125": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/jean-paul-gaultier-ultra-male-edt-125.webp",
+   "path": "dev/jean-paul-gaultier-ultra-male-edt-125.c6a22b7480.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "jennifer-lopez-live-edp-100": {
@@ -3981,11 +3966,6 @@
    "path": "dev/jimmy-choo-jimmy-choo-edt-100.8652bf5e54.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
-  "jimmy-choo-jimmy-choo-edt-2-vial": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/jimmy-choo-jimmy-choo-edt-2-vial.webp",
-   "path": "dev/jimmy-choo-jimmy-choo-edt-2-vial.c8e2ff5d78.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
   "jimmy-choo-l-eau-edt-4": {
    "source": "apps/ios/Rip/Resources/BottlesDev/jimmy-choo-l-eau-edt-4.webp",
    "path": "dev/jimmy-choo-l-eau-edt-4.b4ca90aadd.webp",
@@ -4011,6 +3991,11 @@
    "path": "dev/jimmy-choo-rose-passion-edp-4.026ec007a6.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "jimmy-choo-urban-hero-edp-100": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/jimmy-choo-urban-hero-edp-100.webp",
+   "path": "dev/jimmy-choo-urban-hero-edp-100.0fe2346d8f.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "jo-malone-english-pear-freesia-cologne-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/jo-malone-english-pear-freesia-cologne-100.webp",
    "path": "dev/jo-malone-english-pear-freesia-cologne-100.7c24f5fe15.webp",
@@ -4029,6 +4014,11 @@
   "jo-malone-wood-sage-sea-salt-cologne-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/jo-malone-wood-sage-sea-salt-cologne-100.webp",
    "path": "dev/jo-malone-wood-sage-sea-salt-cologne-100.58fb4a32fa.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "jo-milano-game-of-spades-full-house-parfum-10": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/jo-milano-game-of-spades-full-house-parfum-10.webp",
+   "path": "dev/jo-milano-game-of-spades-full-house-parfum-10.4683348272.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "jo-milano-game-of-spades-full-house-parfum-100": {
@@ -4123,7 +4113,7 @@
   },
   "kate-spade-new-york-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/kate-spade-new-york-edp-100.webp",
-   "path": "dev/kate-spade-new-york-edp-100.8bf8041fbe.webp",
+   "path": "dev/kate-spade-new-york-edp-100.afa5979d5a.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "kenneth-cole-mankind-edt-100": {
@@ -4238,12 +4228,12 @@
   },
   "lanvin-eclat-d-arpege-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/lanvin-eclat-d-arpege-edp-100.webp",
-   "path": "dev/lanvin-eclat-d-arpege-edp-100.91b3e50869.webp",
+   "path": "dev/lanvin-eclat-d-arpege-edp-100.18c8b508ea.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "lanvin-eclat-d-arpege-edp-4": {
    "source": "apps/ios/Rip/Resources/BottlesDev/lanvin-eclat-d-arpege-edp-4.webp",
-   "path": "dev/lanvin-eclat-d-arpege-edp-4.91b3e50869.webp",
+   "path": "dev/lanvin-eclat-d-arpege-edp-4.a4a0203707.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "lattafa-asad-edp-100": {
@@ -4946,9 +4936,14 @@
    "path": "dev/liz-claiborne-curve-cologne-200.2b4ebe6406.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "loewe-7-cobalt-edp-100": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/loewe-7-cobalt-edp-100.webp",
+   "path": "dev/loewe-7-cobalt-edp-100.7ba8de98ed.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "lolita-lempicka-le-parfum-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/lolita-lempicka-le-parfum-edp-100.webp",
-   "path": "dev/lolita-lempicka-le-parfum-edp-100.1dd9b34080.webp",
+   "path": "dev/lolita-lempicka-le-parfum-edp-100.dc461bd102.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "lolita-lempicka-le-parfum-edp-15": {
@@ -6313,12 +6308,17 @@
   },
   "mancera-cedrat-boise-intense-extrait-120": {
    "source": "apps/ios/Rip/Resources/BottlesDev/mancera-cedrat-boise-intense-extrait-120.webp",
-   "path": "dev/mancera-cedrat-boise-intense-extrait-120.6ec43d103e.webp",
+   "path": "dev/mancera-cedrat-boise-intense-extrait-120.95be3daa90.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "mancera-french-riviera-edp-120": {
    "source": "apps/ios/Rip/Resources/BottlesDev/mancera-french-riviera-edp-120.webp",
-   "path": "dev/mancera-french-riviera-edp-120.5c3468a0b7.webp",
+   "path": "dev/mancera-french-riviera-edp-120.cd73607d03.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "mancera-instant-crush-edp-120": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/mancera-instant-crush-edp-120.webp",
+   "path": "dev/mancera-instant-crush-edp-120.c829a55fc3.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "mancera-roses-vanille-edp-120": {
@@ -6368,7 +6368,7 @@
   },
   "marc-jacobs-honey-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/marc-jacobs-honey-edp-100.webp",
-   "path": "dev/marc-jacobs-honey-edp-100.1120c091d9.webp",
+   "path": "dev/marc-jacobs-honey-edp-100.3e71838a59.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "marc-jacobs-perfect-edp-10": {
@@ -6384,6 +6384,11 @@
   "marc-jacobs-perfect-edt-10": {
    "source": "apps/ios/Rip/Resources/BottlesDev/marc-jacobs-perfect-edt-10.webp",
    "path": "dev/marc-jacobs-perfect-edt-10.afab063064.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "marc-jacobs-perfect-elixir-edp-10": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/marc-jacobs-perfect-elixir-edp-10.webp",
+   "path": "dev/marc-jacobs-perfect-elixir-edp-10.53ca9d62be.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "marc-jacobs-perfect-elixir-edp-100": {
@@ -6438,12 +6443,17 @@
   },
   "missoni-missoni-edp-5": {
    "source": "apps/ios/Rip/Resources/BottlesDev/missoni-missoni-edp-5.webp",
-   "path": "dev/missoni-missoni-edp-5.b2103c6dd2.webp",
+   "path": "dev/missoni-missoni-edp-5.a046364e2b.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "missoni-missoni-edt-5": {
    "source": "apps/ios/Rip/Resources/BottlesDev/missoni-missoni-edt-5.webp",
    "path": "dev/missoni-missoni-edt-5.2babc26072.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "montale-paris-arabians-tonka-edp-100": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/montale-paris-arabians-tonka-edp-100.webp",
+   "path": "dev/montale-paris-arabians-tonka-edp-100.2b9b77c057.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "montale-paris-chocolate-greedy-edp-100": {
@@ -6469,6 +6479,11 @@
   "montblanc-explorer-platinum-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/montblanc-explorer-platinum-edp-100.webp",
    "path": "dev/montblanc-explorer-platinum-edp-100.683b39076f.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "montblanc-explorer-ultra-blue-edp-4": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/montblanc-explorer-ultra-blue-edp-4.webp",
+   "path": "dev/montblanc-explorer-ultra-blue-edp-4.3adb060840.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "montblanc-individuel-edt-75": {
@@ -6538,12 +6553,12 @@
   },
   "moschino-toy-2-bubble-gum-edt-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/moschino-toy-2-bubble-gum-edt-100.webp",
-   "path": "dev/moschino-toy-2-bubble-gum-edt-100.418fe124f3.webp",
+   "path": "dev/moschino-toy-2-bubble-gum-edt-100.dc3fdcce23.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "moschino-toy-2-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/moschino-toy-2-edp-100.webp",
-   "path": "dev/moschino-toy-2-edp-100.99c4f2a309.webp",
+   "path": "dev/moschino-toy-2-edp-100.a34f2cb22d.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "moschino-toy-2-edp-5": {
@@ -6588,7 +6603,7 @@
   },
   "narciso-rodriguez-musc-noir-rose-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/narciso-rodriguez-musc-noir-rose-edp-100.webp",
-   "path": "dev/narciso-rodriguez-musc-noir-rose-edp-100.0ceb1bb044.webp",
+   "path": "dev/narciso-rodriguez-musc-noir-rose-edp-100.a95156f738.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "narciso-rodriguez-narciso-rodriguez-edp-100": {
@@ -6621,6 +6636,16 @@
    "path": "dev/nishane-ani-extrait-100.544b989070.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "nishane-hacivat-extrait-100": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/nishane-hacivat-extrait-100.webp",
+   "path": "dev/nishane-hacivat-extrait-100.53af42e4ad.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "nishane-hacivat-extrait-15": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/nishane-hacivat-extrait-15.webp",
+   "path": "dev/nishane-hacivat-extrait-15.53af42e4ad.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "nishane-wulong-cha-extrait-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/nishane-wulong-cha-extrait-100.webp",
    "path": "dev/nishane-wulong-cha-extrait-100.53acdd9f77.webp",
@@ -6633,7 +6658,7 @@
   },
   "orientica-royal-amber-edp-80": {
    "source": "apps/ios/Rip/Resources/BottlesDev/orientica-royal-amber-edp-80.webp",
-   "path": "dev/orientica-royal-amber-edp-80.88e93278da.webp",
+   "path": "dev/orientica-royal-amber-edp-80.f176e2b7e4.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "oscar-de-la-renta-oscar-edt-100": {
@@ -6673,7 +6698,7 @@
   },
   "parfums-de-marly-herod-edp-75": {
    "source": "apps/ios/Rip/Resources/BottlesDev/parfums-de-marly-herod-edp-75.webp",
-   "path": "dev/parfums-de-marly-herod-edp-75.5280258206.webp",
+   "path": "dev/parfums-de-marly-herod-edp-75.0de11b2959.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "parfums-de-marly-layton-edp-75": {
@@ -6709,16 +6734,6 @@
   "paris-hilton-heiress-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/paris-hilton-heiress-edp-100.webp",
    "path": "dev/paris-hilton-heiress-edp-100.5323e32ef9.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
-  "philosophy-amazing-grace-edt-120": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/philosophy-amazing-grace-edt-120.webp",
-   "path": "dev/philosophy-amazing-grace-edt-120.d13f0b503c.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
-  "philosophy-amazing-grace-edt-15": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/philosophy-amazing-grace-edt-15.webp",
-   "path": "dev/philosophy-amazing-grace-edt-15.d13f0b503c.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "philosophy-amazing-grace-intense-edp-120": {
@@ -6774,11 +6789,6 @@
   "prada-luna-rossa-ocean-edt-10": {
    "source": "apps/ios/Rip/Resources/BottlesDev/prada-luna-rossa-ocean-edt-10.webp",
    "path": "dev/prada-luna-rossa-ocean-edt-10.55b966dd98.webp",
-   "credit": "Placeholder image, not licensed. Replace before launch."
-  },
-  "prada-luna-rossa-ocean-parfum-1-vial": {
-   "source": "apps/ios/Rip/Resources/BottlesDev/prada-luna-rossa-ocean-parfum-1-vial.webp",
-   "path": "dev/prada-luna-rossa-ocean-parfum-1-vial.fc64537105.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "prada-luna-rossa-ocean-parfum-10": {
@@ -6888,7 +6898,12 @@
   },
   "ralph-lauren-polo-blue-edt-125": {
    "source": "apps/ios/Rip/Resources/BottlesDev/ralph-lauren-polo-blue-edt-125.webp",
-   "path": "dev/ralph-lauren-polo-blue-edt-125.8647bf8d51.webp",
+   "path": "dev/ralph-lauren-polo-blue-edt-125.0afc00410c.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "ralph-lauren-polo-blue-parfum-10": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/ralph-lauren-polo-blue-parfum-10.webp",
+   "path": "dev/ralph-lauren-polo-blue-parfum-10.73f47b406a.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "ralph-lauren-polo-edt-120": {
@@ -6908,7 +6923,7 @@
   },
   "ralph-lauren-polo-sport-edt-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/ralph-lauren-polo-sport-edt-100.webp",
-   "path": "dev/ralph-lauren-polo-sport-edt-100.2d583169f1.webp",
+   "path": "dev/ralph-lauren-polo-sport-edt-100.8aef62817d.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "ralph-lauren-ralph-edt-100": {
@@ -6948,7 +6963,7 @@
   },
   "roja-dove-roja-amber-aoud-parfum-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/roja-dove-roja-amber-aoud-parfum-100.webp",
-   "path": "dev/roja-dove-roja-amber-aoud-parfum-100.ceaa1649a2.webp",
+   "path": "dev/roja-dove-roja-amber-aoud-parfum-100.a64914384b.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "sabrina-carpenter-sweet-tooth-edp-75": {
@@ -7171,6 +7186,11 @@
    "path": "dev/tiffany-love-edp-90.d633399103.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "tiffany-love-edt-90": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tiffany-love-edt-90.webp",
+   "path": "dev/tiffany-love-edt-90.a67e74a675.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "tiziana-terenzi-cassiopea-extrait-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tiziana-terenzi-cassiopea-extrait-100.webp",
    "path": "dev/tiziana-terenzi-cassiopea-extrait-100.719017efe3.webp",
@@ -7388,7 +7408,7 @@
   },
   "versace-yellow-diamond-edt-90": {
    "source": "apps/ios/Rip/Resources/BottlesDev/versace-yellow-diamond-edt-90.webp",
-   "path": "dev/versace-yellow-diamond-edt-90.bfa62dc6d9.webp",
+   "path": "dev/versace-yellow-diamond-edt-90.50c39fc5d7.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "victorinox-swiss-army-edt-100": {
@@ -7434,6 +7454,11 @@
   "vince-camuto-amore-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/vince-camuto-amore-edp-100.webp",
    "path": "dev/vince-camuto-amore-edp-100.1e8786f7db.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
+  "vince-camuto-fiori-edp-100": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/vince-camuto-fiori-edp-100.webp",
+   "path": "dev/vince-camuto-fiori-edp-100.d3d7b1fb45.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "vince-camuto-homme-edt-100": {
@@ -7956,6 +7981,11 @@
    "path": "dev/xerjoff-1861-naxos-edp-100.c5bdcf7b9c.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "xerjoff-alexandria-ii-parfum-100": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/xerjoff-alexandria-ii-parfum-100.webp",
+   "path": "dev/xerjoff-alexandria-ii-parfum-100.d763b788d5.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "xerjoff-casamorati-lira-edp-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/xerjoff-casamorati-lira-edp-100.webp",
    "path": "dev/xerjoff-casamorati-lira-edp-100.f78bffc8d8.webp",
@@ -8026,6 +8056,11 @@
    "path": "dev/yves-saint-laurent-libre-le-parfum-edp-90.f2707da015.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "yves-saint-laurent-mon-paris-edp-90": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/yves-saint-laurent-mon-paris-edp-90.webp",
+   "path": "dev/yves-saint-laurent-mon-paris-edp-90.de49c16147.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "yves-saint-laurent-mon-paris-intensement-ysl-edp-90": {
    "source": "apps/ios/Rip/Resources/BottlesDev/yves-saint-laurent-mon-paris-intensement-ysl-edp-90.webp",
    "path": "dev/yves-saint-laurent-mon-paris-intensement-ysl-edp-90.e4ef5d8d70.webp",
@@ -8038,7 +8073,7 @@
   },
   "yves-saint-laurent-rive-gauche-edt-100": {
    "source": "apps/ios/Rip/Resources/BottlesDev/yves-saint-laurent-rive-gauche-edt-100.webp",
-   "path": "dev/yves-saint-laurent-rive-gauche-edt-100.6381d6a279.webp",
+   "path": "dev/yves-saint-laurent-rive-gauche-edt-100.6e5d3cfec9.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "yves-saint-laurent-y-edp-100": {

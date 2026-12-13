@@ -860,3 +860,7 @@ yves-saint-laurent-y-intense-edp-8	FragranceNet travel-spray decant (not the bra
 yves-saint-laurent-y-parfum-10	not on FragranceNet's product pages now (SKU 517756)
 yves-saint-laurent-y-parfum-100	not on FragranceNet's product pages now (SKU 390954)
 zadig-voltaire-this-is-her-edp-8	FragranceNet travel-spray decant (not the brand's own bottle)
+# Taken out on 2026-12-12 (user test): no correct photo.
+jean-paul-gaultier-jean-paul-gaultier-edt-100	FragranceNet's photo for this SKU (498719) is a Pride edition bottle; the catalog names the standard one
+philosophy-amazing-grace-edt-120	FragranceNet's photo for this SKU (168476) is a holiday edition labelled eau de parfum; the catalog says EDT
+philosophy-amazing-grace-edt-15	no photo of its own (FragranceNet has none for SKU 218115)

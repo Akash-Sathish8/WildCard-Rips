@@ -135,6 +135,8 @@ describe('API main flow', () => {
 
     const detail = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) });
     expect(detail.json().odds).toHaveLength(6);
+    // The page leads with the same bottles the shelf showed for this pack.
+    expect(detail.json().topItems).toEqual(summary.topItems);
     expect(detail.json().odds[0]).toMatchObject({ rarity: 'epic', weight: 1, probabilityPpm: 166_666 });
     expect(detail.json().fairness.serverSeedHash).toBe(me.json().fairness.serverSeedHash);
     // Volatility: this pool only has Classic odds, so Steady and Wild aren't offered yet.

@@ -211,6 +211,14 @@ describe('pack showcase', () => {
     const elsewhere = new Set(['Wulong Cha', 'Mojave Ghost']);
     expect(showcase(pool as never, elsewhere).map((r) => r.title)).toEqual(['Libre', 'Mon Paris', 'Wulong Cha']);
   });
+
+  it('lists a fragrance once though the pool has two sizes of it: the most valuable', () => {
+    const pool = [row('Profondo EDP 15 ml', 7100n), row('Profondo Parfum 10 ml', 6300n), row('Eros EDT 5 ml', 4800n), row('Sauvage EDT 10 ml', 4000n)];
+    const nameOf = (r: { title: string }) => r.title.split(' ')[0]!;
+    expect(showcase(pool as never, new Set(), 3, nameOf as never).map((r) => r.title)).toEqual(['Profondo EDP 15 ml', 'Eros EDT 5 ml', 'Sauvage EDT 10 ml']);
+    // Also across the split: the dearer size is shared with another shelf, the cheaper isn't.
+    expect(showcase(pool as never, new Set(['Profondo EDP 15 ml']), 3, nameOf as never).map((r) => r.title)).toEqual(['Eros EDT 5 ml', 'Sauvage EDT 10 ml', 'Profondo EDP 15 ml']);
+  });
 });
 
 describe('wallet rows', () => {

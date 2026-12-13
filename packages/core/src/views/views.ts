@@ -235,26 +235,46 @@ function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): { rarity: Rarity
  * product (a pool holds several copies of a bottle), led by the items only this shelf has, so
  * For Him and For Her don't show the same unisex bottles side by side.
  * `elsewhere` holds the titles found on the category's other shelves.
+ *
+ * "One per product" is by the name a player reads (`nameOf`: brand and name, without the size or
+ * concentration): two sizes of one fragrance are two titles but showed as the same name twice
+ * (12/12 user test: "Acqua Di Gio Profondo" listed twice under Deuce). The most valuable one stays.
  */
-export function showcase(pool: PoolRow[], elsewhere: ReadonlySet<string> = new Set(), count = 3): PoolRow[] {
+export function showcase(
+  pool: PoolRow[],
+  elsewhere: ReadonlySet<string> = new Set(),
+  count = 3,
+  nameOf: (row: PoolRow) => string = (row) => row.title,
+): PoolRow[] {
   const byValue = [...pool].sort((a, b) => ((b.fmvCents ?? 0n) > (a.fmvCents ?? 0n) ? 1 : (b.fmvCents ?? 0n) < (a.fmvCents ?? 0n) ? -1 : 0));
-  const distinct: PoolRow[] = [];
+  const own: PoolRow[] = [];
+  const shared: PoolRow[] = [];
   const seen = new Set<string>();
   for (const row of byValue) {
-    if (seen.has(row.title)) continue;
-    seen.add(row.title);
-    distinct.push(row);
+    // Enough of this shelf's own: nothing further down can change the answer.
+    if (own.length >= count) break;
+    const name = nameOf(row);
+    if (seen.has(name)) continue;
+    seen.add(name);
+    (elsewhere.has(row.title) ? shared : own).push(row);
   }
-  const own = distinct.filter((r) => !elsewhere.has(r.title));
-  const shared = distinct.filter((r) => elsewhere.has(r.title));
   return [...own, ...shared].slice(0, count);
+}
+
+/** What a player reads as "which product this is": the category's brand and name, else the title. */
+function productName(ctx: CoreContext, row: PoolRow): string {
+  if (!ctx.registry.has(row.categoryId)) return row.title;
+  const plugin = ctx.registry.get(row.categoryId);
+  const parsed = plugin.itemSchema.safeParse(row.attributes);
+  const display = parsed.success && plugin.presentItem ? plugin.presentItem(parsed.data).display : undefined;
+  return display?.brand && display.name ? `${display.brand}|${display.name}`.toLowerCase() : row.title;
 }
 
 function summarize(ctx: CoreContext, pack: PackRow, pool: PoolRow[], elsewhere?: ReadonlySet<string>): PackSummaryDto {
   const entries: EvEntry[] = pool.map((p) => ({ itemId: p.itemId, weight: p.weight, fmvCents: p.fmvCents }));
   const ev = expectedValue(entries);
   const evRatioBps = ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0;
-  const top = showcase(pool, elsewhere);
+  const top = showcase(pool, elsewhere, 3, (row) => productName(ctx, row));
   return {
     id: pack.id,
     slug: pack.slug,
@@ -401,7 +421,12 @@ async function computePackDetailBase(ctx: CoreContext, packId: string): Promise<
   const [pack] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
   if (!pack || (pack.status !== 'active' && pack.status !== 'paused')) return null;
   const pool = (await loadPools(ctx.db, [pack.id])).get(pack.id) ?? [];
-  const summary = summarize(ctx, pack, pool);
+  // The shelf's showcase, not one worked out again here: which bottles lead depends on the
+  // category's other shelves, which only the list has loaded. Built separately, the page's top
+  // bottles (and the bottle in the box) differed from the shelf's in 7 of 8 packs (12/12 user
+  // test, speed-09): the box changed bottle as the page arrived.
+  const listed = (await allPackSummaries(ctx)).find((s) => s.summary.id === pack.id)?.summary;
+  const summary = { ...summarize(ctx, pack, pool), ...(listed ? { topItems: listed.topItems } : {}) };
   const { totalWeight, rows } = oddsFor(pool);
   const levelPools = Object.fromEntries(VOLATILITIES.map((level) => [level, poolAt(pool, level)])) as Record<Volatility, PoolRow[] | null>;
   const levelRows = Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? oddsFor(levelPools[level]).rows : null])) as Record<Volatility, { probabilityPpm: number }[] | null>;

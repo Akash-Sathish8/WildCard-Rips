@@ -22,12 +22,15 @@ export function loadImage(url: string): Promise<HTMLImageElement | null> {
     const img = new Image();
     img.decoding = 'async';
     img.src = url;
-    // Decoded off the main thread when decode() answers; but WebKit's decode() sometimes never
-    // settles for a photo that loads fine (several at once, from its cache), and the row stayed
-    // drawn or empty for good (12 Dec 2026 user test, bottles-05: "about 1 in 10 rows arrives
-    // with no photo at all"). Whichever comes first: decoded, or loaded (drawn, it decodes then).
-    const ok = await Promise.race([img.decode().then(() => true, () => loaded(img)), loaded(img)]);
-    if (!ok || !img.naturalWidth || !img.naturalHeight) return null;
+    // Decoded off the main thread: drawn to a canvas before that, WebKit paints nothing for an
+    // async-decoding image (a blank tile). If decode() fails, or hasn't answered 3 s after the
+    // photo loaded, the photo is used anyway, set to decode when drawn.
+    const ok = await Promise.race([img.decode().then(() => true, () => false), loaded(img).then((l) => (l ? wait(GRACE_MS).then(() => null) : false))]);
+    if (ok !== true) {
+      if (!(await loaded(img))) return null;
+      img.decoding = 'sync';
+    }
+    if (!img.naturalWidth || !img.naturalHeight) return null;
     if (memory.size >= LIMIT) memory.delete(memory.keys().next().value!);
     memory.set(url, img);
     return img;
@@ -36,6 +39,10 @@ export function loadImage(url: string): Promise<HTMLImageElement | null> {
   void task.finally(() => inFlight.delete(url));
   return task;
 }
+
+/** How long a loaded photo waits for decode() before it is used undecoded. */
+const GRACE_MS = 3000;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** True once the image has loaded with pixels, false if it failed (or nothing came in 10 s). */
 function loaded(img: HTMLImageElement): Promise<boolean> {

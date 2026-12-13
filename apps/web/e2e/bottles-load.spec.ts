@@ -9,12 +9,17 @@
  * The seeded items have no photos (the apps draw them), so the test gives them photo addresses
  * and answers those itself, when it chooses.
  */
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { API_PORT } from './env';
+import { API_PORT, WEB_URL } from './env';
 
-const PHOTOS = 'https://img.ripwildcard.com/bottles/e2e/';
+/** Served by the test from the page's own origin, so a canvas the photo is drawn on can be read. */
+const PHOTOS = `${WEB_URL}/__e2e_photos/`;
 /** A 24x48 cutout: a plain block standing on the bottom edge. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAwCAYAAAALiLqjAAAAQElEQVR42u3PsRUAEBBEQdSnAnUoQx0q0B8xKbL54QU770KQFM/DaGXeDObat830+wMAAAAAAAAAAAAAAADetQBwUgRQ9b3RlAAAAABJRU5ErkJggg==', 'base64');
+
+/** A real catalog cutout (WebP, 400x640): big enough that it loads before it has decoded. */
+const REAL = readFileSync(new URL('./fixtures/bottle.webp', import.meta.url));
 
 /** A 12x120 cutout: a sample vial's shape (1:10). */
 const VIAL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAB4CAYAAADGxhMwAAAAbklEQVR4nO3LoQHAMBDDwI8GKs7+KLgLpdRQ5T4srZmZc947wt7PYn6ig4CJUgcDVYUOBqoKHQxUFToYqCp0MFBV6GCgqtDBQFWhg4GqQgcDVYUOBqoKHQxUFToYqCp0MFBV6GCgqtDBQFWhwwgfjloE8Jiur7UAAAAASUVORK5CYII=', 'base64');
@@ -31,6 +36,22 @@ interface PackBody {
 test.beforeEach(() => {
   test.skip(!test.info().project.name.endsWith('-phone'), 'phone first');
 });
+
+/** How many of the first six pool tiles have a photo painted on them (not only the light over it). */
+async function paintedTiles(page: Page): Promise<number> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.pk-pool-list .pk-thumb')].slice(0, 6).filter((tile) => {
+      const canvas = tile.querySelector<HTMLCanvasElement>('.art-layer canvas');
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx || !canvas.width) return false;
+      const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      // The photo is opaque; the light drawn over it is a faint white (alpha under 0.25).
+      let solid = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i]! > 200) solid++;
+      return solid > 20;
+    }).length,
+  );
+}
 
 /** Every item the pack endpoints return gets a photo address of its own. */
 async function givePhotos(page: Page): Promise<void> {
@@ -115,6 +136,9 @@ test('pool rows: a plain tile while the photo loads, then the photo; never a dra
   await photos.release();
   await expect(tiles.locator('.art-layer canvas').first()).toBeVisible();
   await expect.poll(() => tiles.locator('.art-layer').count()).toBe(6);
+  // And the photo is really on them: WebKit paints nothing for an image drawn before it has
+  // decoded (blank tiles in Safari, 12 Dec 2026, live).
+  await expect.poll(() => paintedTiles(page), 'tiles showing the photo').toBe(6);
 });
 
 test('pool rows: a photo that never comes leaves the tile plain', async ({ page }) => {
@@ -166,4 +190,14 @@ test('a vial is never a hairline in its tile', async ({ page }) => {
   expect(photoBox!.width).toBeGreaterThanOrEqual(tileBox!.width * 0.25 - 0.5);
   expect(photoBox!.y).toBeGreaterThanOrEqual(tileBox!.y);
   expect(photoBox!.y - tileBox!.y).toBeLessThan(8);
+});
+
+test('pool rows: a real photo is painted on its tile, in every engine', async ({ page }) => {
+  // In WebKit a photo drawn after it loaded but before it decoded painted nothing: blank tiles
+  // in Safari (live, 12 Dec 2026).
+  await givePhotos(page);
+  await page.route(`${PHOTOS}**`, (route) => route.fulfill({ status: 200, contentType: 'image/webp', body: REAL }));
+  await page.goto('/packs/minis');
+  await expect(page.locator('.pk-pool-list > li')).toHaveCount(6);
+  await expect.poll(() => paintedTiles(page), 'tiles showing the photo').toBe(6);
 });

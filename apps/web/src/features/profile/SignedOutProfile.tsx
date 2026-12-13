@@ -1,19 +1,31 @@
 /** Profile while signed out: Sign in, How it works (the tour sign-up no longer shows) and the policies. */
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { lazyRetry } from '../../app/recovery';
 import { Sheet } from '../../design/components';
 import { SignedOutPanel } from '../auth/AccountGate';
 import { LINKS } from '../auth/links';
-import { HowItWorks } from '../onboarding/HowItWorks';
+
+// Its own chunk (it carries the vault animation): the screen draws without waiting for it, and
+// the tap that opens it starts the fetch (12 Dec 2026 user test, speed-03).
+const HowItWorks = lazyRetry(() => import('../onboarding/HowItWorks').then((m) => ({ default: m.HowItWorks })));
 import '../onboarding/onboarding.css';
 import './profile.css';
 
 export default function SignedOutProfile() {
   const [showHowItWorks, setShowHowItWorks] = useState(false);
+  const [opened, setOpened] = useState(false);
   const close = () => setShowHowItWorks(false);
   return (
     <SignedOutPanel title="Profile" line="Sign in to see your account.">
       <nav className="signed-out-links" aria-label="More">
-        <button type="button" onClick={() => setShowHowItWorks(true)}>
+        <button
+          type="button"
+          onPointerDown={() => void HowItWorks.preload()}
+          onClick={() => {
+            setOpened(true);
+            setShowHowItWorks(true);
+          }}
+        >
           How it works
         </button>
         <a href={LINKS.terms} target="_blank" rel="noopener noreferrer">
@@ -25,7 +37,11 @@ export default function SignedOutProfile() {
       </nav>
       <Sheet open={showHowItWorks} onClose={close} label="How it works" detent="large" className="profile-how-sheet-panel">
         <div className="profile-how-sheet">
-          <HowItWorks mode="sheet" onDone={close} />
+          {opened && (
+            <Suspense fallback={<span className="spinner tertiary" role="status" aria-label="Loading" />}>
+              <HowItWorks mode="sheet" onDone={close} />
+            </Suspense>
+          )}
         </div>
       </Sheet>
     </SignedOutPanel>

@@ -164,6 +164,10 @@
   opacity: 1;
   animation: shelf-enter var(--dur-enter) var(--ease-press) var(--enter-delay) backwards;
 }
+/* Back on the tab: the bottles are already in place. */
+.shelves.still .shelf-bottle.is-visible {
+  animation: none;
+}
 /* On `translate`, so a press (`transform`) still lands during the entrance. */
 @keyframes shelf-enter {
   from {

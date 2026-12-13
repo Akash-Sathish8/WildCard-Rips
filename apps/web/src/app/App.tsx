@@ -38,7 +38,13 @@ export function App() {
   }
   switch (phase) {
     case 'launching':
-      return <div className="center-screen" aria-busy="true"><span className="spinner tertiary" /></div>;
+      // A slow first answer shows the brand, not a black screen with a lone spinner (chaos-08).
+      return (
+        <div className="center-screen launch-screen" aria-busy="true">
+          <img className="launch-mark" src="/img/brand/wordmark-holo-2x.png" alt="" />
+          <span className="spinner tertiary" />
+        </div>
+      );
     case 'unreachable':
       return (
         <div className="center-screen">
@@ -146,7 +152,15 @@ function useOnline(): boolean {
 
 /** MainTabs: Packs, Collection, Wallet, Profile. A floating tab bar on phones, a top bar on wide screens. */
 function MainTabs() {
-  useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView]), []);
+  useEffect(() => preloadWhenIdle([PacksView, PackDetailView, CollectionView, WalletView, ProfileView, SignedOutProfile]), []);
+  // The pack screen is the likeliest next tap: its code comes as soon as the page has loaded, not
+  // after the idle wait, so an early View pack doesn't slide over a copy of the shelf (speed-02).
+  useEffect(() => {
+    const go = () => void PackDetailView.preload();
+    if (document.readyState === 'complete') go();
+    else window.addEventListener('load', go, { once: true });
+    return () => window.removeEventListener('load', go);
+  }, []);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();

@@ -4,6 +4,8 @@
  */
 import { expect, test } from '@playwright/test';
 import { API_PORT } from './env';
+import { createUser, deposit, ripPack, signIn } from './support/backend';
+import { openTab } from './support/ui';
 
 test('a pack opened from the shelf draws at once, with no spinner', async ({ page }) => {
   const asked = new Set<string>();
@@ -28,4 +30,30 @@ test('a pack opened from the shelf draws at once, with no spinner', async ({ pag
   await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
   await expect(page.locator('.pk-pool-list')).toBeVisible();
   expect(spun).toBe(false);
+});
+
+test('signed-out Profile draws without the vault code; How it works loads when opened', async ({ page }) => {
+  const vault: string[] = [];
+  page.on('request', (r) => /VaultLoop|HowItWorks/.test(r.url()) && vault.push(r.url()));
+  await page.goto('/profile');
+  await expect(page.getByRole('button', { name: 'How it works' })).toBeVisible();
+  expect(vault, 'nothing of How it works fetched before it is opened').toEqual([]);
+  await page.getByRole('button', { name: 'How it works' }).click();
+  const sheet = page.getByRole('dialog', { name: 'How it works' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('.spinner')).toHaveCount(0, { timeout: 10_000 });
+  await expect(sheet.getByRole('button').first()).toBeVisible();
+});
+
+test('Collection plays its entrance once per visit, not on every return to the tab', async ({ page, context }) => {
+  const user = createUser({ tag: 'entrance' });
+  await deposit(user, 100);
+  await ripPack(user, 'daily-wear');
+  await signIn(context, user);
+  await page.goto('/collection');
+  await expect(page.locator('.shelf-bottle.is-visible').first()).toBeVisible();
+  await expect(page.locator('.shelves.still')).toHaveCount(0);
+  await openTab(page, 'Packs');
+  await openTab(page, 'Collection');
+  await expect(page.locator('.shelves.still')).toHaveCount(1);
 });

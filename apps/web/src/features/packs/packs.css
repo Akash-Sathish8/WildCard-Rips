@@ -262,12 +262,12 @@
 }
 .pk-layer[data-in='next'] {
   animation:
-    pk-slide-in-next 440ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
+    pk-slide-in-next 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
     pk-fade 240ms 40ms cubic-bezier(0.33, 0, 0.67, 1) backwards;
 }
 .pk-layer[data-in='prev'] {
   animation:
-    pk-slide-in-prev 440ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
+    pk-slide-in-prev 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
     pk-fade 240ms 40ms cubic-bezier(0.33, 0, 0.67, 1) backwards;
 }
 /* Leaving (after the [data-in] rules, so it wins): dim and drift at the tap, and hold. */

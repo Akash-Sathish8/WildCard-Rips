@@ -22,6 +22,9 @@ export type ShelfEntry = Pick<PullView, 'id' | 'item' | 'rarity'>;
  * The shelves. With `onSelect` each bottle is a button that opens it; without (someone else's
  * public collection) they're read-only, `describe` adding to what a screen reader hears of each.
  */
+/** The shelves' entrance has played on this page: later visits to the tab show them at rest. */
+let shelvesEntered = false;
+
 export function CollectionShelves<T extends ShelfEntry>({
   pulls,
   loaded,
@@ -43,17 +46,22 @@ export function CollectionShelves<T extends ShelfEntry>({
 }) {
   const navigate = useNavigate();
   const noun = useNoun();
-  // Bottles on the first shelves rise into place once, the first time they show.
+  // Bottles on the first shelves rise into place once, the first time they show: once per visit
+  // to the site, not on every return to the tab (12 Dec 2026 user test, speed-11).
   const [appeared, setAppeared] = useState(false);
+  const [still] = useState(() => shelvesEntered);
   useEffect(() => {
-    if (pulls.length > 0) setAppeared(true);
+    if (pulls.length > 0) {
+      setAppeared(true);
+      shelvesEntered = true;
+    }
   }, [pulls.length]);
 
   const per = metrics.perShelf;
   const rows = shelves(pulls, per, spanFor);
   const count = shelfCount(pulls.length, per, rows.length);
   return (
-    <div className="shelves" style={{ width: metrics.width }}>
+    <div className={`shelves${still ? ' still' : ''}`} style={{ width: metrics.width }}>
       {Array.from({ length: count }, (_, index) => (
         <ShelfRow
           key={index}

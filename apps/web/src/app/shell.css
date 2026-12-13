@@ -345,3 +345,13 @@
     transition: opacity var(--dur-fade) var(--ease-fade);
   }
 }
+
+/* The first moments of a cold load: the wordmark the page preloads, and the spinner under it. */
+.launch-screen {
+  place-content: center;
+  gap: 20px;
+}
+.launch-mark {
+  width: min(200px, 50vw);
+  height: auto;
+}

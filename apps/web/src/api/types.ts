@@ -66,7 +66,7 @@ export interface ItemDisplay {
   label?: string;
   /** One line under the name ("Eau de Parfum · 100 ml"). */
   detail: string | null;
-  /** The one badge worth putting on the art ("Tester", "2010 batch"). */
+  /** The one badge worth putting on the art ("Tester", "Discontinued"). */
   highlight: string | null;
   /** How tall it stands next to others of its category: 1 = full size. */
   scale: number;

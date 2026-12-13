@@ -18,9 +18,6 @@ export function assertValidPlugin(plugin: CategoryPlugin): void {
   const sr = plugin.shippingRules;
   if (!sr) problems.push('shippingRules is required');
   else {
-    if (sr.signatureRequiredAboveCents !== null && typeof sr.signatureRequiredAboveCents !== 'bigint') {
-      problems.push('shippingRules.signatureRequiredAboveCents must be bigint cents or null');
-    }
     for (const r of sr.blockedShipRegions ?? []) {
       if (!REGION_RE.test(r)) problems.push(`shippingRules.blockedShipRegions: bad region "${r}"`);
     }

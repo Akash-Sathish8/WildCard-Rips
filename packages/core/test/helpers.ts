@@ -46,7 +46,7 @@ export const widgetsPlugin: CategoryPlugin<WidgetAttrs> = {
     return { cents, source: 'test_oracle', asOf: new Date() };
   },
   buybackPolicy: DEFAULT_BUYBACK_POLICY,
-  shippingRules: { insuranceRequired: true, signatureRequiredAboveCents: 50_000n, hazmat: false, blockedShipRegions: [] },
+  shippingRules: { hazmat: false, blockedShipRegions: [] },
   restrictedRegions: ['CA-QC'],
   presentItem: (a) => ({ subtitle: `SKU ${a.sku}`, badges: [], facts: [{ label: 'SKU', value: a.sku }] }),
 };

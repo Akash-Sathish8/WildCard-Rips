@@ -5,9 +5,6 @@ export const CONDITIONS = ['sealed', 'unboxed', 'tester', 'partial'] as const;
 export const FAMILIES = ['fresh', 'citrus', 'aquatic', 'aromatic', 'woody', 'amber', 'leather', 'gourmand', 'floral'] as const;
 export const GENDERS = ['men', 'women', 'unisex'] as const;
 
-/** Batch codes as printed on the bottle or box, normalized to upper case with no spaces. */
-export const BATCH_CODE_RE = /^[A-Z0-9]{3,12}$/;
-
 export const fragranceAttributesSchema = z
   .object({
     brand: z.string().min(1).max(80),
@@ -19,13 +16,10 @@ export const fragranceAttributesSchema = z
     /** Whole percent of the bottle that is left. 100 unless the item is a partial. */
     fillPercent: z.number().int().min(1).max(100),
     family: z.enum(FAMILIES),
-    batchCode: z.string().regex(BATCH_CODE_RE, 'Batch code must be 3 to 12 upper-case letters or digits'),
-    /** Production year decoded from the batch code, if known. */
-    productionYear: z.number().int().min(1900).max(2100).nullable().default(null),
     discontinued: z.boolean().default(false),
     /** Who the fragrance is marketed to, if known. */
     gender: z.enum(GENDERS).nullable().default(null),
-    /** Year the fragrance line launched (not this unit's production year). */
+    /** Year the fragrance line launched. */
     launchYear: z.number().int().min(1900).max(2100).nullable().default(null),
     /** Market comps captured at intake for a full bottle (integer cents string), if any. */
     guideValueCents: z.string().regex(/^\d+$/).nullable().default(null),

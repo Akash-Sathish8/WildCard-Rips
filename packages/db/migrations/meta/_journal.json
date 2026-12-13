@@ -43,6 +43,13 @@
       "when": 1797178735042,
       "tag": "0005_instant_payouts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797198785321,
+      "tag": "0006_strip_batch_codes",
+      "breakpoints": true
     }
   ]
 }

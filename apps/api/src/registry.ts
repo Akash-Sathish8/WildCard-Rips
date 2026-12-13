@@ -8,7 +8,7 @@ import { createGoldPlugin, goldApiSpotProvider, parseGoldCatalog } from '@rip/ca
 // new:category adds imports above this line
 
 /** What the registry needs from the environment. Add a category's own settings here. */
-export type CategoryEnv = Pick<Env, 'FRAGRANCE_BATCH_VERIFIER'> & Partial<Pick<Env, 'SPOT_PRICES'>>;
+export type CategoryEnv = Partial<Pick<Env, 'SPOT_PRICES'>>;
 
 export interface InstalledCategory {
   id: string;
@@ -26,8 +26,7 @@ export interface InstalledCategory {
 export const INSTALLED_CATEGORIES: InstalledCategory[] = [
   {
     id: 'fragrances',
-    // Only the fixture batch-code verifier exists so far; a live decoding service plugs in here.
-    plugin: (env) => (env.FRAGRANCE_BATCH_VERIFIER === 'fixture' ? (createFixtureFragrancePlugin() as CategoryPlugin) : null),
+    plugin: () => createFixtureFragrancePlugin() as CategoryPlugin,
     catalog: async () => parseFragranceCatalog((await import('../../../docs/fragrance-catalog.json', { with: { type: 'json' } })).default),
   },
   {

@@ -59,8 +59,6 @@ export function createTemplatePlugin(_deps: TemplatePluginDeps = {}): CategoryPl
     buybackPolicy: DEFAULT_BUYBACK_POLICY, // TODO: confirm the category's decay schedule
 
     shippingRules: {
-      insuranceRequired: true,
-      signatureRequiredAboveCents: 50_000n,
       hazmat: false, // flammables (fragrance, nail polish, aerosols) must set this to true
       blockedShipRegions: [], // e.g. ['US-AK', 'US-HI'] for ground-only goods
       // blockedRegionMessage: 'Nail polish ships by ground only',

@@ -15,7 +15,7 @@ const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  registry: buildRegistry({}),
   seedKey: randomBytes(32),
   alerts: { send() {} },
   now: () => clock.now,
@@ -51,7 +51,7 @@ beforeAll(async () => {
       title: `Test House Scent ${i} EDP 100 ml`,
       attributes: {
         brand: 'Test House', name: `Scent ${i}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100,
-        family: 'woody', batchCode: `T${String(i).padStart(5, '0')}`, productionYear: null, discontinued: false, guideValueCents: String(guide),
+        family: 'woody', discontinued: false, guideValueCents: String(guide),
       },
       costBasisCents: BigInt(guide) * 8n / 10n,
     });
@@ -171,7 +171,7 @@ describe('API main flow', () => {
     expect(pull.item.id).not.toBe(pull.fairness.selectedItemId);
     expect(detail.json().odds.map((o: { item: { id: string } }) => o.item.id)).toContain(pull.fairness.selectedItemId);
     expect(pull.item).toMatchObject({ categoryId: 'fragrances', subtitle: 'Eau de Parfum · 100 ml', badges: [] });
-    expect(pull.item.facts.map((f: { label: string }) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Family', 'Batch']);
+    expect(pull.item.facts.map((f: { label: string }) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Family']);
     expect(pull.item.facts[0]).toEqual({ label: 'Brand', value: 'Test House' });
     expect(pull.createdAt).toBe('2026-11-06T15:00:00.000Z');
 

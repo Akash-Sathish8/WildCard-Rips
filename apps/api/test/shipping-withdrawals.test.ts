@@ -31,7 +31,7 @@ import { testIdentity } from './identity-keys';
 const handle = createTestDb();
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  registry: buildRegistry({}),
   seedKey: randomBytes(32),
   alerts: { send() {} },
   now: () => new Date(),
@@ -53,7 +53,7 @@ async function makePack(slug: string, values: number[]): Promise<string> {
       title: `${slug} ${i}`,
       attributes: {
         brand: 'Test House', name: `${slug} ${i}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100,
-        family: 'woody', batchCode: `${slug.slice(0, 1).toUpperCase()}${String(i).padStart(5, '0')}`, productionYear: null, discontinued: false,
+        family: 'woody', discontinued: false,
         guideValueCents: String(guide),
       },
       costBasisCents: BigInt(guide) / 2n,

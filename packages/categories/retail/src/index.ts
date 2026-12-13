@@ -80,7 +80,7 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
 
     buybackPolicy: DEFAULT_BUYBACK_POLICY,
 
-    shippingRules: { insuranceRequired: false, signatureRequiredAboveCents: null, hazmat: false, blockedShipRegions: [] },
+    shippingRules: { hazmat: false, blockedShipRegions: [] },
 
     restrictedRegions: [],
 

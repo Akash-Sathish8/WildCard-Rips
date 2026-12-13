@@ -103,9 +103,7 @@ export function runCategoryPluginContract(makePlugin: () => CategoryPlugin, fixt
 
     it('shipping rules are well-formed', () => {
       const r = plugin.shippingRules;
-      expect(typeof r.insuranceRequired).toBe('boolean');
       expect(typeof r.hazmat).toBe('boolean');
-      expect(r.signatureRequiredAboveCents === null || typeof r.signatureRequiredAboveCents === 'bigint').toBe(true);
       expect(Array.isArray(r.blockedShipRegions)).toBe(true);
     });
 

@@ -119,7 +119,7 @@ export function createGoldPlugin(deps: GoldPluginDeps): CategoryPlugin<GoldAttri
     },
 
     buybackPolicy: DEFAULT_BUYBACK_POLICY,
-    shippingRules: { insuranceRequired: false, signatureRequiredAboveCents: null, hazmat: false, blockedShipRegions: [] },
+    shippingRules: { hazmat: false, blockedShipRegions: [] },
     restrictedRegions: [],
 
     presentItem(a) {

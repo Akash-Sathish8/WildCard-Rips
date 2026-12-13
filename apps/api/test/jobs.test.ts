@@ -14,7 +14,7 @@ const clock = { now: new Date('2026-11-20T14:00:00.000Z') };
 const alerts: Alert[] = [];
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  registry: buildRegistry({}),
   seedKey: randomBytes(32),
   alerts: { send: (a) => void alerts.push(a) },
   now: () => clock.now,

@@ -3,11 +3,7 @@ import { catalogProblems, categoryManifest, isRegionListed } from '@rip/core';
 import catalogJson from '../../../../docs/fragrance-catalog.json' with { type: 'json' };
 import { runCategoryPluginContract } from '@rip/core/testing';
 import {
-  createAttributeGuide,
-  createFixtureBatchCodeVerifier,
   createFixtureFragrancePlugin,
-  createFragrancePlugin,
-  FIXTURE_UNKNOWN_BATCH_CODE,
   fragranceAttributesSchema,
   parseFragranceCatalog,
   scaleByFill,
@@ -22,8 +18,6 @@ const aventus: FragranceAttributes = {
   condition: 'sealed',
   fillPercent: 100,
   family: 'woody',
-  batchCode: 'A4223E01',
-  productionYear: null,
   discontinued: false,
   gender: null,
   launchYear: null,
@@ -33,8 +27,6 @@ const aventus: FragranceAttributes = {
 const vintageAventus: FragranceAttributes = {
   ...aventus,
   sizeMl: 250,
-  batchCode: 'A1310W01',
-  productionYear: 2010,
   discontinued: true,
   guideValueCents: '280000',
 };
@@ -47,7 +39,6 @@ const leMaleTester: FragranceAttributes = {
   sizeMl: 75,
   condition: 'tester',
   family: 'aromatic',
-  batchCode: '22K0501',
   guideValueCents: '4500',
 };
 
@@ -58,7 +49,6 @@ const ombreLeatherPartial: FragranceAttributes = {
   condition: 'partial',
   fillPercent: 80,
   family: 'leather',
-  batchCode: 'B54',
   guideValueCents: '16500',
 };
 
@@ -68,8 +58,6 @@ const diorHomme: FragranceAttributes = {
   name: 'Homme',
   concentration: 'edt',
   condition: 'unboxed',
-  batchCode: '6R01',
-  productionYear: 2006,
   discontinued: true,
   guideValueCents: '52000',
 };
@@ -78,17 +66,13 @@ runCategoryPluginContract(() => createFixtureFragrancePlugin(), {
   catalog: parseFragranceCatalog(catalogJson),
   valid: [
     { title: 'Creed Aventus EDP 100 ml', attributes: aventus },
-    { title: 'Creed Aventus EDP 250 ml, 2010 batch', attributes: vintageAventus },
+    { title: 'Creed Aventus EDP 250 ml', attributes: vintageAventus },
     { title: 'Jean Paul Gaultier Le Male EDT 75 ml (tester)', attributes: leMaleTester },
     { title: 'Tom Ford Ombré Leather EDP 100 ml (80%)', attributes: ombreLeatherPartial },
-    { title: 'Dior Homme EDT 100 ml, 2006 batch', attributes: diorHomme },
+    { title: 'Dior Homme EDT 100 ml', attributes: diorHomme },
     { title: 'Tom Ford Ombré Leather EDP 100 ml (50%)', attributes: { ...ombreLeatherPartial, fillPercent: 50 } },
   ],
   invalid: [
-    { ...aventus, batchCode: 'a4223e01' },
-    { ...aventus, batchCode: 'AB' },
-    { ...aventus, batchCode: 'A4223E01XXXXX' },
-    { ...aventus, batchCode: 'A42-23' },
     { ...aventus, fillPercent: 80 },
     { ...ombreLeatherPartial, fillPercent: 100 },
     { ...ombreLeatherPartial, fillPercent: 0 },
@@ -99,12 +83,12 @@ runCategoryPluginContract(() => createFixtureFragrancePlugin(), {
     { ...aventus, concentration: 'eau_fraiche' },
     { ...aventus, condition: 'used' },
     { ...aventus, family: 'musk' },
-    { ...aventus, productionYear: 2010.5 },
+    { ...aventus, launchYear: 2010.5 },
     { ...aventus, brand: '' },
     { ...aventus, guideValueCents: '360.00' },
     { ...aventus, guideValueCents: 36000 },
   ],
-  authFailure: { title: 'Unknown batch', attributes: { ...aventus, batchCode: FIXTURE_UNKNOWN_BATCH_CODE } },
+  authFailure: { title: 'Too empty', attributes: { ...ombreLeatherPartial, fillPercent: 20 } },
 });
 
 const item = (attributes: FragranceAttributes) => ({ id: 'i', categoryId: 'fragrances', title: 't', attributes, costBasisCents: 0n });
@@ -112,39 +96,22 @@ const draft = (attributes: FragranceAttributes) => ({ categoryId: 'fragrances', 
 
 describe('fragrance schema', () => {
   it('defaults the optional fields', () => {
-    const { productionYear: _y, discontinued: _d, guideValueCents: _g, ...bare } = aventus;
-    expect(fragranceAttributesSchema.parse(bare)).toMatchObject({ productionYear: null, discontinued: false, guideValueCents: null });
+    const { discontinued: _d, guideValueCents: _g, ...bare } = aventus;
+    expect(fragranceAttributesSchema.parse(bare)).toMatchObject({ discontinued: false, guideValueCents: null });
+  });
+
+  it('keeps no batch code or production year', () => {
+    const parsed = fragranceAttributesSchema.parse({ ...aventus, batchCode: 'A4223E01', productionYear: 2010 });
+    expect(parsed).not.toHaveProperty('batchCode');
+    expect(parsed).not.toHaveProperty('productionYear');
   });
 });
 
 describe('fragrance authentication', () => {
-  it('passes a known batch code and records the lookup', async () => {
+  it('passes a full bottle with nothing to look up', async () => {
     const res = await createFixtureFragrancePlugin().authenticate(draft(vintageAventus));
-    expect(res).toMatchObject({ ok: true, method: 'batch_code_lookup', reference: 'A1310W01', reasons: [] });
-    expect(res.details).toMatchObject({ verifier: 'fixture', record: { batchCode: 'A1310W01', producedYear: 2010 } });
-  });
-
-  it('fails when the batch code is not on file', async () => {
-    const res = await createFixtureFragrancePlugin().authenticate(draft({ ...aventus, batchCode: FIXTURE_UNKNOWN_BATCH_CODE }));
-    expect(res.ok).toBe(false);
-    expect(res.reasons).toEqual([`No Creed batch on file for code ${FIXTURE_UNKNOWN_BATCH_CODE}`]);
-  });
-
-  it('fails when the year on file differs from the claimed production year', async () => {
-    const plugin = createFragrancePlugin({
-      batchVerifier: createFixtureBatchCodeVerifier({ years: { A1310W01: 2013, A4223E01: null } }),
-      priceGuide: createAttributeGuide(),
-    });
-    const wrongYear = await plugin.authenticate(draft(vintageAventus));
-    expect(wrongYear.ok).toBe(false);
-    expect(wrongYear.reasons[0]).toMatch(/produced in 2013, item claims 2010/);
-
-    const undated = await plugin.authenticate(draft({ ...aventus, productionYear: 2022 }));
-    expect(undated.ok).toBe(false);
-    expect(undated.reasons[0]).toMatch(/no production year on file/);
-
-    // No claimed year: nothing to contradict.
-    expect((await plugin.authenticate(draft({ ...vintageAventus, productionYear: null }))).ok).toBe(true);
+    expect(res).toMatchObject({ ok: true, method: 'supplier', reasons: [] });
+    expect(res.reference).toBeUndefined();
   });
 
   it('fails partials under 50% full and accepts 50% and up', async () => {
@@ -153,12 +120,6 @@ describe('fragrance authentication', () => {
     expect(low.ok).toBe(false);
     expect(low.reasons).toEqual(['Partials must be at least 50% full, this one is 49%']);
     expect((await plugin.authenticate(draft({ ...ombreLeatherPartial, fillPercent: 50 }))).ok).toBe(true);
-  });
-
-  it('reports every failure at once', async () => {
-    const res = await createFixtureFragrancePlugin().authenticate(draft({ ...ombreLeatherPartial, fillPercent: 20, batchCode: FIXTURE_UNKNOWN_BATCH_CODE }));
-    expect(res.ok).toBe(false);
-    expect(res.reasons).toHaveLength(2);
   });
 
   it('accepts testers', async () => {
@@ -198,8 +159,8 @@ describe('fragrance pricing', () => {
 describe('fragrance shipping', () => {
   const rules = createFixtureFragrancePlugin().shippingRules;
 
-  it('ships as insured, signature-above-$500 hazmat', () => {
-    expect(rules).toMatchObject({ hazmat: true, insuranceRequired: true, signatureRequiredAboveCents: 50_000n });
+  it('ships as hazmat', () => {
+    expect(rules).toMatchObject({ hazmat: true });
   });
 
   it('blocks air-only destinations and nothing in the contiguous US', () => {
@@ -215,25 +176,23 @@ describe('fragrance shipping', () => {
 describe('fragrance item cards', () => {
   const present = (a: FragranceAttributes) => createFixtureFragrancePlugin().presentItem!(fragranceAttributesSchema.parse(a));
 
-  it('describes a discontinued, dated bottle', () => {
+  it('describes a discontinued bottle with no batch or year', () => {
     expect(present(vintageAventus)).toEqual({
       subtitle: 'Eau de Parfum · 250 ml',
-      badges: ['Discontinued', '2010 batch'],
+      badges: ['Discontinued'],
       facts: [
         { label: 'Brand', value: 'Creed' },
         { label: 'Fragrance', value: 'Aventus' },
         { label: 'Concentration', value: 'Eau de Parfum' },
         { label: 'Size', value: '250 ml' },
         { label: 'Family', value: 'Woody' },
-        { label: 'Batch', value: 'A1310W01' },
-        { label: 'Produced', value: '2010' },
       ],
       display: {
         brand: 'Creed',
         name: 'Aventus',
         label: 'Creed Aventus',
         detail: 'Eau de Parfum · 250 ml',
-        highlight: '2010 batch',
+        highlight: 'Discontinued',
         scale: 1.1,
         heightCm: 16,
         art: { kind: 'bottle', hints: { seed: 'Creed|Aventus', family: 'woody', fill: 1, travel: false } },
@@ -244,8 +203,8 @@ describe('fragrance item cards', () => {
   it('gives the art what it needs: highlight, size and fill', () => {
     expect(present(ombreLeatherPartial).display).toMatchObject({ highlight: 'Partial', art: { hints: { fill: 0.8, family: 'leather' } } });
     expect(present(leMaleTester).display?.highlight).toBe('Tester');
-    expect(present({ ...diorHomme, productionYear: null }).display?.highlight).toBe('Discontinued');
-    expect(present({ ...aventus, productionYear: 2022 }).display?.highlight).toBeNull();
+    expect(present(diorHomme).display?.highlight).toBe('Discontinued');
+    expect(present(aventus).display?.highlight).toBeNull();
     expect(present({ ...aventus, sizeMl: 10 }).display).toMatchObject({ scale: 0.5, heightCm: 7, art: { hints: { travel: true } } });
   });
 
@@ -255,24 +214,23 @@ describe('fragrance item cards', () => {
     expect(m.shelves.map((s) => s.id)).toEqual(['him', 'her']);
   });
 
-  it('describes a partial with no known year', () => {
+  it('describes a partial', () => {
     const p = present(ombreLeatherPartial);
     expect(p.badges).toEqual(['Partial, 80% full']);
     expect(p.facts).toContainEqual({ label: 'Condition', value: 'Partial, 80% full' });
     expect(p.facts).toContainEqual({ label: 'Family', value: 'Leather' });
-    expect(p.facts.map((f) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Condition', 'Family', 'Batch']);
+    expect(p.facts.map((f) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Condition', 'Family']);
   });
 
-  it('only shows the batch year badge on discontinued bottles', () => {
+  it('tags only what we know: no Sealed, no batch, no year', () => {
     // A sealed bottle has no condition tag or fact (we don't inspect bottles, so we don't claim it).
-    expect(present({ ...aventus, productionYear: 2022 }).badges).toEqual([]);
-    expect(present({ ...aventus, productionYear: 2022 }).facts.map((f) => f.label)).not.toContain('Condition');
-    expect(present({ ...aventus, productionYear: 2022 }).facts.at(-1)).toEqual({ label: 'Produced', value: '2022' });
-    expect(present({ ...diorHomme, productionYear: null }).badges).toEqual(['Unboxed', 'Discontinued']);
+    expect(present(aventus).badges).toEqual([]);
+    expect(present(aventus).facts.map((f) => f.label)).toEqual(['Brand', 'Fragrance', 'Concentration', 'Size', 'Family']);
+    expect(present(diorHomme).badges).toEqual(['Unboxed', 'Discontinued']);
     expect(present(leMaleTester).badges).toEqual(['Tester']);
   });
 
-  it('adds launch year and audience after the batch facts', () => {
+  it('adds launch year and audience last', () => {
     const p = present({ ...aventus, launchYear: 2010, gender: 'men' });
     expect(p.facts.slice(-2)).toEqual([
       { label: 'Launched', value: '2010' },
@@ -304,13 +262,14 @@ describe('fragrance catalog', () => {
     expect(new Set(catalog.packs.map((p) => p.shelf))).toEqual(new Set(['him', 'her']));
   });
 
-  it('gives every unit valid attributes and its own batch code', () => {
+  it('gives every unit valid attributes, with no batch code', () => {
     const [first] = Object.values(catalog.pools);
     const product = first![0]!;
     const a = product.unitAttributes(0);
     const b = product.unitAttributes(1);
     expect(plugin.itemSchema.safeParse(a).success).toBe(true);
-    expect(a.batchCode).not.toBe(b.batchCode);
+    expect(a).toEqual(b);
+    expect(a).not.toHaveProperty('batchCode');
     expect(a.guideValueCents).toBe(product.valueCents.toString());
   });
 });

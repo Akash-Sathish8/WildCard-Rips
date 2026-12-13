@@ -26,7 +26,7 @@ export interface CategoryPlugin<TAttrs = unknown> {
   /** Buyback decay schedule. */
   buybackPolicy: BuybackPolicy;
 
-  /** Insurance, signature, hazmat and shipping-region rules. */
+  /** Hazmat and shipping-region rules. */
   shippingRules: ShippingRules;
 
   /** Regions where this category may not be sold at all, on top of global geofencing. */
@@ -149,9 +149,6 @@ export interface BuybackStep {
 }
 
 export interface ShippingRules {
-  insuranceRequired: boolean;
-  /** Require a signature when the declared value exceeds this. null = never required by category. */
-  signatureRequiredAboveCents: Cents | null;
   hazmat: boolean;
   /** Regions this category cannot be shipped to (ISO 3166-1/2 codes). */
   blockedShipRegions: string[];

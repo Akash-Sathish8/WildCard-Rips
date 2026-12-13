@@ -30,9 +30,9 @@ type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 interface ItemCard {
   id: string;
   categoryId: string;          // "fragrances"
-  title: string;               // "Creed Aventus EDP 250 ml, 2010 batch"
+  title: string;               // "Creed Aventus EDP 250 ml"
   subtitle: string;            // from plugin.presentItem, e.g. "Eau de Parfum · 250 ml"
-  badges: string[];            // e.g. ["Discontinued", "2010 batch"]
+  badges: string[];            // e.g. ["Unboxed", "Discontinued"]
   facts: { label: string; value: string }[];  // label/value rows for the item sheet; apps never parse them
   display: ItemDisplay;        // how to lay the card out and draw the item, the same for every category
   imageUrl: string | null;     // null -> the app draws the item by display.art.kind
@@ -102,7 +102,7 @@ interface ItemDisplay {
   label: string;               // brand and name on one line, for rows and sentences: "Creed Aventus",
                                // "Hugo Boss Bottled" (never brand + " " + name yourself: a house is said once)
   detail: string | null;       // one line under it: "Eau de Parfum · 100 ml" (default: subtitle)
-  highlight: string | null;    // the one badge put on the art: "Tester", "2010 batch"
+  highlight: string | null;    // the one badge put on the art: "Tester", "Discontinued"
   scale: number;               // 0.1…1.1, how tall it stands on the collection shelves (1 = full size)
   heightCm: number | null;     // real height, for life-size AR
   art: { kind: ArtKind; hints: Record<string, string | number | boolean> };
@@ -183,11 +183,11 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 
 - `subtitle`: `"<concentration> · <size> ml"`, concentration one of `Eau de Cologne`, `Eau de Toilette`,
   `Eau de Parfum`, `Parfum`, `Extrait de Parfum`.
-- `badges`: the condition when it isn't sealed (`Unboxed`, `Tester`, `Partial`; a sealed bottle has none), then `Discontinued` if discontinued,
-  then `"<year> batch"` if discontinued with a known production year.
+- `badges`: the condition when it isn't sealed (`Unboxed`, `Tester`, `Partial`; a sealed bottle has none), then `Discontinued` if discontinued.
+  No batch code or production year: we don't know which batch FragranceNet sends.
 - `facts`, in this order: `Brand`, `Fragrance` (the line, e.g. "Aventus"), `Concentration` (full label),
   `Size` ("100 ml"), `Condition` ("Unboxed", "Tester" or "Partial, 80% full"; left out for a sealed bottle), `Family`
-  ("Woody"), `Batch` (the batch code), and `Produced` ("2010") only when the production year is known, then
+  ("Woody"), then
   `Launched` ("2015", the year the line launched) and `For` ("Men", "Women" or "Everyone") when known.
 
 ## Endpoints

@@ -58,7 +58,6 @@ const EnvSchema = z.object({
    */
   REVIEW_ACCOUNT_EMAIL: optional(z.string().email()),
   REVIEW_ACCOUNT_CODE: optional(z.string().regex(/^\d{6}$/, 'REVIEW_ACCOUNT_CODE must be 6 digits')),
-  FRAGRANCE_BATCH_VERIFIER: z.enum(['fixture']).default('fixture'),
   /**
    * Shared secret the API Worker's cron sends to POST /internal/jobs/tick (header X-Job-Secret).
    * Unset: the route answers 404 and no scheduled jobs run in this process.

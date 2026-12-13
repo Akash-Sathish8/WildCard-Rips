@@ -446,14 +446,14 @@ processor is the fastest route to frozen funds and the MATCH list, and is legall
 
 ### Other open legal/risk items
 
-- Terms and Privacy are public **drafts**; Refund and Shipping policy pages drafted (`apps/site/public/refunds.html`, `shipping.html`) but not linked or deployed until counsel reviews.
+- Terms and Privacy are public **drafts**; Refund policy page drafted (`docs/legal-drafts/refunds.html`) but not linked or deployed until counsel reviews.
 - Terms need a withdrawals section.
 - **Stolen-card loop** (stolen card → deposit → rip → sell back → withdraw): narrowed by play-through,
   ID checks, own-account payouts and human approval, not closed. Consider refund-to-card.
 - Visa 1.5% dispute threshold; no target dispute rate set.
 - Trademark search for "WildCard".
 - Sales tax on bottles; sell-back treatment.
-- Supplier agreements with an authenticity guarantee; intake checks (batch code, condition, fill level).
+- Supplier agreements with an authenticity guarantee; intake checks (condition, fill level). No shipping policy page (Akash, 2026-12-13).
 - Drawn/branded packaging in our own photos: counsel sign-off.
 - Old explainer line "Real bottles, chance to win big on every pull" flagged for legal check.
 - **Website copy:** all uses of "chance" were removed from ripwildcard.com on 2026-11-18 (the FAQ line now
@@ -603,7 +603,7 @@ cd ~/rip-platform && tools/deploy/web.sh
 tools/launch/payments-on.sh
 
 # Marketing site (bump ?v= in all HTML files before any CSS/JS change; the edge caches them 4h)
-rsync -a --delete --exclude refunds.html --exclude shipping.html apps/site/public/ /tmp/wc-site/
+rsync -a --delete --exclude refunds.html apps/site/public/ /tmp/wc-site/
 cd apps/site && npx -y wrangler@4.40.0 pages deploy /tmp/wc-site --project-name wildcard --branch main
 
 # Ops against a database (load that env first)

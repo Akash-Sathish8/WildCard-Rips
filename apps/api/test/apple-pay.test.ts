@@ -19,7 +19,7 @@ import { whopSignedHeaders } from './whop-sign';
 const handle = createTestDb();
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  registry: buildRegistry({}),
   seedKey: randomBytes(32),
   alerts: { send() {} },
   now: () => new Date(),

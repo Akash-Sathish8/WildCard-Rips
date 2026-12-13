@@ -22,7 +22,7 @@ const clock = { now: START };
 const alerts: Alert[] = [];
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  registry: buildRegistry({}),
   seedKey: randomBytes(32),
   alerts: {
     send(a) {

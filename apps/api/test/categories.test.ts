@@ -40,7 +40,7 @@ const watches: CategoryPlugin<Watch> = {
     return { cents: BigInt(item.attributes.valueCents), source: 'test', asOf: new Date() };
   },
   buybackPolicy: DEFAULT_BUYBACK_POLICY,
-  shippingRules: { insuranceRequired: true, signatureRequiredAboveCents: 50_000n, hazmat: false, blockedShipRegions: [] },
+  shippingRules: { hazmat: false, blockedShipRegions: [] },
   presentItem: (a) => ({
     subtitle: `${a.caseMm} mm`,
     badges: [],
@@ -69,7 +69,7 @@ const INSTALLED: InstalledCategory[] = [
 ];
 
 const handle = createTestDb();
-const registry = buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }, INSTALLED);
+const registry = buildRegistry({}, INSTALLED);
 const ctx: CoreContext = { db: handle.db, registry, seedKey: randomBytes(32), alerts: { send() {} }, now: () => new Date() };
 const actor = { type: 'system', name: 'test' } as const;
 const REGION = { 'x-dev-region': 'US-NC' };
@@ -180,6 +180,6 @@ describe('plug-and-play categories', () => {
 
   it('rejects a category whose manifest is malformed', () => {
     const bad = { ...watches, manifest: { shelves: [{ id: 'Bad Id', label: '' }] } } as CategoryPlugin;
-    expect(() => buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }, [{ id: 'watches', plugin: () => bad }])).toThrow(/bad id "Bad Id"/);
+    expect(() => buildRegistry({}, [{ id: 'watches', plugin: () => bad }])).toThrow(/bad id "Bad Id"/);
   });
 });

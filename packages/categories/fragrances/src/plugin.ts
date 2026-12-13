@@ -1,13 +1,10 @@
 import { DEFAULT_BUYBACK_POLICY, type CategoryPlugin, type Cents, type Item } from '@rip/core';
-import { createAttributeGuide, createFixtureBatchCodeVerifier, type BatchCodeVerifier, type PriceGuide } from './providers';
+import { createAttributeGuide, type PriceGuide } from './providers';
 import { fragranceName, fragranceNames } from './names';
 import { fragranceAttributesSchema, type Concentration, type Condition, type Family, type FragranceAttributes } from './schema';
 
 export interface FragrancePluginDeps {
-  batchVerifier: BatchCodeVerifier;
   priceGuide: PriceGuide;
-  /** Shipments above this declared value need a signature. Default $500. */
-  signatureAboveCents?: Cents;
 }
 
 /** Partials below this fill level are not accepted at intake. */
@@ -86,9 +83,9 @@ export function bottleHeightCm(sizeMl: number): number {
   return 16;
 }
 
-/** The one badge worth putting on the art: the batch of a discontinued bottle, then a condition other than sealed. */
-export function highlightFor(a: Pick<FragranceAttributes, 'discontinued' | 'productionYear' | 'condition'>): string | null {
-  if (a.discontinued) return a.productionYear !== null ? `${a.productionYear} batch` : 'Discontinued';
+/** The one badge worth putting on the art: Discontinued, then a condition other than sealed. */
+export function highlightFor(a: Pick<FragranceAttributes, 'discontinued' | 'condition'>): string | null {
+  if (a.discontinued) return 'Discontinued';
   return a.condition === 'sealed' ? null : CONDITION_LABEL[a.condition];
 }
 
@@ -112,33 +109,13 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
       art: 'bottle',
     },
 
+    // Bottles come from FragranceNet when they ship; there's nothing to check at intake but a partial's fill.
     async authenticate({ attributes: a }) {
-      const checkedAt = new Date();
-      const method = 'batch_code_lookup';
       const reasons: string[] = [];
       if (a.condition === 'partial' && a.fillPercent < MIN_PARTIAL_FILL_PERCENT) {
         reasons.push(`Partials must be at least ${MIN_PARTIAL_FILL_PERCENT}% full, this one is ${a.fillPercent}%`);
       }
-      const record = await deps.batchVerifier.lookup({ brand: a.brand, batchCode: a.batchCode, claimedYear: a.productionYear });
-      if (!record) {
-        reasons.unshift(`No ${a.brand} batch on file for code ${a.batchCode}`);
-        return { ok: false, method, reference: a.batchCode, reasons, details: { verifier: deps.batchVerifier.name }, checkedAt };
-      }
-      if (a.productionYear !== null && record.producedYear !== a.productionYear) {
-        reasons.push(
-          record.producedYear === null
-            ? `Batch ${a.batchCode} has no production year on file, item claims ${a.productionYear}`
-            : `Batch ${a.batchCode} was produced in ${record.producedYear}, item claims ${a.productionYear}`,
-        );
-      }
-      return {
-        ok: reasons.length === 0,
-        method,
-        reference: a.batchCode,
-        reasons,
-        details: { verifier: deps.batchVerifier.name, record: { ...record.raw, batchCode: record.batchCode, producedYear: record.producedYear } },
-        checkedAt,
-      };
+      return { ok: reasons.length === 0, method: 'supplier', reasons, details: {}, checkedAt: new Date() };
     },
 
     // No valueFloor: a fragrance has no hard floor like melt value, so the core stores none.
@@ -158,8 +135,6 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
     buybackPolicy: DEFAULT_BUYBACK_POLICY,
 
     shippingRules: {
-      insuranceRequired: true,
-      signatureRequiredAboveCents: deps.signatureAboveCents ?? 50_000n,
       hazmat: true,
       blockedShipRegions: [...AIR_ONLY_REGIONS],
       blockedRegionMessage: 'Fragrance ships by ground only',
@@ -173,7 +148,6 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
         // First: the reveal and decision panel show it next to the detail line, so a partial says how full.
         ...(condition ? [condition] : []),
         ...(a.discontinued ? ['Discontinued'] : []),
-        ...(a.discontinued && a.productionYear !== null ? [`${a.productionYear} batch`] : []),
       ];
       const facts = [
         { label: 'Brand', value: a.brand },
@@ -182,9 +156,7 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
         { label: 'Size', value: `${a.sizeMl} ml` },
         ...(condition ? [{ label: 'Condition', value: condition }] : []),
         { label: 'Family', value: FAMILY_LABEL[a.family] },
-        { label: 'Batch', value: a.batchCode },
       ];
-      if (a.productionYear !== null) facts.push({ label: 'Produced', value: String(a.productionYear) });
       if (a.launchYear !== null) facts.push({ label: 'Launched', value: String(a.launchYear) });
       if (a.gender !== null) facts.push({ label: 'For', value: a.gender === 'unisex' ? 'Everyone' : a.gender === 'men' ? 'Men' : 'Women' });
       const subtitle = `${CONCENTRATION_LABEL[a.concentration]} · ${a.sizeMl} ml`;
@@ -213,13 +185,9 @@ export function createFragrancePlugin(deps: FragrancePluginDeps): CategoryPlugin
   };
 }
 
-/** Batch code the fixture verifier reports as not found. */
-export const FIXTURE_UNKNOWN_BATCH_CODE = 'NOTFOUND1';
-
-/** Fragrance plug-in wired to deterministic fixtures (dev, tests, seed data). */
+/** The fragrance plug-in, valued at the guide price captured on each bottle. */
 export function createFixtureFragrancePlugin(): CategoryPlugin<FragranceAttributes> {
   return createFragrancePlugin({
-    batchVerifier: createFixtureBatchCodeVerifier({ unknown: [FIXTURE_UNKNOWN_BATCH_CODE] }),
     priceGuide: createAttributeGuide(),
   });
 }

@@ -11,7 +11,7 @@ import type { Env } from '../src/env';
 const handle = createTestDb();
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }, INSTALLED_CATEGORIES.filter((c) => c.id === 'lego')),
+  registry: buildRegistry({}, INSTALLED_CATEGORIES.filter((c) => c.id === 'lego')),
   seedKey: randomBytes(32),
   alerts: { send() {} },
   now: () => new Date(),

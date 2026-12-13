@@ -340,8 +340,8 @@ API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI san
   Logo source: `brand/wildcard-kit-v1/01_Logo/PNG/Wildcard_Logo_Holo_2048.png`.
 - No bottle photos or example odds on the site any more (dev screenshots moved to `apps/site/img/raw/`).
 - Open: launch-day copy ("Request an invite",
-  "Sign in", drop "on iPhone"); operator name in the footer; Refund and Shipping policy pages are drafted
-  (`apps/site/public/refunds.html`, `shipping.html`) but not linked or deployed until counsel reviews them;
+  "Sign in", drop "on iPhone"); operator name in the footer; a Refund policy page is drafted
+  (`docs/legal-drafts/refunds.html`) but not linked or deployed until counsel reviews them;
   Terms need a withdrawals section.
 
 ---
@@ -360,7 +360,7 @@ API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI san
 - Sales tax on bottles delivered through packs, and treatment of sell-backs: accountant question.
 - User balances are liabilities: accounting, and a cash reserve covering outstanding sell-back offers.
 - Business insurance; supplier agreements with a written authenticity guarantee; an intake check
-  (batch code, condition, fill level) before a bottle can enter a pack.
+  (condition, fill level) before a bottle can enter a pack.
 - Lesson from Whop: high-risk processors re-review on any profile change; warn before editing a processor account.
 
 ---

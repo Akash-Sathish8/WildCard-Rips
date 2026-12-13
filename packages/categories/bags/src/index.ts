@@ -133,8 +133,6 @@ export function createBagsPlugin(deps: BagsPluginDeps = {}, category: LeatherGoo
     buybackPolicy: DEFAULT_BUYBACK_POLICY,
 
     shippingRules: {
-      insuranceRequired: false,
-      signatureRequiredAboveCents: null,
       hazmat: false,
       blockedShipRegions: [],
     },

@@ -140,8 +140,6 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
 
     // Nail polish and aerosols are never stocked, so nothing here is hazmat.
     shippingRules: {
-      insuranceRequired: false,
-      signatureRequiredAboveCents: null,
       hazmat: false,
       blockedShipRegions: [],
     },

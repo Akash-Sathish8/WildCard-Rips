@@ -17,7 +17,7 @@ const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({ FRAGRANCE_BATCH_VERIFIER: 'fixture' }),
+  registry: buildRegistry({}),
   seedKey: randomBytes(32),
   alerts: { send() {} },
   now: () => clock.now,
@@ -56,7 +56,7 @@ beforeAll(async () => {
       title: `Demo House Scent ${i} EDP 100 ml`,
       attributes: {
         brand: 'Demo House', name: `Scent ${i}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100,
-        family: 'woody', batchCode: `D${String(i).padStart(5, '0')}`, productionYear: null, discontinued: false, guideValueCents: String(guide),
+        family: 'woody', discontinued: false, guideValueCents: String(guide),
       },
       costBasisCents: BigInt(guide) * 8n / 10n,
     });

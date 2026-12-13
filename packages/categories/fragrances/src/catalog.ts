@@ -21,7 +21,6 @@ export const FragranceCatalogItem = z
     guideCents: z.number().int().positive().optional(), // cents (harvested market prices)
     retailCents: z.number().int().positive().optional(), // cents, the brand's list price (docs/catalog-prices.csv)
     units: z.number().int().positive(),
-    year: z.number().int().optional(), // production year of a vintage batch
     discontinued: z.boolean().optional(),
     gender: z.enum(GENDERS).optional(),
     launched: z.number().int().optional(), // launch year of the line
@@ -50,12 +49,11 @@ const FragranceCatalogFile = z.object({
   pools: z.record(z.string(), z.array(FragranceCatalogItem)),
 });
 
-/** "Creed Aventus EDP 250 ml, 2010 batch"; "Prada Luna Rossa Ocean Parfum 1 ml vial" */
+/** "Creed Aventus EDP 250 ml"; "Prada Luna Rossa Ocean Parfum 1 ml vial" */
 export function fragranceTitle(c: FragranceCatalogItem): string {
   const { name, label } = fragranceNames(c.brand, c.name);
   const abbr = CONCENTRATION_ABBR[c.conc];
-  const base = `${label}${nameSaysConcentration(name, abbr) ? '' : ` ${abbr}`} ${c.ml} ml${c.vial ? ' vial' : ''}`;
-  return c.discontinued && c.year ? `${base}, ${c.year} batch` : base;
+  return `${label}${nameSaysConcentration(name, abbr) ? '' : ` ${abbr}`} ${c.ml} ml${c.vial ? ' vial' : ''}`;
 }
 
 /** The value the app shows: retail when known, else the guide price. */
@@ -64,21 +62,9 @@ function shownCents(c: FragranceCatalogItem): bigint {
   return c.guideCents !== undefined ? BigInt(c.guideCents) : BigInt(c.guide!) * 100n;
 }
 
-/** Parse the catalog file into the generic shape. Batch codes are unique per unit: brand initials + a sequence ("MFK00042"). */
+/** Parse the catalog file into the generic shape. */
 export function parseFragranceCatalog(json: unknown): CategoryCatalog<FragranceAttributes> {
   const file = FragranceCatalogFile.parse(json);
-  let batchSeq = 0;
-  const batchCodeFor = (brand: string) => {
-    batchSeq += 1;
-    const initials = brand
-      .normalize('NFD')
-      .toUpperCase()
-      .split(/\s+/)
-      .map((w) => w.replace(/[^A-Z0-9]/g, '').charAt(0))
-      .join('')
-      .slice(0, 4);
-    return `${initials || 'X'}${String(batchSeq).padStart(5, '0')}`;
-  };
   const product = (c: FragranceCatalogItem): CatalogProduct<FragranceAttributes> => {
     const valueCents = shownCents(c);
     return {
@@ -95,8 +81,6 @@ export function parseFragranceCatalog(json: unknown): CategoryCatalog<FragranceA
         condition: c.condition,
         fillPercent: 100,
         family: c.family,
-        batchCode: batchCodeFor(c.brand),
-        productionYear: c.year ?? null,
         discontinued: c.discontinued ?? false,
         gender: c.gender ?? null,
         launchYear: c.launched ?? null,

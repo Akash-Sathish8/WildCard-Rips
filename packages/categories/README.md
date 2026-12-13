@@ -34,7 +34,7 @@ That copies `_template/` to `packages/categories/watches`, renames everything, a
 4. **Authenticate** against a verifier interface you inject (serial lookup, lab report). Return
    `ok: false` with reasons for a failed check; throw only for infrastructure errors.
 5. **Price**: `priceOracle()`, plus `valueFloor()` if the item has a hard floor such as melt value.
-6. **Rules**: `buybackPolicy`, `shippingRules` (hazmat, signature threshold, `blockedShipRegions`
+6. **Rules**: `buybackPolicy`, `shippingRules` (hazmat, `blockedShipRegions`
    as ISO 3166-1/2 codes, and `blockedRegionMessage`, e.g. "Nail polish ships by ground only"),
    and `restrictedRegions` (where it may not be sold at all).
 7. **Catalog**: the starting stock in `data/catalog.json` (packs, each naming a pool and a shelf;

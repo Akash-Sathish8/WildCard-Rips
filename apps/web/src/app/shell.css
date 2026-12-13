@@ -391,3 +391,14 @@
   width: min(200px, 50vw);
   height: auto;
 }
+
+/* desktop-08: the tabs and the logo answer a mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .tab:not([aria-current='page']):hover {
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.07);
+  }
+  .tabbar-brand:hover img {
+    filter: brightness(1.2);
+  }
+}

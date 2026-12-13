@@ -18,6 +18,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -35,7 +36,7 @@ import { AccountPill } from '../auth/AccountGate';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney } from '../../lib/money';
 import { DepositSheet } from '../wallet/DepositSheet';
-import { BottleThumb, ErrorState, NoPacks, loadMessage } from './shared';
+import { BottleThumb, ErrorState, NoPacks, loadMessage, rememberPackFocus, rememberedPackFocus } from './shared';
 import { packColors, tierClass } from './theme';
 import { loadImage } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
@@ -51,8 +52,6 @@ const VAULT = 'vault';
 const categoryKey = (group: string) => `packs.category.${group}`;
 /** Before shelves came from categories, the tab was "him" or "her" under this key (and ?audience=). */
 const LEGACY_KEY = 'packs.audience';
-/** The pack in the middle, kept while the tab is open so coming back from a pack lands on it (as the NavigationStack does). */
-let rememberedFocus: string | null = null;
 
 const legacyShelf = (audience: string | null) => (audience === 'him' || audience === 'her' ? `fragrances:${audience}` : null);
 
@@ -122,9 +121,13 @@ export default function PacksView() {
   // The logo sent the visitor here: start at the start, not on the remembered shelf and pack.
   const [arrivedHome] = useState(takeHome);
   const [picked, setPicked] = useShelfKey(arrivedHome);
-  const [focused, setFocusedState] = useState<string | null>(() => (arrivedHome ? (rememberedFocus = null) : rememberedFocus));
+  const [focused, setFocusedState] = useState<string | null>(() => {
+    // Coming back from a pack lands on it (as the NavigationStack does); the logo starts over.
+    if (arrivedHome) rememberPackFocus(null);
+    return arrivedHome ? null : rememberedPackFocus();
+  });
   const setFocused = useCallback((id: string | null) => {
-    rememberedFocus = id;
+    rememberPackFocus(id);
     // Mid-swipe: rendered as a transition, so it yields to the frames of the swipe.
     startTransition(() => setFocusedState(id));
   }, []);
@@ -243,6 +246,16 @@ export default function PacksView() {
     );
   };
   const open = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
+  // A box, its name or View pack with ⌘/Ctrl or the middle button opens the pack in a new tab, as a
+  // link would (desktop-08); they stay buttons, for the carousel's own keys and taps.
+  const inNewTab = (e: ReactMouseEvent) => {
+    if (!(e.metaKey || e.ctrlKey || e.button === 1)) return;
+    const href = (e.target as Element).closest<HTMLElement>('[data-href]')?.dataset.href;
+    if (!href) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.open(href, '_blank', 'noopener');
+  };
 
   // The logo, tapped while this screen is open: back to the top, the first shelf and its first
   // pack, with the same motion as picking them (a shelf switch, or the shelf gliding back).
@@ -263,7 +276,7 @@ export default function PacksView() {
   const landscape = useWide() && screenHeight <= LANDSCAPE_HEIGHT;
 
   return (
-    <main className="page pk-shelf-page" data-short={short || undefined} data-landscape={landscape || undefined}>
+    <main className="page pk-shelf-page" data-short={short || undefined} data-landscape={landscape || undefined} onClickCapture={inNewTab} onAuxClick={inNewTab}>
       <ShelfGlow shelf={all} current={current} />
       <h1 className="page-title">Packs</h1>
       <div className="page-toolbar pk-toolbar">
@@ -618,10 +631,12 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
     },
   }));
 
+  // Arrows step; Home and End go to the first and last pack (desktop-09).
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const to = ({ ArrowLeft: focusedIndex - 1, ArrowRight: focusedIndex + 1, Home: 0, End: packs.length - 1 } as Record<string, number>)[e.key];
+    if (to === undefined) return;
     e.preventDefault();
-    const next = Math.max(0, Math.min(packs.length - 1, focusedIndex + (e.key === 'ArrowRight' ? 1 : -1)));
+    const next = Math.max(0, Math.min(packs.length - 1, to));
     scrollTo(next);
     scroller.current?.querySelectorAll<HTMLButtonElement>('.pk-box-btn')[next]?.focus({ preventScroll: true });
   };
@@ -654,6 +669,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
                     tabIndex={middle ? 0 : -1}
                     aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}`}
                     aria-description={middle ? 'Opens the pack' : 'Shows this pack'}
+                    data-href={`/packs/${p.slug}`}
                     onClick={() => (middle ? onOpen(p) : scrollTo(i))}
                   >
                     <span className="pk-ground" aria-hidden="true" />
@@ -725,6 +741,7 @@ function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; inde
         <button
           type="button"
           className="pk-info-head pressable"
+          data-href={`/packs/${pack.slug}`}
           onClick={onOpen}
           aria-label={`${pack.name}, ${formatMoney(price)}`}
           aria-description="Opens the pack"
@@ -734,7 +751,7 @@ function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; inde
           <span className="pk-info-price">{formatMoney(price)}</span>
         </button>
         {/* The visible way in, besides tapping the box or its name. */}
-        <SecondaryButton compact type="button" className="pk-view-pack" onClick={onOpen} aria-label={`View pack, ${pack.name}`}>
+        <SecondaryButton compact type="button" className="pk-view-pack" data-href={`/packs/${pack.slug}`} onClick={onOpen} aria-label={`View pack, ${pack.name}`}>
           View pack
         </SecondaryButton>
       </Crossfade>

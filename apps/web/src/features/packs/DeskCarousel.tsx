@@ -284,10 +284,12 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
     settle(i);
     frame.current?.querySelectorAll<HTMLButtonElement>('.pk-box-btn')[Math.max(0, Math.min(last, i))]?.focus({ preventScroll: true });
   };
+  // Arrows step; Home and End go to the first and last pack (desktop-09).
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const to = ({ ArrowLeft: target.current - 1, ArrowRight: target.current + 1, Home: 0, End: last } as Record<string, number>)[e.key];
+    if (to === undefined) return;
     e.preventDefault();
-    go(target.current + (e.key === 'ArrowRight' ? 1 : -1));
+    go(to);
   };
 
   return (
@@ -328,6 +330,7 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
                 tabIndex={middle ? 0 : -1}
                 aria-label={`${p.name}, ${formatMoney(cents(p.priceCents))}${p.status === 'paused' ? ', restocking' : ''}`}
                 aria-description={middle ? 'Opens the pack' : 'Shows this pack'}
+                data-href={`/packs/${p.slug}`}
                 onClick={() => (middle ? onOpen(p) : go(i))}
               >
                 <span className="pk-ground" aria-hidden="true" />

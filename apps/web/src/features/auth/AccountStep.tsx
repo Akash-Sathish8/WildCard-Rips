@@ -57,7 +57,7 @@ const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
 /** Sheet titles by what the visitor was doing when it asked. */
-const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', account: 'Sign in' } as const;
+const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', verify: 'Sign in to verify', account: 'Sign in' } as const;
 
 /**
  * `variant="sheet"`: inside the account gate (AccountGate.tsx) over the page the visitor was on,
@@ -69,6 +69,8 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
   const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState(() => (initialMode() === 'code' ? 'you@example.com' : ''));
   const [password, setPassword] = useState('');
+  // first-timer-16: see what you typed.
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [working, setWorking] = useState<Method | null>(null);
@@ -420,7 +422,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                 <input
                   ref={passwordField}
                   className="input"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   name="password"
                   placeholder="Password"
                   aria-label="Password"
@@ -429,6 +431,15 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                 />
+                <button
+                  type="button"
+                  className="acct-eye"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  <EyeIcon open={!showPassword} />
+                </button>
                 <button type="button" className="acct-forgot" aria-label="Forgot password?" onClick={() => switchTo('forgot')}>
                   Forgot?
                 </button>
@@ -577,5 +588,16 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         </p>
       </div>
     </div>
+  );
+}
+
+/** eye / eye.slash, 20pt. */
+function EyeIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false">
+      <path d="M1.8 10S4.7 4.5 10 4.5 18.2 10 18.2 10 15.3 15.5 10 15.5 1.8 10 1.8 10Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <circle cx="10" cy="10" r="2.6" stroke="currentColor" strokeWidth="1.5" />
+      {!open && <path d="M3.5 3.5l13 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
+    </svg>
   );
 }

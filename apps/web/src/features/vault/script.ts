@@ -284,18 +284,18 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     anim(quint(T(0.7)), { shown: 1 });
 
     if (input.reduced) {
-      pause(0.4);
+      // Reduce Motion: a short, still opening (12 Dec 2026 user test, chaos-09: it ran 5.7 s, the
+      // countdown included). The mines fade on, one blink, and the door fades open on the pull.
+      pause(0.2);
       anim(Motion.fade(), { throw0: 1, throw1: 1, throw2: 1 });
       setLit(3, Motion.fade());
       tl.bites = [now, now, now];
-      pause(0.5);
-      for (let i = 0; i < 3; i++) {
-        setLed(true);
-        beat({ kind: 'tick', progress: 0.5 });
-        pause(0.14);
-        setLed(false);
-        pause(0.34);
-      }
+      pause(0.3);
+      setLed(true);
+      beat({ kind: 'tick', progress: 0.5 });
+      pause(0.14);
+      setLed(false);
+      pause(0.2);
       awaitPull();
       tl.atmosphere.set(now, true);
       beat({ kind: 'blast', count: 1, stagger: 0 });
@@ -305,7 +305,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
         screenFlash: 0, mines: 0, doorOpacity: 0, hinges: 1, scorch: 1,
         light: 0.6, wash: 0.45, smoke: 0.3, silhouette: 1, ambient: 0.2,
       });
-      pause(0.8);
+      pause(0.5);
       beat({ kind: 'reveal', rank });
       const c = easeOut(T(0.6));
       tint(c, kitGlow(rank, input.light));

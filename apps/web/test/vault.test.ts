@@ -16,6 +16,16 @@ describe('vault timeline (VaultOpening.swift play())', () => {
     expect(tl.finishedAt).toBeCloseTo(9.601 + 0.85 + 0.8, 6);
   });
 
+  it('Reduce Motion: a short opening, no countdown, a single blast (chaos-09)', () => {
+    const tl = buildTimeline({ ...base, reduced: true });
+    expect(beatsOf(tl, 'tick')).toHaveLength(1);
+    expect(beatsOf(tl, 'blast')).toHaveLength(1);
+    expect(beatsOf(tl, 'reveal')[0]!).toBeLessThan(2.2);
+    expect(beatsOf(tl, 'mine')).toEqual([]);
+    // The full opening is untouched.
+    expect(buildTimeline({ ...base, rank: 4 }).finishedAt).toBeCloseTo(9.601 + 0.85 + 0.8, 6);
+  });
+
   it('a common reveals without climbing', () => {
     const tl = buildTimeline(base);
     expect(beatsOf(tl, 'tier')).toEqual([]);

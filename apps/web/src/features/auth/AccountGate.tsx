@@ -21,7 +21,7 @@ import './auth.css';
 import '../onboarding/onboarding.css';
 
 /** Why the sheet opened: its first line. */
-export type GateReason = 'rip' | 'funds' | 'account';
+export type GateReason = 'rip' | 'funds' | 'verify' | 'account';
 
 type Require = (intent?: () => void, reason?: GateReason) => void;
 

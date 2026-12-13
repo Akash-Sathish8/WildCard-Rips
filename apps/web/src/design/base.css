@@ -164,3 +164,16 @@ img {
   left: 0;
   right: 0;
 }
+
+/* desktop-09: a ring that follows the pill it's on, not a square around it. */
+.tab:focus-visible,
+.tabbar-brand:focus-visible,
+.glass-btn:focus-visible,
+.sign-in-pill:focus-visible,
+.balance-pill:focus-visible {
+  border-radius: 999px;
+}
+/* A screen's heading, focused after a navigation so the keyboard starts there: no ring. */
+[data-nav-focus]:focus {
+  outline: none;
+}

@@ -60,6 +60,10 @@
   gap: 4px;
   padding-top: 100px;
 }
+.pk-not-found .btn {
+  margin-top: 12px;
+  text-decoration: none;
+}
 .pk-empty svg {
   margin-bottom: 8px;
 }
@@ -1208,4 +1212,21 @@
   color: var(--text-secondary);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* desktop-08: the switch, the arrows and the boxes answer a mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .pk-segmented:not(.pk-categories) button[aria-checked='false']:hover {
+    background: rgb(255 255 255 / 0.07);
+  }
+  .pk-carousel-arrow:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--surface-raised) 80%, white);
+  }
+  .pk-box-btn:hover {
+    filter: brightness(1.08);
+  }
+}
+/* desktop-09: the arrows sit at the carousel's clipped edges; the ring goes inside, uncut. */
+.pk-carousel-arrow:focus-visible {
+  outline-offset: -4px;
 }

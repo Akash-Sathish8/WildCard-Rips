@@ -25,7 +25,7 @@ async function openPackAndRip(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Rip pack' }).click();
 }
 
-test('Rip another with too little left says Pay and rip, and opens Add funds without a rip', async ({ page, context }) => {
+test('Rip another with too little left says Add funds and rip, and opens Add funds without a rip', async ({ page, context }) => {
   const user = createUser({ tag: 'short-again' });
   await deposit(user, 30);
   await signIn(context, user);
@@ -44,7 +44,7 @@ test('Rip another with too little left says Pay and rip, and opens Add funds wit
     if (r.url().includes('/purchase')) purchases++;
   });
   await expect(stage.getByRole('button', { name: /^Rip another/ })).toHaveCount(0);
-  await stage.getByRole('button', { name: 'Pay and rip · $25' }).click();
+  await stage.getByRole('button', { name: 'Add funds and rip · $25' }).click();
   // The pack page's own Pay and rip: the shortfall from a card, then the rip.
   const pay = page.getByRole('dialog', { name: PACK.name });
   await expect(pay.getByRole('button', { name: 'Pay $20.00' })).toBeVisible();
@@ -182,7 +182,7 @@ test('the session ends on the decision panel: Sign in, not OK', async ({ page, c
   await expect(vault).toBeVisible();
   const box = (await vault.boundingBox())!;
   await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
-  const sell = stage.getByRole('button', { name: /^Sell back for/ });
+  const sell = stage.getByRole('button', { name: /^Sell back \$/ });
   await expect(sell).toBeVisible();
   await context.clearCookies();
   await sell.click();

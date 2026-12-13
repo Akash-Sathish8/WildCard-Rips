@@ -1,5 +1,6 @@
 /** Small pieces shared by the shelf and the pack page. */
 import { useEffect, useRef, useState, type CSSProperties, type RefObject, type SVGProps } from 'react';
+import { Link } from 'react-router';
 import type { ItemCard } from '../../api/types';
 import { ItemVisual } from '../../art/ItemVisual';
 import { stageTint } from '../../art/products/productSpec';
@@ -64,6 +65,28 @@ function useNearScreen<T extends Element>(): [RefObject<T | null>, boolean] {
   return [ref, near];
 }
 
+/**
+ * The pack in the middle of the shelf, kept for the tab (sessionStorage), so Back lands on it even
+ * after a refresh or a pack opened by link (12 Dec 2026 user test, first-timer-10: Back after a
+ * refresh landed on the first pack). The pack page writes it too.
+ */
+const FOCUS_KEY = 'packs.focus';
+export function rememberPackFocus(id: string | null): void {
+  try {
+    if (id) sessionStorage.setItem(FOCUS_KEY, id);
+    else sessionStorage.removeItem(FOCUS_KEY);
+  } catch {
+    // Private mode: not remembered.
+  }
+}
+export function rememberedPackFocus(): string | null {
+  try {
+    return sessionStorage.getItem(FOCUS_KEY);
+  } catch {
+    return null;
+  }
+}
+
 /** PacksView.swift's ContentUnavailableView: the load worked but nothing is on sale here (a region with no packs). */
 export function NoPacks() {
   return (
@@ -71,6 +94,24 @@ export function NoPacks() {
       <ShippingBoxIcon size={48} strokeWidth={1.3} />
       <h2>No packs in your area yet</h2>
       <p>Check back soon.</p>
+    </div>
+  );
+}
+
+/**
+ * An address that leads nowhere (an unknown pack, a mistyped path): say so, and the way to the packs
+ * (12 Dec 2026 user test, desktop-06: it used to turn into Packs without a word, or look like a lost
+ * connection with a Try again that went to Packs anyway).
+ */
+export function NotFound({ title }: { title: string }) {
+  return (
+    <div className="pk-error pk-empty pk-not-found" role="status">
+      <ShippingBoxIcon size={48} strokeWidth={1.3} />
+      <h2>{title}</h2>
+      <p>It may have moved, or the link has a typo.</p>
+      <Link to="/packs" className="btn btn-secondary btn-compact">
+        <span>See packs</span>
+      </Link>
     </div>
   );
 }

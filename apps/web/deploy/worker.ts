@@ -7,6 +7,16 @@
  * HTML and be cached under the script's name for a year: a blank app until the cache is cleared.
  * A miss here is a 404 that nobody caches; the page's next load gets the current files.
  */
+/** The Workers runtime's streaming HTML rewriter (the parts used here; the app's tsconfig has no Workers types). */
+interface RewrittenElement {
+  setAttribute(name: string, value: string): void;
+  setInnerContent(content: string): void;
+}
+declare class HTMLRewriter {
+  on(selector: string, handlers: { element(el: RewrittenElement): void }): HTMLRewriter;
+  transform(response: Response): Response;
+}
+
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
@@ -39,6 +49,64 @@ function withPreloads(res: Response, path: string): Response {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
+/** A pack as the API's shelf list gives it: what a link preview needs. */
+export interface PreviewPack {
+  slug: string;
+  name: string;
+  shelfLabel: string;
+  priceCents: string;
+  description: string;
+}
+
+/** The page's own title and preview lines, by path (12 Dec 2026 user test, desktop-07: every link showed the home page's). */
+export function previewFor(path: string, packs: PreviewPack[] | null): { title: string; description: string | null; url: string } {
+  const url = `https://ripwildcard.com${path === '/' ? '/' : path.replace(/\/$/, '')}`;
+  const slug = /^\/packs\/([^/]+)\/?$/.exec(path)?.[1];
+  const pack = slug ? packs?.find((p) => p.slug === slug) : undefined;
+  if (pack) {
+    const dollars = Number(pack.priceCents) / 100;
+    const price = Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
+    return { title: `${pack.name} · ${pack.shelfLabel} · ${price} · Wildcard`, description: pack.description, url };
+  }
+  const section = /^\/(packs|collection|wallet|profile)\b/.exec(path)?.[1];
+  const title = section ? `${section[0]!.toUpperCase()}${section.slice(1)} · Wildcard` : 'Wildcard';
+  return { title, description: null, url };
+}
+
+/** Link-preview fetchers (iMessage and WhatsApp send one of these too): the only visitors who read the tags without running the app. */
+export const PREVIEW_BOT = /facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|WhatsApp|TelegramBot|LinkedInBot|Applebot|redditbot|SkypeUriPreview|Pinterest|Embedly|vkShare|Google-InspectionTool|Googlebot|bingbot/i;
+
+/** The shelf list, from the API through the edge cache (five minutes): a preview may lag a rename by that much. */
+async function previewPacks(): Promise<PreviewPack[] | null> {
+  try {
+    const res = await fetch(`${API}/packs`, { cf: { cacheTtl: 300, cacheEverything: true } } as RequestInit);
+    if (!res.ok) return null;
+    return ((await res.json()) as { packs: PreviewPack[] }).packs;
+  } catch {
+    return null;
+  }
+}
+
+/** The page's title, canonical address and preview lines, written into index.html's head. Any failure: the page as it was. */
+async function withPreview(res: Response, path: string, bot: boolean): Promise<Response> {
+  try {
+    const packs = bot && /^\/packs\/[^/]+\/?$/.test(path) ? await previewPacks() : null;
+    const p = previewFor(path, packs);
+    const set = (attr: string, value: string) => ({ element: (el: RewrittenElement) => el.setAttribute(attr, value) });
+    let rw = new HTMLRewriter()
+      .on('title', { element: (el: RewrittenElement) => el.setInnerContent(p.title) })
+      .on('meta[property="og:title"]', set('content', p.title))
+      .on('meta[property="og:url"]', set('content', p.url))
+      .on('link[rel="canonical"]', set('href', p.url));
+    if (p.description) {
+      rw = rw.on('meta[property="og:description"]', set('content', p.description)).on('meta[name="description"]', set('content', p.description));
+    }
+    return rw.transform(res);
+  } catch {
+    return res;
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -54,7 +122,9 @@ export default {
     if (!url.pathname.startsWith('/assets/') && !(url.pathname in APPLE_FILES)) {
       const html = request.method === 'GET' && res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html');
       const appPage = html && !/^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
-      return appPage ? withPreloads(res, url.pathname) : res;
+      if (!appPage) return res;
+      const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
+      return withPreview(withPreloads(res, url.pathname), url.pathname, bot);
     }
     // Apple's files have no extension, so the asset server would call them text/html (and the
     // check below would 404 them); say what they are. A missing file is still a 404 below.

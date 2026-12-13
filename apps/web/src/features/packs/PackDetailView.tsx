@@ -9,7 +9,7 @@
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
  */
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import type { FairnessState, OddsRow, PackDetail, Volatility } from '../../api/types';
@@ -27,13 +27,14 @@ import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
 import { DepositSheet, type PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
-import { BackChevron, BottleThumb, ErrorState, loadMessage } from './shared';
+import { BackChevron, BottleThumb, ErrorState, loadMessage, NotFound, rememberPackFocus } from './shared';
 import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import { navTransition } from '../../lib/navTransition';
 import { itemLabel, keepUnits } from '../../lib/itemLabel';
 import { loadImage } from '../../art/images';
+import { usePageTitle } from '../../lib/title';
 import './packs.css';
 
 type SheetName = 'odds' | 'fairness' | 'pay';
@@ -54,6 +55,12 @@ export default function PackDetailView() {
     enabled: summary != null,
   });
   const detail = detailQuery.data ?? null;
+  usePageTitle(summary ? `${summary.name} · ${summary.shelfLabel}` : null);
+  // Back to the shelf lands on this pack, however the page was reached.
+  const summaryId = summary?.id;
+  useEffect(() => {
+    if (summaryId) rememberPackFocus(summaryId);
+  }, [summaryId]);
   const [chosen, setChosen] = useVolatility();
   const level: Volatility = detail ? effectiveLevel(detail, chosen) : 'classic';
   const missing = packs.isSuccess && !summary;
@@ -223,7 +230,7 @@ export default function PackDetailView() {
           }
         />
       ) : missing ? (
-        <ErrorState message="This pack isn’t on the shelf any more." retry={() => navigate('/packs')} />
+        <NotFound title="Pack not found" />
       ) : error ? (
         <ErrorState message={loadMessage(error)} retry={() => void (summary ? detailQuery.refetch() : packs.refetch())} />
       ) : (
@@ -306,7 +313,24 @@ function PackContent({
   /** Whether the big pack-name heading is on screen (under the top bar counts as off). */
   onHeadOnScreen: (on: boolean) => void;
 }) {
-  const [showAll, setShowAll] = useState(false);
+  // Kept with this history entry, so Back to the page finds the list as it was left (desktop-13).
+  const { key: entry } = useLocation();
+  const [showAll, setShowAllState] = useState(() => {
+    try {
+      return sessionStorage.getItem(`pack.showAll.${entry}`) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setShowAll = (on: boolean) => {
+    setShowAllState(on);
+    try {
+      if (on) sessionStorage.setItem(`pack.showAll.${entry}`, '1');
+      else sessionStorage.removeItem(`pack.showAll.${entry}`);
+    } catch {
+      // Private mode: not kept.
+    }
+  };
   const headRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const el = headRef.current;
@@ -360,7 +384,7 @@ function PackContent({
             ))}
           </ul>
           {groups.length > POOL_PREVIEW && (
-            <SecondaryButton compact className="pk-show-all" onClick={() => startTransition(() => setShowAll((s) => !s))}>
+            <SecondaryButton compact className="pk-show-all" onClick={() => startTransition(() => setShowAll(!showAll))}>
               {showAll ? 'Show less' : 'Show all'}
             </SecondaryButton>
           )}
@@ -552,7 +576,7 @@ function BuyBar({
         ) : affordable || !signedIn ? (
           <PrimaryButton onClick={onOpen}>Rip pack</PrimaryButton>
         ) : (
-          <PrimaryButton onClick={onPay}>Deposit and Rip</PrimaryButton>
+          <PrimaryButton onClick={onPay}>Add funds and rip</PrimaryButton>
         )}
       </div>
     </div>

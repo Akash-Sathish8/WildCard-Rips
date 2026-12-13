@@ -86,7 +86,7 @@ test.describe('a phone on its side', () => {
     await expect(vault).toBeVisible();
     const vb = (await vault.boundingBox())!;
     await vault.tap({ position: { x: vb.width / 2, y: vb.height * 0.2 } });
-    await expect(stage.getByRole('button', { name: /^Sell back for / })).toBeVisible();
+    await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeVisible();
     const title = stage.locator('.decision-title');
     await settled(title);
     await expectOnFirstScreen(page, title, 'the bottle name');

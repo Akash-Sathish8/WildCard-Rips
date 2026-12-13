@@ -72,7 +72,8 @@ export function DecisionPanel(p: DecisionPanelProps) {
   const fmv = cents(pull.fmvAtRevealCents);
   const price = cents(pull.priceCents);
   const delta = fmv - price;
-  const won = delta >= 0n;
+  // A win is worth more than the pack; even money is plain (12 Dec 2026 user test, iphone-06).
+  const won = delta > 0n;
   const working = decision.kind === 'working';
 
   // The last beat of the opening: the value runs up from zero and the result lands with it. The
@@ -85,7 +86,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
   // Reduce Motion: no count, but the result still lands with its haptic and sound.
   useEffect(() => {
     if (!reduced) return;
-    const id = setTimeout(() => land(fmv >= price), 200);
+    const id = setTimeout(() => land(fmv > price), 200);
     return () => clearTimeout(id);
     // Once per pull.
   }, [reduced, pull.id]);
@@ -110,7 +111,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         if (!landedYet && k >= 0.9) {
           landedYet = true;
           setLanded(true);
-          land(fmv >= price);
+          land(fmv > price);
         }
         if (k < 1) {
           if (runRef.current) runRef.current.textContent = formatMoney(BigInt(Math.round(Number(fmv) * k)));
@@ -151,7 +152,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
   } as CSSProperties;
 
   const brand = brandOf(pull.item);
-  const hitStamp = HIT_STAMP[rarity];
+  const hitStamp = won ? HIT_STAMP[rarity] : undefined;
   const ships = `${formatMoney(SHIPPING_FEE_CENTS)} shipping`;
 
   return (
@@ -180,7 +181,8 @@ export function DecisionPanel(p: DecisionPanelProps) {
       <div className="decision-value">
         <div className="decision-value-main">
           <div className="decision-caption">Retail value</div>
-          <div className="decision-amount" aria-label={formatMoney(fmv)}>
+          <div className="decision-amount">
+            <span className="visually-hidden">{formatMoney(fmv)}</span>
             <span className="decision-amount-hold" aria-hidden="true">
               {formatMoney(fmv)}
             </span>
@@ -263,7 +265,7 @@ function SellButton(p: { pull: PullView; loading: boolean; disabled: boolean; on
   }, [draining, drainEnd]);
   const amount = formatMoney(cents(offer.offerCents));
   return (
-    <button type="button" className="sell pressable" onClick={onSell} disabled={disabled} aria-label={`Sell back for ${amount}`} aria-keyshortcuts="S" aria-busy={loading || undefined}>
+    <button type="button" className="sell pressable" onClick={onSell} disabled={disabled} aria-keyshortcuts="S" aria-busy={loading || undefined}>
       <span ref={bandRef} className="sell-band" style={draining ? undefined : { transform: `scaleX(${fraction})` }} aria-hidden="true" />
       <span className="sell-text" style={loading ? { opacity: 0 } : undefined}>
         <span className="sell-title">Sell back {amount}</span>
@@ -315,7 +317,7 @@ function Outcome(p: { pull: PullView; badge: KitBadgeName; title: string; detail
             p.onAgain();
           }}
         >
-          {p.short ? 'Pay and rip' : 'Rip another'} · {formatMoneyCompact(p.price)}
+          {p.short ? 'Add funds and rip' : 'Rip another'} · {formatMoneyCompact(p.price)}
         </PrimaryButton>
       </div>
     </div>

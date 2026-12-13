@@ -22,8 +22,8 @@ import { useOfferRefresh } from '../rip/useOfferRefresh';
 
 /** Where the pull is, beside its kit status badge (Vaulted, Shipped, Sold Back). */
 const STATUS_TEXT: Record<PullStatus, string> = {
-  revealed: 'In your vault',
-  vaulted: 'In your vault',
+  revealed: 'In your collection',
+  vaulted: 'In your collection',
   ship_requested: 'Shipping soon',
   shipped: 'Shipped',
   sold: 'Sold back',

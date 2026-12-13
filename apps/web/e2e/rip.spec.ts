@@ -37,7 +37,7 @@ async function openAndSkip(page: Page, isPhone: boolean, purchase: Promise<Respo
   const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
   const vault = stage.getByRole('img', { name: /^Vault open\./ });
   await expect(vault).toBeVisible();
-  const sell = stage.getByRole('button', { name: `Sell back for ${formatUsd(BigInt(body.pull.buyback.offerCents))}` });
+  const sell = stage.getByRole('button', { name: new RegExp(`^Sell back ${formatUsd(BigInt(body.pull.buyback.offerCents)).replace(/[$.,]/g, '\\$&')} `) });
   // Skip. The tap goes to the upper part of the vault, which the panel (it stops 202px under the
   // top) never covers: on a slow machine the opening may already have ended
   // by now, and the tap is then a no-op instead of landing on the panel.
@@ -84,7 +84,7 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await expect(pill).toHaveAccessibleName(`Balance ${formatUsd(BigInt(second.balance))}`);
   const offer = Number(second.pull.buyback.offerCents);
   const sold = page.waitForResponse((r) => r.url().endsWith(`/pulls/${second.pull.id}/sell`));
-  await stage.getByRole('button', { name: /^Sell back for / }).click();
+  await stage.getByRole('button', { name: /^Sell back \$/ }).click();
   expect((await sold).status()).toBe(200);
   await expect(stage.getByText(`Sold back for ${formatUsd(BigInt(offer))}`)).toBeVisible();
   await expect(stage.getByText('Added to your balance.')).toBeVisible();

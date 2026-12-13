@@ -276,7 +276,8 @@
   flex: none;
   width: 72px;
   height: 72px;
-  margin: -8px -6px -8px 0;
+  /* No overhang below: the row's last line would cut it (the scroller clips). */
+  margin: -8px -6px 0 0;
   opacity: 0;
   transform: scale(0.8);
 }

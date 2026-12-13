@@ -11,12 +11,16 @@ import { useApp } from './model';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyRetry as lazy, preloadWhenIdle } from './recovery';
 import { AccountGate, SignedOutPanel } from '../features/auth/AccountGate';
+import { useScrollMemory } from './scrollMemory';
+import { useNavFocus } from './navFocus';
+import { sectionTitle } from '../lib/title';
 import { canNavTransition, navTransition } from '../lib/navTransition';
 import { requestHome } from '../lib/home';
 
 const TermsUpdate = lazy(() => import('../features/onboarding/TermsUpdate'));
 const PacksView = lazy(() => import('../features/packs/PacksView'));
 const PackDetailView = lazy(() => import('../features/packs/PackDetailView'));
+const NotFoundPage = lazy(() => import('../features/packs/NotFoundPage'));
 const CollectionView = lazy(() => import('../features/collection/CollectionView'));
 const CollectorSearch = lazy(() => import('../features/collectors/CollectorSearch').then((m) => ({ default: m.CollectorSearch })));
 const WalletView = lazy(() => import('../features/wallet/WalletView'));
@@ -162,6 +166,12 @@ function MainTabs() {
     return () => window.removeEventListener('load', go);
   }, []);
   const { pathname } = useLocation();
+  useScrollMemory();
+  useNavFocus();
+  // Before the screens' own effects, so a pack's title (usePageTitle) wins.
+  useLayoutEffect(() => {
+    document.title = sectionTitle(pathname);
+  }, [pathname]);
   const navigate = useNavigate();
   const qc = useQueryClient();
   /** The look a tab will be in: Packs is in its remembered shelf's (when the shelf is known), the rest dark. */
@@ -240,33 +250,7 @@ function MainTabs() {
   };
   return (
     <div className={PUSHED.test(pathname) ? 'app pushed-route' : 'app'} onClickCapture={pushLinks}>
-      {/* While there's no connection: a small pill under the top edge (the app's matches). */}
-      <div className="offline-pill" role="status" hidden={online}>
-        <OfflineIcon size={14} />
-        You’re offline
-      </div>
-      <Lazy>
-        <Routes>
-          <Route path="/" element={<Navigate to="/packs" replace />} />
-          <Route path="/packs" element={<PacksView />} />
-          <Route path="/packs/:slug" element={<PackDetailView />} />
-          <Route path="/collection" element={<CollectionRoute />} />
-          <Route
-            path="/wallet"
-            element={
-              <Personal title="Wallet" line="Sign in to see your balance.">
-                <WalletView />
-              </Personal>
-            }
-          />
-          <Route path="/wallet/return" element={<WalletReturn />} />
-          <Route path="/profile/*" element={<ProfileRoute />} />
-          <Route path="*" element={<Navigate to="/packs" replace />} />
-        </Routes>
-      </Lazy>
-      {/* The bar edges on a phone (shell.css): real elements, so iPhone Safari carries them under its bars. */}
-      <div className="edge-top" aria-hidden="true" />
-      <div className="edge-bottom" aria-hidden="true" />
+      {/* First in the page, so the keyboard reaches the tabs before the screen (desktop-09); fixed, so where it sits in the page changes nothing on screen. */}
       <nav className="tabbar" aria-label="Main">
         {/* The logo goes home from anywhere: Packs at its start (lib/home.ts). */}
         <Link
@@ -296,6 +280,33 @@ function MainTabs() {
           </NavLink>
         ))}
       </nav>
+      {/* While there's no connection: a small pill under the top edge (the app's matches). */}
+      <div className="offline-pill" role="status" hidden={online}>
+        <OfflineIcon size={14} />
+        You’re offline
+      </div>
+      <Lazy>
+        <Routes>
+          <Route path="/" element={<Navigate to="/packs" replace />} />
+          <Route path="/packs" element={<PacksView />} />
+          <Route path="/packs/:slug" element={<PackDetailView />} />
+          <Route path="/collection" element={<CollectionRoute />} />
+          <Route
+            path="/wallet"
+            element={
+              <Personal title="Wallet" line="Sign in to see your balance.">
+                <WalletView />
+              </Personal>
+            }
+          />
+          <Route path="/wallet/return" element={<WalletReturn />} />
+          <Route path="/profile/*" element={<ProfileRoute />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </Lazy>
+      {/* The bar edges on a phone (shell.css): real elements, so iPhone Safari carries them under its bars. */}
+      <div className="edge-top" aria-hidden="true" />
+      <div className="edge-bottom" aria-hidden="true" />
     </div>
   );
 }

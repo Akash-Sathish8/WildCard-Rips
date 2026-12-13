@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import type { FairnessState } from '../../api/types';
 import { useApp } from '../../app/model';
+import { useRequireAccount } from '../auth/AccountGate';
 import { GlassButton, Hairline, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { ShieldCheckIcon } from '../profile/icons';
 import { ProofRow } from './ProofRow';
@@ -29,8 +30,11 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
   const navigate = useNavigate();
   // The next nonce moves with every pull, and a rotate on another device changes the commitment:
   // reload them when the sheet opens rather than show the ones from launch.
-  const { refresh } = useApp();
+  const { refresh, phase } = useApp();
   const signedIn = !!fairness;
+  const requireAccount = useRequireAccount();
+  // Past pulls are a player's own: signed out, the button says it needs an account and asks for one
+  // here, then goes on (12 Dec 2026 user test, desktop-10: it went to a bare "Sign in" page).
   useEffect(() => {
     if (open && signedIn) void refresh();
   }, [open, signedIn, refresh]);
@@ -72,10 +76,11 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
           type="button"
           onClick={() => {
             onClose();
-            void navigate('/profile/fairness');
+            if (phase === 'signedOut') requireAccount(() => void navigate('/profile/fairness'), 'verify');
+            else void navigate('/profile/fairness');
           }}
         >
-          Verify past pulls
+          {phase === 'signedOut' ? 'Sign in to verify' : 'Verify past pulls'}
         </SecondaryButton>
       </div>
     </Sheet>

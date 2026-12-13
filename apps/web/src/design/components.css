@@ -668,3 +668,20 @@
 .kit-badge-mono {
   filter: grayscale(1) brightness(1.15) contrast(1.1);
 }
+
+/*
+ * A mouse over anything clickable answers (12 Dec 2026 user test, desktop-08: only View pack
+ * changed). Pointer devices only, so a tap on a phone never leaves a hover stuck on.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .glass-btn:hover:not(:disabled),
+  .balance-pill:is(button):hover {
+    filter: brightness(1.25);
+  }
+  .glass-btn,
+  .balance-pill {
+    transition:
+      transform var(--dur-press) var(--ease-press),
+      filter var(--dur-press) var(--ease-press);
+  }
+}

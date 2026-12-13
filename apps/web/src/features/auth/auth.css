@@ -141,7 +141,19 @@
   position: relative;
 }
 .acct-password .input {
-  padding-right: 84px;
+  padding-right: 124px;
+}
+/* Show password: a 44pt tap left of Forgot? */
+.acct-eye {
+  position: absolute;
+  top: 0;
+  right: 74px;
+  bottom: 0;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  border-radius: var(--radius-small);
 }
 .acct-forgot {
   position: absolute;
@@ -602,5 +614,11 @@
   .gate-eligibility .ob-footer {
     padding-top: 6px;
     padding-bottom: 12px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sign-in-pill:hover {
+    background: #e6e6e6;
   }
 }

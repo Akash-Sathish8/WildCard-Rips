@@ -50,6 +50,8 @@ export class ApiError extends Error {
 }
 
 export const NETWORK_MESSAGE = "Can't connect. Check your connection.";
+/** A 5xx with nothing better to say: our side failed, not the player's connection (chaos-14). */
+export const SERVER_MESSAGE = 'Something went wrong on our side. Try again.';
 
 /** Called when a signed-in request comes back 401 (session expired or revoked). */
 let onUnauthenticated: (() => void) | null = null;
@@ -125,14 +127,16 @@ async function sendOnce<T>(method: string, path: string, opts: SendOptions = {})
     try {
       json = JSON.parse(text);
     } catch {
-      throw new ApiError(res.status, 'DECODING', 'Something went wrong. Try again.');
+      throw new ApiError(res.status, 'DECODING', res.status >= 500 ? SERVER_MESSAGE : 'Something went wrong. Try again.');
     }
   }
   if (!res.ok) {
     const e = (json as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | undefined)?.error;
     if (res.status === 401 && opts.authed !== false) onUnauthenticated?.();
     if (e?.code === 'TERMS_REQUIRED') onTermsRequired?.();
-    throw new ApiError(res.status, e?.code ?? 'INTERNAL', e?.message ?? 'Something went wrong. Try again.', e?.details ?? {});
+    const code = e?.code ?? 'INTERNAL';
+    const message = code === 'INTERNAL' && res.status >= 500 ? SERVER_MESSAGE : (e?.message ?? 'Something went wrong. Try again.');
+    throw new ApiError(res.status, code, message, e?.details ?? {});
   }
   return json as T;
 }

@@ -728,3 +728,9 @@ button.ig-row:active:not(:disabled) {
 .deposit-summary-total dt {
   color: inherit;
 }
+
+/* After a withdrawal: the confirmation reads at body size, in the primary colour (chaos-10). */
+.withdraw-outcome {
+  margin: 0;
+  color: var(--text-primary);
+}

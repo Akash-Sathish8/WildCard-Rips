@@ -219,7 +219,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
 
   const canSendCode =
     // Any name is let through: a demo account signs in with a login name instead of an email.
-    DevLogin.matches(email, password) || (email.trim().length > 0 && password.length > 0);
+    DevLogin.matches(email, password) || (email.trim().length > 0 && password.length >= PASSWORD_MIN);
 
   const sendCode = async () => {
     if (workingRef.current || !canSendCode) return;
@@ -433,7 +433,9 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                   Forgot?
                 </button>
               </div>
-              <p className="acct-hint">New here? Pick a password with 8+ characters.</p>
+              <p className={`acct-hint${password.length > 0 && password.length < PASSWORD_MIN ? ' short' : ''}`} aria-live="polite">
+                {password.length > 0 && password.length < PASSWORD_MIN ? `At least ${PASSWORD_MIN} characters.` : `New here? Pick a password with ${PASSWORD_MIN}+ characters.`}
+              </p>
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canSendCode}>
                 Continue
               </PrimaryButton>
@@ -527,7 +529,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
               />
-              <p className="acct-hint">At least 8 characters.</p>
+              <p className="acct-hint">At least {PASSWORD_MIN} characters.</p>
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canFinishReset}>
                 Set password
               </PrimaryButton>

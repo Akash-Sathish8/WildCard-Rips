@@ -90,7 +90,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // A signed-in request came back 401 partway through: the session expired or was revoked.
-    setUnauthenticatedHandler(() => setPhase((p) => (p === 'signedIn' || p === 'onboarding' || p === 'unreachable' ? 'signedOut' : p)));
+    // The user goes too: with it kept, Sign in found an "account" and closed again at once
+    // (12 Dec 2026 user test, chaos-07).
+    setUnauthenticatedHandler(() => {
+      setPhase((p) => (p === 'signedIn' || p === 'onboarding' || p === 'unreachable' ? 'signedOut' : p));
+      setUser(null);
+      setBalanceState(0n);
+    });
     // The Terms changed under an open app: refresh the user, and App shows the update screen.
     setTermsRequiredHandler(() => void refresh());
     void refresh();

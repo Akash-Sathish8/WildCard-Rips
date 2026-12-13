@@ -375,7 +375,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     },
   );
 
-  const NamePart = z.string().trim().min(1).max(60);
+  // As on an ID: letters (any alphabet), spaces, hyphens, apostrophes and periods.
+  const NamePart = z.string().trim().min(1).max(60).regex(/^[\p{L}\p{M}' .’-]+$/u, 'Use letters as on your ID.');
 
   app.post(
     '/auth/apple',

@@ -232,9 +232,15 @@ describe('Shipping', () => {
     expect(list[0].item).toEqual({ title: shippedItem.title, imageUrl: shippedItem.imageUrl });
     expect(res.json().shipment.item).toEqual(list[0].item);
 
+    // The fee's activity row names the bottle and links to it (12 Dec 2026 user test, new-player-13).
+    const feeRow = (await closed.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().transactions.find((t: { kind: string }) => t.kind === 'shipping_fee');
+    expect(feeRow.detail).toMatchObject({ itemTitle: shippedItem.title, pullId, shipmentId: res.json().shipment.id });
+
     // Ops cancels before it leaves: fee back, bottle back.
     await cancelShipment(ctx, admin, res.json().shipment.id, 'test');
     expect(await balance(closed, token)).toBe('2500');
+    const refundRow = (await closed.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().transactions.find((t: { kind: string }) => t.kind === 'shipping_fee_refunded');
+    expect(refundRow.detail.itemTitle).toBe(shippedItem.title);
     const pull = (await closed.inject({ method: 'GET', url: `/pulls/${pullId}`, headers: auth(token) })).json();
     expect(pull.status).toBe('vaulted');
 
@@ -245,6 +251,23 @@ describe('Shipping', () => {
     expect(shipped).toMatchObject({ status: 'shipped', carrier: 'UPS', trackingNumber: '1Z999' });
     const after = (await closed.inject({ method: 'GET', url: '/shipments', headers: auth(token) })).json().shipments;
     expect(after[0]).toMatchObject({ status: 'shipped', trackingNumber: '1Z999' });
+  });
+
+  it('names the field it refuses, and refuses a ZIP of 00000 and a name that is not letters', async () => {
+    const token = await signIn(closed);
+    const put = (url: string, payload: object) => closed.inject({ method: 'PUT', url, headers: auth(token), payload });
+    const base = { line1: '100 E Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' };
+    let res = await put('/me/address', { ...base, city: 'x'.repeat(300) });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.message).toBe('Check the city.');
+    res = await put('/me/address', { ...base, postalCode: '00000' });
+    expect(res.json().error.message).toBe('Check the ZIP code.');
+    res = await put('/me/profile', { legalFirstName: '😀', legalLastName: 'Tester', dateOfBirth: '1990-04-12' });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.message).toBe('Check the first name.');
+    // Any alphabet, hyphens, apostrophes and periods are names.
+    res = await put('/me/profile', { legalFirstName: 'Zoë-Ann', legalLastName: "O'Brien Jr.", dateOfBirth: '1990-04-12' });
+    expect(res.statusCode).toBe(200);
   });
 
   it('ships bottles worth $100+ free', async () => {

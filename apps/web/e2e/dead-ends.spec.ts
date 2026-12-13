@@ -9,8 +9,8 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { API_PORT } from './env';
-import { createUser, deposit, ripPack, signIn } from './support/backend';
-import { openTab } from './support/ui';
+import { apiCall, createUser, deposit, ripPack, signIn } from './support/backend';
+import { gate, openEmailSignIn, openTab } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
 const PACK = { slug: 'daily-wear', name: 'Jack', price: 2_500 };
@@ -139,4 +139,106 @@ test('the Collection sheet asks for the new sell offer when the window ends', as
   await expect(page.getByRole('dialog').filter({ hasText: /Sell back/ })).toBeVisible();
   const asked = await page.waitForRequest((r) => /\/pulls\/[^/]+$/.test(new URL(r.url()).pathname) && r.method() === 'GET', { timeout: 8000 });
   expect(asked).toBeTruthy();
+});
+
+test('a short password is caught beside the field, before Continue', async ({ page }) => {
+  await page.goto('/profile');
+  await openEmailSignIn(page);
+  const sheet = gate(page);
+  await sheet.getByRole('textbox', { name: 'Email' }).fill('someone@example.com');
+  await sheet.getByLabel('Password', { exact: true }).fill('abc12');
+  await expect(sheet.getByText('At least 8 characters.')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  await sheet.getByLabel('Password', { exact: true }).fill('abc12345');
+  await expect(sheet.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+});
+
+test('a bottle sold in another tab: the sheet says Sold back, with no dead buttons', async ({ page, context }) => {
+  const user = createUser({ tag: 'two-tabs' });
+  await deposit(user, 100);
+  await ripPack(user, PACK.slug);
+  await signIn(context, user);
+  await page.goto('/collection?sheet=item');
+  const sheet = page.getByRole('dialog').filter({ hasText: /Sell back/ });
+  await expect(sheet).toBeVisible();
+  // The other tab sells it.
+  const { pulls } = await apiCall<{ pulls: { id: string }[] }>(user, 'GET', '/pulls?limit=1');
+  await apiCall(user, 'POST', `/pulls/${pulls[0]!.id}/sell`, {}, true);
+  await sheet.getByRole('button', { name: /^Sell back/ }).click();
+  const after = page.getByRole('dialog').filter({ hasText: 'Sold back' });
+  await expect(after).toBeVisible();
+  await expect(after.getByRole('button', { name: /^Sell back/ })).toHaveCount(0);
+  await expect(after.getByRole('button', { name: 'Ship it' })).toHaveCount(0);
+  await expect(after.getByRole('alert')).toHaveCount(0);
+});
+
+test('the session ends on the decision panel: Sign in, not OK', async ({ page, context }) => {
+  const user = createUser({ tag: 'ended' });
+  await deposit(user, 100);
+  await signIn(context, user);
+  await openPackAndRip(page);
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  const vault = stage.getByRole('img', { name: /^Vault open\./ });
+  await expect(vault).toBeVisible();
+  const box = (await vault.boundingBox())!;
+  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  const sell = stage.getByRole('button', { name: /^Sell back for/ });
+  await expect(sell).toBeVisible();
+  await context.clearCookies();
+  await sell.click();
+  await stage.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(gate(page)).toBeVisible();
+});
+
+test('Delete account offers Withdraw first when there is money to take out', async ({ page, context }) => {
+  const user = createUser({ tag: 'delete-money' });
+  await deposit(user, 100);
+  // Played and sold back: withdrawable (a pull is random, so sell until it passes $10).
+  const { packs } = await apiCall<{ packs: { id: string; priceCents: string }[] }>(user, 'GET', '/packs');
+  const pack = packs.find((p) => p.priceCents === '2500')!;
+  let sold = 0n;
+  for (let i = 0; i < 4 && sold < 1000n; i++) {
+    const { pull } = await apiCall<{ pull: { id: string } }>(user, 'POST', `/packs/${pack.id}/purchase`, { expectedPriceCents: pack.priceCents }, true);
+    const { soldForCents } = await apiCall<{ soldForCents: string }>(user, 'POST', `/pulls/${pull.id}/sell`, {}, true);
+    sold += BigInt(soldForCents);
+  }
+  await signIn(context, user);
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
+  await confirm.getByRole('button', { name: 'Withdraw first' }).click();
+  await expect(page).toHaveURL(/\/wallet$/);
+});
+
+test('Home address: a short ZIP says why, and 00000 is refused', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'zip' }));
+  await page.goto('/wallet');
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Add funds' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await sheet.getByRole('button', { name: '$100', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Add $100.00' }).click();
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
+  await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
+  await details.getByLabel('Birthday').fill('1990-04-12');
+  await details.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(details.getByRole('heading', { name: 'Home address' })).toBeVisible();
+  const zip = details.getByRole('textbox', { name: 'ZIP code' });
+  await zip.fill('2751');
+  await expect(details.getByText('ZIP codes have 5 digits.')).toBeVisible();
+  await zip.fill('00000');
+  await expect(details.getByText('Enter a real ZIP code.')).toBeVisible();
+  expect(await details.getByRole('textbox', { name: 'City' }).getAttribute('maxlength')).toBe('60');
+});
+
+test('a legal name that is not letters is caught beside the field', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'emoji' }));
+  await page.goto('/wallet');
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Add funds' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await sheet.getByRole('button', { name: 'Add $100.00' }).click();
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await details.getByRole('textbox', { name: 'First name' }).fill('😀');
+  await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
+  await expect(details.getByText('Use letters as on your ID.')).toBeVisible();
 });

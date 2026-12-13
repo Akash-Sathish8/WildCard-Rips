@@ -52,10 +52,11 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div className="center-screen" role="alert">
         <div className="unavailable">
-          <OfflineIcon size={44} />
+          {this.state.offline && <OfflineIcon size={44} />}
           <h1>{this.state.offline ? 'You’re offline' : 'Something went wrong'}</h1>
-          <p>{this.state.offline ? 'This opens when you’re back online.' : 'Reload to try again.'}</p>
-          <PrimaryButton onClick={() => location.reload()}>Reload</PrimaryButton>
+          <p>{this.state.offline ? 'This opens by itself when you’re back online.' : 'Reload to try again.'}</p>
+          {/* Offline, Reload only lands on the browser's own error page (chaos-13). */}
+          {!this.state.offline && <PrimaryButton onClick={() => location.reload()}>Reload</PrimaryButton>}
         </div>
       </div>
     );

@@ -44,8 +44,8 @@ export function App() {
         <div className="center-screen">
           <div className="unavailable">
             <OfflineIcon size={44} />
-            <h1>Can’t connect</h1>
-            <p>Check your connection and try again.</p>
+            <h1>{navigator.onLine ? 'Something went wrong' : 'Can’t connect'}</h1>
+            <p>{navigator.onLine ? 'It’s on our side. Try again in a moment.' : 'This opens when you’re back online.'}</p>
             <PrimaryButton onClick={() => void retryLaunch()}>Try again</PrimaryButton>
           </div>
         </div>

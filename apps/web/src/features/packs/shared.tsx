@@ -6,6 +6,7 @@ import { stageTint } from '../../art/products/productSpec';
 import { alpha as fade, css } from '../../art/color';
 import { SecondaryButton } from '../../design/components';
 import { OfflineIcon } from '../../design/icons';
+import { ExclamationCircle } from '../rip/icons';
 import { ShippingBoxIcon } from '../wallet/icons';
 
 /**
@@ -78,7 +79,7 @@ export function NoPacks() {
 export function ErrorState({ message, retry }: { message: string; retry: () => void }) {
   return (
     <div className="pk-error" role="alert">
-      <OfflineIcon size={26} />
+      {typeof navigator !== 'undefined' && navigator.onLine === false ? <OfflineIcon size={26} /> : <ExclamationCircle size={26} />}
       <p>{message}</p>
       <SecondaryButton compact onClick={retry}>
         Try again

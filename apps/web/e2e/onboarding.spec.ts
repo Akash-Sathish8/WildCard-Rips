@@ -110,6 +110,8 @@ test('a blocked state is refused at Before you rip (REGION_BLOCKED)', async ({ p
   await sheet.getByRole('button', { name: 'Continue', exact: true }).click();
   expect((await saved).status()).toBe(451);
   await expect(sheet.getByRole('alert')).toHaveText('Not available in Washington yet.');
+  // Continue stays off while the refused state is chosen (new-player-10).
+  await expect(sheet.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
   // Still here; another state goes through.
   await sheet.getByRole('combobox', { name: /State/ }).selectOption({ label: 'North Carolina' });
   await expect(sheet.getByText('Not available in Washington yet.')).toBeHidden();

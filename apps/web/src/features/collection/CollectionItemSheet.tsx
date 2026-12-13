@@ -71,11 +71,13 @@ export function CollectionItemSheet({
       app.applyBalance(cents(res.balanceCents));
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
       if (err instanceof ApiError && err.isDefiniteRefusal) sellKey.current = newIdempotencyKey('sell');
       // PRICE_CHANGED and the like: show the offer as it is now and let them ask again.
       const fresh = await api.pull(pull.id).catch(() => null);
       if (fresh) setPull(fresh);
+      // Sold or shipped elsewhere (another tab): the status line says so; no error on top.
+      const moved = fresh !== null && fresh.status !== pull.status;
+      setError(moved ? null : err instanceof Error ? err.message : 'Something went wrong. Try again.');
     } finally {
       setSelling(false);
     }
@@ -176,6 +178,7 @@ export function CollectionItemSheet({
             </div>
           </div>
           {/* The two actions, pinned at the bottom of the sheet. */}
+          {canShip && (
           <div className="sheet-cta item-sheet-cta">
             <PrimaryButton loading={selling} disabled={!pull.buyback.available} onClick={() => void sell()}>
               <span className="item-sheet-sell">
@@ -183,10 +186,11 @@ export function CollectionItemSheet({
                 {pull.buyback.available && <OfferRate bps={pull.buyback.bps} nextBps={pull.buyback.nextBps} nextChangeAt={pull.buyback.nextChangeAt} />}
               </span>
             </PrimaryButton>
-            <SecondaryButton disabled={!canShip} onClick={() => setShipping(true)}>
+            <SecondaryButton onClick={() => setShipping(true)}>
               Ship it
             </SecondaryButton>
           </div>
+          )}
         </div>
       </Sheet>
       <ShipSheet

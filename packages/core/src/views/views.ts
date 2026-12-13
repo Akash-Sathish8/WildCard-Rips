@@ -584,15 +584,27 @@ export async function getWallet(ctx: CoreContext, userId: string, limit = 50) {
   ]);
   const names = new Map(packRows.map((p) => [p.id, p.name]));
   const titles = new Map(itemRows.map((i) => [i.id, i.title]));
+  // A shipping fee (and its refund) names its shipment only: find the bottle through it.
+  const shipmentIds = [...new Set(history.filter((h) => !str(h.metadata?.itemId)).map((h) => str(h.metadata?.shipmentId)).filter((id): id is string => !!id))];
+  const shipped = shipmentIds.length
+    ? await ctx.db
+        .select({ id: schema.shipments.id, pullId: schema.shipments.pullId, title: schema.items.title })
+        .from(schema.shipments)
+        .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
+        .where(inArray(schema.shipments.id, shipmentIds))
+    : [];
+  const byShipment = new Map(shipped.map((s) => [s.id, s]));
   return {
     balanceCents: balance.toString(),
     transactions: history.map((h) => {
       const m = h.metadata ?? {};
       const packName = str(m.packId) ? names.get(m.packId as string) : undefined;
-      const itemTitle = str(m.itemId) ? titles.get(m.itemId as string) : undefined;
+      const viaShipment = str(m.shipmentId) ? byShipment.get(m.shipmentId as string) : undefined;
+      const itemTitle = str(m.itemId) ? titles.get(m.itemId as string) : viaShipment?.title;
       const detail: WalletRowDetail = {};
       if (packName) detail.packName = packName;
       if (itemTitle) detail.itemTitle = itemTitle;
+      if (viaShipment && !str(m.pullId)) detail.pullId = viaShipment.pullId;
       for (const k of ['pullId', 'shipmentId', 'depositId', 'withdrawalId'] as const) {
         const v = str(m[k]);
         if (v) detail[k] = v;

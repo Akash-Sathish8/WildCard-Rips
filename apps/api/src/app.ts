@@ -162,7 +162,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (isDomainError(err)) return reply.status(err.httpStatus).send(errorBody(err.code, err.message, err.details));
     if (hasZodFastifySchemaValidationErrors(err)) {
       return reply.status(400).send(
-        errorBody('VALIDATION', 'Request is invalid', {
+        errorBody('VALIDATION', invalidMessage(err.validation.map((v) => v.instancePath)), {
           issues: err.validation.map((v) => ({ path: v.instancePath, message: v.message })),
         }),
       );
@@ -260,3 +260,28 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   return app;
 }
 
+/** Plain names for the fields a person types, so a refusal says which one (12 Dec 2026 user test, chaos-12). */
+const FIELD_NAMES: Record<string, string> = {
+  line1: 'street address',
+  line2: 'apartment or suite',
+  city: 'city',
+  region: 'state',
+  postalCode: 'ZIP code',
+  recipientName: 'name',
+  legalFirstName: 'first name',
+  legalLastName: 'last name',
+  dateOfBirth: 'birthday',
+  email: 'email',
+  password: 'password',
+  displayName: 'display name',
+  username: 'username',
+};
+
+/** "Check the city." for the first field a person typed that was refused; else the old words. */
+export function invalidMessage(paths: string[]): string {
+  for (const p of paths) {
+    const name = FIELD_NAMES[p.split('/').pop() ?? ''];
+    if (name) return `Check the ${name}.`;
+  }
+  return 'Request is invalid';
+}

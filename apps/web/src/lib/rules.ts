@@ -54,7 +54,8 @@ export function stateCode(input: string): string | null {
 }
 
 /** ZIP or ZIP+4. */
-export const isValidPostalCode = (s: string): boolean => /^\d{5}(-\d{4})?$/.test(s);
+/** Five digits (plus four), and never 00000, which no address has (12 Dec 2026 user test, new-player-08). */
+export const isValidPostalCode = (s: string): boolean => /^(?!00000)\d{5}(-\d{4})?$/.test(s);
 
 // ---------------------------------------------------------------------------
 // Sell-back offer and shipping

@@ -141,7 +141,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
 
   return (
     <div className="sheet-step" key="amount">
-      <SheetBar className="wallet-bar" title="Withdraw" leading={<GlassButton onClick={onClose}>Cancel</GlassButton>} />
+      <SheetBar className="wallet-bar" title="Withdraw" leading={outcome ? undefined : <GlassButton onClick={onClose}>Cancel</GlassButton>} />
       <form
         className="ios-sheet-body"
         onSubmit={(e) => {
@@ -198,7 +198,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
         <div className="sheet-cta">
           {outcome ? (
             <>
-              <p className="ios-sheet-note">
+              <p className="t-body withdraw-outcome" role="status">
                 {outcome.kind === 'requested'
                   ? 'Withdrawal in progress.'
                   : outcome.expected

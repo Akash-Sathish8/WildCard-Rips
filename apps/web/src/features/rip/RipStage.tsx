@@ -341,7 +341,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
       {error && (
         <div className="rip-error-wrap">
           <div className="rip-error" role="alert">
-            <p>{error.status >= 500 ? 'Something went wrong on our side.' : error.message}</p>
+            <p>{error.message}</p>
             {/* The one way on; closing is the close button at the top left. */}
             {error.code === 'INSUFFICIENT_FUNDS' && onNeedFunds ? (
               <PrimaryButton className="btn-calm" onClick={() => onNeedFunds(error)}>Add funds</PrimaryButton>
@@ -384,6 +384,11 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
             short={short}
             onDone={onClose}
             onDismissError={model.clearDecisionError}
+            onSignIn={() => {
+              // The bottle stays theirs: after signing in, the pack page says it is waiting.
+              onClose();
+              requireAccount(undefined, 'rip');
+            }}
             onOfferExpired={() => void model.refreshOffer()}
             reduced={reduced}
             light={vanity ? 'vanity' : 'kit'}

@@ -87,6 +87,8 @@ test('delete account with a fresh session: confirmed, then signed out', async ({
   await expect(confirm).toBeVisible();
   // It says what is given up.
   await expect(confirm).toContainText("You'll give up your $25.00 balance. Your account will be gone for good. This can't be undone.");
+  // Nothing has been played, so there is nothing to withdraw first.
+  await expect(confirm.getByRole('button', { name: 'Withdraw first' })).toHaveCount(0);
   // Cancel first: nothing happens.
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await expect(confirm).toBeHidden();

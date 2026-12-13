@@ -205,6 +205,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
                 className="ig-input"
                 placeholder="Full name"
                 aria-label="Full name"
+                maxLength={80}
                 autoComplete="name"
                 autoCapitalize="words"
                 enterKeyHint="next"
@@ -222,6 +223,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
               className="ig-input"
               placeholder="Street address"
               aria-label="Street address"
+              maxLength={100}
               autoComplete="address-line1"
               enterKeyHint="next"
               value={line1}
@@ -238,6 +240,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
               placeholder="Apt or suite (optional)"
               aria-label="Apt or suite (optional)"
               autoComplete="address-line2"
+              maxLength={100}
               enterKeyHint="next"
               value={line2}
               onChange={(e) => setLine2(e.target.value)}
@@ -252,6 +255,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
               className="ig-input"
               placeholder="City"
               aria-label="City"
+              maxLength={60}
               autoComplete="address-level2"
               autoCapitalize="words"
               enterKeyHint="next"
@@ -298,6 +302,14 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
             />
           </div>
         </div>
+        {postalCode.length === 5 && !isValidPostalCode(postalCode) ? (
+          <p className="ig-footer addr-error" role="alert">
+            <ExclamationCircleIcon size={14} />
+            <span>Enter a real ZIP code.</span>
+          </p>
+        ) : postalCode.length > 0 && postalCode.length < 5 ? (
+          <p className="ig-footer">ZIP codes have 5 digits.</p>
+        ) : null}
         {regionError && (
           <p className="ig-footer addr-error" role="alert">
             <ExclamationCircleIcon size={14} />

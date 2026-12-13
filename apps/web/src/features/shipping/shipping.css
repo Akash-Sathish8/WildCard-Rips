@@ -67,6 +67,7 @@
   display: grid;
   justify-items: start;
   gap: 12px;
+  padding: 16px;
 }
 .ship-fee {
   display: flex;

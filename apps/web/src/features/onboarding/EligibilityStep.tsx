@@ -121,7 +121,7 @@ export function EligibilityStep({ onSaved }: { onSaved: (user: User) => void }) 
       </main>
 
       <footer className="ob-footer">
-        <PrimaryButton type="button" loading={working} disabled={!region || !accepted || working} onClick={() => void save()}>
+        <PrimaryButton type="button" loading={working} disabled={!region || !accepted || working || regionError !== null} onClick={() => void save()}>
           Continue
         </PrimaryButton>
       </footer>

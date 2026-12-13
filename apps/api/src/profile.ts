@@ -18,7 +18,8 @@ export const US_STATES = [
   'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
 ] as const;
 
-export const POSTAL_CODE_RE = /^\d{5}(-\d{4})?$/;
+/** Five digits (plus four), and never 00000, which no address has. */
+export const POSTAL_CODE_RE = /^(?!00000)\d{5}(-\d{4})?$/;
 
 /** Parse a `YYYY-MM-DD` calendar date, rejecting impossible dates like 2001-02-30. */
 export function parseDate(iso: string): { y: number; m: number; d: number } | null {

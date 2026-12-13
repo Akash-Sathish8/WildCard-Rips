@@ -61,6 +61,9 @@ function DetailsBody({ missing, onClose, onDone }: IdentityDetailsSheetProps & {
   );
 }
 
+/** A name as on an ID: letters (any alphabet), spaces, hyphens, apostrophes and periods. */
+const NAME_RE = /^[\p{L}\p{M}' .’-]+$/u;
+
 /** Legal name and birthday, as on ID (PUT /me/profile). Port of AboutYouStep.swift. */
 function AboutYouForm({ onSaved }: { onSaved: () => void }) {
   const app = useApp();
@@ -82,8 +85,8 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
 
   const birthday = birthdayIso(digits);
   const problems = {
-    first: first.trim() === '' ? 'Enter your first name.' : null,
-    last: last.trim() === '' ? 'Enter your last name.' : null,
+    first: first.trim() === '' ? 'Enter your first name.' : !NAME_RE.test(first.trim()) ? 'Use letters as on your ID.' : null,
+    last: last.trim() === '' ? 'Enter your last name.' : !NAME_RE.test(last.trim()) ? 'Use letters as on your ID.' : null,
     birthday:
       digits.length === 0
         ? 'Enter your date of birth.'
@@ -144,6 +147,7 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
               {...props}
               ref={firstRef}
               autoComplete="given-name"
+              maxLength={60}
               autoCapitalize="words"
               autoCorrect="off"
               spellCheck={false}
@@ -161,6 +165,7 @@ function AboutYouForm({ onSaved }: { onSaved: () => void }) {
               {...props}
               ref={lastRef}
               autoComplete="family-name"
+              maxLength={60}
               autoCapitalize="words"
               autoCorrect="off"
               spellCheck={false}

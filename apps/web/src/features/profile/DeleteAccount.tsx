@@ -13,6 +13,7 @@ import { PREVIEW_FAILED, PREVIEW_LOADING, useDeletionPreview } from './deletion'
 import type { DeletionPreview } from '../../api/types';
 import './dialogs.css';
 import { useNoun } from '../../lib/categories';
+import { useNavigate } from 'react-router';
 import { useBackDismiss } from '../../design/backDismiss';
 
 /** Focus the dialog, close on Esc, give focus back when it closes. */
@@ -104,6 +105,7 @@ export function Alert({ open, title, message, children, onEscape }: { open: bool
 export function DeleteAccountConfirmation({ open, onClose }: { open: boolean; onClose: () => void }) {
   const noun = useNoun();
   const app = useApp();
+  const navigate = useNavigate();
   /** Balance, bottles and pending withdrawals, fetched when the dialog opens. */
   const { preview, failed, reload } = useDeletionPreview(open);
   /** The numbers changed between showing and deleting: the fresh ones, to confirm again. */
@@ -143,6 +145,18 @@ export function DeleteAccountConfirmation({ open, onClose }: { open: boolean; on
   return (
     <>
       <ActionSheet open={open} title="Delete your account?" message={message} onCancel={onClose}>
+        {preview && preview.pendingWithdrawals.length === 0 && preview.withdrawalsEnabled && BigInt(preview.withdrawableCents) > 0n ? (
+          <button
+            type="button"
+            className="action-sheet-button"
+            onClick={() => {
+              onClose();
+              navigate('/wallet');
+            }}
+          >
+            Withdraw first
+          </button>
+        ) : null}
         {preview && !blocker ? (
           <button type="button" className="action-sheet-button destructive" disabled={deleting} onClick={() => void remove(preview)}>
             Delete account

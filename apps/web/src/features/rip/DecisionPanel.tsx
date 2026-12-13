@@ -40,6 +40,8 @@ export interface DecisionPanelProps {
   short?: boolean;
   onDone: () => void;
   onDismissError: () => void;
+  /** The session ended (UNAUTHENTICATED): sign in again instead of OK (chaos-07). */
+  onSignIn?: () => void;
   /** The sell offer's window ran out: the owner fetches the pull so the button shows the new offer. */
   onOfferExpired?: () => void;
   reduced: boolean;
@@ -205,9 +207,15 @@ export function DecisionPanel(p: DecisionPanelProps) {
               <div className="decision-error" role="alert">
                 <ExclamationCircle size={17} className="decision-error-icon" />
                 <span>{decision.error.message}</span>
-                <button type="button" onClick={p.onDismissError}>
-                  OK
-                </button>
+                {decision.error.code === 'UNAUTHENTICATED' && p.onSignIn ? (
+                  <button type="button" onClick={p.onSignIn}>
+                    Sign in
+                  </button>
+                ) : (
+                  <button type="button" onClick={p.onDismissError}>
+                    OK
+                  </button>
+                )}
               </div>
             )}
             <SellButton

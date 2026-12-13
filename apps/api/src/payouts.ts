@@ -14,6 +14,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
+import { recordPayoutSent } from './payout-watch';
 
 export interface PayoutAccount {
   /** The provider's id for it (Whop: the payout method `potk_…`). */
@@ -46,6 +47,37 @@ export interface PayoutQuote {
   receiveCents: Cents;
 }
 
+/**
+ * Where a payout the provider accepted is now.
+ *  - on_its_way: accepted, not in the bank yet (a bank transfer takes days).
+ *  - arrived: the provider finished delivering it.
+ *  - bounced: it failed, was denied or canceled, or came back after arriving. The money is ours again.
+ *  - unknown: a status this code has never seen. Nothing is assumed; ops are told.
+ */
+export type PayoutPhase = 'on_its_way' | 'arrived' | 'bounced' | 'unknown';
+
+/** The provider's own record of one payout (payout-watch.ts keeps the withdrawal in step with it). */
+export interface PayoutState {
+  /** The provider's id for the payout (Whop: `wdrl_…`). */
+  reference: string;
+  phase: PayoutPhase;
+  /** The provider's own words, e.g. "processing (in_transit)". */
+  status: string;
+  /** When the provider expects the money in the bank, and the end of its window. Null: it hasn't said yet. */
+  expectedAt: Date | null;
+  expectedBy: Date | null;
+  /** The provider says it is running late. */
+  delayed: boolean;
+  /** The bank network's reference (an ACH trace number): what a bank needs to find the transfer. */
+  traceCode: string | null;
+  /** What reaches the bank after the provider's fee, when it says. */
+  receiveCents: Cents | null;
+  /** Why it bounced, in the provider's words. */
+  failure: string | null;
+  /** The withdrawal the provider has on the payout (we send it as metadata). Null: it didn't say. */
+  withdrawalId: string | null;
+}
+
 /** The provider refused this payout for good (bad bank details, denied): the withdrawal is rejected and refunded. */
 export class PayoutRefused extends Error {}
 /** The payout can't go out yet (our Whop balance hasn't settled enough): stays in progress, retried. */
@@ -68,7 +100,18 @@ export interface PayoutsProvider {
    * Send `amount` to the account. Idempotent per withdrawal. Throws PayoutRefused when the provider
    * refused it for good; any other error is temporary (retried later).
    */
-  sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount; createdAt?: Date }): Promise<{ reference: string }>;
+  sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount; createdAt?: Date }): Promise<{ reference: string; state?: PayoutState }>;
+  /**
+   * Where a payout this provider accepted is now, read from the provider. Null: `reference` isn't one
+   * of its payouts (a transfer ops recorded by hand). Absent: the provider keeps no record to ask.
+   */
+  payoutState?(reference: string): Promise<PayoutState | null>;
+  /**
+   * The payout the provider already has for a withdrawal (sent, but perhaps never recorded here: a
+   * crash or an error between the provider accepting it and our record), or null when it has none.
+   * Throws when it can't tell. Ops check this before returning a withdrawal's money to the player.
+   */
+  findPayout?(p: { withdrawalId: string; createdAt?: Date }): Promise<PayoutState | null>;
 }
 
 /** "Pays" instantly. Dev and test only. */
@@ -178,15 +221,31 @@ async function sendClaimed(
     // until ops release the hold (user:release) or reject the withdrawal (wd:reject).
     const hold = await holdStateOf(ctx.db, w.userId);
     if (!hold || hold.blockedAt || hold.paymentsHoldAt || hold.deletedAt) {
+      // Sent before the hold landed, but never recorded here (the provider accepted it, then our
+      // record failed)? Then it is paid, hold or not: say so, or it sits "requested" for good and
+      // rejecting it would pay the player twice.
+      const sent = await payouts.findPayout?.({ withdrawalId: w.id, createdAt: w.createdAt }).catch((err: unknown) => {
+        log.error({ err, withdrawalId: w.id }, 'could not ask the provider whether a held withdrawal was already sent');
+        return null;
+      });
+      if (sent && sent.phase !== 'bounced') {
+        await markWithdrawalPaid(ctx, { type: 'system', name: payouts.name }, w.id, sent.reference, { afterSend: true });
+        failing.delete(w.id);
+        await recordPayoutSent(ctx, payouts.name, w, sent.reference, sent, log).catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not record the sent payout\'s state; the next tick asks the provider'));
+        return 'paid';
+      }
       log.warn({ withdrawalId: w.id, userId: w.userId, reason: hold?.holdReason ?? null }, 'withdrawal held; not paying');
       lastWhy.set(w.id, `the account is on hold${hold?.holdReason ? ` (${hold.holdReason})` : ''}: release it (user:release) or reject the withdrawal (wd:reject)`);
       return 'skipped';
     }
     const actor: Actor = { type: 'system', name: payouts.name };
     try {
-      const { reference } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account, createdAt: w.createdAt });
-      await markWithdrawalPaid(ctx, actor, w.id, reference);
+      const { reference, state } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account, createdAt: w.createdAt });
+      // The provider has the payout: recorded even if the account was put on hold a moment ago.
+      await markWithdrawalPaid(ctx, actor, w.id, reference, { afterSend: true });
       failing.delete(w.id);
+      // Where it is and when it lands, and ops hear it went out. Extras: the payout is already recorded.
+      await recordPayoutSent(ctx, payouts.name, w, reference, state, log).catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not record the sent payout\'s state; the next tick asks the provider'));
       return 'paid';
     } catch (err) {
       if (err instanceof PayoutRefused) {

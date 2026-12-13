@@ -519,6 +519,31 @@ struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
     let status: Status
     let createdAt: Date
     var decidedAt: Date? = nil
+    /// `paid` means sent, not in the bank: a bank transfer takes days. When the bank should have it
+    /// (nil until the processor gives a day, minutes after sending) and when it arrived (nil while
+    /// it is on its way).
+    var expectedAt: Date? = nil
+    var arrivedAt: Date? = nil
+
+    /// Sent, and the processor hasn't said it arrived.
+    var onItsWay: Bool { status == .paid && arrivedAt == nil }
+
+    /// How it reads (web: lib/withdrawals.ts).
+    var statusText: String {
+        if onItsWay { return "On its way" }
+        switch status {
+        case .requested: return "Payout in progress"
+        case .paid: return "Paid"
+        case .rejected: return "Returned to your balance"
+        case .returned: return "Came back to your balance"
+        }
+    }
+
+    /// "Tue, Dec 15" while it is on its way and the processor has given a day; else nil.
+    var expectedText: String? {
+        guard onItsWay, let expectedAt else { return nil }
+        return expectedAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().locale(Locale(identifier: "en_US")))
+    }
 }
 struct WithdrawalResponse: Codable, Sendable { let withdrawal: Withdrawal; let balanceCents: Cents }
 /// `verified`: done. `pending`: the check is running, or the user still has to finish it at

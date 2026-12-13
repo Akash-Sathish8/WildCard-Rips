@@ -58,7 +58,7 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
   result.waiting = forDeposits.length - paid.length;
   if (paid.length === 0) return result;
   const deposits = await ctx.db
-    .select({ id: schema.deposits.id, status: schema.deposits.status, amountCents: schema.deposits.amountCents, userId: schema.deposits.userId, failureReason: schema.deposits.failureReason })
+    .select({ id: schema.deposits.id, status: schema.deposits.status, amountCents: schema.deposits.amountCents, userId: schema.deposits.userId, failureReason: schema.deposits.failureReason, providerRef: schema.deposits.providerRef })
     .from(schema.deposits)
     .where(inArray(schema.deposits.id, [...new Set(paid.map((p) => p.depositId!))]));
   const byId = new Map(deposits.map((d) => [d.id, d]));
@@ -69,7 +69,7 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       result.unknown++;
       continue;
     }
-    if (dep.status === 'succeeded') {
+    if (dep.status === 'succeeded' && dep.providerRef === p.paymentId) {
       result.alreadyCredited++;
       continue;
     }
@@ -111,6 +111,23 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
         code: 'DEPOSIT_PAID_NOT_CREDITED',
         message: `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a ${formatUsd(dep.amountCents)} deposit that is still not credited: ${why}. Credit or refund it by hand (${payments.name} payment ${p.paymentId}).`,
         data,
+      });
+      continue;
+    }
+
+    if (dep.status === 'succeeded') {
+      // Credited with another payment, and this one still stands: the player paid twice for one
+      // deposit and its webhook never came (it would have refunded it). The same path refunds it now
+      // and tells ops (DEPOSIT_PAID_TWICE). Before 2026-12-13 this counted as "already credited".
+      result.unresolved++;
+      await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency }).catch(async (err: unknown) => {
+        log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not refund a second payment for a credited deposit');
+        await ctx.alerts.send({
+          severity: 'critical',
+          code: 'DEPOSIT_PAID_TWICE',
+          message: `A player paid twice for one ${formatUsd(dep.amountCents)} deposit (${payments.name} payment ${p.paymentId}, ${minutes} minutes ago) and refunding the second failed: ${err instanceof Error ? err.message : String(err)}. Refund it in the ${payments.name} dashboard.`,
+          data,
+        });
       });
       continue;
     }

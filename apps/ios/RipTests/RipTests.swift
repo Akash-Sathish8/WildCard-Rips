@@ -207,6 +207,22 @@ import UIKit
         #expect(try JSONDecoder().decode(WithdrawalQuoteResponse.self, from: Data(#"{"quote":null}"#.utf8)).quote == nil)
     }
 
+    /// web: lib/withdrawals.ts. Sent is "On its way" until the processor says it arrived.
+    @Test func withdrawalSaysWhereItIs() {
+        let day = Date(timeIntervalSince1970: 1_797_346_800) // 2026-12-15 15:00 UTC
+        let sent = Withdrawal(id: "w", amountCents: Cents(1_290), status: .paid, createdAt: day, expectedAt: day, arrivedAt: nil)
+        #expect(sent.statusText == "On its way")
+        #expect(sent.expectedText == "Tue, Dec 15")
+        let arrived = Withdrawal(id: "w", amountCents: Cents(1_290), status: .paid, createdAt: day, expectedAt: day, arrivedAt: day)
+        #expect(arrived.statusText == "Paid")
+        #expect(arrived.expectedText == nil)
+        // No arrival recorded: on its way (the API sends both since 2026-12-13).
+        let old = Withdrawal(id: "w", amountCents: Cents(1_290), status: .paid, createdAt: day)
+        #expect(old.statusText == "On its way")
+        #expect(Withdrawal(id: "w", amountCents: Cents(1_290), status: .requested, createdAt: day).statusText == "Payout in progress")
+        #expect(Withdrawal(id: "w", amountCents: Cents(1_290), status: .returned, createdAt: day).statusText == "Came back to your balance")
+    }
+
     @Test func checkoutReturnSaysHowItWent() throws {
         let paid = try #require(URL(string: "wildcardrips://wallet/return?payment=pay_1&status=succeeded"))
         #expect(CheckoutReturn.matches(paid))

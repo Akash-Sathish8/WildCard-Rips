@@ -16,7 +16,7 @@ struct WithdrawSheet: View {
     @State private var text = ""
     @State private var working = false
     @State private var error: String?
-    @State private var sent: Withdrawal.Status?
+    @State private var sent: Withdrawal?
     @State private var quote: WithdrawalQuote?
     @State private var addingBank = false
     @State private var key = IdempotencyKey.make("withdraw")
@@ -57,15 +57,15 @@ struct WithdrawSheet: View {
                 } else if !text.isEmpty && amount < Cents(1_000) {
                     Text("Minimum $10.00").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                 } else if let quote, sent == nil {
-                    Text("\(quote.feeCents.formatted) transfer fee. You receive \(quote.receiveCents.formatted).")
+                    Text("\(quote.feeCents.formatted) transfer fee. You receive \(quote.receiveCents.formatted) in 1 to 5 business days.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                 }
             } footer: {
                 if let sent {
-                    Text(sent == .paid
-                        ? "Withdrawal sent."
-                        : "Withdrawal in progress.")
+                    Text(sent.status != .paid
+                        ? "Withdrawal in progress."
+                        : sent.expectedText.map { "On its way. Expected \($0)." } ?? "On its way. Banks take 1 to 5 business days.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
@@ -125,7 +125,7 @@ struct WithdrawSheet: View {
                 return
             }
             Haptics.shared.success()
-            sent = res.withdrawal.status
+            sent = res.withdrawal
         } catch let failure as APIError where failure.code == "PAYOUT_ACCOUNT_REQUIRED" {
             addingBank = true
         } catch {

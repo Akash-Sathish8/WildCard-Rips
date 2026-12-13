@@ -43,7 +43,7 @@ test('withdraw a sell-back: ID check, then the amount, then it shows in activity
   const sent = page.waitForResponse((r) => r.url().endsWith('/wallet/withdrawals') && r.request().method() === 'POST');
   await sheet.getByRole('button', { name: 'Withdraw $10.00' }).click();
   expect((await sent).status()).toBe(200);
-  await expect(sheet).toContainText(/Withdrawal (sent|in progress)/);
+  await expect(sheet).toContainText(/Withdrawal in progress|On its way/);
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(sheet).toBeHidden();
 

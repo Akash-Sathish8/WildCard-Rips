@@ -181,7 +181,7 @@ export function postShippingFeeRefunded(
  */
 export function postDepositReversed(
   tx: Tx,
-  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string },
+  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string; eventKey?: string },
 ): Promise<PostedTransaction> {
   const owed = p.amount - p.fromCash;
   const lines: PostingLine[] = [credit(sys('processor_clearing'), p.amount)];
@@ -189,7 +189,8 @@ export function postDepositReversed(
   if (owed > 0n) lines.push(debit(userReceivableAccountCode(p.userId), owed));
   return postTransaction(tx, {
     kind: 'deposit_reversed',
-    idempotencyKey: `deposit:${p.depositId}:reversed`,
+    // One per refund or dispute (`eventKey`, the processor's id for it); without one, once per deposit.
+    idempotencyKey: p.eventKey ? `deposit:${p.depositId}:reversed:${p.eventKey}` : `deposit:${p.depositId}:reversed`,
     description: 'Deposit reversed',
     metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString() },
     lines,

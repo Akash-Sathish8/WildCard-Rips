@@ -1,0 +1,243 @@
+/**
+ * A sent withdrawal, followed to the bank.
+ *
+ * `paid` on a withdrawal means the money left us: the provider accepted the payout. A bank transfer
+ * then takes days, and can still fail or come back. Until 2026-12-12 nothing followed it: the app
+ * said "Paid" the moment the payout was accepted, ops heard only that it was requested, and a
+ * payout that bounced reached us only if the provider's webhook did. A partner waiting on a
+ * transfer sent on a Friday night had no way to tell "on its way" from "never sent".
+ *
+ * Now the provider's own record of each payout is kept on the withdrawal (where it is, when it is
+ * expected, when it arrived), from two sources that share `applyPayoutState`:
+ *  - the provider's payout webhooks (whop-webhook.ts), and
+ *  - the jobs tick, which asks the provider about every payout still on its way, and for a week
+ *    after it arrives (a bank can send a transfer back). A webhook that never comes changes nothing.
+ *
+ * A payout that bounces puts the money back in the player's balance and tells ops. One that arrives
+ * tells ops. One past its expected day, or in a state this code doesn't know, tells ops.
+ */
+import type { FastifyBaseLogger } from 'fastify';
+import { and, asc, eq, gt, isNull, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
+import type { PayoutPhase, PayoutState, PayoutsProvider } from './payouts';
+
+/** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
+const UNTRACKED = 'untracked';
+
+/** A payout sent this recently is asked about on every tick: the provider gives its arrival date within minutes. */
+const FRESH_MS = 60 * 60_000;
+/** After that, hourly: a bank transfer's state changes over days. */
+const ON_ITS_WAY_EVERY_MS = 60 * 60_000;
+/** After it arrives it is watched this long, this often: a bank can still send it back. */
+const WATCH_AFTER_ARRIVAL_MS = 7 * 24 * 60 * 60_000;
+const ARRIVED_EVERY_MS = 12 * 60 * 60_000;
+/** Payouts asked about per tick (the longest unasked first). */
+const PER_TICK = 50;
+
+/** A payout this far past the day the player was told is late, as is one the provider never dated after this long. */
+const LATE_AFTER_EXPECTED_MS = 24 * 60 * 60_000;
+const LATE_UNDATED_MS = 7 * 24 * 60 * 60_000;
+const LATE_REMIND_EVERY_MS = 24 * 60 * 60_000;
+const lateTold = new Map<string, number>();
+const unknownTold = new Set<string>();
+
+const day = (d: Date): string => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+
+const actorFor = (provider: string): Actor => ({ type: 'system', name: provider });
+
+/** `arrived`: recorded as arrived by this call; `unchanged`: it had arrived already. */
+export type PayoutOutcome = PayoutPhase | 'ignored' | 'unchanged';
+
+/**
+ * Bring a withdrawal in step with the provider's record of its payout. Safe to repeat, from the
+ * webhook and the tick at once: the money moves back at most once (reversePaidWithdrawal and
+ * rejectWithdrawal each act on one state), and "arrived" is recorded and announced once.
+ */
+export async function applyPayoutState(ctx: CoreContext, provider: string, w: WithdrawalRow, state: PayoutState, log: FastifyBaseLogger): Promise<PayoutOutcome> {
+  // A payout that isn't the one recorded for this withdrawal, or that the provider files under
+  // another withdrawal, says nothing about this one.
+  if ((w.reference && w.reference !== state.reference) || (state.withdrawalId && state.withdrawalId !== w.id)) {
+    log.warn({ withdrawalId: w.id, reference: w.reference, payout: state.reference, payoutWithdrawalId: state.withdrawalId }, 'payout does not belong to this withdrawal; ignored');
+    // Two payouts for one withdrawal (one paid by hand, one by the provider) is the player paid
+    // twice; a payout naming a withdrawal it isn't recorded for is worth a look either way.
+    if (!unknownTold.has(`${w.id} ${state.reference}`)) {
+      unknownTold.add(`${w.id} ${state.reference}`);
+      await ctx.alerts.send({
+        severity: 'warning',
+        code: 'WITHDRAWAL_PAYOUT_MISMATCH',
+        message: `${provider} payout ${state.reference} ("${state.status}") names withdrawal ${w.id}, which is recorded with ${w.reference ? `payout ${w.reference}` : 'no payout'}. Nothing was changed. If both went out, the player was paid twice: check ${provider}.`,
+        data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, recorded: w.reference, status: state.status },
+      });
+    }
+    return 'ignored';
+  }
+  const now = ctx.now();
+  const seen = {
+    payoutStatus: state.status,
+    payoutCheckedAt: now,
+    // The provider drops its estimate from some answers: keep the last one it gave.
+    ...(state.expectedAt ? { payoutExpectedAt: state.expectedAt } : {}),
+    ...(state.expectedBy ? { payoutExpectedBy: state.expectedBy } : {}),
+  };
+  const record = () => ctx.db.update(schema.withdrawals).set(seen).where(eq(schema.withdrawals.id, w.id));
+
+  if (state.phase === 'bounced') {
+    const reason = `${provider} payout ${state.reference} ${state.status}${state.failure ? `: ${state.failure}` : ''}`.slice(0, 500);
+    if (w.status === 'paid') await reversePaidWithdrawal(ctx, actorFor(provider), w.id, reason);
+    else if (w.status === 'requested') await rejectWithdrawal(ctx, actorFor(provider), w.id, reason);
+    else {
+      // Already returned or rejected (the other source got here first).
+      await record();
+      return 'ignored';
+    }
+    await record();
+    await ctx.alerts.send({
+      severity: 'warning',
+      code: 'WITHDRAWAL_RETURNED',
+      message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} did not reach the bank (${state.status}${state.failure ? `: ${state.failure}` : ''}); the money is back in the player's balance`,
+      data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, failure: state.failure },
+    });
+    return 'bounced';
+  }
+
+  // Not recorded as sent yet (the sender is mid-flight, or died before recording it): the retry
+  // tick finds this payout at the provider and records it, and it is looked at again after that.
+  if (w.status !== 'paid') return 'ignored';
+
+  if (state.phase === 'arrived') {
+    const [first] = await ctx.db
+      .update(schema.withdrawals)
+      .set({ ...seen, payoutArrivedAt: now })
+      .where(and(eq(schema.withdrawals.id, w.id), eq(schema.withdrawals.status, 'paid'), isNull(schema.withdrawals.payoutArrivedAt)))
+      .returning({ id: schema.withdrawals.id });
+    if (!first) {
+      await record();
+      return 'unchanged';
+    }
+    lateTold.delete(w.id);
+    await ctx.alerts.send({
+      severity: 'info',
+      code: 'WITHDRAWAL_ARRIVED',
+      message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} arrived: ${provider} finished payout ${state.reference}${state.receiveCents !== null ? ` (${formatUsd(state.receiveCents)} to the bank)` : ''}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`,
+      data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, traceCode: state.traceCode },
+    });
+    return 'arrived';
+  }
+
+  await record();
+  if (state.phase === 'unknown' && !unknownTold.has(`${w.id} ${state.status}`)) {
+    unknownTold.add(`${w.id} ${state.status}`);
+    await ctx.alerts.send({
+      severity: 'warning',
+      code: 'WITHDRAWAL_PAYOUT_STATUS_UNKNOWN',
+      message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)}: ${provider} reports payout ${state.reference} as "${state.status}", a status the API doesn't know. Nothing was changed; check it at ${provider}.`,
+      data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status },
+    });
+  }
+  return state.phase;
+}
+
+/**
+ * The payout was just accepted: keep what the provider said about it and tell ops it went out.
+ * (Ops used to hear only WITHDRAWAL_REQUESTED, which reads the same whether or not money moved.)
+ */
+export async function recordPayoutSent(ctx: CoreContext, provider: string, w: WithdrawalRow, reference: string, state: PayoutState | undefined, log: FastifyBaseLogger): Promise<void> {
+  const [paid] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
+  if (state && paid) await applyPayoutState(ctx, provider, paid, state, log);
+  const [after] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
+  if (after?.status !== 'paid') return;
+  const expected = after.payoutExpectedAt ? `expected in the bank ${day(after.payoutExpectedAt)}` : 'the arrival date follows within minutes (ops wd:list paid)';
+  await ctx.alerts.send({
+    severity: 'info',
+    code: 'WITHDRAWAL_SENT',
+    message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} was sent: ${provider} payout ${reference}${state?.receiveCents != null ? `, ${formatUsd(state.receiveCents)} to the bank` : ''}, ${expected}`,
+    data: { withdrawalId: w.id, userId: w.userId, payoutId: reference, status: state?.status ?? null, expectedAt: after.payoutExpectedAt?.toISOString() ?? null },
+  });
+}
+
+export interface PayoutWatchReport {
+  asked: number;
+  arrived: number;
+  bounced: number;
+  late: number;
+  failed: number;
+}
+
+/**
+ * Jobs tick: ask the provider about every sent withdrawal still on its way (and those arrived in
+ * the last week), bring each in step, and tell ops about any that is late. Whop's own refusal or
+ * silence on a lookup is reported by whopClient (whopErrorAlerts); here it only means "ask again".
+ */
+export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger, opts: { all?: boolean } = {}): Promise<PayoutWatchReport> {
+  const report: PayoutWatchReport = { asked: 0, arrived: 0, bounced: 0, late: 0, failed: 0 };
+  if (!payouts.payoutState) return report;
+  const now = ctx.now();
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  const sent = and(eq(schema.withdrawals.status, 'paid'), eq(schema.withdrawals.payoutMethod, 'whop_bank'), isNotNull(schema.withdrawals.reference));
+  const tracked = or(isNull(schema.withdrawals.payoutStatus), ne(schema.withdrawals.payoutStatus, UNTRACKED));
+  const due = (everyMs: number) => (opts.all ? undefined : or(isNull(schema.withdrawals.payoutCheckedAt), lt(schema.withdrawals.payoutCheckedAt, ago(everyMs))));
+
+  const onTheirWay = await ctx.db
+    .select()
+    .from(schema.withdrawals)
+    // Sent within the hour: every tick. Older: hourly.
+    .where(and(sent, tracked, isNull(schema.withdrawals.payoutArrivedAt), opts.all ? undefined : or(isNull(schema.withdrawals.payoutCheckedAt), gt(schema.withdrawals.decidedAt, ago(FRESH_MS)), lt(schema.withdrawals.payoutCheckedAt, ago(ON_ITS_WAY_EVERY_MS)))))
+    .orderBy(sql`${schema.withdrawals.payoutCheckedAt} ASC NULLS FIRST`)
+    .limit(PER_TICK);
+  const arrived = await ctx.db
+    .select()
+    .from(schema.withdrawals)
+    .where(and(sent, tracked, gt(schema.withdrawals.payoutArrivedAt, ago(WATCH_AFTER_ARRIVAL_MS)), due(ARRIVED_EVERY_MS)))
+    .orderBy(asc(schema.withdrawals.payoutCheckedAt))
+    .limit(PER_TICK);
+
+  const late: { w: WithdrawalRow; state: PayoutState }[] = [];
+  for (const w of [...onTheirWay, ...arrived]) {
+    try {
+      const state = await payouts.payoutState(w.reference!);
+      report.asked++;
+      if (!state) {
+        await ctx.db.update(schema.withdrawals).set({ payoutStatus: UNTRACKED, payoutCheckedAt: now }).where(eq(schema.withdrawals.id, w.id));
+        continue;
+      }
+      const outcome = await applyPayoutState(ctx, payouts.name, w, state, log);
+      if (outcome === 'bounced') report.bounced++;
+      if (outcome === 'arrived') report.arrived++;
+      if (outcome === 'on_its_way' || outcome === 'unknown') {
+        const expectedAt = state.expectedAt ?? w.payoutExpectedAt;
+        const lateAt = expectedAt ? expectedAt.getTime() + LATE_AFTER_EXPECTED_MS : (w.decidedAt ?? w.createdAt).getTime() + LATE_UNDATED_MS;
+        if (state.delayed || now.getTime() > lateAt) late.push({ w, state });
+      }
+    } catch (err) {
+      report.failed++;
+      log.error({ err, withdrawalId: w.id, reference: w.reference }, 'could not read the payout from the provider; asked again next tick');
+    }
+  }
+  report.late = late.length;
+  await tellOpsAboutLatePayouts(ctx, payouts.name, late).catch((err: unknown) => log.error({ err }, 'could not tell ops about late payouts'));
+  return report;
+}
+
+/** One email for every sent payout past its day: when a new one joins the list, and daily while any is on it. */
+async function tellOpsAboutLatePayouts(ctx: CoreContext, provider: string, late: { w: WithdrawalRow; state: PayoutState }[]): Promise<void> {
+  const now = ctx.now().getTime();
+  if (!late.some(({ w }) => now - (lateTold.get(w.id) ?? Number.NEGATIVE_INFINITY) >= LATE_REMIND_EVERY_MS)) return;
+  for (const { w } of late) lateTold.set(w.id, now);
+  const line = ({ w, state }: (typeof late)[number]) => {
+    const expectedAt = state.expectedAt ?? w.payoutExpectedAt;
+    return `${w.id} (${formatUsd(w.amountCents)}, ${provider} payout ${state.reference}, "${state.status}"${state.delayed ? `, ${provider} says delayed` : ''}): ${expectedAt ? `expected ${day(expectedAt)}` : `sent ${day(w.decidedAt ?? w.createdAt)} with no arrival date`}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`;
+  };
+  await ctx.alerts.send({
+    severity: 'warning',
+    code: 'WITHDRAWALS_LATE',
+    message: late.length === 1 ? `A sent withdrawal has not arrived: ${line(late[0]!)}. Check it at ${provider}.` : `${late.length} sent withdrawals have not arrived. ${late.map(line).join('. ')}. Check them at ${provider}.`,
+    data: { withdrawals: late.map(({ w, state }) => ({ withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, expectedAt: (state.expectedAt ?? w.payoutExpectedAt)?.toISOString() ?? null, traceCode: state.traceCode })) },
+  });
+}
+
+/** Tests: forget what ops were told. */
+export function resetPayoutWatch(): void {
+  lateTold.clear();
+  unknownTold.clear();
+}

@@ -130,6 +130,11 @@ function withdrawalDto(w: WithdrawalRow) {
     payoutMethod: 'bank',
     createdAt: w.createdAt.toISOString(),
     decidedAt: w.decidedAt?.toISOString() ?? null,
+    // `paid` means sent. When the bank should have it (the provider's estimate; null until it gives
+    // one, minutes after sending) and when the provider said it arrived (null while on its way).
+    // Paid by hand (no provider record): arrivedAt is when ops recorded it.
+    expectedAt: w.status === 'paid' ? (w.payoutExpectedAt?.toISOString() ?? null) : null,
+    arrivedAt: w.status === 'paid' ? ((w.payoutMethod === 'whop_bank' && w.payoutStatus !== 'untracked' ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
   };
 }
 

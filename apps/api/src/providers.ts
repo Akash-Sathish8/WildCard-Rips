@@ -263,8 +263,21 @@ export const noPayments: PaymentsProvider = {
  * Logs every alert and emails warnings and critical ones (reports, shipments, withdrawals,
  * payment problems) to the team. Email failures never break the caller.
  */
+/** Routine news ops are emailed anyway: a shipment to pack, and a withdrawal followed from sent to arrived. */
+const EMAILED_INFO = new Set(['SHIPMENT_REQUESTED', 'WITHDRAWAL_SENT', 'WITHDRAWAL_ARRIVED']);
+
 /** Alert emails per rolling hour before the rest are logged only: they share Resend's quota with sign-in codes. */
 export const ALERT_EMAILS_PER_HOUR = 40;
+
+/**
+ * Warnings about money (a withdrawal unpaid or bounced, a deposit taken but not credited, a
+ * chargeback, the books not adding up) always go out, like critical ones: a burst of routine
+ * warnings (a price feed failing for every item) must not hide them.
+ */
+const MONEY_ALERT = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND)/;
+
+/** How long one try at Resend may take: an alert is awaited by webhooks and the jobs tick. */
+const ALERT_EMAIL_TIMEOUT_MS = 10_000;
 
 export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now): AlertSink {
   let sentAt: number[] = [];
@@ -273,12 +286,13 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   return {
     async send(alert) {
       consoleAlerts.send(alert);
-      if (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') return;
+      if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return;
       // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
       const t = now();
       sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
-      // Critical alerts always go out; only routine ones count against the cap.
-      if (alert.severity !== 'critical' && sentAt.length >= ALERT_EMAILS_PER_HOUR) {
+      // Critical alerts and money warnings always go out; only routine ones count against the cap.
+      const routine = alert.severity === 'info' || (alert.severity === 'warning' && !MONEY_ALERT.test(alert.code));
+      if (routine && sentAt.length >= ALERT_EMAILS_PER_HOUR) {
         suppressed++;
         if (t - suppressionNoticeAt < 60 * 60_000) return;
         suppressionNoticeAt = t;
@@ -290,20 +304,33 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
         };
       }
       sentAt.push(t);
-      try {
-        await doFetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-          body: JSON.stringify({
-            from,
-            to: [to],
-            subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
-            text: `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
-          }),
-        });
-      } catch (err) {
-        console.warn('alert email failed', err);
+      const body = JSON.stringify({
+        from,
+        to: [to],
+        subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
+        text: `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
+      });
+      // Resend saying no (a bad key, an unverified domain, the quota used up) used to vanish without
+      // a log line: every money alert depends on this one email. Now it is retried once and, if it
+      // still fails, logged loudly with Resend's answer (the alert itself is in the log above).
+      let why = '';
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await doFetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+            body,
+            signal: AbortSignal.timeout(ALERT_EMAIL_TIMEOUT_MS),
+          });
+          if (res.ok) return;
+          why = `Resend ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`;
+          // A refusal for good (a bad key, a bad address) won't change on a retry.
+          if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
+        } catch (err) {
+          why = err instanceof Error ? err.message : String(err);
+        }
       }
+      console.error(`ALERT EMAIL NOT SENT (${alert.code}): ${why}`);
     },
   };
 }

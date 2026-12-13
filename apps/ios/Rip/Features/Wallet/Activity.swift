@@ -110,7 +110,10 @@ struct TransactionDetailSheet: View {
                     row("Date", tx.createdAt.formatted(date: .abbreviated, time: .shortened))
                     if let pack = tx.detail?.packName { row("Pack", pack) }
                     if let item = tx.detail?.itemTitle { row(app.noun.one.capitalized, item) }
-                    if let withdrawal { row("Status", Self.status(withdrawal.status)) }
+                    if let withdrawal {
+                        row("Status", withdrawal.statusText)
+                        if let expected = withdrawal.expectedText { row("Expected", expected) }
+                    }
                     if let shipment {
                         row("Shipment", Self.status(shipment.status))
                         if let number = shipment.trackingNumber {
@@ -192,15 +195,6 @@ struct TransactionDetailSheet: View {
     private func loadShipment() async {
         guard let id = tx.detail?.shipmentId else { return }
         shipment = try? await app.api.shipments().first { $0.id == id }
-    }
-
-    static func status(_ s: Withdrawal.Status) -> String {
-        switch s {
-        case .requested: "Payout in progress"
-        case .paid: "Paid"
-        case .rejected: "Returned to your balance"
-        case .returned: "Came back to your balance"
-        }
     }
 
     static func status(_ s: Shipment.Status) -> String {

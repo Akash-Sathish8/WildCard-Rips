@@ -19,12 +19,18 @@
  *   ship:mark <id> <carrier> <tracking>       parcel left: record carrier + tracking
  *   ship:delivered <id>
  *   ship:cancel <id> <reason...>              before it leaves: refund the fee, bottle back to the collection
- *   wd:list [status=requested]                withdrawal requests
+ *   wd:list [status=requested]                withdrawal requests; a paid one shows where its payout is (Whop's word),
+ *                                             when the bank should have it, and when it arrived
+ *   wd:check [--dry-run]                      ask Whop about every sent withdrawal now (the 5-minute tick does this by
+ *                                             itself): records arrival dates and arrivals, returns a bounced one's money.
+ *                                             --dry-run only prints what Whop says
  *   wd:send <id>                              pay a requested withdrawal through Whop to the player's saved bank now
  *                                             (the API does this itself, and its jobs tick retries; this is by hand).
  *                                             With PAYOUTS_PROVIDER=manual, send the transfer yourself and use wd:pay
- *   wd:pay <id> <reference>                   paid some other way: record the bank transfer's reference
- *   wd:reject <id> <reason...>                refuse: money returns to the balance
+ *   wd:pay <id> <reference>                   paid some other way: record the bank transfer's reference. Refused when
+ *                                             Whop already has a payout for it (that would be paying twice)
+ *   wd:reject <id> <reason...>                refuse: money returns to the balance. Refused when Whop already has a
+ *                                             payout for it (it was sent: the tick records it; rejecting would pay twice)
  *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
  *   invite:import <file>                      invite every email in a file (lines, CSV, or the waitlist's
  *                                             `wrangler kv key list` JSON)
@@ -114,6 +120,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts';
+import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits } from '../deposit-watch';
 import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, setPriceOverride } from '@rip/core';
@@ -165,6 +172,34 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
   }
 
   /** A HOLD or BLOCKED marker for listings. */
+  /** The payouts provider the API runs with. */
+  const payoutsProvider = () => {
+    const whop = whopConfigFromEnv(env);
+    return env.PAYOUTS_PROVIDER === 'whop' && whop
+      ? whopPayouts(whop, dbPayoutMethodStore(ctx))
+      : env.PAYOUTS_PROVIDER === 'manual'
+        ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL ?? 'support@ripwildcard.com' })
+        : fakePayouts;
+  };
+
+  /**
+   * Before ops settle a requested withdrawal by hand (wd:pay, wd:reject): refuse when the provider
+   * already has a payout for it that hasn't bounced. A payout can be accepted and then go
+   * unrecorded here (a crash or a database error between the two); the tick finds and records it,
+   * but paying or refunding by hand in that window pays the player twice. When the provider can't
+   * be asked, nothing is settled either: "none found" has to mean none.
+   */
+  const assertNotSentAlready = async (id: string, why: string) => {
+    const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+    if (!w || w.status !== 'requested' || w.payoutMethod !== 'whop_bank') return;
+    const payouts = payoutsProvider();
+    if (!payouts.findPayout) return;
+    const sent = await payouts.findPayout({ withdrawalId: w.id, createdAt: w.createdAt });
+    if (sent && sent.phase !== 'bounced') {
+      throw new Error(`${payouts.name} already has payout ${sent.reference} for this withdrawal (${sent.status}): ${why}. The jobs tick records it as paid; if the account is on hold, release it first (user:release).`);
+    }
+  };
+
   const marker = (u: { blockedAt: Date | null; paymentsHoldAt: Date | null }) => {
     const label = holdLabel(u);
     return label ? `  ${label}` : '';
@@ -422,19 +457,40 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         .orderBy(schema.withdrawals.createdAt);
       if (!rows.length) return io.out(`No ${status} withdrawals.`);
       for (const { w, email, kyc, ...u } of rows) {
-        io.out(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}  ${email}  kyc=${kyc}${w.reference ? `  ref ${w.reference}` : ''}${marker(u)}`);
+        const payout =
+          w.status !== 'paid' || w.payoutMethod !== 'whop_bank'
+            ? ''
+            : w.payoutArrivedAt
+              ? `  arrived ${day(w.payoutArrivedAt)}`
+              : `  ${w.payoutStatus ?? 'not asked yet'}${w.payoutExpectedAt ? `, expected ${day(w.payoutExpectedAt)}` : ''}`;
+        io.out(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}  ${email}  kyc=${kyc}${w.reference ? `  ref ${w.reference}` : ''}${payout}${marker(u)}`);
       }
+    },
+
+    async 'wd:check'(args) {
+      const payouts = payoutsProvider();
+      if (!payouts.payoutState) throw new Error(`Payouts are ${payouts.name}: there is no provider record to ask`);
+      if (args.includes('--dry-run')) {
+        const rows = await db.select().from(schema.withdrawals).where(and(eq(schema.withdrawals.status, 'paid'), eq(schema.withdrawals.payoutMethod, 'whop_bank'))).orderBy(schema.withdrawals.createdAt);
+        if (!rows.length) return io.out('No sent withdrawals.');
+        for (const w of rows) {
+          const s = w.reference ? await payouts.payoutState(w.reference) : null;
+          io.out(
+            s
+              ? `${w.id}  ${usd(w.amountCents)}  ${s.reference}  ${s.status} (${s.phase})${s.expectedAt ? `  expected ${day(s.expectedAt)}` : ''}${s.receiveCents !== null ? `  ${usd(s.receiveCents)} to the bank` : ''}${s.traceCode ? `  trace ${s.traceCode}` : ''}${s.failure ? `  ${s.failure}` : ''}`
+              : `${w.id}  ${usd(w.amountCents)}  ref ${w.reference ?? 'none'}: not a Whop payout (recorded by hand)`,
+          );
+        }
+        return;
+      }
+      const r = await watchSentPayouts(ctx, payouts, opsLog, { all: true });
+      io.out(`Asked about ${r.asked} sent withdrawal(s): ${r.arrived} newly arrived, ${r.bounced} bounced (money back in the balance), ${r.late} late, ${r.failed} Whop couldn't answer for.`);
+      if (r.failed) process.exitCode = 1;
     },
 
     async 'wd:send'(args) {
       need(args, 1, 'wd:send <id>');
-      const whop = whopConfigFromEnv(env);
-      const payouts =
-        env.PAYOUTS_PROVIDER === 'whop' && whop
-          ? whopPayouts(whop, dbPayoutMethodStore(ctx))
-          : env.PAYOUTS_PROVIDER === 'manual'
-            ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL ?? 'support@ripwildcard.com' })
-            : fakePayouts;
+      const payouts = payoutsProvider();
       if (!payouts.auto) throw new Error(`Payouts are ${payouts.name}: send the transfer yourself, then wd:pay <id> <reference>`);
       const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
       if (!w) throw new Error('No such withdrawal');
@@ -451,6 +507,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:pay'(args) {
       need(args, 2, 'wd:pay <id> <reference>');
+      await assertNotSentAlready(args[0]!, 'recording a second payment by hand would pay the player twice');
       const w = await markWithdrawalPaid(ctx, await adminActor(), args[0]!, args[1]!);
       io.out(`Withdrawal ${w.id} paid (${usd(w.amountCents)}, ref ${w.reference}).`);
     },
@@ -627,6 +684,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:reject'(args) {
       need(args, 2, 'wd:reject <id> <reason...>');
+      await assertNotSentAlready(args[0]!, 'returning the money to the balance would pay the player twice');
       const w = await rejectWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
       io.out(`Withdrawal ${w.id} rejected; ${usd(w.amountCents)} back in the balance (forfeited to revenue if the account was deleted).`);
     },

@@ -220,6 +220,9 @@ describe('KYC_PROVIDER setting', () => {
     const prod = {
       ...base,
       NODE_ENV: 'production',
+      JOB_SECRET: 'j'.repeat(32),
+      ALERT_EMAIL: 'ops@b.co',
+      WHOP_ENV: 'production',
       APPLE_TEAM_ID: 'T',
       APPLE_KEY_ID: 'K',
       APPLE_PRIVATE_KEY: 'pem',

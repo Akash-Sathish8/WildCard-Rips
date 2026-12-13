@@ -2,7 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Payer } from '@rip/core';
 import { PayoutRefused, PayoutWaiting, type PayoutAccount } from '../src/payouts';
-import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopErrorAlerts, whopPayments, whopPayouts, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
+import { bankFields, centsFromDecimal, idempotencyHeader, verifyWhopWebhook, whopErrorAlerts, whopPayments, whopPayouts, whopPayoutState, WHOP_API_VERSION, type PayoutMethodStore, type WhopConfig, type WhopFailure } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -194,7 +194,7 @@ describe("Whop payouts to a player's bank", () => {
     expect(await payouts.quote!({ amount: 2500n, account })).toEqual({ amountCents: 2500n, feeCents: 250n, receiveCents: 2250n });
 
     requests.length = 0;
-    expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toEqual({ reference: 'wdrl_1' });
+    expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toMatchObject({ reference: 'wdrl_1', state: { reference: 'wdrl_1', phase: 'on_its_way', status: 'requested' } });
     expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts', 'GET /accounts/biz_ours', 'POST /payouts/quotes', 'POST /payouts']);
     expect(requests[0]!.url).toContain('created_after=');
     expect(requests[0]!.url).not.toContain('payout_method_id=');
@@ -219,7 +219,7 @@ describe("Whop payouts to a player's bank", () => {
     // Retried after an unclear answer: the payout Whop already has is used, not a second one.
     earlier = [{ id: 'wdrl_1', status: 'processing', metadata: { withdrawal_id: 'wd-1' } }];
     requests.length = 0;
-    expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toEqual({ reference: 'wdrl_1' });
+    expect(await payouts.sendPayout({ withdrawalId: 'wd-1', userId: 'user-1', amount: 2500n, account })).toMatchObject({ reference: 'wdrl_1', state: { phase: 'on_its_way', status: 'processing' } });
     expect(requests.map((r) => r.method)).toEqual(['GET']);
   });
 
@@ -230,6 +230,9 @@ describe("Whop payouts to a player's bank", () => {
     await expect(failing(422).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutRefused);
     await expect(failing(503).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
     await expect(failing(429).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
+    // Our own key refused: the withdrawal waits for ops, it isn't bounced back to the player.
+    await expect(failing(401).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
+    await expect(failing(403).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.not.toBeInstanceOf(PayoutRefused);
   });
 
   it('never refuses on an idempotency answer or a failed lookup, and never pays when the lookup is unsure', async () => {
@@ -272,7 +275,68 @@ describe("Whop payouts to a player's bank", () => {
     expect(short.requests.some((r) => r.method === 'POST')).toBe(false);
     const insufficient = whopWith('50.00', new Response(JSON.stringify({ error: { message: 'Insufficient balance' } }), { status: 400 }));
     await expect(insufficient.payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutWaiting);
-    expect(await whopWith('10.00', null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toEqual({ reference: 'po_1' });
+    expect(await whopWith('10.00', null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'po_1' });
+  });
+
+  it('looks through every page of payouts for an earlier one, and refuses to send when it cannot see them all', async () => {
+    const account = { token: 'potk_abc', label: 'Bank' };
+    // The earlier payout is on the second page: found, nothing sent.
+    const paged = fakeFetch((r) => {
+      const p = path(r);
+      if (r.method === 'GET' && p.startsWith('/payouts?') && !p.includes('after=cur_1')) return { data: [{ id: 'wdrl_other', status: 'completed', metadata: { withdrawal_id: 'someone-else' } }], page_info: { has_next_page: true, end_cursor: 'cur_1' } };
+      if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [{ id: 'wdrl_mine', status: 'processing', metadata: { withdrawal_id: 'w' } }], page_info: { has_next_page: false } };
+      return new Response('{}', { status: 500 });
+    });
+    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'wdrl_mine' });
+    expect(paged.requests.some((r) => r.method === 'POST')).toBe(false);
+    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w' })).toMatchObject({ reference: 'wdrl_mine', phase: 'on_its_way' });
+    expect(await whopPayouts(cfg(paged.doFetch), memoryStore()).findPayout!({ withdrawalId: 'nobody' })).toBeNull();
+
+    // "More" with no cursor: can't rule it out, so nothing is sent and the lookup throws.
+    const noCursor = fakeFetch((r) => (r.method === 'GET' ? { data: [], page_info: { has_next_page: true } } : { id: 'wdrl_x', status: 'requested' }));
+    await expect(whopPayouts(cfg(noCursor.doFetch), memoryStore()).findPayout!({ withdrawalId: 'w' })).rejects.toThrow(/cannot rule out/);
+  });
+
+  it("reads a payout as Whop reports it: where it is, when it lands, and what came back", async () => {
+    // Robby's payout as Whop answered it on 2026-12-12 (in transit, due Tue 12/15).
+    const robby = {
+      id: 'wdrl_8JGiSO8ihpxWC',
+      status: 'processing',
+      status_detail: 'in_transit',
+      amount: 12.9,
+      fee_amount: 2.63,
+      net_amount: 10.27,
+      estimated_arrival: '2026-12-15T16:59:05+02:00',
+      estimated_arrival_end: '2026-12-19T16:59:05+02:00',
+      delayed: false,
+      trace_code: null,
+      failure: null,
+      metadata: { withdrawal_id: 'b57d0124-9c84-4827-a667-7157aaac740f' },
+    };
+    const f = fakeFetch((r) => (path(r) === '/payouts/wdrl_8JGiSO8ihpxWC' ? robby : new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 })));
+    const payouts = whopPayouts(cfg(f.doFetch), memoryStore());
+    expect(await payouts.payoutState!('wdrl_8JGiSO8ihpxWC')).toEqual({
+      reference: 'wdrl_8JGiSO8ihpxWC',
+      phase: 'on_its_way',
+      status: 'processing (in_transit)',
+      expectedAt: new Date('2026-12-15T14:59:05.000Z'),
+      expectedBy: new Date('2026-12-19T14:59:05.000Z'),
+      delayed: false,
+      traceCode: null,
+      receiveCents: 1027n,
+      failure: null,
+      withdrawalId: 'b57d0124-9c84-4827-a667-7157aaac740f',
+    });
+    // A reference that isn't a Whop payout (recorded by hand) is never asked about.
+    f.requests.length = 0;
+    expect(await payouts.payoutState!('ACH-12345')).toBeNull();
+    expect(f.requests).toHaveLength(0);
+    // Every Whop status means something; one it adds later is 'unknown', never a guess.
+    for (const [status, phase] of [['requested', 'on_its_way'], ['in_review', 'on_its_way'], ['completed', 'arrived'], ['reversed', 'bounced'], ['canceled', 'bounced'], ['failed', 'bounced'], ['denied', 'bounced'], ['on_hold_forever', 'unknown']] as const) {
+      expect(whopPayoutState({ id: 'wdrl_1', status })?.phase).toBe(phase);
+    }
+    expect(whopPayoutState({ id: 'wdrl_1', status: 'failed', failure: { code: 'account_closed', message: 'The account is closed' } })?.failure).toBe('account_closed: The account is closed');
+    expect(whopPayoutState({ id: 'wdrl_1' })).toBeNull();
   });
 });
 

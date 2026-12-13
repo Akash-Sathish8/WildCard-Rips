@@ -16,6 +16,7 @@ import { BankIcon } from './icons';
 import { openHosted } from './ui';
 import { Alert } from '../profile/DeleteAccount';
 import type { BankDetails, WithdrawalQuote } from '../../api/types';
+import { withdrawalExpected } from '../../lib/withdrawals';
 import './wallet.css';
 
 const MIN_WITHDRAWAL: Cents = 1_000n;
@@ -44,7 +45,8 @@ export function WithdrawSheet(props: WithdrawSheetProps) {
   );
 }
 
-type Outcome = { kind: 'sent' } | { kind: 'requested' };
+/** sent: on its way to the bank (`expected`: the day the processor gives, when it already has one). */
+type Outcome = { kind: 'sent'; expected: string | null } | { kind: 'requested' };
 
 function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMode }: WithdrawSheetProps) {
   const app = useApp();
@@ -102,7 +104,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
         setKey(newIdempotencyKey('withdraw'));
         setError('Your bank turned the transfer down, so the money is back in your balance. Check your bank details.');
       } else {
-        setOutcome({ kind: res.withdrawal.status === 'paid' ? 'sent' : 'requested' });
+        setOutcome(res.withdrawal.status === 'paid' ? { kind: 'sent', expected: withdrawalExpected(res.withdrawal) } : { kind: 'requested' });
       }
     } catch (e) {
       // The bank was removed elsewhere: ask for it again (iOS does the same).
@@ -181,14 +183,18 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
           <p className="ios-sheet-note">Minimum $10.00</p>
         ) : quote ? (
           <p className="ios-sheet-note" data-testid="withdraw-quote">
-            {formatMoney(cents(quote.feeCents))} transfer fee. You receive {formatMoney(cents(quote.receiveCents))}.
+            {formatMoney(cents(quote.feeCents))} transfer fee. You receive {formatMoney(cents(quote.receiveCents))} in 1 to 5 business days.
           </p>
         ) : null}
         <div className="sheet-cta">
           {outcome ? (
             <>
               <p className="ios-sheet-note">
-                {outcome.kind === 'sent' ? 'Withdrawal sent.' : 'Withdrawal in progress.'}
+                {outcome.kind === 'requested'
+                  ? 'Withdrawal in progress.'
+                  : outcome.expected
+                    ? `On its way. Expected ${outcome.expected}.`
+                    : 'On its way. Banks take 1 to 5 business days.'}
               </p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done

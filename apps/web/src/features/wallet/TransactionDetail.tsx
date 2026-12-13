@@ -10,15 +10,10 @@ import { GlassButton, Sheet, SheetBar } from '../../design/components';
 import { capitalized, useNoun } from '../../lib/categories';
 import { cents, formatMoney } from '../../lib/money';
 import { activityTitle } from '../../lib/walletActivity';
+import { withdrawalExpected, withdrawalStatus } from '../../lib/withdrawals';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { trackingURL } from '../shipping/ShipmentsView';
 
-const WITHDRAWAL_STATUS: Record<Withdrawal['status'], string> = {
-  requested: 'Payout in progress',
-  paid: 'Paid',
-  rejected: 'Returned to your balance',
-  returned: 'Came back to your balance',
-};
 
 const SHIPMENT_STATUS: Record<Shipment['status'], string> = {
   requested: 'Getting ready',
@@ -102,7 +97,8 @@ function Detail({ tx, withdrawals }: { tx: WalletTransaction; withdrawals: reado
         <Fact label="Date" value={new Date(tx.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} />
         {d.packName && <Fact label="Pack" value={d.packName} />}
         {d.itemTitle && <Fact label={capitalized(noun.one)} value={d.itemTitle} />}
-        {withdrawal && <Fact label="Status" value={WITHDRAWAL_STATUS[withdrawal.status]} />}
+        {withdrawal && <Fact label="Status" value={withdrawalStatus(withdrawal)} />}
+        {withdrawal && withdrawalExpected(withdrawal) && <Fact label="Expected" value={withdrawalExpected(withdrawal)!} />}
         {shipment && <Fact label="Shipment" value={SHIPMENT_STATUS[shipment.status]} />}
         {tracking && (
           <div className="tx-fact">

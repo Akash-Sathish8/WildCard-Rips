@@ -28,17 +28,22 @@ export interface DepositReversal {
 }
 
 /**
- * Take a credited deposit back off the books (key `deposit:<id>:reversed`, so once per deposit):
- * out of the user's cash up to what they hold, the rest onto their receivable. Unplayed deposit
- * money goes down by the same amount. The user goes on a payments hold and ops get a critical alert.
- * `amountCents` (a partial refund) defaults to the whole deposit.
+ * Take a credited deposit back off the books: out of the user's cash up to what they hold, the
+ * rest onto their receivable. Unplayed deposit money goes down by the same amount. The user goes on
+ * a payments hold and ops get a critical alert. `amountCents` (a partial refund) defaults to what
+ * is left of the deposit.
+ *
+ * `eventKey` (the processor's refund or dispute id) makes each refund or dispute its own reversal,
+ * replayed when the same one comes again; never more than the deposit in all. Without it, once per
+ * deposit. Until 2026-12-13 every reversal was once per deposit, so after a partial refund a later
+ * chargeback of the rest was taken for a replay and the player kept that money.
  */
 export async function reverseDeposit(
   ctx: CoreContext,
   actor: Actor,
   depositId: string,
   reason: string,
-  opts: { amountCents?: Cents } = {},
+  opts: { amountCents?: Cents; eventKey?: string } = {},
 ): Promise<DepositReversal> {
   const result = await inTransaction(ctx.db, async (tx): Promise<DepositReversal> => {
     const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
@@ -48,23 +53,28 @@ export async function reverseDeposit(
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     if (dep.status !== 'succeeded') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}; only a credited deposit can be reversed`);
 
-    const [done] = await tx
-      .select({ metadata: schema.ledgerTransactions.metadata })
-      .from(schema.ledgerTransactions)
-      .where(eq(schema.ledgerTransactions.idempotencyKey, `deposit:${dep.id}:reversed`));
+    const key = opts.eventKey ? `deposit:${dep.id}:reversed:${opts.eventKey}` : `deposit:${dep.id}:reversed`;
+    const [done] = await tx.select({ metadata: schema.ledgerTransactions.metadata }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, key));
     if (done) {
       const m = done.metadata as { fromCashCents?: string; owedCents?: string };
       const fromCashCents = BigInt(m.fromCashCents ?? '0');
       const owedCents = BigInt(m.owedCents ?? '0');
       return { depositId: dep.id, userId: dep.userId, amountCents: fromCashCents + owedCents, fromCashCents, owedCents, replayed: true };
     }
+    // Every reversal of this deposit so far (each refund and dispute): together never more than it.
+    const [prior] = await tx.execute<{ total: string }>(
+      sql`SELECT COALESCE(SUM((metadata->>'fromCashCents')::bigint + (metadata->>'owedCents')::bigint), 0)::text AS total
+          FROM ledger_transactions WHERE kind = 'deposit_reversed' AND metadata->>'depositId' = ${dep.id}`,
+    );
+    const left = dep.amountCents - BigInt(prior?.total ?? '0');
+    if (left <= 0n) return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
 
-    const asked = opts.amountCents ?? dep.amountCents;
+    const asked = opts.amountCents ?? left;
     if (asked <= 0n) throw new DomainError('VALIDATION', 'Nothing to reverse');
-    const amount = asked > dep.amountCents ? dep.amountCents : asked;
+    const amount = asked > left ? left : asked;
     const fromCash = cash.available < amount ? cash.available : amount;
     if (fromCash < amount) await ensureUserReceivableAccount(tx, dep.userId);
-    await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason });
+    await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason, eventKey: opts.eventKey });
     await tx
       .update(schema.users)
       .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${amount}, 0)` })

@@ -860,11 +860,28 @@ export const withdrawals = pgTable(
     settleTransactionId: uuid('settle_transaction_id').references(() => ledgerTransactions.id),
     /** A payout send in progress claims the withdrawal until then (one sender at a time, across containers). */
     payoutClaimedUntil: ts('payout_claimed_until'),
+    /**
+     * The provider's own record of the payout it accepted, kept current by its webhooks and by the
+     * jobs tick (apps/api/src/payout-watch.ts). `paid` means the money left us, not that it is in
+     * the player's bank: a bank transfer takes days.
+     *  - payout_status: the provider's last word (Whop: requested, in_review, processing, completed, …).
+     *  - payout_expected_at / _by: when the provider expects it in the bank, and the end of its window.
+     *  - payout_arrived_at: when the provider said it finished delivering it.
+     *  - payout_checked_at: when we last heard (asked or were told).
+     */
+    payoutStatus: text('payout_status'),
+    payoutExpectedAt: ts('payout_expected_at'),
+    payoutExpectedBy: ts('payout_expected_by'),
+    payoutArrivedAt: ts('payout_arrived_at'),
+    payoutCheckedAt: ts('payout_checked_at'),
     decidedAt: ts('decided_at'),
     createdAt: ts('created_at').notNull().default(NOW_MS),
   },
   (t) => [
     uniqueIndex('withdrawals_user_idem_uq').on(t.userId, t.idempotencyKey),
+    // The sent payouts the jobs tick still asks the provider about: on their way, then a week after arriving.
+    index('withdrawals_payout_open_idx').on(t.payoutCheckedAt).where(sql`${t.status} = 'paid' AND ${t.payoutMethod} = 'whop_bank' AND ${t.payoutArrivedAt} IS NULL`),
+    index('withdrawals_payout_arrived_idx').on(t.payoutArrivedAt).where(sql`${t.status} = 'paid' AND ${t.payoutMethod} = 'whop_bank' AND ${t.payoutArrivedAt} IS NOT NULL`),
     // One Solana transaction pays one USDC withdrawal.
     uniqueIndex('withdrawals_usdc_reference_uq').on(t.reference).where(sql`${t.payoutMethod} = 'usdc_solana' AND ${t.reference} IS NOT NULL`),
     index('withdrawals_status_idx').on(t.status, t.createdAt),

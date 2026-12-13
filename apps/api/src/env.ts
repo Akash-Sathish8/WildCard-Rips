@@ -214,5 +214,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   if (env.ALERT_EMAIL && (!env.RESEND_API_KEY || !env.EMAIL_FROM)) {
     throw new Error('ALERT_EMAIL requires RESEND_API_KEY and EMAIL_FROM');
   }
+  // Without these the API starts and looks healthy while nothing watches the money: no jobs tick
+  // (payout retries, the paid-deposit check, the ledger check) and alerts only in the log.
+  if (env.NODE_ENV === 'production' && !env.JOB_SECRET) {
+    throw new Error('JOB_SECRET is required in production (the jobs tick: payout retries, the paid-deposit check, the ledger check)');
+  }
+  if (env.NODE_ENV === 'production' && !env.ALERT_EMAIL) {
+    throw new Error('ALERT_EMAIL is required in production (where alerts about money go)');
+  }
+  if (env.NODE_ENV === 'production' && usesWhop && env.WHOP_ENV !== 'production') {
+    throw new Error('WHOP_ENV=production is required in production (sandbox would take no real money)');
+  }
   return env;
 }

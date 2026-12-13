@@ -195,6 +195,8 @@ export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ 
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
+    // A check that can't run is not a check that passed (it used to fail without a word).
+    await ctx.alerts.send({ severity: 'warning', code: 'LEDGER_CHECK_FAILED', message: `The daily ledger check could not run: ${message.slice(0, 300)}. It tries again on a later tick; ops db:verify runs it by hand.`, data: { error: message.slice(0, 1000) } });
     return { ran: true, ok: false };
   }
 }

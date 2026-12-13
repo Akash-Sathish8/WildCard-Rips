@@ -9,7 +9,7 @@ import { assertSameOrigin, cookieToken, type WebSessionConfig } from './web-sess
 import type { AppleTokenClient, IdentityVerifier } from './identity';
 import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
-import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, type EmailSender, type GeoProvider } from './providers';
+import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, rateLimitIp, type EmailSender, type GeoProvider } from './providers';
 import { registerRoutes } from './routes';
 
 export interface AppDeps {
@@ -204,6 +204,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const jobs = deps.jobs;
     const expected = Buffer.from(jobs.secret);
     let running: Promise<unknown> | null = null;
+    let startedAt = 0;
     // The API Worker's cron calls this; the Worker refuses /internal/* from the internet, and the
     // secret proves the caller. It answers at once and runs the tick in the background.
     app.post('/internal/jobs/tick', async (req, reply) => {
@@ -211,7 +212,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
         return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));
       }
-      if (running) return reply.status(202).send({ started: false, reason: 'a tick is already running' });
+      if (running) {
+        // A tick that never ends would stop every job (payout retries, the paid-deposit check) while
+        // each cron call got "already running". Past 15 minutes, say so: the Worker emails ops.
+        const minutes = Math.floor((Date.now() - startedAt) / 60_000);
+        if (minutes >= 15) return reply.status(503).send(errorBody('BUSY', `The jobs tick has been running for ${minutes} minutes`));
+        return reply.status(202).send({ started: false, reason: 'a tick is already running' });
+      }
+      startedAt = Date.now();
       running = jobs.tick().catch((err: unknown) => req.log.error({ err }, 'job tick failed')).finally(() => (running = null));
       return reply.status(202).send({ started: true });
     });
@@ -223,7 +231,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     let busy = false;
     // `pnpm ops` from a laptop (see src/scripts/ops.ts): the commands run here, next to the database
     // and its settings. A wrong secret looks like no route. One command at a time per container.
-    app.post('/ops/run', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    // Per caller (the visitor's address the Worker passes on), not per socket: every request reaches
+    // the container from the Worker, so one shared bucket let anyone sending 30 bad requests a
+    // minute lock ops out, kill switches included.
+    const opsCaller = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
+    app.post('/ops/run', { config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: (req: FastifyRequest) => `ops|${rateLimitIp(opsCaller(req))}` } } }, async (req, reply) => {
       const given = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
         return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));

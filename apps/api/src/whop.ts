@@ -18,7 +18,7 @@ import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreCont
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Env } from './env';
-import { PayoutRefused, PayoutWaiting, type BankDetails, type PayoutAccount, type PayoutsProvider } from './payouts';
+import { PayoutRefused, PayoutWaiting, type BankDetails, type PayoutAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 
 export type WhopEnv = 'sandbox' | 'production';
 
@@ -398,6 +398,72 @@ export function bankFields(fields: RequiredField[], bank: BankDetails, holder: s
   return { values, missing: null };
 }
 
+/**
+ * A payout as Whop returns it (POST /payouts, GET /payouts/:id) and sends it (the payout.* webhooks).
+ * Seen live 2026-12-12 on `wdrl_8JGiSO8ihpxWC`: created `requested` with no arrival estimate, then
+ * `processing` / `in_transit` two minutes later with `estimated_arrival` three business days out
+ * and `estimated_arrival_end` four days after that. Never trust the shape.
+ */
+export interface WhopPayout {
+  id?: string;
+  /** requested, in_review, processing, completed, reversed, canceled, failed, denied (the versioned contract). */
+  status?: string;
+  /** The finer phase under it (awaiting_provider_acceptance, in_transit, …). Informational: values get added. */
+  status_detail?: string | null;
+  estimated_arrival?: string | null;
+  estimated_arrival_end?: string | null;
+  delayed?: boolean | null;
+  /** The bank network's reference (an ACH trace number). Null until the transfer is submitted. */
+  trace_code?: string | null;
+  net_amount?: string | number | null;
+  failure?: { code?: string | null; message?: string | null } | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+/** Whop's payout statuses as what they mean for the withdrawal. One it adds later is 'unknown' until this list learns it. */
+const WHOP_PAYOUT_PHASE: Record<string, PayoutPhase> = {
+  requested: 'on_its_way',
+  in_review: 'on_its_way',
+  processing: 'on_its_way',
+  completed: 'arrived',
+  reversed: 'bounced',
+  canceled: 'bounced',
+  failed: 'bounced',
+  denied: 'bounced',
+};
+
+const dateOrNull = (v: unknown): Date | null => {
+  if (typeof v !== 'string' || !v) return null;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+/** A Whop payout as the withdrawal's view of it; null when it carries no id or no status. */
+export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState | null {
+  if (!p || typeof p.id !== 'string' || !p.id || typeof p.status !== 'string' || !p.status) return null;
+  const detail = typeof p.status_detail === 'string' && p.status_detail && p.status_detail !== p.status ? ` (${p.status_detail})` : '';
+  const failure = [p.failure?.code, p.failure?.message].filter((v): v is string => typeof v === 'string' && v !== '').join(': ');
+  const withdrawalId = p.metadata?.withdrawal_id;
+  return {
+    reference: p.id,
+    phase: WHOP_PAYOUT_PHASE[p.status] ?? 'unknown',
+    status: `${p.status}${detail}`.slice(0, 80),
+    expectedAt: dateOrNull(p.estimated_arrival),
+    expectedBy: dateOrNull(p.estimated_arrival_end),
+    delayed: p.delayed === true,
+    traceCode: typeof p.trace_code === 'string' && p.trace_code ? p.trace_code : null,
+    receiveCents: centsFromDecimal(p.net_amount),
+    failure: failure ? failure.slice(0, 300) : null,
+    withdrawalId: typeof withdrawalId === 'string' ? withdrawalId : null,
+  };
+}
+
+/** Pages of a hundred payouts looked through for a withdrawal's earlier payout before giving up (fail closed). */
+const PAYOUT_LOOKUP_PAGES = 30;
+
+/** Whop's payout ids. Anything else in withdrawals.reference is a transfer ops recorded by hand. */
+const WHOP_PAYOUT_ID = /^wdrl_[A-Za-z0-9]+$/;
+
 export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsProvider {
   const call = whopClient(cfg);
   const acct = encodeURIComponent(cfg.accountId);
@@ -422,6 +488,32 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     );
     usBank = { id: pick.id, fields: detail.data?.[0]?.required_fields ?? [] };
     return usBank;
+  };
+
+  /**
+   * The payout Whop already has for a withdrawal, or null (we send the withdrawal id as metadata, and
+   * Whop echoes metadata on every read). Looks through every payout on the account since the
+   * withdrawal was asked for, less 10 minutes of clock skew, newest first. Not filtered by payout
+   * method: Whop's filter wants a pytk_ id and an unknown id matches nothing. Throws when it can't
+   * see them all: "none found" must mean none.
+   */
+  const earlierPayout = async (withdrawalId: string, createdAt?: Date): Promise<WhopPayout | null> => {
+    const since = new Date((createdAt ?? new Date(Date.now() - 30 * 86_400_000)).getTime() - 10 * 60_000).toISOString();
+    let after: string | null = null;
+    for (let page = 0; page < PAYOUT_LOOKUP_PAGES; page++) {
+      const listed: { data?: WhopPayout[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call<{ data?: WhopPayout[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } }>(
+        'GET',
+        `/payouts?account_id=${acct}&created_after=${encodeURIComponent(since)}&first=100${after ? `&after=${encodeURIComponent(after)}` : ''}`,
+      ).catch((err: unknown) => {
+        throw new Error(`could not list earlier Whop payouts: ${err instanceof Error ? err.message : String(err)}`);
+      });
+      const found = (listed.data ?? []).find((p) => p.metadata?.withdrawal_id === withdrawalId);
+      if (found) return found;
+      if (!listed.page_info?.has_next_page) return null;
+      after = listed.page_info.end_cursor ?? null;
+      if (!after) throw new Error('Whop says there are more payouts but gave no cursor: cannot rule out an earlier payout (ops: check Whop)');
+    }
+    throw new Error(`more than ${PAYOUT_LOOKUP_PAGES * 100} payouts since this withdrawal was asked for: cannot rule out an earlier one (ops: check Whop)`);
   };
 
   return {
@@ -483,25 +575,17 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
 
     async sendPayout({ withdrawalId, userId, amount, account, createdAt }) {
       const payout = { account_id: cfg.accountId, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard' as const };
-      const settle = (p: { id?: string; status?: string }) => {
+      const settle = (p: WhopPayout) => {
         if (!p.id) throw new Error('Whop returned no payout');
         if (p.status === 'failed' || p.status === 'denied' || p.status === 'canceled') throw new PayoutRefused(`payout ${p.id} is ${p.status}`);
-        return { reference: p.id };
+        // Where it is and when it should land, as far as Whop says at this point (payout-watch.ts asks again).
+        return { reference: p.id, state: whopPayoutState(p) ?? undefined };
       };
       // A retry after an unclear answer: the payout may already exist. Never send a second one. This
       // lookup is the guard (each attempt uses a new quote, so a new idempotency key): it fails closed,
       // and its own errors only ever mean "try again later", never "refused".
-      const listed = await call<{ data?: { id?: string; status?: string; metadata?: Record<string, unknown> | null }[]; page_info?: { has_next_page?: boolean } }>(
-        'GET',
-        // Every payout on the account since the withdrawal was asked for (less 10 min of clock skew). Not
-        // filtered by payout method: Whop's filter wants a pytk_ id and an unknown id matches nothing.
-        `/payouts?account_id=${acct}&created_after=${encodeURIComponent(new Date((createdAt ?? new Date(Date.now() - 30 * 86_400_000)).getTime() - 10 * 60_000).toISOString())}&first=100`,
-      ).catch((err: unknown) => {
-        throw new Error(`could not list earlier Whop payouts: ${err instanceof Error ? err.message : String(err)}`);
-      });
-      const earlier = (listed.data ?? []).find((p) => p.metadata?.withdrawal_id === withdrawalId);
+      const earlier = await earlierPayout(withdrawalId, createdAt);
       if (earlier) return settle(earlier);
-      if (listed.page_info?.has_next_page) throw new Error('too many payouts on this bank to rule out an earlier one; not sending (ops: check Whop)');
       // Whop pays out of settled money only: short of it, the withdrawal waits (in progress) for the next
       // tick. A balance Whop won't show doesn't block it: Whop's own answer decides.
       const available = await availableCents().catch(() => null);
@@ -511,7 +595,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         // match its quote (Whop refuses a payout that adds fields such as statement_descriptor).
         const q = await call<{ quote_token?: string }>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${withdrawalId}:quote:${Date.now()}`, body: payout });
         if (!q.quote_token) throw new Error('Whop returned no payout quote');
-        const paid = await call<{ id?: string; status?: string }>('POST', '/payouts', {
+        const paid = await call<WhopPayout>('POST', '/payouts', {
           // One key per quote: Whop answers 400 idempotency_key_mismatch when a key comes back with a
           // different body (a new quote_token), which must never read as a refusal. The token's hash,
           // not the token: it is ~630 characters and Whop refuses a key over 255 bytes (which left
@@ -532,10 +616,25 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
           if (err.permanent && /insufficient|balance/i.test(`${code} ${err.message}`)) throw new PayoutWaiting(err.message);
           // Idempotency trouble means "unclear", not "no": leave it in progress and look again next tick.
           if (/idempotency/i.test(`${code} ${err.message}`)) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
+          // Our key refused (revoked, a permission taken away) is our problem, never the player's: the
+          // withdrawal waits while ops fix it (whopErrorAlerts already sent a critical alert), rather
+          // than every withdrawal bouncing back to its player.
+          if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
           if (err.permanent) throw new PayoutRefused(err.message);
         }
         throw err;
       }
+    },
+
+    async findPayout({ withdrawalId, createdAt }) {
+      return whopPayoutState(await earlierPayout(withdrawalId, createdAt));
+    },
+
+    async payoutState(reference) {
+      if (!WHOP_PAYOUT_ID.test(reference)) return null;
+      const state = whopPayoutState(await call<WhopPayout>('GET', `/payouts/${encodeURIComponent(reference)}`));
+      if (!state) throw new Error(`Whop returned no usable payout for ${reference}`);
+      return state;
     },
   };
 }

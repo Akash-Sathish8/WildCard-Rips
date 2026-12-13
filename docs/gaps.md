@@ -36,7 +36,9 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 ## Money in (deposits)
 
 - [x] ~~Exact-amount USDC deposits, linked wallets, Cash App unknowns.~~ USDC, NMI and Coinflow were removed 2026-12-07: Whop is the only rail.
-- [ ] Whop live checks never done: a real card and Apple Pay deposit (web and iOS), the webhook reaching `/webhooks/whop`, a refund and a dispute from the Whop dashboard.
+- [ ] Whop live checks: real deposits have been credited in production (7 succeeded by 2026-12-12; `ops deposit:check` found all 3 of the last 48 hours credited), so the webhook works. Never seen live: a refund and a dispute from the Whop dashboard, Apple Pay on iOS end to end.
+- [x] ~~A second refund or a chargeback after a partial refund was taken for a replay of the first (the player kept the rest).~~ Each refund and dispute is its own reversal since 2026-12-13, never more than the deposit; a dispute on a deposit already refunded in full alerts ops (`CHARGEBACK_OPENED`).
+- [x] ~~A second payment for an already credited deposit whose webhook was lost counted as "already credited".~~ The watch refunds it (`DEPOSIT_PAID_TWICE`). A paid payment naming no deposit (or one this database lacks) alerts `DEPOSIT_PAYMENT_UNMATCHED`.
 - [ ] Apple Pay on the web: ripwildcard.com registered with Whop for Apple Pay (app.ripwildcard.com was, before the move).
 - [ ] Old iOS builds (TestFlight 11 and before) open Whop's hosted page in the old Coinflow sheet: works, but upload a new build.
 - [x] ~~Refunds and chargebacks only alerted.~~ A Whop refund or dispute now takes the money back out of the balance (a receivable if it was spent) and holds the account.
@@ -48,7 +50,9 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Money out (withdrawals)
 
-- [ ] Whop recipient payouts (to the player's bank, no Whop account) never run live. Payouts come out of Whop's balance for the business: Whop pays only from settled money (card payments take ~2 days), so with nothing settled a withdrawal stays "Payout in progress" (checked before asking Whop; Whop's 400 "insufficient balance" also just waits) until it settles or Whop is topped up; `WITHDRAWALS_NOT_PAID` tells ops after 30 minutes, with why, and every six hours after (any unpaid withdrawal, whatever the reason). Keep a float in Whop.
+- [ ] Whop recipient payouts: **one sent live, not yet proven arrived.** Robby's $12.90 (wdrl_8JGiSO8ihpxWC, sent 2026-12-11 23:35 ET, $10.27 to the bank after Whop's $2.63 fee) was `processing / in_transit` at Whop on 2026-12-12, expected Tue 12/15 (up to 12/19). Proven when the money is in his bank. Since 2026-12-13 every sent payout is followed to the bank (`payout-watch.ts`: the tick asks Whop, webhooks too): the app says "On its way" with Whop's expected day until Whop says completed, ops get `WITHDRAWAL_SENT` / `WITHDRAWAL_ARRIVED` emails, a bounce returns the money (`WITHDRAWAL_RETURNED`), a day past the expected day raises `WITHDRAWALS_LATE`. Tested on a fake Whop shaped like Robby's real payout; the watch itself is not yet seen live.
+- [ ] Withdrawals are slow and dear for small amounts: Whop's standard payout is 1–5 business days and costs $2.50 + 1% (20% of a $12.90 withdrawal). Instant payouts (4% + $2.50) are not on for the business.
+- [ ] (Earlier note, still true) Whop recipient payouts (to the player's bank, no Whop account). Payouts come out of Whop's balance for the business: Whop pays only from settled money (card payments take ~2 days), so with nothing settled a withdrawal stays "Payout in progress" (checked before asking Whop; Whop's 400 "insufficient balance" also just waits) until it settles or Whop is topped up; `WITHDRAWALS_NOT_PAID` tells ops after 30 minutes, with why, and every six hours after (any unpaid withdrawal, whatever the reason). Keep a float in Whop.
 - [ ] KYC: Whop's hosted ID check is built (`KYC_PROVIDER=whop`: a sub-account per player only for the check, no Whop sign-in for them; ID, selfie and SSN on Whop's page) and live since 2026-12-10 (`tools/launch/kyc-on.sh`). Not yet proven with a real player end to end. Age is self-attested until the first withdrawal. Counsel hasn't confirmed that's enough.
 - [ ] The review account's $1,000 came through the fake provider. Fund it with a promo grant and block it from withdrawals. *(from TODO.md, not re-checked)*
 
@@ -58,6 +62,8 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
   1. compare Neon with the backup;
   2. re-add newer sign-ups through ops;
   3. ~~delete the Neon project.~~ Production runs on Neon again (2026-12-11): check which project before deleting anything.
+- [ ] Alert emails were fire-and-forget until 2026-12-13 (a Resend refusal vanished without a log line). Now Resend's answer is checked, retried once, and a failure logs `ALERT EMAIL NOT SENT`; money warnings are never held back by the hourly cap. Still one channel (one mailbox, one Resend key shared with sign-in codes): add a second (SMS or Slack) and an external uptime check (healthchecks.io-style) that notices the 5-minute cron stopping, which nothing inside can.
+- [ ] Jobs tick: a step failing three ticks running now raises `JOBS_FAILING`, a tick stuck over 15 minutes makes the Worker's down email fire, and a ledger check that can't run raises `LEDGER_CHECK_FAILED` (2026-12-13). Nothing notices if Cloudflare's cron stops firing altogether (see above).
 - [ ] Backups are Neon's point-in-time restore only (the D1 Time Travel and nightly R2 plans are gone with D1). Check the restore window on our Neon plan, and consider a periodic `pg_dump` kept outside Neon.
 - [ ] No 24-hour soak; the longest run was 20 minutes with a forced restart.
 - [x] ~~Production runs from branch `feat/d1`.~~ GitHub `main` is production since 2026-12-10. These branches are still unmerged:

@@ -20,6 +20,7 @@ import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { loadCatalogs, productKeysBySku } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
 import { creditMissedDeposits } from './deposit-watch';
+import { watchSentPayouts } from './payout-watch';
 import { openDatabase, verifyLedger } from './database';
 import { opsRunner } from './ops/run';
 import { RequestMetrics, startMetricsLog } from './metrics';
@@ -90,16 +91,40 @@ const app = await buildApp({
     ? {
         secret: env.JOB_SECRET,
         tick: async () => {
-          await retryWithdrawalPayouts(ctx, payouts, app.log).catch((err: unknown) => app.log.error({ err }, 'payout retry failed'));
           // A payment Whop took whose webhook never came: credited here, and ops told (deposit-watch.ts).
-          for (const provider of paymentProviders) await creditMissedDeposits(ctx, provider, app.log).catch((err: unknown) => app.log.error({ err }, 'paid-deposit check failed'));
-          await runDbVerifyTick(ctx, () => verifyLedger(db)).catch((err: unknown) => app.log.error({ err }, 'ledger check failed'));
-          await runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC).catch((err: unknown) => app.log.error({ err }, 'maintenance failed'));
+          // First: a slow payout retry (Whop struggling) must not hold up crediting money already taken.
+          for (const provider of paymentProviders) await step(`paid-deposit check (${provider.name})`, () => creditMissedDeposits(ctx, provider, app.log));
+          await step('withdrawal payouts', () => retryWithdrawalPayouts(ctx, payouts, app.log));
+          // Sent withdrawals, followed to the bank: arrival dates, arrivals, bounces, late ones (payout-watch.ts).
+          await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
+          await step('ledger check', () => runDbVerifyTick(ctx, () => verifyLedger(db)));
+          await step('maintenance', () => runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC));
           return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) });
         },
       }
     : undefined,
 });
+
+/**
+ * One part of the jobs tick. Its failure doesn't stop the rest, and is logged; failing three ticks
+ * running (15 minutes) tells ops, and again hourly while it keeps failing. These parts are what
+ * notice money that hasn't moved: one quietly failing would leave that unnoticed too.
+ */
+const stepFailures = new Map<string, number>();
+async function step(name: string, run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run();
+    stepFailures.delete(name);
+  } catch (err) {
+    const n = (stepFailures.get(name) ?? 0) + 1;
+    stepFailures.set(name, n);
+    app.log.error({ err, step: name, failures: n }, 'job tick step failed');
+    if (n === 3 || (n > 3 && (n - 3) % 12 === 0)) {
+      const message = err instanceof Error ? err.message : String(err);
+      await Promise.resolve(ctx.alerts.send({ severity: 'critical', code: 'JOBS_FAILING', message: `The jobs tick's ${name} has failed ${n} times in a row (every 5 minutes): ${message.slice(0, 300)}`, data: { step: name, failures: n } })).catch(() => undefined);
+    }
+  }
+}
 
 const shutdown = async () => {
   await app.close();

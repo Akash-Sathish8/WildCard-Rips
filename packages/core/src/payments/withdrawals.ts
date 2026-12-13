@@ -147,13 +147,30 @@ async function lockRequested(tx: Tx, id: string): Promise<WithdrawalRow> {
   return row!;
 }
 
-/** Ops: the payout went out. */
-export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string): Promise<WithdrawalRow> {
+/**
+ * The payout went out: recorded by the sender once the provider accepted it, or by ops for a
+ * transfer made by hand.
+ *
+ * `afterSend`: the provider has already taken the payout, so it is recorded whatever happened to
+ * the account in the meantime. A hold that lands between the sender's own check and this record (a
+ * chargeback, ops user:hold) must not leave money that already left us looking unpaid: the
+ * withdrawal would sit "requested", never retried (held), and rejecting it would pay the player twice.
+ *
+ * By hand (no `afterSend`): refused while the account is held, and while the automatic sender has
+ * the withdrawal claimed (it may be paying it right now; recording a second, manual payment on top
+ * would pay twice).
+ */
+export async function markWithdrawalPaid(ctx: CoreContext, actor: Actor, id: string, reference: string, opts: { afterSend?: boolean } = {}): Promise<WithdrawalRow> {
   return inTransaction(ctx.db, async (tx) => {
     const row = await lockRequested(tx, id);
     if (row.status === 'paid') return row;
     if (row.status !== 'requested') throw new DomainError('INVALID_STATE', `Withdrawal is ${row.status}`);
-    await assertNoHold(tx, row.userId, 'ops');
+    if (!opts.afterSend) {
+      await assertNoHold(tx, row.userId, 'ops');
+      if (row.payoutClaimedUntil && row.payoutClaimedUntil.getTime() > ctx.now().getTime()) {
+        throw new DomainError('INVALID_STATE', 'A payout for this withdrawal is being sent right now; try again in a few minutes');
+      }
+    }
     const posted = await postWithdrawalPaid(tx, { withdrawalId: id, amount: row.amountCents });
     const [updated] = await tx
       .update(schema.withdrawals)

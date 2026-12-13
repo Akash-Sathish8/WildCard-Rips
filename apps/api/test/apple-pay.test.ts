@@ -54,6 +54,14 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     if (q.get('account_id') !== 'biz_ours' || q.get('statuses[]') !== 'paid' || q.get('order') !== 'paid_at' || Number.isNaN(Date.parse(q.get('created_after') ?? ''))) return json({ error: { message: 'bad list query' } }, 400);
     return json({ data: paidAtWhop, page_info: { has_next_page: false, end_cursor: null } });
   }
+  // One payment, and refunding one (Whop answers a refund with the payment, refunded).
+  const one = /^\/payments\/(pay_[A-Za-z0-9_]+)(\/refund)?$/.exec(c.path);
+  if (one) {
+    const found = paidAtWhop.find((p) => p.id === one[1]);
+    if (!found) return json({ error: { type: 'not_found', message: 'Payment not found' } }, 404);
+    if (c.method === 'POST' && one[2]) found.refunded_amount = found.subtotal;
+    return json(found);
+  }
   if (c.path === '/payments' && refuseCharge) return json({ error: { type: 'invalid_request', message: 'Your card was declined.' } }, 400);
   if (c.path === '/payments') return json({ id: `pay_${calls.length}`, status: 'pending', client_secret: 'secret_1' });
   return json({ error: { message: `fake Whop has no ${c.method} ${c.path}` } }, 404);
@@ -257,6 +265,27 @@ describe('a paid deposit whose webhook never arrived', () => {
     expect(out).toMatchObject({ seen: 2, alreadyCredited: 1, unknown: 1, credited: 0, unresolved: 0, missed: [] });
     expect(alerts).toEqual([]);
     expect(await balance(p)).toBe('1500');
+  });
+
+  it('a second payment for a credited deposit, its webhook lost, is refunded and ops are told', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1200');
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_first2', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '12.00', currency: 'usd' } } });
+    await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body });
+    expect(await balance(p)).toBe('1200');
+    // The player paid again on the same deposit (two tabs); that webhook never came. Until 2026-12-13
+    // the watch counted this as "already credited" and nobody refunded it.
+    paidAtWhop = [paid('pay_first2', id, '12.00', 40), paid('pay_second2', id, '12.00', 30)];
+    const first = await watch();
+    expect(first.out).toMatchObject({ alreadyCredited: 1, credited: 0, unresolved: 1, missed: ['pay_second2'] });
+    expect(first.alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical DEPOSIT_PAID_TWICE']);
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/payments/pay_second2/refund')).toBe(true);
+    expect(await balance(p)).toBe('1200');
+    // Refunded at Whop now: the next tick leaves it alone.
+    const again = await watch();
+    expect(again.alerts).toEqual([]);
+    expect(again.out).toMatchObject({ alreadyCredited: 1, unresolved: 0, missed: [] });
+    paidAtWhop = [];
   });
 
   it('never credits a different amount: ops are told, once, and it stays uncredited', async () => {

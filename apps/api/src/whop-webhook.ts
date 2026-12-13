@@ -1,9 +1,10 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { rejectWithdrawal, reverseDeposit, reversePaidWithdrawal, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { reverseDeposit, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment, isOwnRefund } from './deposit-credit';
-import { centsFromDecimal, type WhopEvent } from './whop';
+import { centsFromDecimal, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
+import { applyPayoutState } from './payout-watch';
 import { recordKycResult, type KycProvider } from './kyc';
 import type { EmailSender } from './providers';
 
@@ -57,7 +58,15 @@ export async function handleWhopEvent(
   if (type === 'payment.succeeded') {
     const depositId = uuidOrNull(d.metadata?.deposit_id);
     if (!depositId || !d.id) {
-      log.info({ type, paymentId: d.id }, 'whop payment for no deposit');
+      // Every payment on this business is a deposit: one that isn't was taken from someone for
+      // nothing we can credit. (deposit-watch only sees payments that name a deposit.)
+      log.warn({ type, paymentId: d.id }, 'whop payment for no deposit');
+      await ctx.alerts.send({
+        severity: 'warning',
+        code: 'DEPOSIT_PAYMENT_UNMATCHED',
+        message: `Whop took a payment (${d.id ?? 'no id'}) that names no deposit, so nobody was credited. Check it in the Whop dashboard and refund it or credit the player by hand.`,
+        data: { paymentId: d.id ?? null },
+      });
       return;
     }
     // The deposit is the subtotal: the price, before the sales tax the player paid on top (the tax
@@ -68,7 +77,16 @@ export async function handleWhopEvent(
       amountCents: centsOf(d.subtotal),
       currency: (typeof d.subtotal === 'object' && d.subtotal?.currency) || d.currency || '',
     });
-    if (!dep) log.info({ type, depositId }, 'whop payment for no known deposit');
+    // Null is also a deposit made with another processor (creditDepositPayment told ops about that).
+    if (!dep && !(await depositById(ctx, depositId))) {
+      log.warn({ type, depositId }, 'whop payment for no known deposit');
+      await ctx.alerts.send({
+        severity: 'warning',
+        code: 'DEPOSIT_PAYMENT_UNMATCHED',
+        message: `Whop took a payment (${d.id}) for deposit ${depositId}, which this database doesn't have, so nobody was credited. Check it in the Whop dashboard.`,
+        data: { paymentId: d.id, depositId },
+      });
+    }
     return;
   }
 
@@ -103,14 +121,25 @@ export async function handleWhopEvent(
       log.info({ type, depositId: dep.id }, 'whop refund we sent ourselves');
       return;
     }
-    await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop refund', { amountCents: centsOf(d.amount) ?? undefined });
+    // Each refund is its own reversal (a partial refund, then another, then a chargeback of the rest).
+    await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop refund', { amountCents: centsOf(d.amount) ?? undefined, eventKey: d.id ?? undefined });
     return;
   }
 
   if (type === 'dispute.created') {
     const dep = await depositByPayment(ctx, d.payment?.id);
     if (dep?.status === 'succeeded') {
-      await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: centsOf(d.amount) ?? undefined });
+      const r = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: centsOf(d.amount) ?? undefined, eventKey: d.id ?? undefined });
+      // Nothing left to take back (refunded already): the player owes nothing more, but the bank may
+      // take the money a second time. Ops answer the dispute with the refund.
+      if (r.replayed && r.amountCents === 0n) {
+        await ctx.alerts.send({
+          severity: 'critical',
+          code: 'CHARGEBACK_OPENED',
+          message: `Whop: dispute on a payment for a ${usd(dep.amountCents)} deposit that was already refunded in full. Answer it in the Whop dashboard with the refund, or the money goes out twice.`,
+          data: { disputeId: d.id ?? null, paymentId: d.payment?.id ?? null, depositId: dep.id },
+        });
+      }
       return;
     }
     await ctx.alerts.send({
@@ -140,27 +169,19 @@ export async function handleWhopEvent(
   }
 
   if (type === 'payout.updated' || type === 'payout.reversed' || type === 'payout.created') {
+    // Where the payout is now: on its way (with its arrival date), arrived, or bounced (the money
+    // goes back to the player). The jobs tick reads the same from Whop for a webhook that never
+    // comes; both go through applyPayoutState (payout-watch.ts).
     const withdrawalId = uuidOrNull(d.metadata?.withdrawal_id);
     if (!withdrawalId) return;
     const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
     if (!w) return;
-    const status = type === 'payout.reversed' ? 'reversed' : d.status;
-    const bounced = status === 'reversed' || status === 'failed' || status === 'denied' || status === 'canceled';
-    if (!bounced) return;
-    const reason = `Whop payout ${d.id ?? ''} ${status}`.trim();
-    if (w.status === 'paid' && (!w.reference || !d.id || w.reference === d.id)) {
-      await reversePaidWithdrawal(ctx, WHOP_ACTOR, w.id, reason);
-    } else if (w.status === 'requested') {
-      await rejectWithdrawal(ctx, WHOP_ACTOR, w.id, reason);
-    } else {
+    const state = whopPayoutState(type === 'payout.reversed' ? { ...(d as WhopPayout), status: 'reversed' } : (d as WhopPayout));
+    if (!state) {
+      log.warn({ type, payoutId: d.id ?? null, withdrawalId }, 'whop payout webhook without an id or status; the jobs tick reads the payout from Whop');
       return;
     }
-    await ctx.alerts.send({
-      severity: 'warning',
-      code: 'WITHDRAWAL_RETURNED',
-      message: `Withdrawal ${w.id} for ${usd(w.amountCents)} did not reach the bank (${status}); the money is back in the player's balance`,
-      data: { withdrawalId: w.id, userId: w.userId, payoutId: d.id ?? null, status },
-    });
+    await applyPayoutState(ctx, 'whop', w, state, log);
     return;
   }
 

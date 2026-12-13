@@ -388,7 +388,7 @@ function DepositBody({
         <div className="sheet-cta">
           {paidAwaitingCredit ? (
             <>
-              <p className="ios-sheet-note">Paid. Your balance will update shortly.</p>
+              <p className="ios-sheet-note">Processing. Your balance updates when the payment clears.</p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
               </PrimaryButton>

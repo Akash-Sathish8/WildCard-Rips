@@ -200,10 +200,34 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     // Held: ops can't pay the queued withdrawal, the user can't ask for another or ship.
     await expect(markWithdrawalPaid(ctx, OPS, wd.json().withdrawal.id, 'ref')).rejects.toMatchObject({ code: 'PAYMENTS_HOLD' });
     expect((await withdraw(u, '1000')).json().error.code).toBe('PAYMENTS_HOLD');
-    // The refund's update and a dispute for the same payment later change nothing more.
+    // The refund's update changes nothing more. A dispute for the same payment takes nothing more
+    // either (nothing is left), but ops hear: the bank may take the money a second time.
     await whopWebhook('refund.updated', { id: 'rf_900', payment_id: 'pay_A100', status: 'succeeded', amount: { amount: '25.00', currency: 'usd' } });
-    await whopWebhook('dispute.created', { id: 'dspt_1', payment: { id: 'pay_A100' }, amount: 25, status: 'needs_response' });
     expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    await whopWebhook('dispute.created', { id: 'dspt_1', payment: { id: 'pay_A100' }, amount: 25, status: 'needs_response' });
+    expect(codes()).toEqual(['DEPOSIT_REVERSED', 'CHARGEBACK_OPENED']);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(2000n);
+    await expectBalancedBooks();
+  });
+
+  it('a partial refund, another, then a chargeback of the rest: each taken back once, never more than the deposit', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_PART');
+    expect(await balance(u)).toBe(2500n);
+    alerts.length = 0;
+    await whopWebhook('refund.created', { id: 'rf_p1', payment_id: 'pay_PART', status: 'succeeded', amount: { amount: '5.00', currency: 'usd' } });
+    expect(await balance(u)).toBe(2000n);
+    // The same refund again (Whop retries, or refund.updated): nothing more.
+    await whopWebhook('refund.updated', { id: 'rf_p1', payment_id: 'pay_PART', status: 'succeeded', amount: { amount: '5.00', currency: 'usd' } });
+    expect(await balance(u)).toBe(2000n);
+    await whopWebhook('refund.created', { id: 'rf_p2', payment_id: 'pay_PART', status: 'succeeded', amount: { amount: '3.00', currency: 'usd' } });
+    expect(await balance(u)).toBe(1700n);
+    // Until 2026-12-13 this was taken for a replay of the first refund, and the player kept $17.
+    await whopWebhook('dispute.created', { id: 'dspt_part', payment: { id: 'pay_PART' }, amount: 25, status: 'needs_response' });
+    expect(await balance(u)).toBe(0n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    await whopWebhook('dispute.updated', { id: 'dspt_part', payment: { id: 'pay_PART' }, amount: 25, status: 'needs_response' });
+    expect(codes()).toEqual(['DEPOSIT_REVERSED', 'DEPOSIT_REVERSED', 'DEPOSIT_REVERSED']);
     await expectBalancedBooks();
   });
 
@@ -316,6 +340,13 @@ describe('Double payments and other processors (#40, #41, #46)', () => {
     expect(refunded).toContain(loser);
     expect(refunded).not.toContain(winner);
     expect(codes()).toEqual(['DEPOSIT_PAID_TWICE']);
+  });
+
+  it('a Whop payment for no deposit, or one this database does not have, tells ops', async () => {
+    alerts.length = 0;
+    await whopWebhook('payment.succeeded', { id: 'pay_stray1', status: 'paid', currency: 'usd', metadata: {}, subtotal: { amount: '10.00', currency: 'usd' } });
+    await whopWebhook('payment.succeeded', paid(randomUUID(), 'pay_stray2'));
+    expect(alerts.map((a) => [a.code, a.data?.paymentId])).toEqual([['DEPOSIT_PAYMENT_UNMATCHED', 'pay_stray1'], ['DEPOSIT_PAYMENT_UNMATCHED', 'pay_stray2']]);
   });
 
   it('a Whop payment for a deposit made with an older processor is never silently dropped', async () => {

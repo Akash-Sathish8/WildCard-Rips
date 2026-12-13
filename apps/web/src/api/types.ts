@@ -237,6 +237,13 @@ export interface Withdrawal {
   status: 'requested' | 'paid' | 'rejected' | 'returned';
   createdAt: IsoDate;
   decidedAt: IsoDate | null;
+  /**
+   * `paid` means sent, not in the bank: a bank transfer takes days. When the bank should have it
+   * (null until the processor gives a date, minutes after sending) and when it arrived (null while
+   * it is on its way). Absent from an API older than 2026-12-13.
+   */
+  expectedAt?: IsoDate | null;
+  arrivedAt?: IsoDate | null;
 }
 
 /** GET /wallet/withdrawals/quote: Whop's payout fee comes out of the amount. */

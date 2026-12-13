@@ -357,8 +357,7 @@ async function notifyDown(env: Env, reason: string): Promise<void> {
   const marker = new Request('https://api.ripwildcard.com/__alerts/down-notified');
   const cache = caches.default;
   if (await cache.match(marker)) return;
-  await cache.put(marker, new Response('1', { headers: { 'cache-control': 'max-age=1800' } }));
-  await fetch('https://api.resend.com/emails', {
+  const sent = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -367,7 +366,14 @@ async function notifyDown(env: Env, reason: string): Promise<void> {
       subject: `[Wildcard critical] DOWN: ${reason}`.slice(0, 200),
       text: `The 5-minute check failed: ${reason}\n\nCheck https://api.ripwildcard.com/health/ready and https://ripwildcard.com, then Workers Logs for wildcard-api. Never wrangler rollback the API; roll forward (TODO.md "Deploying").`,
     }),
-  }).catch(() => undefined);
+    signal: AbortSignal.timeout(10_000),
+  }).catch((err: unknown) => err);
+  // Only a sent email quiets the next 30 minutes: a failed one is tried again at the next check.
+  if (sent instanceof Response && sent.ok) {
+    await cache.put(marker, new Response('1', { headers: { 'cache-control': 'max-age=1800' } }));
+    return;
+  }
+  console.error(`DOWN EMAIL NOT SENT: ${sent instanceof Response ? `Resend ${sent.status}: ${(await sent.text().catch(() => '')).slice(0, 300)}` : String(sent)}`);
 }
 
 async function tick(env: Env): Promise<void> {

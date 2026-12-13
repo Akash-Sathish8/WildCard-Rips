@@ -726,7 +726,7 @@ describe('Production wiring', () => {
   });
 
   it('refuses to boot in production without real providers', () => {
-    const base = { DATABASE_URL: 'postgres://u:p@db.example.com/wildcard', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', NODE_ENV: 'production' };
+    const base = { DATABASE_URL: 'postgres://u:p@db.example.com/wildcard', SESSION_SECRET: 'x'.repeat(48), SEED_ENCRYPTION_KEY: 'k', NODE_ENV: 'production', JOB_SECRET: 'j'.repeat(32), ALERT_EMAIL: 'ops@b.co', WHOP_ENV: 'production' };
     const apple = { APPLE_TEAM_ID: 'T', APPLE_KEY_ID: 'K', APPLE_PRIVATE_KEY: 'pem' };
     const geo = { GEOIP_PROVIDER: 'cloudflare', ORIGIN_SECRET: SECRET };
     const email = { EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're', EMAIL_FROM: 'a@b.co' };
@@ -741,6 +741,10 @@ describe('Production wiring', () => {
     expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, REVIEW_ACCOUNT_EMAIL: 'r@b.co' })).toThrow(/REVIEW_ACCOUNT/);
     expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, PAYMENTS_PROVIDER: 'whop' })).toThrow(/WHOP_API_KEY/);
     expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, WITHDRAWALS_ENABLED: 'true' })).toThrow(/PAYOUTS_PROVIDER/);
+    // Nothing watching the money: refused.
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, JOB_SECRET: undefined })).toThrow(/JOB_SECRET/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, ALERT_EMAIL: undefined })).toThrow(/ALERT_EMAIL/);
+    expect(() => loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, WHOP_ENV: 'sandbox' })).toThrow(/WHOP_ENV/);
     // Railway provides PORT.
     expect(loadEnv({ ...base, ...apple, ...geo, ...email, ...whop, PORT: '8080' })).toMatchObject({ API_PORT: 8080, NODE_ENV: 'production' });
   });

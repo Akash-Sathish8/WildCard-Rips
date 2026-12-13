@@ -379,7 +379,7 @@ struct DepositSheet: View {
                 }
             } footer: {
                 if paidAwaitingCredit {
-                    Text("Paid. Your balance will update shortly.")
+                    Text("Processing. Your balance updates when the payment clears.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)

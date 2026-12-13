@@ -32,6 +32,8 @@ const PASSTHROUGH = [
   'RESEND_API_KEY',
   'EMAIL_FROM',
   'ALERT_EMAIL',
+  // A phone's email-to-text address (a wrangler secret, never in git): critical alerts as texts.
+  'ALERT_SMS_EMAIL',
   'SUPPORT_EMAIL',
   'PAYMENTS_PROVIDER',
   'PAYOUTS_PROVIDER',
@@ -357,17 +359,23 @@ async function notifyDown(env: Env, reason: string): Promise<void> {
   const marker = new Request('https://api.ripwildcard.com/__alerts/down-notified');
   const cache = caches.default;
   if (await cache.match(marker)) return;
-  const sent = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      from: env.EMAIL_FROM,
-      to: [env.ALERT_EMAIL],
-      subject: `[Wildcard critical] DOWN: ${reason}`.slice(0, 200),
-      text: `The 5-minute check failed: ${reason}\n\nCheck https://api.ripwildcard.com/health/ready and https://ripwildcard.com, then Workers Logs for wildcard-api. Never wrangler rollback the API; roll forward (TODO.md "Deploying").`,
-    }),
-    signal: AbortSignal.timeout(10_000),
-  }).catch((err: unknown) => err);
+  const resend = (to: string, subject: string, text: string) =>
+    fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch((err: unknown) => err);
+  // A text too: the email may sit unread, and the API (which texts the rest) is what's down.
+  if (env.ALERT_SMS_EMAIL) {
+    const texted = await resend(env.ALERT_SMS_EMAIL, 'Wildcard DOWN', `DOWN: ${reason}`.slice(0, 140));
+    if (!(texted instanceof Response && texted.ok)) console.error(`DOWN TEXT NOT SENT: ${texted instanceof Response ? `Resend ${texted.status}` : String(texted)}`);
+  }
+  const sent = await resend(
+    env.ALERT_EMAIL,
+    `[Wildcard critical] DOWN: ${reason}`.slice(0, 200),
+    `The 5-minute check failed: ${reason}\n\nCheck https://api.ripwildcard.com/health/ready and https://ripwildcard.com, then Workers Logs for wildcard-api. Never wrangler rollback the API; roll forward (TODO.md "Deploying").`,
+  );
   // Only a sent email quiets the next 30 minutes: a failed one is tried again at the next check.
   if (sent instanceof Response && sent.ok) {
     await cache.put(marker, new Response('1', { headers: { 'cache-control': 'max-age=1800' } }));

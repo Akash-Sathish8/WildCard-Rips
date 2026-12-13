@@ -133,6 +133,8 @@ const EnvSchema = z.object({
   KYC_PROVIDER: optional(z.enum(KYC_PROVIDERS)),
   /** Where warning/critical alerts (reports, shipments, withdrawals) are emailed. Needs Resend. */
   ALERT_EMAIL: optional(z.string().email()),
+  /** A phone's email-to-text address (e.g. <number>@vtext.com): critical alerts and money warnings as texts. A secret: it is someone's phone. */
+  ALERT_SMS_EMAIL: optional(z.string().email()),
 });
 
 /** KYC_PROVIDER is always set once loaded (see its default above). */

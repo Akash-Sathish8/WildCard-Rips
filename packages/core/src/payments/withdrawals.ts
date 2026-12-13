@@ -6,8 +6,12 @@
  *  - Deposited money has to be played first: withdrawable = balance - unplayed deposits.
  *  - ID verification (KYC) before the first withdrawal.
  *  - Paid out by hand by ops, who record a reference; a rejected request returns the money.
+ *  - What the player owes us (a deposit charged back after it was spent: their receivable) comes
+ *    out first. A withdrawal collects it from the balance, and only the rest can be withdrawn
+ *    (Akash, 2026-12-13: yes, take it out of the next withdrawal).
  */
-import { and, desc, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
@@ -15,8 +19,8 @@ import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Actor, type CoreContext, type DbOrTx, type Tx } from '../context';
 import { DomainError } from '../errors';
 import { withIdempotency } from '../idempotency';
-import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
-import { postClosedAccountForfeit, postWithdrawalPaid, postWithdrawalRequested, postWithdrawalReturned, postWithdrawalReversed } from '../ledger/operations';
+import { getUserCashBalance, getUserReceivable, lockUserCash, userReceivableAccountCode } from '../ledger/ledger';
+import { postClosedAccountForfeit, postReceivableCollected, postWithdrawalPaid, postWithdrawalRequested, postWithdrawalReturned, postWithdrawalReversed } from '../ledger/operations';
 import type { Cents } from '../money';
 
 export const MIN_WITHDRAWAL_CENTS: Cents = 1_000n;
@@ -43,8 +47,9 @@ export async function withdrawalLimits(db: DbOrTx, userId: string): Promise<With
     .where(eq(schema.users.id, userId));
   if (!u) throw new DomainError('NOT_FOUND', 'User not found');
   const balance = await getUserCashBalance(db, userId);
+  const owed = await getUserReceivable(db, userId);
   const unplayed = u.unplayed > balance ? balance : u.unplayed;
-  return { balanceCents: balance, unplayedCents: unplayed, withdrawableCents: withdrawableFrom(balance, u.unplayed), kycStatus: u.kyc };
+  return { balanceCents: balance, unplayedCents: unplayed, withdrawableCents: withdrawableFrom(balance - (owed < balance ? owed : balance), u.unplayed), kycStatus: u.kyc };
 }
 
 export interface RequestWithdrawalInput {
@@ -56,7 +61,7 @@ export interface RequestWithdrawalInput {
    * Where it goes, fixed now: changing the saved bank later doesn't move this withdrawal. `whop_bank`
    * is the player's bank saved at Whop (its payout method id); `bank` is paid by hand. Default: bank.
    */
-  payout?: { method: 'whop_bank'; payoutMethodId: string } | { method: 'bank' };
+  payout?: { method: 'whop_bank'; payoutMethodId: string; speed?: 'standard' | 'instant' } | { method: 'bank' };
 }
 
 export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdrawalInput): Promise<{ withdrawal: WithdrawalRow; replayed: boolean }> {
@@ -72,7 +77,8 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         principal: `user:${input.userId}`,
         scope: 'wallet.withdraw',
         key: input.idempotencyKey,
-        request: { amountCents: input.amountCents },
+        // Speed only when instant, so a standard request's replay matches one asked before speeds existed.
+        request: input.payout?.method === 'whop_bank' && input.payout.speed === 'instant' ? { amountCents: input.amountCents, speed: 'instant' } : { amountCents: input.amountCents },
       },
       async () => {
         const cash = await lockUserCash(tx, input.userId);
@@ -83,12 +89,28 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         if (!u || u.deletedAt) throw new DomainError('NOT_FOUND', 'User not found');
         await assertNoHold(tx, input.userId, 'self');
         if (u.kyc !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID before your first withdrawal', { kycStatus: u.kyc });
-        const withdrawable = withdrawableFrom(cash.available, u.unplayed);
+        // What they owe us comes out first (locked: the cash row above serializes this user).
+        const owedRows = await tx.execute<{ balance: string }>(sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(input.userId)} FOR UPDATE`);
+        const owed = BigInt(owedRows[0]?.balance ?? '0');
+        const collect = owed > 0n ? (owed < cash.available ? owed : cash.available) : 0n;
+        const withdrawable = withdrawableFrom(cash.available - collect, u.unplayed);
         if (input.amountCents > withdrawable) {
           throw new DomainError('INSUFFICIENT_FUNDS', 'That is more than you can withdraw right now', {
             availableCents: withdrawable.toString(),
             priceCents: input.amountCents.toString(),
             unplayedCents: (u.unplayed > cash.available ? cash.available : u.unplayed).toString(),
+            ...(owed > 0n ? { owedCents: owed.toString() } : {}),
+          });
+        }
+        if (collect > 0n) {
+          await postReceivableCollected(tx, { userId: input.userId, amount: collect, seq: randomUUID() });
+          await writeAudit(tx, {
+            actor: { type: 'user', userId: input.userId },
+            action: 'receivable.collected',
+            entityType: 'user',
+            entityId: input.userId,
+            reason: 'collected before a withdrawal',
+            after: { amountCents: collect, owedBeforeCents: owed },
           });
         }
         const [row] = await tx
@@ -99,6 +121,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             idempotencyKey: input.idempotencyKey,
             payoutMethod: input.payout?.method ?? 'bank',
             payoutAddress: input.payout?.method === 'whop_bank' ? input.payout.payoutMethodId : null,
+            payoutSpeed: input.payout?.method === 'whop_bank' && input.payout.speed === 'instant' ? 'instant' : 'standard',
             createdAt: ctx.now(),
           })
           .returning();

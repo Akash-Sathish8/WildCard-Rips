@@ -11,6 +11,8 @@ import type {
   FairnessState,
   BankDetails,
   WithdrawalQuote,
+  InstantPayouts,
+  PayoutSpeed,
   IdentitySession,
   ItemCard,
   Me,
@@ -222,16 +224,19 @@ export const api = {
   /** Charge the wallet sheet's token for this deposit at that quote; Whop's webhook credits it. */
   payDepositWithWallet: (depositId: string, quoteId: string, confirmationToken: string) =>
     send<{ status: string; clientSecret: string | null }>('POST', `/wallet/deposits/${depositId}/apple-pay`, { body: { quoteId, confirmationToken } }),
-  withdraw: (amountCents: string, idempotencyKey: string) =>
-    send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: { amountCents }, idempotencyKey }),
+  withdraw: (amountCents: string, idempotencyKey: string, speed: PayoutSpeed = 'standard') =>
+    send<{ withdrawal: Withdrawal; balanceCents: string }>('POST', '/wallet/withdrawals', { body: speed === 'instant' ? { amountCents, speed } : { amountCents }, idempotencyKey }),
   /** What a withdrawal of this much costs and what arrives (null: no bank saved, or payouts are manual). */
-  withdrawalQuote: async (amountCents: string) =>
-    (await send<{ quote: WithdrawalQuote | null }>('GET', `/wallet/withdrawals/quote?amountCents=${encodeURIComponent(amountCents)}`)).quote,
+  withdrawalQuote: async (amountCents: string, speed: PayoutSpeed = 'standard') =>
+    (await send<{ quote: WithdrawalQuote | null }>('GET', `/wallet/withdrawals/quote?amountCents=${encodeURIComponent(amountCents)}${speed === 'instant' ? '&speed=instant' : ''}`)).quote,
   /** Ask for the ID check before the first withdrawal (people check it; the answer is pending until then). */
   startIdentityCheck: () => send<IdentitySession>('POST', '/me/identity/session', { body: {} }),
   payoutAccount: async () => (await send<{ account: { label: string } | null }>('GET', '/me/payout-account')).account,
   /** Save (or replace) the bank withdrawals go to. Needs a recent sign-in (REAUTH_REQUIRED otherwise). */
-  saveBank: async (bank: BankDetails) => (await send<{ account: { label: string } }>('PUT', '/me/payout-account/bank', { body: bank })).account,
+  saveBank: async (bank: BankDetails) => {
+    const saved = await send<{ account: { label: string }; instantPayouts?: InstantPayouts }>('PUT', '/me/payout-account/bank', { body: bank });
+    return { ...saved.account, instantPayouts: saved.instantPayouts ?? null };
+  },
   /** Manual payouts: where to send bank details (a mailto: link). */
   payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -328,7 +328,7 @@ describe('Withdrawals', () => {
     expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: null });
     expect((await saveBank({ ...BANK, routingNumber: '021000022' })).json().error).toMatchObject({ code: 'VALIDATION', details: { field: 'routingNumber' } });
     expect((await saveBank({ ...BANK, accountNumber: '12ab' })).statusCode).toBe(400);
-    expect((await saveBank(BANK)).json()).toEqual({ account: { label: 'Test Bank ••6789' } });
+    expect((await saveBank(BANK)).json()).toEqual({ account: { label: 'Test Bank ••6789' }, instantPayouts: null });
     expect(banks.get(userId)).toMatchObject({ holder: 'Test User', bank: BANK });
     expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Test Bank ••6789' } });
 
@@ -494,6 +494,10 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   /** Our settled Whop balance, and whether Whop answers a payout "insufficient balance" anyway. */
   let available = '1000.00';
   let insufficientOnPayout = false;
+  /** Whop's `instant_payout` capability for our business: inactive until Whop turns it on (as on 2026-12-13). */
+  let instantCapability = 'inactive';
+  /** Saved methods made under the instant bank method (they take instant payouts only). */
+  const instantMethods = new Set<string>();
   /** Whop's payout endpoint is down (a 500): an error nobody planned for. */
   let payoutsDown = false;
   let whop: WhopConfig;
@@ -531,38 +535,65 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     const v = /^\/verifications\/(idpf_\d+)$/.exec(p);
     if (method === 'GET' && v) return json({ id: v[1], status: checks.get(v[1]!) });
     if (method === 'GET' && p.startsWith('/payouts/supported_methods')) {
-      return json({
-        data: [
-          {
-            id: 'podst_ach',
-            category: 'bank_deposit',
-            rail: 'ach',
-            required_fields: [
-              { id: 'fld_routing_number', type: 'routing_number', required: true },
-              { id: 'fld_bank_account_number', type: 'bank_account_number', required: true },
-              { id: 'fld_account_type', type: 'account_type', required: true, options: ['Checking', 'Savings'] },
-            ],
-          },
-        ],
-      });
+      const fields = [
+        { id: 'fld_routing_number', type: 'routing_number', required: true },
+        { id: 'fld_bank_account_number', type: 'bank_account_number', required: true },
+        { id: 'fld_account_type', type: 'account_type', required: true, options: ['Checking', 'Savings'] },
+      ];
+      // As Whop lists them (2026-12-13): the instant bank method is its own entry, instant only.
+      const methods = [
+        { id: 'podst_ach', name: 'Bank Transfer - Standard', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, required_fields: fields },
+        { id: 'podst_rtp', name: 'Bank Transfer - Instant', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: false, supports_instant_delivery: true, required_fields: fields },
+      ];
+      const one = new URL(`https://x${p}`).searchParams.get('supported_payout_method_id');
+      return json({ data: one ? methods.filter((m) => m.id === one) : methods });
     }
-    if (method === 'POST' && p === '/payouts/methods') return json({ id: `potk_chain${nextBank++ || ''}`, institution_name: 'JPMorgan Chase', account_reference: '****6789' });
-    if (method === 'POST' && p === '/payouts/quotes') return json({ quote_token: QUOTE_TOKEN, fee: { amount: '2.50', currency: 'usd' }, net_amount: { amount: '7.50', currency: 'usd' } });
+    if (method === 'POST' && p === '/payouts/methods') {
+      if (body.supported_payout_method_id === 'podst_rtp') {
+        const id = `potk_fast${randomBytes(4).toString('hex')}`;
+        instantMethods.add(id);
+        return json({ id, institution_name: 'JPMorgan Chase', account_reference: '****6789' });
+      }
+      return json({ id: `potk_chain${nextBank++ || ''}`, institution_name: 'JPMorgan Chase', account_reference: '****6789' });
+    }
+    // Whop's answer to a speed the method (or our business) can't do, as it gave it on 2026-12-13.
+    const speedRefused = (b: { speed?: string; payout_method_id?: string }) =>
+      (b.speed === 'instant') !== instantMethods.has(String(b.payout_method_id)) || (b.speed === 'instant' && instantCapability !== 'active')
+        ? new Response(
+            JSON.stringify({ error: { type: 'bad_request', code: 'payout_method_speed_unsupported', message: 'This payout method does not support the requested speed. Choose a supported speed or a different payout method.' } }),
+            { status: 400 },
+          )
+        : null;
+    if (method === 'POST' && p === '/payouts/quotes') {
+      const refused = speedRefused(body);
+      if (refused) return refused;
+      // Instant: 4% + $2.50 (Whop's listed fee); standard: $2.50 here.
+      const fee = body.speed === 'instant' ? Math.round((body.amount * 0.04 + 2.5) * 100) / 100 : 2.5;
+      return json({ quote_token: QUOTE_TOKEN, fee: { amount: fee.toFixed(2), currency: 'usd' }, net_amount: { amount: (body.amount - fee).toFixed(2), currency: 'usd' } });
+    }
     if (method === 'GET' && p.startsWith('/payouts?')) {
       const after = new URL(`https://x${p}`).searchParams.get('created_after');
       return json({ data: [...whopPayoutsById.values()].filter((po) => !after || po.created_at >= after).reverse(), page_info: { has_next_page: false, end_cursor: null } });
     }
     const po = /^\/payouts\/(wdrl_[A-Za-z0-9]+)$/.exec(p);
     if (method === 'GET' && po) return whopPayoutsById.has(po[1]!) ? json(whopPayoutsById.get(po[1]!)) : new Response(JSON.stringify({ error: { type: 'not_found', message: 'Payout not found' } }), { status: 404 });
-    if (method === 'GET' && p === '/accounts/biz_ours') return json({ id: 'biz_ours', balances: [{ symbol: 'USD', balance: '31.85', breakdown: { available, pending: '31.85' } }] });
+    if (method === 'GET' && p === '/accounts/biz_ours') {
+      return json({
+        id: 'biz_ours',
+        balances: [{ symbol: 'USD', balance: '31.85', breakdown: { available, pending: '31.85' } }],
+        capabilities: { standard_payout: 'active', instant_payout: instantCapability },
+      });
+    }
     if (method === 'POST' && p === '/payouts' && insufficientOnPayout) return new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
     if (method === 'POST' && p === '/payouts' && payoutsDown) return new Response(JSON.stringify({ error: { type: 'api_error', message: 'Something went wrong' } }), { status: 500 });
+    if (method === 'POST' && p === '/payouts' && speedRefused(body)) return speedRefused(body)!;
     if (method === 'POST' && p === '/payouts' && body.quote_token !== QUOTE_TOKEN) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
     if (method === 'POST' && p === '/payouts') {
       const created: FakePayout = {
         id: `wdrl_${randomBytes(7).toString('hex')}`,
         status: 'requested',
         status_detail: 'awaiting_provider_acceptance',
+        speed: body.speed,
         amount: body.amount,
         fee_amount: 2.5,
         net_amount: Math.round((body.amount - 2.5) * 100) / 100,
@@ -622,6 +653,65 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     await app.close();
   });
 
+  /** A player with winnings, the ID check passed and a bank saved. */
+  async function verifiedWithBank(): Promise<{ token: string; bank: { account: { label: string }; instantPayouts: string | null } }> {
+    const { token } = await playerWithWinnings();
+    await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
+    const ref = (await userRow(token)).kycReference!;
+    checks.set(ref, 'approved');
+    await identityWebhook(ref);
+    const bank = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    expect(bank.statusCode, bank.body).toBe(200);
+    return { token, bank: bank.json() };
+  }
+
+  it('instant payouts: hidden while Whop has them off, then the bank saved twice, quoted and sent in minutes', async () => {
+    const off = await verifiedWithBank();
+    expect(off.bank.instantPayouts).toBeNull();
+    expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(off.token) })).json().instantPayouts).toBeNull();
+    const refused = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(off.token, { 'idempotency-key': key() }), payload: { amountCents: '1000', speed: 'instant' } });
+    expect(refused.json().error).toMatchObject({ code: 'VALIDATION', message: "Instant isn't available for this bank" });
+
+    // Whop turns them on (the answer is kept 10 minutes).
+    instantCapability = 'active';
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11 * 60_000 });
+    try {
+      // A bank saved before: save it again to get instant.
+      expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(off.token) })).json().instantPayouts).toBe('add_bank');
+      const on = await verifiedWithBank();
+      expect(on.bank).toEqual({ account: { label: 'JPMorgan Chase ••6789' }, instantPayouts: 'ready' });
+      const fast = (await userRow(on.token)).payoutInstantMethodId!;
+      expect(instantMethods.has(fast)).toBe(true);
+      // Both speeds quoted: instant is 4% + $2.50.
+      const q = (speed: string) => app.inject({ method: 'GET', url: `/wallet/withdrawals/quote?amountCents=2000&speed=${speed}`, headers: auth(on.token) }).then((r) => r.json().quote);
+      expect(await q('standard')).toEqual({ amountCents: '2000', feeCents: '250', receiveCents: '1750' });
+      expect(await q('instant')).toEqual({ amountCents: '2000', feeCents: '330', receiveCents: '1670' });
+
+      // Sent at once to the instant method, at instant speed, even with nothing settled at Whop.
+      available = '0.00';
+      whopCalls.length = 0;
+      const ok = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(on.token, { 'idempotency-key': key() }), payload: { amountCents: '1000', speed: 'instant' } });
+      expect(ok.statusCode, ok.body).toBe(200);
+      expect(ok.json().withdrawal).toMatchObject({ status: 'paid', speed: 'instant' });
+      expect(whopCalls).toEqual(['GET /payouts', 'POST /payouts/quotes', 'POST /payouts']);
+      const sent = payoutFor(ok.json().withdrawal.id);
+      expect(sent).toMatchObject({ speed: 'instant' });
+      const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
+      expect(row).toMatchObject({ payoutSpeed: 'instant', payoutAddress: fast });
+
+      // Saving the bank again replaces its instant method too: never the old bank's.
+      await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(on.token), payload: BANK });
+      const again = (await userRow(on.token)).payoutInstantMethodId;
+      expect(again).toMatch(/^potk_fast/);
+      expect(again).not.toBe(fast);
+    } finally {
+      vi.useRealTimers();
+      instantCapability = 'inactive';
+      available = '1000.00';
+    }
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
   it('checks the ID on Whop, unlocks by webhook, then pays out to the bank', async () => {
     const { token, email } = await playerWithWinnings();
     const withdraw = (cents: string) =>
@@ -651,7 +741,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     // Then the bank, saved at Whop as a recipient payout method, and the withdrawal goes out at once.
     expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
     const bank = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
-    expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789' } });
+    expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789' }, instantPayouts: null });
     // The first bank is no news: no "changed" email.
     expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified']);
     const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=1000', headers: auth(token) });
@@ -662,7 +752,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(ok.json().withdrawal).toMatchObject({ status: 'paid', amountCents: '1000' });
     expect(whopCalls).toEqual(['GET /payouts', 'GET /accounts/biz_ours', 'POST /payouts/quotes', 'POST /payouts']);
     const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
-    expect(row).toMatchObject({ status: 'paid', payoutMethod: 'whop_bank', payoutAddress: 'potk_chain', reference: expect.stringMatching(/^wdrl_/), payoutStatus: 'requested (awaiting_provider_acceptance)' });
+    expect(row).toMatchObject({ status: 'paid', payoutMethod: 'whop_bank', payoutAddress: expect.stringMatching(/^potk_chain\d*$/), reference: expect.stringMatching(/^wdrl_/), payoutStatus: 'requested (awaiting_provider_acceptance)' });
     wallet = (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
     // Sent is not "in the bank": on its way, no day yet (Whop gives one minutes later).
     expect(wallet.withdrawals[0]).toMatchObject({ status: 'paid', amountCents: '1000', expectedAt: null, arrivedAt: null });

@@ -28,6 +28,7 @@ import {
   reverseDeposit,
   reversePaidWithdrawal,
   setKycStatus,
+  withdrawalLimits,
   type DomainErrorCode,
 } from '../src/index';
 import { GEO_NC, createActivePack, createItems, createUser, fund, idem, makeEnv, resetData } from './helpers';
@@ -121,6 +122,33 @@ describe('deposit reversal (#11, #15)', () => {
     expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(1_000n);
     expect(await collectReceivable(env.ctx, env.admin, user)).toBe(0n);
+    await expectInvariants();
+  });
+
+  it('takes what is owed out of the next withdrawal first: only the rest can go', async () => {
+    const user = await createUser(env, 2_500n);
+    const depositId = await depositOf(user);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    const items = await createItems(env, [500n]);
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 2_000n });
+    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback');
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(2_000n);
+    // Ops look and release the hold; the player has $30 of new, played money.
+    await releaseHold(env.ctx, env.admin, user);
+    await setKycStatus(env.ctx, user, 'verified', 'test');
+    await fund(env, user, 3_000n);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    expect((await withdrawalLimits(env.ctx.db, user)).withdrawableCents).toBe(1_000n);
+
+    // More than the rest: refused, nothing collected.
+    const tooMuch = await requestWithdrawal(env.ctx, { userId: user, amountCents: 1_500n, idempotencyKey: idem(), geo: GEO_NC }).catch((e: unknown) => e);
+    expect(tooMuch).toMatchObject({ code: 'INSUFFICIENT_FUNDS', details: { availableCents: '1000', owedCents: '2000' } });
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(2_000n);
+    // The rest: the $20 owed is collected, $10 goes out.
+    await requestWithdrawal(env.ctx, { userId: user, amountCents: 1_000n, idempotencyKey: idem(), geo: GEO_NC });
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
     await expectInvariants();
   });
 

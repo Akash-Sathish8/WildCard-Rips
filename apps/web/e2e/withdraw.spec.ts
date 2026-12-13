@@ -57,3 +57,43 @@ test('withdraw a sell-back: ID check, then the amount, then it shows in activity
   const activity = page.getByRole('region', { name: 'Activity' });
   await expect(activity).toContainText('-$10.00');
 });
+
+/**
+ * Instant payouts (2026-12-13): offered only when the API says this bank takes them. The e2e API pays
+ * by hand, so Whop's side is played here: the wallet says instant is ready, quotes answer per speed,
+ * and the withdrawal must ask for instant.
+ */
+test('instant: pick it, see its fee, and the withdrawal asks for it', async ({ page, context }) => {
+  const user = createUser({ tag: 'instant' });
+  await signIn(context, user);
+  const real = await apiCall<Record<string, unknown>>(user, 'GET', '/wallet');
+  const wallet = { ...real, withdrawalsEnabled: true, kycStatus: 'verified', withdrawableCents: '5000', payoutMode: 'whop', payoutAccount: { label: 'Chase ••6789' }, instantPayouts: 'ready' };
+  await page.route('**/wallet', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: wallet }) : route.fallback()));
+  await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: { label: 'Chase ••6789' } } }));
+  await page.route('**/wallet/withdrawals/quote?*', (route) => {
+    const instant = new URL(route.request().url()).searchParams.get('speed') === 'instant';
+    return route.fulfill({ json: { quote: instant ? { amountCents: '2000', feeCents: '330', receiveCents: '1670' } : { amountCents: '2000', feeCents: '270', receiveCents: '1730' } } });
+  });
+  let asked: unknown = null;
+  await page.route('**/wallet/withdrawals', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    asked = route.request().postDataJSON();
+    const now = new Date().toISOString();
+    return route.fulfill({
+      json: { withdrawal: { id: 'w1', amountCents: '2000', status: 'paid', payoutMethod: 'bank', speed: 'instant', createdAt: now, decidedAt: now, expectedAt: null, arrivedAt: null }, balanceCents: '3000' },
+    });
+  });
+  await page.goto('/');
+  await expectPacks(page);
+  await openTab(page, 'Wallet');
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+  await expect(sheet.getByTestId('withdraw-quote')).toHaveText('$2.70 transfer fee. You receive $17.30 in 1 to 5 business days.');
+  await sheet.getByRole('radio', { name: 'Instant' }).click();
+  await expect(sheet.getByTestId('withdraw-quote')).toHaveText('$3.30 transfer fee. You receive $16.70 in minutes.');
+  await sheet.screenshot({ path: test.info().outputPath('instant-sheet.png') });
+  await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
+  await expect(sheet.getByRole('status')).toHaveText('On its way. Usually there in minutes.');
+  expect(asked).toEqual({ amountCents: '2000', speed: 'instant' });
+});

@@ -276,16 +276,64 @@ export const ALERT_EMAILS_PER_HOUR = 40;
  */
 const MONEY_ALERT = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND)/;
 
+/** Texts per rolling hour (a phone is a worse place for a burst than a mailbox); then one "paused" text. */
+export const ALERT_TEXTS_PER_HOUR = 12;
+
 /** How long one try at Resend may take: an alert is awaited by webhooks and the jobs tick. */
 const ALERT_EMAIL_TIMEOUT_MS = 10_000;
 
-export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now): AlertSink {
+/**
+ * `smsTo`: a phone's email-to-text address. Critical alerts and money warnings also go there as a
+ * short text (Akash, 2026-12-13: a second channel, by SMS), so one unread mailbox can't hide them.
+ */
+export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string } = {}): AlertSink {
+  let textedAt: number[] = [];
+  let textsPausedAt = Number.NEGATIVE_INFINITY;
+  /** One try at Resend, retried once unless refused for good; false (and logged) when it never went. */
+  const deliver = async (label: string, payload: Record<string, unknown>): Promise<boolean> => {
+    const body = JSON.stringify({ from, ...payload });
+    let why = '';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await doFetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+          body,
+          signal: AbortSignal.timeout(ALERT_EMAIL_TIMEOUT_MS),
+        });
+        if (res.ok) return true;
+        why = `Resend ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`;
+        // A refusal for good (a bad key, a bad address) won't change on a retry.
+        if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
+      } catch (err) {
+        why = err instanceof Error ? err.message : String(err);
+      }
+    }
+    console.error(`${label}: ${why}`);
+    return false;
+  };
+  const text = async (alert: Parameters<AlertSink["send"]>[0]) => {
+    if (!opts.smsTo) return;
+    if (alert.severity !== 'critical' && !(alert.severity === 'warning' && MONEY_ALERT.test(alert.code))) return;
+    const t = now();
+    textedAt = textedAt.filter((at) => t - at < 60 * 60_000);
+    let body = `${alert.code}: ${alert.message}`;
+    if (textedAt.length >= ALERT_TEXTS_PER_HOUR) {
+      if (t - textsPausedAt < 60 * 60_000) return;
+      textsPausedAt = t;
+      body = `ALERT TEXTS PAUSED for the hour (over ${ALERT_TEXTS_PER_HOUR}). Check the alert email. Latest: ${alert.code}`;
+    }
+    textedAt.push(t);
+    // Carriers cut a text at about 160 characters, subject included.
+    await deliver(`ALERT TEXT NOT SENT (${alert.code})`, { to: [opts.smsTo], subject: 'Wildcard', text: body.slice(0, 140) });
+  };
   let sentAt: number[] = [];
   let suppressed = 0;
   let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
   return {
     async send(alert) {
       consoleAlerts.send(alert);
+      await text(alert);
       if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return;
       // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
       const t = now();
@@ -304,33 +352,14 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
         };
       }
       sentAt.push(t);
-      const body = JSON.stringify({
-        from,
+      // Resend saying no (a bad key, an unverified domain, the quota used up) used to vanish without
+      // a log line: every money alert depends on this. Now it is retried once and, if it still
+      // fails, logged loudly with Resend's answer (the alert itself is in the log above).
+      await deliver(`ALERT EMAIL NOT SENT (${alert.code})`, {
         to: [to],
         subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
         text: `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
       });
-      // Resend saying no (a bad key, an unverified domain, the quota used up) used to vanish without
-      // a log line: every money alert depends on this one email. Now it is retried once and, if it
-      // still fails, logged loudly with Resend's answer (the alert itself is in the log above).
-      let why = '';
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const res = await doFetch('https://api.resend.com/emails', {
-            method: 'POST',
-            headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-            body,
-            signal: AbortSignal.timeout(ALERT_EMAIL_TIMEOUT_MS),
-          });
-          if (res.ok) return;
-          why = `Resend ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`;
-          // A refusal for good (a bad key, a bad address) won't change on a retry.
-          if (res.status >= 400 && res.status < 500 && res.status !== 429) break;
-        } catch (err) {
-          why = err instanceof Error ? err.message : String(err);
-        }
-      }
-      console.error(`ALERT EMAIL NOT SENT (${alert.code}): ${why}`);
     },
   };
 }

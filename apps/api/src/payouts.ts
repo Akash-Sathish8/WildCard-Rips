@@ -21,7 +21,12 @@ export interface PayoutAccount {
   token: string;
   /** e.g. "Chase ••1234" */
   label: string;
+  /** The same bank under the provider's instant method, when it takes instant payouts. */
+  instantToken?: string | null;
 }
+
+/** standard: 1 to 5 business days. instant: minutes, for a bigger fee (Akash, 2026-12-13). */
+export type PayoutSpeed = 'standard' | 'instant';
 
 /** A US bank account typed into the app. Sent straight to the provider; never stored or logged. */
 export interface BankDetails {
@@ -94,13 +99,18 @@ export interface PayoutsProvider {
   payoutAccount(userId: string): Promise<PayoutAccount | null>;
   /** Save (or replace) the player's bank. Throws DomainError VALIDATION when the provider refuses the details. */
   saveBank?(p: { userId: string; bank: BankDetails; recipient: PayoutRecipient }): Promise<PayoutAccount>;
-  /** The fee and what arrives, for `amount` to `account`. */
-  quote?(p: { amount: Cents; account: PayoutAccount }): Promise<PayoutQuote>;
+  /** The fee and what arrives, for `amount` to `account` at `speed` (default standard). */
+  quote?(p: { amount: Cents; account: PayoutAccount; speed?: PayoutSpeed }): Promise<PayoutQuote>;
+  /**
+   * Instant payouts for this player: 'ready' (their bank takes them), 'add_bank' (on, but their bank
+   * was saved before, or can't take them: saving it again tries), null (not offered at all).
+   */
+  instant?(account: PayoutAccount | null): Promise<'ready' | 'add_bank' | null>;
   /**
    * Send `amount` to the account. Idempotent per withdrawal. Throws PayoutRefused when the provider
    * refused it for good; any other error is temporary (retried later).
    */
-  sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount; createdAt?: Date }): Promise<{ reference: string; state?: PayoutState }>;
+  sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount; createdAt?: Date; speed?: PayoutSpeed }): Promise<{ reference: string; state?: PayoutState }>;
   /**
    * Where a payout this provider accepted is now, read from the provider. Null: `reference` isn't one
    * of its payouts (a transfer ops recorded by hand). Absent: the provider keeps no record to ask.
@@ -240,7 +250,14 @@ async function sendClaimed(
     }
     const actor: Actor = { type: 'system', name: payouts.name };
     try {
-      const { reference, state } = await payouts.sendPayout({ withdrawalId: w.id, userId: w.userId, amount: w.amountCents, account, createdAt: w.createdAt });
+      const { reference, state } = await payouts.sendPayout({
+        withdrawalId: w.id,
+        userId: w.userId,
+        amount: w.amountCents,
+        account,
+        createdAt: w.createdAt,
+        speed: w.payoutSpeed === 'instant' ? 'instant' : 'standard',
+      });
       // The provider has the payout: recorded even if the account was put on hold a moment ago.
       await markWithdrawalPaid(ctx, actor, w.id, reference, { afterSend: true });
       failing.delete(w.id);

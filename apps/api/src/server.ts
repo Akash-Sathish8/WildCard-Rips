@@ -28,7 +28,7 @@ import { runtimeOf } from '@rip/db';
 
 const env = loadEnv();
 function alertSink() {
-  return env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL) : consoleAlerts;
+  return env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL, fetch, Date.now, { smsTo: env.ALERT_SMS_EMAIL }) : consoleAlerts;
 }
 const whop = whopConfigFromEnv(env);
 const { db, close } = await openDatabase(env);

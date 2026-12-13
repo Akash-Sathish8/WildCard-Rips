@@ -98,6 +98,12 @@ export const users = pgTable('users', {
    */
   payoutProviderAccountId: text('payout_provider_account_id').unique(),
   /**
+   * The same bank saved a second time at Whop under its instant (real-time) payout method (`potk_…`).
+   * Null: no instant payouts to it (saved before 2026-12-13, Whop's instant payouts off, or the
+   * bank can't take them). Replaced or cleared whenever the bank is.
+   */
+  payoutInstantMethodId: text('payout_instant_method_id'),
+  /**
    * KYC_PROVIDER=whop: the Whop sub-account (`biz_…`) our server made for this player only to run
    * Whop's ID check on. The player never signs in to it; no money moves through it.
    */
@@ -856,6 +862,8 @@ export const withdrawals = pgTable(
      */
     payoutMethod: text('payout_method'),
     payoutAddress: text('payout_address'),
+    /** standard (1 to 5 business days) or instant (minutes, a bigger fee). Fixed when asked for. */
+    payoutSpeed: text('payout_speed').notNull().default('standard'),
     requestTransactionId: uuid('request_transaction_id').references(() => ledgerTransactions.id),
     settleTransactionId: uuid('settle_transaction_id').references(() => ledgerTransactions.id),
     /** A payout send in progress claims the withdrawal until then (one sender at a time, across containers). */

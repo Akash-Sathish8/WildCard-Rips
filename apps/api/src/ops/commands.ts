@@ -463,7 +463,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
             : w.payoutArrivedAt
               ? `  arrived ${day(w.payoutArrivedAt)}`
               : `  ${w.payoutStatus ?? 'not asked yet'}${w.payoutExpectedAt ? `, expected ${day(w.payoutExpectedAt)}` : ''}`;
-        io.out(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}  ${email}  kyc=${kyc}${w.reference ? `  ref ${w.reference}` : ''}${payout}${marker(u)}`);
+        io.out(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}${w.payoutSpeed === 'instant' ? ' INSTANT' : ''}  ${email}  kyc=${kyc}${w.reference ? `  ref ${w.reference}` : ''}${payout}${marker(u)}`);
       }
     },
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALERT_EMAILS_PER_HOUR, emailAlerts } from '../src/providers';
+import { ALERT_EMAILS_PER_HOUR, ALERT_TEXTS_PER_HOUR, emailAlerts } from '../src/providers';
 
 describe('Alert emails', () => {
   it('stop after the hourly cap with one notice, then resume an hour later', async () => {
@@ -57,6 +57,44 @@ describe('Alert emails', () => {
       expect(errors.at(-1)).toMatch(/WITHDRAWALS_NOT_PAID.*fetch failed/);
     } finally {
       console.error = err;
+      console.log = log;
+    }
+  });
+
+  it('text critical and money alerts to the phone too, short, and pause a burst with one notice', async () => {
+    const sent: { to: string; subject: string; text: string }[] = [];
+    let t = 5_000_000;
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      const b = JSON.parse(String(init.body));
+      sent.push({ to: b.to[0], subject: b.subject, text: b.text });
+      return new Response('{}');
+    }) as typeof fetch;
+    const log = console.log;
+    console.log = () => {};
+    try {
+      const sink = emailAlerts('key', 'from@x', 'ops@x', doFetch, () => t, { smsTo: '5550001111@vtext.com' });
+      const texts = () => sent.filter((m) => m.to === '5550001111@vtext.com');
+      await sink.send({ severity: 'info', code: 'WITHDRAWAL_SENT', message: 'routine' });
+      await sink.send({ severity: 'warning', code: 'PRICE_FEED', message: 'not money' });
+      expect(texts()).toEqual([]);
+      await sink.send({ severity: 'warning', code: 'WITHDRAWAL_RETURNED', message: 'x'.repeat(400) });
+      await sink.send({ severity: 'critical', code: 'JOBS_FAILING', message: 'tick failing' });
+      expect(texts().map((m) => m.text.slice(0, 20))).toEqual(['WITHDRAWAL_RETURNED:', 'JOBS_FAILING: tick f']);
+      expect(texts().every((m) => m.text.length <= 140)).toBe(true);
+      // Every one still goes to the mailbox in full.
+      expect(sent.filter((m) => m.to === 'ops@x').map((m) => m.subject)).toEqual([
+        expect.stringContaining('WITHDRAWAL_SENT'),
+        expect.stringContaining('PRICE_FEED'),
+        expect.stringContaining('WITHDRAWAL_RETURNED'),
+        expect.stringContaining('JOBS_FAILING'),
+      ]);
+      for (let i = 0; i < ALERT_TEXTS_PER_HOUR + 5; i++) await sink.send({ severity: 'critical', code: 'LEDGER_DRIFT', message: `${i}` });
+      expect(texts()).toHaveLength(ALERT_TEXTS_PER_HOUR + 1);
+      expect(texts().at(-1)!.text).toContain('ALERT TEXTS PAUSED');
+      t += 61 * 60_000;
+      await sink.send({ severity: 'critical', code: 'DEPOSIT_REVERSED', message: 'later' });
+      expect(texts().at(-1)!.text).toContain('DEPOSIT_REVERSED');
+    } finally {
       console.log = log;
     }
   });

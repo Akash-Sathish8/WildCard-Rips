@@ -150,9 +150,9 @@ describe("Whop payouts to a player's bank", () => {
     const store = memoryStore();
     const payouts = whopPayouts(cfg(doFetch), store);
     expect(payouts.auto).toBe(true);
-    expect(await payouts.saveBank!({ userId: 'user-1', bank: BANK, recipient: RECIPIENT })).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789' });
-    expect(store.saved.get('user-1')).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789' });
-    expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts/supported_methods', 'GET /payouts/supported_methods', 'POST /payouts/methods']);
+    expect(await payouts.saveBank!({ userId: 'user-1', bank: BANK, recipient: RECIPIENT })).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789', instantToken: null });
+    expect(store.saved.get('user-1')).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789', instantToken: null });
+    expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts/supported_methods', 'GET /payouts/supported_methods', 'POST /payouts/methods', 'GET /accounts/biz_ours']);
     expect(requests[1]!.url).toContain('supported_payout_method_id=podst_ach');
     expect(requests[1]!.url).toContain('party_type=third_party');
     expect(requests[2]!.body).toMatchObject({

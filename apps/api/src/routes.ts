@@ -128,6 +128,7 @@ function withdrawalDto(w: WithdrawalRow) {
     amountCents: w.amountCents.toString(),
     status: w.status,
     payoutMethod: 'bank',
+    speed: w.payoutSpeed === 'instant' ? 'instant' : 'standard',
     createdAt: w.createdAt.toISOString(),
     decidedAt: w.decidedAt?.toISOString() ?? null,
     // `paid` means sent. When the bank should have it (the provider's estimate; null until it gives
@@ -767,13 +768,16 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       payoutMode: payouts.name,
       // Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet.
       payoutAccount: account ? { label: account.label } : null,
+      // Instant payouts: 'ready' (this bank takes them), 'add_bank' (on, but save the bank again to
+      // get them), null (not offered).
+      instantPayouts: account && payouts.instant ? await payouts.instant(account) : null,
       // Who checks IDs: 'manual' means ops check it by email.
       kycMode: kyc.name,
       withdrawals: withdrawals.slice(0, 20).map(withdrawalDto),
     };
   });
 
-  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
+  app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: z.enum(['standard', 'instant']).optional() }) } }, async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
@@ -781,12 +785,22 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     if (user.kycStatus === 'verified' && !account) {
       throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Add your bank account first');
     }
+    // Instant: to the bank's instant method, while Whop lets us send them.
+    const instant = req.body.speed === 'instant';
+    if (instant && !(payouts.auto && account?.instantToken && (await payouts.instant?.(account)) === 'ready')) {
+      throw new DomainError('VALIDATION', "Instant isn't available for this bank");
+    }
     const { withdrawal } = await requestWithdrawal(ctx, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),
       idempotencyKey: idempotencyKey(req),
       geo: await geoOf(req),
-      payout: payouts.auto && account ? { method: 'whop_bank', payoutMethodId: account.token } : { method: 'bank' },
+      payout:
+        payouts.auto && account
+          ? instant
+            ? { method: 'whop_bank', payoutMethodId: account.instantToken!, speed: 'instant' }
+            : { method: 'whop_bank', payoutMethodId: account.token }
+          : { method: 'bank' },
     });
     // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
     if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);
@@ -795,7 +809,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   });
 
   // What a withdrawal of this much costs and what arrives in the bank (Whop's payout fee comes out of it).
-  app.get('/wallet/withdrawals/quote', { schema: { querystring: z.object({ amountCents: CentsString }) } }, async (req) => {
+  app.get('/wallet/withdrawals/quote', { schema: { querystring: z.object({ amountCents: CentsString, speed: z.enum(['standard', 'instant']).optional() }) } }, async (req) => {
     const user = requireUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await payoutPerUser(req);
@@ -803,7 +817,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     if (amount <= 0n) throw new DomainError('VALIDATION', 'Enter an amount');
     const account = await payouts.payoutAccount(user.id);
     if (!payouts.quote || !account) return { quote: null };
-    const q = await payouts.quote({ amount, account });
+    const q = await payouts.quote({ amount, account, speed: req.query.speed ?? 'standard' });
     return { quote: { amountCents: q.amountCents.toString(), feeCents: q.feeCents.toString(), receiveCents: q.receiveCents.toString() } };
   });
 
@@ -894,7 +908,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         await deps.email
           .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
           ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
-      return { account: { label: account.label } };
+      return { account: { label: account.label }, instantPayouts: payouts.instant ? await payouts.instant(account) : null };
     },
   );
 

@@ -29,18 +29,25 @@ export function navTransition(kind: NavKind, go: () => void): void {
     return;
   }
   const root = document.documentElement;
+  const oldScreen = document.querySelector('main');
   const from = location.pathname + location.search;
   root.dataset.nav = kind;
   const t = document.startViewTransition(
     () =>
       new Promise<void>((resolve) => {
         go();
-        // Rendering is paused until this resolves (so no rAF): poll for the route to change, then
-        // give React a moment to commit the new screen before it's captured.
+        // Rendering is paused until this resolves (so no rAF): resolve the moment the new screen is
+        // in the page (its own <main> replaced the old one), rather than a fixed wait after the
+        // address changes (12 Dec 2026 user test, speed-13).
+        // A screen that keeps its <main> (a Profile page inside Profile) gets the old 40 ms.
         const started = performance.now();
+        let movedAt: number | null = null;
         const check = () => {
-          if (location.pathname + location.search !== from || performance.now() - started > WAIT_MS) setTimeout(resolve, 40);
-          else setTimeout(check, 16);
+          const now = performance.now();
+          const screen = document.querySelector('main');
+          if (movedAt === null && location.pathname + location.search !== from) movedAt = now;
+          if ((screen && screen !== oldScreen) || (movedAt !== null && now - movedAt >= 40) || now - started > WAIT_MS) resolve();
+          else setTimeout(check, 8);
         };
         check();
       }),

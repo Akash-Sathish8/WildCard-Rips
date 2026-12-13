@@ -39,24 +39,37 @@ describe('retryOnce', () => {
 });
 
 describe('installPreloadRecovery', () => {
-  it('does not reload for a preload cut off by leaving the page', () => {
+  const setup = () => {
+    vi.useFakeTimers();
     const target = new EventTarget() as EventTarget & { setTimeout: typeof setTimeout };
     target.setTimeout = ((fn: () => void, ms: number) => setTimeout(fn, ms)) as typeof setTimeout;
     const reload = vi.fn();
     installPreloadRecovery(target as unknown as Window, reload, memoryStore());
-    target.dispatchEvent(new Event('beforeunload'));
+    return { target, reload };
+  };
+
+  it('does not reload for preloads Safari cut off just before it says the page is being left', () => {
+    const { target, reload } = setup();
     const cut = new Event('vite:preloadError', { cancelable: true });
     target.dispatchEvent(cut);
-    expect(reload).not.toHaveBeenCalled();
     expect(cut.defaultPrevented).toBe(true);
+    target.dispatchEvent(new Event('beforeunload'));
+    vi.advanceTimersByTime(1000);
+    expect(reload).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it('reloads once for a chunk that failed while the page stays', () => {
-    const target = new EventTarget() as EventTarget & { setTimeout: typeof setTimeout };
-    target.setTimeout = ((fn: () => void, ms: number) => setTimeout(fn, ms)) as typeof setTimeout;
-    const reload = vi.fn();
-    installPreloadRecovery(target as unknown as Window, reload, memoryStore());
+    const { target, reload } = setup();
     target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    vi.advanceTimersByTime(1000);
     expect(reload).toHaveBeenCalledTimes(1);
+    // A second failure is left to the error boundary (no reload loop).
+    const again = new Event('vite:preloadError', { cancelable: true });
+    target.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(reload).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 });

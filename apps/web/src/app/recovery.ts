@@ -6,6 +6,8 @@
 import { lazy, type ComponentType } from 'react';
 
 const RELOADED_KEY = 'wc.chunkReload';
+/** How long after a failed preload to wait for the page's beforeunload before reloading. */
+const LEAVE_GRACE_MS = 400;
 
 interface SessionStore {
   getItem(key: string): string | null;
@@ -55,8 +57,23 @@ export function installPreloadRecovery(
     target.setTimeout(() => (leaving = false), 3000);
   });
   target.addEventListener('vite:preloadError', (event) => {
-    if (leaving) event.preventDefault();
-    else if (reloadOnce(store, reload)) event.preventDefault();
+    if (leaving) {
+      event.preventDefault();
+      return;
+    }
+    // Safari fails the cut-off loads a moment *before* it fires beforeunload: wait for that moment
+    // before deciding. A page being left never runs this timer.
+    let reloaded = false;
+    try {
+      reloaded = store?.getItem(RELOADED_KEY) != null;
+    } catch {
+      reloaded = true;
+    }
+    if (!store || reloaded) return;
+    event.preventDefault();
+    target.setTimeout(() => {
+      if (!leaving) reloadOnce(store, reload);
+    }, LEAVE_GRACE_MS);
   });
 }
 

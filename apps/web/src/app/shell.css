@@ -192,7 +192,8 @@
     left: 0;
     right: 0;
     height: 64px;
-    padding: 0 max(24px, calc((100vw - 1120px) / 2));
+    /* The logo on the page's left edge (the title's), as the page column is: 24px in from the 1120px column (desktop-12). */
+    padding: 0 max(24px, calc((100% - 1120px) / 2 + 24px));
     border-radius: 0;
     display: flex;
     align-items: center;
@@ -230,7 +231,8 @@
   }
   .page {
     position: relative;
-    padding: 104px 24px 64px;
+    /* The large title centred on the toolbar row's line (its 44px pill): sizes-10. */
+    padding: calc(var(--desk-toolbar-top) + 22px - var(--lh-large-title) / 2) 24px 64px;
   }
   /*
    * Desktop toolbar row, the same on every page: under the top nav (88px down, level with the
@@ -245,6 +247,31 @@
 @media (max-width: 767px) {
   .tabbar-brand {
     display: none;
+  }
+}
+/*
+ * A phone on its side (768+ wide, at most 520 tall): the top bar and the toolbar row give the
+ * page back 28px (sizes-02, -03).
+ */
+@media (min-width: 768px) and (max-height: 520px) {
+  :root {
+    --desk-toolbar-top: 56px;
+  }
+  .tabbar {
+    height: 48px;
+  }
+  .tabbar-brand img {
+    height: 30px;
+  }
+}
+/*
+ * 600 to 767 wide (a small tablet, a narrow window): the phone layout, its bar a phone's width in
+ * the middle rather than stretched across (desktop-11).
+ */
+@media (min-width: 600px) and (max-width: 767px) {
+  .tabbar {
+    left: max(21px, calc(50% - 240px));
+    right: max(21px, calc(50% - 240px));
   }
 }
 

@@ -550,3 +550,57 @@
 .acct-forgot:active:not(:disabled) {
   opacity: 0.55;
 }
+
+/*
+ * Wide screens: a signed-out Collection, Wallet or Profile is a column in the middle (title, panel,
+ * links), not a phone's panel against the left of an empty page (desktop-02, sizes-07).
+ */
+@media (min-width: 768px) {
+  .page.signed-out-page {
+    max-width: 488px;
+  }
+}
+
+/*
+ * A phone on its side: the sign-in sheet's title and gaps tighten, so Continue and the Terms line
+ * are on the sheet's first screen rather than below its edge (sizes-04).
+ */
+@media (min-width: 768px) and (max-height: 520px) {
+  .gate-bar {
+    height: 40px;
+    padding-top: 8px;
+  }
+  .acct.in-sheet .acct-title {
+    margin-top: 0;
+    font-size: var(--text-title2);
+    line-height: var(--lh-title2);
+  }
+  .acct.in-sheet .acct-subtitle {
+    margin-top: 4px;
+  }
+  .acct.in-sheet .acct-spacer {
+    flex: none;
+    height: 12px;
+  }
+  .acct.in-sheet .acct-stack {
+    gap: 8px;
+  }
+  .acct.in-sheet .acct-footer {
+    padding-top: 8px;
+  }
+  /* Before you rip: the 18+ row was a 17px strip beside Continue (sizes-11). */
+  .gate-eligibility .ob-large-title {
+    font-size: var(--text-title2);
+    line-height: var(--lh-title2);
+  }
+  .gate-eligibility .ob-form-header {
+    margin-top: 8px;
+  }
+  .gate-eligibility .ob-form-group {
+    margin-top: 6px;
+  }
+  .gate-eligibility .ob-footer {
+    padding-top: 6px;
+    padding-bottom: 12px;
+  }
+}

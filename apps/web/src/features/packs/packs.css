@@ -706,6 +706,64 @@
     margin-top: 32px;
   }
 }
+/*
+ * Tall wide screens (a tablet held upright, a big monitor): the shelf sits in the middle of the
+ * height left under the title and switch, not at the top over an empty band (sizes-08).
+ */
+@media (min-width: 768px) and (min-height: 960px) {
+  .pk-shelf-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 100svh;
+  }
+  .pk-shelf-page > .pk-stage {
+    flex: 1;
+    align-content: center;
+    padding-bottom: 48px;
+  }
+  /* A flex item with auto side margins would shrink to its labels: keep the switch its width. */
+  .pk-shelf-page > .pk-segmented {
+    width: 100%;
+  }
+}
+/*
+ * A phone on its side (data-landscape: wide, at most 520 tall): the title on the account pill's
+ * row, and the shelf beside the pack's name, price and View pack, so all of it is on the first
+ * screen (sizes-02, first-timer-12). The row is sized to the height left (DeskCarousel fitHeight).
+ */
+@media (min-width: 768px) {
+  .pk-shelf-page[data-landscape] {
+    padding-top: calc(var(--desk-toolbar-top) + 22px - var(--lh-title1) / 2);
+  }
+  .pk-shelf-page[data-landscape] .page-title {
+    margin-bottom: 4px;
+    font-size: var(--text-title1);
+    line-height: var(--lh-title1);
+  }
+  .pk-shelf-page[data-landscape] .pk-segmented {
+    margin-top: 0;
+  }
+  .pk-shelf-page[data-landscape] .pk-shelf-row {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    /* From the top: the name column runs on into Top pulls, below the first screen. */
+    align-items: start;
+    column-gap: 16px;
+  }
+  .pk-shelf-page[data-landscape] .pk-carousel {
+    margin-top: 12px;
+  }
+  .pk-shelf-page[data-landscape] .pk-info {
+    margin: 12px 0 0;
+  }
+  /* Top pulls under the name keep the column's width, in a single line each. */
+  .pk-shelf-page[data-landscape] .pk-top {
+    margin-top: 20px;
+  }
+  .pk-shelf-page[data-landscape] .pk-top ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .pk-segmented-thumb,
@@ -1068,7 +1126,26 @@
   .pk-buybar-row {
     padding: 0;
   }
-
+}
+/*
+ * A phone on its side: the art gives way further, so the name and Rip pack are on the first
+ * screen (sizes-03: Rip pack started 86px below the fold at 844x390). About 270px goes to the top
+ * bar, the back row, the name and the buy row.
+ */
+@media (min-width: 768px) and (max-height: 520px) {
+  .pk-col-lead {
+    top: 64px;
+    gap: 12px;
+  }
+  .pk-navbar {
+    margin-bottom: 8px;
+  }
+  .pk-hero {
+    height: clamp(96px, calc(100dvh - 270px), 460px);
+  }
+  .pk-hero-box {
+    width: clamp(64px, calc((100dvh - 270px) * 0.6), 270px);
+  }
 }
 .pk-buybar-rule .hairline {
   transform-origin: bottom;

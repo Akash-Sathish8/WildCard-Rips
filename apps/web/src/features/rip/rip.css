@@ -643,6 +643,27 @@
 .rip-wide .decision-value {
   margin-top: auto;
 }
+/*
+ * A phone on its side: the docked panel is shorter than its contents. The whole panel scrolls
+ * instead of squeezing the details (the bottle's name) into a 21px strip (sizes-11), and the
+ * pack's name gives its room to the bottle's.
+ */
+@media (max-height: 520px) {
+  .rip-wide .decision {
+    justify-content: flex-start;
+    gap: 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: calc(56px + var(--safe-top));
+  }
+  .rip-wide .decision-scroll {
+    flex: none;
+    overflow: visible;
+  }
+  .rip-wide .decision-context {
+    display: none;
+  }
+}
 /* The pack it came from and the odds it was ripped at (wide screens only). */
 .decision-context {
   display: flex;

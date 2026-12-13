@@ -27,6 +27,7 @@ import {
 import type { PackSummary } from '../../api/types';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney } from '../../lib/money';
+import { smallViewportHeight } from '../../design/viewport';
 import { springState } from '../vault/curves';
 
 /** Motion.momentum: spring(response 0.42, damping 0.78), softened a touch for a row of boxes. */
@@ -46,6 +47,8 @@ interface Props {
   Box: ComponentType<{ pack: PackSummary; rotates: boolean }>;
   /** The picker's handle: bring pack `i` to the middle. */
   apiRef?: RefObject<{ go: (i: number) => void } | null>;
+  /** A short screen (a phone on its side): the row is no taller than the screen under it. */
+  fitHeight?: boolean;
 }
 
 /** s(u): the scale `u` slots from the middle. */
@@ -59,7 +62,7 @@ function lengthTo(d: number, reach: number): number {
   return Math.sign(d) * s;
 }
 
-export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef }: Props) {
+export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fitHeight = false }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLDivElement | null)[]>([]);
   const [width, setWidth] = useState(0);
@@ -74,10 +77,28 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef }: P
     return () => ro.disconnect();
   }, []);
 
+  // On a short screen: the height from the row's top to the screen's bottom (100svh), so the whole
+  // box shows on the first screen (sizes-02: a phone on its side showed the top of a box).
+  const [room, setRoom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!fitHeight) {
+      setRoom(null);
+      return;
+    }
+    const measure = () => {
+      let top = 0;
+      for (let n: HTMLElement | null = frame.current; n; n = n.offsetParent as HTMLElement | null) top += n.offsetTop;
+      setRoom(Math.round(smallViewportHeight() - top - 16));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [fitHeight]);
+
   // Geometry: five across from 960px, else three (the old slots), the box as before.
   const five = width >= 960;
   const slot = width / (five ? 5 : 3);
-  const box = Math.min(slot * 1.08, 250);
+  const box = Math.min(slot * 1.08, 250, room === null ? Infinity : Math.max(90, (room * 0.8) / 1.14));
   const height = (box / 0.8) * 1.14;
   const reach = five ? 2 : 1;
   const gap = Math.max(16, box * 0.12);

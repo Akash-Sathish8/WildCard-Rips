@@ -102,6 +102,9 @@ function useShelfKey(home: boolean): [string | null, (key: string) => void] {
   return [key, setKey];
 }
 
+/** At most this tall (100svh) on a wide screen: a phone on its side. */
+const LANDSCAPE_HEIGHT = 520;
+
 function useWide(): boolean {
   const query = '(min-width: 768px)';
   const [wide, setWide] = useState(() => window.matchMedia(query).matches);
@@ -253,10 +256,14 @@ export default function PacksView() {
   };
   useEffect(() => onHome(() => goHome.current()), []);
   // On a short phone the title shares the account pill's row, and the shelf gets its height.
-  const short = useSmallViewportHeight() <= SHORT_SCREEN;
+  const screenHeight = useSmallViewportHeight();
+  const short = screenHeight <= SHORT_SCREEN;
+  // A phone on its side: the wide layout, but the box beside its name, price and View pack, all on
+  // the first screen (sizes-02, first-timer-12).
+  const landscape = useWide() && screenHeight <= LANDSCAPE_HEIGHT;
 
   return (
-    <main className="page pk-shelf-page" data-short={short || undefined}>
+    <main className="page pk-shelf-page" data-short={short || undefined} data-landscape={landscape || undefined}>
       <ShelfGlow shelf={all} current={current} />
       <h1 className="page-title">Packs</h1>
       <div className="page-toolbar pk-toolbar">
@@ -282,8 +289,10 @@ export default function PacksView() {
               <Segmented className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={aiming !== null && group.tabs.some((t) => t.key === aiming) ? aiming : tab.key} onChange={pickShelf} label="Category" />
             ) : null}
             <Stage id={tab?.key ?? ''} dir={dir} leaving={shelfLeaving}>
-              <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} />
-              <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
+              <div className="pk-shelf-row">
+                <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} fitHeight={landscape} />
+                <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
+              </div>
             </Stage>
           </>
         ) : packs.isPending ? (
@@ -467,8 +476,8 @@ interface CarouselProps {
 }
 
 /** PackCarousel: native scroll-snap on phones, a transform-driven row on wide screens (DeskCarousel). */
-function PackCarousel(props: CarouselProps) {
-  return useWide() ? <DeskCarousel {...props} Box={ShelfBox} /> : <PhoneCarousel {...props} />;
+function PackCarousel({ fitHeight, ...props }: CarouselProps & { fitHeight?: boolean }) {
+  return useWide() ? <DeskCarousel {...props} Box={ShelfBox} fitHeight={fitHeight} /> : <PhoneCarousel {...props} />;
 }
 
 /**

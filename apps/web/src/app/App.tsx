@@ -220,7 +220,13 @@ function MainTabs() {
     place();
     const ro = new ResizeObserver(place);
     ro.observe(bar);
-    return () => ro.disconnect();
+    // The wide bar keeps its size as the window changes while its tabs move with the centred
+    // column, so the bar's own size never changes: the window's does (desktop-01).
+    window.addEventListener('resize', place);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', place);
+    };
   }, [pathname]);
   /** A link into a pushed screen (a profile row, Provable Odds): pushed in, as iOS does (phones). */
   const pushLinks = (e: MouseEvent<HTMLDivElement>) => {

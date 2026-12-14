@@ -26,6 +26,16 @@ describe('money (mirrors Money.swift)', () => {
     expect(parseMoney('')).toBeNull();
   });
 
+  it('reads a decimal comma (a phone set to a comma-decimal region has no "." key)', () => {
+    expect(parseMoney('10,50')).toBe(1050n);
+    expect(parseMoney('10,5')).toBe(1050n);
+    expect(parseMoney('1.000,50')).toBe(100050n);
+    expect(parseMoney('1 000,50')).toBe(100050n);
+    // Three digits after a comma is a thousands separator, as before.
+    expect(parseMoney('1,000')).toBe(100000n);
+    expect(parseMoney('$1,000.50')).toBe(100050n);
+  });
+
   it('applies basis points toward zero', () => {
     expect(applyBps(999n, 9000)).toBe(899n);
     expect(applyBps(10000n, 8000)).toBe(8000n);

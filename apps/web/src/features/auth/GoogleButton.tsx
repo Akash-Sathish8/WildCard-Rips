@@ -23,6 +23,15 @@ import googleG from './google-g.png';
 
 const POPUP = { width: 480, height: 640 };
 
+/** Opened from the Home Screen (iOS's own flag, or the manifest's standalone display). */
+function homeScreenApp(): boolean {
+  try {
+    return (navigator as Navigator & { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches;
+  } catch {
+    return false;
+  }
+}
+
 const session = (): Storage | null => {
   try {
     return window.sessionStorage;
@@ -102,10 +111,12 @@ export function GoogleButton({
     // once the nonce is hashed (a few ms).
     const left = Math.round(window.screenX + (window.outerWidth - POPUP.width) / 2);
     const top = Math.round(window.screenY + (window.outerHeight - POPUP.height) / 2);
-    const win = window.open('', 'rip-google-sign-in', `popup=yes,width=${POPUP.width},height=${POPUP.height},left=${left},top=${top}`);
+    // Added to the Home Screen, a popup opens in a separate browser that can't hand the sign-in
+    // back (2026-12-13 audit): the app goes to Google itself instead, as when the popup is blocked.
+    const win = homeScreenApp() ? null : window.open('', 'rip-google-sign-in', `popup=yes,width=${POPUP.width},height=${POPUP.height},left=${left},top=${top}`);
 
     if (!win) {
-      // Popup blocked: the whole tab goes to Google, and the callback page finishes the sign-in.
+      // Popup blocked (or a Home Screen app): the whole tab goes to Google, and the callback page finishes the sign-in.
       const r: PendingGoogle = { ...p, mode: 'redirect', returnTo: location.pathname + location.search };
       pending.current = r;
       if (store) savePending(store, r);

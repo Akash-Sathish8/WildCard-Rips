@@ -153,3 +153,27 @@ test('a session revoked mid-use: the next request returns to sign-in', async ({ 
   await page.reload();
   await expectSignedOut(page);
 });
+
+test('a reload while waiting for the emailed code comes back to the code step', async ({ page }) => {
+  // On a phone the player goes to Mail for the code, and Safari may reload the tab meanwhile.
+  const user = createUser({ tag: 'codereload', password: true });
+  await page.goto('/');
+  await expectPacks(page);
+  await openEmailSignIn(page);
+  const started = await submitEmailAndPassword(page, user.email, OLD_PASSWORD);
+  expect(started.status()).toBe(200);
+  const { devCode } = (await started.json()) as { devCode: string };
+  await expect(gate(page).getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await page.reload();
+  const sheet = gate(page);
+  await expect(sheet.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await expect(sheet.getByText(`Check ${user.email} for a 6-digit code.`)).toBeVisible();
+  const field = sheet.getByRole('textbox', { name: '6-digit code' });
+  // Typing the sixth digit submits.
+  await field.pressSequentially(devCode);
+  await expectSignedIn(page);
+  // Signed in: a later reload doesn't bring the step back.
+  await page.reload();
+  await expectSignedIn(page);
+  await expect(gate(page)).toBeHidden();
+});

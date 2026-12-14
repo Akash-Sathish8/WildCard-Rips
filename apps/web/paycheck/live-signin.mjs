@@ -1,0 +1,155 @@
+#!/usr/bin/env node
+/**
+ * A real person can sign in, and stays signed in, in iPhone Safari, Mac Safari and Chrome, against
+ * the live API. tools/deploy/web.sh runs it twice: before the deploy on this checkout's build (served
+ * through the real worker by `wrangler dev`, at ripwildcard.com's own address: `--via`), and after
+ * it on the live site, rolling the site back when that fails.
+ *
+ * 2026-12-13: nobody could stay signed in on Safari. The page asked for /me before the app ran
+ * (a Link preload from deploy/worker.ts), Safari sent that without the session cookie and then gave
+ * the app the "signed out" answer even after sign-in. Every local test passed: they run without the
+ * worker, on one origin. Only the real worker, cookie and API, in WebKit, show a bug like that.
+ *
+ * Signs in with demo accounts, one per browser so the API's 10-tries-in-15-minutes limit is never
+ * reached (play money, nothing can leave the platform; logins and password in
+ * ~/.config/wildcard/livecheck.txt, made with `ops demo:add <login> <password>`).
+ * For each browser: Sign in, Continue with email, login + password, Continue; then the balance is in
+ * the header and stays there for a few seconds and after a reload, Collection and Wallet open signed in,
+ * a pack's Rip pack is ready (nothing is bought); then
+ * Sign out, and a reload is still signed out. Any /me answer of 401 while signed in, any API 5xx,
+ * any blocked request (CSP) and any uncaught page error fails it.
+ *
+ *   node paycheck/live-signin.mjs [--shots <dir>]
+ *   node paycheck/live-signin.mjs --via https://localhost:8787   # this build, before deploying
+ */
+import { chromium, devices, expect, webkit } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+
+const argv = process.argv.slice(2);
+const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+const SITE = 'https://ripwildcard.com';
+/** Where ripwildcard.com's pages come from instead of the live site (a local `wrangler dev` of this build). */
+const via = arg('--via')?.replace(/\/$/, '');
+const shots = arg('--shots');
+const creds = Object.fromEntries(
+  readFileSync(path.join(homedir(), '.config/wildcard/livecheck.txt'), 'utf8')
+    .split('\n')
+    .filter((l) => l.includes('='))
+    .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+);
+const logins = (creds.logins ?? '').split(',').filter(Boolean);
+if (logins.length < 4 || !creds.password) throw new Error('~/.config/wildcard/livecheck.txt needs logins= (four) and password=');
+
+const BROWSERS = [
+  { name: 'iPhone Safari', type: webkit, context: devices['iPhone 15'], login: logins[0] },
+  { name: 'Mac Safari', type: webkit, context: { ...devices['Desktop Safari'], viewport: { width: 1280, height: 800 } }, login: logins[1] },
+  { name: 'Android Chrome', type: chromium, context: devices['Pixel 7'], login: logins[2] },
+  { name: 'Desktop Chrome', type: chromium, context: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } }, login: logins[3] },
+];
+
+expect.configure({ timeout: 20_000 });
+
+async function check({ name, type, context, login }) {
+  const problems = [];
+  const browser = await type.launch();
+  try {
+    const ctx = await browser.newContext({ ...context, ignoreHTTPSErrors: !!via });
+    if (via) {
+      // The browser asks ripwildcard.com; the answer is the local worker's. Same origin, cookies,
+      // CORS and API as the live site, only the pages and scripts are this build's.
+      await ctx.route(`${SITE}/**`, async (route) => {
+        const u = new URL(route.request().url());
+        try {
+          // (A redirect, like /index.html to /, is followed here: a route can't answer with one.)
+          const response = await route.fetch({ url: `${via}${u.pathname}${u.search}` });
+          await route.fulfill({ response });
+        } catch (e) {
+          problems.push(`local worker: ${u.pathname}: ${e.message}`);
+          await route.abort().catch(() => undefined);
+        }
+      });
+    }
+    const page = await ctx.newPage();
+    let signedIn = false;
+    page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    page.on('console', (m) => {
+      if (m.type() === 'error' && /Content Security Policy|Refused to/i.test(m.text())) problems.push(`blocked: ${m.text().slice(0, 200)}`);
+    });
+    page.on('response', (r) => {
+      const u = new URL(r.url());
+      if (!u.hostname.startsWith('api.')) return;
+      if (r.status() >= 500) problems.push(`API ${r.status()} on ${r.request().method()} ${u.pathname}`);
+      if (signedIn && u.pathname === '/me' && r.status() === 401) problems.push('/me said "signed out" while signed in');
+    });
+
+    const balance = page.getByLabel(/^Balance \$/).first();
+    const signInButton = page.getByRole('button', { name: 'Sign in', exact: true }).first();
+    const stillSignedIn = async (where) => {
+      await expect(balance, `${where}: the balance should show`).toBeVisible();
+      await expect(signInButton, `${where}: Sign in should be gone`).toBeHidden();
+    };
+
+    await page.goto(`${SITE}/`, { waitUntil: 'load' });
+    await signInButton.click();
+    const sheet = page.getByRole('dialog', { name: /^(Sign in|Before you rip)$/ });
+    await sheet.getByRole('button', { name: 'Continue with email' }).click();
+    await sheet.getByRole('textbox', { name: 'Email' }).fill(login);
+    await sheet.getByLabel('Password', { exact: true }).fill(creds.password);
+    const started = page.waitForResponse((r) => r.url().endsWith('/auth/email/start') && r.request().method() === 'POST');
+    await sheet.getByRole('button', { name: 'Continue', exact: true }).click();
+    const res = await started;
+    if (res.status() !== 200) throw new Error(`sign-in answered ${res.status()}: ${(await res.text()).slice(0, 200)}`);
+    signedIn = true;
+    await stillSignedIn('after signing in');
+    // The app checks /me again just after sign-in: that answer used to sign people out.
+    await page.waitForTimeout(4000);
+    await stillSignedIn('4 s after signing in');
+    await page.reload({ waitUntil: 'load' });
+    await stillSignedIn('after a reload');
+    for (const tab of ['Collection', 'Wallet']) {
+      await page.goto(`${SITE}/${tab.toLowerCase()}`, { waitUntil: 'load' });
+      await expect(page.getByRole('heading', { level: 1, name: tab })).toBeVisible();
+      // These pages show their own content in place of the header pill; signed out, they show Sign in.
+      await page.waitForTimeout(1500);
+      await expect(signInButton, `on ${tab}: Sign in should be gone`).toBeHidden();
+    }
+    await page.goto(`${SITE}/`, { waitUntil: 'load' });
+    await stillSignedIn('back on Packs');
+    // A pack can be ripped (the button is there and live; nothing is bought).
+    await page.goto(`${SITE}/packs/minis`, { waitUntil: 'load' });
+    await expect(page.getByRole('button', { name: 'Rip pack' }), 'a pack: Rip pack should be ready').toBeEnabled();
+    await stillSignedIn('on a pack');
+    if (shots) await page.screenshot({ path: path.join(shots, `live-signin-${name.replace(/\s/g, '-')}.png`) });
+
+    // Sign out: the session ends on the server, so a reload stays signed out.
+    await page.goto(`${SITE}/profile`, { waitUntil: 'load' });
+    signedIn = false;
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(signInButton).toBeVisible();
+    await page.reload({ waitUntil: 'load' });
+    await expect(signInButton, 'after signing out and reloading: still signed out').toBeVisible();
+    await expect(balance).toBeHidden();
+  } catch (e) {
+    problems.push(String(e.message ?? e).split('\n').slice(0, 4).join(' '));
+  } finally {
+    await browser.close();
+  }
+  return problems;
+}
+
+let failed = false;
+for (const b of BROWSERS) {
+  const problems = await check(b);
+  if (problems.length) {
+    failed = true;
+    console.error(`✗ ${b.name}:\n  - ${[...new Set(problems)].join('\n  - ')}`);
+  } else {
+    console.log(`✓ ${b.name}: signs in, stays signed in, signs out`);
+  }
+}
+if (failed) {
+  console.error(`\nSign-in check FAILED on ${via ? `this build (via ${via})` : SITE}.`);
+  process.exit(1);
+}

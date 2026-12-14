@@ -30,9 +30,19 @@ export const EXIT = { duration: 380, easing: EASE_DRAWER } as const;
 /** --dur-modal: a centred dialog arriving on a wide screen (scale 0.96 + fade). */
 export const MODAL = { duration: 300, easing: EASE_OUT } as const;
 
-/** How long a curve runs, as a CSS time. */
+/**
+ * Safari before 17.2 (iOS 16, 17.0, 17.1) has no `linear()`, and `element.animate()` THROWS on an
+ * easing it can't read: every sheet crashed the app there (2026-12-13 audit). Checked once.
+ */
+const linearEasing = typeof CSS === 'undefined' || typeof CSS.supports !== 'function' || CSS.supports('transition-timing-function', 'linear(0, 1)');
+
+/** `curve` as a WAAPI easing: the spring itself, or where the browser can't, the nearest ease-out. */
+export const waapiEasing = (c: Curve): string => (linearEasing ? cssLinear(c) : EASE_OUT);
+
 /** WAAPI timing that plays `curve` (a spring sampled into `linear()`). */
-export const curveTiming = (c: Curve): KeyframeAnimationOptions => ({ duration: c.duration * 1000, easing: cssLinear(c) });
+export const curveTiming = (c: Curve): KeyframeAnimationOptions => ({ duration: c.duration * 1000, easing: waapiEasing(c) });
+
+/** How long a curve runs, as a CSS time. */
 
 export const cssDuration = (curve: Curve) => `${Math.round(curve.duration * 1000)}ms`;
 

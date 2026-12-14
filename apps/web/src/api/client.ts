@@ -104,8 +104,10 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
 
 async function sendOnce<T>(method: string, path: string, opts: SendOptions = {}): Promise<T> {
   // A read goes as a plain credentialed GET: no header of ours, so no CORS preflight (a round
-  // trip before every new URL), and the page's preloads of /me and /packs (deploy/worker.ts)
-  // match it. The API decides nothing on X-Rip-Client for a read; every write still says it.
+  // trip before every new URL). The API decides nothing on X-Rip-Client for a read; every write
+  // still says it. `cache: 'no-store'`: always a fresh answer from the API. Safari otherwise hands
+  // a fetch an earlier response for the same URL (a preload made before sign-in), and /me said
+  // "signed out" right after signing in (2026-12-13).
   const headers: Record<string, string> = method === 'GET' ? {} : { 'x-rip-client': 'web', accept: 'application/json' };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
@@ -117,6 +119,7 @@ async function sendOnce<T>(method: string, path: string, opts: SendOptions = {})
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
       credentials: 'include',
+      cache: 'no-store',
       signal: opts.signal,
     });
   } catch (err) {

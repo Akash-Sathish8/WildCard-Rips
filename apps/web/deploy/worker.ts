@@ -33,21 +33,12 @@ const APPLE_FILES: Record<string, string> = {
 /** Where the app's API is (apps/web/.env.production VITE_API_BASE_URL). */
 const API = 'https://api.ripwildcard.com';
 
-/**
- * What the page will ask the API for first, named with the HTML so the browser asks at once
- * instead of after the main script has downloaded and run (1.2s later on a slow phone line): the
- * session (/me, every app page) and, on the Packs screens, the shelf's packs. They're the app's own
- * requests (credentialed GETs with no header of ours, src/api/client.ts), so the browser hands the
- * preloaded answers to the app's fetch instead of asking again. The screens' own chunks are not
- * preloaded here: measured, they slowed the main script (the line is shared) more than they saved.
+/*
+ * No preloads of the API here (removed 2026-12-13). Safari answers the app's own later fetch of a
+ * preloaded URL with the preloaded response, and it sends a Link-header preload without the
+ * session cookie: /me came back "signed out" on every page load and again right after sign-in, so
+ * nobody could stay signed in on an iPhone. A credentialed API response must never be preloaded.
  */
-function withPreloads(res: Response, path: string): Response {
-  const links = [`<${API}/me>; rel=preload; as=fetch; crossorigin=use-credentials`];
-  if (path === '/' || /^\/packs(\/[^/]+)?\/?$/.test(path)) links.push(`<${API}/packs>; rel=preload; as=fetch; crossorigin=use-credentials`);
-  const headers = new Headers(res.headers);
-  headers.append('link', links.join(', '));
-  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
-}
 
 /** A pack as the API's shelf list gives it: what a link preview needs. */
 export interface PreviewPack {
@@ -118,13 +109,13 @@ export default {
     }
     const res = await env.ASSETS.fetch(request);
     // Pages and everything else: as the asset server answers (index.html for app routes), the
-    // app's pages with what they'll ask for first.
+    // app's pages with their link preview.
     if (!url.pathname.startsWith('/assets/') && !(url.pathname in APPLE_FILES)) {
       const html = request.method === 'GET' && res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html');
       const appPage = html && !/^\/(privacy|support|terms)(\.html)?\/?$/.test(url.pathname);
       if (!appPage) return res;
       const bot = PREVIEW_BOT.test(request.headers.get('user-agent') ?? '');
-      return withPreview(withPreloads(res, url.pathname), url.pathname, bot);
+      return withPreview(res, url.pathname, bot);
     }
     // Apple's files have no extension, so the asset server would call them text/html (and the
     // check below would 404 them); say what they are. A missing file is still a 404 below.

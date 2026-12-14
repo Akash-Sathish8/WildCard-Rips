@@ -17,6 +17,7 @@ import { XMark } from '../rip/icons';
 import { EligibilityStep } from '../onboarding/EligibilityStep';
 import { AccountStep } from './AccountStep';
 import { hasOutcome } from './google';
+import { readCodeStep } from './codeStep';
 import './auth.css';
 import '../onboarding/onboarding.css';
 
@@ -83,10 +84,11 @@ export function AccountGate({ children }: { children: ReactNode }) {
     [ready],
   );
 
-  // A Google sign-in that went the long way (popup blocked) and failed left word for the account step: show it.
+  // A Google sign-in that went the long way (popup blocked) and failed left word for the account
+  // step, or this tab was waiting on an emailed code before a reload: open the sheet on it.
   useEffect(() => {
     const store = session();
-    if (store && hasOutcome(store) && app.phase === 'signedOut') setOpen(true);
+    if (store && (hasOutcome(store) || readCodeStep(store)) && app.phase === 'signedOut') setOpen(true);
   }, [app.phase]);
 
   // Signed in and past the state step while the sheet is up: finish sign-up (no tour), get the

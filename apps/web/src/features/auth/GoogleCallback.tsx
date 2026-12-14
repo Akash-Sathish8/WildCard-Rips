@@ -76,16 +76,19 @@ export default function GoogleCallback() {
     } catch {
       opener = null;
     }
+    // Always on the channel, even when this window has lost both its opener and the pending
+    // sign-in: the tab that started it is still listening and checks the state itself. Without it
+    // that tab's spinner just stopped (2026-12-13 audit).
+    if (typeof BroadcastChannel === 'function' && (params.idToken || params.error)) {
+      const channel = new BroadcastChannel(GOOGLE_CHANNEL);
+      channel.postMessage(message);
+      channel.close();
+    }
     if (!opener && pending?.mode !== 'popup') {
       setView('orphan');
       return;
     }
     opener?.postMessage(message, location.origin);
-    if (typeof BroadcastChannel === 'function') {
-      const channel = new BroadcastChannel(GOOGLE_CHANNEL);
-      channel.postMessage(message);
-      channel.close();
-    }
     if (store) clearPending(store);
     window.close();
     // Still here: the browser didn't let this window close itself.

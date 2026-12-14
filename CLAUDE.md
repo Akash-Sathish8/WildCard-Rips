@@ -32,6 +32,18 @@ both. These rules exist so that cannot happen again; a change that touches money
 6. **After a deploy that touches money, look.** The API's alert emails, `ops wd:list`, and the
    pay sheet on the live site. A deploy that "went fine" proves the code started, nothing more.
 
+## Signing in
+
+On 2026-12-13 nobody could stay signed in on Safari (a preload in the web worker) and every test
+passed, because tests run without the worker, on one origin, in today's WebKit. So:
+
+- `tools/deploy/web.sh` signs in on iPhone Safari, Mac Safari and Chrome against the live API,
+  before the deploy (this build through the real worker) and after it (rolls back on failure).
+  Do not deploy around it. Logins: `~/.config/wildcard/livecheck.txt`.
+- The worker never preloads or caches anything from the API.
+- `e2e/old-safari.spec.ts` plays the app as Safari before 17.2: no `linear()` easing in
+  `element.animate()` (use `waapiEasing`/`curveTiming` from `design/motion.ts`).
+
 ## Everything else
 
 - Copy stays short on every screen. No spending or deposit limits, ever.

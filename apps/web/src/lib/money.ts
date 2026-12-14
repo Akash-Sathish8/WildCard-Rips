@@ -35,9 +35,16 @@ export function formatMoneyCompact(value: Cents): string {
   return value % 100n === 0n ? full.slice(0, -3) : full;
 }
 
-/** Parses "25", "25.5", "25.50", "$1,000". Rejects more than two decimals and negatives. */
+/**
+ * Parses "25", "25.5", "25.50", "$1,000". Rejects more than two decimals and negatives.
+ * A phone set to a comma-decimal region has only a "," key on the decimal pad: "10,50" and
+ * "1.000,50" are $10.50 and $1,000.50 (a comma with one or two digits after it, and no point after
+ * it, is the decimal mark). It read "10,50" as $1,050 before (2026-12-13 audit).
+ */
 export function parseMoney(input: string): Cents | null {
-  const s = input.trim().replaceAll('$', '').replaceAll(',', '');
+  let s = input.trim().replaceAll('$', '').replaceAll(' ', '').replaceAll('\u00a0', '');
+  if (/,\d{1,2}$/.test(s)) s = s.replaceAll('.', '').replace(/,(\d{1,2})$/, '.$1');
+  s = s.replaceAll(',', '');
   const parts = s.split('.');
   if (parts.length > 2) return null;
   const [whole, frac] = parts as [string, string | undefined];

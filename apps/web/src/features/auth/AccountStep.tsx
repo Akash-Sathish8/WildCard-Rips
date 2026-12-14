@@ -11,10 +11,11 @@ import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PrimaryButton } from '../../design/components';
-import { cssLinear } from '../../design/motion';
+import { waapiEasing } from '../../design/motion';
 import { Motion } from '../vault/curves';
 import { BrandHero } from './BrandHero';
 import { takeOutcome } from './google';
+import { clearCodeStep, readCodeStep, saveCodeStep } from './codeStep';
 import { GoogleButton } from './GoogleButton';
 import { AppleButton, type AppleCredential } from './AppleButton';
 import { APPLE_SERVICES_ID } from './apple';
@@ -34,8 +35,26 @@ const codeLength = (mode: Mode) => (mode === 'reset' ? 8 : 6);
 /** `?step=email` (or `code`) opens that step directly, like iOS's DEMO_ONBOARDING_STEP. */
 function initialMode(): Mode {
   const step = new URLSearchParams(location.search).get('step');
+  if (step !== 'email' && step !== 'code' && savedCodeEmail()) return 'code';
   return step === 'email' ? 'email' : step === 'code' ? 'code' : 'providers';
 }
+
+/** The email this tab was waiting on a code for before a reload (codeStep.ts). */
+function savedCodeEmail(): string | null {
+  try {
+    return readCodeStep(sessionStorage);
+  } catch {
+    return null;
+  }
+}
+
+const tabStore = (): Storage | null => {
+  try {
+    return sessionStorage;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * Development only: "user" / "pwd" signs straight in as the seeded demo account (iOS DevLogin).
@@ -67,7 +86,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
   const sheet = variant === 'sheet';
   const { didSignIn } = useApp();
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [email, setEmail] = useState(() => (initialMode() === 'code' ? 'you@example.com' : ''));
+  const [email, setEmail] = useState(() => savedCodeEmail() ?? (initialMode() === 'code' ? 'you@example.com' : ''));
   const [password, setPassword] = useState('');
   // first-timer-16: see what you typed.
   const [showPassword, setShowPassword] = useState(false);
@@ -114,7 +133,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     const spring = Motion.standard();
     column.animate([{ transform: `translateY(${before.top - top}px)` }, { transform: 'none' }], {
       duration: spring.duration * 1000,
-      easing: cssLinear(spring),
+      easing: waapiEasing(spring),
     });
   });
 
@@ -140,6 +159,23 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     setError(null);
     setMode(next);
   }, []);
+
+  // Waiting on a code: kept for this tab, so a reload (Safari dropping the tab while the player is
+  // in Mail) comes back to "Check your email". Anything else: forgotten.
+  useEffect(() => {
+    const store = tabStore();
+    if (!store) return;
+    if (mode === 'code' && email.includes('@')) saveCodeStep(store, email.trim().toLowerCase());
+    else if (mode !== 'code') clearCodeStep(store);
+  }, [mode, email]);
+  // Closed (the sheet dismissed, or signed in): nothing to come back to. A reload never runs this.
+  useEffect(
+    () => () => {
+      const store = tabStore();
+      if (store) clearCodeStep(store);
+    },
+    [],
+  );
 
   // A Google sign-in that finished on the callback page (popup blocked) left word of how it went.
   useEffect(() => {
@@ -184,6 +220,8 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
   };
 
   const signedIn = async (user: User) => {
+    const store = tabStore();
+    if (store) clearCodeStep(store);
     await didSignIn(user);
   };
 

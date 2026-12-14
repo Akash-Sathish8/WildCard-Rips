@@ -113,6 +113,11 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
     shared shelves link asks the visitor to sign in first. Opening it to signed-out visitors is a
     new public endpoint: Akash's call.
 
+- **Safari and production-only checks (2026-12-13).** Fixed that day: the worker's /me preload signed everyone out on Safari; sheets crashed the app on iOS 16–17.1 (`linear()` easing); "10,50" read as $1,050 on comma-decimal phones; Google sign-in could hang from a Home Screen app; a reload while waiting for the emailed code lost the step. Every web deploy now signs in on iPhone Safari, Mac Safari and Chrome against the live API, before (this build through the real worker) and after (the live site, rolled back on failure): `tools/deploy/signin-check.sh`. Still open:
+  - **Apple Pay is never checked before a deploy.** The pay check runs Google Pay in Chrome only. Needs a real $10 Apple Pay deposit on an iPhone after any change to `_headers`, `@whop/elements` or the wallet.
+  - **Apple sign-in from a Home Screen app** uses Apple's popup, which may not hand back (Google now redirects there). Check on a real iPhone; the fix is Apple's redirect flow (needs an API endpoint).
+  - **iCloud Private Relay / VPN** can place a player in Washington (the one blocked state) by IP: they get "not available in your region" with no hint why. Say the state and suggest turning Relay off for the site (API message change).
+
 ## Legal, company, ops (not code)
 
 - [ ] Legal opinion on:

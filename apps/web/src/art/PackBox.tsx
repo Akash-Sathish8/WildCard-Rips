@@ -9,6 +9,7 @@ import type { ItemCard, PackSummary } from '../api/types';
 import { alpha, css, WHITE } from './color';
 import { archPath, BOX_CLIP, BoxGeometry, drawPackFace, heroImageRect, heroPlate, heroRim, PACK_ASPECT, packArtIsReady, packArtReady } from './drawPack';
 import { cachedImage, cx, loadImage, useImage, useReducedMotion, useSize } from './images';
+import { cachedFace, cachesFace, drawSoon, storeFace } from './faceCache';
 import { EASE_OUT } from '../design/motion';
 import { prepare, SvgPath } from './paths';
 import { packTheme, type PackTheme } from './packTheme';
@@ -35,13 +36,18 @@ export interface PackBoxProps {
   heroes?: ItemCard[];
   /** Optional (added by the art port): the window cycles through `heroes` (the pack in the middle of the shelf). */
   rotatesHero?: boolean;
+  /**
+   * A face not drawn before is drawn over the next frames, not on the mount's (a screen of many
+   * boxes: the Vault). Faces drawn ahead with prewarmPackFace show at once.
+   */
+  deferFace?: boolean;
   className?: string;
   style?: CSSProperties;
 }
 
 const ZERO = { x: 0, y: 0 };
 
-export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rotatesHero = false, className, style }: PackBoxProps) {
+export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rotatesHero = false, deferFace = false, className, style }: PackBoxProps) {
   const theme = packTheme(pack.tier, pack.palette);
   const [box, size] = useSize<HTMLDivElement>();
   const W = size.w;
@@ -70,7 +76,7 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
     >
       {W > 0 ? (
         <>
-          <PackFace theme={theme} name={pack.name} hero={hero} drawsHero={!layered} windowed={windowed} w={W} h={H} />
+          <PackFace theme={theme} name={pack.name} hero={hero} drawsHero={!layered} windowed={windowed} w={W} h={H} defer={deferFace} />
           {layered ? <RotatingHero theme={theme} urls={cycling ? heroUrls : [url]} arrives={!instant} w={W} h={H} /> : null}
           <Sheen theme={theme} tilt={tilt} sheen={sheen} w={W} h={H} />
         </>
@@ -79,7 +85,53 @@ export function PackBox({ pack, front, tilt = ZERO, sheen = 'still', heroes, rot
   );
 }
 
-function PackFace({ theme, name, hero, drawsHero, windowed, w, h }: { theme: PackTheme; name: string; hero: HTMLImageElement | null; drawsHero: boolean; windowed: boolean; w: number; h: number }) {
+/** A theme's identity for the face cache (packTheme hands out one object per tier and palette). */
+const themeIds = new WeakMap<PackTheme, number>();
+let lastThemeId = 0;
+const themeId = (t: PackTheme) => {
+  let id = themeIds.get(t);
+  if (id === undefined) themeIds.set(t, (id = ++lastThemeId));
+  return id;
+};
+const dpr = () => Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
+
+/**
+ * Everything a face is drawn from, as one string. The size to the whole point: the same box
+ * measures 154.44 one time and 154 the next (the carousel's first layout), and a face a fraction
+ * of a point off is shown scaled to fit.
+ */
+function faceKey(theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number, h: number): string {
+  return [themeId(theme), name, hero?.src ?? '', drawsHero ? 1 : 0, windowed ? 1 : 0, Math.round(w), Math.round(h), dpr()].join('|');
+}
+
+/** Draws a face offscreen and keeps it. */
+function renderFace(key: string, theme: PackTheme, name: string, hero: HTMLImageElement | null, drawsHero: boolean, windowed: boolean, w: number, h: number): HTMLCanvasElement | null {
+  const face = document.createElement('canvas');
+  const ctx = prepare(face, w, h);
+  if (!ctx) return null;
+  drawPackFace(ctx, w, h, { theme, name, hero, drawsHero, window: windowed });
+  storeFace(key, face);
+  return face;
+}
+
+/**
+ * Draws a small box's face ahead of time, as a PackBox of width `w` would show it with its photo
+ * in memory: a box mounted later shows it with one blit. Resolves when it is kept (or can't be).
+ */
+export async function prewarmPackFace(pack: Pick<PackSummary, 'tier' | 'palette' | 'name'>, front: ItemCard | null | undefined, w: number): Promise<void> {
+  if (!cachesFace(w)) return;
+  await packArtReady();
+  const url = front?.imageUrl ?? null;
+  const hero = url ? await loadImage(url) : null;
+  // As PackBox derives them for a photo already in memory (or one that failed, or none).
+  const windowed = hero !== null;
+  const theme = packTheme(pack.tier, pack.palette);
+  const h = w / PACK_ASPECT;
+  const key = faceKey(theme, pack.name, hero, true, windowed, w, h);
+  if (!cachedFace(key)) renderFace(key, theme, pack.name, hero, true, windowed, w, h);
+}
+
+function PackFace({ theme, name, hero, drawsHero, windowed, w, h, defer }: { theme: PackTheme; name: string; hero: HTMLImageElement | null; drawsHero: boolean; windowed: boolean; w: number; h: number; defer: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // The type is the brand's (Inter Tight, the wordmark), which a canvas only gets once
   // they have loaded: the box is drawn then, never with a stand-in face baked into it.
@@ -95,8 +147,42 @@ function PackFace({ theme, name, hero, drawsHero, windowed, w, h }: { theme: Pac
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el || !artReady) return;
-    const ctx = prepare(el, w, h);
-    if (ctx) drawPackFace(ctx, w, h, { theme, name, hero, drawsHero, window: windowed });
+    if (!cachesFace(w)) {
+      const ctx = prepare(el, w, h);
+      if (ctx) drawPackFace(ctx, w, h, { theme, name, hero, drawsHero, window: windowed });
+      el.dataset.drawn = '';
+      return;
+    }
+    const key = faceKey(theme, name, hero, drawsHero, windowed, w, h);
+    const show = (face: HTMLCanvasElement | null) => {
+      const ctx = face && prepare(el, w, h);
+      if (!ctx || !face) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(face, 0, 0, el.width, el.height);
+      el.dataset.drawn = '';
+    };
+    const kept = cachedFace<HTMLCanvasElement>(key);
+    if (kept) return show(kept);
+    const draw = () => show(cachedFace<HTMLCanvasElement>(key) ?? renderFace(key, theme, name, hero, drawsHero, windowed, w, h));
+    if (defer) return drawSoon(draw);
+    draw();
+  }, [theme, name, hero, drawsHero, windowed, w, h, artReady, defer]);
+  // A photo that came after the box was drawn shows on its own layer; the next time this box
+  // mounts the photo is in memory and printed on the face. That face is drawn now, while idle, so
+  // coming back to this shelf (from the Vault) is a blit, not a draw.
+  useEffect(() => {
+    if (drawsHero || !hero || !artReady || !cachesFace(w)) return;
+    const key = faceKey(theme, name, hero, true, windowed, w, h);
+    if (cachedFace(key)) return;
+    const run = () => {
+      if (!cachedFace(key)) renderFace(key, theme, name, hero, true, windowed, w, h);
+    };
+    if (typeof requestIdleCallback !== 'function') {
+      const t = window.setTimeout(run, 500);
+      return () => clearTimeout(t);
+    }
+    const id = requestIdleCallback(run, { timeout: 3000 });
+    return () => cancelIdleCallback(id);
   }, [theme, name, hero, drawsHero, windowed, w, h, artReady]);
   return <canvas ref={canvas} style={{ position: 'absolute', left: 0, top: 0, width: w, height: h }} aria-hidden="true" />;
 }

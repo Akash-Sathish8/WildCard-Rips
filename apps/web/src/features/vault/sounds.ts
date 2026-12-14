@@ -199,8 +199,16 @@ class SoundBank {
 
 export const Sounds = new SoundBank();
 
-/** Taps and key presses unlock audio (until it's running), so the "Rip pack" tap does it. */
+/**
+ * Taps and key presses unlock audio (until it's running), so the "Rip pack" tap does it. Not on
+ * the Packs shelf, which makes no sound: starting the audio engine held the first tap there (a
+ * switch to the Vault) for 80 ms (13 Dec 2026).
+ */
 if (typeof window !== 'undefined') {
-  const unlock = () => Sounds.unlockIfNeeded();
+  const unlock = () => {
+    const path = location.pathname.replace(/\/+$/, '');
+    if (path === '' || path === '/packs') return;
+    Sounds.unlockIfNeeded();
+  };
   for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) window.addEventListener(type, unlock, true);
 }

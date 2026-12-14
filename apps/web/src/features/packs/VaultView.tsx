@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { CategoryManifest, PackSummary } from '../../api/types';
-import { PackBox } from '../../art/PackBox';
+import { PackBox, prewarmPackFace } from '../../art/PackBox';
 import { cents, formatMoney } from '../../lib/money';
 import { navTransition } from '../../lib/navTransition';
 import './vault-view.css';
@@ -84,6 +84,39 @@ function previews(packs: readonly PackSummary[]) {
   return out;
 }
 
+/** The Vault's box width (vault-view.css: .vv-row columns, 168px from 768px wide). */
+const vaultBoxWidth = () => (matchMedia('(min-width: 768px)').matches ? 168 : 132);
+
+/**
+ * Draws the Vault's boxes (All, as it opens) ahead of time, a couple per idle moment, while the
+ * shelf is on screen: tapping Vault then mounts boxes whose faces are already drawn, and photos
+ * already decoded (LEGO, Golf and Tech were fetched only when the Vault opened). Returns a stop.
+ */
+export function prewarmVault(categories: readonly CategoryManifest[], packs: readonly PackSummary[]): () => void {
+  const audience = remembered<Audience>(AUDIENCE_KEY, ['all', 'him', 'her'], 'all');
+  const cards = vaultSections(categories, packs, audience)
+    .filter((s) => !s.soon)
+    .flatMap((s) => shelfRows(s.packs).flatMap((r) => r.packs));
+  const w = vaultBoxWidth();
+  let stopped = false;
+  let handle = 0;
+  const idle = (fn: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 1500 }) : window.setTimeout(fn, 60));
+  const next = (i: number) => {
+    if (stopped || i >= cards.length) return;
+    handle = idle(() => {
+      if (stopped) return;
+      const p = cards[i]!;
+      void prewarmPackFace({ ...p, palette: 'standard' }, p.topItems[0] ?? null, w).finally(() => next(i + 1));
+    });
+  };
+  next(0);
+  return () => {
+    stopped = true;
+    if (typeof cancelIdleCallback === 'function') cancelIdleCallback(handle);
+    else clearTimeout(handle);
+  };
+}
+
 function remembered<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
     const v = localStorage.getItem(key);
@@ -133,7 +166,7 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
         aria-label={`${c.displayName} ${p.name}${shelf ? ` ${shelf}` : ''}, ${formatMoney(cents(p.priceCents))}${isSoon ? ', coming soon' : ''}`}
       >
         {/* One look in the Vault: every box in the brand's dark, For Her too, so the rows don't flip colour. */}
-        <PackBox pack={{ ...p, palette: 'standard' }} front={p.topItems[0] ?? null} className="vv-box" />
+        <PackBox pack={{ ...p, palette: 'standard' }} front={p.topItems[0] ?? null} className="vv-box" deferFace />
         <span className="vv-name">{p.name}</span>
         <span className="vv-price">
           {formatMoney(cents(p.priceCents))}

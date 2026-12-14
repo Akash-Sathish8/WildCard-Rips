@@ -28,7 +28,7 @@ import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
-import { resetVaultCategory, VaultView } from './VaultView';
+import { prewarmVault, resetVaultCategory, VaultView } from './VaultView';
 import { DeskCarousel } from './DeskCarousel';
 import { PackBox } from '../../art/PackBox';
 import { SecondaryButton } from '../../design/components';
@@ -241,6 +241,13 @@ export default function PacksView() {
       if (timer !== null) clearTimeout(timer);
     };
   }, [all]);
+
+  // The Vault's boxes drawn while the shelf is idle, so tapping Vault mounts them already drawn.
+  const categories = packs.data?.categories;
+  useEffect(() => {
+    if (!vaultOn || inVault || !categories || all.length === 0) return;
+    return prewarmVault(categories, all);
+  }, [vaultOn, inVault, categories, all]);
 
   const pickShelf = (key: string) => {
     if (key === tab?.key && !inVault) return;

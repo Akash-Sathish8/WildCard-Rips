@@ -28,7 +28,7 @@ import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
-import { VaultView } from './VaultView';
+import { resetVaultCategory, VaultView } from './VaultView';
 import { DeskCarousel } from './DeskCarousel';
 import { PackBox } from '../../art/PackBox';
 import { SecondaryButton } from '../../design/components';
@@ -162,6 +162,8 @@ export default function PacksView() {
   // renders behind it as a transition: a shelf of boxes is the heaviest render on this screen, and
   // it must never hold the capsule (or a second tap) back.
   const [aiming, setAiming] = useState<string | null>(null);
+  /** Bumped each time the Vault tab is tapped: the Vault starts again on All. */
+  const [vaultVisit, setVaultVisit] = useState(0);
   if (aiming !== null && aiming === (inVault ? VAULT : tab?.key)) setAiming(null);
   const go = (key: string, update: () => void) => {
     setAiming(key);
@@ -169,6 +171,10 @@ export default function PacksView() {
   };
   const pickGroup = (id: string) => {
     if (id === VAULT) {
+      // The Vault tab opens on All, even when it's tapped again from a category.
+      // A new key each visit: a fresh Vault, even if the copy still fading out from the last visit is reused.
+      resetVaultCategory();
+      setVaultVisit((n) => n + 1);
       if (inVault) return;
       changeLook('dark', () => go(VAULT, () => setPicked(VAULT)));
       return;
@@ -297,7 +303,7 @@ export default function PacksView() {
       ) : null}
       <Stage id={stageId} dir={dir} leaving={groupLeaving} appear>
         {inVault ? (
-          <VaultView packs={all} categories={packs.data?.categories ?? []} />
+          <VaultView key={vaultVisit} packs={all} categories={packs.data?.categories ?? []} />
         ) : packs.error && all.length === 0 ? (
           <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
         ) : current && group ? (

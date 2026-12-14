@@ -12,8 +12,16 @@ import { navTransition } from '../../lib/navTransition';
 import './vault-view.css';
 
 export type Audience = 'all' | 'him' | 'her';
-const CATEGORY_KEY = 'packs.vault.category';
 const AUDIENCE_KEY = 'packs.vault.audience';
+
+/**
+ * The category picked in the Vault, kept while the player opens a pack and comes back. Opening the
+ * Vault from its tab always starts on All (Akash, 2026-12-13): PacksView calls resetVaultCategory.
+ */
+let vaultCategory = 'all';
+export function resetVaultCategory() {
+  vaultCategory = 'all';
+}
 
 /** A pack is For Him or For Her by its shelf; anything else (the Vault shelf) is for everyone. */
 export function inAudience(pack: Pick<PackSummary, 'shelf'>, audience: Audience): boolean {
@@ -95,8 +103,7 @@ function remember(key: string, value: string) {
 
 export function VaultView({ packs, categories }: { packs: PackSummary[]; categories: CategoryManifest[] }) {
   const navigate = useNavigate();
-  const ids = useMemo(() => ['all', ...categories.map((c) => c.id)], [categories]);
-  const [category, setCategory] = useState(() => remembered(CATEGORY_KEY, ids, 'all'));
+  const [category, setCategory] = useState(() => vaultCategory);
   const [audience, setAudience] = useState<Audience>(() => remembered<Audience>(AUDIENCE_KEY, ['all', 'him', 'her'], 'all'));
   const sections = useMemo(() => vaultSections(categories, packs, audience), [categories, packs, audience]);
   const open = sections.filter((s) => !s.soon);
@@ -106,8 +113,8 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
   const go = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
 
   const pickCategory = (id: string) => {
+    vaultCategory = id;
     setCategory(id);
-    remember(CATEGORY_KEY, id);
   };
   const chip = (id: string, label: string, isSoon = false) => (
     <button key={id} type="button" role="radio" aria-checked={(picked?.category.id ?? 'all') === id} className="vv-chip" data-soon={isSoon || undefined} onClick={() => pickCategory(id)}>

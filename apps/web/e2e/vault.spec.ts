@@ -36,4 +36,16 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   await page.getByRole('button', { name: /^Gold & Silver Deuce, / }).click();
   await expect(page.getByRole('heading', { name: 'Deuce', level: 2 })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Not available yet' })).toBeVisible();
+
+  // Back from the pack: the Vault keeps the category. Leaving and tapping Vault again starts on All.
+  await page.goBack();
+  await expect(chips.getByRole('radio', { name: 'Gold & Silver' })).toHaveAttribute('aria-checked', 'true');
+  await shelfSwitch(page).getByRole('radio', { name: 'For Him' }).click();
+  await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
+  await expect(chips.getByRole('radio', { name: 'All', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('region', { name: 'Fragrances' })).toBeVisible();
+  // Tapped again from a category while open: back to All.
+  await chips.getByRole('radio', { name: 'Golf' }).click();
+  await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
+  await expect(chips.getByRole('radio', { name: 'All', exact: true })).toHaveAttribute('aria-checked', 'true');
 });

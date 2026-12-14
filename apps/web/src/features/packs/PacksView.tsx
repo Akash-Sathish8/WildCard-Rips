@@ -282,7 +282,6 @@ export default function PacksView() {
   // the first screen (sizes-02, first-timer-12).
   const landscape = useWide() && screenHeight <= LANDSCAPE_HEIGHT;
   // One line on what this is, for someone who hasn't signed in (first-timer-01; Akash's words).
-  const signedOut = useApp().phase === 'signedOut';
 
   return (
     <main className="page pk-shelf-page" data-short={short || undefined} data-landscape={landscape || undefined} onClickCapture={inNewTab} onAuxClick={inNewTab}>
@@ -291,7 +290,6 @@ export default function PacksView() {
       <div className="page-toolbar pk-toolbar">
         <AccountPill onAddFunds={() => setAddingFunds(true)} />
       </div>
-      {signedOut && <p className="pk-tagline">Rip Anything. Win Something Real.</p>}
 
       {groups.length + (vaultOn ? 1 : 0) > 1 && (group || inVault) ? (
         <Segmented

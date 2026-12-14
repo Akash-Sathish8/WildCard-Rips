@@ -1,6 +1,6 @@
 /**
  * Akash's answers to the open questions from the 12 Dec 2026 user test (13 Dec 2026):
- *  - first-timer-01: signed out, Packs says what this is: "Rip Anything. Win Something Real."
+ *  - first-timer-01: no tagline on Packs ("Rip Anything. Win Something Real." removed 13 Dec 2026, Akash).
  *  - new-player-03: the wallet note reads "Rip $X more to unlock withdrawals."
  *  - new-player-14: Share your shelves says where they will be, and makes them public on Save;
  *    ripwildcard.com/u/<name> opens them.
@@ -22,11 +22,11 @@ for (const [width, height] of [
   [375, 548],
   [390, 660],
 ] as const) {
-  test(`signed out, Packs says what this is, and View pack is still on the first screen (${width}x${height})`, async ({ page }) => {
+  test(`signed out, Packs has no tagline, and View pack is on the first screen (${width}x${height})`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto('/packs');
     await expectPacks(page);
-    await expect(page.getByText('Rip Anything. Win Something Real.')).toBeVisible();
+    await expect(page.getByText('Rip Anything. Win Something Real.')).toHaveCount(0);
     const view = page.getByRole('button', { name: /^View pack/ });
     await expect(view).toBeInViewport({ ratio: 1 });
     const bar = await page.locator('.tabbar').boundingBox();
@@ -34,14 +34,6 @@ for (const [width, height] of [
     expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
   });
 }
-
-test('signed in, Packs has no intro line', async ({ page, context }) => {
-  await signIn(context, createUser({ tag: 'noline' }));
-  await page.goto('/packs');
-  await expectPacks(page);
-  await expect(page.getByRole('button', { name: /^View pack/ })).toBeVisible();
-  await expect(page.getByText('Rip Anything. Win Something Real.')).toHaveCount(0);
-});
 
 test('the wallet note says how much more to rip, and an empty activity says what goes there', async ({ page, context }) => {
   const user = createUser({ tag: 'note' });

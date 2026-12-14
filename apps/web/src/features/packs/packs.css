@@ -1230,13 +1230,3 @@
 .pk-carousel-arrow:focus-visible {
   outline-offset: -4px;
 }
-
-/* The signed-out line under the title: what this is, in Akash's words (first-timer-01). */
-.pk-tagline {
-  position: relative;
-  z-index: 1;
-  margin: -4px 0 12px;
-  font-size: var(--text-subheadline);
-  line-height: var(--lh-subheadline);
-  color: var(--text-secondary);
-}

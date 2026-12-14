@@ -23,7 +23,8 @@ Its aspect (width/height) and main colour go into the catalog, so frames fit the
 the stage light matches it. Then: python3 tools/images/manifest.py && tools/images/upload-r2.sh.
 
 Packs: the four rank tiers, each pool = the products whose value sits in the pack's band,
-capped and spread across the band, and checked to reach 90% EV (Classic) like the seed does.
+capped and spread across the band, and checked to reach its payout target (Classic: 90%, Aces 85%)
+like the seed does.
 A feed CSV in the reprice format is written next to the catalog's harvest for ops reprice.
 """
 import argparse
@@ -221,7 +222,8 @@ def read_golf():
     return keyed(out, "golf")
 
 
-TECH_TYPES = [("headphones|over-ear|airpods max|wh-1000", "Headphones"), ("earbuds|buds|powerbeats|airpods", "Earbuds"), ("speaker|pill|flip|party", "Speaker"),
+TECH_TYPES = [("airtag", "Tracker"), ("fire tv|roku|streaming", "Streaming"), ("power bank", "Charger"),
+              ("headphones|over-ear|airpods max|wh-1000", "Headphones"), ("earbuds|buds|powerbeats|airpods", "Earbuds"), ("speaker|pill|flip|party", "Speaker"),
               ("controller|dualsense", "Controller"), ("switch|playstation|portal|xbox", "Gaming"), ("ipad|kindle|tablet", "Tablet"),
               ("macbook|laptop", "Laptop"), ("iphone", "Phone"), ("watch|fitbit|oura|tracker|venu|vivoactive|forerunner|instinct", "Wearable"),
               ("glasses|ray-ban|meta", "Smart glasses"), ("vision pro", "Headset"), ("echo|ring|blink|doorbell|cam", "Smart home"),
@@ -398,7 +400,7 @@ PACKS = {
         dict(slug="makeup-jack", name="Jack", tier="starter", price=25, lo=8, hi=160, cap=90,
              description="Full-size lips, cheeks and lashes from the brands everyone wants."),
         dict(slug="makeup-king", name="King", tier="core", price=50, lo=18, hi=320, cap=90,
-             description="Luxury foundations, palettes and gift sets."),
+             description="Luxury palettes, cheeks and gift sets."),
         dict(slug="makeup-ace", name="Ace", tier="elite", price=100, lo=35, hi=400, cap=80,
              description="Mothership palettes, Chanel, Dior and the holiday vaults."),
     ],
@@ -424,13 +426,13 @@ PACKS = {
     ],
     "golf": [
         dict(slug="golf-deuce", name="Deuce", tier="minis", price=50, lo=9, hi=500, cap=80, shelf="vault",
-             description="Gloves, Pro V1s and ball markers, with drivers to chase."),
+             description="Pro V1s, divot tools and rangefinders, with drivers to chase."),
         dict(slug="golf-jack", name="Jack", tier="starter", price=150, lo=20, hi=1300, cap=80, shelf="vault",
-             description="Wedges, rangefinders and GPS, with putters and irons at the top."),
+             description="Wedges, rangefinders and GPS, with Scotty Camerons at the top."),
         dict(slug="golf-king", name="King", tier="core", price=500, lo=90, hi=4500, cap=80, shelf="vault",
-             description="Drivers, Scotty Cameron putters and iron sets."),
+             description="Drivers, Scotty Cameron putters and launch monitors."),
         dict(slug="golf-ace", name="Ace", tier="elite", price=2000, lo=400, hi=14000, cap=80, shelf="vault",
-             description="Iron sets and launch monitors, up to a Trackman."),
+             description="Drivers, putters and launch monitors, up to a Trackman."),
     ],
     "lego": [
         dict(slug="lego-deuce", name="Deuce", tier="minis", price=25, lo=5, hi=200, cap=80, shelf="vault",
@@ -530,15 +532,17 @@ def main():
     for spec in PACKS[cat]:
         pool = pick_pool(products, spec)
         values = [p["value"] for p in pool]
-        ratio = solve(values, spec["price"])
-        ok = min(values) < 0.9 * spec["price"] < max(values) and abs(ratio - 0.90) < 0.001
-        print(f"  {spec['name']:<6} ${spec['price']:>5}  {len(pool):>3} items  ${min(values)}–${max(values)}  classic EV {ratio * 100:.2f}%{'' if ok else '  <-- CANNOT REACH 90%'}")
+        ev = 85 if spec["tier"] == "elite" else 90  # Aces pay 85% (docs/decisions.md, 2026-12-11)
+        ratio = solve(values, spec["price"], ev / 100)
+        ok = min(values) < ev / 100 * spec["price"] < max(values) and abs(ratio - ev / 100) < 0.001
+        print(f"  {spec['name']:<6} ${spec['price']:>5}  {len(pool):>3} items  ${min(values)}–${max(values)}  classic EV {ratio * 100:.2f}%{'' if ok else f'  <-- CANNOT REACH {ev}%'}")
         if not ok:
             sys.exit(1)
         pools[spec["slug"]] = [p["key"] for p in pool]
         for p in pool:
             used[p["key"]] = p
-        packs.append(dict(slug=spec["slug"], name=spec["name"], tier=spec["tier"], shelf=spec.get("shelf", "her"), price=spec["price"], pool=spec["slug"], description=spec["description"]))
+        packs.append(dict(slug=spec["slug"], name=spec["name"], tier=spec["tier"], shelf=spec.get("shelf", "her"), price=spec["price"], pool=spec["slug"], description=spec["description"],
+                          **({"ev": ev} if ev != 90 else {})))
 
     def product_json(p):
         base = dict(brand=p["brand"], retailer=p["retailer"], retailerSku=p["sku"], valueCents=p["value"] * 100, costCents=p["value"] * 100, units=1,

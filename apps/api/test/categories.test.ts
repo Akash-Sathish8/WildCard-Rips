@@ -114,9 +114,9 @@ describe('plug-and-play categories', () => {
     const res = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
     expect(res.statusCode).toBe(200);
     const all = res.json().categories as Array<{ id: string; rippable: boolean }>;
-    // Every installed category is live; only fragrances can be opened so far.
+    // Every installed category is live; all but designer bags and gold can be opened.
     expect(all.map((c) => c.id)).toEqual(INSTALLED.map((c) => c.id));
-    expect(all.filter((c) => c.rippable).map((c) => c.id)).toEqual(['fragrances', 'watches']);
+    expect(all.filter((c) => c.rippable).map((c) => c.id)).toEqual(['fragrances', 'makeup', 'wallets', 'tech', 'golf', 'lego', 'watches']);
     expect(all.filter((c) => ['fragrances', 'watches'].includes(c.id))).toEqual([
       {
         id: 'fragrances',

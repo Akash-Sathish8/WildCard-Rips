@@ -108,12 +108,12 @@ describe('API main flow', () => {
     const cats = await app.inject({ method: 'GET', url: '/categories', headers: REGION });
     expect(cats.json().categories.map((c: { id: string; rippable: boolean }) => [c.id, c.rippable])).toEqual([
       ['fragrances', true],
-      ['makeup', false],
+      ['makeup', true],
       ['bags', false],
-      ['wallets', false],
-      ['tech', false],
-      ['golf', false],
-      ['lego', false],
+      ['wallets', true],
+      ['tech', true],
+      ['golf', true],
+      ['lego', true],
       ['gold', false],
     ]);
 

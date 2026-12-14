@@ -114,8 +114,9 @@ export function createMakeupPlugin(deps: MakeupPluginDeps = {}): CategoryPlugin<
     id: 'makeup',
     displayName: 'Makeup',
     itemSchema: makeupAttributesSchema,
-    // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
-    rippable: false,
+    // Openable once the `category:makeup` flag is on. No foundations, concealers or skin-tone powders:
+    // those have to match the buyer (checked against Sephora and Ulta, 2026-12-12).
+    rippable: true,
 
     manifest: {
       noun: { one: 'product', many: 'products' },
@@ -187,7 +188,17 @@ const catalogFileSchema = z.object({
   version: z.literal(1),
   category: z.literal('makeup'),
   packs: z.array(
-    z.object({ slug: z.string(), name: z.string(), tier: z.string(), shelf: z.string(), price: z.number().int().positive(), pool: z.string(), description: z.string().default('') }),
+    z.object({
+      slug: z.string(),
+      name: z.string(),
+      tier: z.string(),
+      shelf: z.string(),
+      price: z.number().int().positive(),
+      pool: z.string(),
+      description: z.string().default(''),
+      /** Payout target in percent; 90 when absent (Aces pay 85). */
+      ev: z.number().int().min(50).max(99).optional(),
+    }),
   ),
   /** Product key -> product. Pools list keys, so a product sits in several pools once here. */
   products: z.record(z.string(), productSchema),
@@ -200,7 +211,7 @@ export function parseMakeupCatalog(json: unknown): CategoryCatalog<MakeupAttribu
   const file = catalogFileSchema.parse(json);
   return {
     categoryId: 'makeup',
-    packs: file.packs.map((p) => ({ ...p, priceCents: BigInt(p.price) * 100n })),
+    packs: file.packs.map(({ ev, ...p }) => ({ ...p, priceCents: BigInt(p.price) * 100n, ...(ev ? { targetEvBps: ev * 100 } : {}) })),
     pools: Object.fromEntries(
       Object.entries(file.pools).map(([name, keys]) => [
         name,

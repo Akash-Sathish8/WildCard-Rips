@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogProblems, categoryManifest } from '@rip/core';
+import { bandFor, catalogProblems, categoryManifest, solveVolatility, VOLATILITIES } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import tech from '../data/tech.json' with { type: 'json' };
 import golf from '../data/golf.json' with { type: 'json' };
@@ -30,10 +30,10 @@ for (const [category, json] of [[TECH, tech], [GOLF, golf], [LEGO, lego]] as con
 }
 
 describe('retail categories', () => {
-  it('ship hidden, on the Vault shelf, with their own nouns', () => {
+  it('sit on the Vault shelf with their own nouns, all three open', () => {
     for (const c of [TECH, GOLF, LEGO]) {
       const plugin = createRetailPlugin(c);
-      expect(plugin.rippable).toBe(false);
+      expect(plugin.rippable).toBe(true);
       expect(categoryManifest(plugin).shelves).toEqual([{ id: 'vault', label: 'Vault' }]);
     }
     expect(categoryManifest(createRetailPlugin(LEGO)).noun).toEqual({ one: 'set', many: 'sets' });
@@ -51,5 +51,24 @@ describe('retail categories', () => {
       expect(catalogProblems(catalog, categoryManifest(createRetailPlugin(c)))).toEqual([]);
     }
     expect(parseRetailCatalog(golf).packs.map((p) => p.priceCents)).toEqual([5000n, 15000n, 50000n, 200000n]);
+  });
+
+  it('solves every pack at its payout target on every level; the Aces pay 85%', () => {
+    for (const json of [tech, golf, lego]) {
+      const catalog = parseRetailCatalog(json);
+      for (const pack of catalog.packs) {
+        const target = pack.targetEvBps ?? 9000;
+        const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
+        const values = catalog.pools[pack.pool]!.flatMap((c) => Array.from({ length: c.units }, () => c.valueCents));
+        for (const level of VOLATILITIES) {
+          const solved = solveVolatility(values, band, level);
+          expect(solved.ok, `${pack.slug} ${level}`).toBe(true);
+          if (solved.ok) expect(Math.abs(solved.check.ratioBps - bandFor(band, level).targetEvBps), `${pack.slug} ${level}`).toBeLessThanOrEqual(2);
+        }
+      }
+    }
+    for (const json of [tech, golf, lego]) {
+      expect(parseRetailCatalog(json).packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 9000, 8500]);
+    }
   });
 });

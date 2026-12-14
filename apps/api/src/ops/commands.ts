@@ -46,7 +46,11 @@
  *                                            out of the balance, the rest owed; holds the user
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
  *   catalog:restock --images <base> [--packs a,b] [--dry-run]  add catalog products packs on sale lack, sync descriptions, re-solve
- *   pool:remove --keys <file> <reason...>      take products out of every pack for good (never restored), re-solve
+ *   pool:remove --keys <file> [--packs a,b] <reason...>
+ *                                             take products out of every pack (or only these) for good (never restored), re-solve
+ *   catalog:prune --category <id>[,<id>] [--dry-run] <reason...>
+ *                                             take out of those categories' packs every product their catalog pool no
+ *                                             longer lists (for good), re-solve: with catalog:restock, packs match the catalog
  *   catalog:link [--dry-run]                   set every item's product_key from the catalog (by title); needed before reprice
  *   catalog:photos [--images <https base>] [--dry-run]
  *                                             point every catalog item at its current photo in docs/bottle-images.json
@@ -85,7 +89,7 @@
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
  */
-import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { rawRun, runtimeOf, schema } from '@rip/db';
 import {
@@ -125,7 +129,7 @@ import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } fro
 import { creditMissedDeposits } from '../deposit-watch';
 import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
-import { loadPhotos, restockCatalogPacks, stockCatalogPacks } from '../stock';
+import { loadPhotos, pruneCatalogPacks, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
@@ -903,12 +907,35 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'pool:remove'(args) {
       const at = args.indexOf('--keys');
       const file = at >= 0 ? args[at + 1] : undefined;
-      const reason = args.filter((_, i) => i !== at && i !== at + 1).join(' ');
-      if (!file || !reason) throw new Error('Usage: pool:remove --keys <file: one product_key per line> <reason...>  (for good; then re-solves those packs)');
+      const pi = args.indexOf('--packs');
+      const slugs = pi >= 0 ? (args[pi + 1] ?? '').split(',').filter(Boolean) : null;
+      const reason = args.filter((_, i) => i !== at && i !== at + 1 && i !== pi && i !== pi + 1).join(' ');
+      if (!file || !reason || (slugs && slugs.length === 0)) {
+        throw new Error('Usage: pool:remove --keys <file: one product_key per line> [--packs a,b] <reason...>  (for good; then re-solves those packs)');
+      }
       const keys = (await readFile(file, 'utf8')).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
-      const { packIds, entries } = await removeProductsFromPools(ctx, await adminActor(), keys, reason);
-      io.out(`${keys.length} products: ${entries} pool entries removed from ${packIds.length} packs.`);
-      if (packIds.length) io.out(summarize(await repriceAndRebalance(ctx, await adminActor(), { feed: null, packIds })).text);
+      let packIds: string[] | undefined;
+      if (slugs) {
+        const found = await db.select({ id: schema.packs.id, slug: schema.packs.slug }).from(schema.packs).where(inArray(schema.packs.slug, slugs));
+        const unknown = slugs.filter((s) => !found.some((f) => f.slug === s));
+        if (unknown.length) throw new Error(`No pack ${unknown.join(', ')}`);
+        packIds = found.map((f) => f.id);
+      }
+      const { packIds: changed, entries } = await removeProductsFromPools(ctx, await adminActor(), keys, reason, packIds ? { packIds } : {});
+      io.out(`${keys.length} products: ${entries} pool entries removed from ${changed.length} packs.`);
+      if (changed.length) io.out(summarize(await repriceAndRebalance(ctx, await adminActor(), { feed: null, packIds: changed })).text);
+    },
+
+    async 'catalog:prune'(args) {
+      const at = args.indexOf('--category');
+      const categories = at >= 0 ? (args[at + 1] ?? '').split(',').filter(Boolean) : [];
+      const dryRun = args.includes('--dry-run');
+      const reason = args.filter((a, i) => i !== at && i !== at + 1 && a !== '--dry-run').join(' ');
+      if (categories.length === 0 || (!reason && !dryRun)) throw new Error('Usage: catalog:prune --category <id>[,<id>] [--dry-run] <reason...>');
+      const unknown = categories.filter((c) => !ctx.registry.has(c));
+      if (unknown.length) throw new Error(`No category ${unknown.join(', ')}`);
+      const report = await pruneCatalogPacks(ctx, await adminActor(), { categories, reason: reason || 'dry run', dryRun, log: (line) => io.out(line) });
+      io.out(`${dryRun ? 'Would take' : 'Took'} ${report.packs.reduce((n, p) => n + p.products.length, 0)} product(s) out of ${report.packs.length} pack(s).`);
     },
 
     async 'pack:activate'(args) {

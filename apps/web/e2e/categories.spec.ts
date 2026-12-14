@@ -1,6 +1,6 @@
 /**
  * Every category is live (2026-11-25): For Her has a category row (Fragrances · Makeup · Bags),
- * each with the same boxes; only fragrance packs open so far. A makeup pack says "Not available
+ * each with the same boxes. A category that isn't openable yet (designer bags) says "Not available
  * yet" in place of Rip pack (the API's refusal is covered in packages/core and apps/api tests).
  */
 import { expect, test, type Page } from '@playwright/test';
@@ -9,7 +9,7 @@ import { expectPacks } from './support/ui';
 
 const categoryRow = (page: Page) => page.getByRole('radiogroup', { name: 'Category' });
 
-test('every category on the shelves; only fragrances open', async ({ page, context }) => {
+test('every category on the shelves; one not open yet', async ({ page, context }) => {
   const user = createUser({ tag: 'cat-live' });
   await deposit(user, 100);
   await signIn(context, user);
@@ -29,8 +29,8 @@ test('every category on the shelves; only fragrances open', async ({ page, conte
   await page.getByRole('radio', { name: 'For Her' }).click();
   await expect(categoryRow(page).getByRole('radio', { name: 'Bags' })).toHaveAttribute('aria-checked', 'true');
 
-  // A makeup pack: its odds and pool are there, but it doesn't open yet.
-  await page.goto('/packs/makeup-deuce');
+  // A bags pack: its odds and pool are there, but it doesn't open yet.
+  await page.goto('/packs/bags-deuce');
   await expect(page.getByRole('heading', { name: 'Deuce', level: 2 })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Not available yet' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Rip pack' })).toHaveCount(0);

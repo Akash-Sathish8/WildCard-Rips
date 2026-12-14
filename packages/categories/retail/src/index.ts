@@ -1,8 +1,9 @@
 /**
  * New retail goods bought at list price from an authorized retailer and dropshipped to the winner:
  * Tech, Golf and LEGO. One plug-in factory, three categories (each its own id, flag and catalog).
- * All three are on the shelves but not rippable yet (`rippable: false`: "Not available yet") and
- * sit on the Vault shelf (unisex): the apps show them in the Vault tab. See packages/categories/README.md.
+ * Tech and LEGO open (2026-12-11), Golf too (2026-12-12: no gloves or iron sets, which have to fit
+ * the buyer; clubs carry the stock spec the retailer offers). All three sit on the Vault shelf
+ * (unisex): the apps show them in the Vault tab. See packages/categories/README.md.
  */
 import { z } from 'zod';
 import { DEFAULT_BUYBACK_POLICY, type CategoryCatalog, type CategoryPlugin, type ItemArtKind } from '@rip/core';
@@ -41,11 +42,13 @@ export interface RetailCategory {
   /** Usual width / height, and how tall it stands on the collection shelves. */
   aspect: number;
   scale: number;
+  /** Whether its packs can be bought. False: on the shelves as "Not available yet". */
+  rippable: boolean;
 }
 
-export const TECH: RetailCategory = { id: 'tech', displayName: 'Tech', noun: { one: 'device', many: 'devices' }, art: 'object', aspect: 1.1, scale: 0.6 };
-export const GOLF: RetailCategory = { id: 'golf', displayName: 'Golf', noun: { one: 'piece', many: 'pieces' }, art: 'object', aspect: 0.8, scale: 0.8 };
-export const LEGO: RetailCategory = { id: 'lego', displayName: 'LEGO', noun: { one: 'set', many: 'sets' }, art: 'object', aspect: 1.2, scale: 0.75 };
+export const TECH: RetailCategory = { id: 'tech', displayName: 'Tech', noun: { one: 'device', many: 'devices' }, art: 'object', aspect: 1.1, scale: 0.6, rippable: true };
+export const GOLF: RetailCategory = { id: 'golf', displayName: 'Golf', noun: { one: 'piece', many: 'pieces' }, art: 'object', aspect: 0.8, scale: 0.8, rippable: true };
+export const LEGO: RetailCategory = { id: 'lego', displayName: 'LEGO', noun: { one: 'set', many: 'sets' }, art: 'object', aspect: 1.2, scale: 0.75, rippable: true };
 
 /** The unisex shelf: every new category that isn't For Him or For Her lives in the Vault tab. */
 export const VAULT_SHELF = { id: 'vault', label: 'Vault' } as const;
@@ -61,8 +64,7 @@ export function createRetailPlugin(category: RetailCategory, deps: RetailPluginD
     id: category.id,
     displayName: category.displayName,
     itemSchema: retailAttributesSchema,
-    // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
-    rippable: false,
+    rippable: category.rippable,
 
     manifest: { noun: category.noun, shelves: [VAULT_SHELF], art: category.art },
 
@@ -120,7 +122,17 @@ const catalogFileSchema = z.object({
   version: z.literal(1),
   category: z.enum(['tech', 'golf', 'lego']),
   packs: z.array(
-    z.object({ slug: z.string(), name: z.string(), tier: z.string(), shelf: z.string(), price: z.number().int().positive(), pool: z.string(), description: z.string().default('') }),
+    z.object({
+      slug: z.string(),
+      name: z.string(),
+      tier: z.string(),
+      shelf: z.string(),
+      price: z.number().int().positive(),
+      pool: z.string(),
+      description: z.string().default(''),
+      /** Payout target in percent; 90 when absent (Aces pay 85). */
+      ev: z.number().int().min(50).max(99).optional(),
+    }),
   ),
   products: z.record(z.string(), productSchema),
   pools: z.record(z.string(), z.array(z.string())),
@@ -132,7 +144,7 @@ export function parseRetailCatalog(json: unknown): CategoryCatalog<RetailAttribu
   const file = catalogFileSchema.parse(json);
   return {
     categoryId: file.category,
-    packs: file.packs.map((p) => ({ ...p, priceCents: BigInt(p.price) * 100n })),
+    packs: file.packs.map(({ ev, ...p }) => ({ ...p, priceCents: BigInt(p.price) * 100n, ...(ev ? { targetEvBps: ev * 100 } : {}) })),
     pools: Object.fromEntries(
       Object.entries(file.pools).map(([name, keys]) => [
         name,

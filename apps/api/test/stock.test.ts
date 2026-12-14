@@ -137,4 +137,71 @@ describe('ops catalog:stock', () => {
     await ops['catalog:restock']!(['--packs', pack!.slug, '--images', 'https://img.example.com/bottles']);
     expect(out.at(-1)).toBe('0 pack(s) restocked with 0 units.');
   });
+
+  it('catalog:prune takes out of a pack the products its catalog pool no longer lists, and only there', async () => {
+    const packs = await handle.db.select().from(schema.packs).where(eq(schema.packs.categoryId, 'lego'));
+    const [one, other] = packs;
+    const [unit] = await handle.db
+      .select({ itemId: schema.poolEntries.itemId })
+      .from(schema.poolEntries)
+      .where(and(eq(schema.poolEntries.packId, one!.id), eq(schema.poolEntries.status, 'active')))
+      .limit(1);
+    // A product the catalog dropped from this pack (renamed here so no catalog pool lists it).
+    await handle.db.update(schema.items).set({ productKey: 'lego-dropped-from-the-catalog' }).where(eq(schema.items.id, unit!.itemId));
+    const activeIn = async (packId: string) =>
+      (await handle.db.select({ id: schema.poolEntries.id }).from(schema.poolEntries).where(and(eq(schema.poolEntries.packId, packId), eq(schema.poolEntries.status, 'active')))).length;
+    const [before, otherBefore] = [await activeIn(one!.id), await activeIn(other!.id)];
+
+    await expect(ops['catalog:prune']!(['--dry-run'])).rejects.toThrow(/Usage/);
+    await expect(ops['catalog:prune']!(['--category', 'nope', 'why'])).rejects.toThrow(/No category nope/);
+    out.length = 0;
+    await ops['catalog:prune']!(['--category', 'lego', '--dry-run']);
+    expect(out.join('\n')).toContain('lego-dropped-from-the-catalog');
+    expect(out.at(-1)).toBe('Would take 1 product(s) out of 1 pack(s).');
+    expect(await activeIn(one!.id)).toBe(before);
+
+    out.length = 0;
+    await ops['catalog:prune']!(['--category', 'lego', 'Not in the catalog any more']);
+    expect(out.at(-1)).toBe('Took 1 product(s) out of 1 pack(s).');
+    expect(await activeIn(one!.id)).toBe(before - 1);
+    expect(await activeIn(other!.id)).toBe(otherBefore);
+    expect((await handle.db.select().from(schema.packs).where(eq(schema.packs.id, one!.id)))[0]!.status).toBe('active');
+
+    out.length = 0;
+    await ops['catalog:prune']!(['--category', 'lego', 'again']);
+    expect(out.at(-1)).toBe('Took 0 product(s) out of 0 pack(s).');
+  });
+
+  it('pool:remove --packs takes a product out of the named packs only', async () => {
+    const packs = await handle.db.select().from(schema.packs).where(eq(schema.packs.categoryId, 'lego'));
+    const keysOf = async (packId: string) =>
+      new Set(
+        (
+          await handle.db
+            .select({ key: schema.items.productKey })
+            .from(schema.poolEntries)
+            .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+            .where(and(eq(schema.poolEntries.packId, packId), eq(schema.poolEntries.status, 'active')))
+        ).map((r) => r.key!),
+      );
+    // A product two packs share.
+    let shared: { key: string; a: string; b: string } | null = null;
+    for (const a of packs) for (const b of packs) {
+      if (shared || a.id === b.id) continue;
+      const [ka, kb] = [await keysOf(a.id), await keysOf(b.id)];
+      const key = [...ka].find((k) => kb.has(k));
+      if (key) shared = { key, a: a.id, b: b.id };
+    }
+    expect(shared).not.toBeNull();
+    const slugA = packs.find((p) => p.id === shared!.a)!.slug;
+    const { writeFile, mkdtemp } = await import('node:fs/promises');
+    const dir = await mkdtemp((await import('node:os')).tmpdir() + '/keys-');
+    await writeFile(`${dir}/keys.txt`, `${shared!.key}\n`);
+    await expect(ops['pool:remove']!(['--keys', `${dir}/keys.txt`, '--packs', 'no-such-pack', 'why'])).rejects.toThrow(/No pack no-such-pack/);
+    out.length = 0;
+    await ops['pool:remove']!(['--keys', `${dir}/keys.txt`, '--packs', slugA, 'Moved to the other pack']);
+    expect(out[0]).toMatch(/^1 products: \d+ pool entries removed from 1 packs\.$/);
+    expect((await keysOf(shared!.a)).has(shared!.key)).toBe(false);
+    expect((await keysOf(shared!.b)).has(shared!.key)).toBe(true);
+  });
 });

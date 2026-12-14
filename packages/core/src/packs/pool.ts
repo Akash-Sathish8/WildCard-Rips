@@ -319,19 +319,21 @@ export async function pausePack(ctx: CoreContext, actor: Actor, packId: string, 
 }
 
 /**
- * Take every unit of these products out of every pack, for good: a manual removal (null reason),
- * which the rebalance job never restores. Each pack is changed under its lock and paused (its odds
- * are stale); follow with repriceAndRebalance({ feed: null, packIds }) to re-solve and resume them.
+ * Take every unit of these products out of every pack (or only `opts.packIds`), for good: a manual
+ * removal (null reason), which the rebalance job never restores. Each pack is changed under its lock
+ * and paused (its odds are stale); follow with repriceAndRebalance({ feed: null, packIds }) to
+ * re-solve and resume them.
  */
 export async function removeProductsFromPools(
   ctx: CoreContext,
   actor: Actor,
   productKeys: readonly string[],
   reason: string,
+  opts: { packIds?: readonly string[] } = {},
 ): Promise<{ packIds: string[]; entries: number }> {
   if (!reason.trim()) throw new DomainError('VALIDATION', 'A reason is required');
   const keys = [...new Set(productKeys)];
-  if (keys.length === 0) return { packIds: [], entries: 0 };
+  if (keys.length === 0 || opts.packIds?.length === 0) return { packIds: [], entries: 0 };
   const rows: Array<{ entryId: string; packId: string; productKey: string | null }> = [];
   for (let i = 0; i < keys.length; i += 400) {
     rows.push(
@@ -342,6 +344,7 @@ export async function removeProductsFromPools(
         .where(
           and(
             inArray(schema.items.productKey, keys.slice(i, i + 400)),
+            opts.packIds ? inArray(schema.poolEntries.packId, [...opts.packIds]) : undefined,
             sql`(${schema.poolEntries.status} = 'active' OR (${schema.poolEntries.status} = 'removed' AND ${schema.poolEntries.removedReason} IS NOT NULL))`,
           ),
         )),

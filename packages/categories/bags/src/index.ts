@@ -92,10 +92,12 @@ export interface LeatherGoodsCategory {
   displayName: string;
   noun: { one: string; many: string };
   shelves: Array<{ id: string; label: string; palette?: 'standard' | 'rose' }>;
+  /** Whether its packs can be bought. False: on the shelves as "Not available yet". */
+  rippable: boolean;
 }
 
-const BAGS: LeatherGoodsCategory = { id: 'bags', displayName: 'Bags', noun: { one: 'bag', many: 'bags' }, shelves: [{ id: 'her', label: 'For Her', palette: 'rose' }] };
-export const WALLETS: LeatherGoodsCategory = { id: 'wallets', displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'For Him' }] };
+const BAGS: LeatherGoodsCategory = { id: 'bags', displayName: 'Bags', noun: { one: 'bag', many: 'bags' }, shelves: [{ id: 'her', label: 'For Her', palette: 'rose' }], rippable: false };
+export const WALLETS: LeatherGoodsCategory = { id: 'wallets', displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'For Him' }], rippable: true };
 
 /** Men's wallets: the bags plug-in as its own category, flag and For Him shelf. */
 export function createWalletsPlugin(deps: BagsPluginDeps = {}): CategoryPlugin<BagAttributes> {
@@ -108,8 +110,7 @@ export function createBagsPlugin(deps: BagsPluginDeps = {}, category: LeatherGoo
     id: category.id,
     displayName: category.displayName,
     itemSchema: bagAttributesSchema,
-    // Hidden until launched: admins and flagged testers only (ops flag:user / flag:set).
-    rippable: false,
+    rippable: category.rippable,
 
     manifest: {
       noun: category.noun,
@@ -182,7 +183,17 @@ const catalogFileSchema = z.object({
   version: z.literal(1),
   category: z.enum(['bags', 'wallets']),
   packs: z.array(
-    z.object({ slug: z.string(), name: z.string(), tier: z.string(), shelf: z.string(), price: z.number().int().positive(), pool: z.string(), description: z.string().default('') }),
+    z.object({
+      slug: z.string(),
+      name: z.string(),
+      tier: z.string(),
+      shelf: z.string(),
+      price: z.number().int().positive(),
+      pool: z.string(),
+      description: z.string().default(''),
+      /** Payout target in percent; 90 when absent (Aces pay 85). */
+      ev: z.number().int().min(50).max(99).optional(),
+    }),
   ),
   /** Product key -> product. Pools list keys, so a product sits in several pools once here. */
   products: z.record(z.string(), productSchema),
@@ -195,7 +206,7 @@ export function parseBagsCatalog(json: unknown): CategoryCatalog<BagAttributes> 
   const file = catalogFileSchema.parse(json);
   return {
     categoryId: file.category,
-    packs: file.packs.map((p) => ({ ...p, priceCents: BigInt(p.price) * 100n })),
+    packs: file.packs.map(({ ev, ...p }) => ({ ...p, priceCents: BigInt(p.price) * 100n, ...(ev ? { targetEvBps: ev * 100 } : {}) })),
     pools: Object.fromEntries(
       Object.entries(file.pools).map(([name, keys]) => [
         name,

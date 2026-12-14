@@ -333,6 +333,17 @@ describe('repriceAndRebalance', () => {
     expect(Math.abs((await ratio(a.packId)).ratioBps! - 9000)).toBeLessThanOrEqual(1);
   });
 
+  it('removes products from only the packs named, leaving the others alone', async () => {
+    const a = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const b = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const out = await removeProductsFromPools(env.ctx, env.admin, ['k1'], 'Moved to the cheaper pack', { packIds: [a.packId] });
+    expect(out).toEqual({ packIds: [a.packId], entries: 1 });
+    expect((await entryOf(a.packId, a.ids[1]!)).status).toBe('removed');
+    expect((await entryOf(b.packId, b.ids[1]!)).status).toBe('active');
+    expect((await packRow(b.packId)).status).toBe('active');
+    expect(await removeProductsFromPools(env.ctx, env.admin, ['k2'], 'nothing named', { packIds: [] })).toEqual({ packIds: [], entries: 0 });
+  });
+
   it('pauses a pack whose odds cannot reach the band, and alerts', async () => {
     const { packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
     // Everything gets cheap: no weighting reaches 85%.

@@ -61,7 +61,7 @@ export default function PackDetailView() {
     if (summaryId) rememberPackFocus(summaryId);
   }, [summaryId]);
   const missing = packs.isSuccess && !summary;
-  // Only fragrance packs open so far: the others say "Not available yet".
+  // A category that isn't open yet (rippable: false) says "Not available yet".
   const rippable = useRippable(detail?.categoryId ?? summary?.categoryId);
   // A For Her pack is in the vanity look, like its shelf.
   usePackLook(detail?.palette ?? summary?.palette);

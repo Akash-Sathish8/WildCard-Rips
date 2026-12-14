@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogProblems, categoryManifest } from '@rip/core';
+import { bandFor, catalogProblems, categoryManifest, solveVolatility, VOLATILITIES } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
 import { createMakeupPlugin, parseMakeupCatalog, type MakeupAttributes } from '../src/index';
@@ -30,9 +30,9 @@ runCategoryPluginContract(() => createMakeupPlugin({ blockedSkus: ['BLOCKED-1'] 
 });
 
 describe('makeup', () => {
-  it('ships hidden, on the For Her shelf', () => {
+  it('is openable, on the For Her shelf', () => {
     const plugin = createMakeupPlugin();
-    expect(plugin.rippable).toBe(false);
+    expect(plugin.rippable).toBe(true);
     expect(categoryManifest(plugin).shelves).toEqual([{ id: 'her', label: 'For Her', palette: 'rose' }]);
   });
 
@@ -56,5 +56,26 @@ describe('makeup', () => {
       ['Ace', 'her', 10000n],
     ]);
     expect(catalogProblems(catalog, categoryManifest(createMakeupPlugin()))).toEqual([]);
+  });
+
+  it('solves every pack at its payout target on every level; the Ace pays 85%', () => {
+    for (const pack of catalog.packs) {
+      const target = pack.targetEvBps ?? 9000;
+      const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
+      const values = catalog.pools[pack.pool]!.flatMap((c) => Array.from({ length: c.units }, () => c.valueCents));
+      for (const level of VOLATILITIES) {
+        const solved = solveVolatility(values, band, level);
+        expect(solved.ok, `${pack.slug} ${level}`).toBe(true);
+        if (solved.ok) expect(Math.abs(solved.check.ratioBps - bandFor(band, level).targetEvBps), `${pack.slug} ${level}`).toBeLessThanOrEqual(2);
+      }
+    }
+    expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 9000, 8500]);
+  });
+
+  it('carries no product that has to match the buyer, and a shade wherever the retailer sells one', () => {
+    const products = Object.values(catalogJson.products);
+    expect(products.filter((p) => p.type === 'foundation' || p.type === 'concealer')).toEqual([]);
+    const single = new Set(['palette', 'set', 'primer']);
+    expect(products.filter((p) => !single.has(p.type) && !p.shade).map((p) => `${p.brand} ${p.product}`)).toEqual([]);
   });
 });

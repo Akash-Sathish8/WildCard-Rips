@@ -79,7 +79,9 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Catalog, packs, categories
 
-- [ ] Makeup, Bags, Tech, Golf, LEGO, Gold & Silver and Wallets are live on the shelves (2026-11-25) but not rippable ("Not available yet"): no fulfilment, pricing feed or inventory for them yet. Tech (36 products) and Gold (9) are too thin to sell.
+- [ ] Bags and Gold & Silver are on the shelves but not rippable ("Not available yet"). LEGO, Wallets, Tech, Makeup and Golf open with `feat/open-lego-wallets-tech` (staged 2026-12-12, not in production): every win is ordered from the retailer by hand, and their prices and stock come from one read of each product page (2026-12-11/12), not a feed. Nothing re-checks them: a product that sells out stays in its pack until someone runs the check again.
+- [ ] Makeup shades and club specs are fixed per product (the shade on the card; clubs right-handed in the stock shaft). A winner who can't use theirs can only sell it back.
+- [ ] Golf Deuce ($50) lands at or over its price about one pull in six on Classic: its pool is mostly $200+ gear with few $40–$70 products. More golf balls would fix it; they need photos.
 - [ ] There's no dropship / price feed account (FragranceX), so the daily reprice only rebalances current prices. 29 pulled products are unpriced.
 - [ ] Retail prices: `retail_cents` is unfilled, so the app shows FragranceNet's price.
 - [ ] "No repeats" was decided on 11/14 but never specified or built.

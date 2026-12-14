@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogProblems, categoryManifest } from '@rip/core';
+import { bandFor, catalogProblems, categoryManifest, solveVolatility, VOLATILITIES } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
 import walletsJson from '../data/wallets.json' with { type: 'json' };
@@ -68,14 +68,29 @@ runCategoryPluginContract(() => createWalletsPlugin({ blockedSkus: ['BLOCKED-1']
 });
 
 describe("men's wallets", () => {
-  it('is its own hidden category on the For Him shelf', () => {
+  it('is its own open category on the For Him shelf', () => {
     const plugin = createWalletsPlugin();
     expect(plugin.id).toBe('wallets');
-    expect(plugin.rippable).toBe(false);
+    expect(plugin.rippable).toBe(true);
     expect(categoryManifest(plugin)).toMatchObject({ displayName: 'Wallets', noun: { one: 'wallet', many: 'wallets' }, shelves: [{ id: 'him', label: 'For Him' }] });
     const catalog = parseBagsCatalog(walletsJson);
     expect(catalog.categoryId).toBe('wallets');
     expect(catalog.packs.map((p) => [p.shelf, p.priceCents])).toEqual([['him', 7500n], ['him', 15000n], ['him', 30000n], ['him', 60000n]]);
     expect(catalogProblems(catalog, categoryManifest(plugin))).toEqual([]);
+  });
+
+  it('solves every pack at its payout target on every level; the Ace pays 85%', () => {
+    const catalog = parseBagsCatalog(walletsJson);
+    expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 9000, 8500]);
+    for (const pack of catalog.packs) {
+      const target = pack.targetEvBps ?? 9000;
+      const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
+      const values = catalog.pools[pack.pool]!.flatMap((c) => Array.from({ length: c.units }, () => c.valueCents));
+      for (const level of VOLATILITIES) {
+        const solved = solveVolatility(values, band, level);
+        expect(solved.ok, `${pack.slug} ${level}`).toBe(true);
+        if (solved.ok) expect(Math.abs(solved.check.ratioBps - bandFor(band, level).targetEvBps), `${pack.slug} ${level}`).toBeLessThanOrEqual(2);
+      }
+    }
   });
 });

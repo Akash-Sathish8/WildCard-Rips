@@ -36,7 +36,8 @@
    "shelf": "vault",
    "price": 750,
    "pool": "lego-ace",
-   "description": "Rivendell, Titanic, the Falcon and the Death Star."
+   "description": "Rivendell, Titanic, the Falcon and the Death Star.",
+   "ev": 85
   }
  ],
  "products": {

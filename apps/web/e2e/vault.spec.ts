@@ -1,7 +1,8 @@
 /**
  * The Vault tab: every category in one place, filtered For Him / For Her. On for everyone
  * (2026-11-25). The filter hides her-only packs under For Him but keeps unisex ones, a category
- * shows its packs, and a non-fragrance pack says "Not available yet". Men's Wallets sit under For Him.
+ * shows its packs, and a pack in a category that isn't open says "Not available yet". Men's Wallets
+ * sit under For Him. Open: Fragrances, Makeup, Wallets, Tech, Golf, LEGO (2026-12-12).
  */
 import { expect, test } from '@playwright/test';
 import { expectPacks } from './support/ui';
@@ -18,10 +19,10 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
   const chips = page.getByRole('radiogroup', { name: 'Category' });
   // Open categories first, then the ones coming soon, which get their own section.
-  await expect(chips.getByRole('radio')).toHaveText(['All', 'Fragrances', 'Makeup', 'Bags', 'Wallets', 'Tech', 'Golf', 'LEGO', 'Gold & Silver']);
+  await expect(chips.getByRole('radio')).toHaveText(['All', 'Fragrances', 'Makeup', 'Wallets', 'Tech', 'Golf', 'LEGO', 'Bags', 'Gold & Silver']);
   await expect(page.getByRole('region', { name: 'Fragrances' })).toBeVisible();
   const soon = page.getByRole('region', { name: 'Coming soon' });
-  await expect(soon.getByRole('button', { name: 'Golf, coming soon' })).toBeVisible();
+  await expect(soon.getByRole('button', { name: 'Gold & Silver, coming soon' })).toBeVisible();
 
   // For Him: makeup (For Her only) goes, unisex golf stays.
   await page.getByLabel('Show packs for').selectOption('him');
@@ -29,10 +30,10 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   await expect(chips.getByRole('radio', { name: 'Golf' })).toBeVisible();
   await page.getByLabel('Show packs for').selectOption('all');
 
-  // One category: its four packs; a Tech pack doesn't open yet.
-  await chips.getByRole('radio', { name: 'Tech' }).click();
-  await expect(page.getByRole('button', { name: /^Tech (Deuce|Jack|King|Ace), / })).toHaveCount(4);
-  await page.getByRole('button', { name: /^Tech Deuce, / }).click();
+  // One category: its four packs; a Gold & Silver pack doesn't open yet.
+  await chips.getByRole('radio', { name: 'Gold & Silver' }).click();
+  await expect(page.getByRole('button', { name: /^Gold & Silver (Deuce|Jack|King|Ace), / })).toHaveCount(4);
+  await page.getByRole('button', { name: /^Gold & Silver Deuce, / }).click();
   await expect(page.getByRole('heading', { name: 'Deuce', level: 2 })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Not available yet' })).toBeVisible();
 });

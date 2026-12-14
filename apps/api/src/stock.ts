@@ -15,13 +15,14 @@ import {
   createPack,
   formatUsd,
   intakeItem,
+  removeProductsFromPools,
   solveVolatility,
   solveWeights,
   writeAudit,
   type Actor,
   type CoreContext,
 } from '@rip/core';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { loadCatalogs } from './catalog';
 
@@ -234,6 +235,52 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
         }
       }
       await addToPool(ctx, actor, pack.id, entries);
+      touched.push(pack.id);
+    }
+  }
+  if (touched.length) {
+    const r = await repriceAndRebalance(ctx, actor, { feed: null, packIds: touched });
+    for (const p of r.packs) opts.log(`${p.slug.padEnd(24)} ${p.statusAfter}, payout ${p.ratioBpsAfter !== null ? (p.ratioBpsAfter / 100).toFixed(2) : '?'}%, ${p.poolSizeAfter} in pool`);
+  }
+  return report;
+}
+
+export interface PruneReport {
+  packs: Array<{ slug: string; products: string[] }>;
+}
+
+/**
+ * The other half of restockCatalogPacks: take out of each catalog pack (of `categories`) the
+ * products its catalog pool no longer lists, for good (removeProductsFromPools, scoped to that
+ * pack), then re-solve. A product that moved from one pack to another leaves only the old one.
+ * Units without a product key are left alone (and logged).
+ */
+export async function pruneCatalogPacks(
+  ctx: CoreContext,
+  actor: Actor,
+  opts: { categories: readonly string[]; reason: string; dryRun?: boolean; log: (line: string) => void },
+): Promise<PruneReport> {
+  const report: PruneReport = { packs: [] };
+  const touched: string[] = [];
+  for (const catalog of await loadCatalogs(ctx.registry)) {
+    if (!opts.categories.includes(catalog.categoryId)) continue;
+    for (const spec of catalog.packs) {
+      const [pack] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.slug, spec.slug));
+      if (!pack || pack.status === 'archived') continue;
+      const listed = new Set(catalog.pools[spec.pool]!.map((c) => c.key));
+      const rows = await ctx.db
+        .select({ key: schema.items.productKey })
+        .from(schema.poolEntries)
+        .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+        .where(and(eq(schema.poolEntries.packId, pack.id), eq(schema.poolEntries.status, 'active')));
+      const unkeyed = rows.filter((r) => !r.key).length;
+      if (unkeyed) opts.log(`${spec.slug.padEnd(24)} ${unkeyed} unit(s) without a product key, left in (run catalog:link)`);
+      const extra = [...new Set(rows.map((r) => r.key).filter((k): k is string => !!k && !listed.has(k)))].sort();
+      if (extra.length === 0) continue;
+      report.packs.push({ slug: spec.slug, products: extra });
+      opts.log(`${spec.slug.padEnd(24)} -${extra.length} products${opts.dryRun ? ' (dry run)' : ''}: ${extra.join(', ')}`);
+      if (opts.dryRun) continue;
+      await removeProductsFromPools(ctx, actor, extra, opts.reason, { packIds: [pack.id] });
       touched.push(pack.id);
     }
   }

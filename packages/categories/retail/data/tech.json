@@ -36,7 +36,8 @@
    "shelf": "vault",
    "price": 1500,
    "pool": "tech-ace",
-   "description": "MacBook Pro, Mac Studio and Vision Pro."
+   "description": "MacBook Pro, Mac Studio and Vision Pro.",
+   "ev": 85
   }
  ],
  "products": {
@@ -79,6 +80,32 @@
    "type": "Smart home",
    "spec": null
   },
+  "tech-amazon-fire-tv-stick-4k-select": {
+   "brand": "Amazon",
+   "retailer": "target",
+   "retailerSku": "91651395",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 275,
+   "tint": "#3a3c3b",
+   "product": "Fire TV Stick 4K Select",
+   "type": "Streaming",
+   "spec": null
+  },
+  "tech-amazon-fire-tv-stick-hd-2026": {
+   "brand": "Amazon",
+   "retailer": "target",
+   "retailerSku": "94609469",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 1034,
+   "tint": "#cda271",
+   "product": "Fire TV Stick HD (2026)",
+   "type": "Streaming",
+   "spec": null
+  },
   "tech-amazon-kindle-paperwhite-2024": {
    "brand": "Amazon",
    "retailer": "target",
@@ -92,6 +119,19 @@
    "type": "Tablet",
    "spec": null
   },
+  "tech-anker-10-000-mah-power-bank-22-5w": {
+   "brand": "Anker",
+   "retailer": "target",
+   "retailerSku": "91803760",
+   "valueCents": 3600,
+   "costCents": 3600,
+   "units": 1,
+   "aspectMilli": 644,
+   "tint": "#3c3c3c",
+   "product": "10,000 mAh Power Bank (22.5W)",
+   "type": "Charger",
+   "spec": null
+  },
   "tech-apple-airpods-max-2": {
    "brand": "Apple",
    "retailer": "target",
@@ -103,6 +143,19 @@
    "tint": "#4c5158",
    "product": "AirPods Max 2",
    "type": "Headphones",
+   "spec": null
+  },
+  "tech-apple-airtag-2nd-generation": {
+   "brand": "Apple",
+   "retailer": "target",
+   "retailerSku": "95228359",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 1005,
+   "tint": "#3b3b3b",
+   "product": "AirTag (2nd Generation)",
+   "type": "Tracker",
    "spec": null
   },
   "tech-apple-apple-vision-pro": {
@@ -287,6 +340,19 @@
    "type": "Speaker",
    "spec": null
   },
+  "tech-blink-mini-2k-security-camera": {
+   "brand": "Blink",
+   "retailer": "target",
+   "retailerSku": "95033907",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 675,
+   "tint": "#3b3b3b",
+   "product": "Mini 2K+ Security Camera",
+   "type": "Smart home",
+   "spec": null
+  },
   "tech-blink-video-doorbell-system": {
    "brand": "Blink",
    "retailer": "target",
@@ -352,6 +418,19 @@
    "type": "Wearable",
    "spec": null
   },
+  "tech-jbl-clip-5-portable-speaker": {
+   "brand": "JBL",
+   "retailer": "target",
+   "retailerSku": "92154967",
+   "valueCents": 8000,
+   "costCents": 8000,
+   "units": 1,
+   "aspectMilli": 581,
+   "tint": "#513b83",
+   "product": "Clip 5 Portable Speaker",
+   "type": "Speaker",
+   "spec": null
+  },
   "tech-jbl-flip-7-portable-speaker": {
    "brand": "JBL",
    "retailer": "target",
@@ -365,17 +444,56 @@
    "type": "Speaker",
    "spec": null
   },
+  "tech-jbl-go-5-portable-speaker": {
+   "brand": "JBL",
+   "retailer": "target",
+   "retailerSku": "1013038300",
+   "valueCents": 5500,
+   "costCents": 5500,
+   "units": 1,
+   "aspectMilli": 1270,
+   "tint": "#222221",
+   "product": "Go 5 Portable Speaker",
+   "type": "Speaker",
+   "spec": null
+  },
   "tech-jlab-go-party-portable-speaker": {
    "brand": "JLab",
    "retailer": "target",
    "retailerSku": "94730084",
-   "valueCents": 3200,
-   "costCents": 3200,
+   "valueCents": 3500,
+   "costCents": 3500,
    "units": 1,
    "aspectMilli": 409,
    "tint": "#2b2a2c",
    "product": "Go Party Portable Speaker",
    "type": "Speaker",
+   "spec": null
+  },
+  "tech-jlab-go-pop-anc-wireless-earbuds": {
+   "brand": "JLab",
+   "retailer": "target",
+   "retailerSku": "1009649107",
+   "valueCents": 3200,
+   "costCents": 3200,
+   "units": 1,
+   "aspectMilli": 948,
+   "tint": "#502652",
+   "product": "Go Pop ANC Wireless Earbuds",
+   "type": "Earbuds",
+   "spec": null
+  },
+  "tech-jlab-jbuds-mini-wireless-earbuds": {
+   "brand": "JLab",
+   "retailer": "target",
+   "retailerSku": "1009630290",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 980,
+   "tint": "#3a3b3a",
+   "product": "JBuds Mini Wireless Earbuds",
+   "type": "Earbuds",
    "spec": null
   },
   "tech-meta-adventurer-smart-glasses": {
@@ -395,8 +513,8 @@
    "brand": "Microsoft",
    "retailer": "target",
    "retailerSku": "81874852",
-   "valueCents": 4900,
-   "costCents": 4900,
+   "valueCents": 5000,
+   "costCents": 5000,
    "units": 1,
    "aspectMilli": 1432,
    "tint": "#242424",
@@ -415,6 +533,19 @@
    "tint": "#e14243",
    "product": "Nintendo Switch Lite",
    "type": "Gaming",
+   "spec": null
+  },
+  "tech-nintendo-switch-pro-controller": {
+   "brand": "Nintendo",
+   "retailer": "target",
+   "retailerSku": "52180631",
+   "valueCents": 8000,
+   "costCents": 8000,
+   "units": 1,
+   "aspectMilli": 912,
+   "tint": "#1f2123",
+   "product": "Switch Pro Controller",
+   "type": "Controller",
    "spec": null
   },
   "tech-playstation-dualsense-edge-wireless-controller": {
@@ -495,6 +626,32 @@
    "type": "Smart home",
    "spec": null
   },
+  "tech-roku-streaming-stick-2025": {
+   "brand": "Roku",
+   "retailer": "target",
+   "retailerSku": "94570936",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 747,
+   "tint": "#6e41a2",
+   "product": "Streaming Stick (2025)",
+   "type": "Streaming",
+   "spec": null
+  },
+  "tech-roku-streaming-stick-plus-2025": {
+   "brand": "Roku",
+   "retailer": "target",
+   "retailerSku": "94570937",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 750,
+   "tint": "#6e41a2",
+   "product": "Streaming Stick Plus (2025)",
+   "type": "Streaming",
+   "spec": null
+  },
   "tech-sony-wh-1000xm6-noise-canceling-headphones": {
    "brand": "Sony",
    "retailer": "target",
@@ -507,18 +664,44 @@
    "product": "WH-1000XM6 Noise-Canceling Headphones",
    "type": "Headphones",
    "spec": null
+  },
+  "tech-sony-wh-ch530-wireless-headphones": {
+   "brand": "Sony",
+   "retailer": "target",
+   "retailerSku": "1014532444",
+   "valueCents": 7000,
+   "costCents": 7000,
+   "units": 1,
+   "aspectMilli": 647,
+   "tint": "#3b3d3d",
+   "product": "WH-CH530 Wireless Headphones",
+   "type": "Headphones",
+   "spec": null
   }
  },
  "pools": {
   "tech-deuce": [
+   "tech-apple-airtag-2nd-generation",
+   "tech-jlab-go-pop-anc-wireless-earbuds",
    "tech-jlab-go-party-portable-speaker",
+   "tech-anker-10-000-mah-power-bank-22-5w",
+   "tech-amazon-fire-tv-stick-hd-2026",
+   "tech-blink-mini-2k-security-camera",
+   "tech-jlab-jbuds-mini-wireless-earbuds",
+   "tech-roku-streaming-stick-2025",
+   "tech-amazon-fire-tv-stick-4k-select",
    "tech-microsoft-xbox-wireless-controller",
    "tech-ring-indoor-cam-2nd-gen",
+   "tech-jbl-go-5-portable-speaker",
    "tech-blink-video-doorbell-system",
+   "tech-roku-streaming-stick-plus-2025",
+   "tech-sony-wh-ch530-wireless-headphones",
    "tech-playstation-dualsense-wireless-controller-for-ps5",
    "tech-amazon-echo-dot-5th-gen",
-   "tech-fitbit-inspire-3-activity-tracker",
+   "tech-jbl-clip-5-portable-speaker",
+   "tech-nintendo-switch-pro-controller",
    "tech-amazon-echo-show-5-3rd-gen",
+   "tech-fitbit-inspire-3-activity-tracker",
    "tech-amazon-echo-spot-2024",
    "tech-fitbit-fitbit-air-pokemon-sleep-edition",
    "tech-beats-pill-wireless-speaker",
@@ -530,8 +713,8 @@
    "tech-playstation-portal-remote-player",
    "tech-beats-360-over-ear-headphones",
    "tech-bose-quietcomfort-noise-cancelling-headphones",
-   "tech-ray-ban-meta-wayfarer-smart-glasses-gen-2",
    "tech-meta-adventurer-smart-glasses",
+   "tech-ray-ban-meta-wayfarer-smart-glasses-gen-2",
    "tech-ray-ban-meta-wayfarer-smart-glasses-gen-3",
    "tech-sony-wh-1000xm6-noise-canceling-headphones"
   ],

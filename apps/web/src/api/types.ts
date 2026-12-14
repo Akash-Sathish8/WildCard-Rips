@@ -322,6 +322,8 @@ export interface Shipment {
 
 export interface PublicCollection {
   username: string;
+  /** A demo account: its shelves are play money, and the page says so. */
+  demo?: boolean;
   items: { id: string; item: ItemCard; rarity: Rarity; packName: string }[];
   totalValueCents: CentsString;
 }

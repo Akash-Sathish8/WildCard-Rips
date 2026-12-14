@@ -136,7 +136,7 @@ import { setUsername } from '../community';
 import type { Env } from '../env';
 import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
-import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, upsertDemoAccount } from '../demo';
+import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, renameDemoAccount, upsertDemoAccount } from '../demo';
 
 export interface OpsIO {
   out: (...parts: unknown[]) => void;
@@ -831,6 +831,12 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 2, 'demo:fund <login> <dollars>  (adds play money on top of the balance)');
       const { user, balance } = await fundDemoAccount(ctx, await adminActor(), args[0]!, parseUsd(args[1]!));
       io.out(`Added ${usd(parseUsd(args[1]!))} of play money to ${user.email}. Balance now ${usd(balance)}.`);
+    },
+
+    async 'demo:rename'(args) {
+      need(args, 2, 'demo:rename <login> <new login>  (keeps the balance, collection and password)');
+      const user = await renameDemoAccount(ctx, await adminActor(), args[0]!, args[1]!);
+      io.out(`Demo account ${args[0]!.toLowerCase()} now signs in as ${args[1]!.toLowerCase()} (${user.email}).`);
     },
 
     async 'demo:list'() {

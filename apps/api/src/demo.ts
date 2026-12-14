@@ -176,3 +176,23 @@ export async function fundDemoAccount(ctx: CoreContext, actor: Actor, rawLogin: 
   });
   return { user, balance: await getUserCashBalance(ctx.db, user.id) };
 }
+
+/** Change a demo account's login (`ops demo:rename`). Balance, collection, username and password stay. */
+export async function renameDemoAccount(ctx: CoreContext, actor: Actor, rawFrom: string, rawTo: string): Promise<UserRow> {
+  const from = demoEmail(rawFrom);
+  const to = demoEmail(rawTo);
+  return inTransaction(ctx.db, async (tx) => {
+    const [user] = await tx.select().from(schema.users).where(eq(schema.users.email, from));
+    if (!user || user.deletedAt || !(await isDemoUser(tx, user.id))) throw new DomainError('NOT_FOUND', `No demo account ${rawFrom}`);
+    if (from === to) return user;
+    const [taken] = await tx.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, to));
+    if (taken) throw new DomainError('VALIDATION', `${normalizeDemoLogin(rawTo)} is already an account; pick another name`);
+    const [renamed] = await tx
+      .update(schema.users)
+      .set({ email: to, displayName: normalizeDemoLogin(rawTo) })
+      .where(eq(schema.users.id, user.id))
+      .returning();
+    await writeAudit(tx, { actor, action: 'ops.demo_account_renamed', entityType: 'user', entityId: user.id, before: { login: normalizeDemoLogin(rawFrom) }, after: { login: normalizeDemoLogin(rawTo) } });
+    return renamed!;
+  });
+}

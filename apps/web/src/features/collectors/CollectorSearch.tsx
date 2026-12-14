@@ -224,6 +224,7 @@ function PublicCollectionView({
             <span className="eyebrow">Value</span>
             <span className="t-value">{formatMoney(cents(collection.totalValueCents))}</span>
             <span className="t-footnote tertiary">{countOf(count, noun)}</span>
+            {collection.demo && <span className="public-demo t-footnote secondary">Demo account · play money</span>}
           </div>
           {reported ? (
             <p className="public-note t-footnote secondary" role="status">

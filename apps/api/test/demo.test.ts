@@ -225,18 +225,37 @@ describe('demo accounts', () => {
     expect(intakes.some((t) => t.metadata.demo === undefined)).toBe(true);
   });
 
-  it('keeps its collection private, even one made public before', async () => {
-    const t = await token();
+  let sharedToken = '';
+  it('can share its shelves, and the public page says they are play money', async () => {
+    const t = (sharedToken = await token());
     const named = await app.inject({ method: 'PUT', url: '/me/username', headers: auth(t), payload: { username: 'demoshowcase' } });
     expect(named.statusCode, named.body).toBe(200);
     const pub = await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(t), payload: { public: true } });
-    expect(pub.statusCode).toBe(403);
-    expect(pub.json().error.code).toBe('FORBIDDEN');
-    expect((await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(t), payload: { public: false } })).statusCode).toBe(200);
-
-    await handle.db.update(schema.users).set({ collectionPublic: true }).where(eq(schema.users.username, 'demoshowcase'));
+    expect(pub.statusCode, pub.body).toBe(200);
     const seen = await app.inject({ method: 'GET', url: '/users/demoshowcase/collection', headers: { 'x-dev-region': 'US-NC' } });
-    expect(seen.statusCode).toBe(404);
+    expect(seen.statusCode, seen.body).toBe(200);
+    expect(seen.json()).toMatchObject({ username: 'demoshowcase', demo: true });
+    expect(seen.json().items.length).toBeGreaterThan(0);
+  });
+
+  it('ops demo:rename changes the login and keeps the balance, shelves and password', async () => {
+    const ops = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+    // The session from before the rename (sign-ins per login are capped, so no new one here).
+    const before = (await app.inject({ method: 'GET', url: '/wallet', headers: auth(sharedToken) })).json().balanceCents;
+    await ops['demo:rename']!([LOGIN, 'Anna']);
+    expect(out.at(-1)).toContain('now signs in as anna');
+    const res = await signIn('Anna', PASSWORD);
+    expect(res.statusCode, res.body).toBe(200);
+    // The old login is now just an unknown name (checked on the session's account, not by signing in: sign-ins per login are capped).
+    expect(res.json().user.id).toBe((await handle.db.select().from(schema.users).where(eq(schema.users.email, `anna@${DEMO_EMAIL_DOMAIN}`)))[0]!.id);
+    expect(res.json().user.username).toBe('demoshowcase');
+    const t = res.json().token;
+    expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(t) })).json().balanceCents).toBe(before);
+    await expect(ops['demo:rename']!(['nobody-here', 'x-y-z'])).rejects.toThrow('No demo account');
+    await ops['demo:add']!(['someoneelse', PASSWORD]);
+    await expect(ops['demo:rename']!(['anna', 'someoneelse'])).rejects.toThrow('already an account');
+    await ops['demo:rename']!(['anna', LOGIN]);
+    await handle.db.update(schema.users).set({ blockedAt: new Date() }).where(eq(schema.users.email, `someoneelse@${DEMO_EMAIL_DOMAIN}`));
   });
 
   it('is locked out of everything that moves real money or bottles, or ends the account', async () => {
@@ -264,9 +283,10 @@ describe('demo accounts', () => {
     const ops = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
     await ops['demo:add']!([LOGIN, 'a-new-password-1']);
     expect((await signIn(LOGIN, PASSWORD)).json().error.code).toBe('WRONG_PASSWORD');
-    expect((await signIn(LOGIN, 'a-new-password-1')).statusCode).toBe(200);
+    const again = await signIn(LOGIN, 'a-new-password-1');
+    expect(again.statusCode, again.body).toBe(200);
     await ops['demo:list']!([]);
-    expect(out.at(-1)).toContain('1 demo account(s)');
+    expect(out.at(-1)).toContain('2 demo account(s)');
   });
 
   it('ops stats leaves play money out of GMV, and counts it exactly with --with-demo', async () => {

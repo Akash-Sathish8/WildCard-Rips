@@ -7,8 +7,6 @@
  *  - chaos-16: the empty Wallet and Collection say what will show there (no new buttons).
  *  - first-timer-15/18: no Steady / Classic / Wild on the web; the odds list no 0% tier and say
  *    what a tier means.
- *  - desktop-12: on a wide screen the row starts at the left, the name and View pack under the
- *    focused pack.
  *  - Deleting with less than the $10 withdrawal minimum: a warning, then the money is given up.
  *  - The Terms are agreed to before the first rip: Continue stays off until the box is ticked.
  */
@@ -16,11 +14,8 @@ import { expect, test } from '@playwright/test';
 import { createUser, deposit, ripPack, signIn, sql } from './support/backend';
 import { expectPacks, gate } from './support/ui';
 
-const DESK = 'a wide screen (desktop-12)';
-
 test.beforeEach(() => {
-  const desk = test.info().titlePath.includes(DESK);
-  test.skip(desk !== test.info().project.name.endsWith('-desktop'), desk ? 'desktop' : 'phone');
+  test.skip(test.info().project.name.endsWith('-desktop'), 'phone');
 });
 
 for (const [width, height] of [
@@ -144,30 +139,4 @@ test('the Terms are agreed to before the first rip: Continue stays off until the
   await expect(cont).toBeDisabled();
   await sheet.getByRole('checkbox', { name: "I'm 18 or older and agree to the Terms and Privacy Policy" }).check();
   await expect(cont).toBeEnabled();
-});
-
-test.describe(DESK, () => {
-  test('the row starts at the left, and the name and View pack stand under the focused pack', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/packs');
-    const first = page.locator('.pk-box-btn').first();
-    await expect(first).toBeVisible();
-    await page.waitForTimeout(400);
-    const frame = (await page.locator('.pk-carousel').boundingBox())!;
-    const box = (await first.boundingBox())!;
-    const mid = (r: { x: number; width: number }) => r.x + r.width / 2;
-    // The first pack is in the left part of the row, not the middle.
-    expect(mid(box)).toBeLessThan(frame.x + frame.width * 0.35);
-    const head = (await page.locator('.pk-info-head').first().boundingBox())!;
-    expect(Math.abs(mid(head) - mid(box))).toBeLessThan(24);
-    // End: the last pack is focused, the row moves only as far as it needs to.
-    await page.locator('.pk-box-btn[tabindex="0"]').focus();
-    await page.keyboard.press('End');
-    await expect(page.locator('.pk-info-name').last()).toHaveText('Ace');
-    await page.waitForTimeout(800);
-    const last = (await page.locator('.pk-box-btn').last().boundingBox())!;
-    const head2 = (await page.locator('.pk-info-head').first().boundingBox())!;
-    expect(Math.abs(mid(head2) - mid(last))).toBeLessThan(24);
-    expect(last.x + last.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
-  });
 });

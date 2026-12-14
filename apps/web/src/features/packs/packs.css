@@ -1240,10 +1240,3 @@
   line-height: var(--lh-subheadline);
   color: var(--text-secondary);
 }
-
-/* Wide screens: the name, price and View pack stand under the focused pack, which starts at the left (desktop-12). */
-@media (min-width: 768px) {
-  .pk-shelf-page:not([data-landscape]) .pk-shelf-row .pk-xfade-head {
-    transform: translateX(var(--pk-focus-x, 0px));
-  }
-}

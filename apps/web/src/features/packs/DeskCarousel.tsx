@@ -7,12 +7,6 @@
  * and its centre is placed by integrating the boxes' widths out from the middle, so the space a
  * neighbour frees by shrinking is taken up: the visible gap between any two boxes is the same.
  *
- * The row starts at the left (Akash, 13 Dec 2026; desktop-12: the first pack in the middle left
- * the left half empty): the view follows the focused pack only once it is past the first `reach`
- * slots, and stops short of the end the same way, so the row always fills the width. A shelf
- * that fits whole sits centred. Sizes still follow the focused pack, so it is the big one wherever
- * it stands, and the pack's name, price and View pack move under it (`--pk-focus-x`).
- *
  * Moves: drag (the release velocity carries into a spring, Motion.momentum), a horizontal trackpad
  * swipe, the arrows, ← →, or a click on a side pack, which brings it to the middle. Reduced motion:
  * no lean, and the row jumps rather than springs.
@@ -130,33 +124,21 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
 
   const paint = useCallback(() => {
     const p = pos.current;
-    // Where each pack's centre is, sized by its distance from the focused pack: from `x` of the
-    // focused point, shifted so the view (the clamped position) sits in the middle.
-    const xAt = (d: number) => gap * d + box * lengthTo(d, reach);
-    const lo = reach;
-    const hi = last - reach;
-    const view = lo > hi ? last / 2 : Math.max(lo, Math.min(hi, p));
-    // The view point's place in a row centred on the focused pack (interpolated between packs).
-    const v0 = Math.floor(view);
-    const v1 = Math.min(last, v0 + 1);
-    const shift = -(xAt(v0 - p) + (xAt(v1 - p) - xAt(v0 - p)) * (view - v0));
-    frame.current?.parentElement?.style.setProperty('--pk-focus-x', `${Math.round(shift)}px`);
     items.current.forEach((el, i) => {
       if (!el) return;
       const d = i - p;
       const phase = Math.max(-1, Math.min(1, d / reach));
       const away = Math.abs(phase);
-      const x = xAt(d) + shift;
-      // Past the edges the boxes fade out rather than crowd them.
-      const slotsOut = Math.abs(i - view);
-      const beyond = Math.max(0, Math.min(1, reach + 1 - slotsOut));
+      const x = gap * d + box * lengthTo(d, reach);
+      // Past the reach the boxes fade out rather than crowd the edges.
+      const beyond = Math.max(0, Math.min(1, reach + 1 - Math.abs(d)));
       el.style.transform = `translate3d(${x}px, 0, 0) scale(${scaleAt(d, reach)}) rotate(${reduceMotion ? 0 : phase * 4}deg)`;
-      el.style.opacity = String((1 - 0.58 * away) * (slotsOut <= reach ? 1 : beyond));
+      el.style.opacity = String((1 - 0.58 * away) * (Math.abs(d) <= reach ? 1 : beyond));
       // Stacking and visibility change a few times a glide, not every frame: written only then,
       // so the compositor isn't asked to re-sort the row on each step.
       const z = String(100 - Math.round(Math.abs(d) * 10));
       if (el.style.zIndex !== z) el.style.zIndex = z;
-      const vis = slotsOut > reach + 1 ? 'hidden' : 'visible';
+      const vis = Math.abs(d) > reach + 1 ? 'hidden' : 'visible';
       if (el.style.visibility !== vis) el.style.visibility = vis;
     });
     const nearest = Math.max(0, Math.min(last, Math.round(p)));

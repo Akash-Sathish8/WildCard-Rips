@@ -206,6 +206,7 @@ GOLF_TYPE = {
     "irons": ("Iron set", "Right-handed · Stiff · 5-PW"), "wedge": ("Wedge", "Right-handed · 56°"),
     "ball": ("Golf balls", None), "glove": ("Glove", None), "rangefinder": ("Rangefinder", None),
     "launch-monitor": ("Launch monitor", None), "gps": ("GPS", None), "bag": ("Golf bag", None), "accessory": ("Accessory", None),
+    "speaker": ("Speaker", None), "training": ("Training aid", None), "headcover": ("Headcover", None),
 }
 
 
@@ -425,10 +426,10 @@ PACKS = {
              description="MacBook Pro, Mac Studio and Vision Pro."),
     ],
     "golf": [
-        dict(slug="golf-deuce", name="Deuce", tier="minis", price=50, lo=9, hi=500, cap=80, shelf="vault",
-             description="Pro V1s, divot tools and rangefinders, with drivers to chase."),
-        dict(slug="golf-jack", name="Jack", tier="starter", price=150, lo=20, hi=1300, cap=80, shelf="vault",
-             description="Wedges, rangefinders and GPS, with Scotty Camerons at the top."),
+        dict(slug="golf-deuce", name="Deuce", tier="minis", price=50, lo=25, hi=500, cap=130, shelf="vault",
+             description="Tour balls, GPS and speakers, with drivers to chase."),
+        dict(slug="golf-jack", name="Jack", tier="starter", price=150, lo=60, hi=1300, cap=130, shelf="vault",
+             description="Bags, GPS and rangefinders, with Scotty Camerons at the top."),
         dict(slug="golf-king", name="King", tier="core", price=500, lo=90, hi=4500, cap=80, shelf="vault",
              description="Drivers, Scotty Cameron putters and launch monitors."),
         dict(slug="golf-ace", name="Ace", tier="elite", price=2000, lo=400, hi=14000, cap=80, shelf="vault",

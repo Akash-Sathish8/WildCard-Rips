@@ -53,6 +53,22 @@ describe('retail categories', () => {
     expect(parseRetailCatalog(golf).packs.map((p) => p.priceCents)).toEqual([5000n, 15000n, 50000n, 200000n]);
   });
 
+  it('carries nothing that has to fit the winner: no gloves, no iron sets', () => {
+    const types = new Set(Object.values(golf.products).map((p) => p.type));
+    expect(types.has('Glove')).toBe(false);
+    expect(types.has('Iron set')).toBe(false);
+  });
+
+  it('golf Deuce and Jack start at half their price or more: no pull far below what the pack costs', () => {
+    const catalog = parseRetailCatalog(golf);
+    const floor = (slug: string) => {
+      const pack = catalog.packs.find((p) => p.slug === slug)!;
+      return catalog.pools[pack.pool]!.reduce((m, c) => (c.valueCents < m ? c.valueCents : m), BigInt(Number.MAX_SAFE_INTEGER));
+    };
+    expect(floor('golf-deuce')).toBeGreaterThanOrEqual(2500n);
+    expect(floor('golf-jack')).toBeGreaterThanOrEqual(6000n);
+  });
+
   it('solves every pack at its payout target on every level; the Aces pay 85%', () => {
     for (const json of [tech, golf, lego]) {
       const catalog = parseRetailCatalog(json);

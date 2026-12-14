@@ -9,7 +9,7 @@
    "shelf": "vault",
    "price": 50,
    "pool": "golf-deuce",
-   "description": "Pro V1s, divot tools and rangefinders, with drivers to chase."
+   "description": "Tour balls, GPS and speakers, with drivers to chase."
   },
   {
    "slug": "golf-jack",
@@ -18,7 +18,7 @@
    "shelf": "vault",
    "price": 150,
    "pool": "golf-jack",
-   "description": "Wedges, rangefinders and GPS, with Scotty Camerons at the top."
+   "description": "Bags, GPS and rangefinders, with Scotty Camerons at the top."
   },
   {
    "slug": "golf-king",
@@ -80,6 +80,19 @@
    "type": "GPS",
    "spec": null
   },
+  "golf-bag-boy-superlite-ii-hybrid-golf-bag": {
+   "brand": "Bag Boy",
+   "retailer": "pgatss",
+   "retailerSku": "2000000057215",
+   "valueCents": 16000,
+   "costCents": 16000,
+   "units": 1,
+   "aspectMilli": 991,
+   "tint": "#222327",
+   "product": "Superlite II Hybrid Golf Bag",
+   "type": "Golf bag",
+   "spec": null
+  },
   "golf-bettinardi-bb1-fitz-flow-blade-putter": {
    "brand": "Bettinardi",
    "retailer": "pgatss",
@@ -105,6 +118,19 @@
    "product": "Queen B 8 Center Shaft 2025 Putter",
    "type": "Putter",
    "spec": "Right-handed · 34 in"
+  },
+  "golf-birdie-cube-golf-swing-trainer": {
+   "brand": "Birdie Cube",
+   "retailer": "pgatss",
+   "retailerSku": "2000000064447",
+   "valueCents": 10000,
+   "costCents": 10000,
+   "units": 1,
+   "aspectMilli": 906,
+   "tint": "#d9d9d9",
+   "product": "Golf Swing Trainer",
+   "type": "Training aid",
+   "spec": null
   },
   "golf-blue-tees-captain-air-rangefinder": {
    "brand": "Blue Tees",
@@ -132,17 +158,30 @@
    "type": "Rangefinder",
    "spec": null
   },
-  "golf-blue-tees-divot-repair-tool": {
+  "golf-blue-tees-player-go-golf-gps-speaker": {
    "brand": "Blue Tees",
    "retailer": "pgatss",
-   "retailerSku": "2000000032560",
-   "valueCents": 2000,
-   "costCents": 2000,
+   "retailerSku": "2000000042277",
+   "valueCents": 13000,
+   "costCents": 13000,
    "units": 1,
-   "aspectMilli": 258,
-   "tint": "#212122",
-   "product": "Divot Repair Tool",
-   "type": "Accessory",
+   "aspectMilli": 416,
+   "tint": "#0c0c0c",
+   "product": "Player Go Golf GPS Speaker",
+   "type": "Speaker",
+   "spec": null
+  },
+  "golf-blue-tees-player-pro-golf-speaker": {
+   "brand": "Blue Tees",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058971",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 866,
+   "tint": "#373b40",
+   "product": "Player Pro Golf Speaker",
+   "type": "Speaker",
    "spec": null
   },
   "golf-blue-tees-playmaker-golf-gps-watch": {
@@ -184,6 +223,123 @@
    "type": "Rangefinder",
    "spec": null
   },
+  "golf-blue-tees-the-ringer-golf-gps-handheld": {
+   "brand": "Blue Tees",
+   "retailer": "pgatss",
+   "retailerSku": "2000000035074",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 469,
+   "tint": "#040404",
+   "product": "The Ringer Golf GPS Handheld",
+   "type": "GPS",
+   "spec": null
+  },
+  "golf-bridgestone-e12-hilaunch-2025-golf-balls": {
+   "brand": "Bridgestone",
+   "retailer": "pgatss",
+   "retailerSku": "2000000051382",
+   "valueCents": 3500,
+   "costCents": 3500,
+   "units": 1,
+   "aspectMilli": 1432,
+   "tint": "#0c0e0f",
+   "product": "e12 HiLaunch 2025 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-bridgestone-e12-speed-2025-golf-balls": {
+   "brand": "Bridgestone",
+   "retailer": "pgatss",
+   "retailerSku": "2000000051381",
+   "valueCents": 3500,
+   "costCents": 3500,
+   "units": 1,
+   "aspectMilli": 1425,
+   "tint": "#0251c9",
+   "product": "e12 Speed 2025 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-bridgestone-e12-straight-2025-golf-balls": {
+   "brand": "Bridgestone",
+   "retailer": "pgatss",
+   "retailerSku": "2000000051375",
+   "valueCents": 3500,
+   "costCents": 3500,
+   "units": 1,
+   "aspectMilli": 1425,
+   "tint": "#e1b23d",
+   "product": "e12 Straight 2025 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-bridgestone-tour-b-rx-2026-golf-balls": {
+   "brand": "Bridgestone",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058276",
+   "valueCents": 5500,
+   "costCents": 5500,
+   "units": 1,
+   "aspectMilli": 1422,
+   "tint": "#9a070e",
+   "product": "Tour B RX 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-bridgestone-tour-b-rxs-2026-golf-balls": {
+   "brand": "Bridgestone",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058278",
+   "valueCents": 5500,
+   "costCents": 5500,
+   "units": 1,
+   "aspectMilli": 1425,
+   "tint": "#045224",
+   "product": "Tour B RXS 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-bridgestone-tour-b-x-2026-golf-balls": {
+   "brand": "Bridgestone",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058275",
+   "valueCents": 5500,
+   "costCents": 5500,
+   "units": 1,
+   "aspectMilli": 1425,
+   "tint": "#0a0a0a",
+   "product": "Tour B X 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-bridgestone-tour-b-x-tiger-woods-2026-golf-balls": {
+   "brand": "Bridgestone",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058283",
+   "valueCents": 5500,
+   "costCents": 5500,
+   "units": 1,
+   "aspectMilli": 1429,
+   "tint": "#0b0a0b",
+   "product": "Tour B X Tiger Woods 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-bridgestone-tour-b-xs-2026-golf-balls": {
+   "brand": "Bridgestone",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058277",
+   "valueCents": 5500,
+   "costCents": 5500,
+   "units": 1,
+   "aspectMilli": 1425,
+   "tint": "#08249b",
+   "product": "Tour B XS 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-bushnell-a1-slope-laser-rangefinder": {
    "brand": "Bushnell",
    "retailer": "pgatss",
@@ -195,6 +351,19 @@
    "tint": "#e1e3e7",
    "product": "A1-Slope Laser Rangefinder",
    "type": "Rangefinder",
+   "spec": null
+  },
+  "golf-bushnell-ion-elite-golf-gps-watch": {
+   "brand": "Bushnell",
+   "retailer": "pgatss",
+   "retailerSku": "2000000032207",
+   "valueCents": 22000,
+   "costCents": 22000,
+   "units": 1,
+   "aspectMilli": 848,
+   "tint": "#1f2225",
+   "product": "iON Elite Golf GPS Watch",
+   "type": "GPS",
    "spec": null
   },
   "golf-bushnell-launch-pro-circle-b-edition-launch-monitor": {
@@ -288,6 +457,19 @@
    "type": "GPS",
    "spec": null
   },
+  "golf-bushnell-wingman-mini-golf-gps-speaker": {
+   "brand": "Bushnell",
+   "retailer": "pgatss",
+   "retailerSku": "2000000035408",
+   "valueCents": 11000,
+   "costCents": 11000,
+   "units": 1,
+   "aspectMilli": 819,
+   "tint": "#1b1c1c",
+   "product": "Wingman Mini Golf GPS Speaker",
+   "type": "Speaker",
+   "spec": null
+  },
   "golf-bushnell-wingman-view-golf-gps-speaker": {
    "brand": "Bushnell",
    "retailer": "pgatss",
@@ -312,6 +494,58 @@
    "tint": "#830e0e",
    "product": "Chrome Soft 360 Triple Track 2026 Golf Balls",
    "type": "Golf balls",
+   "spec": null
+  },
+  "golf-callaway-chrome-soft-white-2026-golf-balls": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058165",
+   "valueCents": 5800,
+   "costCents": 5800,
+   "units": 1,
+   "aspectMilli": 1267,
+   "tint": "#830e0e",
+   "product": "Chrome Soft White 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-callaway-chrome-tour-2026-white-golf-balls": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058174",
+   "valueCents": 5800,
+   "costCents": 5800,
+   "units": 1,
+   "aspectMilli": 1260,
+   "tint": "#e5b44d",
+   "product": "Chrome Tour 2026 White Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-callaway-chrome-tour-x-360-triple-track-2026-white-golf-balls": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058177",
+   "valueCents": 5800,
+   "costCents": 5800,
+   "units": 1,
+   "aspectMilli": 1262,
+   "tint": "#3c3c3b",
+   "product": "Chrome Tour X 360 Triple Track 2026 White Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-callaway-csi-pro-laser-rangefinder": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "1159512",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 1208,
+   "tint": "#858585",
+   "product": "CSi Pro Laser Rangefinder",
+   "type": "Rangefinder",
    "spec": null
   },
   "golf-callaway-elyte-driver": {
@@ -339,6 +573,19 @@
    "product": "Elyte X Driver",
    "type": "Driver",
    "spec": "Right-handed · Stiff · 10.5°"
+  },
+  "golf-callaway-erc-soft-triple-track-golf-balls": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "2000000049488",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 1250,
+   "tint": "#00366e",
+   "product": "ERC Soft Triple Track Golf Balls",
+   "type": "Golf balls",
+   "spec": null
   },
   "golf-callaway-paradym-ai-smoke-max-driver": {
    "brand": "Callaway",
@@ -392,6 +639,19 @@
    "type": "Driver",
    "spec": "Right-handed · Stiff · 10.5°"
   },
+  "golf-callaway-reva-2025-golf-balls": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "2000000049484",
+   "valueCents": 2700,
+   "costCents": 2700,
+   "units": 1,
+   "aspectMilli": 1250,
+   "tint": "#073a3f",
+   "product": "REVA 2025 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-callaway-square-2-square-trtl-max-putter": {
    "brand": "Callaway",
    "retailer": "pgatss",
@@ -404,6 +664,19 @@
    "product": "Square 2 Square TRTL Max Putter",
    "type": "Putter",
    "spec": "Right-handed · 34 in"
+  },
+  "golf-callaway-supersoft-2025-golf-balls": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "2000000049486",
+   "valueCents": 2800,
+   "costCents": 2800,
+   "units": 1,
+   "aspectMilli": 1248,
+   "tint": "#e3e3e4",
+   "product": "Supersoft 2025 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
   },
   "golf-callaway-supersoft-splatter-2025-golf-balls": {
    "brand": "Callaway",
@@ -520,6 +793,32 @@
    "tint": "#e7e0e3",
    "product": "USA Est. 1776 Divot Tool with Ball Marker",
    "type": "Accessory",
+   "spec": null
+  },
+  "golf-datrek-ranger-golf-sunday-bag": {
+   "brand": "Datrek",
+   "retailer": "pgatss",
+   "retailerSku": "2000000046287",
+   "valueCents": 10000,
+   "costCents": 10000,
+   "units": 1,
+   "aspectMilli": 902,
+   "tint": "#63696f",
+   "product": "Ranger Golf Sunday Bag",
+   "type": "Golf bag",
+   "spec": null
+  },
+  "golf-divot-board-golf-training-aid": {
+   "brand": "Divot Board",
+   "retailer": "pgatss",
+   "retailerSku": "2000000053300",
+   "valueCents": 10000,
+   "costCents": 10000,
+   "units": 1,
+   "aspectMilli": 264,
+   "tint": "#409e31",
+   "product": "Golf Training Aid",
+   "type": "Training aid",
    "spec": null
   },
   "golf-flightscope-i4-laser-rangefinder": {
@@ -717,19 +1016,6 @@
    "type": "GPS",
    "spec": null
   },
-  "golf-golf-gifts-gallery-metal-divot-tool": {
-   "brand": "Golf Gifts & Gallery",
-   "retailer": "pgatss",
-   "retailerSku": "2000000035569",
-   "valueCents": 1500,
-   "costCents": 1500,
-   "units": 1,
-   "aspectMilli": 272,
-   "tint": "#e3e3e7",
-   "product": "Metal Divot Tool",
-   "type": "Accessory",
-   "spec": null
-  },
   "golf-golf-gifts-gallery-on-point-red-white-blue-3d-ball-marker": {
    "brand": "Golf Gifts & Gallery",
    "retailer": "pgatss",
@@ -740,19 +1026,6 @@
    "aspectMilli": 652,
    "tint": "#c9ccd1",
    "product": "On Point Red/White/Blue 3D Ball Marker",
-   "type": "Accessory",
-   "spec": null
-  },
-  "golf-golf-gifts-gallery-soft-divot-tool": {
-   "brand": "Golf Gifts & Gallery",
-   "retailer": "pgatss",
-   "retailerSku": "2000000035570",
-   "valueCents": 1500,
-   "costCents": 1500,
-   "units": 1,
-   "aspectMilli": 288,
-   "tint": "#0c113e",
-   "product": "Soft Divot Tool",
    "type": "Accessory",
    "spec": null
   },
@@ -767,6 +1040,19 @@
    "tint": "#232426",
    "product": "Spica 3 Launch Monitor",
    "type": "Launch monitor",
+   "spec": null
+  },
+  "golf-izzo-titan-hitting-net": {
+   "brand": "IZZO",
+   "retailer": "pgatss",
+   "retailerSku": "2000000046304",
+   "valueCents": 12000,
+   "costCents": 12000,
+   "units": 1,
+   "aspectMilli": 1026,
+   "tint": "#cdcdcd",
+   "product": "Titan Hitting Net",
+   "type": "Training aid",
    "spec": null
   },
   "golf-l-a-b-golf-df3-putter": {
@@ -834,6 +1120,19 @@
    "type": "Wedge",
    "spec": "Right-handed · 56°"
   },
+  "golf-mizuno-rb-max-golf-balls": {
+   "brand": "Mizuno",
+   "retailer": "pgatss",
+   "retailerSku": "2000000040230",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 1317,
+   "tint": "#c9c9ca",
+   "product": "RB MAX Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-nikon-coolshot-20i-giii-rangefinder": {
    "brand": "Nikon",
    "retailer": "pgatss",
@@ -886,6 +1185,32 @@
    "type": "Putter",
    "spec": "Right-handed · 34 in"
   },
+  "golf-ogio-fuse-golf-stand-bag-2026": {
+   "brand": "OGIO",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058029",
+   "valueCents": 25000,
+   "costCents": 25000,
+   "units": 1,
+   "aspectMilli": 1123,
+   "tint": "#0b0b0c",
+   "product": "Fuse Golf Stand Bag 2026",
+   "type": "Golf bag",
+   "spec": null
+  },
+  "golf-perfect-practice-roll-a-putt-putting-mat": {
+   "brand": "Perfect Practice",
+   "retailer": "pgatss",
+   "retailerSku": "2000000037035",
+   "valueCents": 8000,
+   "costCents": 8000,
+   "units": 1,
+   "aspectMilli": 1155,
+   "tint": "#66a13b",
+   "product": "Roll-A-Putt Putting Mat",
+   "type": "Training aid",
+   "spec": null
+  },
   "golf-ping-g440-k-driver": {
    "brand": "Ping",
    "retailer": "pgatss",
@@ -925,6 +1250,19 @@
    "type": "Driver",
    "spec": "Right-handed · Stiff · 10.5°"
   },
+  "golf-ping-moonlite-2025-golf-carry-bag": {
+   "brand": "PING",
+   "retailer": "pgatss",
+   "retailerSku": "2000000045288",
+   "valueCents": 11000,
+   "costCents": 11000,
+   "units": 1,
+   "aspectMilli": 1951,
+   "tint": "#080808",
+   "product": "Moonlite 2025 Golf Carry Bag",
+   "type": "Golf bag",
+   "spec": null
+  },
   "golf-ping-s259-chrome-wedge": {
    "brand": "Ping",
    "retailer": "pgatss",
@@ -963,6 +1301,84 @@
    "product": "Scottsdale TEC Ally Blue Onset Putter",
    "type": "Putter",
    "spec": "Right-handed · 34 in"
+  },
+  "golf-pinned-golf-sound-stick-speaker": {
+   "brand": "Pinned Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000046299",
+   "valueCents": 15000,
+   "costCents": 15000,
+   "units": 1,
+   "aspectMilli": 386,
+   "tint": "#8a1920",
+   "product": "Sound Stick Speaker",
+   "type": "Speaker",
+   "spec": null
+  },
+  "golf-pinned-golf-the-dart-2-0-magnetic-speaker": {
+   "brand": "Pinned Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000037824",
+   "valueCents": 6500,
+   "costCents": 6500,
+   "units": 1,
+   "aspectMilli": 817,
+   "tint": "#252525",
+   "product": "The Dart 2.0 Magnetic Speaker",
+   "type": "Speaker",
+   "spec": null
+  },
+  "golf-prg-golf-usa-vintage-driver-headcover": {
+   "brand": "PRG Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000056397",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 442,
+   "tint": "#0c1d38",
+   "product": "USA Vintage Driver Headcover",
+   "type": "Headcover",
+   "spec": null
+  },
+  "golf-proactive-sports-tour-aim-2-0-starter-pack": {
+   "brand": "ProActive Sports",
+   "retailer": "pgatss",
+   "retailerSku": "2000000049142",
+   "valueCents": 10000,
+   "costCents": 10000,
+   "units": 1,
+   "aspectMilli": 1592,
+   "tint": "#030508",
+   "product": "Tour Aim 2.0 Starter Pack",
+   "type": "Training aid",
+   "spec": null
+  },
+  "golf-puttout-large-putting-mat": {
+   "brand": "PuttOut",
+   "retailer": "pgatss",
+   "retailerSku": "2000000057900",
+   "valueCents": 15000,
+   "costCents": 15000,
+   "units": 1,
+   "aspectMilli": 1359,
+   "tint": "#276839",
+   "product": "Large Putting Mat",
+   "type": "Training aid",
+   "spec": null
+  },
+  "golf-puttout-medium-putting-mat": {
+   "brand": "PuttOut",
+   "retailer": "pgatss",
+   "retailerSku": "2000000057899",
+   "valueCents": 8000,
+   "costCents": 8000,
+   "units": 1,
+   "aspectMilli": 1270,
+   "tint": "#286838",
+   "product": "Medium Putting Mat",
+   "type": "Training aid",
+   "spec": null
   },
   "golf-pxg-secret-weapon-mini-driver": {
    "brand": "PXG",
@@ -1016,6 +1432,19 @@
    "type": "Launch monitor",
    "spec": null
   },
+  "golf-shot-scope-g6-golf-gps-watch": {
+   "brand": "Shot Scope",
+   "retailer": "pgatss",
+   "retailerSku": "2000000051480",
+   "valueCents": 18000,
+   "costCents": 18000,
+   "units": 1,
+   "aspectMilli": 802,
+   "tint": "#242424",
+   "product": "G6 Golf GPS Watch",
+   "type": "GPS",
+   "spec": null
+  },
   "golf-shot-scope-h50-gps-handheld": {
    "brand": "Shot Scope",
    "retailer": "pgatss",
@@ -1053,6 +1482,32 @@
    "tint": "#3b3c3f",
    "product": "PRO L2 Laser Rangefinder",
    "type": "Rangefinder",
+   "spec": null
+  },
+  "golf-skullcandy-terrain-2-golf-speaker": {
+   "brand": "Skullcandy",
+   "retailer": "pgatss",
+   "retailerSku": "2000000056579",
+   "valueCents": 7000,
+   "costCents": 7000,
+   "units": 1,
+   "aspectMilli": 512,
+   "tint": "#0e0e0e",
+   "product": "Terrain 2 Golf Speaker",
+   "type": "Speaker",
+   "spec": null
+  },
+  "golf-skyhawke-skycaddie-lx2-golf-gps-watch": {
+   "brand": "Skyhawke",
+   "retailer": "pgatss",
+   "retailerSku": "2000000055676",
+   "valueCents": 15000,
+   "costCents": 15000,
+   "units": 1,
+   "aspectMilli": 611,
+   "tint": "#08090a",
+   "product": "SkyCaddie LX2 Golf GPS Watch",
+   "type": "GPS",
    "spec": null
   },
   "golf-skyhawke-skycaddie-lx5-golf-gps-watch": {
@@ -1120,6 +1575,45 @@
    "type": "Golf balls",
    "spec": null
   },
+  "golf-srixon-q-star-ultispeed-golf-balls": {
+   "brand": "Srixon",
+   "retailer": "pgatss",
+   "retailerSku": "2000000050921",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 1133,
+   "tint": "#cccccc",
+   "product": "Q-Star Ultispeed Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-srixon-soft-feel-golf-balls": {
+   "brand": "Srixon",
+   "retailer": "pgatss",
+   "retailerSku": "2000000050920",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 1131,
+   "tint": "#55ab0f",
+   "product": "Soft Feel Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-srixon-z-star-9-2025-golf-balls": {
+   "brand": "Srixon",
+   "retailer": "pgatss",
+   "retailerSku": "2000000050927",
+   "valueCents": 5500,
+   "costCents": 5500,
+   "units": 1,
+   "aspectMilli": 1137,
+   "tint": "#0b0b0a",
+   "product": "Z-Star 9 2025 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-srixon-z-star-diamond-3-2025-golf-balls": {
    "brand": "Srixon",
    "retailer": "pgatss",
@@ -1158,6 +1652,19 @@
    "product": "ZXi Max Driver",
    "type": "Driver",
    "spec": "Right-handed · Stiff · 10.5°"
+  },
+  "golf-sun-mountain-eclipse-2-5-lite-golf-stand-bag": {
+   "brand": "Sun Mountain",
+   "retailer": "pgatss",
+   "retailerSku": "2000000048820",
+   "valueCents": 22400,
+   "costCents": 22400,
+   "units": 1,
+   "aspectMilli": 767,
+   "tint": "#0b0b0b",
+   "product": "Eclipse 2.5 Lite Golf Stand Bag",
+   "type": "Golf bag",
+   "spec": null
   },
   "golf-taylormade-milled-grind-2025-wedge": {
    "brand": "TaylorMade",
@@ -1237,6 +1744,19 @@
    "type": "Driver",
    "spec": "Right-handed · Stiff · 11.5°"
   },
+  "golf-taylormade-speedsoft-2024-golf-balls": {
+   "brand": "TaylorMade",
+   "retailer": "pgatss",
+   "retailerSku": "2000000039765",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 845,
+   "tint": "#c31220",
+   "product": "SpeedSoft 2024 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-taylormade-spider-tour-x-torched-pvd-putter": {
    "brand": "TaylorMade",
    "retailer": "pgatss",
@@ -1263,6 +1783,19 @@
    "type": "Golf balls",
    "spec": null
   },
+  "golf-taylormade-tour-response-2026-golf-balls": {
+   "brand": "TaylorMade",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058262",
+   "valueCents": 4300,
+   "costCents": 4300,
+   "units": 1,
+   "aspectMilli": 1435,
+   "tint": "#023a28",
+   "product": "Tour Response 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-taylormade-tp5-2026-golf-balls": {
    "brand": "TaylorMade",
    "retailer": "pgatss",
@@ -1273,6 +1806,19 @@
    "aspectMilli": 1224,
    "tint": "#01264d",
    "product": "TP5 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-taylormade-tp5x-2026-golf-balls": {
+   "brand": "TaylorMade",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058258",
+   "valueCents": 5800,
+   "costCents": 5800,
+   "units": 1,
+   "aspectMilli": 1432,
+   "tint": "#535455",
+   "product": "TP5x 2026 Golf Balls",
    "type": "Golf balls",
    "spec": null
   },
@@ -1289,45 +1835,6 @@
    "type": "Accessory",
    "spec": null
   },
-  "golf-team-effort-carolina-panthers-ball-marker-set": {
-   "brand": "Team Effort",
-   "retailer": "pgatss",
-   "retailerSku": "1098603",
-   "valueCents": 1800,
-   "costCents": 1800,
-   "units": 1,
-   "aspectMilli": 1003,
-   "tint": "#0081c8",
-   "product": "Carolina Panthers Ball Marker Set",
-   "type": "Accessory",
-   "spec": null
-  },
-  "golf-team-effort-kansas-city-chiefs-hat-clip-ball-marker": {
-   "brand": "Team Effort",
-   "retailer": "pgatss",
-   "retailerSku": "1098671",
-   "valueCents": 1700,
-   "costCents": 1700,
-   "units": 1,
-   "aspectMilli": 818,
-   "tint": "#959681",
-   "product": "Kansas City Chiefs Hat Clip & Ball Marker",
-   "type": "Accessory",
-   "spec": null
-  },
-  "golf-team-effort-new-york-yankees-golf-ball-3-pack": {
-   "brand": "Team Effort",
-   "retailer": "pgatss",
-   "retailerSku": "1099245",
-   "valueCents": 1500,
-   "costCents": 1500,
-   "units": 1,
-   "aspectMilli": 1000,
-   "tint": "#e0ecf4",
-   "product": "New York Yankees Golf Ball 3 Pack",
-   "type": "Golf balls",
-   "spec": null
-  },
   "golf-team-effort-san-francisco-49ers-cvx-ball-repair-tool": {
    "brand": "Team Effort",
    "retailer": "pgatss",
@@ -1339,6 +1846,32 @@
    "tint": "#88837d",
    "product": "San Francisco 49ers CVX Ball Repair Tool",
    "type": "Accessory",
+   "spec": null
+  },
+  "golf-titleist-2023-golf-carry-bag": {
+   "brand": "Titleist",
+   "retailer": "pgatss",
+   "retailerSku": "2000000030927",
+   "valueCents": 13500,
+   "costCents": 13500,
+   "units": 1,
+   "aspectMilli": 1320,
+   "tint": "#373737",
+   "product": "2023 Golf Carry Bag",
+   "type": "Golf bag",
+   "spec": null
+  },
+  "golf-titleist-avx-2026-golf-balls": {
+   "brand": "Titleist",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058253",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 1306,
+   "tint": "#0b584f",
+   "product": "AVX 2026 Golf Balls",
+   "type": "Golf balls",
    "spec": null
   },
   "golf-titleist-gt2-driver": {
@@ -1419,6 +1952,19 @@
    "type": "Golf bag",
    "spec": null
   },
+  "golf-titleist-premium-2023-golf-carry-bag": {
+   "brand": "Titleist",
+   "retailer": "pgatss",
+   "retailerSku": "2000000034382",
+   "valueCents": 16500,
+   "costCents": 16500,
+   "units": 1,
+   "aspectMilli": 1257,
+   "tint": "#38383a",
+   "product": "Premium 2023 Golf Carry Bag",
+   "type": "Golf bag",
+   "spec": null
+  },
   "golf-titleist-pro-v1-2025-golf-balls": {
    "brand": "Titleist",
    "retailer": "pgatss",
@@ -1449,8 +1995,8 @@
    "brand": "Titleist",
    "retailer": "pgatss",
    "retailerSku": "2000000050261",
-   "valueCents": 5800,
-   "costCents": 5800,
+   "valueCents": 5300,
+   "costCents": 5300,
    "units": 1,
    "aspectMilli": 1347,
    "tint": "#b3b2b7",
@@ -1588,6 +2134,19 @@
    "type": "Putter",
    "spec": "Right-handed · 34 in"
   },
+  "golf-titleist-tour-soft-2026-golf-balls": {
+   "brand": "Titleist",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058250",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 1322,
+   "tint": "#11267e",
+   "product": "Tour Soft 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-titleist-tour-soft-2026-golf-balls-15-pack": {
    "brand": "Titleist",
    "retailer": "pgatss",
@@ -1598,6 +2157,32 @@
    "aspectMilli": 919,
    "tint": "#213c9c",
    "product": "Tour Soft 2026 Golf Balls 15-Pack",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-titleist-trufeel-2026-golf-balls": {
+   "brand": "Titleist",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058252",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 1317,
+   "tint": "#b5070d",
+   "product": "TruFeel 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-titleist-velocity-2026-golf-balls": {
+   "brand": "Titleist",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058251",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 1311,
+   "tint": "#1f6e24",
+   "product": "Velocity 2026 Golf Balls",
    "type": "Golf balls",
    "spec": null
   },
@@ -1705,6 +2290,45 @@
    "type": "Launch monitor",
    "spec": null
   },
+  "golf-vice-golf-pro-2024-golf-balls": {
+   "brand": "Vice Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000045504",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 844,
+   "tint": "#dddddd",
+   "product": "Pro 2024 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-vice-golf-pro-plus-2024-golf-balls": {
+   "brand": "Vice Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000045505",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 815,
+   "tint": "#c7c8c7",
+   "product": "Pro Plus 2024 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-vice-golf-tour-2024-golf-balls": {
+   "brand": "Vice Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000045502",
+   "valueCents": 2800,
+   "costCents": 2800,
+   "units": 1,
+   "aspectMilli": 877,
+   "tint": "#cfcfcc",
+   "product": "Tour 2024 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-voice-caddie-sc200-plus-portable-launch-monitor": {
    "brand": "Voice Caddie",
    "retailer": "pgatss",
@@ -1716,6 +2340,19 @@
    "tint": "#292a2c",
    "product": "SC200 Plus Portable Launch Monitor",
    "type": "Launch monitor",
+   "spec": null
+  },
+  "golf-voice-caddie-vc4-voice-golf-gps": {
+   "brand": "Voice Caddie",
+   "retailer": "pgatss",
+   "retailerSku": "2000000026951",
+   "valueCents": 13000,
+   "costCents": 13000,
+   "units": 1,
+   "aspectMilli": 859,
+   "tint": "#b6b7b2",
+   "product": "VC4 Voice Golf GPS",
+   "type": "GPS",
    "spec": null
   },
   "golf-vortex-blade-slope-golf-laser-rangefinder": {
@@ -1730,15 +2367,75 @@
    "product": "Blade Slope Golf Laser Rangefinder",
    "type": "Rangefinder",
    "spec": null
+  },
+  "golf-why-golf-putting-thing-training-aid": {
+   "brand": "Why Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000057993",
+   "valueCents": 8000,
+   "costCents": 8000,
+   "units": 1,
+   "aspectMilli": 703,
+   "tint": "#b0ab9f",
+   "product": "Putting Thing Training Aid",
+   "type": "Training aid",
+   "spec": null
+  },
+  "golf-wilson-duo-soft-2025-golf-balls": {
+   "brand": "Wilson",
+   "retailer": "pgatss",
+   "retailerSku": "2000000050332",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 1090,
+   "tint": "#cccccc",
+   "product": "Duo Soft 2025 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-wilson-staff-model-2026-track-360-golf-balls": {
+   "brand": "Wilson",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058724",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 1090,
+   "tint": "#272222",
+   "product": "Staff Model 2026 Track 360 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-wilson-staff-model-x-2026-track-360-golf-balls": {
+   "brand": "Wilson",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058722",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 1090,
+   "tint": "#a0967f",
+   "product": "Staff Model X 2026 Track 360 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-wilson-triad-2025-golf-balls": {
+   "brand": "Wilson",
+   "retailer": "pgatss",
+   "retailerSku": "2000000050333",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 1090,
+   "tint": "#e9696b",
+   "product": "Triad 2025 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
   }
  },
  "pools": {
   "golf-deuce": [
-   "golf-golf-gifts-gallery-metal-divot-tool",
-   "golf-golf-gifts-gallery-soft-divot-tool",
-   "golf-team-effort-new-york-yankees-golf-ball-3-pack",
-   "golf-team-effort-kansas-city-chiefs-hat-clip-ball-marker",
-   "golf-team-effort-carolina-panthers-ball-marker-set",
    "golf-cmc-design-usa-est-1776-divot-tool-with-ball-marker",
    "golf-golf-gifts-gallery-on-point-red-white-blue-3d-ball-marker",
    "golf-team-effort-baltimore-ravens-cvx-ball-repair-tool",
@@ -1809,24 +2506,58 @@
    "golf-callaway-quantum-max-driver",
    "golf-callaway-quantum-triple-diamond-driver",
    "golf-callaway-quantum-triple-diamond-max-driver",
-   "golf-rapsodo-mlm2pro-launch-monitor-pro-v1-rpt-balls-bundle"
+   "golf-rapsodo-mlm2pro-launch-monitor-pro-v1-rpt-balls-bundle",
+   "golf-srixon-soft-feel-golf-balls",
+   "golf-titleist-trufeel-2026-golf-balls",
+   "golf-taylormade-speedsoft-2024-golf-balls",
+   "golf-wilson-duo-soft-2025-golf-balls",
+   "golf-callaway-supersoft-2025-golf-balls",
+   "golf-callaway-reva-2025-golf-balls",
+   "golf-vice-golf-tour-2024-golf-balls",
+   "golf-titleist-velocity-2026-golf-balls",
+   "golf-srixon-q-star-ultispeed-golf-balls",
+   "golf-mizuno-rb-max-golf-balls",
+   "golf-bridgestone-e12-speed-2025-golf-balls",
+   "golf-bridgestone-e12-straight-2025-golf-balls",
+   "golf-bridgestone-e12-hilaunch-2025-golf-balls",
+   "golf-titleist-tour-soft-2026-golf-balls",
+   "golf-callaway-erc-soft-triple-track-golf-balls",
+   "golf-vice-golf-pro-2024-golf-balls",
+   "golf-vice-golf-pro-plus-2024-golf-balls",
+   "golf-wilson-triad-2025-golf-balls",
+   "golf-taylormade-tour-response-2026-golf-balls",
+   "golf-titleist-avx-2026-golf-balls",
+   "golf-wilson-staff-model-2026-track-360-golf-balls",
+   "golf-wilson-staff-model-x-2026-track-360-golf-balls",
+   "golf-bridgestone-tour-b-x-2026-golf-balls",
+   "golf-bridgestone-tour-b-xs-2026-golf-balls",
+   "golf-bridgestone-tour-b-rx-2026-golf-balls",
+   "golf-bridgestone-tour-b-rxs-2026-golf-balls",
+   "golf-bridgestone-tour-b-x-tiger-woods-2026-golf-balls",
+   "golf-srixon-z-star-9-2025-golf-balls",
+   "golf-callaway-chrome-soft-white-2026-golf-balls",
+   "golf-callaway-chrome-tour-2026-white-golf-balls",
+   "golf-callaway-chrome-tour-x-360-triple-track-2026-white-golf-balls",
+   "golf-taylormade-tp5x-2026-golf-balls",
+   "golf-bushnell-wingman-mini-golf-gps-speaker",
+   "golf-blue-tees-player-go-golf-gps-speaker",
+   "golf-voice-caddie-vc4-voice-golf-gps",
+   "golf-pinned-golf-the-dart-2-0-magnetic-speaker",
+   "golf-skullcandy-terrain-2-golf-speaker",
+   "golf-puttout-medium-putting-mat",
+   "golf-perfect-practice-roll-a-putt-putting-mat",
+   "golf-proactive-sports-tour-aim-2-0-starter-pack",
+   "golf-birdie-cube-golf-swing-trainer",
+   "golf-divot-board-golf-training-aid",
+   "golf-izzo-titan-hitting-net",
+   "golf-why-golf-putting-thing-training-aid",
+   "golf-ping-moonlite-2025-golf-carry-bag",
+   "golf-datrek-ranger-golf-sunday-bag",
+   "golf-prg-golf-usa-vintage-driver-headcover",
+   "golf-titleist-pro-v1x-2025-golf-balls",
+   "golf-srixon-z-star-xv9-2025-golf-balls"
   ],
   "golf-jack": [
-   "golf-team-effort-kansas-city-chiefs-hat-clip-ball-marker",
-   "golf-blue-tees-divot-repair-tool",
-   "golf-cmc-design-usa-est-1776-divot-tool-with-ball-marker",
-   "golf-golf-gifts-gallery-on-point-red-white-blue-3d-ball-marker",
-   "golf-team-effort-san-francisco-49ers-cvx-ball-repair-tool",
-   "golf-titleist-scotty-cameron-pivot-repair-tool",
-   "golf-callaway-supersoft-splatter-2025-golf-balls",
-   "golf-srixon-q-star-tour-6-golf-balls",
-   "golf-titleist-tour-soft-2026-golf-balls-15-pack",
-   "golf-taylormade-tour-response-2025-stripe-golf-balls",
-   "golf-srixon-z-star-xv9-2025-golf-balls",
-   "golf-taylormade-tp5-2026-golf-balls",
-   "golf-titleist-pro-v1-2025-golf-balls",
-   "golf-titleist-pro-v1x-2025-golf-balls",
-   "golf-titleist-pro-v1x-left-dash-2026-golf-balls",
    "golf-titleist-pro-v1-rct-2025-golf-balls",
    "golf-taylormade-milled-grind-2025-wedge",
    "golf-bushnell-phantom-3-slope-golf-gps",
@@ -1884,7 +2615,35 @@
    "golf-titleist-scotty-cameron-phantom-5-oc-spec-iii-putter",
    "golf-rapsodo-mlm2x-pro-launch-monitor-with-titleist-rpt",
    "golf-garmin-fenix-8-amoled-sapphire-47mm-golf-gps-watch",
-   "golf-flightscope-mevo-gen2-launch-monitor"
+   "golf-flightscope-mevo-gen2-launch-monitor",
+   "golf-bushnell-ion-elite-golf-gps-watch",
+   "golf-bushnell-wingman-mini-golf-gps-speaker",
+   "golf-shot-scope-g6-golf-gps-watch",
+   "golf-blue-tees-the-ringer-golf-gps-handheld",
+   "golf-blue-tees-player-go-golf-gps-speaker",
+   "golf-voice-caddie-vc4-voice-golf-gps",
+   "golf-skyhawke-skycaddie-lx2-golf-gps-watch",
+   "golf-blue-tees-player-pro-golf-speaker",
+   "golf-pinned-golf-the-dart-2-0-magnetic-speaker",
+   "golf-skullcandy-terrain-2-golf-speaker",
+   "golf-callaway-csi-pro-laser-rangefinder",
+   "golf-pinned-golf-sound-stick-speaker",
+   "golf-puttout-medium-putting-mat",
+   "golf-puttout-large-putting-mat",
+   "golf-perfect-practice-roll-a-putt-putting-mat",
+   "golf-proactive-sports-tour-aim-2-0-starter-pack",
+   "golf-birdie-cube-golf-swing-trainer",
+   "golf-divot-board-golf-training-aid",
+   "golf-izzo-titan-hitting-net",
+   "golf-why-golf-putting-thing-training-aid",
+   "golf-ping-moonlite-2025-golf-carry-bag",
+   "golf-titleist-2023-golf-carry-bag",
+   "golf-titleist-premium-2023-golf-carry-bag",
+   "golf-ogio-fuse-golf-stand-bag-2026",
+   "golf-sun-mountain-eclipse-2-5-lite-golf-stand-bag",
+   "golf-bag-boy-superlite-ii-hybrid-golf-bag",
+   "golf-datrek-ranger-golf-sunday-bag",
+   "golf-prg-golf-usa-vintage-driver-headcover"
   ],
   "golf-king": [
    "golf-taylormade-milled-grind-2025-wedge",

@@ -230,6 +230,17 @@ describe('pack showcase', () => {
     expect(showcase(flat as never).map((r) => r.title)).toEqual(['P0', 'P1', 'P2']);
   });
 
+  it('counts one size at a time: a common small size does not let the rare big one in', () => {
+    const pool = [
+      { ...row('Terre EDT 200 ml', 17900n), weight: 17 },
+      { ...row('Terre EDT 50 ml', 8000n), weight: 400_000 },
+      { ...row('Eros EDT 100 ml', 7000n), weight: 300_000 },
+      { ...row('Sauvage EDT 60 ml', 6000n), weight: 300_000 },
+    ];
+    const nameOf = (r: { title: string }) => r.title.split(' ')[0]!;
+    expect(showcase(pool as never, new Set(), 3, nameOf as never).map((r) => r.title)).toEqual(['Terre EDT 50 ml', 'Eros EDT 100 ml', 'Sauvage EDT 60 ml']);
+  });
+
   it('lists a fragrance once though the pool has two sizes of it: the most valuable', () => {
     const pool = [row('Profondo EDP 15 ml', 7100n), row('Profondo Parfum 10 ml', 6300n), row('Eros EDT 5 ml', 4800n), row('Sauvage EDT 10 ml', 4000n)];
     const nameOf = (r: { title: string }) => r.title.split(' ')[0]!;

@@ -33,6 +33,7 @@ import { DeskCarousel } from './DeskCarousel';
 import { PackBox } from '../../art/PackBox';
 import { SecondaryButton } from '../../design/components';
 import { AccountPill } from '../auth/AccountGate';
+import { HowItWorksSheet, preloadHowItWorks } from '../onboarding/HowItWorksSheet';
 import { useApp } from '../../app/model';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney } from '../../lib/money';
@@ -133,6 +134,7 @@ export default function PacksView() {
     startTransition(() => setFocusedState(id));
   }, []);
   const [addingFunds, setAddingFunds] = useState(false);
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
   const packs = usePacks();
 
   const all = useMemo(() => packs.data?.packs ?? [], [packs.data]);
@@ -281,7 +283,8 @@ export default function PacksView() {
   // A phone on its side: the wide layout, but the box beside its name, price and View pack, all on
   // the first screen (sizes-02, first-timer-12).
   const landscape = useWide() && screenHeight <= LANDSCAPE_HEIGHT;
-  // One line on what this is, for someone who hasn't signed in (first-timer-01; Akash's words).
+  // Someone who hasn't signed in can ask what this is: How It Works opens the tour (first-timer-01).
+  const signedOut = useApp().phase === 'signedOut';
 
   return (
     <main className="page pk-shelf-page" data-short={short || undefined} data-landscape={landscape || undefined} onClickCapture={inNewTab} onAuxClick={inNewTab}>
@@ -290,6 +293,12 @@ export default function PacksView() {
       <div className="page-toolbar pk-toolbar">
         <AccountPill onAddFunds={() => setAddingFunds(true)} />
       </div>
+      {signedOut && (
+        <button type="button" className="pk-how" onPointerDown={preloadHowItWorks} onClick={() => setShowHowItWorks(true)}>
+          How It Works
+          <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      )}
 
       {groups.length + (vaultOn ? 1 : 0) > 1 && (group || inVault) ? (
         <Segmented
@@ -326,6 +335,7 @@ export default function PacksView() {
       </Stage>
 
       <DepositSheet open={addingFunds} onClose={() => setAddingFunds(false)} />
+      <HowItWorksSheet open={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
     </main>
   );
 }

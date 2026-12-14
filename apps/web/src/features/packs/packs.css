@@ -1230,3 +1230,39 @@
 .pk-carousel-arrow:focus-visible {
   outline-offset: -4px;
 }
+
+/* Signed out, under the title: How It Works opens the tour (first-timer-01). */
+.pk-how {
+  position: relative;
+  z-index: 1;
+  /* Block-level (not inline-flex), so its margins fold into the title's as the old line's did. */
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 2px;
+  margin: -4px 0 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color var(--dur-fade) var(--ease-fade);
+}
+/* One line tall, so the shelf keeps its room on a short phone; the tap area is bigger than the line. */
+.pk-how::after {
+  content: '';
+  position: absolute;
+  inset: -10px -8px;
+}
+@media (hover: hover) {
+  .pk-how:hover {
+    color: var(--text-primary);
+  }
+}
+.pk-how:active {
+  color: var(--text-primary);
+}

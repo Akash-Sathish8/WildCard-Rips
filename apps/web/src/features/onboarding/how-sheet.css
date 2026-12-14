@@ -1,0 +1,13 @@
+/* HowItWorksSheet: the tour fills the sheet; the sheet itself doesn't scroll. */
+.how-sheet {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.how-sheet > .hiw {
+  flex: 1;
+  min-height: 0;
+}
+.sheet.how-sheet-panel {
+  overflow: hidden;
+}

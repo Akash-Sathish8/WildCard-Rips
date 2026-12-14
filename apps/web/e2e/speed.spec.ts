@@ -34,7 +34,7 @@ test('a pack opened from the shelf draws at once, with no spinner', async ({ pag
 
 test('signed-out Profile draws without the vault code; How it works loads when opened', async ({ page }) => {
   const vault: string[] = [];
-  page.on('request', (r) => /VaultLoop|HowItWorks/.test(r.url()) && vault.push(r.url()));
+  page.on('request', (r) => /VaultLoop|HowItWorks\./.test(r.url()) && vault.push(r.url()));
   await page.goto('/profile');
   await expect(page.getByRole('button', { name: 'How it works' })).toBeVisible();
   expect(vault, 'nothing of How it works fetched before it is opened').toEqual([]);
@@ -43,6 +43,18 @@ test('signed-out Profile draws without the vault code; How it works loads when o
   await expect(sheet).toBeVisible();
   await expect(sheet.locator('.spinner')).toHaveCount(0, { timeout: 10_000 });
   await expect(sheet.getByRole('button').first()).toBeVisible();
+});
+
+test('signed-out Packs draws without the vault code; How It Works loads it when opened', async ({ page }) => {
+  const vault: string[] = [];
+  page.on('request', (r) => /VaultLoop|HowItWorks\./.test(r.url()) && vault.push(r.url()));
+  await page.goto('/packs');
+  await expect(page.getByRole('button', { name: 'How It Works' })).toBeVisible();
+  expect(vault, 'nothing of How it works fetched before it is opened').toEqual([]);
+  await page.getByRole('button', { name: 'How It Works' }).click();
+  const sheet = page.getByRole('dialog', { name: 'How it works' });
+  await expect(sheet.locator('.spinner')).toHaveCount(0, { timeout: 10_000 });
+  await expect(sheet.getByRole('button', { name: 'Next' })).toBeVisible();
 });
 
 test('Collection plays its entrance once per visit, not on every return to the tab', async ({ page, context }) => {

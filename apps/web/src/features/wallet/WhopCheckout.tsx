@@ -19,6 +19,15 @@ export interface WhopCheckoutProps {
   onPaid: () => void;
 }
 
+/**
+ * No "I'm buying on behalf of a company" box: players are people adding to their own balance. Whop
+ * locks its VAT-ID collection on while it remits the tax, so the box is hidden by its part name.
+ */
+const APPEARANCE = {
+  theme: { appearance: 'dark', accentColor: 'green', grayColor: 'slate' },
+  classes: { 'whop-CheckoutCompanyPurchase': { display: 'none' } },
+} as const;
+
 export default function WhopCheckout({ checkoutId, email, onPaid }: WhopCheckoutProps) {
   const [failed, setFailed] = useState<(() => void) | null>(null);
   const returnUrl = `${window.location.origin}/wallet/return`;
@@ -32,7 +41,7 @@ export default function WhopCheckout({ checkoutId, email, onPaid }: WhopCheckout
       }}
       environment={ENVIRONMENT}
       skipPixel
-      appearance={{ theme: { appearance: 'dark', accentColor: 'green', grayColor: 'slate' } }}
+      appearance={APPEARANCE}
     >
       {failed && (
         <div role="alert">

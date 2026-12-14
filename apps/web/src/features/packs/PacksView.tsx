@@ -315,7 +315,7 @@ export default function PacksView() {
           label="Shelf"
         />
       ) : null}
-      <Stage id={stageId} dir={dir} leaving={groupLeaving} appear>
+      <Stage id={stageId} dir={dir} leaving={groupLeaving} appear top={inVault}>
         {inVault ? (
           <VaultView key={vaultVisit} packs={all} categories={packs.data?.categories ?? []} />
         ) : packs.error && all.length === 0 ? (
@@ -360,7 +360,7 @@ type Side = 'next' | 'prev';
  * carries on from wherever the dim got to, without reading or restarting anything. The leaving copy
  * is the same mounted element, frozen as it was (no remount, no re-render), dropped when it's out.
  */
-function Stage({ id, dir, leaving, appear, children }: { id: string; dir: Side | null; leaving: Side | null; appear?: boolean; children: ReactNode }) {
+function Stage({ id, dir, leaving, appear, top, children }: { id: string; dir: Side | null; leaving: Side | null; appear?: boolean; top?: boolean; children: ReactNode }) {
   // The last committed copy of the children: the one on screen when the switch happens.
   const latest = useRef<{ id: string; node: ReactNode }>({ id, node: children });
   const [gone, setGone] = useState<{ id: string; node: ReactNode; dir: Side } | null>(null);
@@ -384,7 +384,7 @@ function Stage({ id, dir, leaving, appear, children }: { id: string; dir: Side |
   }, [gone]);
 
   return (
-    <div className="pk-stage">
+    <div className="pk-stage" data-top={top || undefined}>
       {[
         ...(gone && gone.id !== id
           ? [

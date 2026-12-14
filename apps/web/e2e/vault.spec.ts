@@ -1,8 +1,7 @@
 /**
- * The Vault tab: every category in one place, filtered For Him / For Her. On for everyone
- * (2026-11-25). The filter hides her-only packs under For Him but keeps unisex ones, a category
- * shows its packs, and a pack in a category that isn't open says "Not available yet". Men's Wallets
- * sit under For Him. Open: Fragrances, Makeup, Wallets, Tech, Golf, LEGO (2026-12-12).
+ * The Vault tab: every category in one place. On for everyone (2026-11-25). No For Him / For Her
+ * filter (13 Dec 2026). A category shows its section alone at the top, and a pack in a category
+ * that isn't open says "Not available yet". Men's Wallets sit under For Him. Open: Fragrances, Makeup, Wallets, Tech, Golf, LEGO (2026-12-12).
  */
 import { expect, test } from '@playwright/test';
 import { expectPacks } from './support/ui';
@@ -24,11 +23,21 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   const soon = page.getByRole('region', { name: 'Coming soon' });
   await expect(soon.getByRole('button', { name: 'Gold & Silver, coming soon' })).toBeVisible();
 
-  // For Him: makeup (For Her only) goes, unisex golf stays.
-  await page.getByLabel('Show packs for').selectOption('him');
-  await expect(chips.getByRole('radio', { name: 'Makeup' })).toHaveCount(0);
-  await expect(chips.getByRole('radio', { name: 'Golf' })).toBeVisible();
-  await page.getByLabel('Show packs for').selectOption('all');
+  // No For Him / For Her filter (13 Dec 2026).
+  await expect(page.getByLabel('Show packs for')).toHaveCount(0);
+  await expect(page.getByRole('combobox')).toHaveCount(0);
+
+  // One category is its section from All, alone at the top, the boxes the same size.
+  const allBox = await page.getByRole('region', { name: 'LEGO' }).locator('.vv-box').first().boundingBox();
+  await chips.getByRole('radio', { name: 'LEGO' }).click();
+  const lego = page.getByRole('region', { name: 'LEGO' });
+  await expect(page.locator('.vv-section')).toHaveCount(1);
+  await expect(lego.getByRole('heading', { name: 'LEGO' })).toBeVisible();
+  const box = await lego.locator('.vv-box').first().boundingBox();
+  expect(box!.width).toBeCloseTo(allBox!.width, 0);
+  const bar = await chips.boundingBox();
+  expect(box!.y - (bar!.y + bar!.height)).toBeLessThan(120);
+  await chips.getByRole('radio', { name: 'All', exact: true }).click();
 
   // One category: its four packs; a Gold & Silver pack doesn't open yet.
   await chips.getByRole('radio', { name: 'Gold & Silver' }).click();

@@ -1,7 +1,8 @@
 /**
- * The Vault tab (VaultView.swift): every pack of every category in one place, filtered For Him /
- * For Her (unisex categories show under both). All: open categories as rows (For Him, then For Her),
- * then Coming soon as compact tiles; one category: its packs in a grid. Dark brand look. Behind the `vault` feature flag (GET /packs -> features).
+ * The Vault tab (VaultView.swift): every pack of every category in one place. All: open categories
+ * as rows (For Him, then For Her), then Coming soon as compact tiles; one category: that category's
+ * section alone, the same rows at the same size, at the top. No For Him / For Her filter (Akash,
+ * 13 Dec 2026). Dark brand look. Behind the `vault` feature flag (GET /packs -> features).
  */
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -11,8 +12,6 @@ import { cents, formatMoney } from '../../lib/money';
 import { navTransition } from '../../lib/navTransition';
 import './vault-view.css';
 
-export type Audience = 'all' | 'him' | 'her';
-const AUDIENCE_KEY = 'packs.vault.audience';
 
 /**
  * The category picked in the Vault, kept while the player opens a pack and comes back. Opening the
@@ -21,12 +20,6 @@ const AUDIENCE_KEY = 'packs.vault.audience';
 let vaultCategory = 'all';
 export function resetVaultCategory() {
   vaultCategory = 'all';
-}
-
-/** A pack is For Him or For Her by its shelf; anything else (the Vault shelf) is for everyone. */
-export function inAudience(pack: Pick<PackSummary, 'shelf'>, audience: Audience): boolean {
-  if (audience === 'all') return true;
-  return pack.shelf === audience || (pack.shelf !== 'him' && pack.shelf !== 'her');
 }
 
 const SHELF_ORDER: Record<string, number> = { him: 0, her: 1 };
@@ -41,15 +34,15 @@ export interface VaultSection {
 }
 
 /**
- * Categories with packs for this audience: open ones first, then the ones coming soon, each in
- * manifest order. Packs go For Him, then For Her, then everyone's, cheapest first in each.
+ * Categories with packs: open ones first, then the ones coming soon, each in manifest order. Packs
+ * go For Him, then For Her, then everyone's, cheapest first in each.
  */
-export function vaultSections(categories: readonly CategoryManifest[], packs: readonly PackSummary[], audience: Audience): VaultSection[] {
+export function vaultSections(categories: readonly CategoryManifest[], packs: readonly PackSummary[]): VaultSection[] {
   const sections = categories
     .map((c) => ({
       category: c,
       soon: c.rippable === false,
-      packs: packs.filter((p) => p.categoryId === c.id && inAudience(p, audience)).sort((a, b) => shelfRank(a) - shelfRank(b) || priced(a) - priced(b)),
+      packs: packs.filter((p) => p.categoryId === c.id).sort((a, b) => shelfRank(a) - shelfRank(b) || priced(a) - priced(b)),
     }))
     .filter((s) => s.packs.length > 0);
   return [...sections.filter((s) => !s.soon), ...sections.filter((s) => s.soon)];
@@ -93,8 +86,7 @@ const vaultBoxWidth = () => (matchMedia('(min-width: 768px)').matches ? 168 : 13
  * already decoded (LEGO, Golf and Tech were fetched only when the Vault opened). Returns a stop.
  */
 export function prewarmVault(categories: readonly CategoryManifest[], packs: readonly PackSummary[]): () => void {
-  const audience = remembered<Audience>(AUDIENCE_KEY, ['all', 'him', 'her'], 'all');
-  const cards = vaultSections(categories, packs, audience)
+  const cards = vaultSections(categories, packs)
     .filter((s) => !s.soon)
     .flatMap((s) => shelfRows(s.packs).flatMap((r) => r.packs));
   const w = vaultBoxWidth();
@@ -117,31 +109,13 @@ export function prewarmVault(categories: readonly CategoryManifest[], packs: rea
   };
 }
 
-function remembered<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
-  try {
-    const v = localStorage.getItem(key);
-    return v && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function remember(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Private mode: not remembered.
-  }
-}
-
 export function VaultView({ packs, categories }: { packs: PackSummary[]; categories: CategoryManifest[] }) {
   const navigate = useNavigate();
   const [category, setCategory] = useState(() => vaultCategory);
-  const [audience, setAudience] = useState<Audience>(() => remembered<Audience>(AUDIENCE_KEY, ['all', 'him', 'her'], 'all'));
-  const sections = useMemo(() => vaultSections(categories, packs, audience), [categories, packs, audience]);
+  const sections = useMemo(() => vaultSections(categories, packs), [categories, packs]);
   const open = sections.filter((s) => !s.soon);
   const soon = sections.filter((s) => s.soon);
-  // A remembered category that's gone (or has no packs for this audience) shows All.
+  // A remembered category that's gone (or has no packs) shows All.
   const picked = category === 'all' ? null : (sections.find((s) => s.category.id === category) ?? null);
   const go = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
 
@@ -177,6 +151,25 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
     );
   };
 
+  // A category's heading, then a row per shelf (For Him, For Her) when it has both.
+  const section = ({ category: c, packs: all, soon: isSoon }: VaultSection) => (
+    <section key={c.id} className="vv-section" aria-label={c.displayName}>
+      <h2 className="vv-heading">{c.displayName}</h2>
+      {isSoon ? (
+        <p className="vv-soon-note" role="note">
+          <span className="vv-soon-badge">Coming soon</span>
+          {c.displayName} packs can’t be opened yet.
+        </p>
+      ) : null}
+      {shelfRows(all).map((row) => (
+        <div key={row.label ?? 'all'} className="vv-shelf">
+          {row.label ? <h3 className="vv-subheading">{row.label}</h3> : null}
+          <div className="vv-row">{row.packs.map((p) => card(p, c, isSoon, !row.label))}</div>
+        </div>
+      ))}
+    </section>
+  );
+
   return (
     <div className="vv">
       <div className="vv-bar">
@@ -190,48 +183,16 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
           ) : null}
           {soon.map((s) => chip(s.category.id, s.category.displayName, true))}
         </div>
-        <label className="vv-filter">
-          <span className="visually-hidden">Show packs for</span>
-          <select
-            value={audience}
-            onChange={(e) => {
-              const a = e.target.value as Audience;
-              setAudience(a);
-              remember(AUDIENCE_KEY, a);
-            }}
-          >
-            <option value="all">Everyone</option>
-            <option value="him">For Him</option>
-            <option value="her">For Her</option>
-          </select>
-        </label>
       </div>
 
       {sections.length === 0 ? (
-        <p className="vv-empty t-subheadline">Nothing here for this filter yet.</p>
+        <p className="vv-empty t-subheadline">Nothing here yet.</p>
       ) : picked ? (
-        <section className="vv-section" aria-label={picked.category.displayName}>
-          {picked.soon ? (
-            <p className="vv-soon-note" role="note">
-              <span className="vv-soon-badge">Coming soon</span>
-              {picked.category.displayName} packs can’t be opened yet.
-            </p>
-          ) : null}
-          <div className="vv-grid">{picked.packs.map((p) => card(p, picked.category, picked.soon, true))}</div>
-        </section>
+        // One category: its section from All, moved to the top. Same rows, same box size.
+        section(picked)
       ) : (
         <>
-          {open.map(({ category: c, packs: all }) => (
-            <section key={c.id} className="vv-section" aria-label={c.displayName}>
-              <h2 className="vv-heading">{c.displayName}</h2>
-              {shelfRows(all).map((row) => (
-                <div key={row.label ?? 'all'} className="vv-shelf">
-                  {row.label ? <h3 className="vv-subheading">{row.label}</h3> : null}
-                  <div className="vv-row">{row.packs.map((p) => card(p, c, false, !row.label))}</div>
-                </div>
-              ))}
-            </section>
-          ))}
+          {open.map(section)}
           {soon.length > 0 ? (
             <section className="vv-section vv-soon" aria-label="Coming soon">
               <h2 className="vv-heading">Coming soon</h2>

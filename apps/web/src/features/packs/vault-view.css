@@ -1,5 +1,5 @@
-/* The Vault tab (VaultView.tsx): category chips and a For Him / For Her filter, then rows of packs,
-   then the categories coming soon. */
+/* The Vault tab (VaultView.tsx): category chips, then rows of packs, then the categories coming
+   soon. One category is its section alone, the same rows. */
 .vv {
   margin-top: 12px;
 }
@@ -48,16 +48,6 @@
   color: var(--text-primary);
   background: var(--line);
 }
-.vv-filter select {
-  height: 30px;
-  padding: 0 28px 0 12px;
-  border-radius: 999px;
-  font: inherit;
-  font-size: 13.5px;
-  color: var(--text-primary);
-  background: var(--surface-raised);
-  border: 1px solid var(--line);
-}
 .vv-section {
   margin-top: 28px;
 }
@@ -93,11 +83,6 @@
 .vv-row::-webkit-scrollbar {
   display: none;
 }
-.vv-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 14px;
-}
 .vv-card {
   scroll-snap-align: start;
   display: flex;
@@ -130,10 +115,6 @@
 @media (min-width: 768px) {
   .vv-row {
     grid-auto-columns: 168px;
-  }
-  .vv-grid {
-    grid-template-columns: repeat(auto-fill, 168px);
-    gap: 20px 16px;
   }
 }
 

@@ -725,6 +725,10 @@
     align-content: center;
     padding-bottom: 48px;
   }
+  /* The Vault is a list: it starts under the switch, whatever its length (a short category didn't). */
+  .pk-shelf-page > .pk-stage[data-top] {
+    align-content: start;
+  }
   /* A flex item with auto side margins would shrink to its labels: keep the switch its width. */
   .pk-shelf-page > .pk-segmented {
     width: 100%;

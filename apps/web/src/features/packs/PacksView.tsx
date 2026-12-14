@@ -33,6 +33,7 @@ import { DeskCarousel } from './DeskCarousel';
 import { PackBox } from '../../art/PackBox';
 import { SecondaryButton } from '../../design/components';
 import { AccountPill } from '../auth/AccountGate';
+import { useApp } from '../../app/model';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney } from '../../lib/money';
 import { DepositSheet } from '../wallet/DepositSheet';
@@ -274,6 +275,8 @@ export default function PacksView() {
   // A phone on its side: the wide layout, but the box beside its name, price and View pack, all on
   // the first screen (sizes-02, first-timer-12).
   const landscape = useWide() && screenHeight <= LANDSCAPE_HEIGHT;
+  // One line on what this is, for someone who hasn't signed in (first-timer-01; Akash's words).
+  const signedOut = useApp().phase === 'signedOut';
 
   return (
     <main className="page pk-shelf-page" data-short={short || undefined} data-landscape={landscape || undefined} onClickCapture={inNewTab} onAuxClick={inNewTab}>
@@ -282,6 +285,7 @@ export default function PacksView() {
       <div className="page-toolbar pk-toolbar">
         <AccountPill onAddFunds={() => setAddingFunds(true)} />
       </div>
+      {signedOut && <p className="pk-tagline">Rip Anything. Win Something Real.</p>}
 
       {groups.length + (vaultOn ? 1 : 0) > 1 && (group || inVault) ? (
         <Segmented
@@ -453,6 +457,8 @@ function useShelfRoom(frame: RefObject<HTMLElement | null>, width: number, packs
   // has one, so the shelf doesn't change height as the middle pack changes.
   const anyPaused = packs.some((p) => p.status === 'paused');
   const screen = useSmallViewportHeight();
+  // The signed-out line above the shelf comes and goes with the session.
+  const phase = useApp().phase;
   useLayoutEffect(() => {
     const measure = () => {
       const el = frame.current;
@@ -468,7 +474,7 @@ function useShelfRoom(frame: RefObject<HTMLElement | null>, width: number, packs
       setRoom(Math.round(screen - barRoom - top - under - SHELF_GAP));
     };
     measure();
-  }, [frame, width, anyPaused, screen]);
+  }, [frame, width, anyPaused, screen, phase]);
   return room;
 }
 

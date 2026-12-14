@@ -212,12 +212,22 @@ describe('pack showcase', () => {
     expect(showcase(pool as never, elsewhere).map((r) => r.title)).toEqual(['Libre', 'Mon Paris', 'Wulong Cha']);
   });
 
-  it('leaves out a bottle whose chance rounds to nothing, while three others remain', () => {
-    const rare = { ...row('Wulong Cha', 9100n), weight: 1 };
-    const pool = [rare, { ...row('Profondo', 7100n), weight: 5 }, { ...row('Eros', 4800n), weight: 2_000_000 }, { ...row('Sauvage', 4000n), weight: 2_000_000 }];
+  it('leaves out a long shot (worse than 1 in 10,000, all copies counted), showing fewer if it must', () => {
+    const pool = [
+      { ...row('Wulong Cha', 9100n), weight: 1 },
+      { ...row('Profondo', 7100n), weight: 99 },
+      { ...row('Profondo', 7100n), weight: 2 },
+      { ...row('Eros', 4800n), weight: 500_000 },
+      { ...row('Sauvage', 4000n), weight: 500_000 },
+    ];
+    // Total 1,000,102: Wulong Cha is 1 in a million; Profondo's two copies together are 1 in 9,902.
     expect(showcase(pool as never).map((r) => r.title)).toEqual(['Profondo', 'Eros', 'Sauvage']);
-    // A pool too small to choose from shows what it has.
-    expect(showcase(pool.slice(0, 3) as never).map((r) => r.title)).toEqual(['Wulong Cha', 'Profondo', 'Eros']);
+    // Profondo's one copy alone (weight 99) is under 1 in 10,000: only two remain, and two show.
+    const lone = [pool[0], pool[1], pool[3], pool[4]];
+    expect(showcase(lone as never).map((r) => r.title)).toEqual(['Eros', 'Sauvage']);
+    // A pool where no product reaches 1 in 10,000 (over 10,000 equal products) still shows its most valuable.
+    const flat = Array.from({ length: 10_001 }, (_, i) => row(`P${i}`, BigInt(10_001 - i)));
+    expect(showcase(flat as never).map((r) => r.title)).toEqual(['P0', 'P1', 'P2']);
   });
 
   it('lists a fragrance once though the pool has two sizes of it: the most valuable', () => {

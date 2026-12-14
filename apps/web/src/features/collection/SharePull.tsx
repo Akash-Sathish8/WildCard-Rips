@@ -16,7 +16,7 @@ const ORIGIN = 'https://ripwildcard.com';
 
 /** The sharer's public shelves when they have them; otherwise the packs. */
 export function shareLink(user: User | null | undefined): string {
-  if (user?.username && user.collectionPublic) return `${ORIGIN}/collection?collector=${encodeURIComponent(user.username)}`;
+  if (user?.username && user.collectionPublic) return `${ORIGIN}/u/${encodeURIComponent(user.username)}`;
   return `${ORIGIN}/packs`;
 }
 

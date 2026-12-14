@@ -142,7 +142,7 @@ export default function WalletView() {
     if (wallet.depositsEnabled === false) return 'Adding funds opens soon.';
     if (!wallet.withdrawalsEnabled) return '';
     const parts: string[] = [];
-    if (unplayed > 0n) parts.push(`Deposits go to packs first. ${formatMoney(unplayed)} to go before you can withdraw.`);
+    if (unplayed > 0n) parts.push(`Rip ${formatMoney(unplayed)} more to unlock withdrawals.`);
     return parts.join(' ');
   })();
 
@@ -253,7 +253,7 @@ export default function WalletView() {
           {wallet ? (
             <ul className="wallet-tx-list loaded" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {wallet.transactions.length === 0 ? (
-                <li className="ig-message tertiary">No activity yet</li>
+                <li className="ig-message tertiary">No activity yet. Deposits, rips and sell-backs show up here.</li>
               ) : (
                 !wallet.transactions.some((t) => matchesFilter(t, filter)) && <li className="ig-message tertiary">Nothing here yet</li>
               )}

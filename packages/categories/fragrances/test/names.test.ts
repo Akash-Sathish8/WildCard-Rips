@@ -20,6 +20,8 @@ describe('how a fragrance is named on screen', () => {
       label: 'Emporio Armani Stronger With You',
     });
     expect(fragranceNames('Creed', 'Aventus')).toEqual({ brand: 'Creed', name: 'Aventus', label: 'Creed Aventus' });
+    // A name that repeats itself is the real name: said in full (Akash, 13 Dec 2026).
+    expect(fragranceNames('Juicy Couture', 'Couture Couture By').label).toBe('Juicy Couture Couture Couture');
   });
 
   it("cleans what the feed leaves in a name, and leaves names that hold the house's word", () => {

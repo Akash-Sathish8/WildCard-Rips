@@ -160,14 +160,11 @@ const STATES: State[] = [
       await go(c, `/packs/${slug}`, (p) => expect(p.getByRole('button', { name: /^Rip pack/i }).first()).toBeVisible());
     },
   })),
-  { name: 'pack-wild', open: async (c) => { await player(c); await go(c, '/packs/designer-edit?volatility=wild', (p) => expect(p.getByRole('button', { name: /^Rip pack/i }).first()).toBeVisible()); } },
   { name: 'pack-broke', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/daily-wear', (p) => expect(p.getByRole('button', { name: /add funds and rip/i }).first()).toBeVisible()); } },
-  { name: 'pack-odds', open: async (c) => { await player(c); await go(c, '/packs/niche-reserve?sheet=odds', dialog(/volatility/i)); } },
   { name: 'pack-fairness', open: async (c) => { await player(c); await go(c, '/packs/niche-reserve?sheet=fairness', dialog(/provabl|fair/i)); } },
   { name: 'pack-pay', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/daily-wear?sheet=pay', dialog(/./)); } },
   // For Her: the vanity look on the pack page and every sheet it opens.
   { name: 'pack-her-broke', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/her-daily-wear', (p) => expect(p.getByRole('button', { name: /add funds and rip/i }).first()).toBeVisible()); } },
-  { name: 'pack-her-odds', open: async (c) => { await player(c); await go(c, '/packs/her-niche-reserve?sheet=odds', dialog(/volatility/i)); } },
   { name: 'pack-her-fairness', open: async (c) => { await player(c); await go(c, '/packs/her-niche-reserve?sheet=fairness', dialog(/provabl|fair/i)); } },
   { name: 'pack-her-pay', open: async (c) => { await player(c, { dollars: 0 }); await go(c, '/packs/her-daily-wear?sheet=pay', dialog(/./)); } },
 

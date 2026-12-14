@@ -279,4 +279,20 @@ describe('account deletion forfeits exactly what was shown (#26, #38)', () => {
     expect(count!.n).toBe(0);
     await expectInvariants();
   });
+
+  it('under the $10 withdrawal minimum, deleting gives the money up instead of asking to withdraw first', async () => {
+    const { user } = await userWithBottle(5_000n);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    const balance = await getUserCashBalance(env.ctx.db, user);
+    const del = (expect: Parameters<typeof forfeitHoldings>[3]) => inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), expect));
+    // Played money of $10 or more: withdraw first.
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: balance - 1_000n }).where(eq(schema.users.id, user));
+    await expectCode(del({ expectedBalanceCents: balance, expectedItems: 1, withdrawalsEnabled: true }), 'WITHDRAW_FIRST');
+    // $9.99 withdrawable: Whop can't send it, so it goes with the account.
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: balance - 999n }).where(eq(schema.users.id, user));
+    const done = await del({ expectedBalanceCents: balance, expectedItems: 1, withdrawalsEnabled: true });
+    expect(done).toMatchObject({ cents: balance, items: 1 });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    await expectInvariants();
+  });
 });

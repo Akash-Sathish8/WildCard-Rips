@@ -13,6 +13,7 @@ import { PREVIEW_FAILED, PREVIEW_LOADING, useDeletionPreview } from './deletion'
 import type { DeletionPreview } from '../../api/types';
 import './dialogs.css';
 import { useNoun } from '../../lib/categories';
+import { MIN_WITHDRAWAL } from '../../lib/money';
 import { useNavigate } from 'react-router';
 import { useBackDismiss } from '../../design/backDismiss';
 
@@ -145,7 +146,7 @@ export function DeleteAccountConfirmation({ open, onClose }: { open: boolean; on
   return (
     <>
       <ActionSheet open={open} title="Delete your account?" message={message} onCancel={onClose}>
-        {preview && preview.pendingWithdrawals.length === 0 && preview.withdrawalsEnabled && BigInt(preview.withdrawableCents) > 0n ? (
+        {preview && preview.pendingWithdrawals.length === 0 && preview.withdrawalsEnabled && BigInt(preview.withdrawableCents) >= MIN_WITHDRAWAL ? (
           <button
             type="button"
             className="action-sheet-button"

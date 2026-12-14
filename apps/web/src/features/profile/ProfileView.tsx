@@ -219,15 +219,15 @@ function ProfileHome() {
       </ListSection>
 
       <ListSection>
-        <a href={LINKS.support} target="_blank" rel="noopener noreferrer" className="ls-row tinted">
+        <a href={LINKS.support} className="ls-row tinted">
           <RowLabel icon={<HelpIcon />}>Help</RowLabel>
           <Disclosure />
         </a>
-        <a href={LINKS.privacy} target="_blank" rel="noopener noreferrer" className="ls-row tinted">
+        <a href={LINKS.privacy} className="ls-row tinted">
           <RowLabel icon={<HandIcon />}>Privacy Policy</RowLabel>
           <Disclosure />
         </a>
-        <a href={LINKS.terms} target="_blank" rel="noopener noreferrer" className="ls-row tinted">
+        <a href={LINKS.terms} className="ls-row tinted">
           <RowLabel icon={<DocTextIcon />}>Terms</RowLabel>
           <Disclosure />
         </a>

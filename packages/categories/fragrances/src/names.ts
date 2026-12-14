@@ -70,8 +70,9 @@ export function fragranceNames(brand: string, name: string): { brand: string | n
   }
   // "Boss Bottled" by Hugo Boss, "Armani Code" by Giorgio Armani, "Herrera" by Carolina Herrera:
   // on one line the shared words are said once ("Hugo Boss Bottled").
+  // Not when the name repeats itself on purpose: "Couture Couture" by Juicy Couture reads in full.
   for (let k = Math.min(b.length, w.length); k > 0; k--) {
-    if (sameWords(b.slice(-k), w.slice(0, k))) return { brand: house, name: own, label: [...b, ...w.slice(k)].join(' ') };
+    if (sameWords(b.slice(-k), w.slice(0, k)) && !sameWords(w.slice(0, k), w.slice(k, 2 * k))) return { brand: house, name: own, label: [...b, ...w.slice(k)].join(' ') };
   }
   return { brand: house, name: own, label: `${house} ${own}` };
 }

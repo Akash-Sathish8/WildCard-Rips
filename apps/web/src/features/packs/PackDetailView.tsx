@@ -3,7 +3,7 @@
  * the pointer), what's in it, the odds a tap away, and the buy bar: Rip pack, or Pay $X and rip
  * when the balance is short.
  *
- * Deep links: `?sheet=odds` opens Choose your volatility, `?sheet=fairness` how pulls are
+ * Deep links: `?sheet=fairness` how pulls are
  * verified, `?sheet=pay` the payment. `?resume=open` (where Whop's checkout comes back to)
  * opens the pack once the balance covers it, but only for a "Pay and rip" this tab paid for
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
@@ -12,16 +12,15 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState, typ
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { FairnessState, OddsRow, PackDetail, Volatility } from '../../api/types';
+import type { FairnessState, OddsRow, PackDetail } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, SectionHeader, usePresence } from '../../design/components';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { usePacks, useRippable } from '../../lib/categories';
-import { effectiveLevel, useVolatility } from '../../lib/volatility';
 import { usePackLook } from '../../lib/look';
-import { VolatilityPanel, VolatilitySheet } from './VolatilityBoard';
+import { OddsPanel } from './VolatilityBoard';
 import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
@@ -37,7 +36,7 @@ import { loadImage } from '../../art/images';
 import { usePageTitle } from '../../lib/title';
 import './packs.css';
 
-type SheetName = 'odds' | 'fairness' | 'pay';
+type SheetName = 'fairness' | 'pay';
 
 export default function PackDetailView() {
   const { slug = '' } = useParams();
@@ -61,8 +60,6 @@ export default function PackDetailView() {
   useEffect(() => {
     if (summaryId) rememberPackFocus(summaryId);
   }, [summaryId]);
-  const [chosen, setChosen] = useVolatility();
-  const level: Volatility = detail ? effectiveLevel(detail, chosen) : 'classic';
   const missing = packs.isSuccess && !summary;
   // Only fragrance packs open so far: the others say "Not available yet".
   const rippable = useRippable(detail?.categoryId ?? summary?.categoryId);
@@ -71,7 +68,6 @@ export default function PackDetailView() {
   const error = packs.error ?? detailQuery.error;
 
   const linked = params.get('sheet') as SheetName | null;
-  const [showOdds, setShowOdds] = useState(linked === 'odds');
   const [showFairness, setShowFairness] = useState(linked === 'fairness');
   const [paying, setPaying] = useState(linked === 'pay');
   const [depositing, setDepositing] = useState(false);
@@ -140,11 +136,6 @@ export default function PackDetailView() {
     setRipping(true);
   };
 
-  const closeOdds = () => {
-    setShowOdds(false);
-    clearParam('sheet');
-  };
-
   /** What's missing for this box, at least the $10 minimum payment. */
   const payAmount: Cents = (() => {
     const short = price - app.balance;
@@ -209,10 +200,7 @@ export default function PackDetailView() {
       {detail ? (
         <PackContent
           detail={detail}
-          level={level}
-          onLevel={setChosen}
           paused={ripping}
-          onVolatility={() => setShowOdds(true)}
           onFairness={() => setShowFairness(true)}
           onHeadOnScreen={setHeadOnScreen}
           buyBar={
@@ -239,7 +227,6 @@ export default function PackDetailView() {
         </div>
       )}
 
-      {detail && <VolatilitySheet open={showOdds} onClose={closeOdds} detail={detail} current={level} onApply={setChosen} />}
       <FairnessInfoSheet
         open={showFairness}
         onClose={() => {
@@ -270,7 +257,6 @@ export default function PackDetailView() {
           pack={detail}
           leaving={ripStage.leaving}
           onAnimationEnd={ripStage.onAnimationEnd}
-          volatility={level}
           onClose={() => {
             setRipping(false);
             void detailQuery.refetch();
@@ -294,18 +280,12 @@ export default function PackDetailView() {
 
 function PackContent({
   detail,
-  level,
-  onLevel,
-  onVolatility,
   onFairness,
   buyBar,
   paused,
   onHeadOnScreen,
 }: {
   detail: PackDetail;
-  level: Volatility;
-  onLevel: (v: Volatility) => void;
-  onVolatility: () => void;
   onFairness: () => void;
   buyBar: ReactNode;
   /** The rip covers the page: the box stops following the tilt. */
@@ -366,7 +346,7 @@ function PackContent({
       </div>
 
       <div className="pk-col pk-col-pool">
-        <VolatilityPanel detail={detail} level={level} onChange={onLevel} onOpen={onVolatility} />
+        <OddsPanel detail={detail} />
 
         {/* Every bottle in the pack */}
         <section className="pk-pool" aria-label="Every item">

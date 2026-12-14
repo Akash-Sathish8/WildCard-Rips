@@ -79,7 +79,10 @@ export function CollectionShelves<T extends ShelfEntry>({
                 <span className="spinner shelves-spinner" role="status" aria-label="Loading" />
               ) : pulls.length === 0 ? (
                 empty ?? <div className="shelves-empty">
-                  <p className="t-subheadline">Your {noun.many} live here.</p>
+                  <div>
+                    <p className="t-subheadline">Your {noun.many} live here.</p>
+                    <p className="t-footnote tertiary">Keep one from a rip and it lands on this shelf.</p>
+                  </div>
                   {/* The next step, not a dead end. */}
                   <SecondaryButton compact onClick={() => navigate('/packs')}>
                     Rip a pack

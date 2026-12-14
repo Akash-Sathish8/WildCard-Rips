@@ -28,12 +28,13 @@ export default function SignedOutProfile() {
         >
           How it works
         </button>
-        <a href={LINKS.terms} target="_blank" rel="noopener noreferrer">
+        <a href={LINKS.terms}>
           Terms
         </a>
-        <a href={LINKS.privacy} target="_blank" rel="noopener noreferrer">
+        <a href={LINKS.privacy}>
           Privacy Policy
         </a>
+        <a href={LINKS.support}>Help</a>
       </nav>
       <Sheet open={showHowItWorks} onClose={close} label="How it works" detent="large" className="profile-how-sheet-panel">
         <div className="profile-how-sheet">

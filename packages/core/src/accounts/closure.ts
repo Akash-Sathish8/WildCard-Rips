@@ -5,7 +5,7 @@ import { DomainError } from '../errors';
 import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
 import { postBalanceForfeited } from '../ledger/operations';
 import type { Cents } from '../money';
-import { withdrawableFrom } from '../payments/withdrawals';
+import { MIN_WITHDRAWAL_CENTS, withdrawableFrom } from '../payments/withdrawals';
 
 export interface ForfeitedHoldings {
   cents: Cents;
@@ -65,7 +65,7 @@ export async function deletionPreview(db: DbOrTx, userId: string): Promise<Delet
  * are theirs. Lock order matches sell-back: user cash row -> pull rows -> item rows -> system rows.
  *
  * Refused while a withdrawal is still to be paid, and (with withdrawals on) while the user could
- * withdraw money (they withdraw first). With an expectation, refused with BALANCE_CHANGED when the
+ * withdraw $10 or more (they withdraw first; less than that is given up with the rest). With an expectation, refused with BALANCE_CHANGED when the
  * balance or bottle count differs from what the user confirmed. Checked under the locks, so what
  * is forfeited is exactly what was shown.
  *
@@ -94,7 +94,9 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
   if (expect.withdrawalsEnabled) {
     const [u] = await tx.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
     const withdrawable = withdrawableFrom(available, u?.unplayed ?? 0n);
-    if (withdrawable > 0n) {
+    // Under the $10 minimum (Whop's own floor for a bank payout) it can't be withdrawn: the
+    // confirmation warns, and deleting gives it up (Akash, 2026-12-13).
+    if (withdrawable >= MIN_WITHDRAWAL_CENTS) {
       throw new DomainError('WITHDRAW_FIRST', 'Withdraw your balance first, then delete your account.', { withdrawableCents: withdrawable.toString() });
     }
   }

@@ -1230,3 +1230,20 @@
 .pk-carousel-arrow:focus-visible {
   outline-offset: -4px;
 }
+
+/* The signed-out line under the title: what this is, in Akash's words (first-timer-01). */
+.pk-tagline {
+  position: relative;
+  z-index: 1;
+  margin: -4px 0 12px;
+  font-size: var(--text-subheadline);
+  line-height: var(--lh-subheadline);
+  color: var(--text-secondary);
+}
+
+/* Wide screens: the name, price and View pack stand under the focused pack, which starts at the left (desktop-12). */
+@media (min-width: 768px) {
+  .pk-shelf-page:not([data-landscape]) .pk-shelf-row .pk-xfade-head {
+    transform: translateX(var(--pk-focus-x, 0px));
+  }
+}

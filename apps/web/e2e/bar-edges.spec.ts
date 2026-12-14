@@ -7,7 +7,7 @@
  *    it, so the bar edges are real elements now (checked in the simulator's Safari; a test
  *    browser has no status bar, so here: they are elements, and solid).
  *  - iphone-05: a pack page's text read through the bar behind its back button.
- *  - first-timer-06: the Volatility sheet's note sat half under the pinned Apply button with
+ *  - first-timer-06: a sheet's last line sat half under its pinned button with
  *    nothing to say the sheet scrolls.
  *  - sizes-05: "ml" alone on a line in a pool row at 320 wide.
  */
@@ -132,9 +132,12 @@ for (const size of [
 test.describe('sheets', () => {
   test.use({ viewport: { width: 375, height: 548 } });
 
-  test('a pinned button over more to scroll: the content fades into it, and not at the end', async ({ page }) => {
-    await page.goto('/packs/minis');
-    await page.getByRole('button', { name: /^Volatility, /i }).first().click();
+  test('a pinned button over more to scroll: the content fades into it, and not at the end', async ({ page, context }) => {
+    const user = createUser({ tag: 'fade' });
+    await deposit(user, 30);
+    await ripPack(user, 'minis');
+    await signIn(context, user);
+    await page.goto('/collection?sheet=item');
     const sheet = page.getByRole('dialog').last();
     const cta = sheet.locator('.sheet-cta');
     await expect(cta).toBeVisible();

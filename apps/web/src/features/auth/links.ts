@@ -3,4 +3,5 @@ export const LINKS = {
   site: 'https://ripwildcard.com',
   terms: 'https://ripwildcard.com/terms',
   privacy: 'https://ripwildcard.com/privacy',
+  support: 'https://ripwildcard.com/support',
 } as const;

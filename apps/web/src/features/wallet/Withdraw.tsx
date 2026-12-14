@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
-import { cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
+import { MIN_WITHDRAWAL, cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
 import { BankIcon } from './icons';
 import { openHosted } from './ui';
 import { Alert } from '../profile/DeleteAccount';
@@ -19,7 +19,6 @@ import type { BankDetails, InstantPayouts, PayoutSpeed, WithdrawalQuote } from '
 import { withdrawalExpected } from '../../lib/withdrawals';
 import './wallet.css';
 
-const MIN_WITHDRAWAL: Cents = 1_000n;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 

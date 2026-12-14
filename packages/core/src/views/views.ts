@@ -236,24 +236,30 @@ function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): { rarity: Rarity
  * For Him and For Her don't show the same unisex bottles side by side.
  * `elsewhere` holds the titles found on the category's other shelves.
  *
- * Bottles whose chance rounds to nothing are left out while enough others remain.
+ * Bottles rarer than 1 in SHOWCASE_ODDS are left out.
  *
  * "One per product" is by the name a player reads (`nameOf`: brand and name, without the size or
  * concentration): two sizes of one fragrance are two titles but showed as the same name twice
  * (12/12 user test: "Acqua Di Gio Profondo" listed twice under Deuce). The most valuable one stays.
  */
+/** The longest odds a showcased bottle may have: 1 in this many rips. */
+export const SHOWCASE_ODDS = 10_000;
+
 export function showcase(
   pool: PoolRow[],
   elsewhere: ReadonlySet<string> = new Set(),
   count = 3,
   nameOf: (row: PoolRow) => string = (row) => row.title,
 ): PoolRow[] {
-  // Only bottles with a chance a player would be shown: one whose Classic odds round to nothing
-  // (under 1 in a million) is in the pool, but the shelf doesn't lead with it (12/12 user test,
-  // bottles-07: the box showed bottles listed at 0).
+  // Only bottles a player has a real shot at: 1 in 10,000 or better at the standard odds, counting
+  // every copy of the product. A long shot is in the pool, but the shelf doesn't sell it (Akash,
+  // 13 Dec 2026: the $15 and $25 packs led with bottles at 1 in 200,000 to 1 in 1,000,000). Fewer
+  // than `count` qualify: fewer are shown. None (a pool of long shots): the most valuable, as before.
   const total = pool.reduce((n, row) => n + row.weight, 0);
-  const pullable = pool.filter((row) => row.weight * 1_000_000 >= total);
-  const from = pullable.length >= count ? pullable : pool;
+  const weightOf = new Map<string, number>();
+  for (const row of pool) weightOf.set(nameOf(row), (weightOf.get(nameOf(row)) ?? 0) + row.weight);
+  const pullable = pool.filter((row) => (weightOf.get(nameOf(row)) ?? 0) * SHOWCASE_ODDS >= total);
+  const from = pullable.length > 0 ? pullable : pool;
   const byValue = [...from].sort((a, b) => ((b.fmvCents ?? 0n) > (a.fmvCents ?? 0n) ? 1 : (b.fmvCents ?? 0n) < (a.fmvCents ?? 0n) ? -1 : 0));
   const own: PoolRow[] = [];
   const shared: PoolRow[] = [];

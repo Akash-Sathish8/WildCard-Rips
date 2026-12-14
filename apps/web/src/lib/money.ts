@@ -5,6 +5,8 @@
 export type Cents = bigint;
 
 export const MIN_DEPOSIT: Cents = 1_000n;
+/** The smallest withdrawal (core MIN_WITHDRAWAL_CENTS; also Whop's floor for a bank payout). */
+export const MIN_WITHDRAWAL: Cents = 1_000n;
 export const MAX_DEPOSIT: Cents = 250_000n; // $2,500, the server's MAX_DEPOSIT_CENTS
 
 /** From the API's string form. Throws on anything but an integer. */

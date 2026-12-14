@@ -5,7 +5,8 @@
  *
  * As a page it draws the form and Save, pinned above the tab bar on phones; the profile route supplies
  * the "Username" navigation bar and its back button. In the collection's sheet it adds its own bar
- * with Cancel (`UsernameEditorInSheet`).
+ * with Cancel (`UsernameEditorInSheet`). The sheet is "Share your shelves": it says where the shelves
+ * will be and, on Save, makes them public (12 Dec 2026 user test, new-player-14).
  */
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../api/client';
@@ -58,6 +59,7 @@ export function UsernameEditor({ onDone }: UsernameEditorProps) {
     try {
       const res = await api.setUsername(normalizeUsername(name));
       app.updateUser(res.user);
+      if (inSheet && !res.user.collectionPublic) app.updateUser((await api.setCollectionPublic(true)).user);
       onDone();
     } catch (err) {
       // USERNAME_TAKEN: "That username is taken." USERNAME_NOT_ALLOWED: "That username isn’t available."
@@ -101,6 +103,11 @@ export function UsernameEditor({ onDone }: UsernameEditorProps) {
             (problem ?? 'Use letters, numbers, underscores and periods.')
           )}
         </p>
+        {inSheet && (
+          <p className="cx-form-footer">
+            Your shelves will be at ripwildcard.com/u/{normalizeUsername(name) || '…'}
+          </p>
+        )}
       </div>
       <div className="cx-form-cta">
         <PrimaryButton type="submit" loading={working} disabled={!canSave}>

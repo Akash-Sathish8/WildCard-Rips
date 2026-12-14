@@ -1,5 +1,5 @@
 import { countOf, type Noun } from '../../lib/noun';
-import { formatMoney, type Cents } from '../../lib/money';
+import { MIN_WITHDRAWAL, formatMoney, type Cents } from '../../lib/money';
 import type { DeletionPreview } from '../../api/types';
 
 /**
@@ -20,12 +20,17 @@ export function deletionBlocker(p: DeletionPreview): string | null {
   const pending = p.pendingWithdrawals.reduce((sum, w) => sum + BigInt(w.amountCents), 0n);
   if (pending > 0n) return `Your ${formatMoney(pending)} withdrawal is on its way. Delete your account once it arrives.`;
   const withdrawable = BigInt(p.withdrawableCents);
-  if (p.withdrawalsEnabled && withdrawable > 0n) return `Withdraw your ${formatMoney(withdrawable)} first, then delete your account.`;
+  if (p.withdrawalsEnabled && withdrawable >= MIN_WITHDRAWAL) return `Withdraw your ${formatMoney(withdrawable)} first, then delete your account.`;
   return null;
 }
 
 /** The confirmation text for a fresh preview. */
-export const deletionMessage = (p: DeletionPreview, noun: Noun): string => deleteAccountMessage(BigInt(p.balanceCents), p.items, noun, p.shippingItems);
+export function deletionMessage(p: DeletionPreview, noun: Noun): string {
+  const message = deleteAccountMessage(BigInt(p.balanceCents), p.items, noun, p.shippingItems);
+  const withdrawable = BigInt(p.withdrawableCents);
+  // Under the $10 minimum it can't be withdrawn, so say why it's lost (the server lets this through).
+  return p.withdrawalsEnabled && withdrawable > 0n && withdrawable < MIN_WITHDRAWAL ? `Withdrawals start at ${formatMoney(MIN_WITHDRAWAL)}, so your ${formatMoney(withdrawable)} can't be withdrawn. ${message}` : message;
+}
 
 /** What DELETE /me sends back: exactly what the confirmation showed. */
 export const deletionExpectation = (p: DeletionPreview) => ({ expectedBalanceCents: p.balanceCents, expectedItems: p.items });

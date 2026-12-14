@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PackSummary } from '../api/types';
 import { changeLook, currentLook, isVanity, type Look } from '../lib/look';
@@ -291,6 +291,7 @@ function MainTabs() {
           <Route path="/packs" element={<PacksView />} />
           <Route path="/packs/:slug" element={<PackDetailView />} />
           <Route path="/collection" element={<CollectionRoute />} />
+          <Route path="/u/:name" element={<CollectorLink />} />
           <Route
             path="/wallet"
             element={
@@ -309,4 +310,10 @@ function MainTabs() {
       <div className="edge-bottom" aria-hidden="true" />
     </div>
   );
+}
+
+/** A shared shelves link, ripwildcard.com/u/<name>: that collector's shelves on Collection. */
+function CollectorLink() {
+  const { name = '' } = useParams();
+  return <Navigate to={`/collection?collector=${encodeURIComponent(name)}`} replace />;
 }

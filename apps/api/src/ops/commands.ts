@@ -132,7 +132,7 @@ import { setUsername } from '../community';
 import type { Env } from '../env';
 import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
-import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, upsertDemoAccount } from '../demo';
+import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, upsertDemoAccount } from '../demo';
 
 export interface OpsIO {
   out: (...parts: unknown[]) => void;
@@ -821,6 +821,12 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 2, 'demo:add <login> <password>  (makes the demo account, or resets its password)');
       const { user, created } = await upsertDemoAccount(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
       io.out(`${created ? 'Created' : 'Reset'} demo account ${args[0]!.toLowerCase()} (${user.email}). It signs in with that login and password, no code.`);
+    },
+
+    async 'demo:fund'(args) {
+      need(args, 2, 'demo:fund <login> <dollars>  (adds play money on top of the balance)');
+      const { user, balance } = await fundDemoAccount(ctx, await adminActor(), args[0]!, parseUsd(args[1]!));
+      io.out(`Added ${usd(parseUsd(args[1]!))} of play money to ${user.email}. Balance now ${usd(balance)}.`);
     },
 
     async 'demo:list'() {

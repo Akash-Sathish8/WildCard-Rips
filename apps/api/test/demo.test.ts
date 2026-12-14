@@ -4,20 +4,24 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
+import { activatePack, addToPool, categoryFlag, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CategoryPlugin, type CoreContext } from '@rip/core';
 import { buildApp } from '../src/app';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
 import { fakePayments, headerGeoProvider } from '../src/providers';
-import { buildRegistry } from '../src/registry';
+import { buildRegistry, INSTALLED_CATEGORIES } from '../src/registry';
 import { DEMO_BALANCE_CENTS, DEMO_EMAIL_DOMAIN } from '../src/demo';
 import { testIdentity } from './identity-keys';
 
 const handle = createTestDb();
 const clock = { now: new Date('2026-11-06T15:00:00.000Z') };
+// A category that is both closed (rippable: false) and switched off everywhere: only demo accounts see and open it.
+const CLOSED = 'closedscents';
+const fragrances = INSTALLED_CATEGORIES.find((c) => c.id === 'fragrances')!;
+const closedCategory = { ...fragrances, id: CLOSED, plugin: (env: object) => ({ ...(fragrances.plugin(env) as CategoryPlugin), id: CLOSED, displayName: 'Closed Scents', rippable: false }) };
 const ctx: CoreContext = {
   db: handle.db,
-  registry: buildRegistry({}),
+  registry: buildRegistry({}, [...INSTALLED_CATEGORIES, closedCategory]),
   seedKey: randomBytes(32),
   alerts: { send() {} },
   now: () => clock.now,
@@ -28,6 +32,7 @@ const LOGIN = 'demoTester';
 const PASSWORD = 'demo-password-123';
 let app: FastifyInstance;
 let packId: string;
+let closedPackId: string;
 const out: string[] = [];
 
 beforeAll(async () => {
@@ -69,6 +74,28 @@ beforeAll(async () => {
   await addToPool(ctx, actor, pack.id, ids.map((itemId) => ({ itemId, weight: 1 })));
   await activatePack(ctx, actor, pack.id);
   packId = pack.id;
+
+  const closedIds: string[] = [];
+  for (const [i, guide] of [1500, 2600, 9000].entries()) {
+    const { item } = await intakeItem(ctx, actor, {
+      categoryId: CLOSED,
+      title: `Closed Scent ${i} EDP 100 ml`,
+      attributes: {
+        brand: 'Closed House', name: `Scent ${i}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100,
+        family: 'woody', discontinued: false, guideValueCents: String(guide),
+      },
+      costBasisCents: BigInt(guide) * 8n / 10n,
+    });
+    closedIds.push(item.id);
+  }
+  const closed = await createPack(ctx, actor, {
+    slug: 'closed-test', name: 'Closed Test Pack', categoryId: CLOSED, tier: 'starter', priceCents: 2_000n,
+    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 1_000_000,
+  });
+  await addToPool(ctx, actor, closed.id, closedIds.map((itemId) => ({ itemId, weight: 1 })));
+  await activatePack(ctx, actor, closed.id);
+  closedPackId = closed.id;
+  await handle.db.insert(schema.featureFlags).values({ flag: categoryFlag(CLOSED), region: '*', enabled: false });
 
   await handle.db.insert(schema.users).values({ email: 'admin@rip.local', role: 'admin' });
   // Made the way ops makes it in production.
@@ -144,6 +171,72 @@ describe('demo accounts', () => {
     const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(t, 'demo-sell-buy-01'), payload: {} });
     const sell = await app.inject({ method: 'POST', url: `/pulls/${buy.json().pull.id}/sell`, headers: auth(t, 'demo-sell-0000001'), payload: {} });
     expect(sell.statusCode, sell.body).toBe(200);
+  });
+
+  it('ops demo:fund adds play money on top of the balance, and only to demo accounts', async () => {
+    const ops = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, 'admin@rip.local');
+    const t = await token();
+    const before = BigInt((await app.inject({ method: 'GET', url: '/wallet', headers: auth(t) })).json().balanceCents);
+    await ops['demo:fund']!([LOGIN, '1,000,000']);
+    expect(out.at(-1)).toContain('Added $1000000.00 of play money');
+    const after = await app.inject({ method: 'GET', url: '/wallet', headers: auth(t) });
+    expect(BigInt(after.json().balanceCents)).toBe(before + 100_000_000n);
+    // The refill only tops up to $10,000: the extra stays after a rip.
+    await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(t, 'demo-fund-buy-0001'), payload: {} });
+    const spent = await app.inject({ method: 'GET', url: '/wallet', headers: auth(t) });
+    expect(BigInt(spent.json().balanceCents)).toBe(before + 100_000_000n - 500_000n);
+    await expect(ops['demo:fund']!(['nobody-here', '5'])).rejects.toThrow('No demo account');
+    await expect(ops['demo:fund']!([LOGIN, '0'])).rejects.toThrow('more than $0');
+    const [audit] = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'ops.demo_funded'));
+    expect(audit?.after).toEqual({ amountCents: '100000000' });
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], overdrawnUsers: [] });
+  });
+
+  it('sees and rips closed and hidden categories; nobody else sees them', async () => {
+    const visitor = await app.inject({ method: 'GET', url: '/categories', headers: { 'x-dev-region': 'US-NC' } });
+    expect(visitor.json().categories.map((c: { id: string }) => c.id)).not.toContain(CLOSED);
+    const visitorPack = await app.inject({ method: 'GET', url: `/packs/${closedPackId}`, headers: { 'x-dev-region': 'US-NC' } });
+    expect(visitorPack.statusCode).toBe(404);
+
+    const t = await token();
+    const cats = await app.inject({ method: 'GET', url: '/categories', headers: { authorization: `Bearer ${t}`, 'x-dev-region': 'US-NC' } });
+    const all = cats.json().categories as Array<{ id: string; rippable: boolean }>;
+    expect(all.find((c) => c.id === CLOSED)).toMatchObject({ rippable: true });
+    expect(all.every((c) => c.rippable)).toBe(true);
+    const packs = await app.inject({ method: 'GET', url: '/packs', headers: { authorization: `Bearer ${t}`, 'x-dev-region': 'US-NC' } });
+    expect(packs.json().packs.map((p: { id: string }) => p.id)).toContain(closedPackId);
+
+    const buy = await app.inject({ method: 'POST', url: `/packs/${closedPackId}/purchase`, headers: auth(t, 'demo-closed-buy-01'), payload: {} });
+    expect(buy.statusCode, buy.body).toBe(200);
+    const sell = await app.inject({ method: 'POST', url: `/pulls/${buy.json().pull.id}/sell`, headers: auth(t, 'demo-closed-sell-1'), payload: {} });
+    expect(sell.statusCode, sell.body).toBe(200);
+  });
+
+  it('marks its pack sales, intakes and sell-backs as demo in the ledger', async () => {
+    const txs = await handle.db.select().from(schema.ledgerTransactions);
+    const byKind = (kind: string) => txs.filter((t) => t.kind === kind);
+    for (const kind of ['pack_purchase', 'buyback']) {
+      expect(byKind(kind).length, kind).toBeGreaterThan(0);
+      for (const t of byKind(kind)) expect(t.metadata, kind).toMatchObject({ demo: true });
+    }
+    // Stock intake by the house (before any demo rip) is not demo; a demo rip's copy is.
+    const intakes = byKind('inventory_intake');
+    expect(intakes.some((t) => t.metadata.demo === true)).toBe(true);
+    expect(intakes.some((t) => t.metadata.demo === undefined)).toBe(true);
+  });
+
+  it('keeps its collection private, even one made public before', async () => {
+    const t = await token();
+    const named = await app.inject({ method: 'PUT', url: '/me/username', headers: auth(t), payload: { username: 'demoshowcase' } });
+    expect(named.statusCode, named.body).toBe(200);
+    const pub = await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(t), payload: { public: true } });
+    expect(pub.statusCode).toBe(403);
+    expect(pub.json().error.code).toBe('FORBIDDEN');
+    expect((await app.inject({ method: 'PUT', url: '/me/collection/visibility', headers: auth(t), payload: { public: false } })).statusCode).toBe(200);
+
+    await handle.db.update(schema.users).set({ collectionPublic: true }).where(eq(schema.users.username, 'demoshowcase'));
+    const seen = await app.inject({ method: 'GET', url: '/users/demoshowcase/collection', headers: { 'x-dev-region': 'US-NC' } });
+    expect(seen.statusCode).toBe(404);
   });
 
   it('is locked out of everything that moves real money or bottles, or ends the account', async () => {

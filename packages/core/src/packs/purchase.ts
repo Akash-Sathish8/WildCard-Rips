@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
+import { isDemoAccount } from '../accounts/demo';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
@@ -51,12 +52,13 @@ class EvOutOfBand extends Error {
  * -> system ledger rows (in account-code order).
  */
 export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Promise<PurchaseResult> {
-  const [packMeta] = await ctx.db
-    .select({ categoryId: schema.packs.categoryId })
-    .from(schema.packs)
-    .where(eq(schema.packs.id, input.packId));
+  const [[packMeta], demo] = await Promise.all([
+    ctx.db.select({ categoryId: schema.packs.categoryId }).from(schema.packs).where(eq(schema.packs.id, input.packId)),
+    isDemoAccount(ctx.db, input.userId),
+  ]);
   if (!packMeta) throw new DomainError('NOT_FOUND', 'Pack not found');
-  if (ctx.registry.has(packMeta.categoryId) && ctx.registry.get(packMeta.categoryId).rippable === false) {
+  // Demo accounts (play money) may open closed categories too.
+  if (!demo && ctx.registry.has(packMeta.categoryId) && ctx.registry.get(packMeta.categoryId).rippable === false) {
     throw new DomainError('PACK_UNAVAILABLE', 'Not available yet', { categoryId: packMeta.categoryId });
   }
   await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId, userId: input.userId });
@@ -133,7 +135,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           // new unit of the same product (we drop ship), booked into inventory and straight out again.
           const copy = await copyItem(tx, chosen.itemId, { status: 'owned', ownerUserId: input.userId }, now);
           if (!copy) throw new Error('integrity: selected item was not available');
-          await postInventoryIntake(tx, { itemId: copy.id, cost: copy.costBasisCents });
+          await postInventoryIntake(tx, { itemId: copy.id, cost: copy.costBasisCents, demo });
 
           // The pool is stored once and shared by every pull drawn from it (see schema.poolSnapshots).
           const snap = poolSnapshotKey(result.snapshot);
@@ -150,6 +152,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             itemId: copy.id,
             price: pack.priceCents,
             itemCost: copy.costBasisCents,
+            demo,
           });
 
           await tx.insert(schema.pulls).values({

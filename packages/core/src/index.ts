@@ -30,6 +30,7 @@ export * from './buyback/actions';
 export * from './inventory/items';
 export * from './accounts/closure';
 export * from './accounts/holds';
+export * from './accounts/demo';
 export * from './pricing/pricing';
 export * from './pricing/feed';
 export * from './pricing/skuFeed';

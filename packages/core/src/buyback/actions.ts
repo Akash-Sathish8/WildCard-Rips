@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
+import { isDemoAccount } from '../accounts/demo';
 import type { BuybackPolicy } from '../categories/plugin';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { inTransaction, type CoreContext } from '../context';
@@ -69,7 +70,7 @@ export async function sellBack(ctx: CoreContext, input: SellBackInput): Promise<
           throw new Error(`integrity: item ${pull.itemId} is not owned by the seller`);
         }
 
-        await postBuyback(tx, { pullId: pull.id, userId: input.userId, itemId: item.id, amount: offer.cents });
+        await postBuyback(tx, { pullId: pull.id, userId: input.userId, itemId: item.id, amount: offer.cents, demo: await isDemoAccount(tx, input.userId) });
         await tx
           .update(schema.items)
           .set({ status: 'available', ownerUserId: null, costBasisCents: offer.cents, updatedAt: now })

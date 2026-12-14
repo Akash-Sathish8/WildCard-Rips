@@ -1,5 +1,6 @@
 import { schema, type DbOrTx } from '@rip/db';
 import { eq } from 'drizzle-orm';
+import { DEMO_ACCOUNT_FLAG } from '../accounts/demo';
 import type { CategoryPlugin } from '../categories/plugin';
 import type { CoreContext } from '../context';
 import { DomainError } from '../errors';
@@ -121,6 +122,8 @@ export function categoryEnabled(
   viewer: ViewerFlags = NO_VIEWER,
 ): boolean {
   if (region && isRegionListed(plugin.restrictedRegions ?? [], region)) return false;
+  // A demo account (play money) sees every category, hidden ones included.
+  if (viewer.overrides.get(DEMO_ACCOUNT_FLAG) === true) return true;
   return featureEnabled(categoryFlag(plugin.id), flags, region, viewer, true);
 }
 

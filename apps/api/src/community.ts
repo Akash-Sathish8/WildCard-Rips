@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { DomainError, getVault, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
+import { DomainError, getVault, isDemoAccount, isUniqueViolation, writeAudit, type CoreContext } from '@rip/core';
 import type { UserRow } from './auth';
 
 /** 3 to 20 of a-z, 0-9, "_" and ".", with no dot at either end and no two dots in a row. */
@@ -59,6 +59,10 @@ export async function setCollectionVisibility(ctx: CoreContext, user: UserRow, i
   if (isPublic && !user.username) {
     throw new DomainError('INVALID_STATE', 'Choose a username first.', { field: 'username' });
   }
+  // A demo account's wins are play money: never shown to anyone as if they were real.
+  if (isPublic && (await isDemoAccount(ctx.db, user.id))) {
+    throw new DomainError('FORBIDDEN', 'Demo account collections stay private.', { demo: true });
+  }
   const [row] = await ctx.db.update(schema.users).set({ collectionPublic: isPublic }).where(eq(schema.users.id, user.id)).returning();
   return row!;
 }
@@ -80,7 +84,10 @@ async function findByUsername(ctx: CoreContext, raw: string) {
  */
 export async function publicCollection(ctx: CoreContext, raw: string) {
   const owner = await findByUsername(ctx, raw);
-  if (!owner?.collectionPublic) throw new DomainError('NOT_FOUND', 'No public collection with that username.');
+  // Demo accounts look like an unknown name, even if they were made public before this rule.
+  if (!owner?.collectionPublic || (await isDemoAccount(ctx.db, owner.id))) {
+    throw new DomainError('NOT_FOUND', 'No public collection with that username.');
+  }
   const vault = await getVault(ctx, owner.id);
   return {
     username: owner.username!,

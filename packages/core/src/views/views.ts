@@ -4,6 +4,7 @@
  */
 import { and, desc, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
+import { isDemoAccount } from '../accounts/demo';
 import { buybackOfferAt } from '../buyback/policy';
 import { categoryManifest, itemDisplay } from '../categories/manifest';
 import type { BuybackPolicy, CategoryManifest, ItemDisplay, ItemPresentation } from '../categories/plugin';
@@ -342,9 +343,10 @@ async function loadPools(db: DbOrTx, packIds: string[]): Promise<Map<string, Poo
   return byPack;
 }
 
-/** Manifests of the categories enabled in `region`, in registration order. */
+/** Manifests of the categories enabled in `region`, in registration order. A demo account may rip every one. */
 export async function listCategories(ctx: CoreContext, region: string | null, userId?: string | null): Promise<CategoryManifest[]> {
-  return (await enabledCategoriesFor(ctx, region, userId)).map((p) => categoryManifest(p));
+  const [enabled, demo] = await Promise.all([enabledCategoriesFor(ctx, region, userId), userId ? isDemoAccount(ctx.db, userId) : false]);
+  return enabled.map((p) => (demo ? { ...categoryManifest(p), rippable: true } : categoryManifest(p)));
 }
 
 /** Packs on sale (or paused) for categories enabled in `region`. */

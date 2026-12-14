@@ -3,6 +3,7 @@
  * Nothing else in the codebase should call postTransaction directly.
  */
 import type { Tx } from '@rip/db';
+import { demoTag } from '../accounts/demo';
 import type { Cents } from '../money';
 import {
   credit,
@@ -32,14 +33,14 @@ export function postDepositSettled(
 /** Inventory acquired, funded by platform capital. Zero-cost items post nothing. */
 export async function postInventoryIntake(
   tx: Tx,
-  p: { itemId: string; cost: Cents },
+  p: { itemId: string; cost: Cents; demo?: boolean },
 ): Promise<PostedTransaction | null> {
   if (p.cost === 0n) return null;
   return postTransaction(tx, {
     kind: 'inventory_intake',
     idempotencyKey: `intake:${p.itemId}`,
     description: 'Inventory intake',
-    metadata: { itemId: p.itemId },
+    metadata: { itemId: p.itemId, ...demoTag(p.demo) },
     lines: [debit(sys('inventory'), p.cost), credit(sys('platform_capital'), p.cost)],
   });
 }
@@ -50,7 +51,7 @@ export async function postInventoryIntake(
  */
 export function postPackSale(
   tx: Tx,
-  p: { pullId: string; userId: string; packId: string; itemId: string; price: Cents; itemCost: Cents },
+  p: { pullId: string; userId: string; packId: string; itemId: string; price: Cents; itemCost: Cents; demo?: boolean },
 ): Promise<PostedTransaction> {
   const lines = [debit(userCashAccountCode(p.userId), p.price), credit(sys('platform_revenue'), p.price)];
   if (p.itemCost > 0n) {
@@ -60,7 +61,7 @@ export function postPackSale(
     kind: 'pack_purchase',
     idempotencyKey: `pull:${p.pullId}`,
     description: 'Pack purchase',
-    metadata: { pullId: p.pullId, packId: p.packId, itemId: p.itemId },
+    metadata: { pullId: p.pullId, packId: p.packId, itemId: p.itemId, ...demoTag(p.demo) },
     lines,
   });
 }
@@ -68,13 +69,13 @@ export function postPackSale(
 /** Platform buys an item back: it re-enters inventory at the price paid. */
 export function postBuyback(
   tx: Tx,
-  p: { pullId: string; userId: string; itemId: string; amount: Cents },
+  p: { pullId: string; userId: string; itemId: string; amount: Cents; demo?: boolean },
 ): Promise<PostedTransaction> {
   return postTransaction(tx, {
     kind: 'buyback',
     idempotencyKey: `buyback:${p.pullId}`,
     description: 'Sell-back',
-    metadata: { pullId: p.pullId, itemId: p.itemId },
+    metadata: { pullId: p.pullId, itemId: p.itemId, ...demoTag(p.demo) },
     lines: [debit(sys('inventory'), p.amount), credit(userCashAccountCode(p.userId), p.amount)],
   });
 }

@@ -9,14 +9,16 @@
  * `<name>@demo.ripwildcard.com` (the domain has no mailbox, and nothing is ever sent to it).
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
 import { schema, type DbOrTx } from '@rip/db';
 import {
+  DEMO_ACCOUNT_FLAG,
   DomainError,
   ensureUserCashAccount,
   getUserCashBalance,
   inTransaction,
+  isDemoAccount,
   lockUserCash,
   postDemoFunding,
   systemAccountCode,
@@ -28,7 +30,7 @@ import {
 import { openSession, PASSWORD_MIN, type SessionMeta, type UserRow } from './auth';
 import { TERMS_VERSION } from './terms';
 
-export const DEMO_FLAG = 'demo_account';
+export const DEMO_FLAG = DEMO_ACCOUNT_FLAG;
 export const DEMO_EMAIL_DOMAIN = 'demo.ripwildcard.com';
 /** The balance is topped back up to this whenever it is below it. */
 export const DEMO_BALANCE_CENTS = 1_000_000n; // $10,000
@@ -46,13 +48,7 @@ export function normalizeDemoLogin(raw: string): string {
 
 export const demoEmail = (login: string) => `${normalizeDemoLogin(login)}@${DEMO_EMAIL_DOMAIN}`;
 
-export async function isDemoUser(db: DbOrTx, userId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ enabled: schema.featureFlagUsers.enabled })
-    .from(schema.featureFlagUsers)
-    .where(and(eq(schema.featureFlagUsers.flag, DEMO_FLAG), eq(schema.featureFlagUsers.userId, userId)));
-  return row?.enabled === true;
-}
+export const isDemoUser = (db: DbOrTx, userId: string): Promise<boolean> => isDemoAccount(db, userId);
 
 /** Refused for demo accounts: what would move real money or real bottles, or end the account. */
 export function demoLocked(): DomainError {
@@ -161,4 +157,22 @@ export async function upsertDemoAccount(
   });
   await topUpDemo(ctx, result.user.id);
   return result;
+}
+
+/**
+ * Add `amount` of play money on top of the balance (`ops demo:fund`). The refill only tops up to
+ * DEMO_BALANCE_CENTS, so anything above it stays until it is spent. Demo accounts only.
+ */
+export async function fundDemoAccount(ctx: CoreContext, actor: Actor, rawLogin: string, amount: bigint): Promise<{ user: UserRow; balance: bigint }> {
+  if (amount <= 0n) throw new DomainError('VALIDATION', 'The amount must be more than $0.');
+  const email = demoEmail(rawLogin);
+  const [user] = await ctx.db.select().from(schema.users).where(eq(schema.users.email, email));
+  if (!user || user.deletedAt || !(await isDemoUser(ctx.db, user.id))) throw new DomainError('NOT_FOUND', `No demo account ${rawLogin}`);
+  await inTransaction(ctx.db, async (tx) => {
+    await ensureDemoFundingAccount(tx);
+    await lockUserCash(tx, user.id);
+    await postDemoFunding(tx, { userId: user.id, amount, seq: randomUUID() });
+    await writeAudit(tx, { actor, action: 'ops.demo_funded', entityType: 'user', entityId: user.id, after: { amountCents: amount.toString() } });
+  });
+  return { user, balance: await getUserCashBalance(ctx.db, user.id) };
 }

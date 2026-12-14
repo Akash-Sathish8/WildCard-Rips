@@ -75,7 +75,8 @@ describe('the scheduler (planSchedule)', async () => {
   });
 
   it('a skip cancels what has not started, moves loop stops, and never replays the past', () => {
-    const skipAt = 3.2;
+    // Mid-countdown (the blast is at 2.745).
+    const skipAt = 1.8;
     const skipped = cuesFor(buildTimeline({ ...base, rank: 3, skipAt }), FINISHES.steel, 3);
     const plan = planSchedule(asMap(cues), skipped, skipAt);
     // The blast never happens now.

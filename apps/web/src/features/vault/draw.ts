@@ -1,13 +1,17 @@
 /**
- * The vault's steel, drawn on canvas: VaultArt.swift (frame, interior, lip, door, mines, the W)
- * and the effects canvases of VaultEffects.swift (charge ring, flash ring, explosion, particles).
+ * The vault, drawn on canvas. Luxury (12/13): graphite and polished steel, one hairline of
+ * white-to-champagne light, black-ceramic charges with a single indicator, and a blast that is a
+ * white-hot flash, a hairline shockwave and graphite smoke. The sequence is the one it always was
+ * (VaultArt.swift / VaultEffects.swift): only the look changed.
+ *
  * Every function draws around the origin (the door's center) in points; the caller sets the
- * camera transform. Blurred glows that use a gradient go to their own canvases (the CSS blur
- * does them); single-colour ones use the canvas shadow.
+ * camera transform. Nothing soft is blurred per frame: glows are pre-rendered sprites
+ * (`softSprite`) drawn with `drawImage`, and the door's few glows use the canvas shadow only when
+ * the door is repainted (a handful of times per opening), never every frame.
  */
 import { strokeWildMark } from '../../art/wildMark';
 import { keyframes, SPRING_BOUNCY, SPRING_SNAPPY } from './curves';
-import { Brand, DANGER, EDGE, FINISHES, rgb, rgba, SeededRandom, VaultMetrics, type RGB, type VaultFinish } from './metrics';
+import { AMBER, Brand, DANGER, EDGE, FINISHES, rgb, rgba, SeededRandom, STEEL, VaultMetrics, type RGB, type VaultFinish } from './metrics';
 
 type Ctx = CanvasRenderingContext2D;
 type Stop = [RGB, number];
@@ -26,13 +30,6 @@ export function radial(ctx: Ctx, cx: number, cy: number, r0: number, r1: number,
     const r = r0 + (n === 1 ? 0 : (i / (n - 1)) * (r1 - r0));
     g.addColorStop(Math.min(1, Math.max(0, r / Math.max(r1, 0.0001))), rgba(c, a));
   });
-  return g;
-}
-
-function linearV(ctx: Ctx, y0: number, y1: number, top: RGB, bottom: RGB): CanvasGradient {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  g.addColorStop(0, rgba(top));
-  g.addColorStop(1, rgba(bottom));
   return g;
 }
 
@@ -68,6 +65,94 @@ function rrect(ctx: Ctx, x: number, y: number, w: number, h: number, r: number) 
   ctx.roundRect(x - w / 2, y - h / 2, w, h, r);
 }
 
+/** How many device pixels one unit of the current transform is (canvas shadows ignore the transform). */
+const deviceScale = (ctx: Ctx) => {
+  const m = ctx.getTransform();
+  return Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+};
+
+/** Polished steel across a shape: a light band high up, dark below (a chrome gradient). */
+function chrome(ctx: Ctx, y0: number, y1: number, hi: RGB = STEEL.hi, lo: RGB = STEEL.lo): CanvasGradient {
+  const g = ctx.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, rgba(hi));
+  g.addColorStop(0.42, rgba(mix(hi, lo, 0.35)));
+  g.addColorStop(0.55, rgba(lo));
+  g.addColorStop(1, rgba(mix(hi, lo, 0.6)));
+  return g;
+}
+
+const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+
+/**
+ * Brushed metal: a soft sheen that turns round the center (light at about ten and four o'clock),
+ * clipped to the current path by the caller.
+ */
+function brushed(ctx: Ctx, r: number, strength: number) {
+  const g = ctx.createConicGradient(rad(-60), 0, 0);
+  const W = (a: number) => rgba(C.white, a * strength);
+  const B = (a: number) => rgba(C.black, a * strength);
+  g.addColorStop(0, W(0.07));
+  g.addColorStop(0.12, B(0.05));
+  g.addColorStop(0.25, W(0.02));
+  g.addColorStop(0.38, B(0.08));
+  g.addColorStop(0.5, W(0.06));
+  g.addColorStop(0.62, B(0.05));
+  g.addColorStop(0.75, W(0.02));
+  g.addColorStop(0.88, B(0.08));
+  g.addColorStop(1, W(0.07));
+  ctx.fillStyle = g;
+  ctx.fillRect(-r, -r, r * 2, r * 2);
+}
+
+// MARK: - Sprites
+
+const sprites = new Map<string, HTMLCanvasElement>();
+const SPRITE = 96;
+
+/**
+ * A soft round light in one colour, drawn once and kept: the glows, the blast's fire and smoke,
+ * the reveal's bloom. `hard` keeps a bright core (fire); otherwise it falls off like a Gaussian.
+ */
+export function softSprite(color: RGB, hard = false): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${color.map((c) => c.toFixed(3)).join(',')}|${hard ? 1 : 0}`;
+  const hit = sprites.get(key);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = SPRITE;
+  c.height = SPRITE;
+  const x = c.getContext('2d');
+  if (!x) return null;
+  const h = SPRITE / 2;
+  const g = x.createRadialGradient(h, h, 0, h, h, h);
+  const stops: [number, number][] = hard
+    ? [[0, 1], [0.25, 0.85], [0.55, 0.32], [0.8, 0.08], [1, 0]]
+    : [[0, 1], [0.2, 0.72], [0.4, 0.36], [0.6, 0.13], [0.8, 0.03], [1, 0]];
+  for (const [at, a] of stops) g.addColorStop(at, rgba(color, a));
+  x.fillStyle = g;
+  x.fillRect(0, 0, SPRITE, SPRITE);
+  if (sprites.size > 48) sprites.clear();
+  sprites.set(key, c);
+  return c;
+}
+
+/** A sprite centred on (x, y) with radius r, at `alpha` (multiplied into the current alpha). */
+function blot(ctx: Ctx, img: HTMLCanvasElement | null, x: number, y: number, r: number, alpha: number) {
+  if (!img || alpha <= 0.002 || r <= 0) return;
+  const was = ctx.globalAlpha;
+  ctx.globalAlpha = was * Math.min(1, alpha);
+  ctx.drawImage(img, x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = was;
+}
+
+/** Makes every sprite the opening uses now, so none is made mid-blast. */
+export function warmSprites(tints: RGB[] = []) {
+  for (const c of [C.white, X.hot, X.warm, X.smoke, AMBER, Brand.lime, ...tints]) {
+    softSprite(c);
+    softSprite(c, true);
+  }
+}
+
 // MARK: - Guilloche
 
 const rosettes = new Map<string, Path2D>();
@@ -101,32 +186,30 @@ export function rosette(size: number, loops: number, layers: number, inner: numb
 // MARK: - Frame
 
 const C = {
-  frameA: rgb(0x1a2620),
-  frameB: rgb(0x0b110d),
-  hingeA: rgb(0x3a4a42),
-  hingeB: rgb(0x141c18),
-  interiorA: rgb(0x0c1210),
-  interiorB: rgb(0x020303),
+  interiorA: rgb(0x0b0b0c),
+  interiorB: rgb(0x010101),
   black: rgb(0x000000),
   white: rgb(0xffffff),
 };
 
-/** The tier's color washing over the stage behind the vault (TintWash). */
-export function drawWash(ctx: Ctx, d: number, amount: number, tint: RGB) {
-  if (amount <= 0) return;
-  const r = d * 2.2;
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.fillStyle = radial(ctx, 0, 0, d * 0.3, d * 2.1, [
-    [tint, 0.34 * amount],
-    [tint, 0.11 * amount],
-    [tint, 0],
-  ]);
-  ctx.fillRect(-r, -r, r * 2, r * 2);
-  ctx.restore();
+/**
+ * The tier's light washing over the stage behind the vault (TintWash), as a small sprite the
+ * caller scales up: it's a soft gradient, so 64 pixels of it look the same as a screenful.
+ * Drawn at full strength; the caller sets its opacity.
+ */
+export function drawWash(ctx: Ctx, px: number, tint: RGB) {
+  const h = px / 2;
+  ctx.clearRect(0, 0, px, px);
+  const g = ctx.createRadialGradient(h, h, 0, h, h, h);
+  g.addColorStop(0, rgba(tint, 0.3));
+  g.addColorStop(0.14, rgba(tint, 0.3));
+  g.addColorStop(0.55, rgba(tint, 0.1));
+  g.addColorStop(1, rgba(tint, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, px, px);
 }
 
-/** VaultFrameBody: engraved steel, its edge light, soot once the door's gone, and two hinges. */
+/** VaultFrameBody: engraved graphite, its hairlines, soot once the door's gone, and two hinges. */
 export function drawFrameBody(ctx: Ctx, d: number, hinges: number, scorch: number, reduced: boolean, base?: CanvasImageSource, finish: VaultFinish = FINISHES.steel) {
   const outer = d * VaultMetrics.frame;
   if (base) {
@@ -139,53 +222,73 @@ export function drawFrameBody(ctx: Ctx, d: number, hinges: number, scorch: numbe
     ctx.globalAlpha = scorch;
     circle(ctx, outer / 2);
     ctx.fillStyle = radial(ctx, 0, 0, d * 0.5, outer * 0.5, [
-      [C.black, 0.85],
-      [C.black, 0.5],
+      [C.black, 0.7],
+      [C.black, 0.35],
       [C.black, 0],
     ]);
     ctx.fill();
     ctx.restore();
   }
-  strokeBorder(ctx, outer, 1, rgba(finish.edge, Math.min(1, 0.12 * finish.edgeBoost)));
+  strokeBorder(ctx, outer, 1, rgba(finish.edge, Math.min(1, 0.16 * finish.edgeBoost)));
   ctx.save();
-  ctx.globalAlpha = Math.max(0, 0.35 - 0.2 * scorch);
-  strokeBorder(ctx, outer - d * 0.07, Math.max(1, d * 0.005), angular(ctx, EDGE));
+  ctx.globalAlpha = Math.max(0, 0.5 - 0.25 * scorch);
+  strokeBorder(ctx, outer - d * 0.07, Math.max(0.75, d * 0.0035), angular(ctx, finish.inlay ?? EDGE));
   ctx.restore();
 
-  // Hinges.
+  // Hinges: polished metal.
   for (const side of [-1, 1]) {
     const flung = reduced ? 0 : hinges;
     const opacity = 1 - hinges;
     if (opacity <= 0) continue;
-    const w = d * 0.075;
+    const w = d * 0.06;
     const h = d * 0.17;
     ctx.save();
     ctx.globalAlpha = opacity;
     ctx.translate(-outer / 2 + d * 0.01 - d * 0.45 * flung, side * d * 0.26 + side * d * 0.5 * flung);
     ctx.rotate(rad(side * 160 * flung));
-    rrect(ctx, 0, 0, w, h, d * 0.02);
-    ctx.fillStyle = linearV(ctx, -h / 2, h / 2, finish.hingeA, finish.hingeB);
+    rrect(ctx, 0, 0, w, h, d * 0.014);
+    const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+    g.addColorStop(0, rgba(finish.hingeB));
+    g.addColorStop(0.45, rgba(finish.hingeA));
+    g.addColorStop(1, rgba(finish.hingeB));
+    ctx.fillStyle = g;
     ctx.fill();
-    rrect(ctx, 0, 0, w - 1, h - 1, Math.max(0, d * 0.02 - 0.5));
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = rgba(C.white, 0.14);
+    rrect(ctx, 0, 0, w - 1, h - 1, Math.max(0, d * 0.014 - 0.5));
+    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = rgba(C.black, 0.5);
     ctx.stroke();
     ctx.restore();
   }
 }
 
-/** The frame's steel and engraving: everything about it that never changes. */
+/** The frame's graphite and engraving: everything about it that never changes. */
 export function drawFrameBase(ctx: Ctx, d: number, finish: VaultFinish = FINISHES.steel) {
   const outer = d * VaultMetrics.frame;
   circle(ctx, outer / 2);
-  const g = ctx.createRadialGradient(outer * (0.35 - 0.5), outer * (0.22 - 0.5), 0, outer * (0.35 - 0.5), outer * (0.22 - 0.5), outer * 0.75);
+  const g = ctx.createRadialGradient(outer * (0.35 - 0.5), outer * (0.22 - 0.5), 0, outer * (0.35 - 0.5), outer * (0.22 - 0.5), outer * 0.8);
   g.addColorStop(0, rgba(finish.frameA));
   g.addColorStop(1, rgba(finish.frameB));
   ctx.fillStyle = g;
   ctx.fill();
+  ctx.save();
+  circle(ctx, outer / 2);
+  ctx.clip();
+  brushed(ctx, outer / 2, 1);
+  ctx.restore();
   ctx.lineWidth = 0.5;
   ctx.strokeStyle = rgba(finish.engrave, finish.engraveAlpha);
   ctx.stroke(rosette(outer, 28, 4, 0.82, 0.06));
+  // A catch of light along the top of the frame's edge.
+  ctx.save();
+  circle(ctx, outer / 2 - 0.75);
+  ctx.lineWidth = 1.5;
+  const rim = ctx.createLinearGradient(0, -outer / 2, 0, outer / 2);
+  rim.addColorStop(0, rgba(C.white, 0.16));
+  rim.addColorStop(0.5, rgba(C.white, 0.02));
+  rim.addColorStop(1, rgba(C.white, 0.06));
+  ctx.strokeStyle = rim;
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** VaultInterior: black, with walls that recede, catching the tier's light. */
@@ -198,8 +301,8 @@ export function drawInterior(ctx: Ctx, d: number, light: number, tint: RGB) {
     [C.interiorB, 1],
   ]);
   ctx.fillRect(-d / 2, -d / 2, d, d);
-  const a = 0.03 + 0.1 * Math.min(light, 1);
-  for (let i = 1; i < 5; i++) strokeBorder(ctx, d * (1 - i * 0.18), 1, rgba(tint, a));
+  const a = 0.025 + 0.07 * Math.min(light, 1);
+  for (let i = 1; i < 5; i++) strokeBorder(ctx, d * (1 - i * 0.18), 0.75, rgba(tint, a));
   ctx.restore();
 }
 
@@ -210,13 +313,13 @@ export function drawLip(ctx: Ctx, d: number) {
     ctx.save();
     ctx.rotate(rad(VaultMetrics.boltAngle(i)));
     const w = d * 0.1;
-    const h = d * 0.062;
+    const h = d * 0.056;
     capsule(ctx, d * 0.545, 0, w, h);
-    ctx.fillStyle = rgba(C.black, 0.9);
+    ctx.fillStyle = rgba(C.black, 0.92);
     ctx.fill();
     capsule(ctx, d * 0.545, 0, w - 1, h - 1);
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = rgba(C.white, 0.08);
+    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = rgba(C.white, 0.07);
     ctx.stroke();
     ctx.restore();
   }
@@ -224,21 +327,12 @@ export function drawLip(ctx: Ctx, d: number) {
 
 // MARK: - Door
 
-const D = {
-  boltA: rgb(0xb7c7bf),
-  boltB: rgb(0x56665e),
-  faceA: rgb(0x1a2821),
-  faceB: rgb(0x09100c),
-  heat: rgb(0xff3b30),
-  dial: rgb(0x060a08),
-  hub: rgb(0x070b09),
-};
-
 export interface DoorState {
   /** How far each rim arc has swept (0…1). */
   arcs: [number, number, number];
+  /** 0 cool … 1 running warm (the countdown). The door is painted at both ends and crossfaded. */
   heat: number;
-  /** `lit` as a number (the hub glow). */
+  /** `lit` as a number (the hub's light). */
   lit: number;
   /** Seconds since `lit` last stepped up (the dial's index pops), or null. */
   popAge: number | null;
@@ -255,41 +349,55 @@ export function drawDoorBase(ctx: Ctx, d: number, finish: VaultFinish = FINISHES
     ctx.save();
     ctx.rotate(rad(VaultMetrics.boltAngle(i)));
     const w = d * 0.13;
-    const h = d * 0.046;
+    const h = d * 0.04;
     capsule(ctx, d * 0.5, 0, w, h);
-    ctx.fillStyle = linearV(ctx, -h / 2, h / 2, finish.boltA, finish.boltB);
+    ctx.fillStyle = chrome(ctx, -h / 2, h / 2, finish.boltA, finish.boltB);
     ctx.fill();
     capsule(ctx, d * 0.5, 0, w - 0.75, h - 0.75);
-    ctx.lineWidth = 0.75;
-    ctx.strokeStyle = rgba(C.white, 0.3);
+    ctx.lineWidth = 0.6;
+    ctx.strokeStyle = rgba(C.black, 0.45);
     ctx.stroke();
     ctx.restore();
   }
   circle(ctx, d / 2);
-  const g = ctx.createRadialGradient(d * (0.36 - 0.5), d * (0.28 - 0.5), 0, d * (0.36 - 0.5), d * (0.28 - 0.5), d * 0.62);
+  const g = ctx.createRadialGradient(d * (0.36 - 0.5), d * (0.28 - 0.5), 0, d * (0.36 - 0.5), d * (0.28 - 0.5), d * 0.7);
   g.addColorStop(0, rgba(finish.faceA));
   g.addColorStop(1, rgba(finish.faceB));
   ctx.fillStyle = g;
   ctx.fill();
-  ctx.lineWidth = 0.6;
-  // Steel keeps its exact engraving (0.09 on the door, a hair under the frame's).
+  ctx.save();
+  circle(ctx, d / 2);
+  ctx.clip();
+  brushed(ctx, d / 2, 1.2);
+  ctx.restore();
+  ctx.lineWidth = 0.5;
   ctx.strokeStyle = rgba(finish.engrave, finish.engraveAlpha * 0.9);
   ctx.stroke(rosette(d - d * 0.14, 14, 8, 0.5, 0.12));
   if (finish.guilloche) {
     // The better vaults are engraved twice: a finer band between the rim and the dial.
-    ctx.lineWidth = 0.45;
+    ctx.lineWidth = 0.4;
     ctx.strokeStyle = rgba(finish.engrave, finish.engraveAlpha * 0.8);
     ctx.stroke(rosette(d * 0.8, 36, 3, 0.86, 0.035));
   }
+  // The face's edge catches the light along the top.
+  const rim = ctx.createLinearGradient(0, -d / 2, 0, d / 2);
+  rim.addColorStop(0, rgba(C.white, 0.22));
+  rim.addColorStop(0.5, rgba(C.white, 0.03));
+  rim.addColorStop(1, rgba(C.white, 0.08));
+  strokeBorder(ctx, d, 1, rim);
 }
 
-/** The rim's three arcs (RimArcs), sharp. Each sweeps clockwise from twelve o'clock as it lights. */
-function rimArcs(ctx: Ctx, d: number, arcs: number[], width: number, colors: RGB[]) {
+/** The rim's three arcs (RimArcs): a hairline of light with a soft glow. Each sweeps clockwise from twelve. */
+function rimArcs(ctx: Ctx, d: number, arcs: number[], colors: RGB[], glow: RGB, alpha: number) {
+  if (alpha <= 0.002) return;
   const r = (d - d * 0.045) / 2;
-  const style = angular(ctx, colors, -Math.PI / 2);
+  ctx.save();
+  ctx.globalAlpha *= alpha;
   ctx.lineCap = 'round';
-  ctx.lineWidth = width;
-  ctx.strokeStyle = style;
+  ctx.lineWidth = Math.max(0.75, d * 0.0075);
+  ctx.strokeStyle = angular(ctx, colors, -Math.PI / 2);
+  ctx.shadowColor = rgba(glow, 0.75);
+  ctx.shadowBlur = d * 0.03 * deviceScale(ctx);
   for (let i = 0; i < 3; i++) {
     const span = (1 / 3 - 0.016) * arcs[i]!;
     if (span <= 0) continue;
@@ -298,190 +406,76 @@ function rimArcs(ctx: Ctx, d: number, arcs: number[], width: number, colors: RGB
     ctx.arc(0, 0, r, -Math.PI / 2 + from * TAU, -Math.PI / 2 + (from + span) * TAU);
     ctx.stroke();
   }
+  ctx.restore();
 }
 
 /**
- * The door, in the order VaultDoor stacks it. Its blurred glows sit between the plain layers
- * (a glow under the stroke that follows it, over the one before), so the door is drawn in
- * slices: plain, glow, plain, … `DOOR_LAYERS` lists them; the caller gives each its canvas.
+ * The whole door at one heat (0 cool, 1 warm): the face, the rim's light, the dial, the index,
+ * the handle and the hub. The caller paints it at both ends and fades between them, so the
+ * countdown's warming is an opacity change, not a repaint.
  */
-export type DoorLayer =
-  | { kind: 'plain'; paint: (ctx: Ctx, d: number, s: DoorState, base?: CanvasImageSource) => void }
-  | { kind: 'glow'; blur: number; paint: (ctx: Ctx, d: number, s: DoorState) => void };
-
-const edgeOpacity = (s: DoorState) => 1 - 0.9 * s.heat;
-
-export const DOOR_LAYERS: DoorLayer[] = [
-  // Steel, the mines' red soaking in, the rim's groove, and the rim's arcs in the brand's light.
-  {
-    kind: 'plain',
-    paint(ctx, d, s, base) {
-      if (base) {
-        const e = d * 0.6;
-        ctx.drawImage(base, -e, -e, e * 2, e * 2);
-      } else {
-        drawDoorBase(ctx, d, s.finish);
-      }
-      if (s.heat > 0) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = s.heat;
-        circle(ctx, d / 2);
-        ctx.fillStyle = radial(ctx, 0, 0, 0, d * 0.5, [
-          [D.heat, 0.34],
-          [D.heat, 0.1],
-          [D.heat, 0],
-        ]);
-        ctx.fill();
-        ctx.restore();
-      }
-      const fin = s.finish ?? FINISHES.steel;
-      strokeBorder(ctx, d, d * 0.045, rgba(fin.edge, Math.min(1, 0.06 * fin.edgeBoost)));
-      ctx.save();
-      ctx.globalAlpha = edgeOpacity(s);
-      rimArcs(ctx, d, s.arcs, d * 0.018, EDGE);
-      ctx.restore();
-    },
-  },
-  // The tell, just over the door's face: light from inside, through the seams between its bolts.
-  {
-    kind: 'glow',
-    blur: 0.02,
-    paint(ctx, d, s) {
-      if (s.tell && s.tellColor) drawTell(ctx, d, s.tell, s.tellColor);
-    },
-  },
-  {
-    kind: 'glow',
-    blur: 0.028,
-    paint(ctx, d, s) {
-      ctx.globalAlpha = 0.7 * edgeOpacity(s);
-      rimArcs(ctx, d, s.arcs, d * 0.05, EDGE);
-    },
-  },
-  // The same arcs running hot, the rim's edge, the dial's face.
-  {
-    kind: 'plain',
-    paint(ctx, d, s) {
-      if (s.heat > 0) {
-        ctx.save();
-        ctx.globalAlpha = s.heat;
-        rimArcs(ctx, d, s.arcs, d * 0.018, DANGER);
-        ctx.restore();
-      }
-      const fin = s.finish ?? FINISHES.steel;
-      strokeBorder(ctx, d, 1, rgba(fin.edge, Math.min(1, 0.16 * fin.edgeBoost)));
-      circle(ctx, (d * 0.62) / 2);
-      ctx.fillStyle = rgba((s.finish ?? FINISHES.steel).dial);
-      ctx.fill();
-    },
-  },
-  {
-    kind: 'glow',
-    blur: 0.028,
-    paint(ctx, d, s) {
-      if (s.heat <= 0) return;
-      ctx.globalAlpha = 0.7 * s.heat;
-      rimArcs(ctx, d, s.arcs, d * 0.05, DANGER);
-    },
-  },
-  {
-    kind: 'glow',
-    blur: 0.02,
-    paint(ctx, d, s) {
-      const ds = d * 0.62;
-      ctx.globalAlpha = 0.5 * edgeOpacity(s);
-      strokeBorder(ctx, ds, d * 0.03, angular(ctx, EDGE));
-    },
-  },
-  // The dial's ring (each style's glow goes under its own stroke), ticks, index, handle, hub.
-  {
-    kind: 'plain',
-    paint(ctx, d, s) {
-      const ds = d * 0.62;
-      ctx.save();
-      ctx.globalAlpha = edgeOpacity(s);
-      strokeBorder(ctx, ds, d * 0.012, angular(ctx, EDGE));
-      ctx.restore();
-    },
-  },
-  {
-    kind: 'glow',
-    blur: 0.02,
-    paint(ctx, d, s) {
-      if (s.heat <= 0) return;
-      ctx.globalAlpha = 0.5 * s.heat;
-      strokeBorder(ctx, d * 0.62, d * 0.03, angular(ctx, DANGER));
-    },
-  },
-  {
-    kind: 'plain',
-    paint(ctx, d, s) {
-      drawDoorTop(ctx, d, s);
-    },
-  },
-  {
-    kind: 'glow',
-    blur: 0.028,
-    paint(ctx, d) {
-      for (const a of VaultMetrics.knobAngles) {
-        const r = d * VaultMetrics.knobReach;
-        circle(ctx, d * 0.04, r * Math.cos(rad(a)), r * Math.sin(rad(a)));
-        ctx.fillStyle = rgba(Brand.lime, 0.6);
-        ctx.fill();
-      }
-    },
-  },
-  {
-    kind: 'glow',
-    blur: 0.02,
-    paint(ctx, d, s) {
-      ctx.globalAlpha = Math.min(1, 0.25 + 0.15 * s.lit);
-      strokeBorder(ctx, d * 0.16, d * 0.03, angular(ctx, EDGE));
-    },
-  },
-  {
-    kind: 'plain',
-    paint(ctx, d, s) {
-      const hs = d * 0.16;
-      strokeBorder(ctx, hs, d * 0.011, angular(ctx, EDGE));
-      drawWildMark(ctx, hs * 0.54, rgba((s.finish ?? FINISHES.steel).mark));
-    },
-  },
-];
-
-/** The dial's danger stroke, ticks, index, the handle and the hub's face. */
-function drawDoorTop(ctx: Ctx, d: number, s: DoorState) {
-  const ds = d * 0.62;
-  if (s.heat > 0) {
+export function drawDoor(ctx: Ctx, d: number, s: DoorState, base?: CanvasImageSource) {
+  const fin = s.finish ?? FINISHES.steel;
+  const heat = Math.min(Math.max(s.heat, 0), 1);
+  if (base) {
+    const e = d * 0.6;
+    ctx.drawImage(base, -e, -e, e * 2, e * 2);
+  } else {
+    drawDoorBase(ctx, d, fin);
+  }
+  // The warmth soaking in from the charges.
+  if (heat > 0) {
     ctx.save();
-    ctx.globalAlpha = s.heat;
-    strokeBorder(ctx, ds, d * 0.012, angular(ctx, DANGER));
+    ctx.globalCompositeOperation = 'lighter';
+    circle(ctx, d / 2);
+    ctx.fillStyle = radial(ctx, 0, 0, 0, d * 0.5, [
+      [AMBER, 0.05 * heat],
+      [AMBER, 0.07 * heat],
+      [AMBER, 0.14 * heat],
+    ]);
+    ctx.fill();
     ctx.restore();
   }
+  // The rim's groove, then its light.
+  strokeBorder(ctx, d, d * 0.045, rgba(C.black, 0.5));
+  strokeBorder(ctx, d - d * 0.045, 0.6, rgba(fin.edge, Math.min(1, 0.12 * fin.edgeBoost)));
+  rimArcs(ctx, d, s.arcs, EDGE, Brand.lime, 1 - heat);
+  rimArcs(ctx, d, s.arcs, DANGER, AMBER, heat);
+
+  // The dial.
+  const ds = d * 0.62;
+  circle(ctx, ds / 2);
+  ctx.fillStyle = rgba(fin.dial);
+  ctx.fill();
+  strokeBorder(ctx, ds, Math.max(0.75, d * 0.005), rgba(mix(C.white, AMBER, heat), 0.42));
+  strokeBorder(ctx, ds - d * 0.03, 0.5, rgba(C.white, 0.1));
   const tr = (ds - ds * 0.14) / 2;
-  ctx.beginPath();
-  for (let i = 0; i < 60; i++) {
-    const a = (i / 60) * TAU - Math.PI / 2;
-    const r0 = tr * (i % 5 === 0 ? 0.8 : 0.89);
-    ctx.moveTo(r0 * Math.cos(a), r0 * Math.sin(a));
-    ctx.lineTo(tr * Math.cos(a), tr * Math.sin(a));
+  for (const major of [false, true]) {
+    ctx.beginPath();
+    for (let i = 0; i < 60; i++) {
+      if ((i % 5 === 0) !== major) continue;
+      const a = (i / 60) * TAU - Math.PI / 2;
+      const r0 = tr * (major ? 0.84 : 0.91);
+      ctx.moveTo(r0 * Math.cos(a), r0 * Math.sin(a));
+      ctx.lineTo(tr * Math.cos(a), tr * Math.sin(a));
+    }
+    ctx.lineWidth = Math.max(0.6, d * (major ? 0.004 : 0.0028));
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = rgba(C.white, major ? 0.55 : 0.26);
+    ctx.stroke();
   }
-  ctx.lineWidth = Math.max(1, d * 0.0048);
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = rgba(Brand.mint, 0.6 - 0.35 * s.heat);
-  ctx.stroke();
-  // Fixed index at twelve o'clock. Pops each time a mine clamps on.
+
+  // The index at twelve: a small champagne chevron. Pops each time a charge bites.
   const pop =
     s.popAge === null
       ? 1
       : keyframes(1, [
-          { kind: 'spring', to: 1.5, duration: 0.12, ...SPRING_SNAPPY },
-          { kind: 'spring', to: 1, duration: 0.3, ...SPRING_BOUNCY },
+          { kind: 'spring', to: 1.35, duration: 0.1, ...SPRING_SNAPPY },
+          { kind: 'spring', to: 1, duration: 0.28, ...SPRING_BOUNCY },
         ], s.popAge);
-  const tw = d * 0.045;
-  const th = d * 0.035;
-  const top = -ds / 2 - d * 0.005 - th / 2;
+  const tw = d * 0.034;
+  const th = d * 0.026;
+  const top = -ds / 2 - d * 0.004 - th / 2;
   ctx.save();
   ctx.translate(0, top);
   ctx.scale(pop, pop);
@@ -490,38 +484,45 @@ function drawDoorTop(ctx: Ctx, d: number, s: DoorState) {
   ctx.lineTo(tw / 2, 0);
   ctx.lineTo(0, th);
   ctx.closePath();
-  ctx.fillStyle = rgba(Brand.lime);
+  ctx.fillStyle = rgba(mix(Brand.lime, AMBER, heat));
   ctx.fill();
   ctx.restore();
 
-  // Handle: three spokes with knobs.
+  // The handle: three polished spokes with knobs.
   const reach = d * VaultMetrics.knobReach;
   for (const a of VaultMetrics.knobAngles) {
     ctx.save();
     ctx.rotate(rad(a));
-    const sh = d * 0.026;
+    const sh = d * 0.022;
+    ctx.shadowColor = rgba(C.black, 0.6);
+    ctx.shadowBlur = d * 0.02 * deviceScale(ctx);
     capsule(ctx, reach / 2, 0, reach, sh);
-    const g = ctx.createLinearGradient(0, 0, reach, 0);
-    g.addColorStop(0, rgba(Brand.mint));
-    g.addColorStop(1, rgba(Brand.lime));
-    ctx.fillStyle = g;
+    ctx.fillStyle = chrome(ctx, -sh / 2, sh / 2, fin.boltA, fin.boltB);
     ctx.fill();
-    const k = d * 0.064;
+    const k = d * 0.058;
     circle(ctx, k / 2, reach, 0);
-    const kg = ctx.createRadialGradient(reach - k / 2 + k * 0.35, -k / 2 + k * 0.3, 0, reach - k / 2 + k * 0.35, -k / 2 + k * 0.3, d * 0.04);
+    const kg = ctx.createRadialGradient(reach - k * 0.16, -k * 0.2, 0, reach, 0, k * 0.62);
     kg.addColorStop(0, rgba(C.white));
-    kg.addColorStop(0.5, rgba(Brand.lime));
-    kg.addColorStop(1, rgba(Brand.mint));
+    kg.addColorStop(0.35, rgba(fin.boltA));
+    kg.addColorStop(1, rgba(fin.boltB));
     ctx.fillStyle = kg;
     ctx.fill();
     ctx.restore();
   }
 
-  // Hub with the W.
+  // The hub, with the W.
   const hs = d * 0.16;
   circle(ctx, hs / 2);
-  ctx.fillStyle = rgba((s.finish ?? FINISHES.steel).hub);
+  ctx.fillStyle = rgba(fin.hub);
   ctx.fill();
+  strokeBorder(ctx, hs, Math.max(0.75, d * 0.006), chrome(ctx, -hs / 2, hs / 2, fin.boltA, fin.boltB));
+  if (s.lit > 0) {
+    // The hub warms a little as each charge bites.
+    blot(ctx, softSprite(mix(Brand.lime, AMBER, heat)), 0, 0, hs * 0.6, 0.06 * s.lit);
+  }
+  drawWildMark(ctx, hs * 0.5, rgba(fin.mark, 0.92));
+
+  if (s.tell && s.tellColor) drawTell(ctx, d, s.tell, s.tellColor);
 }
 
 /** The kit's W (art/wildMark.ts): one stroke with round caps and joins, centered on the origin. */
@@ -529,179 +530,113 @@ export function drawWildMark(ctx: Ctx, width: number, style: string) {
   strokeWildMark(ctx, 0, 0, width, style);
 }
 
-// MARK: - Mines
+// MARK: - Charges (the mines)
 
 const M = {
-  clampA: rgb(0x8a917c),
-  clampB: rgb(0x33382b),
-  bodyA: rgb(0x454c3a),
-  bodyB: rgb(0x14170f),
-  ring: rgb(0x69715c),
-  capA: rgb(0x7d8570),
-  capB: rgb(0x262b20),
-  hot: rgb(0xfff4d6),
-  red: rgb(0xff3b30),
-  offA: rgb(0x5a1512),
-  offB: rgb(0x2a0907),
+  bodyA: rgb(0x2c2d30),
+  bodyB: rgb(0x050506),
+  off: rgb(0x1c1c1e),
 };
 
-/** A disc mine (LandMine), centered on the origin. `led` 0…1 is the arming light (the glow is drawn separately). */
+/**
+ * A charge (LandMine), centered on the origin: black ceramic with three steel clamps, a fine
+ * knurl and one small indicator. `led` 0…1 lights the indicator: white while it counts, warm when
+ * it's `hot` (the held breath). Its glow is drawn separately, on the light pass.
+ */
 export function drawMine(ctx: Ctx, size: number, led: number, hot: boolean) {
   for (let i = 0; i < 3; i++) {
     ctx.save();
     ctx.rotate(rad(i * 120 + 60));
-    const w = size * 0.2;
-    const h = size * 0.16;
-    rrect(ctx, 0, -size * 0.5, w, h, size * 0.04);
-    ctx.fillStyle = linearV(ctx, -size * 0.5 - h / 2, -size * 0.5 + h / 2, M.clampA, M.clampB);
+    const w = size * 0.15;
+    const h = size * 0.12;
+    rrect(ctx, 0, -size * 0.49, w, h, size * 0.025);
+    ctx.fillStyle = chrome(ctx, -size * 0.49 - h / 2, -size * 0.49 + h / 2);
     ctx.fill();
     ctx.restore();
   }
-  // When it runs hot its glow is half again its size, and in SwiftUI the ZStack's flexible
-  // circles (body, rims) grow with it: the mine swells as it charges.
-  const body = hot ? size * 1.5 : size;
-  circle(ctx, body / 2);
-  const g = ctx.createRadialGradient(body * (0.35 - 0.5), body * (0.3 - 0.5), 0, body * (0.35 - 0.5), body * (0.3 - 0.5), size * 0.6);
+  circle(ctx, size / 2);
+  const g = ctx.createRadialGradient(-size * 0.17, -size * 0.2, 0, 0, 0, size * 0.62);
   g.addColorStop(0, rgba(M.bodyA));
   g.addColorStop(1, rgba(M.bodyB));
   ctx.fillStyle = g;
   ctx.fill();
+  // The glaze catching the light: a soft crescent, top left.
   ctx.save();
-  const lw = size * 0.09;
-  circle(ctx, body / 2 - lw / 2);
-  ctx.setLineDash([size * 0.05, size * 0.04]);
-  ctx.lineWidth = lw;
-  ctx.strokeStyle = rgba(M.ring);
+  circle(ctx, size / 2);
+  ctx.clip();
+  const sheen = ctx.createRadialGradient(-size * 0.2, -size * 0.26, 0, -size * 0.2, -size * 0.26, size * 0.4);
+  sheen.addColorStop(0, rgba(C.white, 0.2));
+  sheen.addColorStop(1, rgba(C.white, 0));
+  ctx.fillStyle = sheen;
+  ctx.fillRect(-size / 2, -size / 2, size, size);
+  ctx.restore();
+  // Knurl and edge.
+  ctx.save();
+  circle(ctx, size * 0.41);
+  ctx.setLineDash([size * 0.012, size * 0.02]);
+  ctx.lineWidth = Math.max(0.5, size * 0.03);
+  ctx.strokeStyle = rgba(C.white, 0.12);
   ctx.stroke();
   ctx.restore();
-  strokeBorder(ctx, body, 1, rgba(C.black, 0.7));
-  strokeBorder(ctx, body - size * 0.18, 0.75, rgba(C.white, 0.1));
-  // Pressure cap.
-  const cap = size * 0.52;
-  circle(ctx, cap / 2);
-  ctx.fillStyle = linearV(ctx, -cap / 2, cap / 2, M.capA, M.capB);
+  strokeBorder(ctx, size, 0.75, rgba(C.white, 0.2));
+  // The indicator, in a steel bezel.
+  circle(ctx, size * 0.13);
+  ctx.fillStyle = angular(ctx, [STEEL.hi, STEEL.lo, STEEL.mid, STEEL.lo, STEEL.hi], rad(-45));
   ctx.fill();
-  strokeBorder(ctx, cap, 0.75, rgba(C.white, 0.22));
-  // Lens.
-  circle(ctx, size * 0.15);
-  ctx.fillStyle = rgba(C.black, 0.85);
+  circle(ctx, size * 0.1);
+  ctx.fillStyle = rgba(C.black);
   ctx.fill();
-  const ledColor = hot ? M.hot : M.red;
-  const lr = size * 0.115;
-  const lx = -lr + lr * 2 * 0.4;
-  const ly = -lr + lr * 2 * 0.35;
-  const off = () => {
-    circle(ctx, lr);
-    const og = ctx.createRadialGradient(lx, ly, 0, lx, ly, size * 0.13);
-    og.addColorStop(0, rgba(M.offA));
-    og.addColorStop(1, rgba(M.offB));
-    ctx.fillStyle = og;
-    ctx.fill();
-  };
-  if (led < 1) off();
+  const r = size * 0.06;
+  circle(ctx, r);
+  ctx.fillStyle = rgba(M.off);
+  ctx.fill();
   if (led > 0) {
     ctx.save();
-    ctx.globalAlpha = led;
-    circle(ctx, lr);
-    const on = ctx.createRadialGradient(lx, ly, 0, lx, ly, size * 0.13);
-    on.addColorStop(0, rgba(C.white));
-    on.addColorStop(0.5, rgba(ledColor));
-    on.addColorStop(1, rgba(ledColor, 0.85));
-    ctx.fillStyle = on;
+    ctx.globalAlpha *= led;
+    circle(ctx, r);
+    ctx.fillStyle = rgba(hot ? mix(C.white, AMBER, 0.7) : C.white);
     ctx.fill();
     ctx.restore();
   }
 }
 
-/**
- * A blurred disc of one colour, drawn through the canvas shadow (the only blur WebKit's canvas
- * has): the disc itself is drawn far off to the left in device space and only its shadow lands.
- * `blur` is SwiftUI's blur radius, in the current user space.
- */
-export function blurredDisc(ctx: Ctx, x: number, y: number, r: number, color: RGB, alpha: number, blur: number) {
-  if (alpha <= 0 || r <= 0) return;
-  const m = ctx.getTransform();
-  const k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
-  const dx = m.a * x + m.c * y + m.e;
-  const dy = m.b * x + m.d * y + m.f;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const far = 20_000;
-  ctx.shadowColor = rgba(color, alpha * ctx.globalAlpha);
-  ctx.shadowBlur = blur * BLUR_TO_SHADOW * k;
-  ctx.shadowOffsetX = far;
-  ctx.shadowOffsetY = 0;
-  ctx.globalAlpha = 1;
-  circle(ctx, r * k, dx - far, dy);
-  ctx.fillStyle = '#000';
-  ctx.fill();
-  ctx.restore();
-}
-
-/**
- * SwiftUI's blur radius → canvas shadowBlur (in device pixels, which shadows ignore the
- * transform for). Canvas shadowBlur is twice the Gaussian's standard deviation.
- */
-export let BLUR_TO_SHADOW = 2 * 1;
-/** SwiftUI's blur radius → CSS blur() (the Gaussian's standard deviation). */
-export let BLUR_TO_CSS = 1;
-export function setBlurScale(k: number) {
-  BLUR_TO_CSS = k;
-  BLUR_TO_SHADOW = 2 * k;
-}
-
-/** The mine's arming light glowing (plus-lighter layer). */
+/** The indicator's glow (the light pass). */
 export function drawMineGlow(ctx: Ctx, size: number, led: number, hot: boolean) {
   if (led <= 0) return;
-  const r = (size * (hot ? 1.5 : 0.8)) / 2;
-  blurredDisc(ctx, 0, 0, r, hot ? M.hot : M.red, 0.95 * led, size * (hot ? 0.36 : 0.22));
+  blot(ctx, softSprite(hot ? AMBER : C.white), 0, 0, size * (hot ? 0.62 : 0.34), (hot ? 0.75 : 0.6) * led);
 }
 
-/** The charge gathering before the blast: a ring of light drawn into each mine. */
+/** The charge gathering before the blast: a hairline of light closing in on each charge. */
 export function drawChargeRing(ctx: Ctx, size: number, progress: number) {
   const p = Math.min(Math.max(progress, 0), 1);
   if (p <= 0 || p >= 1) return;
-  const k = 3.2 - 2.9 * p;
-  const lw = Math.max(1, size * 0.045);
+  const k = 2.4 - 1.9 * p;
   ctx.save();
   ctx.scale(k, k);
-  strokeBorder(ctx, size, lw, rgba(M.hot, 0.9 * p));
+  strokeBorder(ctx, size, Math.max(0.5, size * 0.012) / k, rgba(mix(C.white, AMBER, p), 0.75 * p));
   ctx.restore();
 }
 
-/** A one-shot flash ring (FlashRing), in a frame of `size`. */
+/** The shockwave (FlashRing): a crisp hairline that races out, with a faint halo. */
 export function drawFlashRing(ctx: Ctx, size: number, color: RGB, progress: number) {
   const p = progress;
-  if (p >= 1) return;
-  const lw = 2 + 18 * (1 - p);
-  const k = 0.3 + p * 2.4;
-  const blur = 6 * p;
-  const r = Math.max(0, (size / 2 - lw / 2) * k);
+  if (p >= 1 || p < 0) return;
+  const e = 1 - (1 - p) ** 3;
+  const r = (size / 2) * (0.25 + 2.1 * e);
   ctx.save();
-  if (blur > 0.05) {
-    const m = ctx.getTransform();
-    const s = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const far = 20_000;
-    ctx.shadowColor = rgba(color, (1 - p) * ctx.globalAlpha);
-    ctx.globalAlpha = 1;
-    ctx.shadowBlur = blur * BLUR_TO_SHADOW * s;
-    ctx.shadowOffsetX = far;
-    ctx.lineWidth = lw * k * s;
-    ctx.beginPath();
-    ctx.arc(m.e - far, m.f, r * s, 0, TAU);
-    ctx.strokeStyle = '#000';
-  } else {
-    ctx.lineWidth = lw * k;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, TAU);
-    ctx.strokeStyle = rgba(color, 1 - p);
-  }
+  circle(ctx, r);
+  ctx.globalAlpha = (1 - p) ** 2 * 0.22;
+  ctx.lineWidth = size * 0.05 * (1 - p) + 1;
+  ctx.strokeStyle = rgba(color);
+  ctx.stroke();
+  ctx.globalAlpha = (1 - p) ** 1.4 * 0.95;
+  ctx.lineWidth = Math.max(0.6, size * 0.005);
+  ctx.strokeStyle = rgba(mix(color, C.white, 0.5));
   ctx.stroke();
   ctx.restore();
 }
 
-// MARK: - Explosion
+// MARK: - The blast
 
 interface Puff {
   angle: number;
@@ -721,44 +656,42 @@ interface BlastSpark {
 const charges = (() =>
   [0, 1, 2].map((i) => {
     const rng = new SeededRandom(17 + i * 31);
-    const fire: Puff[] = Array.from({ length: 14 }, () => ({
+    const fire: Puff[] = Array.from({ length: 7 }, () => ({
       angle: rng.next(0, 6.283),
-      travel: rng.next(0.05, 0.26),
-      size: rng.next(0.14, 0.24),
-      life: rng.next(0.55, 0.95),
-      delay: rng.next(0, 0.08),
+      travel: rng.next(0.04, 0.2),
+      size: rng.next(0.1, 0.18),
+      life: rng.next(0.28, 0.5),
+      delay: rng.next(0, 0.05),
       rise: 0,
     }));
-    const smoke: Puff[] = Array.from({ length: 9 }, () => ({
+    const smoke: Puff[] = Array.from({ length: 8 }, () => ({
       angle: rng.next(0, 6.283),
-      travel: rng.next(0.1, 0.32),
-      size: rng.next(0.14, 0.24),
-      life: rng.next(1.4, 2.2),
-      delay: rng.next(0.08, 0.25),
-      rise: rng.next(0.12, 0.3),
+      travel: rng.next(0.1, 0.3),
+      size: rng.next(0.16, 0.26),
+      life: rng.next(1.1, 1.8),
+      delay: rng.next(0.04, 0.16),
+      rise: rng.next(0.1, 0.24),
     }));
-    const sparks: BlastSpark[] = Array.from({ length: 26 }, () => ({
+    const sparks: BlastSpark[] = Array.from({ length: 16 }, () => ({
       angle: rng.next(0, 6.283),
-      speed: rng.next(0.9, 2.6),
-      life: rng.next(0.5, 1.1),
-      width: rng.next(1.2, 2.6),
+      speed: rng.next(1.0, 2.6),
+      life: rng.next(0.3, 0.7),
+      width: rng.next(0.9, 1.8),
     }));
     return { fire, smoke, sparks };
   }))();
 
 const X = {
-  smokeA: rgb(0x252c27),
-  smokeB: rgb(0x1a201c),
-  coreB: rgb(0xffe9a8),
-  orange: rgb(0xffb347),
-  fireHot: rgb(0xfff1c2),
-  fireRed: rgb(0xd9542a),
-  fireEdge: rgb(0xff7a2e),
-  sparkHot: rgb(0xfff6d8),
+  smoke: rgb(0x2c2d30),
+  hot: rgb(0xfff8ec),
+  warm: rgb(0xffd9a6),
+  spark: rgb(0xfff4e0),
+  sparkWarm: rgb(0xf2e3c6),
 };
 
-/** The blast's dark smoke (normal blending): drawn under everything bright. */
+/** The blast's graphite smoke (normal blending): drawn under everything bright. */
 export function drawExplosionSmoke(ctx: Ctx, d: number, elapsed: number, stagger: number) {
+  const img = softSprite(X.smoke);
   charges.forEach((charge, i) => {
     const t = elapsed - i * stagger;
     if (t < 0) return;
@@ -770,39 +703,25 @@ export function drawExplosionSmoke(ctx: Ctx, d: number, elapsed: number, stagger
       const ease = 1 - (1 - k) ** 3;
       const x = ox + Math.cos(p.angle) * d * p.travel * ease;
       const y = oy + Math.sin(p.angle) * d * p.travel * ease - d * p.rise * k;
-      const r = d * p.size * (0.5 + 0.9 * ease);
-      ctx.globalAlpha = 0.55 * (1 - k) * Math.min(1, k * 5);
-      circle(ctx, r, x, y);
-      ctx.fillStyle = radial(ctx, x, y, 0, r, [
-        [X.smokeA, 1],
-        [X.smokeB, 0.5],
-        [X.smokeB, 0],
-      ]);
-      ctx.fill();
+      const r = d * p.size * (0.6 + 1.0 * ease);
+      blot(ctx, img, x, y, r, 0.6 * (1 - k) * Math.min(1, k * 6));
     }
   });
-  ctx.globalAlpha = 1;
 }
 
-/** The blast's fire and sparks (plus-lighter layer). */
+/** The blast's light (additive): a white-hot core, a brief warm bloom and fine sparks. */
 export function drawExplosionFire(ctx: Ctx, d: number, elapsed: number, stagger: number) {
+  const core = softSprite(X.hot, true);
+  const hot = softSprite(X.hot);
+  const warm = softSprite(X.warm);
   charges.forEach((charge, i) => {
     const t = elapsed - i * stagger;
     if (t < 0) return;
     const [ox, oy] = VaultMetrics.knob(i, d);
-    // White-hot core: blooms in 0.15 s, gone by 0.4 s.
-    if (t < 0.4) {
-      const k = t / 0.4;
-      const r = d * (0.06 + 0.3 * Math.min(t / 0.15, 1));
-      ctx.globalAlpha = (1 - k) ** 1.5;
-      circle(ctx, r, ox, oy);
-      ctx.fillStyle = radial(ctx, ox, oy, 0, r, [
-        [C.white, 1],
-        [X.coreB, 1],
-        [X.orange, 0.4],
-        [X.orange, 0],
-      ]);
-      ctx.fill();
+    // White-hot core: blooms in 0.1 s, gone by 0.32 s.
+    if (t < 0.32) {
+      const k = t / 0.32;
+      blot(ctx, core, ox, oy, d * (0.08 + 0.26 * Math.min(t / 0.1, 1)), (1 - k) ** 1.6);
     }
     for (const p of charge.fire) {
       const e = t - p.delay;
@@ -811,36 +730,30 @@ export function drawExplosionFire(ctx: Ctx, d: number, elapsed: number, stagger:
       const ease = 1 - (1 - k) ** 3;
       const x = ox + Math.cos(p.angle) * d * p.travel * ease;
       const y = oy + Math.sin(p.angle) * d * p.travel * ease;
-      const r = d * p.size * (0.35 + 0.65 * ease);
-      const core = k < 0.3 ? X.fireHot : k < 0.6 ? X.orange : X.fireRed;
-      ctx.globalAlpha = (1 - k) ** 1.5;
-      circle(ctx, r, x, y);
-      ctx.fillStyle = radial(ctx, x, y, 0, r, [
-        [core, 1],
-        [X.fireEdge, 0.55],
-        [X.fireEdge, 0],
-      ]);
-      ctx.fill();
+      const r = d * p.size * (0.5 + 0.7 * ease);
+      const a = 0.7 * (1 - k) ** 1.8;
+      blot(ctx, hot, x, y, r, a * (1 - k));
+      blot(ctx, warm, x, y, r, a * k);
     }
-    const gravity = 2.2 * d;
+    const gravity = 1.4 * d;
     ctx.lineCap = 'round';
     for (const s of charge.sparks) {
       if (t >= s.life) continue;
       const k = t / s.life;
       const vx = Math.cos(s.angle) * s.speed * d;
       const vy = Math.sin(s.angle) * s.speed * d;
-      const drag = 1 - k * 0.5;
+      const drag = 1 - k * 0.55;
       const x = ox + vx * t * drag;
       const y = oy + vy * t * drag + 0.5 * gravity * t * t;
-      const tail = 0.035;
+      const tail = 0.03;
       const tx = x - vx * tail * drag;
       const ty = y - (vy * drag + gravity * t) * tail;
-      ctx.globalAlpha = 1 - k;
+      ctx.globalAlpha = (1 - k) ** 1.2;
       ctx.beginPath();
       ctx.moveTo(tx, ty);
       ctx.lineTo(x, y);
-      ctx.lineWidth = (s.width * d) / 290;
-      ctx.strokeStyle = rgba(k < 0.4 ? X.sparkHot : X.orange);
+      ctx.lineWidth = (s.width * d) / 420;
+      ctx.strokeStyle = rgba(k < 0.45 ? X.spark : X.sparkWarm);
       ctx.stroke();
     }
   });
@@ -878,48 +791,47 @@ interface Streak {
 
 const contact: ContactSpark[][] = [0, 1, 2].map((i) => {
   const rng = new SeededRandom(101 + i * 13);
-  return Array.from({ length: 14 }, () => ({ angle: rng.next(0, 6.283), speed: rng.next(0.5, 1.5), life: rng.next(0.16, 0.34), width: rng.next(1, 2) }));
+  return Array.from({ length: 8 }, () => ({ angle: rng.next(0, 6.283), speed: rng.next(0.5, 1.3), life: rng.next(0.14, 0.28), width: rng.next(0.7, 1.3) }));
 });
 
 const glints: Glint[] = (() => {
   const rng = new SeededRandom(71);
-  return Array.from({ length: 30 }, () => {
+  return Array.from({ length: 12 }, () => {
     const a = rng.next(0, 6.283);
-    const k = rng.next(0.55, 1.25);
+    const k = rng.next(0.6, 1.2);
     return {
       x: Math.cos(a) * 0.42 * k,
       y: Math.sin(a) * 0.58 * k,
-      size: rng.next(0.035, 0.085),
-      delay: rng.next(0.05, 1.5),
-      life: rng.next(0.55, 1.0),
-      period: rng.next(2.4, 4.6),
+      size: rng.next(0.012, 0.026),
+      delay: rng.next(0.1, 1.4),
+      life: rng.next(0.7, 1.2),
+      period: rng.next(2.6, 4.8),
     };
   });
 })();
 
 const motes: Mote[] = (() => {
   const rng = new SeededRandom(11);
-  return Array.from({ length: 30 }, () => ({
+  return Array.from({ length: 24 }, () => ({
     angle: rng.next(0, 6.283),
-    speed: rng.next(0.035, 0.1),
+    speed: rng.next(0.03, 0.08),
     phase: rng.next(0, 1),
-    size: rng.next(0.6, 1.7),
+    size: rng.next(0.5, 1.3),
     wobble: rng.next(0, 6.283),
   }));
 })();
 
 const streaks: Streak[] = (() => {
   const rng = new SeededRandom(97);
-  return Array.from({ length: 26 }, () => ({ angle: rng.next(0, 6.283), length: rng.next(0.25, 0.85), delay: rng.next(0, 0.08) }));
+  return Array.from({ length: 20 }, () => ({ angle: rng.next(0, 6.283), length: rng.next(0.18, 0.5), delay: rng.next(0, 0.06) }));
 })();
 
-const SPARK = rgb(0xffe9b8);
-
+/** A hairline ring with a faint halo. */
 function ring(ctx: Ctx, x: number, y: number, radius: number, color: RGB, alpha: number, width: number) {
   if (alpha <= 0 || radius <= 0) return;
   circle(ctx, radius, x, y);
-  ctx.globalAlpha = alpha * 0.28;
-  ctx.lineWidth = width * 5;
+  ctx.globalAlpha = alpha * 0.18;
+  ctx.lineWidth = width * 4;
   ctx.strokeStyle = rgba(color);
   ctx.stroke();
   ctx.globalAlpha = alpha;
@@ -928,7 +840,7 @@ function ring(ctx: Ctx, x: number, y: number, radius: number, color: RGB, alpha:
 }
 
 export interface ParticleState {
-  /** Seconds since each mine clamped on (null = hasn't). */
+  /** Seconds since each charge clamped on (null = hasn't). */
   hitAges: (number | null)[];
   pings: { age: number; color: RGB }[];
   /** Seconds since the reveal, or null. */
@@ -939,117 +851,99 @@ export interface ParticleState {
   wall: number;
 }
 
-/** VaultParticles: sparks where a mine bites, the tier rings, and the reveal's flare (plus-lighter layer). */
+/** VaultParticles: a few sparks where a charge bites, the tier hairlines, and the reveal's bloom (additive). */
 export function drawParticles(ctx: Ctx, d: number, s: ParticleState) {
   const unit = d / 290;
   s.hitAges.forEach((t, i) => {
-    if (t === null || t < 0 || t >= 0.4) return;
+    if (t === null || t < 0 || t >= 0.3) return;
     const [ox, oy] = VaultMetrics.knob(i, d);
     ctx.lineCap = 'round';
     for (const sp of contact[i]!) {
       if (t >= sp.life) continue;
       const k = t / sp.life;
-      const reach = d * 0.2 * sp.speed * (1 - (1 - k) ** 2);
-      const tail = d * 0.045 * sp.speed * (1 - k);
-      ctx.globalAlpha = 1 - k;
+      const reach = d * 0.15 * sp.speed * (1 - (1 - k) ** 2);
+      const tail = d * 0.03 * sp.speed * (1 - k);
+      ctx.globalAlpha = (1 - k) * 0.9;
       ctx.beginPath();
       ctx.moveTo(ox + Math.cos(sp.angle) * (reach - tail), oy + Math.sin(sp.angle) * (reach - tail));
       ctx.lineTo(ox + Math.cos(sp.angle) * reach, oy + Math.sin(sp.angle) * reach);
       ctx.lineWidth = sp.width * unit;
-      ctx.strokeStyle = rgba(SPARK);
+      ctx.strokeStyle = rgba(X.spark);
       ctx.stroke();
     }
-    if (t < 0.22) {
-      const k = t / 0.22;
-      ring(ctx, ox, oy, d * (0.06 + 0.12 * k), C.white, (1 - k) * 0.8, 1.6 * unit);
+    if (t < 0.2) {
+      const k = t / 0.2;
+      ring(ctx, ox, oy, d * (0.06 + 0.08 * k), C.white, (1 - k) * 0.55, 0.9 * unit);
     }
   });
 
   for (const p of s.pings) {
-    if (p.age < 0 || p.age >= 0.6) continue;
-    const k = p.age / 0.6;
+    if (p.age < 0 || p.age >= 0.55) continue;
+    const k = p.age / 0.55;
     const ease = 1 - (1 - k) ** 3;
-    ring(ctx, 0, 0, d * (0.5 + 0.5 * ease), p.color, (1 - k) ** 1.6 * 0.9, (3.2 - 2.4 * k) * unit);
+    // Each tier's colour, softened towards white: a hairline, not a neon ring.
+    ring(ctx, 0, 0, d * (0.52 + 0.4 * ease), mix(p.color, C.white, 0.45), (1 - k) ** 1.6 * 0.38, 1 * unit);
   }
 
   if (s.revealAge !== null && s.revealAge >= 0) {
     const t = s.revealAge;
     const color = s.revealColor;
     const rank = s.rank;
-    if (t < 0.75) {
-      const k = t / 0.75;
+    if (t < 0.7) {
+      const k = t / 0.7;
       const ease = 1 - (1 - k) ** 3;
-      ring(ctx, 0, 0, d * (0.4 + (0.55 + 0.12 * rank) * ease), color, (1 - k) ** 1.5, (3.6 + 0.5 * rank) * (1 - 0.8 * k) * unit);
+      blot(ctx, softSprite(color), 0, 0, d * (0.45 + (0.5 + 0.08 * rank) * ease), 0.32 * (1 - k) ** 1.5);
+      ring(ctx, 0, 0, d * (0.42 + (0.5 + 0.1 * rank) * ease), color, (1 - k) ** 1.5 * 0.7, 1.2 * unit);
     }
     if (rank >= 2) {
-      const count = Math.min(streaks.length, 6 + rank * 5);
+      const count = Math.min(streaks.length, 4 + rank * 4);
       ctx.lineCap = 'round';
       for (const st of streaks.slice(0, count)) {
         const a = t - st.delay;
-        if (a < 0 || a >= 0.5) continue;
-        const k = a / 0.5;
+        if (a < 0 || a >= 0.45) continue;
+        const k = a / 0.45;
         const ease = 1 - (1 - k) ** 3;
-        const r0 = d * (0.4 + 0.28 * ease);
+        const r0 = d * (0.42 + 0.26 * ease);
         const r1 = r0 + d * st.length * (0.25 + 0.75 * ease) * (1 - 0.5 * k);
-        ctx.globalAlpha = (1 - k) ** 1.3 * 0.85;
+        ctx.globalAlpha = (1 - k) ** 1.3 * 0.4;
         ctx.beginPath();
         ctx.moveTo(Math.cos(st.angle) * r0, Math.sin(st.angle) * r0);
         ctx.lineTo(Math.cos(st.angle) * r1, Math.sin(st.angle) * r1);
-        ctx.lineWidth = 1.4 * unit;
+        ctx.lineWidth = 0.8 * unit;
         ctx.strokeStyle = rgba(color);
         ctx.stroke();
       }
-      const n = Math.min(glints.length, (rank - 1) * 10);
-      for (const g of glints.slice(0, n)) {
+    }
+    if (rank >= 4) {
+      // Legendary: a few points of light catching in the air, coming and going.
+      const img = softSprite(C.white, true);
+      for (const g of glints) {
         let a = t - g.delay;
         if (a < 0) continue;
         if (a > g.life) {
-          if (rank < 4) continue;
           a = a % g.period;
           if (a >= g.life) continue;
         }
         const k = a / g.life;
         const swell = Math.sin(Math.PI * k);
-        const r = d * g.size * swell;
-        const x = d * g.x;
-        const y = d * g.y;
-        ctx.globalAlpha = swell;
-        star(ctx, x, y, r);
-        ctx.fillStyle = rgba(color);
-        ctx.fill();
-        ctx.globalAlpha = swell * 0.9;
-        star(ctx, x, y, r * 0.5);
-        ctx.fillStyle = rgba(C.white);
-        ctx.fill();
+        blot(ctx, img, d * g.x, d * g.y, d * g.size * (0.6 + 0.8 * swell), swell * 0.8);
       }
     }
     // Dust caught in the light, drifting out of the vault.
     const rise = Math.min(1, t / 1.2);
     const wall = s.wall;
+    ctx.fillStyle = rgba(mix(color, C.white, 0.5));
     for (const m of motes) {
       const k = (((wall * m.speed + m.phase) % 1) + 1) % 1;
       const r = d * (0.12 + 0.62 * k);
       const a = m.angle + Math.sin(wall * 0.5 + m.wobble) * 0.16;
       const sz = m.size * (0.6 + k) * unit;
-      ctx.globalAlpha = rise * Math.sin(Math.PI * k) * 0.55;
+      ctx.globalAlpha = rise * Math.sin(Math.PI * k) * 0.35;
       circle(ctx, sz, r * Math.cos(a), r * Math.sin(a));
-      ctx.fillStyle = rgba(color);
       ctx.fill();
     }
   }
   ctx.globalAlpha = 1;
-}
-
-/** A four-point glint: long arms, pinched waist. */
-function star(ctx: Ctx, x: number, y: number, r: number) {
-  const w = r * 0.13;
-  ctx.beginPath();
-  ctx.moveTo(x, y - r);
-  ctx.quadraticCurveTo(x + w, y - w, x + r, y);
-  ctx.quadraticCurveTo(x + w, y + w, x, y + r);
-  ctx.quadraticCurveTo(x - w, y + w, x - r, y);
-  ctx.quadraticCurveTo(x - w, y - w, x, y - r);
-  ctx.closePath();
 }
 
 // MARK: - The legendary second vault
@@ -1065,13 +959,13 @@ export interface InnerDoorState {
   seam: number;
   /** 0…1 swung open on its left hinge (1 = edge-on, gone). */
   swing: number;
-  /** The tier's light (legendary). */
+  /** The light behind it. */
   light: RGB;
 }
 
 /**
- * The inner door legendary pulls open: smaller than the vault's mouth, in the King finish (Volt), hinged on the left.
- * Drawn over the bottle (it hides it until it swings), under the outer door's canvases.
+ * The inner door legendary pulls open: smaller than the vault's mouth, in the King's champagne,
+ * hinged on the left. Drawn over the bottle (it hides it until it swings), under the outer door.
  */
 export function drawInnerDoor(ctx: Ctx, d: number, s: InnerDoorState) {
   if (s.appear <= 0.001 || s.swing >= 0.999) return;
@@ -1095,9 +989,9 @@ export function drawInnerDoor(ctx: Ctx, d: number, s: InnerDoorState) {
     ctx.save();
     ctx.rotate(a);
     const w = d * 0.065;
-    const h = d * 0.05;
+    const h = d * 0.042;
     capsule(ctx, r + d * 0.012 - drawn * w, 0, w, h);
-    ctx.fillStyle = linearV(ctx, -h / 2, h / 2, f.boltA, f.boltB);
+    ctx.fillStyle = chrome(ctx, -h / 2, h / 2, f.boltA, f.boltB);
     ctx.fill();
     ctx.restore();
   }
@@ -1109,11 +1003,16 @@ export function drawInnerDoor(ctx: Ctx, d: number, s: InnerDoorState) {
   g.addColorStop(1, rgba(f.faceB));
   ctx.fillStyle = g;
   ctx.fill();
-  ctx.lineWidth = 0.5;
-  ctx.strokeStyle = rgba(f.engrave, 0.26);
+  ctx.save();
+  circle(ctx, r);
+  ctx.clip();
+  brushed(ctx, r, 1.2);
+  ctx.restore();
+  ctx.lineWidth = 0.45;
+  ctx.strokeStyle = rgba(f.engrave, 0.2);
   ctx.stroke(rosette(r * 2 * 0.92, 24, 5, 0.7, 0.08));
-  strokeBorder(ctx, r * 2, Math.max(1, d * 0.012), rgba(f.edge, 0.85));
-  strokeBorder(ctx, r * 2 * 0.86, Math.max(0.75, d * 0.004), rgba(f.edge, 0.45));
+  strokeBorder(ctx, r * 2, Math.max(0.75, d * 0.007), chrome(ctx, -r, r, f.boltA, f.boltB));
+  strokeBorder(ctx, r * 2 * 0.86, 0.6, rgba(f.edge, 0.4));
 
   // The dial: two and a half turns, ticks at the rim of a dark ring.
   const dr = r * 0.46;
@@ -1125,15 +1024,15 @@ export function drawInnerDoor(ctx: Ctx, d: number, s: InnerDoorState) {
   ctx.beginPath();
   for (let i = 0; i < 40; i++) {
     const a = (i / 40) * TAU;
-    const r0 = dr * (i % 5 === 0 ? 0.74 : 0.84);
+    const r0 = dr * (i % 5 === 0 ? 0.76 : 0.86);
     ctx.moveTo(r0 * Math.cos(a), r0 * Math.sin(a));
     ctx.lineTo(dr * 0.95 * Math.cos(a), dr * 0.95 * Math.sin(a));
   }
-  ctx.lineWidth = Math.max(1, d * 0.004);
-  ctx.strokeStyle = rgba(f.edge, 0.8);
+  ctx.lineWidth = Math.max(0.6, d * 0.003);
+  ctx.strokeStyle = rgba(f.edge, 0.7);
   ctx.stroke();
   ctx.restore();
-  drawWildMark(ctx, dr * 0.7, rgba(f.mark));
+  drawWildMark(ctx, dr * 0.66, rgba(f.mark, 0.92));
 
   // Turning away, the face loses the light.
   if (s.swing > 0) {
@@ -1151,7 +1050,7 @@ export function drawInnerDoor(ctx: Ctx, d: number, s: InnerDoorState) {
     const open = s.swing;
     const edgeX = -r + 2 * r * Math.cos(open * (Math.PI / 2) * 0.96);
     ctx.lineCap = 'round';
-    for (const [width, alpha] of [[d * 0.05, 0.25], [d * 0.018, 0.6], [d * 0.006, 1]] as const) {
+    for (const [width, alpha] of [[d * 0.04, 0.16], [d * 0.012, 0.45], [d * 0.004, 0.95]] as const) {
       ctx.beginPath();
       ctx.arc(0, 0, r * 1.005, -Math.PI * 0.42, Math.PI * 0.42);
       ctx.lineWidth = width;
@@ -1161,7 +1060,7 @@ export function drawInnerDoor(ctx: Ctx, d: number, s: InnerDoorState) {
     if (open > 0) {
       // The wedge of light pouring out of the opening.
       const grad = ctx.createLinearGradient(edgeX, 0, r, 0);
-      grad.addColorStop(0, rgba(s.light, 0.55 * s.seam * (1 - open * 0.6)));
+      grad.addColorStop(0, rgba(s.light, 0.5 * s.seam * (1 - open * 0.6)));
       grad.addColorStop(1, rgba(s.light, 0));
       ctx.fillStyle = grad;
       circle(ctx, r);
@@ -1176,6 +1075,8 @@ export function drawTell(ctx: Ctx, d: number, amount: number, color: RGB) {
   if (amount <= 0) return;
   ctx.save();
   ctx.lineCap = 'round';
+  ctx.shadowColor = rgba(color, 0.8 * amount);
+  ctx.shadowBlur = d * 0.02 * deviceScale(ctx);
   for (let i = 0; i < VaultMetrics.bolts; i++) {
     const a = rad(VaultMetrics.boltAngle(i) + 360 / VaultMetrics.bolts / 2);
     const r0 = d * 0.33;
@@ -1183,9 +1084,15 @@ export function drawTell(ctx: Ctx, d: number, amount: number, color: RGB) {
     ctx.beginPath();
     ctx.moveTo(r0 * Math.cos(a), r0 * Math.sin(a));
     ctx.lineTo(r1 * Math.cos(a), r1 * Math.sin(a));
-    ctx.lineWidth = d * 0.012;
+    ctx.lineWidth = d * 0.008;
     ctx.strokeStyle = rgba(color, amount);
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** SwiftUI's blur radius → CSS blur() (the Gaussian's standard deviation). */
+export let BLUR_TO_CSS = 1;
+export function setBlurScale(k: number) {
+  BLUR_TO_CSS = k;
 }

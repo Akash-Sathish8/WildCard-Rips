@@ -59,10 +59,13 @@ export interface VaultInputs {
   light?: StageLight;
 }
 
-/** Time between blinks as the mines count down. */
-const BLINK_GAPS = [0.4, 0.34, 0.29, 0.24, 0.2, 0.165, 0.135, 0.11, 0.09, 0.075];
+/**
+ * Time between blinks as the charges count down. 12/13 (luxury, Akash): the whole opening is
+ * about 4 s for a common and about 6 s for a legendary; every beat is still there, only quicker.
+ */
+const BLINK_GAPS = [0.2, 0.17, 0.14, 0.12, 0.1, 0.085, 0.07, 0.06, 0.05];
 /** Time the light holds on each tier before it climbs to the next. */
-const CLIMB_GAPS = [0.38, 0.46, 0.56, 0.68];
+const CLIMB_GAPS = [0.18, 0.2, 0.22, 0.24];
 export const CHAIN_STAGGER = 0.06;
 
 /** A value that changes in steps: the last one set at or before t. */
@@ -259,7 +262,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
 
   /** Holds the countdown at its fastest until the pull is in. */
   const awaitPull = () => {
-    const [on, off] = input.reduced ? [0.12, 0.34] : [0.05, 0.075];
+    const [on, off] = input.reduced ? [0.12, 0.34] : [0.04, 0.06];
     // Frozen (no time given): the pull is in by now.
     const landed = input.rank === null ? (input.horizon ?? 30) : (input.pullAt ?? -Infinity);
     for (let guard = 0; guard < 100_000 && now < landed; guard++) {
@@ -275,13 +278,13 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
   const finish = () => {
     tl.finishedAt = now;
     anim(Motion.enter(), { finished: 1 });
-    if (!input.reduced) anim(repeatForever(easeInOut(T(3.4))), { bob: 1 });
+    if (!input.reduced) anim(repeatForever(easeInOut(T(3.6))), { bob: 1 });
   };
 
   const play = () => {
     pause(0.05);
     beat({ kind: 'prepare' });
-    anim(quint(T(0.7)), { shown: 1 });
+    anim(quint(T(0.4)), { shown: 1 });
 
     if (input.reduced) {
       // Reduce Motion: a short, still opening (12 Dec 2026 user test, chaos-09: it ran 5.7 s, the
@@ -299,7 +302,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
       awaitPull();
       tl.atmosphere.set(now, true);
       beat({ kind: 'blast', count: 1, stagger: 0 });
-      anim(easeOut(T(0.15)), { screenFlash: 0.35 });
+      anim(easeOut(T(0.15)), { screenFlash: 0.14 });
       pause(0.15);
       anim(easeOut(T(0.6)), {
         screenFlash: 0, mines: 0, doorOpacity: 0, hinges: 1, scorch: 1,
@@ -319,33 +322,31 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
 
     // A repeat opening gets to the blast sooner. Nothing after the blast is ever hurried.
     const build = input.quick ? 0.72 : 1;
-    pause(0.5 * build);
+    pause(0.22 * build);
     tl.particles.set(now, true);
 
-    // 1. Three mines, thrown at the door. Each lands sooner after the last.
+    // 1. Three charges, set on the door. Each lands sooner after the last.
     for (let i = 0; i < 3; i++) {
-      anim(timing(0.55, 0, 0.95, 0.5, T(0.24)), { [`throw${i}`]: 1 });
-      pause(0.24);
+      anim(timing(0.55, 0, 0.95, 0.5, T(0.17)), { [`throw${i}`]: 1 });
+      pause(0.17);
       hits[i] = now;
       tl.bites[i] = now;
       tl.hits.set(now, [...hits]);
       setLed(false, i);
       beat({ kind: 'mine', index: i });
-      setLit(i + 1, quint(T(0.42)));
-      pause(0.12);
+      setLit(i + 1, quint(T(0.32)));
+      pause(0.07);
       setLed(false);
-      pause([0.26, 0.2, 0.24][i]! * build);
+      pause([0.09, 0.07, 0.09][i]! * build);
     }
 
-    // Armed: all three chirp together, twice.
-    for (let k = 0; k < 2; k++) {
-      setLed(true);
-      beat({ kind: 'tick', progress: 0.2 });
-      pause(0.06);
-      setLed(false);
-      pause(0.09);
-    }
-    pause(0.26 * build);
+    // Armed: all three chirp together, once.
+    setLed(true);
+    beat({ kind: 'tick', progress: 0.2 });
+    pause(0.06);
+    setLed(false);
+    pause(0.07);
+    pause(0.1 * build);
 
     // 2. The countdown.
     const gaps = BLINK_GAPS.map((g) => g * build);
@@ -356,7 +357,7 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     gaps.forEach((gap, i) => {
       setLed(true);
       beat({ kind: 'tick', progress: i / (gaps.length - 1) });
-      const on = Math.min(0.07, gap * 0.45);
+      const on = Math.min(0.05, gap * 0.45);
       pause(on);
       setLed(false);
       pause(gap - on);
@@ -367,58 +368,58 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     setLed(true);
     set('hot', 1);
     tl.atmosphere.set(now, true);
-    beat({ kind: 'hold', duration: T(0.44) });
-    anim(easeOut(T(0.1)), { rattle: 0 });
-    anim(timing(0.5, 0, 0.9, 0.5, T(0.44)), { charge: 1, push: 1.17, dim: 0.62 });
+    beat({ kind: 'hold', duration: T(0.28) });
+    anim(easeOut(T(0.08)), { rattle: 0 });
+    anim(timing(0.5, 0, 0.9, 0.5, T(0.28)), { charge: 1, push: 1.15, dim: 0.62 });
     // The tell (off unless VaultFlags.tell): only for a pull that really is epic or legendary.
-    if (input.tell && rank >= 3) anim(easeIn(T(0.44)), { tell: 1 });
-    pause(0.44);
+    if (input.tell && rank >= 3) anim(easeIn(T(0.28)), { tell: 1 });
+    pause(0.28);
 
     // 4. Detonation.
     beat({ kind: 'blast', count: 3, stagger: CHAIN_STAGGER });
     tl.detonatedAt.set(now, now);
     tl.exploding.set(now, true);
     tl.shakeAt = now;
-    set('screenFlash', 0.7);
+    set('screenFlash', 0.1);
     set('mines', 0);
     setLed(false);
     set('hot', 0);
     tl.ringOn.set(now, true);
     set('smoke', 1);
     pause(0.016);
-    anim(easeOut(T(0.3)), { screenFlash: 0 });
-    anim(easeOut(T(0.8)), { ring: 1 });
-    anim(quint(T(0.75)), { doorFlight: 1 });
-    anim(quint(T(0.6)), { hinges: 1 });
-    anim(spring(T(0.5), 0.7), { push: 1 });
-    anim(easeOut(T(0.4)), { heat: 0, dim: 0.2, scorch: 1, ambient: 0.2 });
-    if (tracks.tell.goal > 0) anim(easeOut(T(0.3)), { tell: 0 });
-    pause(0.2);
+    anim(easeOut(T(0.22)), { screenFlash: 0 });
+    anim(easeOut(T(0.6)), { ring: 1 });
+    anim(quint(T(0.55)), { doorFlight: 1 });
+    anim(quint(T(0.45)), { hinges: 1 });
+    anim(spring(T(0.45), 0.75), { push: 1 });
+    anim(easeOut(T(0.3)), { heat: 0, dim: 0.2, scorch: 1, ambient: 0.2 });
+    if (tracks.tell.goal > 0) anim(easeOut(T(0.25)), { tell: 0 });
+    pause(0.14);
 
     // 5. The vault stands open, full of smoke, and its own light comes up behind it.
     const climb = CLIMB_GAPS.slice(0, rank).reduce((a, b) => a + b, 0);
-    anim(easeOut(T(0.8)), { light: 0.62, wash: 0.45, dim: 0.1 });
-    pause(0.45);
+    anim(easeOut(T(0.6)), { light: 0.62, wash: 0.45, dim: 0.1 });
+    pause(0.3);
 
     setLit(0, null);
     set('doorOpacity', 0);
-    anim(easeOut(T(0.8)), { silhouette: 1, smoke: 0.62 });
-    anim(easeInOut(T(1.3 + climb)), { push: 1.07 });
-    pause(0.8);
+    anim(easeOut(T(0.5)), { silhouette: 1, smoke: 0.62 });
+    anim(easeInOut(T(0.9 + climb)), { push: 1.07 });
+    pause(0.42);
 
     // 6. The light climbs the tiers, one color at a time.
     for (let step = 1; step <= rank; step++) {
       pings.push({ at: now, color: vaultLight(step) });
       tl.pings.set(now, [...pings]);
       beat({ kind: 'tier', step });
-      const c = easeOut(T(0.14));
+      const c = easeOut(T(0.12));
       tint(c, kitGlow(step, input.light));
-      anim(c, { surge: 1, smoke: 0.62 - 0.07 * step });
-      pause(0.14);
-      anim(easeOut(T(0.5)), { surge: 0 });
-      pause(CLIMB_GAPS[step - 1]! - 0.14);
+      anim(c, { surge: 0.8, smoke: 0.62 - 0.07 * step });
+      pause(0.12);
+      anim(easeOut(T(0.35)), { surge: 0 });
+      pause(CLIMB_GAPS[step - 1]! - 0.12);
     }
-    pause(rank === 0 ? 0.5 : 0.14);
+    pause(rank === 0 ? 0.22 : 0.1);
 
     // 6b. Legendary only: a second vault stands in the smoke. The light has already said
     // legendary; this is the celebration, not a hint. Its dial spins, its bolts draw back one by
@@ -426,39 +427,39 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     if (input.secondVault && rank === 4) {
       beat({ kind: 'inner', step: 'appear' });
       // The shape in the smoke steps back behind it: nothing ghosts through the door as it comes.
-      anim(easeOut(T(0.3)), { silhouette: 0 });
-      anim(easeOut(T(0.55)), { inner: 1, smoke: 0.42 });
-      pause(0.6);
+      anim(easeOut(T(0.2)), { silhouette: 0 });
+      anim(easeOut(T(0.32)), { inner: 1, smoke: 0.42 });
+      pause(0.3);
       beat({ kind: 'inner', step: 'unlock' });
-      anim(timing(0.6, 0, 0.2, 1, T(0.85)), { innerDial: 1 });
-      pause(0.85);
+      anim(timing(0.6, 0, 0.2, 1, T(0.42)), { innerDial: 1 });
+      pause(0.42);
       for (let i = 0; i < 4; i++) {
         beat({ kind: 'inner', step: 'bolt', index: i });
-        anim(quint(T(0.14)), { innerBolts: i + 1 });
-        pause(0.17);
+        anim(quint(T(0.07)), { innerBolts: i + 1 });
+        pause(0.07);
       }
-      anim(easeIn(T(0.45)), { innerSeam: 1, surge: 0.6 });
-      pause(0.45);
+      anim(easeIn(T(0.2)), { innerSeam: 1, surge: 0.5 });
+      pause(0.2);
       beat({ kind: 'inner', step: 'open' });
-      anim(quint(T(0.75)), { innerSwing: 1 });
-      anim(easeOut(T(0.35)), { silhouette: 1 });
-      anim(easeOut(T(0.6)), { surge: 0 });
-      pause(0.3);
+      anim(quint(T(0.5)), { innerSwing: 1 });
+      anim(easeOut(T(0.3)), { silhouette: 1 });
+      anim(easeOut(T(0.5)), { surge: 0 });
+      pause(0.2);
     }
 
     // 7. The reveal.
     tl.revealAt.set(now, now);
     tl.ringOn.set(now, false);
     beat({ kind: 'reveal', rank });
-    anim(quint(T(0.6)), { revealed: 1, light: glowFor(rank), wash: spillFor(rank), smoke: 0.16, dim: 0, ambient: 0 });
-    if (tracks.inner.goal > 0) anim(easeOut(T(0.4)), { inner: 0 });
-    anim(spring(T(0.85), 0.66), { forward: 1 });
-    anim(spring(T(0.9), 1), { push: 0.96 });
-    anim(delay(timing(0.4, 0, 0.2, 1, T(0.95)), T(0.18)), { glint: 1 });
-    anim(easeOut(T(0.12)), { surge: 1 });
-    pause(0.14);
-    anim(easeOut(T(0.9)), { surge: 0 });
-    pause(0.4);
+    anim(quint(T(0.5)), { revealed: 1, light: glowFor(rank), wash: spillFor(rank), smoke: 0.16, dim: 0, ambient: 0 });
+    if (tracks.inner.goal > 0) anim(easeOut(T(0.3)), { inner: 0 });
+    anim(spring(T(0.7), 0.78), { forward: 1 });
+    anim(spring(T(0.8), 1), { push: 0.96 });
+    anim(delay(timing(0.4, 0, 0.2, 1, T(0.8)), T(0.12)), { glint: 1 });
+    anim(easeOut(T(0.12)), { surge: 0.8 });
+    pause(0.12);
+    anim(easeOut(T(0.7)), { surge: 0 });
+    pause(0.3);
     tl.labelAt = now;
     tl.exploding.set(now, false);
     pause(holdFor(rank));

@@ -133,12 +133,12 @@ void main() {
                                      + fbm(dir * 5.6 - vec2(time * 0.07, time * 0.05) + 3.7, 3) * 0.46);
   float reach = smoothstep(3.0, 0.2, r);
   float backlight = uLight * (exp(-r * r * 0.5) + 1.3 * exp(-r * r * 3.5) + shaft * reach * 0.42);
-  float ember = exp(-t0 / 0.7) * exp(-r * r * 0.9) * (0.3 + 1.7 * n);
-  vec3 cool = mix(vec3(0.50, 0.52, 0.51), uTint, 0.72);
+  float ember = exp(-t0 / 0.45) * exp(-r * r * 0.9) * (0.3 + 1.7 * n);
+  vec3 cool = mix(vec3(0.52, 0.52, 0.53), uTint, 0.6);
   float grain = mix(0.28, 1.55, smoothstep(0.24, 0.74, n));
-  vec3 col = vec3(0.026, 0.032, 0.030)
+  vec3 col = vec3(0.028, 0.028, 0.030)
       + cool * backlight * (0.22 + 0.9 * thin) * grain
-      + vec3(1.0, 0.40, 0.11) * ember * (0.3 + 0.7 * thin) * 1.3;
+      + vec3(1.0, 0.82, 0.6) * ember * (0.3 + 0.7 * thin) * 0.7;
 
   alpha *= 1.0 - 0.4 * exp(-r * r * 3.0) * clamp(uLight, 0.0, 1.0);
 

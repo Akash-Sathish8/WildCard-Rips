@@ -15,18 +15,30 @@ export function rgba(c: RGB, a = 1): string {
   return `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${Math.max(0, Math.min(1, a))})`;
 }
 
-/** The kit's lights (brand/wildcard-kit-v1): Mint, Signal Green, Ice (the cyan) and Volt (the lime). */
+/**
+ * The vault's lights (12/13, luxury): polished steel, white and champagne on graphite. The old kit
+ * names stay (mint, lime…) so callers keep reading the same; their values are the new metals.
+ */
 export const Brand = {
-  mint: rgb(0x7cffc4),
-  green: rgb(0x39ff7a),
-  cyan: rgb(0x5ce1e6),
-  lime: rgb(0xe9ff8a),
+  /** The cool white of steel catching the light. */
+  mint: rgb(0xe9ebee),
+  green: rgb(0xd6d9dd),
+  cyan: rgb(0xc9cdd2),
+  /** Champagne: the warm accent (the index, the rim's light). */
+  lime: rgb(0xf2e3c6),
 };
 
-/** The icon's edge light, run around a circle (an AngularGradient from three o'clock). */
-export const EDGE: RGB[] = [Brand.lime, Brand.mint, Brand.cyan, Brand.green, Brand.lime];
-/** The same edge once the mines are counting down: the door running hot. */
-export const DANGER: RGB[] = [rgb(0xff8a5c), rgb(0xff3b30), rgb(0xff5a3c), rgb(0xff2d2d), rgb(0xff8a5c)];
+/** Polished steel, light to dark (handle, knobs, clamps). */
+export const STEEL = { hi: rgb(0xf4f5f7), mid: rgb(0xa6abb2), lo: rgb(0x3b3e43) };
+/** The warm light of the held breath and the blast (no red, no orange). */
+export const AMBER = rgb(0xffbf7a);
+
+/** The rim's light, run around a circle (an AngularGradient from three o'clock): white into champagne. */
+export const EDGE: RGB[] = [rgb(0xffffff), rgb(0xf2e3c6), rgb(0xe6e8eb), rgb(0xf6ead2), rgb(0xffffff)];
+/** The same light once the charges are counting down: the door running warm. */
+export const DANGER: RGB[] = [rgb(0xffd6a0), rgb(0xffb466), rgb(0xffc685), rgb(0xffa957), rgb(0xffd6a0)];
+/** The Ace vault's inlay: mother-of-pearl, the only colour on the vault (a whisper of the site's holo). */
+export const HOLO: RGB[] = [rgb(0xf2e3c6), rgb(0xd4ece6), rgb(0xe4dcf4), rgb(0xf6e0d6), rgb(0xf2e3c6)];
 
 export const VaultMetrics = {
   bolts: 8,
@@ -105,7 +117,7 @@ export const rarityHighlight = (r: Rarity): RGB => rgbOf(RARITY_HEX[r].highlight
 export const glowFor = (rank: number) => [0.7, 0.85, 0.95, 1.0, 1.06][Math.min(Math.max(rank, 0), 4)]!;
 export const spillFor = (rank: number) => [0.5, 0.75, 0.9, 1.0, 1.0][Math.min(Math.max(rank, 0), 4)]!;
 /** How long the bottle is left alone on the stage before the panel comes for it. */
-export const holdFor = (rank: number) => 0.85 + 0.2 * rank;
+export const holdFor = (rank: number) => 0.6 + 0.12 * rank;
 
 /** Effects.swift SeededRandom (SplitMix64), so the sparks fly the same way on both platforms. */
 export class SeededRandom {
@@ -136,11 +148,11 @@ export class SeededRandom {
 /**
  * The vault a pack opens in. Every pack opens in a vault; the better the pack, the better the
  * vault: the Wildcard Brand Kit v1 (IMPLEMENTATION.md, Vault finishes; iOS VaultFinish mirrors
- * it). Every finish shares the kit's black body; the bolts, engraving, W and edge inlay take the
- * tier's colour: Deuce, Jack, King (Volt) and Ace (holo: mint bolts, green engraving, the most
- * inlay). The ids are the old metals' (steel, bronze, gold, obsidian): the clank sounds and the
- * canvas caches are keyed by them. The brand's lights (rim arcs, handle, dial ticks), the mines
- * and the explosion are the same on every finish.
+ * it). Since 12/13 (luxury): every finish shares a graphite body; the bolts, engraving, W and edge
+ * take the tier's metal: Deuce steel, Jack platinum, King champagne gold, Ace champagne with a
+ * holo inlay. The ids are the old metals' (steel, bronze, gold, obsidian): the clank sounds and
+ * the canvas caches are keyed by them. The rim's light, the handle, the charges and the blast are
+ * the same on every finish.
  */
 export interface VaultFinish {
   id: 'steel' | 'bronze' | 'gold' | 'obsidian';
@@ -164,56 +176,63 @@ export interface VaultFinish {
   /** The thin lines on the frame's and the door's edges (an inlay on the better vaults). */
   edge: RGB;
   edgeBoost: number;
+  /** The frame's inner hairline, run round it (white into champagne unless set: the Ace's holo). */
+  inlay?: RGB[];
 }
 
-/** The black body every finish shares. */
+/** The graphite body every finish shares. */
 const BODY = {
-  frameA: rgb(0x14201a), frameB: rgb(0x070c09),
-  hingeA: rgb(0x2a3a31), hingeB: rgb(0x111a15),
-  faceA: rgb(0x111a15), faceB: rgb(0x050806),
-  dial: rgb(0x050806), hub: rgb(0x060a08),
+  frameA: rgb(0x232427), frameB: rgb(0x0b0b0c),
+  hingeA: rgb(0x9ea2a8), hingeB: rgb(0x2a2c30),
+  faceA: rgb(0x1f2023), faceB: rgb(0x08080a),
+  dial: rgb(0x060607), hub: rgb(0x0b0b0c),
 };
 
 export const FINISHES: Record<VaultFinish['id'], VaultFinish> = {
-  // Deuce
+  // Deuce: graphite and steel.
   steel: {
     id: 'steel',
     ...BODY,
-    boltA: rgb(0x8fa89a), boltB: rgb(0x4a5a52),
-    engrave: rgb(0x8fa89a), engraveAlpha: 0.1,
+    boltA: rgb(0xdfe2e6), boltB: rgb(0x5d6168),
+    engrave: rgb(0xc9cdd2), engraveAlpha: 0.07,
     guilloche: false,
-    mark: rgb(0xf2f5f3),
-    edge: rgb(0x8fa89a), edgeBoost: 1,
+    mark: rgb(0xf2f2f2),
+    edge: rgb(0xc9cdd2), edgeBoost: 1,
   },
-  // Jack
+  // Jack: graphite and platinum.
   bronze: {
     id: 'bronze',
     ...BODY,
-    boltA: rgb(0x5ce1e6), boltB: rgb(0x2a7f84),
-    engrave: rgb(0x5ce1e6), engraveAlpha: 0.13,
+    boltA: rgb(0xf3f4f6), boltB: rgb(0x80858d),
+    engrave: rgb(0xe5e7eb), engraveAlpha: 0.09,
     guilloche: false,
-    mark: rgb(0xc9f7f8),
-    edge: rgb(0x5ce1e6), edgeBoost: 1.4,
+    mark: rgb(0xffffff),
+    edge: rgb(0xe5e7eb), edgeBoost: 1.4,
   },
-  // King (Volt): also the legendary pull's inner door.
+  // King: black and champagne gold. Also the legendary pull's inner door.
   gold: {
     id: 'gold',
     ...BODY,
-    boltA: rgb(0xe9ff8a), boltB: rgb(0x8a9a3e),
-    engrave: rgb(0xe9ff8a), engraveAlpha: 0.2,
+    frameA: rgb(0x1d1c1a), faceA: rgb(0x1c1b19),
+    hingeA: rgb(0xb8a888), hingeB: rgb(0x2e2a24),
+    boltA: rgb(0xf6e8cc), boltB: rgb(0x8f7650),
+    engrave: rgb(0xe9d6ae), engraveAlpha: 0.11,
     guilloche: true,
-    mark: rgb(0xf7ffd0),
-    edge: rgb(0xe9ff8a), edgeBoost: 2,
+    mark: rgb(0xf6e9cf),
+    edge: rgb(0xe9d6ae), edgeBoost: 2,
   },
-  // Ace (holo)
+  // Ace: black and champagne, with a hairline of holo inlaid in the frame.
   obsidian: {
     id: 'obsidian',
     ...BODY,
-    boltA: rgb(0x7cffc4), boltB: rgb(0x2bd96b),
-    engrave: rgb(0x39ff7a), engraveAlpha: 0.22,
+    frameA: rgb(0x1a1a1b), frameB: rgb(0x060606), faceA: rgb(0x19191a), faceB: rgb(0x050505),
+    hingeA: rgb(0xb8a888), hingeB: rgb(0x2e2a24),
+    boltA: rgb(0xf6e8cc), boltB: rgb(0x8f7650),
+    engrave: rgb(0xf2e3c6), engraveAlpha: 0.13,
     guilloche: true,
-    mark: rgb(0xe9ff8a),
-    edge: rgb(0x7cffc4), edgeBoost: 3,
+    mark: rgb(0xf6e9cf),
+    edge: rgb(0xf2e3c6), edgeBoost: 2.4,
+    inlay: HOLO,
   },
 };
 

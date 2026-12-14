@@ -5,15 +5,21 @@ import { buildTimeline, type VaultInputs } from '../src/features/vault/script';
 const base: VaultInputs = { rank: 0, pullAt: null, reduced: false, quick: false, pace: 1, skipAt: null, failAt: null, exit: null };
 const beatsOf = (tl: ReturnType<typeof buildTimeline>, kind: string) => tl.beats.filter((b) => b.beat.kind === kind).map((b) => Math.round(b.at * 1000) / 1000);
 
-describe('vault timeline (VaultOpening.swift play())', () => {
-  it('lands the mines, blows the door and reveals on the iOS beats', () => {
+describe('vault timeline', () => {
+  // 12/13 (luxury, Akash): the same beats, quicker. About 4 s to a common's name, about 6 s to a legendary's.
+  it('lands the charges, blows the door and reveals on the beats', () => {
     const tl = buildTimeline({ ...base, rank: 4 });
-    expect(beatsOf(tl, 'mine')).toEqual([0.79, 1.41, 1.97]);
-    expect(beatsOf(tl, 'hold')).toEqual([4.935]);
-    expect(beatsOf(tl, 'blast')).toEqual([5.375]);
-    expect(beatsOf(tl, 'tier')).toEqual([6.841, 7.221, 7.681, 8.241]);
-    expect(beatsOf(tl, 'reveal')).toEqual([9.061]);
-    expect(tl.finishedAt).toBeCloseTo(9.601 + 0.85 + 0.8, 6);
+    expect(beatsOf(tl, 'mine')).toEqual([0.44, 0.77, 1.08]);
+    expect(beatsOf(tl, 'hold')).toEqual([2.465]);
+    expect(beatsOf(tl, 'blast')).toEqual([2.745]);
+    expect(beatsOf(tl, 'tier')).toEqual([3.621, 3.801, 4.001, 4.221]);
+    expect(beatsOf(tl, 'reveal')).toEqual([4.561]);
+    expect(tl.finishedAt).toBeCloseTo(4.981 + 0.6 + 0.48, 6);
+  });
+
+  it('names a common in about 4 s and a legendary (second vault and all) in about 6 s', () => {
+    expect(buildTimeline(base).labelAt!).toBeLessThan(4.5);
+    expect(buildTimeline({ ...base, rank: 4, secondVault: true }).labelAt!).toBeLessThan(6.6);
   });
 
   it('Reduce Motion: a short opening, no countdown, a single blast (chaos-09)', () => {
@@ -23,19 +29,19 @@ describe('vault timeline (VaultOpening.swift play())', () => {
     expect(beatsOf(tl, 'reveal')[0]!).toBeLessThan(2.2);
     expect(beatsOf(tl, 'mine')).toEqual([]);
     // The full opening is untouched.
-    expect(buildTimeline({ ...base, rank: 4 }).finishedAt).toBeCloseTo(9.601 + 0.85 + 0.8, 6);
+    expect(buildTimeline({ ...base, rank: 4 }).finishedAt).toBeCloseTo(4.981 + 0.6 + 0.48, 6);
   });
 
   it('a common reveals without climbing', () => {
     const tl = buildTimeline(base);
     expect(beatsOf(tl, 'tier')).toEqual([]);
-    expect(beatsOf(tl, 'reveal')).toEqual([7.341]);
+    expect(beatsOf(tl, 'reveal')).toEqual([3.841]);
   });
 
   it('holds the countdown at its fastest until the pull lands', () => {
     const tl = buildTimeline({ ...base, pullAt: 5.2 });
-    // Countdown ends at 4.935; blinks every 0.125 s until a check finds the pull in.
-    expect(beatsOf(tl, 'hold')).toEqual([5.31]);
+    // Countdown ends at 2.465; blinks every 0.1 s until a check finds the pull in.
+    expect(beatsOf(tl, 'hold')).toEqual([5.265]);
     const waiting = buildTimeline({ ...base, rank: null, horizon: 8 });
     expect(beatsOf(waiting, 'blast')).toEqual([]);
     expect(waiting.finishedAt).toBeNull();
@@ -104,7 +110,7 @@ describe('vault v4: finishes, the second vault and the tell', () => {
     expect(tl.tracks.inner.value(reveal + 1)).toBeCloseTo(0, 3);
   });
 
-  it('keeps the second vault off unless asked (iOS parity timings unchanged)', () => {
+  it('keeps the second vault off unless asked', () => {
     expect(beatsOf(buildTimeline({ ...base, rank: 4 }), 'inner')).toEqual([]);
   });
 

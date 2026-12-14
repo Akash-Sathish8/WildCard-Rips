@@ -38,9 +38,23 @@
   pointer-events: none;
 }
 
-/* SwiftUI's .plusLighter. */
-.vault-add {
-  mix-blend-mode: plus-lighter;
+/* A vault-sized canvas: drawn once at the vault's size, moved and scaled by the camera's transform. */
+.vault-local {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* The light behind the bottle (a soft ellipse; its gradient is set as the tier changes). */
+.vault-halo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  visibility: hidden;
 }
 
 .vault-bottle {
@@ -52,30 +66,26 @@
   visibility: hidden;
 }
 
-/* The door: its face and two blurred glows, isolated (SwiftUI's drawingGroup) so the glows only light the door. */
+/* The door: painted cool and painted warm, one over the other (the countdown fades the warm one in). */
 .vault-door {
   position: absolute;
   left: 0;
   top: 0;
   transform-origin: 0 0;
-  isolation: isolate;
-  overflow: hidden;
   pointer-events: none;
 }
 .vault-door canvas {
   position: absolute;
   left: 0;
   top: 0;
-}
-
-.vault-svg {
-  position: absolute;
+  width: 100%;
+  height: 100%;
 }
 
 .vault-flash {
   position: absolute;
   inset: 0;
-  background: #fff;
+  background: #fff6e6;
   opacity: 0;
   pointer-events: none;
 }

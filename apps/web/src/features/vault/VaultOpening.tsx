@@ -7,14 +7,17 @@
  *
  * One clock drives everything: the sequence is a timeline (script.ts) sampled each frame, so any
  * moment can be drawn exactly (dev `?freeze=<s>` holds one, like iOS's DEMO_FREEZE_AT). Layers,
- * bottom to top: the stage, the frame (canvas), the vault's light (WebGL, plus-lighter), the
- * bottle (ItemVisual), the smoke (WebGL), the door (canvas + CSS-blurred glows, CSS 3D for its
- * flight), the mines and the blast's smoke (canvas), everything bright (canvas, plus-lighter).
+ * bottom to top: the stage, the wash, the frame, the vault's light (WebGL), the bottle's halo and
+ * the bottle (ItemVisual), the smoke (WebGL), the second vault, the door (cool and warm faces, CSS
+ * 3D for its flight), the charges and the blast (one stage canvas), the sparks and dust.
+ *
+ * Smooth on phones (12/13): the vault-sized canvases are painted only when what they show changes
+ * and are moved by the camera as compositor transforms; nothing animates a CSS filter except the
+ * bottle's brightness during its 0.5 s reveal; glows are pre-rendered sprites; no blend modes.
  */
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 import type { ItemCard, Rarity } from '../../api/types';
 import { ItemVisual, type GlintHandle } from '../../art/ItemVisual';
-import { IS_WEBKIT } from '../../lib/webkit';
 import type { GlassStyle } from '../../art/glass/useGlass';
 import { stageTint } from '../../art/products/productSpec';
 import { RarityChip } from '../../design/components';
@@ -25,10 +28,9 @@ import { VaultScore } from './audio/engine';
 import { keyframes, Motion, quint, spring, SPRING_BOUNCY, type Curve } from './curves';
 import { APPLE_REF_UNIX, FREEZE_AT, FROZEN_EPOCH_REF_SECONDS } from './demo';
 import {
-  BLUR_TO_CSS,
   drawChargeRing,
+  drawDoor,
   drawDoorBase,
-  DOOR_LAYERS,
   drawExplosionFire,
   drawExplosionSmoke,
   drawFlashRing,
@@ -41,6 +43,7 @@ import {
   drawMineGlow,
   drawParticles,
   drawWash,
+  warmSprites,
   type DoorState,
 } from './draw';
 import { Brand, FINISHES, kitGlow, revealBox, rgba, vaultLight, VaultMetrics, VanityStage, type RGB, type StageLight, type VaultFinish } from './metrics';
@@ -104,18 +107,19 @@ export interface VaultOpeningProps {
   handle?: Ref<VaultHandle>;
 }
 
-/** The ground's light from above: the kit's green, or the vanity's berry (top, middle, edge). */
+/**
+ * The ground's light from above (top, middle, edge): the site's own spotlight (--bg-spotlight),
+ * neutral grey into black; a For Her pack's is the same with a faint warm cast.
+ */
 const STAGE_GROUND: Record<StageLight, [string, string, string]> = {
-  kit: ['#14402a', '#07140d', '#030705'],
-  vanity: ['#3a1f2a', '#170c12', VanityStage.ground],
+  kit: ['#1c1c1e', '#0a0a0b', '#000000'],
+  vanity: ['#221b1f', '#0d0a0c', VanityStage.ground],
 };
 
 /** Between the vault's frame and the caption under it. */
 const CAPTION_GAP = 22;
 /** After the bottle leaves: its flight (Motion.momentum) and the light settling (0.7 s), with a margin. */
 const EXIT_SETTLE = Math.max(0.7, Motion.momentum().duration) + 0.3;
-/** SwiftUI shadow radius → CSS drop-shadow blur (twice the Gaussian's deviation). */
-const SHADOW_TO_CSS = 2 * BLUR_TO_CSS;
 /**
  * Samples per CSS pixel for the vault's light and smoke while it plays. Both are soft noise, so
  * they look the same drawn this coarsely and scaled up, and they're the frame's GPU cost: drawn
@@ -123,6 +127,16 @@ const SHADOW_TO_CSS = 2 * BLUR_TO_CSS;
  * still draws them at full resolution.
  */
 const AIR_SCALE = 0.5;
+/** On 3× screens (every recent iPhone) the air is drawn a little coarser still: it's soft either way. */
+const AIR_SCALE_DENSE = 0.4;
+/** How far each vault-sized canvas reaches, in door diameters (the hinges fly out of the frame's). */
+const UNDER_SPAN = 2.0;
+const DOOR_SPAN = 1.24;
+const INNER_SPAN = 1.0;
+const SPARK_SPAN = 2.5;
+/** The wash's sprite (see drawWash): a soft gradient, scaled up on the compositor. */
+const WASH_PX = 64;
+const WASH_SPAN = 4.3;
 
 /**
  * The style and attribute writes of the frame loop, made only when the value changed: most hold
@@ -137,15 +151,6 @@ function put(el: HTMLElement | SVGElement | null | undefined, prop: string, valu
   if (last.get(prop) === value) return;
   last.set(prop, value);
   el.style.setProperty(prop, value);
-}
-function putAttr(el: Element | null | undefined, name: string, value: string) {
-  if (!el) return;
-  let last = written.get(el);
-  if (!last) written.set(el, (last = new Map()));
-  const key = `@${name}`;
-  if (last.get(key) === value) return;
-  last.set(key, value);
-  el.setAttribute(name, value);
 }
 
 function useReducedMotion(): boolean {
@@ -253,16 +258,22 @@ export function VaultOpening(props: VaultOpeningProps) {
   const probeRef = useRef<HTMLDivElement>(null);
   const bgGlowRef = useRef<HTMLDivElement>(null);
   const bgDimRef = useRef<HTMLDivElement>(null);
+  const washRef = useRef<HTMLCanvasElement>(null);
   const underRef = useRef<HTMLCanvasElement>(null);
   const glowRef = useRef<HTMLCanvasElement>(null);
+  /** The light behind the bottle (was a drop-shadow filter on it, recomputed every frame). */
+  const haloRef = useRef<HTMLDivElement>(null);
   const bottleRef = useRef<HTMLDivElement>(null);
   const smokeRef = useRef<HTMLCanvasElement>(null);
   const doorRef = useRef<HTMLDivElement>(null);
-  const doorLayers = useRef<(HTMLCanvasElement | null)[]>([]);
-  const overRef = useRef<HTMLCanvasElement>(null);
+  /** The door painted cool and painted warm: the countdown fades from one to the other. */
+  const doorCoolRef = useRef<HTMLCanvasElement>(null);
+  const doorHotRef = useRef<HTMLCanvasElement>(null);
   /** The legendary second vault: over the bottle and the smoke, under the outer door. */
   const innerRef = useRef<HTMLCanvasElement>(null);
+  /** Everything that moves fast (the charges, the blast, sparks, rings, dust): one canvas. */
   const fxRef = useRef<HTMLCanvasElement>(null);
+  /** The bites' sparks, the tier hairlines, the reveal's bloom and the dust: vault-sized. */
   const sparksRef = useRef<HTMLCanvasElement>(null);
   const flashRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
@@ -270,10 +281,6 @@ export function VaultOpening(props: VaultOpeningProps) {
   const captionNameRef = useRef<HTMLDivElement>(null);
   const captionChipRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
-  const brightRef = useRef<SVGFEFuncRElement>(null);
-  const brightGRef = useRef<SVGFEFuncGElement>(null);
-  const brightBRef = useRef<SVGFEFuncBElement>(null);
-  const filterId = useMemo(() => `vault-bright-${Math.random().toString(36).slice(2, 8)}`, []);
 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [captionHeight, setCaptionHeight] = useState(0);
@@ -460,6 +467,8 @@ export function VaultOpening(props: VaultOpeningProps) {
       layers.glow.warm();
       layers.smoke.warm();
     };
+    // The blast's sprites are made now, before anything moves.
+    warmSprites([kitGlow(0), kitGlow(3), ...[1, 2, 3, 4].map(vaultLight)]);
     const idle = typeof requestIdleCallback === 'function' ? requestIdleCallback(warm, { timeout: 1500 }) : null;
     const timer = idle === null ? setTimeout(warm, 300) : null;
     return () => {
@@ -478,6 +487,10 @@ export function VaultOpening(props: VaultOpeningProps) {
   const doorKey = useRef('');
   /** What the under canvas was last drawn from (see draw). */
   const underDrawn = useRef('');
+  /** The tint the wash's sprite was last drawn in. */
+  const washDrawn = useRef('');
+  /** What the door's warm face was last painted from (it's painted only once the countdown warms it). */
+  const doorHotKey = useRef('');
   /** Nothing left to animate: the frame loop stops after this frame. */
   const still = useRef(false);
 
@@ -687,24 +700,76 @@ export function VaultOpening(props: VaultOpeningProps) {
       };
     }
 
-    // Under: the wash, the frame, the interior, the lip. None of it moves on its own, so it's
-    // redrawn only when something it's drawn from changes (not every frame of the idle bob).
+    /**
+     * The camera on the compositor: a canvas drawn once at drawD (its pixels don't change when the
+     * vault is pushed, shaken or rattled) and moved and scaled by a transform.
+     */
+    const camera = (el: HTMLElement | null, span: number, extra = '') => {
+      const side = drawD * span;
+      put(el, 'width', `${side}px`);
+      put(el, 'height', `${side}px`);
+      put(el, 'transform', `translate(${ox}px,${oy}px) scale(${S * (d / drawD)})${extra} translate(${-side / 2}px,${-side / 2}px)`);
+    };
+    /** Sizes a vault-sized canvas's pixels and clears it, origin at its center; null when nothing changed. */
+    const local = (c: HTMLCanvasElement | null, span: number, res: number) => {
+      if (!c) return null;
+      const pw = Math.round(drawD * span * res);
+      if (c.width !== pw || c.height !== pw) {
+        c.width = pw;
+        c.height = pw;
+      }
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pw, pw);
+      ctx.setTransform(res, 0, 0, res, pw / 2, pw / 2);
+      return ctx;
+    };
+
+    // The wash: the tier's light on the stage behind the vault. A small soft sprite, redrawn only
+    // when the light changes colour; its strength is the canvas's opacity.
     const wash = v('wash');
+    const washEl = washRef.current;
+    if (washEl) {
+      const key = tint.map((c) => c.toFixed(2)).join(',');
+      if (washDrawn.current !== key) {
+        washDrawn.current = key;
+        washEl.width = WASH_PX;
+        washEl.height = WASH_PX;
+        const ctx = washEl.getContext('2d');
+        if (ctx) drawWash(ctx, WASH_PX, tint);
+      }
+      const side = d * WASH_SPAN;
+      put(washEl, 'width', `${side}px`);
+      put(washEl, 'height', `${side}px`);
+      put(washEl, 'transform', `translate(${ox}px,${oy}px) scale(${S}) translate(${-side / 2}px,${-side / 2}px)`);
+      const wo = Math.max(0, Math.min(1, wash * opacity));
+      put(washEl, 'opacity', wo.toFixed(3));
+      put(washEl, 'visibility', wo > 0.002 ? 'visible' : 'hidden');
+    }
+
+    // Under: the frame, the interior, the lip. None of it moves on its own, so it's redrawn only
+    // when something it's drawn from changes; the camera moves it without a repaint.
     const hinges = v('hinges');
     const scorch = v('scorch');
-    const underKey = [W, H, dpr, d.toFixed(2), S.toFixed(4), ox.toFixed(2), oy.toFixed(2), opacity.toFixed(3), wash.toFixed(3), hinges.toFixed(3), scorch.toFixed(3), light.toFixed(3), tint.map((c) => c.toFixed(3)).join(','), finish.id, cache.current.key, frozen ? t : ''].join('|');
-    const under = underKey === underDrawn.current ? null : prep(underRef.current);
-    if (under) underDrawn.current = underKey;
-    if (under) {
-      drawWash(under, d, wash, tint);
-      drawFrameBody(under, d, hinges, scorch, reduced, frozen ? undefined : (cache.current.frame ?? undefined), finish);
-      drawInterior(under, d, light, tint);
-      drawLip(under, d);
+    const underEl = underRef.current;
+    camera(underEl, UNDER_SPAN);
+    put(underEl, 'opacity', String(opacity));
+    const underRes = frozen ? dpr * S : dpr;
+    const underKey = [dpr, drawD.toFixed(1), underRes.toFixed(3), hinges.toFixed(3), scorch.toFixed(3), light.toFixed(3), tint.map((c) => c.toFixed(3)).join(','), finish.id, cache.current.key, frozen ? t : ''].join('|');
+    if (underKey !== underDrawn.current) {
+      const under = local(underEl, UNDER_SPAN, underRes);
+      if (under) {
+        underDrawn.current = underKey;
+        drawFrameBody(under, drawD, hinges, scorch, reduced, frozen ? undefined : (cache.current.frame ?? undefined), finish);
+        drawInterior(under, drawD, light, tint);
+        drawLip(under, drawD);
+      }
     }
 
     // The vault's light and smoke.
     const a = air.current;
-    const airScale = frozen ? dpr : AIR_SCALE;
+    const airScale = frozen ? dpr : (window.devicePixelRatio || 1) >= 3 ? AIR_SCALE_DENSE : AIR_SCALE;
     const lit = v('air');
     const airTime = reduced ? 12 : wall % 3600;
     if (a && glowRef.current && smokeRef.current) {
@@ -775,22 +840,25 @@ export function VaultOpening(props: VaultOpeningProps) {
       const op = v('silhouette') * (1 - e) * opacity;
       put(bottle, 'opacity', String(Math.max(0, Math.min(1, op))));
       const rev = Math.max(0, Math.min(1, v('revealed')));
-      const intercept = String(-1 + rev);
-      putAttr(brightRef.current, 'intercept', intercept);
-      putAttr(brightGRef.current, 'intercept', intercept);
-      putAttr(brightBRef.current, 'intercept', intercept);
-      const shadowA = 0.9 + (0.42 - 0.9) * rev;
-      // In the box's own units (the shadow scales with the transform).
-      const shadowR = drawD * (0.03 + 0.04 * rev);
-      const shadow = `drop-shadow(0 0 ${shadowR * SHADOW_TO_CSS}px ${rgba(tint, shadowA)})`;
-      // SwiftUI's brightness(-1 + revealed), an SVG filter the browser runs in software: only
-      // while it's between its ends. At -1 it's brightness(0) (every color clamps to black, alpha
-      // kept), at 0 nothing at all.
-      // Safari gets CSS brightness for the ramp (its SVG filter output goes stale between frames).
-      const ramp = IS_WEBKIT && !frozen ? `brightness(${rev}) ` : `url(#${filterId}) `;
-      const lift = frozen || (rev > 0 && rev < 1) ? ramp : rev <= 0 ? 'brightness(0) ' : '';
-      put(bottle, 'filter', lift + shadow);
+      // A silhouette until the reveal, then lit: a CSS brightness (a colour matrix on the GPU),
+      // and no filter at all once it's lit. Stepped to 1/60 so a still frame writes nothing.
+      const lift = rev >= 1 ? 'none' : `brightness(${(Math.round(rev * 60) / 60).toFixed(3)})`;
+      put(bottle, 'filter', lift);
       put(bottle, 'visibility', op > 0.001 ? 'visible' : 'hidden');
+      // The light behind it: a soft ellipse in the vault's light, moved with the bottle.
+      const halo = haloRef.current;
+      if (halo) {
+        const hw = bw * 1.7;
+        const hh = bh * 1.35;
+        put(halo, 'width', `${hw}px`);
+        put(halo, 'height', `${hh}px`);
+        put(halo, 'transform', `matrix(${A},0,0,${A},${tx - (A * (hw - bw)) / 2},${ty - (A * (hh - bh)) / 2})`);
+        const q = tint.map((c) => Math.round(c * 40) / 40) as RGB;
+        put(halo, 'background', `radial-gradient(closest-side, ${rgba(q, 0.5)}, ${rgba(q, 0.16)} 55%, ${rgba(q, 0)})`);
+        const ho = Math.max(0, Math.min(1, op * (0.75 - 0.4 * rev)));
+        put(halo, 'opacity', ho.toFixed(3));
+        put(halo, 'visibility', ho > 0.002 ? 'visible' : 'hidden');
+      }
       const g = reduced ? null : Math.round(v('glint') * 100) / 100;
       if (g !== glint.current && (g === null || g > 0 || glint.current !== null)) glint.current = g;
       glintRef.current?.set(glint.current);
@@ -812,81 +880,64 @@ export function VaultOpening(props: VaultOpeningProps) {
       }
     }
 
-    // The door.
+    // The door: painted cool and (once the countdown starts) warm, at drawD, only when one of the
+    // things it's drawn from changes; the countdown's warming is the warm face's opacity, and
+    // the camera and the flight are a transform.
     const door = doorRef.current;
     if (door) {
-      // drawingGroup flattens the door into its own d × d layer: whatever reaches past it is cut
-      // off. It's drawn E × E (E = drawD, see LayoutAnim.ref) and scaled to d.
       const E = drawD;
       const p = v('doorFlight');
-      const fade = 1 - Math.min(Math.max((p - 0.5) / 0.5, 0), 1);
+      const fade = 1 - Math.min(Math.max((p - 0.4) / 0.6, 0), 1);
       const doorOpacity = v('doorOpacity') * fade * opacity;
       put(door, 'opacity', String(Math.max(0, doorOpacity)));
       put(door, 'visibility', doorOpacity > 0.001 ? 'visible' : 'hidden');
-      put(door, 'width', `${E}px`);
-      put(door, 'height', `${E}px`);
-      // SwiftUI's rotation3DEffect(-38°, axis (1, 0.3, 0), perspective 0.5) is CSS rotate3d with the
-      // same angle and perspective(2d): 0.5 over the d-wide door. Checked against SwiftUI's own render
-      // and Mobile Safari. (Playwright's WebKit draws CSS perspective wrongly: see parity/states-rip.ts.)
+      // Blown off: up and to the left, spinning, tipping away (rotate3d with the door's own
+      // perspective, as SwiftUI's rotation3DEffect).
       const flight = p > 0 && !reduced
-        ? ` translate(${-d * 0.25 * p}px,${-d * 0.55 * p}px) scale(${1 + 2.6 * p}) rotate(${220 * p}deg) perspective(${d * 2}px) rotate3d(1,0.3,0,${-38 * p}deg)`
+        ? ` translate(${-E * 0.25 * p}px,${-E * 0.55 * p}px) scale(${1 + 2.6 * p}) rotate(${220 * p}deg) perspective(${E * 2}px) rotate3d(1,0.3,0,${-38 * p}deg)`
         : '';
-      const fit = E === d ? '' : ` scale(${d / E})`;
-      put(door, 'transform', `translate(${ox}px,${oy}px) scale(${S})${flight}${fit} translate(${-E / 2}px,${-E / 2}px)`);
-      put(door, 'filter', p > 0 && !reduced ? `blur(${E * 0.017 * p * BLUR_TO_CSS}px)` : '');
+      camera(door, DOOR_SPAN, flight);
+      const heat = Math.max(0, Math.min(1, v('heat')));
+      const hot = doorHotRef.current;
+      put(hot, 'opacity', heat.toFixed(3));
+      put(hot, 'visibility', heat > 0.002 ? 'visible' : 'hidden');
       if (doorOpacity > 0.001) {
         const litAt = tl.litAt.value(t);
         const s: DoorState = {
           arcs: [v('arc0'), v('arc1'), v('arc2')],
-          heat: Math.max(0, v('heat')),
+          heat: 0,
           lit: v('lit'),
-          popAge: litAt === null || t - litAt > 0.5 ? null : t - litAt,
+          popAge: litAt === null || t - litAt > 0.45 ? null : t - litAt,
           finish,
           tell: Math.max(0, v('tell')),
           tellColor: vaultLight(rank ?? 0),
         };
         const res = frozen ? dpr * S : dpr * 1.15;
-        // Heat, light and the tell only brighten what's there: a step of 1/150 can't be seen, and
-        // repainting the blurred glows for less (every frame of the 2.5 s build-up) is what costs.
         const q = (x: number) => (Math.round(x * 150) / 150).toFixed(4);
-        const key = `${finish.id}|${q(s.tell!)}|${E.toFixed(1)}|${res.toFixed(3)}|${s.arcs.map((x) => x.toFixed(3)).join(',')}|${q(s.heat)}|${q(s.lit)}|${s.popAge?.toFixed(3)}`;
+        const key = `${finish.id}|${q(s.tell!)}|${E.toFixed(1)}|${res.toFixed(3)}|${s.arcs.map((x) => x.toFixed(3)).join(',')}|${q(s.lit)}|${s.popAge?.toFixed(3)}`;
+        const base = frozen ? undefined : (cache.current.door ?? undefined);
         if (key !== doorKey.current) {
           doorKey.current = key;
-          const paint = (c: HTMLCanvasElement | null, fn: (ctx: CanvasRenderingContext2D) => void, blur: number) => {
-            if (!c) return;
-            const pw = Math.round(E * res);
-            if (c.width !== pw || c.height !== pw) {
-              c.width = pw;
-              c.height = pw;
-            }
-            put(c, 'width', `${E}px`);
-            put(c, 'height', `${E}px`);
-            put(c, 'filter', blur > 0 ? `blur(${blur * BLUR_TO_CSS}px)` : '');
-            const ctx = c.getContext('2d');
-            if (!ctx) return;
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.clearRect(0, 0, pw, pw);
-            ctx.setTransform(res, 0, 0, res, pw / 2, pw / 2);
-            fn(ctx);
-          };
-          const base = frozen ? undefined : (cache.current.door ?? undefined);
-          DOOR_LAYERS.forEach((layer, i) => {
-            const c = doorLayers.current[i] ?? null;
-            if (layer.kind === 'plain') paint(c, (x) => layer.paint(x, E, s, base), 0);
-            else paint(c, (x) => layer.paint(x, E, s), E * layer.blur);
-          });
+          const ctx = local(doorCoolRef.current, DOOR_SPAN, res);
+          if (ctx) drawDoor(ctx, E, s, base);
+        }
+        if (heat > 0.002 && key !== doorHotKey.current) {
+          doorHotKey.current = key;
+          const ctx = local(hot, DOOR_SPAN, res);
+          if (ctx) drawDoor(ctx, E, { ...s, heat: 1 }, base);
         }
       }
     }
 
-    // Over: the mines, and the blast's smoke.
-    const overCtx = lazy(overRef);
-    // Everything bright adds: to what's under it and to each other.
-    const fxCtx = lazy(fxRef, (c) => (c.globalCompositeOperation = 'lighter'));
+    // The charges and the blast, on one stage-sized canvas (the charges are thrown in from off
+    // the vault, the sparks fly past it): their bodies and smoke in plain paint, their light
+    // added on top, within the canvas.
+    const fxCtx = lazy(fxRef);
     const minesOn = v('mines');
     const hot = v('hot') > 0.5;
     const charge = v('charge');
     const mineSize = d * VaultMetrics.mine;
+    const placed: { i: number; led: number; place: (ctx: CanvasRenderingContext2D) => void }[] = [];
     for (let i = 0; i < 3; i++) {
       const progress = reduced ? 1 : Math.min(Math.max(v(`throw${i}` as TrackName), 0), 1);
       const away = 1 - progress;
@@ -894,86 +945,118 @@ export function VaultOpening(props: VaultOpeningProps) {
       if (mineOpacity <= 0.001) continue;
       const biteAt = tl.bites[i] ?? null;
       const bite = biteAt === null || t < biteAt ? 1 : keyframes(1, [
-        { kind: 'cubic', to: 0.86, duration: 0.04 },
-        { kind: 'spring', to: 1, duration: 0.4, ...SPRING_BOUNCY },
+        { kind: 'cubic', to: 0.9, duration: 0.035 },
+        { kind: 'spring', to: 1, duration: 0.32, ...SPRING_BOUNCY },
       ], t - biteAt);
       const angle = (VaultMetrics.knobAngles[i]! * Math.PI) / 180;
       const [kx, ky] = VaultMetrics.knob(i, d);
-      const place = (ctx: CanvasRenderingContext2D) => {
-        ctx.save();
-        ctx.translate(kx + Math.cos(angle) * d * 0.8 * away, ky + Math.sin(angle) * d * 0.8 * away);
-        ctx.scale(1 + 2.3 * away, 1 + 2.3 * away);
-        ctx.rotate((-80 * away * Math.PI) / 180);
-        ctx.scale(bite, bite);
-        ctx.globalAlpha = mineOpacity;
-      };
-      const led = v(`led${i}` as TrackName);
-      const mines = overCtx();
-      if (mines) {
-        place(mines);
-        drawMine(mines, mineSize, led, hot);
-        mines.restore();
-      }
-      const glow = fxCtx();
-      if (glow) {
-        place(glow);
-        drawMineGlow(glow, mineSize, led, hot);
-        drawChargeRing(glow, mineSize, charge);
-        glow.restore();
+      placed.push({
+        i,
+        led: v(`led${i}` as TrackName),
+        place: (ctx) => {
+          ctx.save();
+          ctx.translate(kx + Math.cos(angle) * d * 0.8 * away, ky + Math.sin(angle) * d * 0.8 * away);
+          ctx.scale(1 + 2.3 * away, 1 + 2.3 * away);
+          ctx.rotate((-80 * away * Math.PI) / 180);
+          ctx.scale(bite, bite);
+          ctx.globalAlpha = mineOpacity;
+        },
+      });
+    }
+    if (placed.length > 0) {
+      const fx = fxCtx();
+      if (fx) {
+        for (const m of placed) {
+          m.place(fx);
+          drawMine(fx, mineSize, m.led, hot);
+          fx.restore();
+        }
+        fx.globalCompositeOperation = 'lighter';
+        for (const m of placed) {
+          m.place(fx);
+          drawMineGlow(fx, mineSize, m.led, hot);
+          drawChargeRing(fx, mineSize, charge);
+          fx.restore();
+        }
+        fx.globalCompositeOperation = 'source-over';
       }
     }
 
-    // The blast: a canvas of its own in SwiftUI, so its fire adds to its smoke, not to the scene.
     const det = tl.detonatedAt.value(t);
-    const blasting = det !== null && tl.exploding.value(t) && !reduced;
-    // The legendary second vault.
-    if (v('inner') > 0.001 && v('innerSwing') < 0.999) {
-      const inner = prep(innerRef.current);
+    const blasting = det !== null && tl.exploding.value(t) && !reduced && t - det < 2;
+    if (det !== null && blasting) {
+      const fx = fxCtx();
+      if (fx) {
+        const e = t - det;
+        drawExplosionSmoke(fx, d, e, CHAIN_STAGGER);
+        fx.globalCompositeOperation = 'lighter';
+        drawExplosionFire(fx, d, e, CHAIN_STAGGER);
+        fx.globalCompositeOperation = 'source-over';
+      }
+    }
+    const ring = v('ring');
+    if (tl.ringOn.value(t) && ring < 1) {
+      const fx = fxCtx();
+      if (fx) {
+        fx.globalCompositeOperation = 'lighter';
+        drawFlashRing(fx, d * 1.4, Brand.lime, ring);
+        fx.globalCompositeOperation = 'source-over';
+      }
+    }
+
+    // The legendary second vault: vault-sized, on the camera.
+    const innerEl = innerRef.current;
+    const innerOn = v('inner') > 0.001 && v('innerSwing') < 0.999;
+    put(innerEl, 'visibility', innerOn ? 'visible' : 'hidden');
+    if (innerOn) {
+      camera(innerEl, INNER_SPAN);
+      put(innerEl, 'opacity', String(opacity));
+      const inner = local(innerEl, INNER_SPAN, frozen ? dpr * S : dpr);
       if (inner) {
-        drawInnerDoor(inner, d, {
+        drawInnerDoor(inner, drawD, {
           appear: v('inner'),
           dial: v('innerDial'),
           bolts: v('innerBolts'),
           seam: v('innerSeam'),
           swing: v('innerSwing'),
-          light: vaultLight(4),
+          light: kitGlow(4, stageLight),
         });
       }
     }
-    const over = blasting ? overCtx() : null;
-    if (det !== null && over) {
-      const e = t - det;
-      drawExplosionSmoke(over, d, e, CHAIN_STAGGER);
-      over.globalCompositeOperation = 'lighter';
-      drawExplosionFire(over, d, e, CHAIN_STAGGER);
-      over.globalCompositeOperation = 'source-over';
-    }
-    const fx = tl.ringOn.value(t) ? fxCtx() : null;
-    if (fx) drawFlashRing(fx, d * 1.4, Brand.lime, v('ring'));
-    // Sparks, rings, glints and dust: the same, light that adds up within its own canvas.
+
+    // Sparks where a charge bites, the tier hairlines, the reveal's bloom and the dust: all within
+    // the vault's reach, so vault-sized, on the camera; drawn only while there's something to draw.
     const revealAt = tl.revealAt.value(t);
     // Screen readers hear the pull once it's revealed, not the moment it arrives.
     if (revealAt !== null && t >= revealAt && !announcedRef.current) {
       announcedRef.current = true;
       setAnnounced(true);
     }
-    const sparks = tl.particles.value(t) ? prep(sparksRef.current) : null;
-    if (sparks) {
-      sparks.globalCompositeOperation = 'lighter';
-      const hits = tl.hits.value(t);
-      drawParticles(sparks, d, {
-        hitAges: hits.map((h) => (h === null ? null : t - h)),
-        pings: tl.pings.value(t).map((p) => ({ age: t - p.at, color: p.color })),
-        revealAge: revealAt === null ? null : t - revealAt,
-        // The reveal's flare in the kit's glow; the tier rings (pings) keep each rarity's colour.
-        revealColor: rarity ? kitGlow(rarityRank(rarity), stageLight) : [1, 1, 1],
-        rank: rank ?? 0,
-        wall,
-      });
+    const hitAges = tl.hits.value(t).map((h) => (h === null ? null : t - h));
+    const pings = tl.pings.value(t).map((p) => ({ age: t - p.at, color: p.color }));
+    const sparkEl = sparksRef.current;
+    const sparking = tl.particles.value(t) && (revealAt !== null || hitAges.some((a) => a !== null && a < 0.3) || pings.some((p) => p.age < 0.55));
+    put(sparkEl, 'visibility', sparking ? 'visible' : 'hidden');
+    if (sparking) {
+      camera(sparkEl, SPARK_SPAN);
+      put(sparkEl, 'opacity', String(opacity));
+      const sparks = local(sparkEl, SPARK_SPAN, frozen ? dpr * S : dpr);
+      if (sparks) {
+        sparks.globalCompositeOperation = 'lighter';
+        drawParticles(sparks, drawD, {
+          hitAges,
+          pings,
+          revealAge: revealAt === null ? null : t - revealAt,
+          // The reveal's bloom in the vault's light; the tier hairlines keep each rarity's colour.
+          revealColor: rarity ? kitGlow(rarityRank(rarity), stageLight) : [1, 1, 1],
+          rank: rank ?? 0,
+          wall,
+        });
+      }
     }
 
-    // The canvases nothing was drawn on this frame: cleared once, then out of the composite.
-    for (const c of [innerRef.current, overRef.current, fxRef.current, sparksRef.current]) {
+    // The stage canvas, when nothing was drawn on it this frame: cleared once, then out of the composite.
+    for (const c of [fxRef.current]) {
       if (!c || drawn.has(c) || !inked.current.get(c)) continue;
       c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
       inked.current.set(c, false);
@@ -1006,7 +1089,7 @@ export function VaultOpening(props: VaultOpeningProps) {
         put(el, 'filter', filter);
       };
       style(captionBrandRef.current, k1 * stay, reduced ? '' : `translateY(${8 * (1 - k1)}px)`);
-      style(captionNameRef.current, k2 * stay, reduced ? '' : `translateY(${12 * (1 - k2)}px)`, reduced || k2 >= 1 ? '' : `blur(${6 * (1 - k2) * BLUR_TO_CSS}px)`);
+      style(captionNameRef.current, k2 * stay, reduced ? '' : `translateY(${10 * (1 - k2)}px)`);
       style(captionChipRef.current, Math.min(1, k3) * stay, reduced ? '' : `scale(${0.8 + 0.2 * k3})`);
     }
 
@@ -1050,36 +1133,21 @@ export function VaultOpening(props: VaultOpeningProps) {
         />
         <div ref={bgDimRef} className="vault-bg-dim" />
       </div>
-      <canvas ref={underRef} className="vault-layer" aria-hidden="true" />
-      <canvas ref={glowRef} className="vault-layer vault-add" aria-hidden="true" />
+      <canvas ref={washRef} className="vault-local" aria-hidden="true" />
+      <canvas ref={underRef} className="vault-local" aria-hidden="true" />
+      <canvas ref={glowRef} className="vault-layer" aria-hidden="true" />
+      <div ref={haloRef} className="vault-halo" aria-hidden="true" />
       <div ref={bottleRef} className="vault-bottle" aria-hidden="true">
         {item && <ItemVisual item={item} glintRef={glintRef} glass={glassStyle} style={{ width: '100%', height: '100%' }} />}
       </div>
       <canvas ref={smokeRef} className="vault-layer" aria-hidden="true" />
-      <canvas ref={innerRef} className="vault-layer" aria-hidden="true" />
+      <canvas ref={innerRef} className="vault-local" aria-hidden="true" />
       <div ref={doorRef} className="vault-door" aria-hidden="true">
-        {DOOR_LAYERS.map((layer, i) => (
-          <canvas
-            key={i}
-            ref={(el) => {
-              doorLayers.current[i] = el;
-            }}
-            className={layer.kind === 'glow' ? 'vault-add' : undefined}
-          />
-        ))}
+        <canvas ref={doorCoolRef} />
+        <canvas ref={doorHotRef} />
       </div>
-      <canvas ref={overRef} className="vault-layer" aria-hidden="true" />
-      <canvas ref={fxRef} className="vault-layer vault-add" aria-hidden="true" />
-      <canvas ref={sparksRef} className="vault-layer" aria-hidden="true" />
-      <svg width="0" height="0" className="vault-svg" aria-hidden="true">
-        <filter id={filterId} colorInterpolationFilters="sRGB" x="-50%" y="-50%" width="200%" height="200%">
-          <feComponentTransfer>
-            <feFuncR ref={brightRef} type="linear" slope="1" intercept="-1" />
-            <feFuncG ref={brightGRef} type="linear" slope="1" intercept="-1" />
-            <feFuncB ref={brightBRef} type="linear" slope="1" intercept="-1" />
-          </feComponentTransfer>
-        </filter>
-      </svg>
+      <canvas ref={fxRef} className="vault-layer" aria-hidden="true" />
+      <canvas ref={sparksRef} className="vault-local" aria-hidden="true" />
       {/* A two-line name's worth of space, measured once, so nothing moves when the name arrives. */}
       <div ref={measureRef} className="vault-caption vault-caption-measure" aria-hidden="true">
         <div className="vault-caption-brand">W</div>

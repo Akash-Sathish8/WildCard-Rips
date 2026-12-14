@@ -196,12 +196,13 @@ test.describe(DESK, () => {
     test.skip(!test.info().project.name.endsWith('-desktop'), 'desktop');
   });
 
-  test('the top bar comes first, Home and End move the carousel, Enter lands on the pack', async ({ page }) => {
+  test('the top bar comes first, Home and End move the carousel, Enter lands on the pack', async ({ page, browserName }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/packs');
     const box = page.locator('.pk-box-btn[tabindex="0"]');
     await expect(box).toBeVisible();
-    await page.keyboard.press('Tab');
+    // Safari's Tab skips links unless the player turns that on; Option-Tab reaches them.
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
     await expect(page.locator('.tabbar-brand')).toBeFocused();
     await box.focus();
     await page.keyboard.press('End');

@@ -18,7 +18,8 @@
    "shelf": "vault",
    "price": 200,
    "pool": "tech-jack",
-   "description": "Headphones, wearables and tablets, with an iPhone at the top."
+   "description": "Headphones, wearables and tablets, with an iPhone at the top.",
+   "ev": 89
   },
   {
    "slug": "tech-king",
@@ -27,7 +28,8 @@
    "shelf": "vault",
    "price": 500,
    "pool": "tech-king",
-   "description": "iPads, phones and Macs."
+   "description": "iPads, phones and Macs.",
+   "ev": 86
   },
   {
    "slug": "tech-ace",

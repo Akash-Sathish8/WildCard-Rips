@@ -196,8 +196,8 @@ const catalogFileSchema = z.object({
       price: z.number().int().positive(),
       pool: z.string(),
       description: z.string().default(''),
-      /** Payout target in percent; 90 when absent (Aces pay 85). */
-      ev: z.number().int().min(50).max(99).optional(),
+      /** Payout target in percent, half points allowed; 90 when absent (Aces pay 85; 2026-12-13 margin floor below 90 on some). */
+      ev: z.number().multipleOf(0.5).min(50).max(99).optional(),
     }),
   ),
   /** Product key -> product. Pools list keys, so a product sits in several pools once here. */
@@ -211,7 +211,7 @@ export function parseMakeupCatalog(json: unknown): CategoryCatalog<MakeupAttribu
   const file = catalogFileSchema.parse(json);
   return {
     categoryId: 'makeup',
-    packs: file.packs.map(({ ev, ...p }) => ({ ...p, priceCents: BigInt(p.price) * 100n, ...(ev ? { targetEvBps: ev * 100 } : {}) })),
+    packs: file.packs.map(({ ev, ...p }) => ({ ...p, priceCents: BigInt(p.price) * 100n, ...(ev ? { targetEvBps: Math.round(ev * 100) } : {}) })),
     pools: Object.fromEntries(
       Object.entries(file.pools).map(([name, keys]) => [
         name,

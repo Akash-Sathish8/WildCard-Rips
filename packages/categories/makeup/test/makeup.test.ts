@@ -69,7 +69,7 @@ describe('makeup', () => {
         if (solved.ok) expect(Math.abs(solved.check.ratioBps - bandFor(band, level).targetEvBps), `${pack.slug} ${level}`).toBeLessThanOrEqual(2);
       }
     }
-    expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 9000, 8500]);
+    expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([8850, 8950, 9000, 8500]); // Deuce 88.5%, Jack 89.5%: 2026-12-13 margin floor
   });
 
   it('carries no product that has to match the buyer, and a shade wherever the retailer sells one', () => {

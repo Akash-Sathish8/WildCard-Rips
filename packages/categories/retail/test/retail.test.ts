@@ -69,7 +69,7 @@ describe('retail categories', () => {
     expect(floor('golf-jack')).toBeGreaterThanOrEqual(6000n);
   });
 
-  it('solves every pack at its payout target on every level; the Aces pay 85%', () => {
+  it('solves every pack at its payout target on every level; the Aces pay 85%, some packs less after the margin floor', () => {
     for (const json of [tech, golf, lego]) {
       const catalog = parseRetailCatalog(json);
       for (const pack of catalog.packs) {
@@ -83,8 +83,10 @@ describe('retail categories', () => {
         }
       }
     }
-    for (const json of [tech, golf, lego]) {
-      expect(parseRetailCatalog(json).packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 9000, 8500]);
+    // 2026-12-13 margin floor (docs/decisions.md): >=4% after fees even if every winner ships.
+    const targets = { tech: [9000, 8900, 8600, 8500], golf: [8700, 8800, 8600, 8500], lego: [8950, 9000, 8800, 8500] };
+    for (const [name, json] of Object.entries({ tech, golf, lego })) {
+      expect(parseRetailCatalog(json).packs.map((p) => p.targetEvBps ?? 9000), name).toEqual(targets[name as keyof typeof targets]);
     }
   });
 });

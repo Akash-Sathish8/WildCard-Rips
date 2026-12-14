@@ -9,7 +9,8 @@
    "shelf": "her",
    "price": 15,
    "pool": "makeup-deuce",
-   "description": "Drugstore favourites and luxury minis, with full-size chases."
+   "description": "Drugstore favourites and luxury minis, with full-size chases.",
+   "ev": 88.5
   },
   {
    "slug": "makeup-jack",
@@ -18,7 +19,8 @@
    "shelf": "her",
    "price": 25,
    "pool": "makeup-jack",
-   "description": "Full-size lips, cheeks and lashes from the brands everyone wants."
+   "description": "Full-size lips, cheeks and lashes from the brands everyone wants.",
+   "ev": 89.5
   },
   {
    "slug": "makeup-king",

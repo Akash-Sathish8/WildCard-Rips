@@ -81,7 +81,7 @@ describe("men's wallets", () => {
 
   it('solves every pack at its payout target on every level; the Ace pays 85%', () => {
     const catalog = parseBagsCatalog(walletsJson);
-    expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 9000, 8500]);
+    expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 8750, 8500]); // King 87.5%: 2026-12-13 margin floor
     for (const pack of catalog.packs) {
       const target = pack.targetEvBps ?? 9000;
       const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };

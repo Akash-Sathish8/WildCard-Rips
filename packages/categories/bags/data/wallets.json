@@ -27,7 +27,8 @@
    "shelf": "him",
    "price": 300,
    "pool": "wallets-king",
-   "description": "Burberry, Ferragamo and Montblanc."
+   "description": "Burberry, Ferragamo and Montblanc.",
+   "ev": 87.5
   },
   {
    "slug": "wallets-ace",

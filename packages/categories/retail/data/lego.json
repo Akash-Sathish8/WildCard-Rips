@@ -9,7 +9,8 @@
    "shelf": "vault",
    "price": 25,
    "pool": "lego-deuce",
-   "description": "Key chains and small sets, with Icons to chase."
+   "description": "Key chains and small sets, with Icons to chase.",
+   "ev": 89.5
   },
   {
    "slug": "lego-jack",
@@ -27,7 +28,8 @@
    "shelf": "vault",
    "price": 250,
    "pool": "lego-king",
-   "description": "Big Icons and Technic cars, up to the Death Star."
+   "description": "Big Icons and Technic cars, up to the Death Star.",
+   "ev": 88
   },
   {
    "slug": "lego-ace",

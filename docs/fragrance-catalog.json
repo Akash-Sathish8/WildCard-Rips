@@ -8,7 +8,8 @@
    "audience": "him",
    "price": 15,
    "pool": "minis",
-   "description": "Minis from the houses everyone knows."
+   "description": "Minis from the houses everyone knows.",
+   "ev": 88.5
   },
   {
    "slug": "daily-wear",
@@ -17,7 +18,8 @@
    "audience": "him",
    "price": 25,
    "pool": "starter",
-   "description": "Everyday colognes and minis, with a shot at niche."
+   "description": "Everyday colognes and minis, with a shot at niche.",
+   "ev": 89.5
   },
   {
    "slug": "designer-edit",
@@ -45,7 +47,8 @@
    "audience": "her",
    "price": 15,
    "pool": "her-minis",
-   "description": "Minis of the perfumes everyone knows."
+   "description": "Minis of the perfumes everyone knows.",
+   "ev": 88.5
   },
   {
    "slug": "her-daily-wear",
@@ -54,7 +57,8 @@
    "audience": "her",
    "price": 25,
    "pool": "her-starter",
-   "description": "Everyday perfumes and minis, with a shot at niche."
+   "description": "Everyday perfumes and minis, with a shot at niche.",
+   "ev": 89.5
   },
   {
    "slug": "her-designer-edit",

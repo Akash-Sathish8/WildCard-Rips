@@ -12,9 +12,8 @@ import { lockUserCash } from '../ledger/ledger';
 import { copyItem } from '../inventory/items';
 import { postInventoryIntake, postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
-import type { EvCheck } from './ev';
-import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack } from './pool';
-import { poolAt, VOLATILITY_LABEL, type Volatility } from './volatility';
+import { checkEvBand, type EvCheck } from './ev';
+import { applyEvGuard, enforceEvBand, loadActivePool, lockPack } from './pool';
 
 export interface PurchaseInput {
   userId: string;
@@ -23,9 +22,7 @@ export interface PurchaseInput {
   geo: GeoContext;
   /** The price the client showed. If the pack price changed since, the purchase is refused. */
   expectedPriceCents?: Cents;
-  /** The odds the player picked. Default 'classic'. */
-  volatility?: Volatility;
-  /** The odds version (oddsVersionOf) the client showed for that level. If the odds changed since, the purchase is refused. */
+  /** The odds version (oddsVersionOf) the client showed. If the odds changed since, the purchase is refused. */
   expectedOddsVersion?: string;
 }
 
@@ -63,7 +60,6 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
   }
   await assertRegionAllows(ctx, input.geo, { feature: 'packs', categoryId: packMeta.categoryId, userId: input.userId });
 
-  const level: Volatility = input.volatility ?? 'classic';
   const alerts: Alert[] = [];
   try {
     const { result, replayed } = await inTransaction(ctx.db, (tx) =>
@@ -73,11 +69,10 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           principal: `user:${input.userId}`,
           scope: 'packs.purchase',
           key: input.idempotencyKey,
-          // Classic (and no odds version) hashes exactly as before, so keys from older clients still replay.
+          // No odds version hashes exactly as before, so keys from older clients still replay.
           request: {
             packId: input.packId,
             expectedPriceCents: input.expectedPriceCents,
-            ...(level !== 'classic' ? { volatility: level } : {}),
             ...(input.expectedOddsVersion !== undefined ? { expectedOddsVersion: input.expectedOddsVersion } : {}),
           },
         },
@@ -95,14 +90,12 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             });
           }
           const pool = await loadActivePool(tx, pack.id);
-          const pre = firstLevelFailure(pack, pool);
-          if (pre) throw new EvOutOfBand(pre.check);
-          const odds = poolAt(pool, level);
-          if (!odds) throw new DomainError('VALIDATION', `${VOLATILITY_LABEL[level]} odds aren't available for this pack right now`, { volatility: level });
+          const pre = checkEvBand(pack, pool);
+          if (!pre.ok) throw new EvOutOfBand(pre);
           if (input.expectedOddsVersion !== undefined) {
-            const oddsVersion = oddsVersionOf(odds);
+            const oddsVersion = oddsVersionOf(pool);
             if (oddsVersion !== input.expectedOddsVersion) {
-              throw new DomainError('ODDS_CHANGED', 'The odds just changed. Check them and open again.', { oddsVersion, volatility: level });
+              throw new DomainError('ODDS_CHANGED', 'The odds just changed. Check them and open again.', { oddsVersion });
             }
           }
           const notAvailable = pool.find((p) => p.itemStatus !== 'available');
@@ -127,7 +120,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             serverSeed,
             clientSeed: seed.clientSeed,
             nonce,
-            pool: odds.map((p) => ({ entryId: p.entryId, itemId: p.itemId, weight: p.weight })),
+            pool: pool.map((p) => ({ entryId: p.entryId, itemId: p.itemId, weight: p.weight })),
           });
           const chosen = pool.find((p) => p.entryId === result.selected.entryId)!;
 
@@ -174,7 +167,6 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             poolSnapshot: [],
             poolSnapshotHash: snap.hash,
             selectedIndex: result.selectedIndex,
-            volatility: level,
             purchaseTransactionId: sale.transactionId,
             createdAt: now,
           });

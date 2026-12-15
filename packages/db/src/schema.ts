@@ -658,9 +658,13 @@ export const poolEntries = pgTable(
     itemId: uuid('item_id')
       .notNull()
       .references(() => items.id),
-    /** Classic odds (the default volatility). */
+    /** The pack's odds. */
     weight: integer('weight').notNull(),
-    /** Steady and Wild odds (packages/core/src/packs/volatility.ts). Null until solved: that level isn't offered. */
+    /**
+     * @deprecated Steady and Wild odds, removed 2026-12-14 (one set of odds per pack). Nothing reads
+     * or writes these. Drop them in a later migration, after a deploy without them is live: the
+     * server being replaced still selects them while the new one boots.
+     */
     weightSteady: integer('weight_steady'),
     weightWild: integer('weight_wild'),
     status: poolEntryStatus('status').notNull().default('active'),
@@ -769,7 +773,10 @@ export const pulls = pgTable(
     poolSnapshot: json<unknown>('pool_snapshot').notNull(),
     poolSnapshotHash: text('pool_snapshot_hash').references(() => poolSnapshots.hash),
     selectedIndex: integer('selected_index').notNull(),
-    /** The odds the player picked: 'steady' | 'classic' | 'wild'. poolSnapshot holds that level's weights. */
+    /**
+     * History only: the odds level a pull was drawn with while Steady and Wild existed (until
+     * 2026-12-14). Every pull since is 'classic'. poolSnapshot holds the weights actually used.
+     */
     volatility: text('volatility').notNull().default('classic'),
     purchaseTransactionId: uuid('purchase_transaction_id')
       .notNull()

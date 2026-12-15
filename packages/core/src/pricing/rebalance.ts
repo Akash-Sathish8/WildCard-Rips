@@ -9,7 +9,6 @@ import { activateLocked, loadActivePool, lockPack, type PackRow } from '../packs
 import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
 import { solveWeights } from '../packs/solve';
-import { solveVolatility, type Volatility } from '../packs/volatility';
 import type { FeedRow } from './feed';
 
 /** A price may move at most this much (in bps of the current value) in one run without review. */
@@ -71,8 +70,6 @@ export interface PackReport {
   headroom: number;
   /** 1 - expected supplier cost / price at Classic odds, when every bottle in the pool has a cost. */
   marginBps: number | null;
-  /** Payout of each volatility level after the run (bps of price); null where the level isn't offered. */
-  levelsBps: Record<Volatility, number | null>;
 }
 
 export interface RebalanceReport {
@@ -115,9 +112,9 @@ function movedTooFar(from: Cents | null, to: Cents): boolean {
   return diff * 10_000n > from * BigInt(MAX_MOVE_BPS);
 }
 
-function weightsHash(rows: ReadonlyArray<{ entryId: string; weight: number; weightSteady?: number | null; weightWild?: number | null }>): string {
+function weightsHash(rows: ReadonlyArray<{ entryId: string; weight: number }>): string {
   const h = createHash('sha256');
-  for (const r of [...rows].sort((a, b) => (a.entryId < b.entryId ? -1 : 1))) h.update(`${r.entryId}:${r.weight}:${r.weightSteady ?? ''}:${r.weightWild ?? ''};`);
+  for (const r of [...rows].sort((a, b) => (a.entryId < b.entryId ? -1 : 1))) h.update(`${r.entryId}:${r.weight};`);
   return h.digest('hex').slice(0, 16);
 }
 
@@ -251,7 +248,6 @@ function emptyPackReport(pack: PackRow, outcome: PackReport['outcome'], note?: s
     restored: [],
     headroom: 0,
     marginBps: null,
-    levelsBps: { steady: null, classic: null, wild: null },
   };
 }
 
@@ -399,32 +395,18 @@ async function rebalancePack(
   let statusAfter = pack.status;
   let afterRatio: number | null = beforeCheck.ratioBps;
   let finalPool = pool;
-  const levelsBps: Record<Volatility, number | null> = { steady: null, classic: null, wild: null };
   if (solved?.ok) {
-    // Steady and Wild ride along with Classic. A level that can't reach its own target is
-    // withdrawn (null weights: not offered) rather than pausing the whole pack.
-    const values = pool.map((p) => p.fmvCents!);
-    const steady = solveVolatility(values, pack, 'steady');
-    const wild = solveVolatility(values, pack, 'wild');
-    const next = pool.map((p, i) => ({
-      entryId: p.entryId,
-      weight: solved.weights[i]!,
-      weightSteady: steady.ok ? steady.weights[i]! : null,
-      weightWild: wild.ok ? wild.weights[i]! : null,
-    }));
-    const changed = next.filter((w, i) => w.weight !== pool[i]!.weight || w.weightSteady !== pool[i]!.weightSteady || w.weightWild !== pool[i]!.weightWild);
+    const next = pool.map((p, i) => ({ entryId: p.entryId, weight: solved.weights[i]! }));
+    const changed = next.filter((w, i) => w.weight !== pool[i]!.weight);
     weightsChanged = changed.length;
     if (changed.length) {
       await tx.execute(sql`
-        UPDATE pool_entries SET weight = v.weight, weight_steady = v.steady, weight_wild = v.wild
-        FROM (VALUES ${valuesSql(changed.map((w) => sql`(${w.entryId}::uuid, ${w.weight}::int, ${w.weightSteady}::int, ${w.weightWild}::int)`))}) AS v(id, weight, steady, wild)
+        UPDATE pool_entries SET weight = v.weight
+        FROM (VALUES ${valuesSql(changed.map((w) => sql`(${w.entryId}::uuid, ${w.weight}::int)`))}) AS v(id, weight)
         WHERE pool_entries.id = v.id`);
     }
-    finalPool = pool.map((p, i) => ({ ...p, weight: next[i]!.weight, weightSteady: next[i]!.weightSteady, weightWild: next[i]!.weightWild }));
+    finalPool = pool.map((p, i) => ({ ...p, weight: next[i]!.weight }));
     afterRatio = solved.check.ratioBps;
-    levelsBps.classic = solved.check.ratioBps;
-    levelsBps.steady = steady.ok ? steady.check.ratioBps : null;
-    levelsBps.wild = wild.ok ? wild.check.ratioBps : null;
     if (autoPaused) {
       await activateLocked(tx, { type: 'system', name: 'rebalance' }, pack, finalPool, now);
       statusAfter = 'active';
@@ -513,7 +495,6 @@ async function rebalancePack(
       restored: restores.map(({ itemId, productKey }) => ({ itemId, productKey })),
       headroom,
       marginBps,
-      levelsBps,
     },
   };
 }

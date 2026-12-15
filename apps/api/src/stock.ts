@@ -16,7 +16,6 @@ import {
   formatUsd,
   intakeItem,
   removeProductsFromPools,
-  solveVolatility,
   solveWeights,
   writeAudit,
   type Actor,
@@ -134,13 +133,9 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       }
       const target = spec.targetEvBps ?? 9000;
       const band = { priceCents: spec.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
-      const values = units.map((u) => u.fmv);
-      const solved = solveWeights(values, band);
+      const solved = solveWeights(units.map((u) => u.fmv), band);
       if (!solved.ok) throw new Error(`pack ${spec.slug}: its pool can't reach ${target / 100}% EV (${solved.reason})`);
       const weights = solved.weights;
-      // Steady and Wild odds; a level that can't reach its target is left unsolved (not offered).
-      const steady = solveVolatility(values, band, 'steady');
-      const wild = solveVolatility(values, band, 'wild');
       const pack = await createPack(ctx, actor, {
         slug: spec.slug,
         name: spec.name,
@@ -157,7 +152,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         ctx,
         actor,
         pack.id,
-        units.map((u, i) => ({ itemId: u.id, weight: weights[i]!, weightSteady: steady.ok ? steady.weights[i]! : null, weightWild: wild.ok ? wild.weights[i]! : null })),
+        units.map((u, i) => ({ itemId: u.id, weight: weights[i]! })),
       );
       await activatePack(ctx, actor, pack.id);
       const evBps = check.ok ? check.ratioBps : null;
@@ -217,7 +212,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
       report.packs.push({ slug: spec.slug, added: missing.reduce((n, c) => n + c.units, 0), products: missing.map((c) => c.key) });
       opts.log(`${spec.slug.padEnd(24)} +${missing.length} products${opts.dryRun ? ' (dry run)' : ''}`);
       if (opts.dryRun) continue;
-      const entries: Array<{ itemId: string; weight: number; weightSteady: number; weightWild: number }> = [];
+      const entries: Array<{ itemId: string; weight: number }> = [];
       for (const c of missing) {
         for (let u = 0; u < c.units; u++) {
           const { item, authenticated, reasons } = await intakeItem(ctx, actor, {
@@ -231,7 +226,7 @@ export async function restockCatalogPacks(ctx: CoreContext, actor: Actor, opts: 
             storageLocation: `VAULT-A/${spec.slug.toUpperCase()}/R${String(entries.length + 1).padStart(3, '0')}`,
           });
           if (!authenticated) throw new Error(`restock item failed auth: ${c.title}: ${reasons.join('; ')}`);
-          entries.push({ itemId: item.id, weight: 1, weightSteady: 1, weightWild: 1 });
+          entries.push({ itemId: item.id, weight: 1 });
         }
       }
       await addToPool(ctx, actor, pack.id, entries);

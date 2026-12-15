@@ -58,7 +58,7 @@ function pendingEntries(tx: Tx, packId: string) {
   const pe = schema.poolEntries;
   const i = schema.items;
   return tx
-    .select({ entryId: pe.id, itemId: pe.itemId, weight: pe.weight, weightSteady: pe.weightSteady, weightWild: pe.weightWild, itemStatus: i.status })
+    .select({ entryId: pe.id, itemId: pe.itemId, weight: pe.weight, itemStatus: i.status })
     .from(pe)
     .innerJoin(i, eq(i.id, pe.itemId))
     .where(
@@ -97,7 +97,7 @@ async function restorePack(ctx: CoreContext, actor: Actor, packId: string, dryRu
         await postInventoryIntake(tx, { itemId: copy.id, cost: copy.costBasisCents });
         const [entry] = await tx
           .insert(schema.poolEntries)
-          .values({ packId, itemId: copy.id, weight: e.weight, weightSteady: e.weightSteady, weightWild: e.weightWild, addedAt: now })
+          .values({ packId, itemId: copy.id, weight: e.weight, addedAt: now })
           .returning({ id: schema.poolEntries.id });
         await writeAudit(tx, { actor, action: POOL_ENTRY_RESTORED, entityType: 'pool_entry', entityId: e.entryId, after: { mode: 'restocked', packId, fromItemId: e.itemId, itemId: copy.id, entryId: entry!.id, costBasisCents: copy.costBasisCents } });
         out.restocked++;

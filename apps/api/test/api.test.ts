@@ -127,7 +127,7 @@ describe('API main flow', () => {
     const visitor = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: REGION });
     expect(visitor.statusCode).toBe(200);
     expect(visitor.json().odds).toHaveLength(6);
-    expect(visitor.json().volatilities).toHaveLength(3);
+    expect(visitor.json()).not.toHaveProperty('volatilities');
     expect(visitor.json().fairness).toBeNull();
     // …and ripping it is not.
     const anonBuy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: { ...REGION, 'idempotency-key': 'buy-anon-0001' }, payload: {} });
@@ -139,30 +139,28 @@ describe('API main flow', () => {
     expect(detail.json().topItems).toEqual(summary.topItems);
     expect(detail.json().odds[0]).toMatchObject({ rarity: 'epic', weight: 1, probabilityPpm: 166_666 });
     expect(detail.json().fairness.serverSeedHash).toBe(me.json().fairness.serverSeedHash);
-    // Volatility: this pool only has Classic odds, so Steady and Wild aren't offered yet.
-    expect(detail.json().volatilities.map((v: { id: string; available: boolean }) => [v.id, v.available])).toEqual([['steady', false], ['classic', true], ['wild', false]]);
-    expect(detail.json().odds[0].probabilityPpmBy).toEqual({ steady: null, classic: 166_666, wild: null });
-    const bogus = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-vol-bogus' }), payload: { volatility: 'extreme' } });
-    expect(bogus.statusCode).toBe(400);
-    const unsolved = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-vol-wild1' }), payload: { volatility: 'wild' } });
-    expect(unsolved.statusCode).toBe(400);
-    expect(unsolved.json().error.message).toMatch(/Wild odds/);
-    // Every offered level carries an odds version; a purchase that sends a stale one is refused.
-    const classic = detail.json().volatilities.find((v: { id: string }) => v.id === 'classic');
-    expect(classic.oddsVersion).toMatch(/^[0-9a-f]{64}$/);
-    expect(detail.json().volatilities.find((v: { id: string }) => v.id === 'wild').oddsVersion).toBeNull();
-    expect(summary.volatilities.find((v: { id: string }) => v.id === 'classic').oddsVersion).toBe(classic.oddsVersion);
+    // One set of odds. Older iPhone builds send volatility 'classic' (accepted); Steady and Wild are refused, never swapped for Classic.
+    expect(detail.json().odds[0]).not.toHaveProperty('probabilityPpmBy');
+    expect(detail.json()).not.toHaveProperty('rarityOddsBy');
+    for (const volatility of ['steady', 'wild', 'extreme']) {
+      const refused = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': `buy-vol-${volatility}` }), payload: { volatility } });
+      expect(refused.statusCode, volatility).toBe(400);
+    }
+    // The pack carries its odds version; a purchase that sends a stale one is refused.
+    const oddsVersion = detail.json().oddsVersion as string;
+    expect(oddsVersion).toMatch(/^[0-9a-f]{64}$/);
+    expect(summary.oddsVersion).toBe(oddsVersion);
     const staleOdds = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-odds-old' }), payload: { expectedPriceCents: '2500', expectedOddsVersion: 'f'.repeat(64) } });
     expect(staleOdds.statusCode).toBe(409);
-    expect(staleOdds.json().error).toMatchObject({ code: 'ODDS_CHANGED', details: { oddsVersion: classic.oddsVersion } });
+    expect(staleOdds.json().error).toMatchObject({ code: 'ODDS_CHANGED', details: { oddsVersion } });
     const badOdds = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-odds-bad' }), payload: { expectedOddsVersion: 'nope' } });
     expect(badOdds.statusCode).toBe(400);
 
-    const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500', expectedOddsVersion: classic.oddsVersion } });
+    const buy = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500', volatility: 'classic', expectedOddsVersion: oddsVersion } });
     expect(buy.statusCode).toBe(200);
     const { pull, balanceCents, replayed } = buy.json();
     expect(replayed).toBe(false);
-    expect(pull.volatility).toBe('classic');
+    expect(pull).not.toHaveProperty('volatility');
     expect(balanceCents).toBe('7500');
     expect(pull).toMatchObject({ status: 'revealed', packName: 'API Test Pack', priceCents: '2500', buyback: { available: true, bps: 10_000 } });
     expect(pull.fairness.poolSnapshot).toHaveLength(6);
@@ -175,7 +173,7 @@ describe('API main flow', () => {
     expect(pull.item.facts[0]).toEqual({ label: 'Brand', value: 'Test House' });
     expect(pull.createdAt).toBe('2026-11-06T15:00:00.000Z');
 
-    const replay = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500', expectedOddsVersion: classic.oddsVersion } });
+    const replay = await app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': 'buy-000001' }), payload: { expectedPriceCents: '2500', expectedOddsVersion: oddsVersion } });
     expect(replay.json()).toMatchObject({ replayed: true, pull: { id: pull.id }, balanceCents: '7500' });
     // The pool keeps all six units.
     const after = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) });

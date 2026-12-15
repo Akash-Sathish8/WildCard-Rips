@@ -37,7 +37,7 @@ describe('restorePools', () => {
   it('reactivates units back in inventory, restocks units players hold, and is idempotent', async () => {
     const user = await createUser(env, 5000n);
     const items = await createItems(env, [500n, 900n, 1300n]);
-    const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: 10 + i, weightSteady: 20 + i, weightWild: 30 + i })), { priceCents: 1000n });
+    const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: 10 + i })), { priceCents: 1000n });
     await legacyPull(packId, items[0]!, user);
     await legacyPull(packId, items[1]!, user, { soldBack: true });
     expect((await getPackDetail(env.ctx, packId, null)).poolSize).toBe(1);
@@ -59,13 +59,13 @@ describe('restorePools', () => {
 
     // The restocked entry is a new unit of the same product with the old entry's weights.
     const active = await env.ctx.db
-      .select({ itemId: schema.poolEntries.itemId, weight: schema.poolEntries.weight, weightSteady: schema.poolEntries.weightSteady, weightWild: schema.poolEntries.weightWild, title: schema.items.title, status: schema.items.status })
+      .select({ itemId: schema.poolEntries.itemId, weight: schema.poolEntries.weight, title: schema.items.title, status: schema.items.status })
       .from(schema.poolEntries)
       .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
       .where(and(eq(schema.poolEntries.packId, packId), eq(schema.poolEntries.status, 'active')));
     const [original] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, items[0]!));
     const restocked = active.find((a) => !items.includes(a.itemId))!;
-    expect(restocked).toMatchObject({ weight: 10, weightSteady: 20, weightWild: 30, title: original!.title, status: 'available' });
+    expect(restocked).toMatchObject({ weight: 10, title: original!.title, status: 'available' });
     expect(original).toMatchObject({ status: 'owned', ownerUserId: user });
     expect(active.map((a) => a.itemId)).toContain(items[1]);
     // The old entry stays as history.

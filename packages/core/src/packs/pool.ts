@@ -6,18 +6,13 @@ import { inTransaction, type Actor, type Alert, type CoreContext } from '../cont
 import { DomainError } from '../errors';
 import { formatUsd, type Cents } from '../money';
 import { checkEvBand, type EvCheck } from './ev';
-import { bandFor, levelsOffered, poolAt, type Volatility } from './volatility';
 
 export type PackRow = typeof schema.packs.$inferSelect;
 
 export interface PoolRow {
   entryId: string;
   itemId: string;
-  /** Classic odds. */
   weight: number;
-  /** Steady and Wild odds; null until solved (that level isn't offered). */
-  weightSteady: number | null;
-  weightWild: number | null;
   title: string;
   categoryId: string;
   itemStatus: (typeof schema.itemStatus.enumValues)[number];
@@ -38,8 +33,6 @@ export async function loadActivePool(db: DbOrTx, packId: string): Promise<PoolRo
       entryId: pe.id,
       itemId: pe.itemId,
       weight: pe.weight,
-      weightSteady: pe.weightSteady,
-      weightWild: pe.weightWild,
       title: i.title,
       categoryId: i.categoryId,
       itemStatus: i.status,
@@ -66,24 +59,9 @@ export async function lockPack(tx: Tx, packId: string, mode: 'update' | 'share' 
   return pack;
 }
 
-export function describeEvFailure(check: EvCheck & { ok: false }, level: Volatility = 'classic'): string {
+export function describeEvFailure(check: EvCheck & { ok: false }): string {
   const ratio = check.ratioBps === null ? '' : ` (EV ratio ${(check.ratioBps / 100).toFixed(2)}%)`;
-  return `ev_guard:${check.reason}${level === 'classic' ? '' : `:${level}`}${ratio}`;
-}
-
-/**
- * Every offered level of the pool against its own band (Classic first). The first failure is the
- * one that matters: a pack is only on sale while every level it offers is in band.
- */
-export function checkLevels(pack: Pick<PackRow, 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps'>, pool: readonly PoolRow[]): { level: Volatility; check: EvCheck }[] {
-  const levels = pool.length === 0 ? (['classic'] as Volatility[]) : levelsOffered(pool);
-  return levels.map((level) => ({ level, check: checkEvBand(bandFor(pack, level), poolAt(pool, level) ?? pool) }));
-}
-
-/** The first level out of band, or null when every offered level is in band. */
-export function firstLevelFailure(pack: Pick<PackRow, 'priceCents' | 'targetEvBps' | 'evBandLowBps' | 'evBandHighBps'>, pool: readonly PoolRow[]): { level: Volatility; check: EvCheck & { ok: false } } | null {
-  for (const r of checkLevels(pack, pool)) if (!r.check.ok) return r as { level: Volatility; check: EvCheck & { ok: false } };
-  return null;
+  return `ev_guard:${check.reason}${ratio}`;
 }
 
 /**
@@ -98,10 +76,9 @@ export async function applyEvGuard(
   trigger: string,
   now: Date,
 ): Promise<{ check: EvCheck; alert: Alert | null }> {
-  const failure = firstLevelFailure(pack, pool);
-  const check = failure?.check ?? checkEvBand(pack, pool);
-  if (!failure || pack.status !== 'active') return { check, alert: null };
-  const reason = describeEvFailure(failure.check, failure.level);
+  const check = checkEvBand(pack, pool);
+  if (check.ok || pack.status !== 'active') return { check, alert: null };
+  const reason = describeEvFailure(check);
   await tx
     .update(schema.packs)
     .set({ status: 'paused', pausedReason: reason, pausedBy: 'ev_guard', pausedAt: now, updatedAt: now })
@@ -217,18 +194,13 @@ async function mutatePool(
   return check;
 }
 
-/** Classic weight, plus Steady and Wild when solved (a pool offers a level only once every entry has it). */
 export interface PoolEntryWeights {
   itemId: string;
   weight: number;
-  weightSteady?: number | null;
-  weightWild?: number | null;
 }
 
 function assertWeights(e: PoolEntryWeights): void {
-  for (const w of [e.weight, e.weightSteady ?? 1, e.weightWild ?? 1]) {
-    if (!Number.isSafeInteger(w) || w <= 0) throw new DomainError('VALIDATION', 'Weights must be positive integers');
-  }
+  if (!Number.isSafeInteger(e.weight) || e.weight <= 0) throw new DomainError('VALIDATION', 'Weights must be positive integers');
 }
 
 export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entries: PoolEntryWeights[]): Promise<EvCheck> {
@@ -244,7 +216,7 @@ export function addToPool(ctx: CoreContext, actor: Actor, packId: string, entrie
         .from(schema.poolEntries)
         .where(and(eq(schema.poolEntries.itemId, e.itemId), eq(schema.poolEntries.status, 'active')));
       if (inPool) throw new DomainError('INVALID_STATE', 'Item is already in an active pool', { itemId: e.itemId, packId: inPool.packId });
-      await tx.insert(schema.poolEntries).values({ packId: pack.id, itemId: e.itemId, weight: e.weight, weightSteady: e.weightSteady ?? null, weightWild: e.weightWild ?? null });
+      await tx.insert(schema.poolEntries).values({ packId: pack.id, itemId: e.itemId, weight: e.weight });
     }
   });
 }
@@ -260,7 +232,7 @@ export function setPoolWeights(
       assertWeights(e);
       const res = await tx
         .update(schema.poolEntries)
-        .set({ weight: e.weight, ...(e.weightSteady !== undefined ? { weightSteady: e.weightSteady } : {}), ...(e.weightWild !== undefined ? { weightWild: e.weightWild } : {}) })
+        .set({ weight: e.weight })
         .where(and(eq(schema.poolEntries.packId, packId), eq(schema.poolEntries.itemId, e.itemId), eq(schema.poolEntries.status, 'active')))
         .returning({ id: schema.poolEntries.id });
       if (res.length === 0) throw new DomainError('NOT_FOUND', 'Item is not in this pool', { itemId: e.itemId });
@@ -279,12 +251,11 @@ export async function activatePack(ctx: CoreContext, actor: Actor, packId: strin
 /** activatePack inside the caller's transaction; the pack row must already be locked. */
 export async function activateLocked(tx: Tx, actor: Actor, pack: PackRow, pool: readonly PoolRow[], now: Date): Promise<PackRow> {
   if (pack.status === 'archived') throw new DomainError('INVALID_STATE', 'Archived packs cannot be activated');
-  const failure = firstLevelFailure(pack, pool);
-  if (failure) {
-    throw new DomainError('INVALID_STATE', `Cannot activate: ${describeEvFailure(failure.check, failure.level)}`, {
-      reason: failure.check.reason,
-      ratioBps: failure.check.ratioBps,
-      volatility: failure.level,
+  const check = checkEvBand(pack, pool);
+  if (!check.ok) {
+    throw new DomainError('INVALID_STATE', `Cannot activate: ${describeEvFailure(check)}`, {
+      reason: check.reason,
+      ratioBps: check.ratioBps,
     });
   }
   const [updated] = await tx
@@ -298,7 +269,7 @@ export async function activateLocked(tx: Tx, actor: Actor, pack: PackRow, pool: 
     entityType: 'pack',
     entityId: pack.id,
     before: { status: pack.status, pausedBy: pack.pausedBy },
-    after: { status: 'active', ratioBps: Object.fromEntries(checkLevels(pack, pool).map((l) => [l.level, l.check.ratioBps])) },
+    after: { status: 'active', ratioBps: check.ratioBps },
   });
   return updated!;
 }

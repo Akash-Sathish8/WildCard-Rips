@@ -10,6 +10,8 @@ import type {
   Deposit,
   FairnessState,
   BankDetails,
+  PayoutAccount,
+  PayoutOption,
   WithdrawalQuote,
   IdentitySession,
   ItemCard,
@@ -237,14 +239,20 @@ export const api = {
    * the bank form, not after it). An API older than 2026-12-15 doesn't say: false.
    */
   payoutAccount: async () => {
-    const r = await send<{ account: { label: string } | null; signInFirst?: boolean }>('GET', '/me/payout-account');
-    return { account: r.account, signInFirst: r.signInFirst === true };
+    const r = await send<{ account: PayoutAccount | null; options?: PayoutOption[]; signInFirst?: boolean }>('GET', '/me/payout-account');
+    return { account: r.account, options: r.options ?? (['bank'] as PayoutOption[]), signInFirst: r.signInFirst === true };
   },
   /** Save (or replace) the bank withdrawals go to. Needs a recent sign-in (REAUTH_REQUIRED otherwise). */
   saveBank: async (bank: BankDetails) => {
-    const saved = await send<{ account: { label: string } }>('PUT', '/me/payout-account/bank', { body: bank });
+    const saved = await send<{ account: PayoutAccount }>('PUT', '/me/payout-account/bank', { body: bank });
     return saved.account;
   },
+  /** A Plaid Link token: Plaid opens on this page with it (Whop's Plaid, for the player's own Whop account). */
+  plaidLinkToken: async () => (await send<{ linkToken: string }>('POST', '/me/payout-account/plaid/token', { body: {} })).linkToken,
+  /** Save the bank the player just linked in Plaid (Plaid's one-time public token). */
+  savePlaid: async (publicToken: string) => (await send<{ account: PayoutAccount }>('PUT', '/me/payout-account/plaid', { body: { publicToken } })).account,
+  /** Save the phone number or email on the player's Venmo. */
+  saveVenmo: async (handle: string) => (await send<{ account: PayoutAccount }>('PUT', '/me/payout-account/venmo', { body: { handle } })).account,
   /** Manual payouts: where to send bank details (a mailto: link). */
   payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 

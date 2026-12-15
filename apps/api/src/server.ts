@@ -92,6 +92,7 @@ const app = await buildApp({
   exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
   whopWebhookSecrets: list(env.WHOP_WEBHOOK_SECRET),
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,
+  payoutLinking: env.PAYOUT_LINKING,
   payouts,
   kyc: kycProviderFor(env.KYC_PROVIDER, { alerts: ctx.alerts, whop, ctx }),
   ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, run: opsRunner(env, ctx) } : undefined,

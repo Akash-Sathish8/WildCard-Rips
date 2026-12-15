@@ -83,7 +83,7 @@ import {
 } from './profile';
 import { DEPOSITS_CLOSED_MESSAGE, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
-import { fakePayouts, payWithdrawal, validRoutingNumber } from './payouts';
+import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { verifyWhopWebhook, type WhopEvent } from './whop';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
@@ -136,6 +136,8 @@ function withdrawalDto(w: WithdrawalRow) {
     amountCents: w.amountCents.toString(),
     status: w.status,
     payoutMethod: 'bank',
+    // Where it went, e.g. "Chase ••1234" or "Venmo ••4567" (null on withdrawals from before 2026-12-15).
+    destination: w.payoutLabel ?? null,
     speed: w.payoutSpeed === 'instant' ? 'instant' : 'standard',
     createdAt: w.createdAt.toISOString(),
     decidedAt: w.decidedAt?.toISOString() ?? null,
@@ -143,7 +145,7 @@ function withdrawalDto(w: WithdrawalRow) {
     // one, minutes after sending) and when the provider said it arrived (null while on its way).
     // Paid by hand (no provider record): arrivedAt is when ops recorded it.
     expectedAt: w.status === 'paid' ? (w.payoutExpectedAt?.toISOString() ?? null) : null,
-    arrivedAt: w.status === 'paid' ? ((w.payoutMethod === 'whop_bank' && w.payoutStatus !== 'untracked' ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
+    arrivedAt: w.status === 'paid' ? (((w.payoutMethod === 'whop_bank' || w.payoutMethod === 'whop_own') && w.payoutStatus !== 'untracked' ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
   };
 }
 
@@ -199,6 +201,13 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // What rate limits count against: the IP, with IPv6 cut to its /64.
   const limitIp = (req: FastifyRequest) => rateLimitIp(clientIp(req));
   const payouts = deps.payouts ?? fakePayouts;
+  // Plaid and Venmo need the player's own Whop sub-account, verified by Whop's ID check (an ID
+  // checked by hand leaves it unverified, and Whop won't pay out of it).
+  const payoutOptionsFor = async (user: UserRow): Promise<('plaid' | 'venmo' | 'bank')[]> =>
+    deps.payoutLinking && payouts.ownMethods && user.kycStatus === 'verified' && user.whopAccountId && user.kycReference && (await payouts.ownMethods.available())
+      ? ['plaid', 'venmo', 'bank']
+      : ['bank'];
+  const accountDto = (a: PayoutAccount) => ({ label: a.label, kind: a.kind ?? 'bank' });
   const kyc = deps.kyc ?? fakeKyc;
   // When GET /wallet last asked the ID-check provider about a player (kept in memory, per process).
   const kycLooks = {
@@ -779,7 +788,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       // 'manual' = ops send a bank transfer (details by email).
       payoutMode: payouts.name,
       // Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet.
-      payoutAccount: account ? { label: account.label } : null,
+      payoutAccount: account ? accountDto(account) : null,
+      // The ways to add one, best first: 'plaid' (sign in to the bank), 'venmo', 'bank' (typed in).
+      payoutOptions: await payoutOptionsFor(user),
       // Who checks IDs: 'manual' means ops check it by email.
       kycMode: kyc.name,
       // The latest 20, and any older one a listed transaction points at: every withdrawal row in
@@ -804,12 +815,19 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Add your bank account first');
     }
     standardOnly(req.body.speed);
+    // Venmo and linked banks have Whop's minimum (Venmo: $10): refused here, before any money moves,
+    // never as a payout Whop turns down after the money reached the player's sub-account.
+    if (payouts.auto && account?.source && payouts.quote) await payouts.quote({ amount: BigInt(req.body.amountCents), account });
     const { withdrawal } = await requestWithdrawal(ctx, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),
       idempotencyKey: idempotencyKey(req),
       geo: await geoOf(req),
-      payout: payouts.auto && account ? { method: 'whop_bank', payoutMethodId: account.token } : { method: 'bank' },
+      payout: !payouts.auto || !account
+        ? { method: 'bank' }
+        : account.source
+          ? { method: 'whop_own', payoutMethodId: account.token, source: account.source, label: account.label }
+          : { method: 'whop_bank', payoutMethodId: account.token, label: account.label },
     });
     // Automatic payouts go out now; one a processor hiccup left unpaid is retried by the jobs tick.
     if (payouts.auto && withdrawal.status === 'requested') await payWithdrawal(ctx, payouts, withdrawal.id, req.log);
@@ -867,7 +885,58 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const fresh = { signInFirst: signInFirst(req, ctx.now()) };
     if (!deps.withdrawalsEnabled || user.kycStatus !== 'verified') return { account: null, ...fresh };
     const account = await payouts.payoutAccount(user.id);
-    return { account: account ? { label: account.label } : null, ...fresh };
+    return { account: account ? accountDto(account) : null, options: await payoutOptionsFor(user), ...fresh };
+  });
+
+  // A bank linked by signing in (Plaid), or Venmo: saved on the player's own Whop sub-account (made
+  // by Whop's ID check). Same rules as a typed-in bank: verified, a recent sign-in, rate limited,
+  // audited, and the player is emailed when it replaces another.
+  const ownMethodsFor = async (req: FastifyRequest) => {
+    const user = requireUser(req);
+    if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
+    if (user.kycStatus !== 'verified') throw new DomainError('KYC_REQUIRED', 'Verify your ID first', { kycStatus: user.kycStatus });
+    const own = payouts.ownMethods;
+    if (!own || !user.whopAccountId || !(await payoutOptionsFor(user)).includes('plaid')) throw new DomainError('FEATURE_DISABLED', 'Enter your account and routing number instead.');
+    await requireProfile(ctx.db, user);
+    assertRecentSignIn(req, ctx.now(), 'Sign in again to change where withdrawals go.');
+    await payoutPerUser(req);
+    return { user, own, source: user.whopAccountId };
+  };
+  const recordNewDestination = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount) => {
+    await writeAudit(ctx.db, {
+      actor: { type: 'user', userId: user.id },
+      action: 'payout_account.changed',
+      entityType: 'user',
+      entityId: user.id,
+      before: before ? { label: before.label, kind: before.kind ?? 'bank' } : null,
+      after: { label: account.label, kind: account.kind ?? 'bank' },
+    });
+    if (before)
+      await deps.email
+        .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
+        ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
+  };
+
+  // Plaid Link opens on our page with this token (Whop's Plaid: the bank is linked to the sub-account).
+  app.post('/me/payout-account/plaid/token', async (req) => {
+    const { user, own, source } = await ownMethodsFor(req);
+    return { linkToken: await own.plaidLinkToken({ userId: user.id, source }) };
+  });
+
+  app.put('/me/payout-account/plaid', { schema: { body: z.object({ publicToken: z.string().trim().regex(/^public-[A-Za-z0-9-]{8,200}$/, 'Link your bank again') }) } }, async (req) => {
+    const { user, own, source } = await ownMethodsFor(req);
+    const before = await payouts.payoutAccount(user.id);
+    const account = await own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken });
+    await recordNewDestination(req, user, before, account);
+    return { account: accountDto(account) };
+  });
+
+  app.put('/me/payout-account/venmo', { schema: { body: z.object({ handle: z.string().trim().min(3).max(254) }) } }, async (req) => {
+    const { user, own, source } = await ownMethodsFor(req);
+    const before = await payouts.payoutAccount(user.id);
+    const account = await own.saveVenmo({ userId: user.id, source, handle: req.body.handle });
+    await recordNewDestination(req, user, before, account);
+    return { account: accountDto(account) };
   });
 
   // Save (or replace) the bank withdrawals go to (PAYOUTS_PROVIDER=whop). The numbers go straight to
@@ -921,7 +990,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         await deps.email
           .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
           ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
-      return { account: { label: account.label } };
+      return { account: accountDto(account) };
     },
   );
 

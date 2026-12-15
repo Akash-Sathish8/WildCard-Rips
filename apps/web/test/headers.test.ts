@@ -26,8 +26,8 @@ const allows = (directive: string, source: string) => (policy.get(directive) ?? 
 
 describe('site headers', () => {
   it("allows every source Whop's elements need on our page", () => {
-    // Bank linking (Plaid) isn't offered; the Whop pixel is off (skipPixel), so its host stays out.
-    const needed = contentSecurityPolicy({ environment: 'production', bankConnections: false }).directives;
+    // Bank linking (Plaid, for withdrawals) included; the Whop pixel is off (skipPixel), so its host stays out.
+    const needed = contentSecurityPolicy({ environment: 'production', bankConnections: true }).directives;
     const missing = Object.entries(needed).flatMap(([directive, sources]) =>
       sources.filter((s) => s !== 'https://t.whop.tw' && !allows(directive, s)).map((s) => `${directive} ${s}`),
     );
@@ -42,6 +42,12 @@ describe('site headers', () => {
     expect(allows('script-src', 'https://pay.google.com')).toBe(true);
     // Apple's pay SDK (Apple Pay from Chrome) draws with its own fonts.
     expect(allows('font-src', 'https://applepay.cdn-apple.com')).toBe(true);
+  });
+
+  it("allows Plaid, which links the bank withdrawals go to (features/wallet/plaid.ts)", () => {
+    expect(allows('script-src', 'https://cdn.plaid.com')).toBe(true);
+    expect(allows('frame-src', 'https://cdn.plaid.com')).toBe(true);
+    expect(allows('connect-src', 'https://production.plaid.com')).toBe(true);
   });
 
   it('lets this page, Whop and Google Pay ask for payment, and nobody else', () => {

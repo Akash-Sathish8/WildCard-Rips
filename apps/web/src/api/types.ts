@@ -260,6 +260,14 @@ export interface BankDetails {
   accountType: 'checking' | 'savings';
 }
 
+/** Where withdrawals go: e.g. "Chase ••1234" (kind bank) or "Venmo ••0100" (kind venmo). */
+export interface PayoutAccount {
+  label: string;
+  kind?: 'bank' | 'venmo';
+}
+/** plaid: sign in to the bank. venmo. bank: account and routing number typed in. */
+export type PayoutOption = 'plaid' | 'venmo' | 'bank';
+
 export interface Wallet {
   balanceCents: CentsString;
   transactions: WalletTransaction[];
@@ -274,7 +282,9 @@ export interface Wallet {
   /** How withdrawals are paid: 'whop' = to the bank saved here, sent at once; 'manual' = we send a bank transfer. */
   payoutMode?: string;
   /** Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet. */
-  payoutAccount?: { label: string } | null;
+  payoutAccount?: PayoutAccount | null;
+  /** Ways to add one, best first. An API older than 2026-12-15 doesn't say: the typed-in bank only. */
+  payoutOptions?: PayoutOption[];
   /** Who checks IDs: 'manual' = we check it by email. */
   kycMode?: string;
   /** A demo account: play money, never offered as something to withdraw. */

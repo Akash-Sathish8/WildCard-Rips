@@ -123,7 +123,7 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { accountOf, fakePayouts, manualPayouts, payWithdrawal } from '../payouts';
+import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, payWithdrawal, WHOP_PAYOUT_METHODS } from '../payouts';
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits } from '../deposit-watch';
@@ -195,12 +195,26 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
    */
   const assertNotSentAlready = async (id: string, why: string) => {
     const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
-    if (!w || w.status !== 'requested' || w.payoutMethod !== 'whop_bank') return;
+    if (!w || w.status !== 'requested' || !(WHOP_PAYOUT_METHODS as readonly string[]).includes(w.payoutMethod ?? '')) return;
+    assertMoneyNotInSubAccount(w, why);
     const payouts = payoutsProvider();
     if (!payouts.findPayout) return;
-    const sent = await payouts.findPayout({ withdrawalId: w.id, createdAt: w.createdAt });
+    const sent = await payouts.findPayout({ withdrawalId: w.id, createdAt: w.createdAt, source: w.payoutSource });
     if (sent && sent.phase !== 'bounced') {
       throw new Error(`${payouts.name} already has payout ${sent.reference} for this withdrawal (${sent.status}): ${why}. The jobs tick records it as paid; if the account is on hold, release it first (user:release).`);
+    }
+  };
+
+  /**
+   * A Plaid or Venmo withdrawal's money moved to the player's own Whop sub-account and not back: the
+   * player can reach it there, so refunding it too would pay twice. Move it back in Whop first
+   * (from the sub-account to ours), record that with wd:returned, then settle.
+   */
+  const assertMoneyNotInSubAccount = (w: typeof schema.withdrawals.$inferSelect, why: string) => {
+    if (moneyInSubAccount(w)) {
+      throw new Error(
+        `the money (transfer ${w.payoutTransferId}) is in the player's Whop sub-account ${w.payoutSource}: ${why}. Transfer it back to ours in Whop, then wd:returned ${w.id} <ctt_…>.`,
+      );
     }
   };
 
@@ -462,12 +476,14 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!rows.length) return io.out(`No ${status} withdrawals.`);
       for (const { w, email, kyc, ...u } of rows) {
         const payout =
-          w.status !== 'paid' || w.payoutMethod !== 'whop_bank'
+          w.status !== 'paid' || !(WHOP_PAYOUT_METHODS as readonly string[]).includes(w.payoutMethod ?? '')
             ? ''
             : w.payoutArrivedAt
               ? `  arrived ${day(w.payoutArrivedAt)}`
               : `  ${w.payoutStatus ?? 'not asked yet'}${w.payoutExpectedAt ? `, expected ${day(w.payoutExpectedAt)}` : ''}`;
-        io.out(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}${w.payoutSpeed === 'instant' ? ' INSTANT' : ''}  ${email}  kyc=${kyc}${w.reference ? `  ref ${w.reference}` : ''}${payout}${marker(u)}`);
+        const via = w.payoutLabel ? `  to ${w.payoutLabel}` : '';
+        const moved = w.payoutTransferId ? `  moved ${w.payoutTransferId}${w.payoutReturnTransferId ? `, back ${w.payoutReturnTransferId}` : ' (in their Whop sub-account)'}` : '';
+        io.out(`${w.id}  ${w.status}  ${day(w.createdAt)}  ${usd(w.amountCents)}${w.payoutSpeed === 'instant' ? ' INSTANT' : ''}  ${email}  kyc=${kyc}${via}${w.reference ? `  ref ${w.reference}` : ''}${payout}${moved}${marker(u)}`);
       }
     },
 
@@ -475,7 +491,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const payouts = payoutsProvider();
       if (!payouts.payoutState) throw new Error(`Payouts are ${payouts.name}: there is no provider record to ask`);
       if (args.includes('--dry-run')) {
-        const rows = await db.select().from(schema.withdrawals).where(and(eq(schema.withdrawals.status, 'paid'), eq(schema.withdrawals.payoutMethod, 'whop_bank'))).orderBy(schema.withdrawals.createdAt);
+        const rows = await db.select().from(schema.withdrawals).where(and(eq(schema.withdrawals.status, 'paid'), inArray(schema.withdrawals.payoutMethod, [...WHOP_PAYOUT_METHODS]))).orderBy(schema.withdrawals.createdAt);
         if (!rows.length) return io.out('No sent withdrawals.');
         for (const w of rows) {
           const s = w.reference ? await payouts.payoutState(w.reference) : null;
@@ -686,6 +702,19 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`${units.length} units of ${key} priced at ${usd(cents)}. Run "rebalance" to put them back in their packs.`);
     },
 
+    // A Plaid or Venmo withdrawal's money moved back from the player's Whop sub-account to ours by
+    // hand (in Whop's dashboard): recorded, so the withdrawal can be refunded (wd:reject, wd:return).
+    async 'wd:returned'(args) {
+      need(args, 2, 'wd:returned <id> <ctt_… transfer back>');
+      const [id, transferId] = args as [string, string];
+      if (!/^ctt_[A-Za-z0-9]+$/.test(transferId)) throw new Error('Give the transfer id Whop shows (ctt_…)');
+      const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+      if (!w) throw new Error('No such withdrawal');
+      if (!moneyInSubAccount(w)) throw new Error(`Nothing to record: ${w.payoutTransferId ? `already back (${w.payoutReturnTransferId})` : 'no money was moved to a sub-account'}`);
+      await db.update(schema.withdrawals).set({ payoutReturnTransferId: transferId }).where(eq(schema.withdrawals.id, id));
+      io.out(`Withdrawal ${id}: the money is recorded as back in our Whop balance (${transferId}). Now wd:reject or wd:return it if it isn't going out.`);
+    },
+
     async 'wd:reject'(args) {
       need(args, 2, 'wd:reject <id> <reason...>');
       await assertNotSentAlready(args[0]!, 'returning the money to the balance would pay the player twice');
@@ -695,6 +724,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'wd:return'(args) {
       need(args, 2, 'wd:return <id> <reason...>');
+      const [row] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
+      if (row) assertMoneyNotInSubAccount(row, 'returning the money to the balance would pay the player twice');
       const w = await reversePaidWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
       io.out(`Withdrawal ${w.id} returned; ${usd(w.amountCents)} back in the balance (forfeited to revenue if the account was deleted).`);
     },

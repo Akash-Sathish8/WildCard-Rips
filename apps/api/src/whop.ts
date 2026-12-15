@@ -18,7 +18,7 @@ import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreCont
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Env } from './env';
-import { PayoutRefused, PayoutWaiting, type BankDetails, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider } from './payouts';
+import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider } from './payouts';
 
 export type WhopEnv = 'sandbox' | 'production';
 
@@ -344,35 +344,113 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
 // ---------------------------------------------------------------------------
 
 /**
- * The player's saved bank at Whop, kept in users.payout_provider_account_id as `potk_…|Label` (the
- * label, e.g. "Chase ••1234", so showing it needs no call to Whop).
+ * Where the player's withdrawals go. Two kinds, one at a time (saving one clears the other):
+ *  - a bank typed in, saved as a recipient of ours: users.payout_provider_account_id `potk_…|Label`
+ *    (the label, e.g. "Chase ••1234", so showing it needs no call to Whop);
+ *  - a bank linked with Plaid or a Venmo, saved on the player's own Whop sub-account
+ *    (users.whop_account_id): users.payout_own_*.
  */
 export interface PayoutMethodStore {
   get(userId: string): Promise<PayoutAccount | null>;
   set(userId: string, account: PayoutAccount): Promise<void>;
+  /** A method saved on the player's own sub-account (account.source, account.kind, account.supportedId set). */
+  setOwn(userId: string, account: PayoutAccount): Promise<void>;
 }
 
 export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
   return {
     async get(userId) {
       const [u] = await ctx.db
-        .select({ ref: schema.users.payoutProviderAccountId })
+        .select({
+          ref: schema.users.payoutProviderAccountId,
+          ownId: schema.users.payoutOwnMethodId,
+          ownKind: schema.users.payoutOwnKind,
+          ownLabel: schema.users.payoutOwnLabel,
+          ownSupported: schema.users.payoutOwnSupportedId,
+          source: schema.users.whopAccountId,
+        })
         .from(schema.users)
         .where(eq(schema.users.id, userId));
-      const [token, ...label] = (u?.ref ?? '').split('|');
-      return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank' } : null;
+      if (!u) return null;
+      if (u.ownId && u.source) {
+        return {
+          token: u.ownId,
+          label: u.ownLabel ?? (u.ownKind === 'venmo' ? 'Venmo' : 'Bank'),
+          kind: u.ownKind === 'venmo' ? 'venmo' : 'bank',
+          source: u.source,
+          ...(u.ownSupported ? { supportedId: u.ownSupported } : {}),
+        };
+      }
+      const [token, ...label] = (u.ref ?? '').split('|');
+      return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank', kind: 'bank' } : null;
     },
     async set(userId, account) {
       await ctx.db
         .update(schema.users)
-        // A new bank clears any instant method left from 2026-12-13/15 (Instant payouts are gone).
-        .set({ payoutProviderAccountId: `${account.token}|${account.label}`, payoutInstantMethodId: null })
+        // A new bank clears any instant method left from 2026-12-13/15 (Instant payouts are gone),
+        // and any method on the player's own sub-account: one destination at a time.
+        .set({
+          payoutProviderAccountId: `${account.token}|${account.label}`,
+          payoutInstantMethodId: null,
+          payoutOwnMethodId: null,
+          payoutOwnKind: null,
+          payoutOwnLabel: null,
+          payoutOwnSupportedId: null,
+        })
+        .where(eq(schema.users.id, userId));
+    },
+    async setOwn(userId, account) {
+      await ctx.db
+        .update(schema.users)
+        .set({
+          payoutOwnMethodId: account.token,
+          payoutOwnKind: account.kind ?? 'bank',
+          payoutOwnLabel: account.label,
+          payoutOwnSupportedId: account.supportedId ?? null,
+          payoutProviderAccountId: null,
+          payoutInstantMethodId: null,
+        })
         .where(eq(schema.users.id, userId));
     },
   };
 }
 
-type RequiredField = { id?: string; type?: string; required?: boolean; options?: string[] | null; input_type?: string };
+/**
+ * A Venmo as Whop takes it (its "Venmo Email or Phone" field): an email, lowercased, or a US phone
+ * number as +1 and ten digits. Null when it is neither.
+ */
+export function venmoHandle(input: string): string | null {
+  const v = input.trim();
+  if (v.includes('@')) {
+    const email = v.toLowerCase();
+    return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email) && email.length <= 254 ? email : null;
+  }
+  if (!/^[0-9\s\-().+]{7,20}$/.test(v)) return null;
+  const digits = v.replace(/\D/g, '');
+  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  // NANP: area code and exchange never start with 0 or 1.
+  return /^[2-9]\d{2}[2-9]\d{6}$/.test(ten) ? `+1${ten}` : null;
+}
+
+/** "Venmo ••4567" for a phone, "Venmo j•••@gmail.com" for an email. */
+export function venmoLabel(handle: string): string {
+  if (handle.includes('@')) {
+    const [name, domain] = handle.split('@');
+    return `Venmo ${name!.slice(0, 1)}•••@${domain!.slice(0, 30)}`;
+  }
+  return `Venmo ••${handle.slice(-4)}`;
+}
+
+type RequiredField = { id?: string; type?: string; required?: boolean; options?: string[] | null; input_type?: string; validation?: string | null };
+
+/** Whop's validation pattern against a value; a pattern that doesn't compile here checks nothing (Whop still does). */
+function safeTest(pattern: string, value: string): boolean {
+  try {
+    return new RegExp(pattern).test(value);
+  } catch {
+    return true;
+  }
+}
 type SupportedMethod = {
   id?: string;
   name?: string | null;
@@ -380,8 +458,25 @@ type SupportedMethod = {
   category?: string | null;
   rail?: string | null;
   supports_standard_delivery?: boolean;
+  supports_instant_delivery?: boolean;
+  supports_plaid?: boolean;
   required_fields?: RequiredField[] | null;
+  /** Only when asked with an amount: the fee for it, per destination currency. Fees are floats here. */
+  quotes?: { currency?: string; min_limit?: number | null; max_limit?: number | null; standard?: { fee?: number } | null }[] | null;
 };
+
+/** A transfer between two Whop balances (POST /transfers). `amount` is what the recipient got: null until it succeeds. */
+type WhopTransfer = {
+  id?: string;
+  status?: 'processing' | 'succeeded' | 'failed' | string;
+  amount?: Money;
+  fee?: Money;
+  metadata?: Record<string, unknown> | null;
+  failure_code?: string | null;
+  failure_reason?: string | null;
+};
+/** out: our balance → the player's sub-account. back: the sub-account → ours (the payout didn't go). */
+type TransferLeg = 'out' | 'back';
 
 type SavedMethod = { id?: string; institution_name?: string | null; account_reference?: string | null };
 
@@ -533,18 +628,18 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
 
   /**
    * The payout Whop already has for a withdrawal, or null (we send the withdrawal id as metadata, and
-   * Whop echoes metadata on every read). Looks through every payout on the account since the
-   * withdrawal was asked for, less 10 minutes of clock skew, newest first. Not filtered by payout
-   * method: Whop's filter wants a pytk_ id and an unknown id matches nothing. Throws when it can't
-   * see them all: "none found" must mean none.
+   * Whop echoes metadata on every read). Looks through every payout on the account it was sent from
+   * (ours, or the player's sub-account) since the withdrawal was asked for, less 10 minutes of clock
+   * skew, newest first. Not filtered by payout method: Whop's filter wants a pytk_ id and an unknown
+   * id matches nothing. Throws when it can't see them all: "none found" must mean none.
    */
-  const earlierPayout = async (withdrawalId: string, createdAt?: Date): Promise<WhopPayout | null> => {
+  const earlierPayout = async (withdrawalId: string, createdAt?: Date, accountId: string = cfg.accountId): Promise<WhopPayout | null> => {
     const since = new Date((createdAt ?? new Date(Date.now() - 30 * 86_400_000)).getTime() - 10 * 60_000).toISOString();
     let after: string | null = null;
     for (let page = 0; page < PAYOUT_LOOKUP_PAGES; page++) {
       const listed: { data?: WhopPayout[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call<{ data?: WhopPayout[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } }>(
         'GET',
-        `/payouts?account_id=${acct}&created_after=${encodeURIComponent(since)}&first=100${after ? `&after=${encodeURIComponent(after)}` : ''}`,
+        `/payouts?account_id=${encodeURIComponent(accountId)}&created_after=${encodeURIComponent(since)}&first=100${after ? `&after=${encodeURIComponent(after)}` : ''}`,
       ).catch((err: unknown) => {
         throw new Error(`could not list earlier Whop payouts: ${err instanceof Error ? err.message : String(err)}`);
       });
@@ -557,11 +652,281 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     throw new Error(`more than ${PAYOUT_LOOKUP_PAGES * 100} payouts since this withdrawal was asked for: cannot rule out an earlier one (ops: check Whop)`);
   };
 
+  // --- The player's own sub-account (Plaid banks and Venmo) ---------------------------------------
+
+  /** Settled USD in an account's Whop balance, in cents (null when Whop doesn't say). */
+  const availableIn = async (accountId: string): Promise<Cents | null> => {
+    const a = await call<{ balances?: { currency?: string; symbol?: string; breakdown?: { available?: string } }[] }>('GET', `/accounts/${encodeURIComponent(accountId)}`);
+    const usd = a.balances?.find((b) => (b.currency ?? b.symbol ?? '').toLowerCase() === 'usd');
+    return usd ? (centsFromDecimal(usd.breakdown?.available) ?? null) : null;
+  };
+
+  /**
+   * The one transfer of each leg a withdrawal has (`out`: ours → the sub-account; `back`: the
+   * sub-account → ours), found by its metadata. Throws when it can't see them all (fail closed).
+   */
+  const earlierTransfer = async (leg: TransferLeg, withdrawalId: string, origin: string, destination: string, createdAt?: Date): Promise<WhopTransfer | null> => {
+    const since = new Date((createdAt ?? new Date(Date.now() - 30 * 86_400_000)).getTime() - 10 * 60_000).toISOString();
+    let after: string | null = null;
+    for (let page = 0; page < PAYOUT_LOOKUP_PAGES; page++) {
+      const q = new URLSearchParams({ origin_id: origin, destination_id: destination, created_after: since, first: '100' });
+      if (after) q.set('after', after);
+      const listed: { data?: WhopTransfer[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call<{ data?: WhopTransfer[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } }>('GET', `/transfers?${q.toString()}`).catch(
+        (err: unknown) => {
+          throw new Error(`could not list earlier Whop transfers: ${err instanceof Error ? err.message : String(err)}`);
+        },
+      );
+      const found = (listed.data ?? []).find((t) => t.metadata?.withdrawal_id === withdrawalId && t.metadata?.leg === leg);
+      if (found) return found;
+      if (!listed.page_info?.has_next_page) return null;
+      after = listed.page_info.end_cursor ?? null;
+      if (!after) throw new Error('Whop says there are more transfers but gave no cursor: cannot rule out an earlier one (ops: check Whop)');
+    }
+    throw new Error(`more than ${PAYOUT_LOOKUP_PAGES * 100} transfers since this withdrawal was asked for: cannot rule out an earlier one (ops: check Whop)`);
+  };
+
+  /** Move `amount` from one of our balances to the other, once per withdrawal and leg (Whop's idempotence key). */
+  const moveMoney = (leg: TransferLeg, withdrawalId: string, userId: string, origin: string, destination: string, amount: Cents) => {
+    const key = `withdrawal:${withdrawalId}:transfer:${leg}`;
+    return call<WhopTransfer>('POST', '/transfers', {
+      idempotencyKey: key,
+      body: {
+        type: 'balance',
+        amount: dollars(amount),
+        currency: 'usd',
+        origin_id: origin,
+        destination_id: destination,
+        idempotence_key: key,
+        metadata: { withdrawal_id: withdrawalId, user_id: userId, leg },
+        notes: leg === 'out' ? `Wildcard withdrawal ${withdrawalId}` : `Wildcard withdrawal ${withdrawalId}: returned`,
+      },
+    });
+  };
+
+  /** A transfer as it stands now: Whop may answer `processing` at first (most settle in seconds). */
+  const transferNow = async (t: WhopTransfer): Promise<WhopTransfer> => {
+    if (t.status !== 'processing' || !t.id) return t;
+    return call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(t.id)}`);
+  };
+
+  /**
+   * Bring a withdrawal's money back from the sub-account to ours. Returns the return transfer's id
+   * once it has succeeded; throws (temporary) while it hasn't, or when the sub-account doesn't hold
+   * the amount.
+   */
+  const bringBack = async (withdrawalId: string, userId: string, source: string, amount: Cents, createdAt?: Date): Promise<string> => {
+    let back = await earlierTransfer('back', withdrawalId, source, cfg.accountId, createdAt);
+    if (!back) {
+      const available = await availableIn(source);
+      if (available === null || available < amount) {
+        throw new Error(`the money is not back in the player's Whop sub-account ${source} yet (available ${available ?? 'unknown'}c, needs ${amount}c): not transferred back`);
+      }
+      back = await moveMoney('back', withdrawalId, userId, source, cfg.accountId, amount);
+    }
+    back = await transferNow(back);
+    if (!back.id) throw new Error('Whop returned no transfer');
+    if (back.status === 'succeeded') return back.id;
+    if (back.status === 'failed') {
+      throw new Error(`the transfer back from the player's Whop sub-account ${source} failed (${back.id}: ${[back.failure_code, back.failure_reason].filter(Boolean).join(': ') || 'no reason given'}): ops must move it back by hand`);
+    }
+    throw new Error(`the transfer back from the player's Whop sub-account ${source} is ${back.status ?? 'in an unknown state'} (${back.id}): asked again next tick`);
+  };
+
+  /** The fee and minimum for `amount` to a method on the player's sub-account (no balance needed). */
+  const ownQuote = async (amount: Cents, account: PayoutAccount) => {
+    if (!account.source || !account.supportedId) throw new Error('payout method has no sub-account or method type');
+    const q = new URLSearchParams({ account_id: account.source, supported_payout_method_id: account.supportedId, country: 'US', amount: dollars(amount).toFixed(2), currency: 'usd' });
+    const { data } = await call<{ data?: SupportedMethod[] }>('GET', `/payouts/supported_methods?${q.toString()}`);
+    const quote = data?.[0]?.quotes?.find((x) => (x.currency ?? 'usd').toLowerCase() === 'usd');
+    if (!quote) throw new Error(`Whop gave no fee for ${account.supportedId} on ${account.source}`);
+    const min = centsFromDecimal(quote.min_limit);
+    const what = account.kind === 'venmo' ? 'Venmo' : 'Bank';
+    if (min !== null && amount < min) throw new DomainError('VALIDATION', `${what} withdrawals start at $${(Number(min) / 100).toFixed(2)}`);
+    const max = centsFromDecimal(quote.max_limit);
+    if (max !== null && amount > max) throw new DomainError('VALIDATION', `${what} withdrawals go up to $${(Number(max) / 100).toFixed(2)} at a time`);
+    const fee = centsFromDecimal(quote.standard?.fee);
+    if (fee === null) throw new DomainError('VALIDATION', "That's less than the fee. Withdraw a bit more.");
+    return { amountCents: amount, feeCents: fee, receiveCents: amount - fee };
+  };
+
+  /**
+   * The method Whop lists for this kind on the player's sub-account. As listed on 2026-12-15: "Venmo"
+   * (mobile_wallet), and the banks Plaid can link: "Bank Transfer - Standard" (ACH, 1 to 5 business
+   * days, $2.50), "- Next Day", "- Instant" and "Bank Wire" ($23), none with a rail or category.
+   * Standard only: the same speed and fee as a typed-in bank, never a wire or instant.
+   */
+  const ownSupported = async (source: string, kind: 'bank' | 'venmo'): Promise<SupportedMethod> => {
+    const { data } = await call<{ data?: SupportedMethod[] }>('GET', `/payouts/supported_methods?account_id=${encodeURIComponent(source)}&country=US&first=50`);
+    const all = (data ?? []).filter((m) => m.id);
+    const named = (m: SupportedMethod, re: RegExp) => re.test(m.name ?? '');
+    const pick =
+      kind === 'venmo'
+        ? all.find((m) => named(m, /^\s*venmo\s*$/i) && m.supports_standard_delivery !== false)
+        : all.find(
+            (m) =>
+              (m.delivery_type === 'bank_deposit' || m.category === 'bank_deposit') &&
+              m.supports_plaid === true &&
+              m.supports_standard_delivery === true &&
+              m.supports_instant_delivery !== true &&
+              named(m, /\bstandard\b/i) &&
+              !named(m, /wire|instant|next day/i),
+          );
+    if (!pick?.id) throw new Error(`Whop lists no ${kind === 'venmo' ? 'Venmo' : 'standard Plaid bank'} payout method for ${source}`);
+    if (kind === 'bank') return pick;
+    // The fields it asks for are listed only when asked about the one method.
+    const one = await call<{ data?: SupportedMethod[] }>('GET', `/payouts/supported_methods?account_id=${encodeURIComponent(source)}&supported_payout_method_id=${encodeURIComponent(pick.id)}&country=US`);
+    return { ...pick, required_fields: one.data?.[0]?.required_fields ?? pick.required_fields ?? null };
+  };
+
+  const saveOwn = async (userId: string, source: string, kind: 'bank' | 'venmo', supportedId: string, body: Record<string, unknown>, label: (m: SavedMethod) => string): Promise<PayoutAccount> => {
+    const saved = await call<SavedMethod>('POST', '/payouts/methods', {
+      body: { account_id: source, supported_payout_method_id: supportedId, destination_currency: 'usd', is_default: false, ...body },
+    });
+    if (!saved.id) throw new Error('Whop returned no payout method');
+    const account: PayoutAccount = { token: saved.id, label: label(saved), kind, source, supportedId };
+    await store.setOwn(userId, account);
+    return account;
+  };
+
+  // Asked of Whop, not assumed: until our key may move money between balances, a withdrawal to
+  // the player's own account could never be paid. Cached: an hour once granted, five minutes until.
+  let transfersGranted: { ok: boolean; at: number } | null = null;
+  const ownMethods: OwnPayoutMethods = {
+    async available() {
+      const t = Date.now();
+      if (transfersGranted && t - transfersGranted.at < (transfersGranted.ok ? 3_600_000 : 300_000)) return transfersGranted.ok;
+      const needed = ['payout:transfer_funds', 'payout:transfer:read'];
+      const ok = await call<{ data?: { action?: string; granted?: boolean }[] }>('GET', `/permissions?resource_id=${acct}&actions=${needed.join(',')}`).then(
+        (r) => needed.every((a) => r.data?.some((x) => x.action === a && x.granted === true)),
+        // Refused or unanswered: whopClient has already told ops. Not offered meanwhile.
+        () => false,
+      );
+      transfersGranted = { ok, at: t };
+      return ok;
+    },
+    async plaidLinkToken({ source }) {
+      // Not in Whop's API reference: what Whop's own withdraw element calls (2026-12-15), with our key.
+      const res = await call<{ link_token?: string }>('POST', '/payouts/plaid_link_tokens', { body: { account_id: source, country: 'US' } });
+      if (typeof res.link_token !== 'string' || !res.link_token.startsWith('link-')) throw new Error('Whop returned no Plaid link token');
+      return res.link_token;
+    },
+    async savePlaid({ userId, source, publicToken }) {
+      const method = await ownSupported(source, 'bank');
+      try {
+        return await saveOwn(userId, source, 'bank', method.id!, { plaid_public_token: publicToken }, (m) => labelOf(m, ''));
+      } catch (err) {
+        if (err instanceof WhopError && (err.status === 400 || err.status === 422)) {
+          throw new DomainError('VALIDATION', "That bank couldn't be linked. Try again, or enter your account and routing number.");
+        }
+        throw err;
+      }
+    },
+    async saveVenmo({ userId, source, handle }) {
+      const v = venmoHandle(handle);
+      if (!v) throw new DomainError('VALIDATION', 'Enter the phone number or email on your Venmo');
+      const method = await ownSupported(source, 'venmo');
+      // "Venmo Email or Phone" (fld_bank_account_number, 2026-12-15); checked against Whop's own pattern first.
+      const f = method.required_fields?.find((x) => x.id && x.required === true);
+      const field = f?.id ?? 'fld_bank_account_number';
+      if (f?.validation && !safeTest(f.validation, v)) throw new DomainError('VALIDATION', 'Enter the phone number or email on your Venmo');
+      try {
+        return await saveOwn(userId, source, 'venmo', method.id!, { fields: { [field]: v }, nickname: 'Venmo' }, () => venmoLabel(v));
+      } catch (err) {
+        if (err instanceof WhopError && (err.status === 400 || err.status === 422)) {
+          throw new DomainError('VALIDATION', "Venmo didn't take that. Check the phone number or email.");
+        }
+        throw err;
+      }
+    },
+  };
+
+  /**
+   * A withdrawal to a method on the player's sub-account: our balance → the sub-account (a transfer,
+   * recorded before anything else), then a payout from it. Every step finds what an earlier attempt
+   * already did before doing it again. A payout refused for good brings the money back before
+   * saying so; anything unclear leaves it where it is and asks again next tick.
+   */
+  const sendOwnPayout = async (p: Parameters<PayoutsProvider['sendPayout']>[0], source: string) => {
+    const { withdrawalId, userId, amount, account, createdAt } = p;
+    const settle = (po: WhopPayout) => {
+      if (!po.id) throw new Error('Whop returned no payout');
+      return { reference: po.id, state: whopPayoutState(po) ?? undefined, refused: po.status === 'failed' || po.status === 'denied' || po.status === 'canceled' };
+    };
+    const refuse = async (why: string): Promise<never> => {
+      // The money is in the sub-account: back to ours first, then refused (which refunds the player).
+      const back = await bringBack(withdrawalId, userId, source, amount, createdAt);
+      await p.onReturned?.(back);
+      throw new PayoutRefused(why);
+    };
+
+    // 1. A payout already there (an earlier attempt that crashed or timed out after Whop took it).
+    const earlier = await earlierPayout(withdrawalId, createdAt, source);
+    if (earlier) {
+      const s = settle(earlier);
+      if (s.refused) return refuse(`payout ${s.reference} is ${earlier.status}`);
+      return { reference: s.reference, state: s.state };
+    }
+    // An earlier attempt was refused and its money already came back: the refusal stands.
+    if (p.transferId && (await earlierTransfer('back', withdrawalId, source, cfg.accountId, createdAt))) return refuse('the payout was refused earlier');
+
+    // 2. The money into the sub-account, once.
+    let out: WhopTransfer | null = p.transferId ? await call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(p.transferId)}`) : await earlierTransfer('out', withdrawalId, cfg.accountId, source, createdAt);
+    if (!out) {
+      const available = await availableCents().catch(() => null);
+      if (available !== null && available < amount) throw new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`);
+      out = await moveMoney('out', withdrawalId, userId, cfg.accountId, source, amount);
+    }
+    if (!out.id) throw new Error('Whop returned no transfer');
+    if (out.id !== p.transferId) await p.onTransfer?.(out.id);
+    out = await transferNow(out);
+    if (out.status === 'failed') {
+      // Whop says a failed transfer is final and moved nothing: nothing to bring back.
+      await p.onTransferFailed?.();
+      throw new PayoutRefused(`the transfer to the player's Whop sub-account failed (${out.id}: ${[out.failure_code, out.failure_reason].filter(Boolean).join(': ') || 'no reason given'})`);
+    }
+    if (out.status !== 'succeeded') throw new PayoutWaiting(`the transfer to the player's Whop sub-account is ${out.status ?? 'in an unknown state'} (${out.id})`);
+    const credited = centsFromDecimal(out.amount?.amount);
+    if (credited !== amount) {
+      throw new Error(`the transfer ${out.id} put ${credited ?? 'an unknown amount'}c in the player's Whop sub-account, not ${amount}c: not paid out (ops: check Whop)`);
+    }
+
+    // 3. The payout from the sub-account, once the money there can be paid out (a transfer may land
+    // as pending first): short of it, it waits for the next tick, quietly.
+    const there = await availableIn(source).catch(() => null);
+    if (there !== null && there < amount) throw new PayoutWaiting(`the player's Whop sub-account has ${there}c available, needs ${amount}c (the transfer ${out.id} is still settling)`);
+    // The player bears its fee (platform_covers_fees false on the quote and the payout alike).
+    const payout = { account_id: source, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard', platform_covers_fees: false };
+    let paid: WhopPayout;
+    try {
+      const q = await call<{ quote_token?: string }>('POST', '/payouts/quotes', { idempotencyKey: `withdrawal:${withdrawalId}:quote:${Date.now()}`, body: payout });
+      if (!q.quote_token) throw new Error('Whop returned no payout quote');
+      paid = await call<WhopPayout>('POST', '/payouts', {
+        idempotencyKey: `withdrawal:${withdrawalId}:${sha256(q.quote_token)}`,
+        body: { ...payout, quote_token: q.quote_token, metadata: { withdrawal_id: withdrawalId, user_id: userId }, notes: `Wildcard withdrawal ${withdrawalId}` },
+      });
+    } catch (err) {
+      if (err instanceof WhopError) {
+        const code = String((err.body as { error?: { code?: string } } | null)?.error?.code ?? '');
+        if (/idempotency/i.test(code)) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
+        if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
+        // Short of settled money in the sub-account (by Whop's code): wait, never bounce it back.
+        if (code === 'insufficient_balance' || code === 'insufficient_funds') throw new PayoutWaiting(err.message);
+        if (err.permanent) return refuse(err.message);
+      }
+      throw err;
+    }
+    const s = settle(paid);
+    if (s.refused) return refuse(`payout ${s.reference} is ${paid.status}`);
+    return { reference: s.reference, state: s.state };
+  };
+
   return {
     name: 'whop',
     auto: true,
 
     payoutAccount: (userId) => store.get(userId),
+
+    ownMethods,
 
     async saveBank({ userId, bank, recipient }) {
       const method = await usBankMethod();
@@ -579,13 +944,14 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         throw err;
       }
       if (!saved.id) throw new Error('Whop returned no payout method');
-      const account = { token: saved.id, label: labelOf(saved, bank.accountNumber) };
+      const account = { token: saved.id, label: labelOf(saved, bank.accountNumber), kind: 'bank' as const };
       await store.set(userId, account);
       return account;
     },
 
     // Standard bank payouts only (1 to 5 business days): Instant was taken out on 2026-12-15 (Akash).
     async quote({ amount, account }) {
+      if (account.source) return ownQuote(amount, account);
       const method = account.token;
       const speed = 'standard';
       const q = await call<{ fee?: Money; net_amount?: Money }>('POST', '/payouts/quotes', {
@@ -597,7 +963,9 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return { amountCents: amount, feeCents: fee, receiveCents: net };
     },
 
-    async sendPayout({ withdrawalId, userId, amount, account, createdAt }) {
+    async sendPayout(p) {
+      const { withdrawalId, userId, amount, account, createdAt } = p;
+      if (account.source) return sendOwnPayout(p, account.source);
       const payout = { account_id: cfg.accountId, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard' };
       const settle = (p: WhopPayout) => {
         if (!p.id) throw new Error('Whop returned no payout');
@@ -650,8 +1018,12 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       }
     },
 
-    async findPayout({ withdrawalId, createdAt }) {
-      return whopPayoutState(await earlierPayout(withdrawalId, createdAt));
+    async findPayout({ withdrawalId, createdAt, source }) {
+      return whopPayoutState(await earlierPayout(withdrawalId, createdAt, source ?? cfg.accountId));
+    },
+
+    async reclaim({ withdrawalId, userId, source, amount }) {
+      return bringBack(withdrawalId, userId, source, amount);
     },
 
     async payoutState(reference) {

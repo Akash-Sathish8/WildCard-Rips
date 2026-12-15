@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * The pay check: the app's real wallet button (Google Pay in Chrome) with Whop's and Google's real
- * scripts, in a real Chrome, under the security headers this checkout is about to ship
+ * scripts, and Plaid's real Link (linking a bank for withdrawals), in a real Chrome, under the security headers this checkout is about to ship
  * (public/_headers). tools/deploy/web.sh runs it before every deploy and refuses to deploy when it
  * fails; by hand: `pnpm --filter @rip/web paycheck`.
  *
@@ -122,6 +122,16 @@ if (!appeared) {
   if (!opened()) problems.push("Tapping the button did not open Google's sheet (no Google frame or window).");
   if (shots) await page.screenshot({ path: path.join(shots, 'paycheck-tapped.png') });
 }
+// Plaid (linking the bank withdrawals go to): its real script loads and its frame opens on our page.
+{
+  const loaded = await page.evaluate(() => window.__plaid().then(() => true, (e) => String(e)));
+  const plaidFrame = () => page.frames().some((f) => f !== page.mainFrame() && /^https:\/\/cdn\.plaid\.com\//.test(f.url()));
+  for (let i = 0; i < 30 && !plaidFrame(); i++) await page.waitForTimeout(500);
+  facts.plaid = { loaded, frame: plaidFrame(), events: (await page.evaluate(() => window.__events)).filter((e) => e.startsWith('plaid')) };
+  if (loaded !== true) problems.push(`Plaid's script did not load (${loaded}): players couldn't link a bank to withdraw to.`);
+  else if (!facts.plaid.frame) problems.push("Plaid's frame (cdn.plaid.com) never opened on the page: players couldn't link a bank to withdraw to.");
+  if (shots) await page.screenshot({ path: path.join(shots, 'paycheck-plaid.png') });
+}
 const blocked = await page.evaluate(() => window.__blocked ?? []);
 for (const b of [...new Set(blocked)]) problems.push(`The site's security policy blocked: ${b.split(/[?#]/)[0]}`);
 // The other header that can stop a sheet: Permissions-Policy (payment=…), which Chrome only logs.
@@ -137,4 +147,4 @@ if (unique.length) {
   console.error('Paying would be broken or unverified for players. Fix public/_headers or the wallet button, then run this again.');
   process.exit(1);
 }
-console.log(`pay check passed: Google Pay button shown with its logo (${facts.button.logo.height}px, from ${facts.button.logo.from}), the tap opened Google's sheet, nothing blocked.`);
+console.log(`pay check passed: Google Pay button shown with its logo (${facts.button.logo.height}px, from ${facts.button.logo.from}), the tap opened Google's sheet, Plaid's script and frame loaded, nothing blocked.`);

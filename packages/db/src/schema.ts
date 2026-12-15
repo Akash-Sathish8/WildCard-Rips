@@ -104,10 +104,25 @@ export const users = pgTable('users', {
    */
   payoutInstantMethodId: text('payout_instant_method_id'),
   /**
-   * KYC_PROVIDER=whop: the Whop sub-account (`biz_…`) our server made for this player only to run
-   * Whop's ID check on. The player never signs in to it; no money moves through it.
+   * KYC_PROVIDER=whop: the Whop sub-account (`biz_…`) our server made for this player to run Whop's
+   * ID check on. The player never signs in to it. Since 2026-12-15 a bank linked by signing in
+   * (Plaid) or a Venmo is saved on it (payoutOwn* below), and a withdrawal to one moves the money
+   * here first and pays it out from here; otherwise no money moves through it.
    */
   whopAccountId: text('whop_account_id').unique(),
+  /**
+   * Where withdrawals go when the player linked their bank by signing in (Plaid) or added Venmo: a
+   * payout method saved on their own Whop sub-account (whop_account_id), `potk_…`. When set it is
+   * used instead of payout_provider_account_id (a bank typed in), and saving either clears the other.
+   *  - payout_own_kind: bank | venmo.
+   *  - payout_own_label: what the app shows, e.g. "Chase ••1234" or "Venmo ••0100".
+   *  - payout_own_supported_id: Whop's supported payout method (`podst_…`) it was saved under; the
+   *    fee is quoted from it.
+   */
+  payoutOwnMethodId: text('payout_own_method_id').unique(),
+  payoutOwnKind: text('payout_own_kind'),
+  payoutOwnLabel: text('payout_own_label'),
+  payoutOwnSupportedId: text('payout_own_supported_id'),
   /** The ID check at the provider (Whop: the verification, `idpf_…`), to match its webhooks. */
   kycReference: text('kyc_reference').unique(),
   /** Set by ops when an account is blocked for abuse. Blocked users can't sign in. */
@@ -857,11 +872,25 @@ export const withdrawals = pgTable(
     /** The payout's reference: Whop's payout id (`po_…`), or a bank trace recorded by ops. */
     reference: text('reference'),
     /**
-     * Where it goes, fixed when requested: whop_bank (payout_address = the player's Whop payout
-     * method, `potk_…`), bank (paid by hand), or usdc_solana (older rows). Null: bank (older rows).
+     * Where it goes, fixed when requested: whop_bank (payout_address = the player's bank saved as our
+     * recipient at Whop, `potk_…`, paid from our Whop balance), whop_own (payout_address = a payout
+     * method on the player's own Whop sub-account, payout_source: the money is moved there, then paid
+     * out from there), bank (paid by hand), or usdc_solana (older rows). Null: bank (older rows).
      */
     payoutMethod: text('payout_method'),
     payoutAddress: text('payout_address'),
+    /** What the player saw it going to, e.g. "Chase ••1234" or "Venmo ••0100". Null: older rows. */
+    payoutLabel: text('payout_label'),
+    /**
+     * whop_own only. payout_source: the player's Whop sub-account (`biz_…`) the payout is sent from.
+     * payout_transfer_id: Whop's transfer (`ctt_…`) of the amount from our balance to it, recorded
+     * before the payout is asked for. payout_return_transfer_id: the transfer that brought the money
+     * back to our balance after a payout was refused or came back; a withdrawal is refunded to the
+     * player's Wildcard balance only after that.
+     */
+    payoutSource: text('payout_source'),
+    payoutTransferId: text('payout_transfer_id'),
+    payoutReturnTransferId: text('payout_return_transfer_id'),
     /** standard (1 to 5 business days) or instant (minutes, a bigger fee). Fixed when asked for. */
     payoutSpeed: text('payout_speed').notNull().default('standard'),
     requestTransactionId: uuid('request_transaction_id').references(() => ledgerTransactions.id),
@@ -888,8 +917,8 @@ export const withdrawals = pgTable(
   (t) => [
     uniqueIndex('withdrawals_user_idem_uq').on(t.userId, t.idempotencyKey),
     // The sent payouts the jobs tick still asks the provider about: on their way, then a week after arriving.
-    index('withdrawals_payout_open_idx').on(t.payoutCheckedAt).where(sql`${t.status} = 'paid' AND ${t.payoutMethod} = 'whop_bank' AND ${t.payoutArrivedAt} IS NULL`),
-    index('withdrawals_payout_arrived_idx').on(t.payoutArrivedAt).where(sql`${t.status} = 'paid' AND ${t.payoutMethod} = 'whop_bank' AND ${t.payoutArrivedAt} IS NOT NULL`),
+    index('withdrawals_payout_open_idx').on(t.payoutCheckedAt).where(sql`${t.status} = 'paid' AND ${t.payoutMethod} IN ('whop_bank', 'whop_own') AND ${t.payoutArrivedAt} IS NULL`),
+    index('withdrawals_payout_arrived_idx').on(t.payoutArrivedAt).where(sql`${t.status} = 'paid' AND ${t.payoutMethod} IN ('whop_bank', 'whop_own') AND ${t.payoutArrivedAt} IS NOT NULL`),
     // One Solana transaction pays one USDC withdrawal.
     uniqueIndex('withdrawals_usdc_reference_uq').on(t.reference).where(sql`${t.payoutMethod} = 'usdc_solana' AND ${t.reference} IS NOT NULL`),
     index('withdrawals_status_idx').on(t.status, t.createdAt),

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type SVGProps } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
-import type { Wallet, WalletTransaction } from '../../api/types';
+import type { PayoutAccount, PayoutOption, Wallet, WalletTransaction } from '../../api/types';
 import { ChipRow, PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents, formatMoney, type Cents } from '../../lib/money';
@@ -60,7 +60,8 @@ export default function WalletView() {
   const [error, setError] = useState<string | null>(null);
   const [checkingId, setCheckingId] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
-  const [payoutAccount, setPayoutAccount] = useState<{ label: string } | null>(null);
+  const [payoutAccount, setPayoutAccount] = useState<PayoutAccount | null>(null);
+  const [payoutOptions, setPayoutOptions] = useState<PayoutOption[]>(['bank']);
   const [signInFirst, setSignInFirst] = useState(false);
   // A short answer to Withdraw or to the ID check, titled for what the player asked.
   const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
@@ -211,8 +212,9 @@ export default function WalletView() {
     }
     setCheckingId(true);
     try {
-      const { account, signInFirst: fresh } = await api.payoutAccount();
+      const { account, options, signInFirst: fresh } = await api.payoutAccount();
       setPayoutAccount(account);
+      setPayoutOptions(options);
       setSignInFirst(fresh);
       if (!account && wallet?.payoutMode !== 'whop') {
         // Manual payouts: we confirm the bank by email.
@@ -315,6 +317,7 @@ export default function WalletView() {
             onClose={closeAndReload(() => setWithdrawing(false))}
             withdrawable={withdrawable}
             account={payoutAccount}
+            options={payoutOptions}
             payoutMode={wallet.payoutMode}
             signInFirst={signInFirst}
           />

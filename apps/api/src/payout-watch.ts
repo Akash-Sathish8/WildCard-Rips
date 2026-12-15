@@ -15,12 +15,16 @@
  *
  * A payout that bounces puts the money back in the player's balance and tells ops. One that arrives
  * tells ops. One past its expected day, or in a state this code doesn't know, tells ops.
+ *
+ * A payout from the player's own Whop sub-account (whop_own) that bounces leaves the money in that
+ * sub-account, not in ours: it is transferred back first (the provider's `reclaim`), and only then
+ * is the player's balance refunded. Until it is back, nothing is refunded and ops hear about it.
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, asc, eq, gt, isNull, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
-import type { PayoutPhase, PayoutState, PayoutsProvider } from './payouts';
+import { WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 
 /** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
 const UNTRACKED = 'untracked';
@@ -41,6 +45,9 @@ const LATE_UNDATED_MS = 7 * 24 * 60 * 60_000;
 const LATE_REMIND_EVERY_MS = 24 * 60 * 60_000;
 const lateTold = new Map<string, number>();
 const unknownTold = new Set<string>();
+/** A bounced payout whose money isn't back from the sub-account yet tells ops again this often. */
+const RETURN_STUCK_EVERY_MS = 6 * 60 * 60_000;
+const returnStuckTold = new Map<string, number>();
 
 const day = (d: Date): string => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
 
@@ -54,7 +61,15 @@ export type PayoutOutcome = PayoutPhase | 'ignored' | 'unchanged';
  * webhook and the tick at once: the money moves back at most once (reversePaidWithdrawal and
  * rejectWithdrawal each act on one state), and "arrived" is recorded and announced once.
  */
-export async function applyPayoutState(ctx: CoreContext, provider: string, w: WithdrawalRow, state: PayoutState, log: FastifyBaseLogger): Promise<PayoutOutcome> {
+export async function applyPayoutState(
+  ctx: CoreContext,
+  provider: string,
+  w: WithdrawalRow,
+  state: PayoutState,
+  log: FastifyBaseLogger,
+  /** Brings a whop_own withdrawal's money back from the player's sub-account (PayoutsProvider.reclaim). Without it such a bounce is only recorded. */
+  opts: { reclaim?: PayoutsProvider['reclaim'] } = {},
+): Promise<PayoutOutcome> {
   // A payout that isn't the one recorded for this withdrawal, or that the provider files under
   // another withdrawal, says nothing about this one.
   if ((w.reference && w.reference !== state.reference) || (state.withdrawalId && state.withdrawalId !== w.id)) {
@@ -84,6 +99,36 @@ export async function applyPayoutState(ctx: CoreContext, provider: string, w: Wi
 
   if (state.phase === 'bounced') {
     const reason = `${provider} payout ${state.reference} ${state.status}${state.failure ? `: ${state.failure}` : ''}`.slice(0, 500);
+    // From the player's own sub-account: the money went back there, not to us. Bring it back before
+    // any refund, or the player has it twice (in their Whop sub-account and in their balance).
+    if ((w.status === 'paid' || w.status === 'requested') && moneyInSubAccount(w)) {
+      if (!opts.reclaim) {
+        // A webhook: the jobs tick (which can move money) does it.
+        await record();
+        return 'ignored';
+      }
+      try {
+        const back = await opts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource!, amount: w.amountCents });
+        await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: back }).where(eq(schema.withdrawals.id, w.id));
+        w = { ...w, payoutReturnTransferId: back };
+        returnStuckTold.delete(w.id);
+      } catch (err) {
+        await record();
+        const why = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+        log.error({ err, withdrawalId: w.id }, 'bounced payout: could not bring the money back from the sub-account; not refunded');
+        const t = ctx.now().getTime();
+        if (t - (returnStuckTold.get(w.id) ?? Number.NEGATIVE_INFINITY) >= RETURN_STUCK_EVERY_MS) {
+          returnStuckTold.set(w.id, t);
+          await ctx.alerts.send({
+            severity: 'critical',
+            code: 'WITHDRAWAL_RETURN_STUCK',
+            message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)}: ${provider} payout ${state.reference} came back (${state.status}${state.failure ? `: ${state.failure}` : ''}), and the money could not be moved back from the player's Whop sub-account ${w.payoutSource} (${why}). The player has NOT been refunded; the jobs tick keeps trying. Check the sub-account's balance at ${provider}.`,
+            data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, source: w.payoutSource, reason: why },
+          });
+        }
+        return 'ignored';
+      }
+    }
     if (w.status === 'paid') await reversePaidWithdrawal(ctx, actorFor(provider), w.id, reason);
     else if (w.status === 'requested') await rejectWithdrawal(ctx, actorFor(provider), w.id, reason);
     else {
@@ -174,7 +219,7 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
   if (!payouts.payoutState) return report;
   const now = ctx.now();
   const ago = (ms: number) => new Date(now.getTime() - ms);
-  const sent = and(eq(schema.withdrawals.status, 'paid'), eq(schema.withdrawals.payoutMethod, 'whop_bank'), isNotNull(schema.withdrawals.reference));
+  const sent = and(eq(schema.withdrawals.status, 'paid'), inArray(schema.withdrawals.payoutMethod, [...WHOP_PAYOUT_METHODS]), isNotNull(schema.withdrawals.reference));
   const tracked = or(isNull(schema.withdrawals.payoutStatus), ne(schema.withdrawals.payoutStatus, UNTRACKED));
   const due = (everyMs: number) => (opts.all ? undefined : or(isNull(schema.withdrawals.payoutCheckedAt), lt(schema.withdrawals.payoutCheckedAt, ago(everyMs))));
 
@@ -201,7 +246,7 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
         await ctx.db.update(schema.withdrawals).set({ payoutStatus: UNTRACKED, payoutCheckedAt: now }).where(eq(schema.withdrawals.id, w.id));
         continue;
       }
-      const outcome = await applyPayoutState(ctx, payouts.name, w, state, log);
+      const outcome = await applyPayoutState(ctx, payouts.name, w, state, log, { reclaim: payouts.reclaim?.bind(payouts) });
       if (outcome === 'bounced') report.bounced++;
       if (outcome === 'arrived') report.arrived++;
       if (outcome === 'on_its_way' || outcome === 'unknown') {
@@ -240,4 +285,5 @@ async function tellOpsAboutLatePayouts(ctx: CoreContext, provider: string, late:
 export function resetPayoutWatch(): void {
   lateTold.clear();
   unknownTold.clear();
+  returnStuckTold.clear();
 }

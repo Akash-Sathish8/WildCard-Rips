@@ -777,3 +777,129 @@ button.ig-row:active:not(:disabled) {
   flex-direction: column;
   gap: 8px;
 }
+
+/*
+ * Withdraw to (2026-12-15): the ways to get paid as one grouped card, best first (the bank by
+ * signing in, then Venmo), each a 64px row: a tile, a name and one line under it, a chevron. Typing
+ * the account and routing number is a plain link under the card: there, not pushed.
+ */
+.wd-options {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  overflow: hidden;
+}
+.wd-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-press) var(--ease-press);
+}
+/* A hairline between rows, inset past the tile as iOS lists do. */
+.wd-option + .wd-option::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 70px;
+  right: 0;
+  border-top: 1px solid var(--hairline);
+}
+.wd-option:active:not(:disabled) {
+  background: var(--surface-pressed);
+}
+@media (hover: hover) {
+  .wd-option:hover:not(:disabled) {
+    background: var(--surface-pressed);
+  }
+}
+.wd-option:focus-visible {
+  outline: 2px solid var(--positive);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+.wd-option:disabled {
+  cursor: default;
+}
+.wd-option:disabled:not([aria-busy]) {
+  opacity: 0.5;
+}
+.wd-option-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+.wd-option-icon--bank {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+/* Venmo's own blue, with its V in white. */
+.wd-option-icon--venmo {
+  background: #008cff;
+  color: #fff;
+}
+.wd-option-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wd-option-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.wd-option-sub {
+  font-size: var(--text-footnote);
+  color: var(--text-secondary);
+}
+.wd-option-end {
+  flex: none;
+  color: var(--text-tertiary);
+}
+.wd-option .spinner.wd-option-end {
+  width: 18px;
+  height: 18px;
+}
+.wd-manual {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-subheadline);
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity var(--dur-press) var(--ease-press);
+}
+.wd-manual:active:not(:disabled) {
+  opacity: 0.55;
+}
+.wd-manual:focus-visible {
+  outline: 2px solid var(--positive);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.wd-manual:disabled {
+  opacity: 0.4;
+}
+/* Venmo on the amount screen: its blue, so it reads as Venmo at a glance. */
+.wd-destination > svg.wd-venmo-mark {
+  color: #008cff;
+}

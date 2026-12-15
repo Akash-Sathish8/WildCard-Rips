@@ -50,6 +50,13 @@
       "when": 1797198785321,
       "tag": "0006_strip_batch_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797311405975,
+      "tag": "0007_own_payout_methods",
+      "breakpoints": true
     }
   ]
 }

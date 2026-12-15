@@ -10,10 +10,22 @@ import '../src/features/wallet/wallet.css';
 import WalletPay from '../src/features/wallet/WalletPay';
 import { installProblemReports, payingNow } from '../src/app/problems';
 import { cents } from '../src/lib/money';
+import { loadPlaid } from '../src/features/wallet/plaid';
 
-const w = window as unknown as { __blocked: string[]; __events: string[] };
+const w = window as unknown as { __blocked: string[]; __events: string[]; __plaid: () => Promise<void> };
 w.__blocked = [];
 w.__events = [];
+// Plaid Link as the withdraw sheet opens it (features/wallet/plaid.ts), with its real script. The
+// token is made up: Plaid's frame loads, then says the token is bad. Nothing is ever linked.
+w.__plaid = async () => {
+  const Plaid = await loadPlaid();
+  w.__events.push('plaid-loaded');
+  Plaid.create({
+    token: 'link-production-00000000-0000-4000-8000-000000000000',
+    onSuccess: () => void w.__events.push('plaid-linked'),
+    onExit: (err) => void w.__events.push(`plaid-exit:${err?.error_code ?? 'none'}`),
+  }).open();
+};
 document.addEventListener('securitypolicyviolation', (e) => void w.__blocked.push(`${e.effectiveDirective} ${e.blockedURI}`));
 installProblemReports();
 payingNow();

@@ -1,0 +1,732 @@
+/**
+ * Withdrawals to a bank linked with Plaid, or to Venmo, against a fake Whop that keeps balances.
+ *
+ * Whop takes neither as a recipient of ours (2026-12-15: "Recipient payout methods must use a
+ * supported bank deposit method"), so they are saved on the player's own Whop sub-account (made by
+ * Whop's ID check), and each withdrawal moves the money there (a transfer) before paying it out
+ * from there. The fake holds Whop's real rules: per-account balances, a payout needs the money in
+ * the account it is sent from, Idempotency-Key at most 255 bytes, real quote tokens (634
+ * characters), the Venmo field's own pattern and $10 minimum, idempotence keys on transfers, and
+ * the 403 our key got before payout:transfer_funds was added.
+ */
+import { randomBytes, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { eq } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import { createTestDb, truncateAll } from '@rip/db/testing';
+import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, setKycStatus, type CoreContext } from '@rip/core';
+import { buildApp } from '../src/app';
+import { moneyInSubAccount, payWithdrawal, retryWithdrawalPayouts } from '../src/payouts';
+import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
+import { dbWhopKycStore, whopKyc } from '../src/kyc';
+import { dbPayoutMethodStore, venmoHandle, venmoLabel, whopPayouts, type WhopConfig } from '../src/whop';
+import { whopSignedHeaders } from './whop-sign';
+import { fakePayments, headerGeoProvider } from '../src/providers';
+import { buildRegistry } from '../src/registry';
+import { testIdentity } from './identity-keys';
+
+const handle = createTestDb();
+const alerts: { code: string; severity: string; message: string }[] = [];
+const ctx: CoreContext = {
+  db: handle.db,
+  registry: buildRegistry({}),
+  seedKey: randomBytes(32),
+  alerts: { send: (a) => void alerts.push(a as never) },
+  now: () => new Date(),
+};
+const REGION = { 'x-dev-region': 'US-NC' };
+const PASSWORD = 'correct horse battery';
+const SECRET = 'ws_test_whop_secret';
+const admin = { type: 'system', name: 'test' } as const;
+const quiet = { info() {}, error() {}, warn() {} } as never;
+const auth = (token: string, extra: Record<string, string> = {}) => ({ authorization: `Bearer ${token}`, ...REGION, ...extra });
+const key = () => `k-${randomUUID()}`;
+
+// ---------------------------------------------------------------------------
+// The fake Whop
+// ---------------------------------------------------------------------------
+
+const OURS = 'biz_ours';
+/** A real payout quote token is this long (634 characters, 2026-12-11). */
+const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
+/** As Whop lists them on a sub-account, 2026-12-15 (trimmed to the ones that matter, same fields). */
+const SUB_METHODS = [
+  { id: 'podst_std', name: 'Bank Transfer - Standard', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (a: number) => 2.5 },
+  { id: 'podst_nextday', name: 'Bank Transfer - Next Day', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (a: number) => 2.5 },
+  { id: 'podst_instant', name: 'Bank Transfer - Instant', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: false, supports_instant_delivery: true, supports_plaid: true, fee: null },
+  { id: 'podst_paypal', name: 'PayPal', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: false, fee: (a: number) => a * 0.05 + 2.5 },
+  { id: 'podst_wire', name: 'Bank Wire', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (a: number) => 23 },
+  { id: 'podst_venmo', name: 'Venmo', delivery_type: 'mobile_wallet', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: true, supports_plaid: false, fee: (a: number) => a * 0.05 + 2.5 },
+];
+const VENMO_FIELDS = [
+  { id: 'fld_bank_account_number', label: 'Venmo Email or Phone', type: 'bank_account_number', input_type: 'text', required: true, validation: '^([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}|\\+?[0-9\\s\\-().]{7,20})$', sensitive: true },
+  { id: 'fld_bill_reference_number', label: 'Message To Receiver', type: 'bill_reference_number', input_type: 'text', required: false, validation: '^[\\w\\s.,]{0,140}$' },
+];
+
+type Transfer = { id: string; status: string; amount: { amount: string; currency: string } | null; fee: null; origin: { id: string }; destination: { id: string }; metadata: Record<string, unknown>; created_at: string; failure_code: string | null; failure_reason: string | null; idem: string; cents: number };
+type Payout = { id: string; account: string; status: string; status_detail: string | null; amount: number; net_amount: number; metadata: Record<string, unknown>; created_at: string; estimated_arrival: string | null; failure: unknown };
+
+const whop = {
+  /** Settled USD per account, in cents. */
+  balances: new Map<string, number>(),
+  /** Saved payout methods: id → the account they're on and what kind. */
+  methods: new Map<string, { account: string; supported: string; recipient: boolean }>(),
+  transfers: new Map<string, Transfer>(),
+  payouts: new Map<string, Payout>(),
+  calls: [] as string[],
+  /** Before 2026-12-15 our key had no payout:transfer_funds: every transfer was a 403. */
+  transfersAllowed: true,
+  /** What GET /permissions says about payout:transfer_funds and payout:transfer:read. */
+  transferPermission: true,
+  /** How the next transfers settle: at once, still processing, or failed (Whop: final, nothing moved). */
+  transferOutcome: 'succeeded' as 'succeeded' | 'processing' | 'failed',
+  /** Money moved into a sub-account lands pending: not available to pay out until released. */
+  pendingIn: new Map<string, number>(),
+  holdArrivals: false,
+  /** Transfers back to us answer 500 (Whop down for that call). */
+  returnsDown: false,
+  /** The next payout from a sub-account is refused for good (400). */
+  refusePayout: false,
+  /** The next POST /payouts never answers (a timeout after Whop took it). */
+  payoutHangsUp: false,
+  /** The next POST /transfers creates the transfer, then the answer is lost. */
+  transferHangsUp: false,
+  /** Whop's Plaid link tokens handed out, by account. */
+  linkTokens: new Map<string, string>(),
+};
+const bal = (acct: string) => whop.balances.get(acct) ?? 0;
+const err = (status: number, type: string, message: string, code?: string) => new Response(JSON.stringify({ error: { type, message, ...(code ? { code } : {}) } }), { status });
+const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200 });
+const cents = (dollars: unknown) => {
+  if (typeof dollars !== 'number' || !Number.isFinite(dollars) || Math.round(dollars * 100) !== dollars * 100) throw new Error(`not a dollar amount: ${String(dollars)}`);
+  return Math.round(dollars * 100);
+};
+const checks = new Map<string, string>();
+let nextCheck = 0;
+
+const fakeWhop = (async (url: string, init: RequestInit) => {
+  const method = init.method ?? 'GET';
+  const p = url.replace(/^https:\/\/sandbox-api\.whop\.com\/api\/v1/, '');
+  const q = new URL(`https://x${p}`).searchParams;
+  const path = p.split('?')[0]!;
+  const body = init.body ? JSON.parse(init.body as string) : undefined;
+  whop.calls.push(`${method} ${path}`);
+  const idem = (init.headers as Record<string, string> | undefined)?.['idempotency-key'];
+  if (idem !== undefined && (Buffer.byteLength(idem) < 1 || Buffer.byteLength(idem) > 255)) return err(400, 'bad_request', 'Idempotency-Key must be 1-255 non-blank bytes');
+
+  // The ID check (kyc.ts): a sub-account per player, then a verification on it.
+  if (method === 'POST' && path === '/accounts') {
+    const id = `biz_${String(body.external_id).slice(-8)}`;
+    if (!whop.balances.has(id)) whop.balances.set(id, 0);
+    return json({ id });
+  }
+  if (method === 'POST' && path === '/verifications') {
+    const id = `idpf_${++nextCheck}`;
+    checks.set(id, 'pending');
+    return json({ id, status: 'pending', session_url: `https://in.sumsub.com/websdk/p/${id}` });
+  }
+  const v = /^\/verifications\/(idpf_\d+)$/.exec(path);
+  if (method === 'GET' && v) return json({ id: v[1], status: checks.get(v[1]!) });
+
+  // What our key may do (GET /permissions), as Whop answers it.
+  if (method === 'GET' && path === '/permissions') {
+    const actions = (q.get('actions') ?? '').split(',');
+    return json({ data: actions.map((action) => ({ action, granted: action.startsWith('payout:transfer') ? whop.transferPermission : true })) });
+  }
+  const acct = /^\/accounts\/(biz_[A-Za-z0-9]+)$/.exec(path);
+  if (method === 'GET' && acct) {
+    if (!whop.balances.has(acct[1]!)) return err(404, 'not_found', 'Account not found');
+    return json({ id: acct[1], balances: [{ symbol: 'USD', breakdown: { available: (bal(acct[1]!) / 100).toFixed(2) } }] });
+  }
+
+  if (method === 'GET' && path === '/payouts/supported_methods') {
+    const account = q.get('account_id')!;
+    const one = q.get('supported_payout_method_id');
+    const amount = q.get('amount') ? Number(q.get('amount')) : null;
+    if (account === OURS) {
+      // Ours: what a typed-in bank is saved under (a recipient). Not used by the flows here.
+      return json({ data: [{ id: 'podst_ach', name: 'Bank Transfer - Standard', delivery_type: 'bank_deposit', supports_standard_delivery: true, required_fields: null }] });
+    }
+    if (!whop.balances.has(account)) return err(404, 'not_found', 'Account not found');
+    const shaped = SUB_METHODS.filter((m) => !one || m.id === one).map(({ fee, ...m }) => ({
+      ...m,
+      // Fields only for the one method asked about; quotes only with an amount (floats, as Whop sends them).
+      required_fields: one && m.id === 'podst_venmo' ? VENMO_FIELDS : null,
+      quotes:
+        amount === null
+          ? null
+          : [{ destination_currency: 'usd', currency: 'usd', amount, min_limit: 10, max_limit: m.id === 'podst_std' ? 1000000 : null, standard: fee && m.supports_standard_delivery ? { fee: Math.round(fee(amount) * 100) / 100 } : null, instant: null }],
+    }));
+    return json({ data: shaped, page_info: { has_next_page: false, end_cursor: null } });
+  }
+
+  // Whop's Plaid (what Whop's own withdraw element calls).
+  if (method === 'POST' && path === '/payouts/plaid_link_tokens') {
+    if (!whop.balances.has(body?.account_id) || body.country !== 'US') return err(400, 'bad_request', 'Invalid account');
+    const t = `link-production-${randomUUID()}`;
+    whop.linkTokens.set(body.account_id, t);
+    return json({ link_token: t });
+  }
+
+  if (method === 'POST' && path === '/payouts/methods') {
+    const sm = SUB_METHODS.find((m) => m.id === body.supported_payout_method_id);
+    if (body.recipient) {
+      // Exactly as Whop answered on 2026-12-15 for Venmo as a recipient of ours.
+      if (sm && sm.delivery_type !== 'bank_deposit') return err(400, 'bad_request', 'Recipient payout methods must use a supported bank deposit method.');
+      const id = `potk_r${randomBytes(4).toString('hex')}`;
+      whop.methods.set(id, { account: OURS, supported: body.supported_payout_method_id, recipient: true });
+      return json({ id, institution_name: 'Wells Fargo', account_reference: '****4321' });
+    }
+    if (!whop.balances.has(body.account_id) || body.account_id === OURS) return err(403, 'forbidden', 'Not your account');
+    if (!sm || body.destination_currency !== 'usd' || typeof body.is_default !== 'boolean') return err(400, 'bad_request', 'Invalid payout method');
+    if (body.plaid_public_token !== undefined) {
+      if (!sm.supports_plaid) return err(400, 'bad_request', 'This payout method does not support Plaid');
+      if (!/^public-production-/.test(body.plaid_public_token) || body.plaid_public_token === 'public-production-expired') return err(400, 'bad_request', 'Invalid Plaid token');
+      const id = `potk_p${randomBytes(4).toString('hex')}`;
+      whop.methods.set(id, { account: body.account_id, supported: sm.id, recipient: false });
+      return json({ id, institution_name: 'Chase', account_reference: '****1234' });
+    }
+    // Field values, checked against the field's own pattern as Whop does.
+    for (const f of sm.id === 'podst_venmo' ? VENMO_FIELDS : []) {
+      const val = body.fields?.[f.id];
+      if (f.required && !val) return err(422, 'invalid_request', `${f.label} is required`);
+      if (val && !new RegExp(f.validation).test(val)) return err(422, 'invalid_request', `${f.label} is invalid`);
+    }
+    const id = `potk_v${randomBytes(4).toString('hex')}`;
+    whop.methods.set(id, { account: body.account_id, supported: sm.id, recipient: false });
+    return json({ id, institution_name: null, account_reference: null });
+  }
+
+  // Transfers between balances.
+  if (method === 'POST' && path === '/transfers') {
+    if (!whop.transfersAllowed) return err(403, 'forbidden', 'You do not have permission to perform this action (payout:transfer_funds)');
+    if (whop.returnsDown && body.destination_id === OURS) return err(500, 'api_error', 'Something went wrong');
+    if (body.type !== 'balance' || body.currency !== 'usd' || typeof body.idempotence_key !== 'string') return err(400, 'bad_request', 'Invalid transfer');
+    const existing = [...whop.transfers.values()].find((t) => t.idem === body.idempotence_key);
+    if (existing) return json(existing);
+    const c = cents(body.amount);
+    if (!whop.balances.has(body.origin_id) || !whop.balances.has(body.destination_id)) return err(404, 'not_found', 'Account not found');
+    if (bal(body.origin_id) < c) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
+    const t: Transfer = {
+      id: `ctt_${randomBytes(6).toString('hex')}`,
+      status: whop.transferOutcome,
+      amount: null,
+      fee: null,
+      origin: { id: body.origin_id },
+      destination: { id: body.destination_id },
+      metadata: body.metadata ?? {},
+      created_at: new Date().toISOString(),
+      failure_code: null,
+      failure_reason: null,
+      idem: body.idempotence_key,
+      cents: c,
+    };
+    whop.transfers.set(t.id, t);
+    if (t.status === 'succeeded') settleTransfer(t);
+    if (t.status === 'failed') Object.assign(t, { failure_code: 'review_denied', failure_reason: 'Denied in review' });
+    if (whop.transferHangsUp) {
+      whop.transferHangsUp = false;
+      throw new TypeError('fetch failed');
+    }
+    return json(t);
+  }
+  const tr = /^\/transfers\/(ctt_[a-f0-9]+)$/.exec(path);
+  if (method === 'GET' && tr) return whop.transfers.has(tr[1]!) ? json(whop.transfers.get(tr[1]!)) : err(404, 'not_found', 'Transfer not found');
+  if (method === 'GET' && path === '/transfers') {
+    if (!whop.transfersAllowed) return err(403, 'forbidden', 'You do not have permission to perform this action (payout:transfer:read)');
+    const list = [...whop.transfers.values()]
+      .filter((t) => (!q.get('origin_id') || t.origin.id === q.get('origin_id')) && (!q.get('destination_id') || t.destination.id === q.get('destination_id')) && (!q.get('created_after') || t.created_at > q.get('created_after')!))
+      .reverse();
+    return json({ data: list, page_info: { has_next_page: false, end_cursor: null } });
+  }
+
+  // Payouts.
+  if (method === 'POST' && path === '/payouts/quotes') {
+    const m = whop.methods.get(body.payout_method_id);
+    if (!m || m.account !== body.account_id) return err(404, 'not_found', 'Payout method not found');
+    if (body.speed !== 'standard') return err(400, 'bad_request', 'This payout method does not support the requested speed.', 'payout_method_speed_unsupported');
+    if (m.account !== OURS && body.platform_covers_fees !== false) return err(400, 'bad_request', 'platform_covers_fees must be sent for this account');
+    return json({ quote_token: QUOTE_TOKEN, fee: { amount: '2.50', currency: 'usd' } });
+  }
+  if (method === 'POST' && path === '/payouts') {
+    const m = whop.methods.get(body.payout_method_id);
+    if (body.quote_token !== QUOTE_TOKEN) return err(400, 'invalid_request', 'Invalid payout quote', 'invalid_payout_quote');
+    if (!m || m.account !== body.account_id) return err(404, 'not_found', 'Payout method not found');
+    if (m.account !== OURS && body.platform_covers_fees !== false) return err(400, 'bad_request', 'platform_covers_fees must match the quote');
+    const c = cents(body.amount);
+    if (c < 1000) return err(400, 'invalid_request', 'Amount is below the minimum of $10.00 for this payout method', 'amount_below_minimum');
+    if (whop.refusePayout) {
+      whop.refusePayout = false;
+      return err(400, 'invalid_request', 'This payout method is no longer valid', 'payout_method_invalid');
+    }
+    if (bal(body.account_id) < c) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
+    whop.balances.set(body.account_id, bal(body.account_id) - c);
+    const fee = SUB_METHODS.find((s) => s.id === m.supported)?.fee?.(c / 100) ?? 2.5;
+    const po: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: body.account_id, status: 'requested', status_detail: 'awaiting_provider_acceptance', amount: c / 100, net_amount: Math.round((c / 100 - fee) * 100) / 100, metadata: body.metadata, created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
+    whop.payouts.set(po.id, po);
+    if (whop.payoutHangsUp) {
+      whop.payoutHangsUp = false;
+      throw new TypeError('fetch failed');
+    }
+    return json(po);
+  }
+  if (method === 'GET' && path === '/payouts') {
+    const list = [...whop.payouts.values()].filter((po) => po.account === q.get('account_id') && (!q.get('created_after') || po.created_at >= q.get('created_after')!)).reverse();
+    return json({ data: list, page_info: { has_next_page: false, end_cursor: null } });
+  }
+  const po = /^\/payouts\/(wdrl_[a-f0-9]+)$/.exec(path);
+  if (method === 'GET' && po) return whop.payouts.has(po[1]!) ? json(whop.payouts.get(po[1]!)) : err(404, 'not_found', 'Payout not found');
+  return err(404, 'not_found', `fake Whop has no ${method} ${p}`);
+}) as unknown as typeof fetch;
+
+function settleTransfer(t: Transfer) {
+  t.status = 'succeeded';
+  t.amount = { amount: (t.cents / 100).toFixed(2), currency: 'usd' };
+  whop.balances.set(t.origin.id, bal(t.origin.id) - t.cents);
+  if (whop.holdArrivals && t.destination.id !== OURS) whop.pendingIn.set(t.destination.id, (whop.pendingIn.get(t.destination.id) ?? 0) + t.cents);
+  else whop.balances.set(t.destination.id, bal(t.destination.id) + t.cents);
+}
+/** Whop settles what was pending in a sub-account. */
+function releasePending(acct: string) {
+  whop.balances.set(acct, bal(acct) + (whop.pendingIn.get(acct) ?? 0));
+  whop.pendingIn.delete(acct);
+}
+
+// ---------------------------------------------------------------------------
+// The app
+// ---------------------------------------------------------------------------
+
+const cfg: WhopConfig = { env: 'sandbox', apiKey: 'whop_test', accountId: OURS, returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.test/wallet/return' }, fetch: fakeWhop };
+const notices: { to: string; kind: string; destination?: string }[] = [];
+let app: FastifyInstance;
+let off: FastifyInstance; // PAYOUT_LINKING off
+let base: Parameters<typeof buildApp>[0];
+let pack: string;
+
+beforeAll(async () => {
+  await truncateAll();
+  await ensureSystemAccounts(handle.db);
+  base = {
+    ctx,
+    geo: headerGeoProvider,
+    payments: fakePayments,
+    email: { name: 'test', async sendLoginCode() {}, async sendNotice(to: string, n: { kind: string; destination?: string }) { notices.push({ to, ...n }); } },
+    identity: (await testIdentity()).verifier,
+    sessionSecret: 'x'.repeat(48),
+    exposeDevCodes: true,
+    logger: false,
+    withdrawalsEnabled: true,
+    whopWebhookSecrets: [SECRET] as string[],
+    payouts: whopPayouts(cfg, dbPayoutMethodStore(ctx)),
+    kyc: whopKyc(cfg, dbWhopKycStore(ctx), { alerts: ctx.alerts }),
+  };
+  app = await buildApp({ ...base, payoutLinking: true });
+  off = await buildApp({ ...base });
+  const ids: string[] = [];
+  for (const [i, guide] of [4500, 5000, 6000, 7000].entries()) {
+    const { item } = await intakeItem(ctx, admin, {
+      categoryId: 'fragrances',
+      title: `own ${i}`,
+      attributes: { brand: 'Test House', name: `own ${i}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100, family: 'woody', discontinued: false, guideValueCents: String(guide) },
+      costBasisCents: BigInt(guide) / 2n,
+    });
+    ids.push(item.id);
+  }
+  const p = await createPack(ctx, admin, { slug: 'own', name: 'own', categoryId: 'fragrances', tier: 'starter', priceCents: 2500n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 10_000_000 });
+  await addToPool(ctx, admin, p.id, ids.map((itemId) => ({ itemId, weight: 1 })));
+  await activatePack(ctx, admin, p.id);
+  pack = p.id;
+});
+
+afterAll(async () => {
+  await app.close();
+  await off.close();
+  await handle.close();
+});
+
+beforeEach(() => {
+  whop.balances.set(OURS, 1_000_000);
+  Object.assign(whop, { holdArrivals: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
+  alerts.length = 0;
+  resetPayoutWatch();
+});
+
+async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
+  const start = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: REGION });
+  const verify = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: start.json().devCode }, headers: REGION });
+  const token: string = verify.json().token;
+  expect((await app.inject({ method: 'PUT', url: '/me/eligibility', headers: auth(token), payload: { region: 'NC', acceptTerms: true } })).statusCode).toBe(200);
+  return token;
+}
+
+/** A player with $25 played and sold back, and Whop's ID check passed (their sub-account made and verified). */
+async function verifiedPlayer(): Promise<{ token: string; email: string; userId: string; sub: string }> {
+  const email = `${randomUUID()}@test.local`;
+  const token = await signIn(email);
+  expect((await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(token), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } })).statusCode).toBe(200);
+  expect((await app.inject({ method: 'PUT', url: '/me/address', headers: auth(token), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } })).statusCode).toBe(200);
+  expect((await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '2500' } })).statusCode).toBe(200);
+  const bought = await app.inject({ method: 'POST', url: `/packs/${pack}/purchase`, headers: auth(token, { 'idempotency-key': key() }), payload: {} });
+  expect(bought.statusCode).toBe(200);
+  expect((await app.inject({ method: 'POST', url: `/pulls/${bought.json().pull.id}/sell`, headers: auth(token, { 'idempotency-key': key() }), payload: {} })).statusCode).toBe(200);
+  await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
+  const u = await rowOfUser(token);
+  checks.set(u.kycReference!, 'approved');
+  const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'identity_profile.updated', account_id: 'biz_x', data: { id: u.kycReference } });
+  expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body })).statusCode).toBe(200);
+  const after = await rowOfUser(token);
+  expect(after.kycStatus).toBe('verified');
+  return { token, email, userId: after.id, sub: after.whopAccountId! };
+}
+async function rowOfUser(token: string) {
+  const id: string = (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
+  return (await handle.db.select().from(schema.users).where(eq(schema.users.id, id)))[0]!;
+}
+const rowOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!;
+const wallet = async (token: string) => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
+const balanceOf = async (token: string) => BigInt((await wallet(token)).balanceCents);
+const withdraw = (token: string, amountCents: string) => app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents } });
+
+async function linkPlaid(token: string, sub: string) {
+  const t = await app.inject({ method: 'POST', url: '/me/payout-account/plaid/token', headers: auth(token), payload: {} });
+  expect(t.statusCode, t.body).toBe(200);
+  expect(t.json().linkToken).toBe(whop.linkTokens.get(sub));
+  const saved = await app.inject({ method: 'PUT', url: '/me/payout-account/plaid', headers: auth(token), payload: { publicToken: `public-production-${randomUUID()}` } });
+  expect(saved.statusCode, saved.body).toBe(200);
+  return saved.json();
+}
+async function addVenmo(token: string, handle: string) {
+  return app.inject({ method: 'PUT', url: '/me/payout-account/venmo', headers: auth(token), payload: { handle } });
+}
+/** Lets a sender that crashed mid-send be retried now (its claim would expire in ten minutes). */
+const unclaim = (id: string) => handle.db.update(schema.withdrawals).set({ payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
+const transfersOf = (withdrawalId: string) => [...whop.transfers.values()].filter((t) => t.metadata.withdrawal_id === withdrawalId);
+const payoutsOf = (withdrawalId: string) => [...whop.payouts.values()].filter((p) => p.metadata.withdrawal_id === withdrawalId);
+const ledgerOk = async () => expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+
+// ---------------------------------------------------------------------------
+
+describe('Venmo handles', () => {
+  it('takes an email or a US phone number, in the shape Whop checks', () => {
+    expect(venmoHandle(' Ann.Bee@Gmail.com ')).toBe('ann.bee@gmail.com');
+    expect(venmoHandle('(919) 555-0100')).toBe('+19195550100');
+    expect(venmoHandle('+1 919 555 0100')).toBe('+19195550100');
+    expect(venmoHandle('19195550100')).toBe('+19195550100');
+    expect(venmoHandle('@ann-bee')).toBeNull(); // a Venmo username: Whop takes only the email or phone
+    expect(venmoHandle('ann-bee')).toBeNull();
+    expect(venmoHandle('555-0100')).toBeNull();
+    expect(venmoHandle('(119) 555-0100')).toBeNull();
+    expect(venmoHandle('ann@bee')).toBeNull();
+    for (const ok of ['ann.bee@gmail.com', '+19195550100']) expect(new RegExp(VENMO_FIELDS[0]!.validation).test(ok)).toBe(true);
+    expect(venmoLabel('+19195550100')).toBe('Venmo ••0100');
+    expect(venmoLabel('ann.bee@gmail.com')).toBe('Venmo a•••@gmail.com');
+  });
+});
+
+describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
+  it('offers Plaid first, then Venmo, then the typed-in bank, only with the switch on and a sub-account Whop verified', async () => {
+    const { token } = await verifiedPlayer();
+    expect((await wallet(token)).payoutOptions).toEqual(['plaid', 'venmo', 'bank']);
+    expect((await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toMatchObject({ account: null, options: ['plaid', 'venmo', 'bank'] });
+    // Switched off: the typed-in bank only, and the new routes refuse before anything reaches Whop.
+    expect((await off.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().payoutOptions).toEqual(['bank']);
+    whop.calls.length = 0;
+    const refused = await off.inject({ method: 'POST', url: '/me/payout-account/plaid/token', headers: auth(token), payload: {} });
+    expect(refused.json().error.code).toBe('FEATURE_DISABLED');
+    expect(whop.calls).toEqual([]);
+
+    // Whop says our key may not move money between balances yet: not offered (asked once, then cached).
+    whop.transferPermission = false;
+    const noTransfers = await buildApp({ ...base, payoutLinking: true, payouts: whopPayouts(cfg, dbPayoutMethodStore(ctx)) });
+    try {
+      expect((await noTransfers.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().payoutOptions).toEqual(['bank']);
+      expect((await noTransfers.inject({ method: 'PUT', url: '/me/payout-account/venmo', headers: auth(token), payload: { handle: '9195550100' } })).json().error.code).toBe('FEATURE_DISABLED');
+    } finally {
+      whop.transferPermission = true;
+      await noTransfers.close();
+    }
+
+    // An ID checked by hand (no Whop verification, so no sub-account Whop will pay out of): bank only.
+    const manual = await signIn();
+    const u = await rowOfUser(manual);
+    await setKycStatus(ctx, u.id, 'verified', 'test', { manual: true });
+    expect((await wallet(manual)).payoutOptions).toEqual(['bank']);
+    expect((await app.inject({ method: 'PUT', url: '/me/payout-account/venmo', headers: auth(manual), payload: { handle: '9195550100' } })).json().error.code).toBe('FEATURE_DISABLED');
+  });
+
+  it('links a bank with Plaid and pays it from the sub-account: our balance → the sub-account → the bank, the fee on the player', async () => {
+    const { token, sub } = await verifiedPlayer();
+    expect(await linkPlaid(token, sub)).toEqual({ account: { label: 'Chase ••1234', kind: 'bank' } });
+    // Saved on the sub-account under Whop's standard bank transfer: never the wire, never instant.
+    const user = await rowOfUser(token);
+    expect(user).toMatchObject({ payoutOwnKind: 'bank', payoutOwnLabel: 'Chase ••1234', payoutOwnSupportedId: 'podst_std', payoutProviderAccountId: null });
+    expect(whop.methods.get(user.payoutOwnMethodId!)).toEqual({ account: sub, supported: 'podst_std', recipient: false });
+    expect((await wallet(token)).payoutAccount).toEqual({ label: 'Chase ••1234', kind: 'bank' });
+
+    const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=2000', headers: auth(token) });
+    expect(quote.json().quote).toEqual({ amountCents: '2000', feeCents: '250', receiveCents: '1750' });
+
+    const ours = bal(OURS);
+    const before = await balanceOf(token);
+    const res = await withdraw(token, '2000');
+    expect(res.statusCode, res.body).toBe(200);
+    const w = res.json().withdrawal;
+    expect(w).toMatchObject({ status: 'paid', destination: 'Chase ••1234' });
+    expect(await balanceOf(token)).toBe(before - 2000n);
+    // One transfer in, one payout out, nothing left behind in the sub-account.
+    const [t] = transfersOf(w.id);
+    expect(transfersOf(w.id)).toHaveLength(1);
+    expect(t).toMatchObject({ status: 'succeeded', origin: { id: OURS }, destination: { id: sub }, metadata: { withdrawal_id: w.id, leg: 'out' } });
+    expect(payoutsOf(w.id)).toEqual([expect.objectContaining({ account: sub, amount: 20, net_amount: 17.5 })]);
+    expect(bal(OURS)).toBe(ours - 2000);
+    expect(bal(sub)).toBe(0);
+    expect(await rowOf(w.id)).toMatchObject({ payoutMethod: 'whop_own', payoutSource: sub, payoutTransferId: t!.id, payoutReturnTransferId: null, payoutLabel: 'Chase ••1234', reference: payoutsOf(w.id)[0]!.id });
+    await ledgerOk();
+  });
+
+  it('adds Venmo (checked against Whop\'s own pattern), keeps Whop\'s $10 minimum before any money moves, and pays it', async () => {
+    const { token, sub } = await verifiedPlayer();
+    whop.calls.length = 0;
+    expect((await addVenmo(token, '@annbee')).json().error).toMatchObject({ code: 'VALIDATION', message: 'Enter the phone number or email on your Venmo' });
+    expect(whop.calls.filter((c) => c === 'POST /payouts/methods')).toEqual([]);
+    const saved = await addVenmo(token, '(919) 555-0100');
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toEqual({ account: { label: 'Venmo ••0100', kind: 'venmo' } });
+    const user = await rowOfUser(token);
+    expect(whop.methods.get(user.payoutOwnMethodId!)).toMatchObject({ account: sub, supported: 'podst_venmo', recipient: false });
+
+    // Venmo's fee is 5% + $2.50.
+    expect((await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=2000', headers: auth(token) })).json().quote).toEqual({ amountCents: '2000', feeCents: '350', receiveCents: '1650' });
+    // Under $10: refused before a withdrawal exists or a cent moves.
+    const before = await balanceOf(token);
+    const transfers = whop.transfers.size;
+    const small = await withdraw(token, '500');
+    expect(small.json().error).toMatchObject({ code: 'VALIDATION', message: 'Venmo withdrawals start at $10.00' });
+    expect(await balanceOf(token)).toBe(before);
+    expect(whop.transfers.size).toBe(transfers);
+
+    const res = await withdraw(token, '2000');
+    expect(res.json().withdrawal).toMatchObject({ status: 'paid', destination: 'Venmo ••0100' });
+    expect(payoutsOf(res.json().withdrawal.id)).toEqual([expect.objectContaining({ account: sub, amount: 20, net_amount: 16.5 })]);
+    expect(bal(sub)).toBe(0);
+    await ledgerOk();
+  });
+
+  it('one destination at a time: each replaces the other, and a change emails the player', async () => {
+    const { token, email, sub } = await verifiedPlayer();
+    const typed = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
+    expect(typed.json()).toEqual({ account: { label: 'Wells Fargo ••4321', kind: 'bank' } });
+    const changed = () => notices.filter((n) => n.to === email && n.kind === 'payout_destination_changed');
+    expect(changed()).toEqual([]);
+    await linkPlaid(token, sub);
+    expect(await rowOfUser(token)).toMatchObject({ payoutProviderAccountId: null, payoutOwnKind: 'bank' });
+    expect((await addVenmo(token, 'Ann.Bee@gmail.com')).json().account).toEqual({ label: 'Venmo a•••@gmail.com', kind: 'venmo' });
+    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
+    expect(await rowOfUser(token)).toMatchObject({ payoutOwnMethodId: null, payoutOwnKind: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
+    expect(changed().map((n) => n.destination)).toEqual(['Chase ••1234', 'Venmo a•••@gmail.com', 'Wells Fargo ••4321']);
+    // The typed-in bank still goes out from our balance, as a recipient of ours.
+    const res = await withdraw(token, '1000');
+    expect(await rowOf(res.json().withdrawal.id)).toMatchObject({ status: 'paid', payoutMethod: 'whop_bank', payoutTransferId: null });
+    expect(transfersOf(res.json().withdrawal.id)).toEqual([]);
+  });
+
+  it('a bad Plaid token is the player\'s to retry; an expired one is refused in words', async () => {
+    const { token } = await verifiedPlayer();
+    expect((await app.inject({ method: 'PUT', url: '/me/payout-account/plaid', headers: auth(token), payload: { publicToken: 'nope' } })).statusCode).toBe(400);
+    const expired = await app.inject({ method: 'PUT', url: '/me/payout-account/plaid', headers: auth(token), payload: { publicToken: 'public-production-expired' } });
+    expect(expired.json().error).toMatchObject({ code: 'VALIDATION', message: "That bank couldn't be linked. Try again, or enter your account and routing number." });
+    expect((await rowOfUser(token)).payoutOwnMethodId).toBeNull();
+  });
+
+  it('without the key\'s transfer permission nothing moves: the withdrawal waits, ops hear, and it goes once the key is fixed', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    whop.transfersAllowed = false;
+    const ours = bal(OURS);
+    const res = await withdraw(token, '1500');
+    const id = res.json().withdrawal.id;
+    expect(res.json().withdrawal.status).toBe('requested');
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: null });
+    expect(bal(OURS)).toBe(ours);
+    expect(alerts.map((a) => a.code)).toContain('WITHDRAWAL_PAYOUT_ERROR');
+    whop.transfersAllowed = true;
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, whopPayouts(cfg, dbPayoutMethodStore(ctx)), id, quiet)).toBe('paid');
+    expect(bal(OURS)).toBe(ours - 1500);
+    expect(bal(sub)).toBe(0);
+  });
+
+  it('never moves the money twice: an answer lost after the transfer, then one lost after the payout', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const ours = bal(OURS);
+
+    // Whop made the transfer, the answer never came: nothing recorded here yet.
+    whop.transferHangsUp = true;
+    const res = await withdraw(token, '1200');
+    const id = res.json().withdrawal.id;
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: null });
+    expect(transfersOf(id)).toHaveLength(1);
+    expect(bal(sub)).toBe(1200);
+    // While it's there, ops can't refund it by hand.
+    expect(moneyInSubAccount({ ...(await rowOf(id)), payoutTransferId: transfersOf(id)[0]!.id })).toBe(true);
+
+    // The next try finds that transfer (by its metadata), records it, and then Whop takes the payout but the answer is lost.
+    whop.payoutHangsUp = true;
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('retry');
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: transfersOf(id)[0]!.id });
+    expect(transfersOf(id)).toHaveLength(1);
+    expect(payoutsOf(id)).toHaveLength(1);
+
+    // The one after finds the payout and records it: one transfer, one payout, paid once.
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
+    expect(transfersOf(id)).toHaveLength(1);
+    expect(payoutsOf(id)).toHaveLength(1);
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', reference: payoutsOf(id)[0]!.id });
+    expect(bal(OURS)).toBe(ours - 1200);
+    expect(bal(sub)).toBe(0);
+    await ledgerOk();
+  });
+
+  it('a transfer still processing waits; one Whop fails moved nothing, so the withdrawal is refunded', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+
+    whop.transferOutcome = 'processing';
+    const a = (await withdraw(token, '1000')).json().withdrawal.id;
+    expect(await rowOf(a)).toMatchObject({ status: 'requested', payoutTransferId: transfersOf(a)[0]!.id });
+    expect(payoutsOf(a)).toEqual([]);
+    settleTransfer(transfersOf(a)[0]!);
+    await unclaim(a);
+    expect(await payWithdrawal(ctx, payouts, a, quiet)).toBe('paid');
+    expect(transfersOf(a)).toHaveLength(1);
+
+    whop.transferOutcome = 'failed';
+    const before = await balanceOf(token);
+    const res = await withdraw(token, '1000');
+    expect(res.json().withdrawal.status).toBe('rejected');
+    expect(await balanceOf(token)).toBe(before);
+    expect(await rowOf(res.json().withdrawal.id)).toMatchObject({ status: 'rejected', payoutTransferId: null });
+    expect(alerts.map((x) => x.code)).toContain('WITHDRAWAL_PAYOUT_REFUSED');
+    expect(bal(sub)).toBe(0);
+    await ledgerOk();
+  });
+
+  it('money that lands pending in the sub-account waits there, quietly, and goes once Whop settles it', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    whop.holdArrivals = true;
+    const res = await withdraw(token, '1000');
+    const id = res.json().withdrawal.id;
+    expect(res.json().withdrawal.status).toBe('requested');
+    // Not bounced back, not refunded, not alerted as an error: waiting (WITHDRAWALS_NOT_PAID after 30 minutes).
+    expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out']);
+    expect(payoutsOf(id)).toEqual([]);
+    expect(alerts.map((a) => a.code)).not.toContain('WITHDRAWAL_PAYOUT_ERROR');
+    releasePending(sub);
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
+    expect(transfersOf(id)).toHaveLength(1);
+    expect(bal(sub)).toBe(0);
+  });
+
+  it('a payout Whop refuses brings the money back from the sub-account before the player is refunded', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const ours = bal(OURS);
+    const before = await balanceOf(token);
+    whop.refusePayout = true;
+    const res = await withdraw(token, '1500');
+    const id = res.json().withdrawal.id;
+    expect(res.json().withdrawal.status).toBe('rejected');
+    expect(await balanceOf(token)).toBe(before);
+    const legs = transfersOf(id).map((t) => [t.metadata.leg, t.origin.id, t.destination.id, t.status]);
+    expect(legs).toEqual([
+      ['out', OURS, sub, 'succeeded'],
+      ['back', sub, OURS, 'succeeded'],
+    ]);
+    expect(bal(OURS)).toBe(ours);
+    expect(bal(sub)).toBe(0);
+    expect(await rowOf(id)).toMatchObject({ status: 'rejected', payoutReturnTransferId: transfersOf(id)[1]!.id });
+    await ledgerOk();
+  });
+
+  it('when the money can\'t come back yet, the player is not refunded (it would be paid twice): ops hear, and the next try finishes it', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const before = await balanceOf(token);
+    whop.refusePayout = true;
+    whop.returnsDown = true;
+    const id = (await withdraw(token, '1500')).json().withdrawal.id;
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutReturnTransferId: null });
+    expect(moneyInSubAccount(await rowOf(id))).toBe(true);
+    expect(await balanceOf(token)).toBe(before - 1500n);
+    expect(bal(sub)).toBe(1500);
+    expect(alerts.map((a) => a.code)).toContain('WITHDRAWAL_PAYOUT_ERROR');
+
+    // Whop is back. The payout is refused again, the money comes back, then (only then) the refund.
+    whop.returnsDown = false;
+    whop.refusePayout = true;
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('rejected');
+    expect(await balanceOf(token)).toBe(before);
+    expect(bal(sub)).toBe(0);
+    expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out', 'back']);
+    await ledgerOk();
+  });
+
+  it('a payout the bank sends back: the money comes back from the sub-account first; a webhook alone never refunds it', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const id = (await withdraw(token, '2000')).json().withdrawal.id;
+    const payout = payoutsOf(id)[0]!;
+    const before = await balanceOf(token);
+
+    // Reversed: Whop puts the money back in the sub-account.
+    Object.assign(payout, { status: 'reversed', failure: { code: 'account_closed', message: 'Account closed' } });
+    // The webhook first: recorded, not refunded (it can't move money back).
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payout.reversed', account_id: sub, data: payout });
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body })).statusCode).toBe(200);
+    expect(await rowOf(id)).toMatchObject({ status: 'paid' });
+    expect(await balanceOf(token)).toBe(before);
+
+    // Whop hasn't put it back in the sub-account yet: not refunded, and ops hear (critical, not every tick).
+    const at = (minutes: number) => ({ ...ctx, now: () => new Date(Date.now() + minutes * 60_000) });
+    await watchSentPayouts(at(1), payouts, quiet, { all: true });
+    await watchSentPayouts(at(2), payouts, quiet, { all: true });
+    expect(alerts.filter((a) => a.code === 'WITHDRAWAL_RETURN_STUCK').map((a) => a.severity)).toEqual(['critical']);
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutReturnTransferId: null });
+    expect(await balanceOf(token)).toBe(before);
+
+    // It's back in the sub-account: the tick moves it to ours, then refunds the player.
+    whop.balances.set(sub, bal(sub) + 2000);
+    const ours = bal(OURS);
+    expect(await watchSentPayouts(at(3), payouts, quiet, { all: true })).toMatchObject({ bounced: 1 });
+    expect(await rowOf(id)).toMatchObject({ status: 'returned', payoutReturnTransferId: expect.stringMatching(/^ctt_/) });
+    expect(await balanceOf(token)).toBe(before + 2000n);
+    expect(bal(OURS)).toBe(ours + 2000);
+    expect(bal(sub)).toBe(0);
+    await ledgerOk();
+  });
+
+  it('the jobs tick pays one a hiccup left behind, from the sub-account', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    whop.transfersAllowed = false;
+    const id = (await withdraw(token, '1000')).json().withdrawal.id;
+    whop.transfersAllowed = true;
+    await unclaim(id);
+    const later = { ...ctx, now: () => new Date(Date.now() + 5 * 60_000) };
+    expect(await retryWithdrawalPayouts(later, whopPayouts(cfg, dbPayoutMethodStore(ctx)), quiet)).toBe(1);
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutMethod: 'whop_own' });
+    expect(bal(sub)).toBe(0);
+  });
+});

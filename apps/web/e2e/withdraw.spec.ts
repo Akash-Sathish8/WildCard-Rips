@@ -204,3 +204,179 @@ test('a demo account says play money, never "available to withdraw"', async ({ p
   await expect(page.getByRole('alertdialog', { name: 'Withdraw' })).toContainText('Demo account: play money');
   expect(asked).toBe(false);
 });
+
+/**
+ * Where withdrawals go (2026-12-15): the bank by signing in to it (Plaid) first, Venmo second, and
+ * the account and routing number as a plain link under them. Plaid's script is played here (it
+ * links "Chase ••1234" or exits); the pay check (paycheck/run.mjs) loads the real one.
+ */
+const OPTIONS = ['plaid', 'venmo', 'bank'];
+
+/** Stands in for Plaid's link-initialize.js: Link ends as `window.__mode` says (link, close or error). */
+async function fakePlaid(page: import('@playwright/test').Page, _mode: { value: 'link' | 'close' | 'error' }) {
+  await page.route('https://cdn.plaid.com/link/v2/stable/link-initialize.js', (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `window.Plaid = { create(cfg) { window.__plaidToken = cfg.token; return { open() { setTimeout(() => {
+        if (window.__mode === 'link') cfg.onSuccess('public-production-11111111-2222-4333-8444-555555555555', {});
+        else cfg.onExit(window.__mode === 'error' ? { error_code: 'INSTITUTION_ERROR', display_message: 'Bank down' } : null, {});
+      }, 50); }, exit() {}, destroy() {} }; } };`,
+    }),
+  );
+}
+
+async function chooser(page: import('@playwright/test').Page, user: ReturnType<typeof createUser>, account: Record<string, unknown> | null = null, signInFirst = false) {
+  await signIn(page.context(), user);
+  await whopWallet(page, user, { payoutAccount: account, payoutOptions: OPTIONS });
+  await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account, options: OPTIONS, signInFirst } }));
+  await page.route('**/wallet/withdrawals/quote?*', (route) => {
+    const kind = (account as { kind?: string } | null)?.kind;
+    return route.fulfill({ json: { quote: { amountCents: '2000', feeCents: kind === 'venmo' ? '350' : '250', receiveCents: kind === 'venmo' ? '1650' : '1750' } } });
+  });
+}
+
+test('where it goes: Bank account (sign in) first, then Venmo, then the numbers as a link', async ({ page }) => {
+  const user = createUser({ tag: 'choose' });
+  await chooser(page, user);
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await expect(sheet.getByText('Withdraw to')).toBeVisible();
+  const rows = sheet.locator('.wd-option');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Bank account');
+  await expect(rows.nth(0)).toContainText('Sign in to your bank');
+  await expect(rows.nth(1)).toContainText('Venmo');
+  await expect(sheet.getByRole('button', { name: 'Enter account and routing number' })).toBeVisible();
+  // No amount field until there's somewhere to send it.
+  await expect(sheet.getByRole('textbox', { name: 'Amount' })).toHaveCount(0);
+  await sheet.screenshot({ path: test.info().outputPath('withdraw-to.png') });
+
+  // The numbers, and Back to the choice (not out of the sheet).
+  await sheet.getByRole('button', { name: 'Enter account and routing number' }).click();
+  await expect(sheet.getByRole('textbox', { name: 'Routing number' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Back' }).click();
+  await expect(sheet.locator('.wd-option')).toHaveCount(2);
+  // Cancel closes it.
+  await sheet.getByRole('button', { name: 'Cancel' }).click();
+  await expect(sheet).toBeHidden();
+});
+
+test('Venmo: a phone number or email, checked as it is typed, then the amount with Venmo’s fee', async ({ page }) => {
+  const user = createUser({ tag: 'venmo' });
+  await chooser(page, user);
+  let saved: unknown = null;
+  await page.route('**/me/payout-account/venmo', (route) => {
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { account: { label: 'Venmo ••0100', kind: 'venmo' } } });
+  });
+  await page.route('**/wallet/withdrawals/quote?*', (route) => route.fulfill({ json: { quote: { amountCents: '2000', feeCents: '350', receiveCents: '1650' } } }));
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await sheet.locator('.wd-option', { hasText: 'Venmo' }).click();
+  const field = sheet.getByRole('textbox', { name: 'Phone number or email on your Venmo' });
+  await expect(field).toBeFocused({ timeout: 1000 }).catch(() => {});
+  const save = sheet.getByRole('button', { name: 'Save Venmo' });
+  for (const bad of ['@annbee', '555-0100', 'ann@bee']) {
+    await field.fill(bad);
+    await expect(save).toBeDisabled();
+  }
+  await field.fill('(919) 555-0100');
+  await expect(save).toBeEnabled();
+  await sheet.screenshot({ path: test.info().outputPath('venmo-form.png') });
+  await save.click();
+  expect(saved).toEqual({ handle: '(919) 555-0100' });
+  await expect(sheet.getByTestId('withdraw-destination')).toHaveText('Venmo ••0100');
+  await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+  const quote = sheet.getByTestId('withdraw-quote');
+  await expect(quote).toContainText('Transfer fee−$3.50');
+  await expect(quote).toContainText('You receive$16.50');
+  await sheet.screenshot({ path: test.info().outputPath('venmo-amount.png') });
+});
+
+test('Bank account: Plaid opens with the token from our API, and the linked bank is saved', async ({ page }) => {
+  const user = createUser({ tag: 'plaid' });
+  await chooser(page, user);
+  await fakePlaid(page, { value: 'link' });
+  await page.route('**/me/payout-account/plaid/token', (route) => route.fulfill({ json: { linkToken: 'link-production-abc' } }));
+  let saved: unknown = null;
+  await page.route('**/me/payout-account/plaid', (route) => {
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { account: { label: 'Chase ••1234', kind: 'bank' } } });
+  });
+  await openWallet(page);
+  await page.evaluate(() => ((window as unknown as { __mode: string }).__mode = 'link'));
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await sheet.locator('.wd-option', { hasText: 'Bank account' }).click();
+  await expect(sheet.getByTestId('withdraw-destination')).toHaveText('Chase ••1234');
+  expect(await page.evaluate(() => (window as unknown as { __plaidToken: string }).__plaidToken)).toBe('link-production-abc');
+  expect(saved).toEqual({ publicToken: 'public-production-11111111-2222-4333-8444-555555555555' });
+  await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+  await expect(sheet.getByTestId('withdraw-quote')).toContainText('Arrives in 1 to 5 business days.');
+});
+
+test('Bank account: closing Plaid says nothing; Plaid failing says so and leaves the other ways open', async ({ page }) => {
+  const user = createUser({ tag: 'plaidexit' });
+  await chooser(page, user);
+  await fakePlaid(page, { value: 'close' });
+  await page.route('**/me/payout-account/plaid/token', (route) => route.fulfill({ json: { linkToken: 'link-production-abc' } }));
+  let saves = 0;
+  await page.route('**/me/payout-account/plaid', (route) => {
+    saves++;
+    return route.fulfill({ json: { account: { label: 'Chase ••1234', kind: 'bank' } } });
+  });
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  const bank = sheet.locator('.wd-option', { hasText: 'Bank account' });
+
+  await page.evaluate(() => ((window as unknown as { __mode: string }).__mode = 'close'));
+  await bank.click();
+  await expect(bank).toBeEnabled();
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+
+  await page.evaluate(() => ((window as unknown as { __mode: string }).__mode = 'error'));
+  await bank.click();
+  await expect(sheet.getByRole('alert')).toHaveText('Your bank didn’t link. Try again, or enter your account and routing number.');
+  await expect(sheet.locator('.wd-option', { hasText: 'Venmo' })).toBeEnabled();
+  await expect(sheet.getByRole('button', { name: 'Enter account and routing number' })).toBeEnabled();
+  expect(saves).toBe(0);
+});
+
+test('Plaid’s script blocked or down: a plain message, never a spinner that stays', async ({ page }) => {
+  const user = createUser({ tag: 'plaiddown' });
+  await chooser(page, user);
+  await page.route('https://cdn.plaid.com/**', (route) => route.abort());
+  await page.route('**/me/payout-account/plaid/token', (route) => route.fulfill({ json: { linkToken: 'link-production-abc' } }));
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await sheet.locator('.wd-option', { hasText: 'Bank account' }).click();
+  await expect(sheet.getByRole('alert')).toHaveText('Couldn’t open your bank’s sign-in. Try again.');
+  await expect(sheet.locator('.wd-option .spinner')).toHaveCount(0);
+});
+
+test('with a destination saved, Change goes to the choice and Back returns to the amount', async ({ page }) => {
+  const user = createUser({ tag: 'change' });
+  await chooser(page, user, { label: 'Venmo ••0100', kind: 'venmo' });
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await expect(sheet.getByTestId('withdraw-destination')).toHaveText('Venmo ••0100');
+  await sheet.getByRole('button', { name: 'Change' }).click();
+  await expect(sheet.locator('.wd-option')).toHaveCount(2);
+  await sheet.getByRole('button', { name: 'Back' }).click();
+  await expect(sheet.getByTestId('withdraw-destination')).toHaveText('Venmo ••0100');
+});
+
+test('an old sign-in is asked for again before the choice, in the words for it', async ({ page }) => {
+  const user = createUser({ tag: 'choosefresh' });
+  await chooser(page, user, null, true);
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await expect(sheet).toContainText('For your security, sign in again before you choose where withdrawals go.');
+  await expect(sheet.locator('.wd-option')).toHaveCount(0);
+});

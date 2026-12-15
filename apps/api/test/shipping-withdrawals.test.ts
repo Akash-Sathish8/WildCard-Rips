@@ -321,12 +321,12 @@ describe('Withdrawals', () => {
     // Then the bank, typed in the app and saved at the processor in the legal name.
     const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
     expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
-    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: null, signInFirst: false });
+    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: null, options: ['bank'], signInFirst: false });
     expect((await saveBank({ ...BANK, routingNumber: '021000022' })).json().error).toMatchObject({ code: 'VALIDATION', details: { field: 'routingNumber' } });
     expect((await saveBank({ ...BANK, accountNumber: '12ab' })).statusCode).toBe(400);
-    expect((await saveBank(BANK)).json()).toEqual({ account: { label: 'Test Bank ••6789' } });
+    expect((await saveBank(BANK)).json()).toEqual({ account: { label: 'Test Bank ••6789', kind: 'bank' } });
     expect(banks.get(userId)).toMatchObject({ holder: 'Test User', bank: BANK });
-    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Test Bank ••6789' }, signInFirst: false });
+    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Test Bank ••6789', kind: 'bank' }, options: ['bank'], signInFirst: false });
 
     // Deposited money hasn't been played yet.
     let w = (await open.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();
@@ -666,7 +666,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     instantCapability = 'active';
     try {
       const { token, bank } = await verifiedWithBank();
-      expect(bank).toEqual({ account: { label: 'JPMorgan Chase ••6789' } });
+      expect(bank).toEqual({ account: { label: 'JPMorgan Chase ••6789', kind: 'bank' } });
       expect(instantMethods.size).toBe(0);
       const before = await userRow(token);
       expect(before.payoutInstantMethodId).toBeNull();
@@ -731,7 +731,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     // Then the bank, saved at Whop as a recipient payout method, and the withdrawal goes out at once.
     expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
     const bank = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
-    expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789' } });
+    expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789', kind: 'bank' } });
     // The first bank is no news: no "changed" email.
     expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified']);
     const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=1000', headers: auth(token) });

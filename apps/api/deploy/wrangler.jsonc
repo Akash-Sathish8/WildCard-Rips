@@ -77,6 +77,10 @@
     // check; tools/launch/kyc-on.sh checks the key's permissions and switches it on).
     "KYC_PROVIDER": "whop",
     "WITHDRAWALS_ENABLED": "true",
+    // Withdrawals to a bank linked with Plaid, or to Venmo (2026-12-15), from the player's own Whop
+    // sub-account. Offered only while Whop says our key has payout:transfer_funds and
+    // payout:transfer:read (asked by the API itself): "true" here does nothing until then.
+    "PAYOUT_LINKING": "true",
     "APPLE_BUNDLE_ID": "dev.akash.Rip",
     "APPLE_TEAM_ID": "6LUH3937N2",
     "APPLE_KEY_ID": "5T8SY7L7BF",

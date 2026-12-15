@@ -61,7 +61,11 @@ export interface RequestWithdrawalInput {
    * Where it goes, fixed now: changing the saved bank later doesn't move this withdrawal. `whop_bank`
    * is the player's bank saved at Whop (its payout method id); `bank` is paid by hand. Default: bank.
    */
-  payout?: { method: 'whop_bank'; payoutMethodId: string } | { method: 'bank' };
+  payout?:
+    | { method: 'whop_bank'; payoutMethodId: string; label?: string }
+    /** A method on the player's own Whop sub-account (`source`): the money moves there, then out (apps/api/src/payouts.ts). */
+    | { method: 'whop_own'; payoutMethodId: string; source: string; label: string }
+    | { method: 'bank' };
 }
 
 export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdrawalInput): Promise<{ withdrawal: WithdrawalRow; replayed: boolean }> {
@@ -119,7 +123,9 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             amountCents: input.amountCents,
             idempotencyKey: input.idempotencyKey,
             payoutMethod: input.payout?.method ?? 'bank',
-            payoutAddress: input.payout?.method === 'whop_bank' ? input.payout.payoutMethodId : null,
+            payoutAddress: input.payout?.method === 'whop_bank' || input.payout?.method === 'whop_own' ? input.payout.payoutMethodId : null,
+            payoutLabel: input.payout?.method === 'whop_bank' || input.payout?.method === 'whop_own' ? (input.payout.label ?? null) : null,
+            payoutSource: input.payout?.method === 'whop_own' ? input.payout.source : null,
             payoutSpeed: 'standard',
             createdAt: ctx.now(),
           })

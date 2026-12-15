@@ -2,19 +2,22 @@
  * Port of apps/ios/Rip/Features/Wallet/Withdraw.swift: the withdrawal, and the bank it goes to.
  * Shown only while `withdrawalsEnabled`, after the ID check.
  *
- * With Whop payouts (`payoutMode` 'whop') the bank is typed here once (routing and account number,
- * sent straight to the API, never kept in the page) and every withdrawal is sent at once; Whop's
- * payout fee comes out of the amount, shown before the player confirms. With manual payouts we
- * confirm the bank by email and send the transfer by hand.
+ * With Whop payouts (`payoutMode` 'whop') every withdrawal is sent at once, and Whop's payout fee
+ * comes out of the amount, shown before the player confirms. Where it goes is chosen once (and
+ * changed with Change), best first as the API lists them (`options`): a bank linked by signing in
+ * to it (Plaid), Venmo, or the account and routing number typed in (sent straight to the API, never
+ * kept in the page). With manual payouts we confirm the bank by email and send the transfer by hand.
  */
 import { useEffect, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
+import { ChevronRight } from '../../design/icons';
 import { useApp } from '../../app/model';
 import { MIN_WITHDRAWAL, cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
-import { BankIcon } from './icons';
+import { BankIcon, VenmoIcon } from './icons';
+import { linkWithPlaid } from './plaid';
 import { openHosted } from './ui';
-import type { BankDetails, WithdrawalQuote } from '../../api/types';
+import type { BankDetails, PayoutAccount, PayoutOption, WithdrawalQuote } from '../../api/types';
 import { validRoutingNumber, withdrawalExpected } from '../../lib/withdrawals';
 import './wallet.css';
 
@@ -25,8 +28,10 @@ interface WithdrawSheetProps {
   open: boolean;
   onClose: () => void;
   withdrawable: Cents;
-  /** Where it goes, e.g. "Chase ••6789". Null: no bank saved yet (the sheet asks for it first). */
-  account: { label: string } | null;
+  /** Where it goes, e.g. "Chase ••6789". Null: none saved yet (the sheet asks for it first). */
+  account: PayoutAccount | null;
+  /** Ways to add one, best first. Absent: the typed-in bank only. */
+  options?: PayoutOption[];
   /** 'whop': bank typed here, sent at once. 'manual': we confirm the bank by email. */
   payoutMode?: string;
   /** Saving a bank now would need a fresh sign-in: ask for it before the bank form, not after. */
@@ -51,11 +56,18 @@ type Outcome = { kind: 'sent'; expected: string | null } | { kind: 'requested' }
 /** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */
 type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; quote: WithdrawalQuote | null };
 
-function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMode, signInFirst = false }: WithdrawSheetProps) {
+/** amount: how much. choose: where it goes (Plaid, Venmo, or typed in). venmo / bank: those forms. */
+type Step = 'amount' | 'choose' | 'venmo' | 'bank';
+
+function WithdrawBody({ onClose, withdrawable, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false }: WithdrawSheetProps) {
   const app = useApp();
   const automatic = payoutMode === 'whop';
+  // Plaid and Venmo are offered: a choice first. Otherwise straight to the bank form.
+  const choosing = options.includes('plaid') || options.includes('venmo');
+  const addStep: Step = choosing ? 'choose' : 'bank';
   const [account, setAccount] = useState(initialAccount);
-  const [editing, setEditing] = useState(automatic && !initialAccount);
+  const [step, setStep] = useState<Step>(automatic && !initialAccount ? addStep : 'amount');
+  const editing = step !== 'amount';
   const [text, setText] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +112,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
 
   const changeAccount = async () => {
     if (automatic) {
-      setEditing(true);
+      setStep(addStep);
       return;
     }
     try {
@@ -120,7 +132,11 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
-        setError('Your bank turned the transfer down, so the money is back in your balance. Check your bank details.');
+        setError(
+          account?.kind === 'venmo'
+            ? 'Venmo turned it down, so the money is back in your balance. Check your Venmo.'
+            : 'Your bank turned the transfer down, so the money is back in your balance. Check your bank details.',
+        );
       } else {
         setOutcome(res.withdrawal.status === 'paid' ? { kind: 'sent', expected: withdrawalExpected(res.withdrawal) } : { kind: 'requested' });
       }
@@ -128,7 +144,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
       // The bank was removed elsewhere: ask for it again (iOS does the same).
       if (e instanceof ApiError && e.code === 'PAYOUT_ACCOUNT_REQUIRED' && automatic) {
         setAccount(null);
-        setEditing(true);
+        setStep(addStep);
         return;
       }
       // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
@@ -140,26 +156,48 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
     }
   };
 
+  // Back from a step: to the choice it came from, else to the amount, else (nothing saved) out.
+  const back = () => (step !== 'choose' && choosing ? setStep('choose') : account ? setStep('amount') : onClose());
+  const saved = (a: PayoutAccount) => {
+    setAccount(a);
+    setStep('amount');
+  };
+
   if (editing && needsSignIn) {
     return (
       <div className="sheet-step" key="sign-in">
-        <SignInFirst replacing={account !== null} onCancel={() => (account ? setEditing(false) : onClose())} />
+        <SignInFirst replacing={account !== null} choosing={choosing} onCancel={() => (account ? setStep('amount') : onClose())} />
       </div>
     );
   }
 
-  if (editing) {
+  if (step === 'choose') {
+    return (
+      <div className="sheet-step" key="choose">
+        <ChooseDestination
+          replacing={account !== null}
+          options={options}
+          onCancel={back}
+          onPick={(s) => setStep(s)}
+          onSignIn={() => setNeedsSignIn(true)}
+          onSaved={saved}
+        />
+      </div>
+    );
+  }
+
+  if (step === 'venmo') {
+    return (
+      <div className="sheet-step" key="venmo">
+        <VenmoForm onCancel={back} onSignIn={() => setNeedsSignIn(true)} onSaved={saved} />
+      </div>
+    );
+  }
+
+  if (step === 'bank') {
     return (
       <div className="sheet-step" key="bank">
-        <BankForm
-          replacing={account !== null}
-          onCancel={() => (account ? setEditing(false) : onClose())}
-          onSignIn={() => setNeedsSignIn(true)}
-          onSaved={(a) => {
-            setAccount({ label: a.label });
-            setEditing(false);
-          }}
-        />
+        <BankForm replacing={account !== null} fromChoice={choosing} onCancel={back} onSignIn={() => setNeedsSignIn(true)} onSaved={saved} />
       </div>
     );
   }
@@ -197,9 +235,9 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
           }}
         />
         <div className="wd-destination">
-          <BankIcon size={18} />
+          {account?.kind === 'venmo' ? <VenmoIcon size={18} className="wd-venmo-mark" /> : <BankIcon size={18} />}
           <span className="t-body" style={{ flex: 1, minWidth: 0 }} data-testid="withdraw-destination">
-            {account?.label ?? 'No bank added'}
+            {account?.label ?? (choosing ? 'Nowhere added yet' : 'No bank added')}
           </span>
           <button type="button" className="wd-change" disabled={working || outcome !== null} onClick={() => void changeAccount()}>
             {account ? 'Change' : 'Add'}
@@ -242,7 +280,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
                 <dd>{formatMoney(cents(quote.receiveCents))}</dd>
               </div>
             </dl>
-            <p className="ios-sheet-note wd-arrives">Arrives in 1 to 5 business days.</p>
+            <p className="ios-sheet-note wd-arrives">{account?.kind === 'venmo' ? 'Usually arrives within a day.' : 'Arrives in 1 to 5 business days.'}</p>
           </div>
         ) : null}
         <div className="sheet-cta">
@@ -253,7 +291,9 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
                   ? 'Withdrawal in progress.'
                   : outcome.expected
                     ? `On its way. Expected ${outcome.expected}.`
-                    : 'On its way. Banks take 1 to 5 business days.'}
+                    : account?.kind === 'venmo'
+                      ? 'On its way to your Venmo.'
+                      : 'On its way. Banks take 1 to 5 business days.'}
               </p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
@@ -274,19 +314,23 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
  * Before the bank form when the sign-in is too old to save a bank (the API says so up front):
  * nothing has been typed yet, so signing in again loses nothing.
  */
-function SignInFirst({ replacing, onCancel }: { replacing: boolean; onCancel: () => void }) {
+function SignInFirst({ replacing, choosing, onCancel }: { replacing: boolean; choosing: boolean; onCancel: () => void }) {
   const app = useApp();
   const [working, setWorking] = useState(false);
   return (
     <>
-      <SheetBar className="wallet-bar" title={replacing ? 'Change bank' : 'Your bank'} leading={<GlassButton onClick={onCancel}>{replacing ? 'Back' : 'Cancel'}</GlassButton>} />
+      <SheetBar className="wallet-bar" title={choosing ? 'Withdraw to' : replacing ? 'Change bank' : 'Your bank'} leading={<GlassButton onClick={onCancel}>{replacing ? 'Back' : 'Cancel'}</GlassButton>} />
       <div className="ios-sheet-body">
         <div className="wd-signin">
           <p className="t-headline" style={{ margin: 0 }}>
             Confirm it’s you
           </p>
           <p className="ios-sheet-note">
-            {replacing ? 'For your security, sign in again before you change your bank.' : 'For your security, sign in again before you add a bank.'}
+            {choosing
+              ? `For your security, sign in again before you ${replacing ? 'change' : 'choose'} where withdrawals go.`
+              : replacing
+                ? 'For your security, sign in again before you change your bank.'
+                : 'For your security, sign in again before you add a bank.'}
           </p>
         </div>
         <div className="sheet-cta">
@@ -306,21 +350,185 @@ function SignInFirst({ replacing, onCancel }: { replacing: boolean; onCancel: ()
   );
 }
 
+/**
+ * Where withdrawals go, best first: the bank (sign in to it with Plaid), Venmo, and, as a plain link
+ * under them, the account and routing number typed in. Fees as Whop charges them (2026-12-15); the
+ * exact fee for the amount shows before every withdrawal.
+ */
+function ChooseDestination({
+  replacing,
+  options,
+  onCancel,
+  onPick,
+  onSignIn,
+  onSaved,
+}: {
+  replacing: boolean;
+  options: PayoutOption[];
+  onCancel: () => void;
+  onPick: (step: 'venmo' | 'bank') => void;
+  onSignIn: () => void;
+  onSaved: (a: PayoutAccount) => void;
+}) {
+  const [linking, setLinking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const linkBank = async () => {
+    setLinking(true);
+    setError(null);
+    try {
+      const token = await api.plaidLinkToken();
+      const result = await linkWithPlaid(token);
+      if (result.kind === 'closed') {
+        // Closed on purpose: nothing to say. Plaid's own error: say it didn't link.
+        if (result.error) setError('Your bank didn’t link. Try again, or enter your account and routing number.');
+        return;
+      }
+      onSaved(await api.savePlaid(result.publicToken));
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') onSignIn();
+      else setError(e instanceof ApiError ? e.message : 'Couldn’t open your bank’s sign-in. Try again.');
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  return (
+    <>
+      <SheetBar className="wallet-bar" title="Withdraw to" leading={<GlassButton onClick={onCancel}>{replacing ? 'Back' : 'Cancel'}</GlassButton>} />
+      <div className="ios-sheet-body">
+        <div className="wd-options">
+          {options.includes('plaid') && (
+            <button type="button" className="wd-option" disabled={linking} aria-busy={linking || undefined} onClick={() => void linkBank()}>
+              <span className="wd-option-icon wd-option-icon--bank">
+                <BankIcon size={20} />
+              </span>
+              <span className="wd-option-text">
+                <span className="wd-option-title">Bank account</span>
+                <span className="wd-option-sub">Sign in to your bank · $2.50 fee</span>
+              </span>
+              {linking ? <span className="spinner wd-option-end" role="status" aria-label="Opening your bank" /> : <ChevronRight size={16} className="wd-option-end" />}
+            </button>
+          )}
+          {options.includes('venmo') && (
+            <button type="button" className="wd-option" disabled={linking} onClick={() => onPick('venmo')}>
+              <span className="wd-option-icon wd-option-icon--venmo">
+                <VenmoIcon size={20} />
+              </span>
+              <span className="wd-option-text">
+                <span className="wd-option-title">Venmo</span>
+                <span className="wd-option-sub">5% + $2.50 fee</span>
+              </span>
+              <ChevronRight size={16} className="wd-option-end" />
+            </button>
+          )}
+        </div>
+        {error && (
+          <p className="ios-sheet-error" role="alert">
+            {error}
+          </p>
+        )}
+        {options.includes('bank') && (
+          <button type="button" className="wd-manual" disabled={linking} onClick={() => onPick('bank')}>
+            Enter account and routing number
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The phone number or email on the player's Venmo: what Whop sends the money to. */
+export function venmoHandleOk(v: string): boolean {
+  const t = v.trim();
+  if (t.includes('@')) return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(t);
+  const digits = t.replace(/\D/g, '');
+  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  return /^[0-9\s\-().+]{7,20}$/.test(t) && /^[2-9]\d{2}[2-9]\d{6}$/.test(ten);
+}
+
+function VenmoForm({ onCancel, onSignIn, onSaved }: { onCancel: () => void; onSignIn: () => void; onSaved: (a: PayoutAccount) => void }) {
+  const [handle, setHandle] = useState('');
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ok = venmoHandleOk(handle);
+
+  const save = async () => {
+    setWorking(true);
+    setError(null);
+    try {
+      onSaved(await api.saveVenmo(handle.trim()));
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') onSignIn();
+      else setError(message(e));
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  return (
+    <>
+      <SheetBar className="wallet-bar" title="Venmo" leading={<GlassButton onClick={onCancel}>Back</GlassButton>} />
+      <form
+        className="ios-sheet-body"
+        autoComplete="off"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ok && !working) void save();
+        }}
+      >
+        <input
+          className="input"
+          type="text"
+          inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="Phone number or email"
+          aria-label="Phone number or email on your Venmo"
+          maxLength={254}
+          value={handle}
+          disabled={working}
+          onChange={(e) => {
+            setHandle(e.target.value);
+            setError(null);
+          }}
+        />
+        {error ? (
+          <p className="ios-sheet-error" role="alert">
+            {error}
+          </p>
+        ) : (
+          <p className="ios-sheet-note">The one on your Venmo account. Fee 5% + $2.50.</p>
+        )}
+        <div className="sheet-cta">
+          <PrimaryButton type="submit" loading={working} disabled={!ok}>
+            Save Venmo
+          </PrimaryButton>
+        </div>
+      </form>
+    </>
+  );
+}
+
 const ROUTING_RE = /^\d{9}$/;
 const ACCOUNT_RE = /^\d{4,17}$/;
 
 /** The bank withdrawals go to: a US checking or savings account in the player's legal name. */
 function BankForm({
   replacing,
+  fromChoice = false,
   onCancel,
   onSignIn,
   onSaved,
 }: {
   replacing: boolean;
+  /** Opened from the list of ways to get paid: Back goes there. */
+  fromChoice?: boolean;
   onCancel: () => void;
   /** The sign-in got too old while the form was open (REAUTH_REQUIRED): ask for a fresh one. */
   onSignIn: () => void;
-  onSaved: (a: { label: string }) => void;
+  onSaved: (a: PayoutAccount) => void;
 }) {
   const app = useApp();
   const [bank, setBank] = useState<BankDetails>({ routingNumber: '', accountNumber: '', accountType: 'checking' });
@@ -349,7 +557,7 @@ function BankForm({
 
   return (
     <>
-      <SheetBar className="wallet-bar" title={replacing ? 'Change bank' : 'Your bank'} leading={<GlassButton onClick={onCancel}>{replacing ? 'Back' : 'Cancel'}</GlassButton>} />
+      <SheetBar className="wallet-bar" title={replacing ? 'Change bank' : 'Your bank'} leading={<GlassButton onClick={onCancel}>{replacing || fromChoice ? 'Back' : 'Cancel'}</GlassButton>} />
       <form
         className="ios-sheet-body"
         autoComplete="off"

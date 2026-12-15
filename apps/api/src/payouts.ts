@@ -1,10 +1,15 @@
 /**
  * Withdrawals: where a player's money goes and how it gets there.
  *
- * - `whop` (whop.ts): the player saves their bank once (routing + account number); Whop keeps it as
- *   a recipient payout method of ours (no Whop account for the player). A withdrawal is paid out
- *   from Wildcard's Whop balance as soon as it's requested (`payWithdrawal`), and the jobs tick
- *   retries one a processor hiccup left unpaid. Whop's payout webhooks settle or bounce it.
+ * - `whop` (whop.ts), two kinds of destination:
+ *   - a bank typed in (routing + account number), saved as a recipient payout method of ours
+ *     (`whop_bank`): paid out from Wildcard's Whop balance;
+ *   - a bank linked by signing in (Plaid) or a Venmo, saved on the player's own Whop sub-account
+ *     (`whop_own`, since 2026-12-15): Whop takes neither as a recipient of ours, so the amount is
+ *     transferred to the sub-account first, then paid out from it. A payout refused or sent back
+ *     leaves the money there: it is transferred back before the player's balance is refunded.
+ *   A withdrawal is paid as soon as it's requested (`payWithdrawal`), and the jobs tick retries one
+ *   a processor hiccup left unpaid. Whop's payout webhooks and the tick settle or bounce it.
  * - `manual`: ops send a bank transfer by hand and record it with `ops wd:pay`.
  * - `fake`: "pays" instantly. Dev and test only.
  *
@@ -21,6 +26,30 @@ export interface PayoutAccount {
   token: string;
   /** e.g. "Chase ••1234" */
   label: string;
+  /** bank (default) or venmo. */
+  kind?: 'bank' | 'venmo';
+  /**
+   * Whop: the player's own sub-account (`biz_…`) the method is saved on, which the payout is sent
+   * from (the money is transferred there first). Absent: a recipient of ours, paid from our balance.
+   */
+  source?: string;
+  /** Whop: the supported payout method (`podst_…`) it was saved under, to quote the fee. */
+  supportedId?: string;
+}
+
+/** Banks linked by signing in (Plaid) and Venmo, saved on the player's own sub-account. */
+export interface OwnPayoutMethods {
+  /**
+   * Whether the provider lets us move money to and from players' own accounts right now (Whop: our
+   * key's payout:transfer_funds and payout:transfer:read). Not offered to players until it does.
+   */
+  available(): Promise<boolean>;
+  /** A Plaid Link token for the player's sub-account: Plaid opens on our page with it. */
+  plaidLinkToken(p: { userId: string; source: string }): Promise<string>;
+  /** Save the bank the player linked in Plaid (Plaid's one-time public token). */
+  savePlaid(p: { userId: string; source: string; publicToken: string }): Promise<PayoutAccount>;
+  /** Save the player's Venmo (the phone number or email on it). */
+  saveVenmo(p: { userId: string; source: string; handle: string }): Promise<PayoutAccount>;
 }
 
 /** A US bank account typed into the app. Sent straight to the provider; never stored or logged. */
@@ -96,11 +125,36 @@ export interface PayoutsProvider {
   saveBank?(p: { userId: string; bank: BankDetails; recipient: PayoutRecipient }): Promise<PayoutAccount>;
   /** The fee and what arrives, for `amount` to `account` (a standard bank payout, 1 to 5 business days). */
   quote?(p: { amount: Cents; account: PayoutAccount }): Promise<PayoutQuote>;
+  /** Present when players can link a bank by signing in or add Venmo (their own sub-account). */
+  ownMethods?: OwnPayoutMethods;
   /**
    * Send `amount` to the account. Idempotent per withdrawal. Throws PayoutRefused when the provider
    * refused it for good; any other error is temporary (retried later).
+   *
+   * An account with a `source` (the player's sub-account) is paid in two steps: a transfer of the
+   * amount there (`transferId`: the one already recorded for this withdrawal; `onTransfer` records a
+   * new one before anything else happens), then the payout from it. When the payout is refused after
+   * the transfer, the money is transferred back first (`onReturned` records it) and only then is
+   * PayoutRefused thrown; if it can't be brought back, a temporary error is thrown instead.
    */
-  sendPayout(p: { withdrawalId: string; userId: string; amount: Cents; account: PayoutAccount; createdAt?: Date }): Promise<{ reference: string; state?: PayoutState }>;
+  sendPayout(p: {
+    withdrawalId: string;
+    userId: string;
+    amount: Cents;
+    account: PayoutAccount;
+    createdAt?: Date;
+    transferId?: string | null;
+    onTransfer?: (transferId: string) => Promise<void>;
+    onReturned?: (transferId: string) => Promise<void>;
+    /** The recorded transfer failed (Whop: final, nothing moved): forget it before PayoutRefused. */
+    onTransferFailed?: () => Promise<void>;
+  }): Promise<{ reference: string; state?: PayoutState }>;
+  /**
+   * Bring a withdrawal's money back from the player's sub-account to our balance after its payout
+   * was sent back (bounced). Returns the transfer's id. Idempotent per withdrawal. Throws when it
+   * isn't back yet (the sub-account doesn't hold it) or the transfer fails: nothing is refunded then.
+   */
+  reclaim?(p: { withdrawalId: string; userId: string; source: string; amount: Cents }): Promise<string>;
   /**
    * Where a payout this provider accepted is now, read from the provider. Null: `reference` isn't one
    * of its payouts (a transfer ops recorded by hand). Absent: the provider keeps no record to ask.
@@ -111,7 +165,7 @@ export interface PayoutsProvider {
    * crash or an error between the provider accepting it and our record), or null when it has none.
    * Throws when it can't tell. Ops check this before returning a withdrawal's money to the player.
    */
-  findPayout?(p: { withdrawalId: string; createdAt?: Date }): Promise<PayoutState | null>;
+  findPayout?(p: { withdrawalId: string; createdAt?: Date; source?: string | null }): Promise<PayoutState | null>;
 }
 
 /** "Pays" instantly. Dev and test only. */
@@ -149,10 +203,23 @@ export function manualPayouts(opts: { supportEmail: string }): PayoutsProvider {
   };
 }
 
+/** Withdrawals the API pays itself through Whop: to a recipient of ours, or from the player's sub-account. */
+export const WHOP_PAYOUT_METHODS = ['whop_bank', 'whop_own'] as const;
+
 /** The withdrawal's own copy of where it goes (fixed when it was requested). */
-export function accountOf(w: { payoutMethod: string | null; payoutAddress: string | null }): PayoutAccount | null {
-  return w.payoutMethod === 'whop_bank' && w.payoutAddress ? { token: w.payoutAddress, label: 'Bank' } : null;
+export function accountOf(w: { payoutMethod: string | null; payoutAddress: string | null; payoutSource?: string | null; payoutLabel?: string | null }): PayoutAccount | null {
+  if (!w.payoutAddress) return null;
+  if (w.payoutMethod === 'whop_bank') return { token: w.payoutAddress, label: w.payoutLabel ?? 'Bank' };
+  if (w.payoutMethod === 'whop_own' && w.payoutSource) return { token: w.payoutAddress, label: w.payoutLabel ?? 'Payout method', source: w.payoutSource };
+  return null;
 }
+
+/**
+ * True while a whop_own withdrawal's money sits in the player's sub-account: transferred there and
+ * not brought back. Refunding the withdrawal then would pay the player twice.
+ */
+export const moneyInSubAccount = (w: { payoutMethod: string | null; payoutTransferId?: string | null; payoutReturnTransferId?: string | null }): boolean =>
+  w.payoutMethod === 'whop_own' && !!w.payoutTransferId && !w.payoutReturnTransferId;
 
 const inFlight = new Set<string>();
 
@@ -224,7 +291,7 @@ async function sendClaimed(
       // Sent before the hold landed, but never recorded here (the provider accepted it, then our
       // record failed)? Then it is paid, hold or not: say so, or it sits "requested" for good and
       // rejecting it would pay the player twice.
-      const sent = await payouts.findPayout?.({ withdrawalId: w.id, createdAt: w.createdAt }).catch((err: unknown) => {
+      const sent = await payouts.findPayout?.({ withdrawalId: w.id, createdAt: w.createdAt, source: w.payoutSource }).catch((err: unknown) => {
         log.error({ err, withdrawalId: w.id }, 'could not ask the provider whether a held withdrawal was already sent');
         return null;
       });
@@ -246,6 +313,21 @@ async function sendClaimed(
         amount: w.amountCents,
         account,
         createdAt: w.createdAt,
+        transferId: w.payoutTransferId,
+        // Recorded the moment the money moves, before the payout is asked for: from then on the
+        // withdrawal can't be refunded until the money is back (moneyInSubAccount).
+        onTransfer: async (transferId) => {
+          await ctx.db.update(schema.withdrawals).set({ payoutTransferId: transferId }).where(eq(schema.withdrawals.id, w.id));
+          w.payoutTransferId = transferId;
+        },
+        onReturned: async (transferId) => {
+          await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: transferId }).where(eq(schema.withdrawals.id, w.id));
+          w.payoutReturnTransferId = transferId;
+        },
+        onTransferFailed: async () => {
+          await ctx.db.update(schema.withdrawals).set({ payoutTransferId: null }).where(eq(schema.withdrawals.id, w.id));
+          w.payoutTransferId = null;
+        },
       });
       // The provider has the payout: recorded even if the account was put on hold a moment ago.
       await markWithdrawalPaid(ctx, actor, w.id, reference, { afterSend: true });
@@ -255,6 +337,15 @@ async function sendClaimed(
       return 'paid';
     } catch (err) {
       if (err instanceof PayoutRefused) {
+        // Never refund while the money sits in the player's sub-account (the provider brings it back
+        // before refusing; this is the second lock on that door). Read fresh: the record is the truth.
+        const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
+        if (!fresh || moneyInSubAccount(fresh)) {
+          const stuck = new Error(`${payouts.name} refused the payout (${err.message}), but the money is still in the player's Whop sub-account ${w.payoutSource ?? ''}: not refunded. Transfer it back, then reject the withdrawal.`);
+          log.error({ err: stuck, withdrawalId: w.id }, 'refused payout with the money still in the sub-account');
+          await alertPayoutError(ctx, payouts, w, stuck);
+          return 'unknown';
+        }
         await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${err.message}`.slice(0, 500), { duringSend: true });
         failing.delete(w.id);
         await ctx.alerts.send({
@@ -334,7 +425,7 @@ export async function retryWithdrawalPayouts(ctx: CoreContext, payouts: PayoutsP
   const rows = await ctx.db
     .select({ id: schema.withdrawals.id, createdAt: schema.withdrawals.createdAt, amountCents: schema.withdrawals.amountCents, userId: schema.withdrawals.userId })
     .from(schema.withdrawals)
-    .where(and(eq(schema.withdrawals.status, 'requested'), eq(schema.withdrawals.payoutMethod, 'whop_bank'), lt(schema.withdrawals.createdAt, before)));
+    .where(and(eq(schema.withdrawals.status, 'requested'), inArray(schema.withdrawals.payoutMethod, [...WHOP_PAYOUT_METHODS]), lt(schema.withdrawals.createdAt, before)));
   let paid = 0;
   const unpaid: typeof rows = [];
   for (const r of rows) {

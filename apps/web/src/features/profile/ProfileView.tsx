@@ -9,9 +9,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
-import { Sheet } from '../../design/components';
 import { UsernameEditor } from '../collectors/UsernameEditor';
-import { HowItWorks } from '../onboarding/HowItWorks';
+import { HowItWorksSheet } from '../onboarding/HowItWorksSheet';
 import { AddressForm } from '../shipping/AddressForm';
 import ShipmentsView from '../shipping/ShipmentsView';
 import { DeleteAccountConfirmation } from './DeleteAccount';
@@ -19,17 +18,13 @@ import FairnessView from './FairnessView';
 import {
   AtIcon,
   BoxIcon,
-  DocTextIcon,
-  HandIcon,
   HapticsIcon,
-  HelpIcon,
   MapPinIcon,
   PeopleIcon,
   ShieldCheckIcon,
-  SparklesStackIcon,
   SpeakerIcon,
 } from './icons';
-import { LINKS } from './links';
+import { HowItWorksRow, SupportLinks } from './ProfileLinks';
 import { useFeedbackSetting } from './settings';
 import { Disclosure, FooterError, ListSection, NavBar, RowLabel, Switch, useBack } from './ui';
 import './profile.css';
@@ -195,14 +190,7 @@ function ProfileHome() {
       </ListSection>
 
       <ListSection>
-        <button
-          type="button"
-          className="ls-row tinted"
-          onClick={() => setShowHowItWorks(true)}
-        >
-          <RowLabel icon={<SparklesStackIcon />}>How it works</RowLabel>
-          <Disclosure />
-        </button>
+        <HowItWorksRow onClick={() => setShowHowItWorks(true)} />
         <Link to="fairness" className="ls-row">
           <RowLabel icon={<ShieldCheckIcon />}>Provable Odds</RowLabel>
           <Disclosure />
@@ -219,18 +207,7 @@ function ProfileHome() {
       </ListSection>
 
       <ListSection>
-        <a href={LINKS.support} className="ls-row tinted">
-          <RowLabel icon={<HelpIcon />}>Help</RowLabel>
-          <Disclosure />
-        </a>
-        <a href={LINKS.privacy} className="ls-row tinted">
-          <RowLabel icon={<HandIcon />}>Privacy Policy</RowLabel>
-          <Disclosure />
-        </a>
-        <a href={LINKS.terms} className="ls-row tinted">
-          <RowLabel icon={<DocTextIcon />}>Terms</RowLabel>
-          <Disclosure />
-        </a>
+        <SupportLinks />
       </ListSection>
 
       <ListSection>
@@ -244,11 +221,7 @@ function ProfileHome() {
 
       <DeleteAccountConfirmation open={confirmingDelete} onClose={() => setConfirmingDelete(false)} />
 
-      <Sheet open={showHowItWorks} onClose={closeHowItWorks} label="How it works" detent="large" className="profile-how-sheet-panel">
-        <div className="profile-how-sheet">
-          <HowItWorks mode="sheet" onDone={closeHowItWorks} />
-        </div>
-      </Sheet>
+      <HowItWorksSheet open={showHowItWorks} onClose={closeHowItWorks} />
     </main>
   );
 }

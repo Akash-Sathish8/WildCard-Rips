@@ -31,11 +31,11 @@ type Art = 'packs' | 'rip' | 'choices' | 'verified' | 'fair';
 
 /** The explainer's pages, worded for what the packs hold ("bottle", "watch", or "item" across several categories). */
 const pagesFor = (noun: Noun): { title: string; body: string; art: Art }[] => [
-  { title: 'Pick a pack', body: 'Rip a pack. Keep the hit. Ship it home.', art: 'packs' },
-  { title: 'Rip it open', body: `Each rip pulls one ${noun.one} by the pack's odds.`, art: 'rip' },
-  { title: 'Keep, sell back, or ship', body: 'Keep it, sell it back for instant credit, or ship it home.', art: 'choices' },
-  { title: 'Brand new', body: `Every ${noun.one} is new, from a US retailer.`, art: 'verified' },
-  { title: 'Provable Odds', body: 'Every pull is locked before you pay. Check it yourself.', art: 'fair' },
+  { title: 'Pick a pack', body: 'Compare prices, see every possible item, and check the odds before you buy.', art: 'packs' },
+  { title: 'Rip it open', body: `You get one ${noun.one} at random. Its value may be higher or lower than the pack price.`, art: 'rip' },
+  { title: 'Keep, sell back, or ship', body: 'Sell-back offers decrease over time. You can check the current offer in your collection.', art: 'choices' },
+  { title: 'Brand new', body: `Every ${noun.one} comes from a US retailer. Shipping is available within the US.`, art: 'verified' },
+  { title: 'Provable Odds', body: 'You can verify each result against the odds shown before you paid.', art: 'fair' },
 ];
 const PAGE_COUNT = 5;
 
@@ -91,7 +91,7 @@ export function HowItWorks({ mode, onDone }: HowItWorksProps) {
     const el = pager.current;
     if (!el || el.clientWidth === 0) return;
     const exact = el.scrollLeft / el.clientWidth;
-    const p = Math.round(exact);
+    const p = Math.max(0, Math.min(PAGE_COUNT - 1, Math.round(exact)));
     setPage(p);
     if (!programmatic.current) target.current = p;
     else if (Math.abs(exact - target.current) < 0.01) programmatic.current = false;

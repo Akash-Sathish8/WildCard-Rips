@@ -48,7 +48,9 @@ test('the Vault tab: everything in one place', async ({ page }) => {
 
   // Back from the pack: the Vault keeps the category. Leaving and tapping Vault again starts on All.
   await page.goBack();
-  await expect(chips.getByRole('radio', { name: 'Gold & Silver' })).toHaveAttribute('aria-checked', 'true');
+  const selected = chips.getByRole('radio', { name: 'Gold & Silver' });
+  await expect(selected).toHaveAttribute('aria-checked', 'true');
+  await expect(selected).toBeInViewport({ ratio: 1 });
   await shelfSwitch(page).getByRole('radio', { name: 'For Him' }).click();
   await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
   await expect(chips.getByRole('radio', { name: 'All', exact: true })).toHaveAttribute('aria-checked', 'true');
@@ -57,4 +59,5 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   await chips.getByRole('radio', { name: 'Golf' }).click();
   await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
   await expect(chips.getByRole('radio', { name: 'All', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(chips.getByRole('radio', { name: 'All', exact: true })).toBeInViewport({ ratio: 1 });
 });

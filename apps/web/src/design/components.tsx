@@ -654,6 +654,22 @@ export function ChipRow<T extends string>({
   className?: string;
 }) {
   const selected = Math.max(0, options.findIndex((o) => o.id === value));
+  const active = useRef<HTMLButtonElement>(null);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    // Back, a reset to All, or a tap on a clipped chip can leave the selection offscreen.
+    // Scroll this row only. scrollIntoView would also move the page under the pointer.
+    const chip = active.current;
+    const row = chip?.parentElement;
+    if (!chip || !row) return;
+    if (row.scrollWidth > row.clientWidth) {
+      const inset = 6;
+      const left = Math.min(chip.offsetLeft - inset, Math.max(row.scrollLeft, chip.offsetLeft + chip.offsetWidth + inset - row.clientWidth));
+      const smooth = mounted.current && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      row.scrollTo({ left: selected === 0 ? 0 : left, behavior: smooth ? 'smooth' : 'instant' });
+    }
+    mounted.current = true;
+  }, [selected, value]);
   return (
     <div
       className={`chip-row ${className ?? ''}`}
@@ -668,14 +684,23 @@ export function ChipRow<T extends string>({
         if (next === undefined) return;
         e.preventDefault();
         const at = (next + n) % n;
-        buttons[at]!.focus();
+        buttons[at]!.focus({ preventScroll: true });
         onChange(options[at]!.id);
       }}
     >
       {options.map((o, i) => (
         <Fragment key={o.id}>
           {o.divider && <span className="chip-divider" aria-hidden="true">{o.divider}</span>}
-          <button type="button" role="radio" aria-checked={value === o.id} tabIndex={selected === i ? 0 : -1} className="chip" data-muted={o.muted || undefined} onClick={() => onChange(o.id)}>
+          <button
+            ref={selected === i ? active : undefined}
+            type="button"
+            role="radio"
+            aria-checked={value === o.id}
+            tabIndex={selected === i ? 0 : -1}
+            className="chip"
+            data-muted={o.muted || undefined}
+            onClick={() => onChange(o.id)}
+          >
             {o.label}
           </button>
         </Fragment>

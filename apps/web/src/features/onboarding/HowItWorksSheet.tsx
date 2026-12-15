@@ -1,6 +1,5 @@
 /**
- * The How it works tour in a sheet, for wherever a signed-out visitor can ask "what is this?"
- * (Packs, under the title; Profile). The tour is its own chunk (it carries the vault animation):
+ * The How it works tour in a sheet, shared by Packs and both Profile screens. The tour is its own chunk (it carries the vault animation):
  * the screen draws without waiting for it, and the press that opens it starts the fetch
  * (12 Dec 2026 user test, speed-03).
  */

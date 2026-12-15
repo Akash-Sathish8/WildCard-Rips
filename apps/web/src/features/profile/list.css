@@ -90,6 +90,12 @@ button.ls-row {
   cursor: pointer;
   transition: background-color var(--dur-press) var(--ease-press);
 }
+@media (hover: hover) and (pointer: fine) {
+  a.ls-row:hover,
+  button.ls-row:hover:not(:disabled) {
+    background: var(--hairline);
+  }
+}
 a.ls-row:active,
 button.ls-row:active:not(:disabled) {
   background: var(--surface-pressed);

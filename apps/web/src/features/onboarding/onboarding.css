@@ -1,18 +1,3 @@
-/*
- * The system pieces these screens use (a Form, the navigation bar, the page dots) draw in
- * UIKit's own label colours rather than the app's theme, so these do too.
- */
-.hiw {
-  --sys-label: var(--text-primary);
-  --sys-secondary-label: var(--text-secondary);
-  --sys-progress-track: var(--surface-pressed);
-  --sys-switch-off: rgb(120 120 128 / 0.32);
-  --sys-dot-off: rgb(120 120 128 / 0.24);
-  --form-radius: 26px;
-}
-
-/* The step on its way out: behind a push it drifts left and dims; a pop slides it away on top. */
-
 @keyframes ob-fade {
   from {
     opacity: 0;
@@ -45,7 +30,7 @@
   line-height: 41px;
   font-weight: var(--font-display-weight);
   letter-spacing: -0.02em;
-  color: var(--sys-label);
+  color: var(--text-primary);
 }
 .ob-form-section + .ob-form-section {
   margin-top: 0;
@@ -56,7 +41,7 @@
 }
 .ob-form-group {
   margin-top: 10px;
-  border-radius: var(--form-radius);
+  border-radius: var(--radius-large);
   background: var(--surface);
   overflow: hidden;
 }
@@ -74,14 +59,14 @@
   padding: 11px 14px 11px 16px;
   font-size: var(--text-body);
   line-height: var(--lh-body);
-  color: var(--sys-label);
+  color: var(--text-primary);
 }
 .ob-form-footer {
   margin: 6.33px 0 0;
   padding: 0 16px;
   font-size: var(--text-footnote);
   line-height: var(--lh-footnote);
-  color: var(--sys-secondary-label);
+  color: var(--text-secondary);
 }
 .ob-form-footer svg {
   flex: none;
@@ -94,7 +79,6 @@
   color: var(--negative);
   animation: ob-fade var(--dur-snappy) var(--ease-fade);
 }
-/* Links are Signal Green (the kit's link colour). */
 .ob-form-footer a {
   color: var(--accent);
   font-weight: 600;
@@ -132,7 +116,7 @@
 .ob-form-picker:has(select:focus-visible) {
   outline: 2px solid var(--text-primary);
   outline-offset: -2px;
-  border-radius: var(--form-radius);
+  border-radius: var(--radius-large);
 }
 
 .ob-form-toggle {
@@ -188,15 +172,6 @@
 .ob-check:checked::after {
   opacity: 1;
   scale: 1;
-  content: '';
-  position: absolute;
-  left: 8.5px;
-  top: 4px;
-  width: 6px;
-  height: 12px;
-  border: solid var(--on-ink);
-  border-width: 0 2.5px 2.5px 0;
-  transform: rotate(45deg);
 }
 .ob-check:focus-visible {
   outline: 2px solid var(--accent);
@@ -265,7 +240,8 @@
   color: var(--text-primary);
 }
 .hiw-text {
-  margin: 8.67px 0 0;
+  margin: 9px 0 0;
+  text-wrap: pretty;
   font-size: var(--text-body);
   line-height: var(--lh-body);
   color: var(--text-secondary);
@@ -282,29 +258,23 @@
 .hiw-dots {
   position: absolute;
   left: 50%;
-  bottom: 12.83px;
+  bottom: 0;
   display: flex;
   transform: translateX(-50%);
 }
 .hiw-dot {
   position: relative;
-  width: 17.67px;
-  height: 8px;
+  width: 24px;
+  height: 44px;
   display: grid;
   place-items: center;
-}
-/* A 24px target around each dot, edge to edge with its neighbours; the dots don't move. */
-.hiw-dot::after {
-  content: '';
-  position: absolute;
-  inset: -8px -3.17px;
 }
 .hiw-dot::before {
   content: '';
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--sys-dot-off);
+  background: var(--text-tertiary);
   transition:
     background-color var(--dur-snappy) var(--ease-fade),
     scale var(--dur-press) var(--ease-press);
@@ -479,9 +449,8 @@
 
 /* MARK: Wide screens: a centered column, like a sheet on the page. */
 @media (min-width: 768px) {
-  
   .ob-form,
-.ob-footer {
+  .ob-footer {
     width: 100%;
     max-width: 560px;
     margin-left: auto;

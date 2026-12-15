@@ -199,9 +199,7 @@ export function SignedOutPanel({ title, line, children }: { title: string; line:
       <h1 className="page-title">{title}</h1>
       <div className="signed-out-panel">
         <p className="signed-out-line">{line}</p>
-        <button type="button" className="btn btn-primary" onClick={() => require()}>
-          <span>Sign in</span>
-        </button>
+        <PrimaryButton type="button" onClick={() => require()}>Sign in</PrimaryButton>
       </div>
       {children}
     </main>

@@ -21,9 +21,9 @@ export interface FairnessInfoSheetProps {
 }
 
 const STEPS = [
-  ['Locked before you pay', "The odds and a secret seed are fixed before you pay. You see the seed's hash first."],
-  ['Your seed counts too', 'Your seed is mixed in. Each pull keeps the odds it used.'],
-  ['Check it any time', 'Reveal the old seed and re-check past pulls.'],
+  ['Locked before you pay', "We publish the odds and a digital fingerprint (hash) of our secret seed."],
+  ['How the item is chosen', 'We combine our seed, your seed, and the pull number to select an item using those odds.'],
+  ['Verify a past pull', 'Start a new seed in Profile to reveal the old one and check your results.'],
 ] as const;
 
 export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheetProps) {
@@ -44,7 +44,7 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
       <div className="fi-body">
         <div className="fi-intro">
           <ShieldCheckIcon size={28} className="fi-shield" />
-          <p className="fi-lede">Odds and seed are locked before you pay. Check it yourself.</p>
+          <p className="fi-lede">You can check how each item was selected.</p>
         </div>
 
         <ol className="fi-steps">
@@ -63,7 +63,7 @@ export function FairnessInfoSheet({ open, onClose, fairness }: FairnessInfoSheet
 
         {fairness && (
           <div className="card fi-commit">
-            <ProofRow className="bare" label="Your next pull is committed to" value={fairness.serverSeedHash} />
+            <ProofRow className="bare" label="Server seed hash" value={fairness.serverSeedHash} />
             <Hairline />
             <div className="fi-commit-pair">
               <ProofRow className="bare" label="Client seed" value={fairness.clientSeed} />

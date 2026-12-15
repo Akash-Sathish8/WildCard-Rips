@@ -32,18 +32,25 @@ test('a pack opened from the shelf draws at once, with no spinner', async ({ pag
   expect(spun).toBe(false);
 });
 
-test('signed-out Profile draws without the vault code; How it works loads when opened', async ({ page }) => {
-  const vault: string[] = [];
-  page.on('request', (r) => /VaultLoop|HowItWorks\./.test(r.url()) && vault.push(r.url()));
-  await page.goto('/profile');
-  await expect(page.getByRole('button', { name: 'How it works' })).toBeVisible();
-  expect(vault, 'nothing of How it works fetched before it is opened').toEqual([]);
-  await page.getByRole('button', { name: 'How it works' }).click();
-  const sheet = page.getByRole('dialog', { name: 'How it works' });
-  await expect(sheet).toBeVisible();
-  await expect(sheet.locator('.spinner')).toHaveCount(0, { timeout: 10_000 });
-  await expect(sheet.getByRole('button').first()).toBeVisible();
-});
+for (const signedIn of [false, true]) {
+  test(`${signedIn ? 'Signed-in' : 'Signed-out'} Profile loads the tour only when opened`, async ({ page, context }) => {
+    if (signedIn) await signIn(context, createUser({ tag: 'tour' }));
+    const vault: string[] = [];
+    page.on('request', (r) => /VaultLoop|HowItWorks\./.test(r.url()) && vault.push(r.url()));
+    await page.goto('/profile');
+    await expect(page.getByRole('button', { name: 'How it works' })).toBeVisible();
+    expect(vault, 'nothing of How it works fetched before it is opened').toEqual([]);
+    await page.getByRole('button', { name: 'How it works' }).click();
+    const sheet = page.getByRole('dialog', { name: 'How it works' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.locator('.spinner')).toHaveCount(0, { timeout: 10_000 });
+    await sheet.getByRole('button', { name: /Page 5 of 5/ }).click();
+    await expect(sheet.getByRole('button', { name: 'Got it' })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Got it' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByRole('link', { name: 'Help', exact: true })).toHaveAttribute('href', 'https://ripwildcard.com/support');
+  });
+}
 
 test('signed-out Packs draws without the vault code; How It Works loads it when opened', async ({ page }) => {
   const vault: string[] = [];

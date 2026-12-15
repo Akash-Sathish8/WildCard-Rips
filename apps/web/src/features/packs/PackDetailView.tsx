@@ -18,7 +18,7 @@ import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, SectionHeader, usePresence } from '../../design/components';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
-import { usePacks, useRippable } from '../../lib/categories';
+import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { OddsPanel } from './VolatilityBoard';
 import { rarityColor } from '../../lib/rarity';
@@ -461,11 +461,12 @@ function WaitingPull() {
   const navigate = useNavigate();
   const latest = useQuery({ queryKey: ['pulls', 'latest'], queryFn: () => api.pulls(1), staleTime: 0 });
   const pull = latest.data?.pulls[0];
+  const noun = useCategoryNoun(pull?.item.categoryId);
   if (!pull || pull.status !== 'revealed' || Date.now() - new Date(pull.createdAt).getTime() > WAITING_WINDOW_MS) return null;
   return (
     <div className="pk-waiting" role="status">
       <span className="pk-waiting-text">
-        <span className="pk-waiting-title t-subheadline">Your bottle is waiting</span>
+        <span className="pk-waiting-title t-subheadline">Your {noun.one} is waiting</span>
         <span className="pk-waiting-name t-footnote">{itemLabel(pull.item)}</span>
       </span>
       <SecondaryButton compact onClick={() => navigate(`/collection?pull=${encodeURIComponent(pull.id)}`)}>

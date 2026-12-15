@@ -32,6 +32,7 @@ test('every category on the shelves; one not open yet', async ({ page, context }
   // A bags pack: its odds and pool are there, but it doesn't open yet.
   await page.goto('/packs/bags-deuce');
   await expect(page.getByRole('heading', { name: 'Deuce', level: 2 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Odds' })).toContainText('Tiers compare a bag’s value to the pack price.');
   await expect(page.getByRole('status').filter({ hasText: 'Not available yet' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Rip pack' })).toHaveCount(0);
 

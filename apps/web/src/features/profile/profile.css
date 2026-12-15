@@ -51,17 +51,3 @@
 .ls-row label {
   cursor: pointer;
 }
-
-/* How it works fills its (large detent) sheet; HowItWorks draws its own bar and Done. */
-.profile-how-sheet {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-.profile-how-sheet > .hiw {
-  flex: 1;
-  min-height: 0;
-}
-.sheet.profile-how-sheet-panel {
-  overflow: hidden;
-}

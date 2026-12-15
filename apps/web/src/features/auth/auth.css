@@ -512,25 +512,8 @@
   color: var(--text-secondary);
 }
 .signed-out-links {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   max-width: 440px;
   margin-top: 24px;
-}
-.signed-out-links a,
-.signed-out-links button {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--text-body);
-  color: var(--text-primary);
-  text-decoration: none;
-  cursor: pointer;
 }
 
 /* Arriving (shown on Continue or on leaving a field): a short fade and rise, not a pop. */

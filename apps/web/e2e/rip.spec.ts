@@ -91,26 +91,19 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   const afterSale = second.balance + offer;
   await expect(pill).toHaveAccessibleName(`Balance ${formatUsd(BigInt(afterSale))}`);
 
-  // 3. Rip another → Ship it: the address the first time, then the fee, then Ship it.
+  // 3. Rip another → Ship it: the home address the deposit asked for, in the legal name given with
+  // it (no second ask for a name, 2026-12-15), then the fee, then Ship it.
   purchase = purchased(page);
   await stage.getByRole('button', { name: /^Rip another/ }).click();
   const third = await openAndSkip(page, isPhone, purchase);
   await stage.getByRole('button', { name: /^Ship it/ }).click();
   const ship = page.getByRole('dialog', { name: 'Ship to me' });
-  await expect(ship.getByRole('heading', { name: 'Ship to' })).toBeVisible();
-  await ship.getByRole('textbox', { name: 'Full name' }).fill('Avery Tester');
-  await ship.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
-  await ship.getByRole('textbox', { name: 'Apt or suite (optional)' }).fill('Apt 2');
-  await ship.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
-  await ship.getByRole('combobox', { name: 'State' }).selectOption({ label: 'North Carolina' });
-  await ship.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
-  await ship.getByRole('button', { name: 'Continue', exact: true }).click();
 
   // $9.99 from the balance, whatever the bottle is worth: nothing ships free.
   const fee = 999;
   await expect(ship.getByText('Ship to', { exact: true })).toBeVisible();
   await expect(ship.getByText('Avery Tester')).toBeVisible();
-  await expect(ship.getByText('100 E Franklin St, Apt 2, Chapel Hill, NC 27514')).toBeVisible();
+  await expect(ship.getByText('1 Franklin St, Chapel Hill, NC 27514')).toBeVisible();
   await expect(ship.getByText('$9.99', { exact: true })).toBeVisible();
   await expect(ship.getByText('Paid from your balance. Ground shipping.')).toBeVisible();
   const shipped = page.waitForResponse((r) => r.url().endsWith(`/pulls/${third.pull.id}/ship`));
@@ -139,7 +132,7 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Shipments' })).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: 'Getting ready' });
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText('100 E Franklin St, Apt 2, Chapel Hill, NC 27514');
+  await expect(row).toContainText('1 Franklin St, Chapel Hill, NC 27514');
 
   // And the wallet shows the money moves.
   await openTab(page, 'Wallet');

@@ -43,13 +43,18 @@ async function expectAboveTabBar(page: Page, el: Locator, what: string): Promise
   expect(box.y + box.height, `${what} ends above the tab bar`).toBeLessThanOrEqual(bar.y);
 }
 
-/** The first bottle's ship sheet, past the address step a first shipment starts on. */
+/**
+ * The first bottle's ship sheet, at its fee. A player whose home address was saved with their
+ * legal name goes straight there (2026-12-15); one without a recipient confirms the address first.
+ */
 async function openShip(page: Page): Promise<Locator> {
   await page.goto('/collection?sheet=ship');
   const ship = page.getByRole('dialog', { name: 'Ship to me' });
-  await expect(ship.getByRole('heading', { name: 'Ship to' })).toBeVisible();
-  await ship.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(ship.getByText('$9.99', { exact: true })).toBeVisible();
+  const fee = ship.getByText('$9.99', { exact: true });
+  const confirmAddress = ship.getByRole('button', { name: 'Continue', exact: true });
+  await expect(fee.or(confirmAddress).first()).toBeVisible();
+  if (await confirmAddress.isVisible()) await confirmAddress.click();
+  await expect(fee).toBeVisible();
   return ship;
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Withdrawal } from '../src/api/types';
-import { withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
+import { nothingToWithdraw, validRoutingNumber, withdrawNote, withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
 
 const w = (over: Partial<Withdrawal>): Withdrawal => ({ id: 'w1', amountCents: '1290', status: 'paid', createdAt: '2026-12-12T00:02:35.000Z', decidedAt: '2026-12-12T04:35:09.000Z', ...over });
 
@@ -26,5 +26,32 @@ describe('how a withdrawal reads', () => {
     expect(withdrawalStatus(w({ status: 'returned' }))).toBe('Came back to your balance');
     expect(withdrawalStatus(w({}))).toBe('Paid');
     expect(withdrawalExpected(w({}))).toBeNull();
+  });
+});
+
+describe('before a withdrawal', () => {
+  it('checks a routing number the way the API does', () => {
+    expect(validRoutingNumber('021000021')).toBe(true); // JPMorgan Chase
+    expect(validRoutingNumber('011000015')).toBe(true);
+    expect(validRoutingNumber('021000022')).toBe(false); // one digit off
+    expect(validRoutingNumber('000000000')).toBe(false);
+    expect(validRoutingNumber('02100002')).toBe(false);
+  });
+
+  const state = { depositsEnabled: true, withdrawalsEnabled: true, withdrawable: 0n, unplayed: 0n };
+  it('always says why Withdraw is off or what can go', () => {
+    expect(withdrawNote({ ...state, depositsEnabled: false })).toBe('Adding funds opens soon.');
+    expect(withdrawNote({ ...state, withdrawalsEnabled: false })).toBe('Withdrawals open soon.');
+    // Money that can go is said, even with unplayed deposits beside it.
+    expect(withdrawNote({ ...state, withdrawable: 2500n, unplayed: 1000n })).toBe('$25.00 available to withdraw.');
+    expect(withdrawNote({ ...state, withdrawable: 500n, unplayed: 1000n })).toBe('Rip $10.00 more to unlock withdrawals.');
+    expect(withdrawNote({ ...state, withdrawable: 500n })).toBe('Withdrawals start at $10.00.');
+    expect(withdrawNote(state)).toBe('');
+  });
+
+  it('says why there is nothing to withdraw before asking for an ID or a bank', () => {
+    expect(nothingToWithdraw(1000n, 0n)).toBeNull();
+    expect(nothingToWithdraw(999n, 0n)).toBe('The minimum withdrawal is $10.00.');
+    expect(nothingToWithdraw(0n, 5000n)).toMatch(/^Deposits have to be used on rips/);
   });
 });

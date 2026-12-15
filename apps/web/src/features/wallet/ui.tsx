@@ -5,11 +5,15 @@ import './wallet.css';
 
 /** `.alert(title, message) { Button("OK") }`: the shared alert, with one OK. */
 export function Alert({ title, message, onDismiss }: { title: string; message: string | null; onDismiss: () => void }) {
-  // The message stays while the alert fades out.
+  // The title and message stay while the alert fades out.
   const last = useRef(message);
-  if (message !== null) last.current = message;
+  const lastTitle = useRef(title);
+  if (message !== null) {
+    last.current = message;
+    lastTitle.current = title;
+  }
   return (
-    <SystemAlert open={message !== null} title={title} message={last.current ?? ''} onEscape={onDismiss}>
+    <SystemAlert open={message !== null} title={lastTitle.current} message={last.current ?? ''} onEscape={onDismiss}>
       <button type="button" className="alert-button bold" onClick={onDismiss}>
         OK
       </button>

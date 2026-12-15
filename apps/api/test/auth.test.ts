@@ -252,6 +252,19 @@ describe('Moving the shipping address', () => {
     const notice = mail.filter((m) => m.to === email && m.kind === 'address_changed');
     expect(notice).toEqual([expect.objectContaining({ notice: { kind: 'address_changed', address: '9 Main St, Durham, NC 27514' } })]);
   });
+
+  it('says before the bank form whether saving a bank will need a fresh sign-in, with time to type', async () => {
+    const email = await passwordAccount();
+    const token = await signIn(email);
+    const ask = async () =>
+      (await app.inject({ method: 'GET', url: '/me/payout-account', headers: { authorization: `Bearer ${token}`, ...REGION } })).json().signInFirst;
+    expect(await ask()).toBe(false);
+    // Under three minutes left of the window: too little to type a bank in, so ask now.
+    clock.now = new Date(START.getTime() + REAUTH_WINDOW_MS - 2 * 60_000);
+    expect(await ask()).toBe(true);
+    clock.now = new Date(START.getTime() + REAUTH_WINDOW_MS + 60_000);
+    expect(await ask()).toBe(true);
+  });
 });
 
 describe('Rate limit keys', () => {

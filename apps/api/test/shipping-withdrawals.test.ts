@@ -185,14 +185,10 @@ describe('Shipping', () => {
     await deposit(closed, token, 5000);
     const pullId = await buy(closed, token, cheapPack);
 
-    // The first deposit saved the home address, but not who parcels go to: that can't ship yet.
+    // The first deposit saved the home address without a recipient: it goes to the legal name given
+    // with it (2026-12-15; the ship sheet shows it, with Change, before Ship it).
     let quote = (await closed.inject({ method: 'GET', url: `/pulls/${pullId}/ship-quote`, headers: auth(token) })).json().quote;
-    expect(quote).toMatchObject({ feeCents: '999', blockedReason: 'ADDRESS_REQUIRED', address: { recipientName: null, region: 'NC' } });
-    expect((await ship(closed, token, pullId)).json().error.code).toBe('ADDRESS_REQUIRED');
-
-    // An address without a name still can't ship.
-    await setAddress(closed, token, 'NC');
-    expect((await ship(closed, token, pullId)).json().error.code).toBe('ADDRESS_REQUIRED');
+    expect(quote).toMatchObject({ feeCents: '999', blockedReason: null, address: { recipientName: 'Test User', region: 'NC' } });
 
     // Fragrance is ground-only: no Alaska.
     await setAddress(closed, token, 'AK', 'Pat Doe');
@@ -325,12 +321,12 @@ describe('Withdrawals', () => {
     // Then the bank, typed in the app and saved at the processor in the legal name.
     const userId: string = (await open.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
     expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
-    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: null });
+    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: null, signInFirst: false });
     expect((await saveBank({ ...BANK, routingNumber: '021000022' })).json().error).toMatchObject({ code: 'VALIDATION', details: { field: 'routingNumber' } });
     expect((await saveBank({ ...BANK, accountNumber: '12ab' })).statusCode).toBe(400);
     expect((await saveBank(BANK)).json()).toEqual({ account: { label: 'Test Bank ••6789' }, instantPayouts: null });
     expect(banks.get(userId)).toMatchObject({ holder: 'Test User', bank: BANK });
-    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Test Bank ••6789' } });
+    expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Test Bank ••6789' }, signInFirst: false });
 
     // Deposited money hasn't been played yet.
     let w = (await open.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json();

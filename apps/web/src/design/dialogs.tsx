@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { trapTab, usePresence } from './components';
+import { OverlayLayer, trapTab, usePresence } from './components';
 import { useBackDismiss } from './backDismiss';
 import './dialogs.css';
 
@@ -45,12 +45,13 @@ export function ActionSheet({
   const id = useId();
   const ref = useModal(open, onCancel);
   const shown = usePresence(open);
+  const layer = useContext(OverlayLayer);
   // Back cancels, as it closes a sheet.
   useBackDismiss(open, onCancel);
   if (!shown.present) return null;
   return createPortal(
     <div
-      className={`dlg-backdrop dlg-bottom${shown.leaving ? ' leaving' : ''}`}
+      className={`dlg-backdrop dlg-bottom${layer === 'stage' ? ' on-stage' : ''}${shown.leaving ? ' leaving' : ''}`}
       inert={shown.leaving || undefined}
       onClick={(e) => {
         e.stopPropagation();
@@ -81,9 +82,11 @@ export function Alert({ open, title, message, children, onEscape }: { open: bool
   const id = useId();
   const ref = useModal(open, onEscape);
   const shown = usePresence(open);
+  const layer = useContext(OverlayLayer);
   if (!shown.present) return null;
-  return (
-    <div className={`dlg-backdrop dlg-center${shown.leaving ? ' leaving' : ''}`} inert={shown.leaving || undefined} onTransitionEnd={shown.onTransitionEnd}>
+  // At the end of <body>, over the page and any sheet it was asked from.
+  return createPortal(
+    <div className={`dlg-backdrop dlg-center${layer === 'stage' ? ' on-stage' : ''}${shown.leaving ? ' leaving' : ''}`} inert={shown.leaving || undefined} onTransitionEnd={shown.onTransitionEnd}>
       <div ref={ref} className="alert" role="alertdialog" aria-modal="true" aria-labelledby={id} aria-describedby={`${id}-msg`}>
         <p id={id} className="alert-title">
           {title}
@@ -93,6 +96,7 @@ export function Alert({ open, title, message, children, onEscape }: { open: bool
         </p>
         <div className="alert-buttons">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

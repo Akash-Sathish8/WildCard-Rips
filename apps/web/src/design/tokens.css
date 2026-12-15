@@ -24,9 +24,15 @@
   font-display: swap;
 }
 
-/* The rip (its .rip dialog) is always the brand's dark, whatever look the page underneath is in. */
+/*
+ * The rip (its .rip dialog), and the sheets and alerts opened over it (drawn at the end of <body>,
+ * so they no longer sit inside .rip), are always the brand's dark, whatever look the page is in.
+ */
 :root,
-:root[data-look] .rip {
+:root[data-look] .rip,
+:root[data-look] .sheet-backdrop.theme-dark,
+:root[data-look] .sheet-backdrop.on-stage,
+:root[data-look] .dlg-backdrop.on-stage {
   color-scheme: dark;
 
   /* Surfaces: Vault Black (page), Deep Vault (cards), Surface (raised panels, inputs). */

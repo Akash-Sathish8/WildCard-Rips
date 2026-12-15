@@ -1,4 +1,5 @@
 import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ComponentPropsWithRef, type PointerEvent as ReactPointerEvent, type RefObject, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { Rarity } from '../api/types';
 import { formatMoney, type Cents } from '../lib/money';
 import { isHit, RARITY_LABEL } from '../lib/rarity';
@@ -111,6 +112,13 @@ export function Hairline() {
  * From 768px wide every sheet is a centred modal.
  */
 export type SheetDetent = 'medium' | 'large';
+
+/**
+ * Which layer sheets and alerts open in. 'stage': over the rip, which covers the whole app; the
+ * rip provides it. Sheets and alerts are drawn at the end of <body>, so they can't take their
+ * place from the element they were opened in.
+ */
+export const OverlayLayer = createContext<'page' | 'stage'>('page');
 
 /** Open sheets' backdrops, in document (= paint) order: the last is on top. */
 let sheetStack: HTMLElement[] = [];
@@ -323,6 +331,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   const backdropRef = useRef<HTMLDivElement>(null);
   const dimRef = useRef<HTMLDivElement>(null);
   const { depth, covered } = useSheetStack(open, backdropRef);
+  const layer = useContext(OverlayLayer);
   // A closing nested sheet has already left the focus stack. Keep its dim hidden until unmount.
   const wasNested = useRef(false);
   useLayoutEffect(() => {
@@ -334,6 +343,14 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   // What it showed while open stays while it leaves (callers often clear their data on close).
   const shown = useRef(children);
   if (open) shown.current = children;
+  // Every opening is a fresh sheet, even one reopened while it was still on its way out: its
+  // content mounts again, so a withdrawal's sent state or an old error never shows a second time.
+  const [generation, setGeneration] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setGeneration((g) => g + 1);
+  }
   // The latest onClose, without re-running the effect: callers pass inline functions, and
   // re-focusing the sheet on every render would steal focus from a field being typed in.
   const closeRef = useRef(onClose);
@@ -582,9 +599,11 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   };
 
   if (!present) return null;
-  const backdrop = ['sheet-backdrop', (open ? depth > 0 : wasNested.current) && 'nested', dark && 'theme-dark', !open && 'closing'].filter(Boolean).join(' ');
+  const backdrop = ['sheet-backdrop', (open ? depth > 0 : wasNested.current) && 'nested', dark && 'theme-dark', layer === 'stage' && 'on-stage', !open && 'closing'].filter(Boolean).join(' ');
   const panel = ['sheet', detent && `detent-${detent}`, glass && 'glass', covered && 'covered', className].filter(Boolean).join(' ');
-  return (
+  // Drawn at the end of <body>, never inside the page or the sheet that opened it: a sheet over
+  // another is never dimmed, hidden or clipped along with the one below it.
+  return createPortal(
     <div ref={backdropRef} className={backdrop} onClick={open ? onClose : undefined}>
       <div ref={dimRef} className="sheet-dim" aria-hidden="true" />
       <div
@@ -600,9 +619,12 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
         onPointerDown={onPointerDown}
       >
         {grabber && <span className="sheet-grabber" aria-hidden="true" />}
-        <SheetArrival.Provider value={arrival.current}>{open ? children : shown.current}</SheetArrival.Provider>
+        <SheetArrival.Provider value={arrival.current}>
+          <Fragment key={generation}>{open ? children : shown.current}</Fragment>
+        </SheetArrival.Provider>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

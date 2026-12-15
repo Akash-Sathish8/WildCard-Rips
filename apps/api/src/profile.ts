@@ -1,4 +1,4 @@
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
 import { DomainError, isRegionListed, loadComplianceSnapshot, writeAudit, type CoreContext } from '@rip/core';
 import { addressFor, type AddressRow, type UserRow } from './auth';
@@ -115,9 +115,12 @@ export async function updateAddress(ctx: CoreContext, user: UserRow, input: Addr
   }
 
   const recipientName = input.recipientName?.trim() || null;
+  // Saved without a recipient (the ID check's "Home address" doesn't ask): the legal name, so the
+  // first shipment doesn't stop to ask for a name the player already gave.
+  const legalName = user.legalFirstName && user.legalLastName ? `${user.legalFirstName} ${user.legalLastName}` : null;
   const values = {
     // Keep a saved name when an edit doesn't send one.
-    ...(recipientName ? { recipientName } : {}),
+    ...(recipientName ? { recipientName } : legalName ? { recipientName: sql`coalesce(${schema.addresses.recipientName}, ${legalName})` } : {}),
     line1: input.line1.trim(),
     line2: input.line2?.trim() || null,
     city: input.city.trim(),
@@ -129,7 +132,7 @@ export async function updateAddress(ctx: CoreContext, user: UserRow, input: Addr
   };
   const [row] = await ctx.db
     .insert(schema.addresses)
-    .values({ userId: user.id, ...values })
+    .values({ userId: user.id, ...values, ...(recipientName ? {} : { recipientName: legalName }) })
     .onConflictDoUpdate({ target: schema.addresses.userId, set: values })
     .returning();
   return row!;

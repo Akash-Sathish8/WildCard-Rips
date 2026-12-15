@@ -100,6 +100,14 @@ export const REAUTH_WINDOW_MS = 10 * 60_000;
 /** Password checks (argon2) per email per 15 minutes, from any IP. */
 const PASSWORD_CHECKS_PER_EMAIL = 20;
 
+/**
+ * Whether an action guarded by assertRecentSignIn should ask for a fresh sign-in before the
+ * player starts typing: the window has passed, or ends within `margin` (time to fill a form).
+ */
+export function signInFirst(req: FastifyRequest, now: Date, margin = 3 * 60_000): boolean {
+  return !req.signedInAt || now.getTime() - req.signedInAt.getTime() > REAUTH_WINDOW_MS - margin;
+}
+
 function assertRecentSignIn(req: FastifyRequest, now: Date, message: string): void {
   if (!req.signedInAt || now.getTime() - req.signedInAt.getTime() > REAUTH_WINDOW_MS) {
     throw new DomainError('REAUTH_REQUIRED', message, { windowSeconds: REAUTH_WINDOW_MS / 1000 });
@@ -753,6 +761,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       listWithdrawals(ctx.db, user.id),
     ]);
     const account = deps.withdrawalsEnabled && user.kycStatus === 'verified' ? await payouts.payoutAccount(user.id) : null;
+    const listed = new Set(wallet.transactions.map((t) => t.detail.withdrawalId).filter((id): id is string => !!id));
     return {
       ...wallet,
       withdrawableCents: limits.withdrawableCents.toString(),
@@ -773,7 +782,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       instantPayouts: account && payouts.instant ? await payouts.instant(account) : null,
       // Who checks IDs: 'manual' means ops check it by email.
       kycMode: kyc.name,
-      withdrawals: withdrawals.slice(0, 20).map(withdrawalDto),
+      // The latest 20, and any older one a listed transaction points at: every withdrawal row in
+      // Activity opens with its status and expected day.
+      withdrawals: withdrawals.filter((w, i) => i < 20 || listed.has(w.id)).map(withdrawalDto),
     };
   });
 
@@ -850,11 +861,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   });
 
   // Where withdrawals go.
+  // `signInFirst`: saving a bank now would be refused for an old sign-in (REAUTH_REQUIRED), so the
+  // app asks for a fresh one before the player types their account numbers, not after.
   app.get('/me/payout-account', async (req) => {
     const user = requireUser(req);
-    if (!deps.withdrawalsEnabled || user.kycStatus !== 'verified') return { account: null };
+    const fresh = { signInFirst: signInFirst(req, ctx.now()) };
+    if (!deps.withdrawalsEnabled || user.kycStatus !== 'verified') return { account: null, ...fresh };
     const account = await payouts.payoutAccount(user.id);
-    return { account: account ? { label: account.label } : null };
+    return { account: account ? { label: account.label } : null, ...fresh };
   });
 
   // Save (or replace) the bank withdrawals go to (PAYOUTS_PROVIDER=whop). The numbers go straight to

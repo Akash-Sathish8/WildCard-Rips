@@ -261,6 +261,10 @@
   align-items: flex-end;
   justify-content: center;
 }
+/* Opened over the rip (z-index 100), which covers the app. */
+.sheet-backdrop.on-stage {
+  z-index: 110;
+}
 /* On its way out: the page under it takes taps again at once. */
 .sheet-backdrop.closing {
   pointer-events: none;

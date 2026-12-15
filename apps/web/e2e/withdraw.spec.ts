@@ -5,7 +5,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { apiCall, createUser, deposit, signIn } from './support/backend';
-import { expectPacks, openTab } from './support/ui';
+import { expectPacks, expectSignedOut, openTab } from './support/ui';
 
 test('withdraw a sell-back: ID check, then the amount, then it shows in activity', async ({ page, context }) => {
   const user = createUser({ tag: 'withdraw' });
@@ -31,7 +31,7 @@ test('withdraw a sell-back: ID check, then the amount, then it shows in activity
 
   // First tap: the ID check.
   await balance.getByRole('button', { name: 'Withdraw', exact: true }).click();
-  const verified = page.getByRole('alertdialog', { name: 'Withdraw' }).or(page.getByRole('dialog', { name: 'Withdraw' }));
+  const verified = page.getByRole('alertdialog', { name: 'Verify your ID' });
   await expect(verified).toContainText('You’re verified. Tap Withdraw to add your bank.');
   await verified.getByRole('button', { name: 'OK' }).click();
 
@@ -89,11 +89,126 @@ test('instant: pick it, see its fee, and the withdrawal asks for it', async ({ p
   await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Withdraw' });
   await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
-  await expect(sheet.getByTestId('withdraw-quote')).toHaveText('$2.70 transfer fee. You receive $17.30 in 1 to 5 business days.');
-  await sheet.getByRole('radio', { name: 'Instant' }).click();
-  await expect(sheet.getByTestId('withdraw-quote')).toHaveText('$3.30 transfer fee. You receive $16.70 in minutes.');
+  // Each speed shows its fee before it's picked; the summary is for the one picked.
+  await expect(sheet.getByRole('radio', { name: /1–5 days/ })).toContainText('$2.70 fee');
+  await expect(sheet.getByRole('radio', { name: /Instant/ })).toContainText('$3.30 fee');
+  const quote = sheet.getByTestId('withdraw-quote');
+  await expect(quote).toContainText('Transfer fee−$2.70');
+  await expect(quote).toContainText('You receive$17.30');
+  await expect(quote).toContainText('Arrives in 1 to 5 business days.');
+  await sheet.getByRole('radio', { name: /Instant/ }).click();
+  await expect(quote).toContainText('Transfer fee−$3.30');
+  await expect(quote).toContainText('You receive$16.70');
+  await expect(quote).toContainText('Usually there in minutes.');
   await sheet.screenshot({ path: test.info().outputPath('instant-sheet.png') });
   await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
   await expect(sheet.getByRole('status')).toHaveText('On its way. Usually there in minutes.');
   expect(asked).toEqual({ amountCents: '2000', speed: 'instant' });
+});
+
+/** Whop payouts, as in the test above: the wallet and the bank are played here. */
+async function whopWallet(page: import('@playwright/test').Page, user: ReturnType<typeof createUser>, over: Record<string, unknown> = {}) {
+  const real = await apiCall<Record<string, unknown>>(user, 'GET', '/wallet');
+  const wallet = { ...real, withdrawalsEnabled: true, kycStatus: 'verified', withdrawableCents: '5000', payoutMode: 'whop', payoutAccount: null, instantPayouts: null, ...over };
+  await page.route('**/wallet', (route) => (route.request().method() === 'GET' && route.request().resourceType() !== 'document' ? route.fulfill({ json: wallet }) : route.fallback()));
+}
+
+async function openWallet(page: import('@playwright/test').Page) {
+  await page.goto('/');
+  await expectPacks(page);
+  await openTab(page, 'Wallet');
+}
+
+test('an old sign-in is asked for again before the bank form, not after the numbers are typed', async ({ page, context }) => {
+  const user = createUser({ tag: 'bankfresh' });
+  await signIn(context, user);
+  await whopWallet(page, user);
+  await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: null, signInFirst: true } }));
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await expect(sheet).toContainText('Confirm it’s you');
+  await expect(sheet).toContainText('For your security, sign in again before you add a bank.');
+  await expect(sheet.getByRole('textbox', { name: 'Routing number' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Sign in again' }).click();
+  await expectSignedOut(page);
+});
+
+test('the bank form catches a mistyped routing number as it is typed', async ({ page, context }) => {
+  const user = createUser({ tag: 'routing' });
+  await signIn(context, user);
+  await whopWallet(page, user);
+  await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: null, signInFirst: false } }));
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await sheet.getByRole('textbox', { name: 'Routing number' }).fill('021000022');
+  await sheet.getByRole('textbox', { name: 'Account number', exact: true }).fill('000123456789');
+  await sheet.getByRole('textbox', { name: 'Confirm account number' }).fill('000123456789');
+  await expect(sheet.getByRole('alert')).toHaveText('That routing number isn’t valid.');
+  await expect(sheet.getByRole('button', { name: 'Save bank' })).toBeDisabled();
+  await sheet.getByRole('textbox', { name: 'Routing number' }).fill('021000021');
+  await expect(sheet.getByRole('button', { name: 'Save bank' })).toBeEnabled();
+});
+
+test('a balance that cannot go yet says so before any ID check or bank form', async ({ page, context }) => {
+  const user = createUser({ tag: 'nothingyet' });
+  await signIn(context, user);
+  await whopWallet(page, user, { kycStatus: 'none', withdrawableCents: '500', unplayedCents: '0' });
+  let asked = false;
+  await page.route('**/me/identity/session', (route) => {
+    asked = true;
+    return route.fallback();
+  });
+  await openWallet(page);
+  const balance = page.getByRole('region', { name: 'Balance' });
+  await expect(balance).toContainText('Withdrawals start at $10.00.');
+  await balance.getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const alert = page.getByRole('alertdialog', { name: 'Withdraw' });
+  await expect(alert).toContainText('The minimum withdrawal is $10.00.');
+  expect(asked).toBe(false);
+});
+
+test('no withdrawal goes before its fee is known: a failed quote says so and can be asked again', async ({ page, context }) => {
+  const user = createUser({ tag: 'nofee' });
+  await signIn(context, user);
+  await whopWallet(page, user, { payoutAccount: { label: 'Chase ••6789' } });
+  await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: { label: 'Chase ••6789' }, signInFirst: false } }));
+  let fail = true;
+  await page.route('**/wallet/withdrawals/quote?*', (route) =>
+    fail ? route.fulfill({ status: 503, json: { error: { code: 'PROVIDER_UNAVAILABLE', message: 'Try again' } } }) : route.fulfill({ json: { quote: { amountCents: '2000', feeCents: '270', receiveCents: '1730' } } }),
+  );
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+  await expect(sheet.getByRole('alert')).toContainText('Couldn’t get the transfer fee.');
+  await expect(sheet.getByRole('button', { name: 'Withdraw $20.00' })).toBeDisabled();
+  fail = false;
+  await sheet.getByRole('button', { name: 'Try again' }).click();
+  await expect(sheet.getByTestId('withdraw-quote')).toContainText('You receive$17.30');
+  await expect(sheet.getByRole('button', { name: 'Withdraw $20.00' })).toBeEnabled();
+});
+
+test('Whop refusing an Instant fee fails only Instant: 1–5 days still goes', async ({ page, context }) => {
+  const user = createUser({ tag: 'noinstant' });
+  await signIn(context, user);
+  await whopWallet(page, user, { payoutAccount: { label: 'Chase ••6789' }, instantPayouts: 'ready' });
+  await page.route('**/me/payout-account', (route) => route.fulfill({ json: { account: { label: 'Chase ••6789' }, signInFirst: false } }));
+  await page.route('**/wallet/withdrawals/quote?*', (route) =>
+    new URL(route.request().url()).searchParams.get('speed') === 'instant'
+      ? route.fulfill({ status: 502, json: { error: { code: 'PROVIDER_ERROR', message: 'payout_method_speed_unsupported' } } })
+      : route.fulfill({ json: { quote: { amountCents: '2000', feeCents: '270', receiveCents: '1730' } } }),
+  );
+  await openWallet(page);
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Withdraw', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Withdraw' });
+  await sheet.getByRole('textbox', { name: 'Amount' }).fill('20');
+  await expect(sheet.getByTestId('withdraw-quote')).toContainText('You receive$17.30');
+  await expect(sheet.getByRole('button', { name: 'Withdraw $20.00' })).toBeEnabled();
+  await sheet.getByRole('radio', { name: /Instant/ }).click();
+  await expect(sheet.getByRole('alert')).toContainText('Instant isn’t available right now.');
+  await expect(sheet.getByRole('button', { name: 'Withdraw $20.00' })).toBeDisabled();
+  await sheet.getByRole('radio', { name: /1–5 days/ }).click();
+  await expect(sheet.getByRole('button', { name: 'Withdraw $20.00' })).toBeEnabled();
 });

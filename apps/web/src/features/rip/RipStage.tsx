@@ -15,7 +15,7 @@ import type { ApiError } from '../../api/client';
 import type { PackSummary, Volatility } from '../../api/types';
 import { VOLATILITY_LABEL } from '../../lib/volatility';
 import { useApp } from '../../app/model';
-import { PrimaryButton, trapTab } from '../../design/components';
+import { OverlayLayer, PrimaryButton, trapTab } from '../../design/components';
 import { useBackDismiss } from '../../design/backDismiss';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
@@ -295,6 +295,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   }, [choicesOpen, keep, onClose, pull, sell, shipping, showPanel, verifying]);
 
   return (
+    // Its sheets and alerts open over it, not under it (they're drawn at the end of <body>).
+    <OverlayLayer.Provider value="stage">
     <div
       ref={rootRef}
       className={`rip${vanity ? ' rip-vanity' : ''}${wide ? ' rip-wide' : ''}${wide && showPanel ? ' rip-docked' : ''}${leaving ? ' leaving' : ''}`}
@@ -413,6 +415,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
         </>
       )}
     </div>
+    </OverlayLayer.Provider>
   );
 }
 

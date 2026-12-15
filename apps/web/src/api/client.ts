@@ -234,7 +234,14 @@ export const api = {
     (await send<{ quote: WithdrawalQuote | null }>('GET', `/wallet/withdrawals/quote?amountCents=${encodeURIComponent(amountCents)}${speed === 'instant' ? '&speed=instant' : ''}`)).quote,
   /** Ask for the ID check before the first withdrawal (people check it; the answer is pending until then). */
   startIdentityCheck: () => send<IdentitySession>('POST', '/me/identity/session', { body: {} }),
-  payoutAccount: async () => (await send<{ account: { label: string } | null }>('GET', '/me/payout-account')).account,
+  /**
+   * The bank withdrawals go to, and whether saving one now needs a fresh sign-in first (asked before
+   * the bank form, not after it). An API older than 2026-12-15 doesn't say: false.
+   */
+  payoutAccount: async () => {
+    const r = await send<{ account: { label: string } | null; signInFirst?: boolean }>('GET', '/me/payout-account');
+    return { account: r.account, signInFirst: r.signInFirst === true };
+  },
   /** Save (or replace) the bank withdrawals go to. Needs a recent sign-in (REAUTH_REQUIRED otherwise). */
   saveBank: async (bank: BankDetails) => {
     const saved = await send<{ account: { label: string }; instantPayouts?: InstantPayouts }>('PUT', '/me/payout-account/bank', { body: bank });

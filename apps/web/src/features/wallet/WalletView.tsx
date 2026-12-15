@@ -30,6 +30,8 @@ import { missingDetails, type IdentityDetail } from './identityDetails';
 import { TransactionDetailSheet, signedMoney } from './TransactionDetail';
 import { activityFilters, activitySubject, activityTitle, matchesFilter, type ActivityFilter } from '../../lib/walletActivity';
 import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
+import { nothingToWithdraw, withdrawNote } from '../../lib/withdrawals';
+import { Alert as SystemAlert } from '../../design/dialogs';
 import './wallet.css';
 
 type Icon = ComponentType<SVGProps<SVGSVGElement> & { size?: number }>;
@@ -59,7 +61,13 @@ export default function WalletView() {
   const [checkingId, setCheckingId] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [payoutAccount, setPayoutAccount] = useState<{ label: string } | null>(null);
-  const [idMessage, setIdMessage] = useState<string | null>(null);
+  const [signInFirst, setSignInFirst] = useState(false);
+  // A short answer to Withdraw or to the ID check, titled for what the player asked.
+  const [notice, setNotice] = useState<{ title: string; message: string } | null>(null);
+  const setIdMessage = (message: string) => setNotice({ title: 'Verify your ID', message });
+  const setWithdrawMessage = (message: string) => setNotice({ title: 'Withdraw', message });
+  // Whop's ID page, waiting for the player's tap: opened from a tap, a new tab is never blocked.
+  const [idPage, setIdPage] = useState<string | null>(null);
   // The ID check needs details sign-up skipped: ask for them, then run it again.
   const [details, setDetails] = useState<{ missing: IdentityDetail[] } | null>(null);
   const [selected, setSelected] = useState<WalletTransaction | null>(null);
@@ -137,14 +145,9 @@ export default function WalletView() {
   const withdrawable: Cents = wallet ? cents(wallet.withdrawableCents) : 0n;
   const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
 
-  const withdrawFooter = (() => {
-    if (!wallet) return '';
-    if (wallet.depositsEnabled === false) return 'Adding funds opens soon.';
-    if (!wallet.withdrawalsEnabled) return '';
-    const parts: string[] = [];
-    if (unplayed > 0n) parts.push(`Rip ${formatMoney(unplayed)} more to unlock withdrawals.`);
-    return parts.join(' ');
-  })();
+  const withdrawFooter = wallet
+    ? withdrawNote({ depositsEnabled: wallet.depositsEnabled !== false, withdrawalsEnabled: wallet.withdrawalsEnabled === true, withdrawable, unplayed })
+    : '';
 
   const afterIdentity = async (session: IdentitySession) => {
     switch (session.status) {
@@ -155,9 +158,11 @@ export default function WalletView() {
         setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
         break;
       default:
-        if (session.verificationUrl) openHosted(session.verificationUrl);
+        // Asked after a round trip, so the browser would block a new tab: the player taps once more.
+        if (session.verificationUrl) setIdPage(session.verificationUrl);
         else if (wallet?.kycMode === 'manual') setIdMessage('Thanks. We’ll email you to check your ID before your first withdrawal.');
-        else setIdMessage('We’re checking your ID. Usually a few minutes.');
+        // Whop is checking it, or wants a closer look (ops are alerted): either way, not "a few minutes".
+        else setIdMessage('Your ID is being reviewed. Check back here soon.');
     }
     await load();
   };
@@ -172,52 +177,57 @@ export default function WalletView() {
     }
   };
 
-  /** ID check first (once), then the bank (once), then the amount. */
-  const startWithdraw = async () => {
+  /** The ID check on its own (Profile's "Verify your ID"): whatever the balance. */
+  const verifyId = async () => {
     setCheckingId(true);
     try {
-      switch (wallet?.kycStatus ?? 'none') {
-        case 'none':
-        case 'rejected':
-          if (wallet?.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
-          else await checkIdentity();
-          return;
-        case 'pending':
-          // Not finished: Whop's page again (or, checked by hand, the email copy).
-          await checkIdentity();
-          return;
-        case 'verified':
-          break;
-      }
-      const account = await api.payoutAccount();
-      setPayoutAccount(account);
-      if (!account) {
-        // Whop payouts: the sheet asks for the bank first. Manual: we confirm it by email.
-        if (wallet?.payoutMode === 'whop') setWithdrawing(true);
-        else openHosted(await api.payoutAccountLinkURL());
-        return;
-      }
+      if (wallet?.kycStatus === 'rejected') setIdMessage('We couldn’t verify your ID. Contact support and we’ll sort it out.');
+      else if (wallet?.kycStatus === 'verified') setIdMessage('You’re verified. Tap Withdraw to add your bank.');
+      else await checkIdentity();
     } catch (e) {
       setIdMessage(message(e));
-      return;
     } finally {
       setCheckingId(false);
     }
-    if (withdrawable < 1_000n) {
-      setIdMessage(
-        unplayed > 0n
-          ? 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away.'
-          : 'The minimum withdrawal is $10.',
-      );
+  };
+
+  /**
+   * Something to withdraw first (no ID check or bank form for a balance that can't go yet), then
+   * the ID check (once), then the bank (once), then the amount.
+   */
+  const startWithdraw = async () => {
+    const nothing = nothingToWithdraw(withdrawable, unplayed);
+    if (nothing) {
+      setWithdrawMessage(nothing);
       return;
     }
-    setWithdrawing(true);
+    if (wallet?.kycStatus !== 'verified') {
+      await verifyId();
+      return;
+    }
+    setCheckingId(true);
+    try {
+      const { account, signInFirst: fresh } = await api.payoutAccount();
+      setPayoutAccount(account);
+      setSignInFirst(fresh);
+      if (!account && wallet?.payoutMode !== 'whop') {
+        // Manual payouts: we confirm the bank by email.
+        openHosted(await api.payoutAccountLinkURL());
+        return;
+      }
+      // Whop payouts with no bank yet: the sheet asks for it first.
+      setWithdrawing(true);
+    } catch (e) {
+      setWithdrawMessage(message(e));
+    } finally {
+      setCheckingId(false);
+    }
   };
 
   useEffect(() => {
     if (!verifyLink.current || !wallet) return;
     verifyLink.current = false;
-    if (wallet.withdrawalsEnabled && wallet.kycStatus !== 'verified') void startWithdraw();
+    if (wallet.withdrawalsEnabled && wallet.kycStatus !== 'verified') void verifyId();
     // Once, when the wallet first arrives.
   }, [wallet]);
 
@@ -303,6 +313,7 @@ export default function WalletView() {
             account={payoutAccount}
             payoutMode={wallet.payoutMode}
             instant={wallet.instantPayouts ?? null}
+            signInFirst={signInFirst}
           />
         </>
       )}
@@ -319,7 +330,27 @@ export default function WalletView() {
         }}
       />
       <TransactionDetailSheet tx={selected} withdrawals={wallet?.withdrawals ?? []} onClose={() => setSelected(null)} />
-      <Alert title="Withdraw" message={idMessage} onDismiss={() => setIdMessage(null)} />
+      <Alert title={notice?.title ?? ''} message={notice?.message ?? null} onDismiss={() => setNotice(null)} />
+      <SystemAlert
+        open={idPage !== null}
+        title="Verify your ID"
+        message="Whop, our payments partner, checks your ID in a new tab. Come back here when you’re done."
+        onEscape={() => setIdPage(null)}
+      >
+        <button type="button" className="alert-button" onClick={() => setIdPage(null)}>
+          Not now
+        </button>
+        <button
+          type="button"
+          className="alert-button bold"
+          onClick={() => {
+            if (idPage) openHosted(idPage);
+            setIdPage(null);
+          }}
+        >
+          Continue
+        </button>
+      </SystemAlert>
     </main>
   );
 }

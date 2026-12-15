@@ -8,6 +8,10 @@
   background: rgb(0 0 0 / 0.5);
   transition: opacity var(--dur-snappy) var(--ease-fade);
 }
+/* Over the rip and its sheets. */
+.dlg-backdrop.on-stage {
+  z-index: 120;
+}
 .dlg-bottom {
   align-items: flex-end;
   padding: 0 8px calc(var(--safe-bottom) + 8px);

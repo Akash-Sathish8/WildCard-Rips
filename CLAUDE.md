@@ -1,7 +1,8 @@
 # Rules for changing this repo
 
 `main` on GitHub is production. Deploy only from `main` with `tools/deploy/api.sh` and
-`tools/deploy/web.sh` (they refuse anything else). Never `wrangler rollback` the API: roll forward.
+`tools/deploy/web.sh` (they refuse anything else, and wait for CI to pass on the commit: on
+2026-12-15 a commit that failed CI was deployed). Never `wrangler rollback` the API: roll forward.
 
 ## Money paths: deposits, wallet pay, withdrawals, refunds, webhooks
 

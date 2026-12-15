@@ -5,7 +5,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError, api, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
+import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
 
@@ -41,6 +41,9 @@ export function useApp(): AppModel {
   return m;
 }
 
+/** The catalog's queries: the same for every viewer, so they're asked again on a change, never dropped. */
+const CATALOG_QUERIES = ['packs', 'pack', 'categories'];
+
 const phaseFor = (user: User | null): Phase => (!user ? 'signedOut' : user.onboardedAt ? 'signedIn' : 'onboarding');
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -62,10 +65,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const before = lastViewer.current;
     lastViewer.current = viewer;
     if (before === undefined || before === viewer) return;
-    const catalog = ['packs', 'pack', 'categories'];
     // Anything personal (collection, wallet, pulls) belonged to whoever was here before.
-    qc.removeQueries({ predicate: (q) => !catalog.includes(String(q.queryKey[0])) });
-    for (const key of catalog) void qc.invalidateQueries({ queryKey: [key] });
+    qc.removeQueries({ predicate: (q) => !CATALOG_QUERIES.includes(String(q.queryKey[0])) });
+    for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
   }, [viewer, phase, qc]);
 
   const clearSession = useCallback(() => {
@@ -78,6 +80,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const me = await api.me();
+      // Asked for with the wrong credentials so far (an admin's own, or the shared one): again.
+      if (setCatalogShared(me.catalogShared === true)) for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
       setUser(me.user);
       setBalanceState(cents(me.balanceCents));
       setFairness(me.fairness);
@@ -86,7 +90,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (err instanceof ApiError && err.status === 401) clearSession();
       else setPhase((p) => (p === 'launching' ? 'unreachable' : p));
     }
-  }, [clearSession]);
+  }, [clearSession, qc]);
 
   useEffect(() => {
     // A signed-in request came back 401 partway through: the session expired or was revoked.

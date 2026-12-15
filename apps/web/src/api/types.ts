@@ -345,6 +345,8 @@ export interface Me {
   user: User;
   balanceCents: CentsString;
   fairness: FairnessState;
+  /** This viewer's catalog is the signed-out one: ask for it without the cookie (edge-cached). Absent from older servers. */
+  catalogShared?: boolean;
 }
 
 /** GET /me/deletion: what deleting the account gives up. DELETE /me sends balanceCents and items back. */

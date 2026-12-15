@@ -236,6 +236,46 @@ describe('API main flow', () => {
   });
 });
 
+describe('Whose catalog is the shared one (GET /me catalogShared)', () => {
+  // The web app asks for the catalog without its cookie when this is true, and gets the edge's
+  // signed-out copy: it must be false for anyone whose catalog differs from that copy.
+  const catalogOf = async (token: string) => {
+    const headers = auth(token);
+    const [packs, cats] = await Promise.all([
+      app.inject({ method: 'GET', url: '/packs', headers }),
+      app.inject({ method: 'GET', url: '/categories', headers }),
+    ]);
+    return { packs: packs.json().packs, features: packs.json().features, categories: cats.json().categories };
+  };
+  const signedOut = async () => {
+    const [packs, cats] = await Promise.all([
+      app.inject({ method: 'GET', url: '/packs', headers: REGION }),
+      app.inject({ method: 'GET', url: '/categories', headers: REGION }),
+    ]);
+    return { packs: packs.json().packs, features: packs.json().features, categories: cats.json().categories };
+  };
+
+  it('is true for a player, whose catalog is the signed-out one', async () => {
+    const token = await signIn();
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().catalogShared).toBe(true);
+    expect(await catalogOf(token)).toEqual(await signedOut());
+  });
+
+  it('is false for an admin and for anyone with a flag of their own (a demo account, a tester)', async () => {
+    const admin = await signIn();
+    const adminId = (await app.inject({ method: 'GET', url: '/me', headers: auth(admin) })).json().user.id as string;
+    await handle.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.id, adminId));
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(admin) })).json().catalogShared).toBe(false);
+
+    const tester = await signIn();
+    const testerId = (await app.inject({ method: 'GET', url: '/me', headers: auth(tester) })).json().user.id as string;
+    await handle.db.insert(schema.featureFlagUsers).values({ flag: 'demo_account', userId: testerId, enabled: true });
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(tester) })).json().catalogShared).toBe(false);
+    // And theirs really does differ: a demo account may rip every category.
+    expect(await catalogOf(tester)).not.toEqual(await signedOut());
+  });
+});
+
 describe('Public collections', () => {
   it('shows a public collection by username, hides private ones, and never sends cost', async () => {
     const owner = await signIn();

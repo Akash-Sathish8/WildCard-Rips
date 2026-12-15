@@ -14,6 +14,8 @@ import {
   VOLATILITIES,
   fairnessStateDto,
   getActiveSeed,
+  catalogSharedFor,
+  loadViewerFlags,
   getPackDetail,
   getPullView,
   getUserCashBalance,
@@ -462,8 +464,13 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.get('/me', async (req) => {
     const user = requireUser(req);
     await demoTopUp(req);
-    const [balance, seed] = await Promise.all([getUserCashBalance(ctx.db, user.id), getActiveSeed(ctx, user.id)]);
-    return { user: await loadUserDto(ctx.db, user), balanceCents: balance.toString(), fairness: fairnessStateDto(seed) };
+    const [balance, seed, viewer] = await Promise.all([getUserCashBalance(ctx.db, user.id), getActiveSeed(ctx, user.id), loadViewerFlags(ctx.db, user.id)]);
+    return {
+      user: await loadUserDto(ctx.db, user),
+      balanceCents: balance.toString(),
+      fairness: fairnessStateDto(seed),
+      catalogShared: catalogSharedFor(viewer),
+    };
   });
 
   // What deleting the account would give up, for the confirmation. The app sends balanceCents and

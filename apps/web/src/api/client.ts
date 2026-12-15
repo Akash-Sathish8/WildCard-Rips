@@ -72,7 +72,42 @@ export function newIdempotencyKey(scope: string): string {
   return `${scope}-${crypto.randomUUID()}`;
 }
 
+/**
+ * Whether this viewer's catalog is the one a signed-out visitor sees (GET /me says so). Then the
+ * catalog is asked for without the cookie, and Cloudflare answers from its cache instead of the
+ * API: a signed-in shelf costs the API nothing (2026-12-15, launch traffic). Unknown (first visit,
+ * an older API) means with the cookie: an admin or a demo account must get their own catalog.
+ * Kept across visits, so the first shelf of a returning player is cached too.
+ */
+const CATALOG_SHARED_KEY = 'rip.catalogShared';
+let catalogShared = (() => {
+  try {
+    return localStorage.getItem(CATALOG_SHARED_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+
+/** From GET /me. True when it changed: the catalog then has to be asked for again. */
+export function setCatalogShared(shared: boolean): boolean {
+  if (shared === catalogShared) return false;
+  catalogShared = shared;
+  try {
+    localStorage.setItem(CATALOG_SHARED_KEY, shared ? '1' : '0');
+  } catch {
+    // Private mode: this visit only.
+  }
+  return true;
+}
+
+/** A read with no answer by then fails as a dropped connection (the query retries once), instead of spinning forever. */
+export const READ_TIMEOUT_MS = 15_000;
+
 interface SendOptions {
+  /** The catalog (packs, a pack, categories): the same for every viewer whose catalog is shared. */
+  catalog?: boolean;
+  /** A read that isn't behind a query's own retry: asked once more when the API is busy or the connection drops. */
+  retryBusy?: boolean;
   body?: unknown;
   idempotencyKey?: string;
   /** False for sign-in calls: a 401 there is a wrong password or code, not an expired session. */
@@ -96,7 +131,8 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
       return await sendOnce<T>(method, path, opts);
     } catch (err) {
       const busy = err instanceof ApiError && ((err.status === 503 && err.code !== 'MAINTENANCE') || err.code === 'NETWORK');
-      if (!busy || !opts.idempotencyKey || attempt >= BUSY_RETRIES || opts.signal?.aborted) throw err;
+      const retries = opts.idempotencyKey ? BUSY_RETRIES : opts.retryBusy && method === 'GET' ? 1 : 0;
+      if (!busy || attempt >= retries || opts.signal?.aborted) throw err;
       await sleep((attempt + 1) * (300 + Math.random() * 600));
     }
   }
@@ -112,21 +148,40 @@ async function sendOnce<T>(method: string, path: string, opts: SendOptions = {})
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
   if (DEV_REGION) headers['x-dev-region'] = DEV_REGION;
+  // Reads only: a write can be slow on purpose (a payout waits on Whop), and giving up on one
+  // early would only hide whether it happened. AbortSignal.any is too new for older Safari.
+  const timer = method === 'GET' ? new AbortController() : null;
+  let timedOut = false;
+  const stop = () => timer?.abort();
+  const timeout = timer
+    ? setTimeout(() => {
+        timedOut = true;
+        timer.abort();
+      }, READ_TIMEOUT_MS)
+    : undefined;
+  if (timer && opts.signal) {
+    if (opts.signal.aborted) timer.abort();
+    else opts.signal.addEventListener('abort', stop, { once: true });
+  }
   let res: Response;
+  let text: string;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      credentials: 'include',
+      credentials: opts.catalog && catalogShared ? 'omit' : 'include',
       cache: 'no-store',
-      signal: opts.signal,
+      signal: timer?.signal ?? opts.signal,
     });
+    text = await res.text();
   } catch (err) {
-    if ((err as Error).name === 'AbortError') throw err;
+    if ((err as Error).name === 'AbortError' && !timedOut) throw err;
     throw new ApiError(0, 'NETWORK', NETWORK_MESSAGE);
+  } finally {
+    clearTimeout(timeout);
+    opts.signal?.removeEventListener('abort', stop);
   }
-  const text = await res.text();
   let json: unknown = undefined;
   if (text) {
     try {
@@ -160,7 +215,8 @@ export const api = {
   logout: () => send<{ ok: true }>('POST', '/auth/logout', { body: {}, authed: false }),
 
   // Me
-  me: () => send<Me>('GET', '/me'),
+  /** Once more on a busy API: a failed first /me is the "can't connect" screen (launch traffic, 2026-12-15). */
+  me: () => send<Me>('GET', '/me', { retryBusy: true }),
   /** Sends back what the confirmation showed; the server answers BALANCE_CHANGED if it changed. */
   deleteAccount: (expected: { expectedBalanceCents: string; expectedItems: number }) =>
     send<{ ok: true; forfeitedCents: string; forfeitedItems: number }>('DELETE', '/me', { body: expected }),
@@ -179,9 +235,10 @@ export const api = {
     send<{ ok: true }>('POST', `/users/${encodeURIComponent(username)}/report`, { body: { reason, note } }),
 
   // Catalog
-  categories: () => send<{ categories: CategoryManifest[] }>('GET', '/categories'),
-  packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[]; features?: { vault?: boolean } }>('GET', '/packs'),
-  pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`),
+  categories: () => send<{ categories: CategoryManifest[] }>('GET', '/categories', { catalog: true }),
+  packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[]; features?: { vault?: boolean } }>('GET', '/packs', { catalog: true }),
+  /** Its `fairness` is null when the catalog is shared (asked without the cookie): GET /me has the player's own. */
+  pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`, { catalog: true }),
   purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null) =>
     send<{ pull: PullView; balanceCents: string; replayed: boolean }>('POST', `/packs/${packId}/purchase`, {
       // Classic goes unsent: the same request as before volatility, so older servers accept it.

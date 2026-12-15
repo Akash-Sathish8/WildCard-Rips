@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The client reads the page's address when it loads (dev parity overrides): tests have no page.
+vi.hoisted(() => {
+  (globalThis as { location?: unknown }).location ??= new URL('https://ripwildcard.com/');
+});
+
+import { ApiError, READ_TIMEOUT_MS, api, setCatalogShared } from '../src/api/client';
+import { PREFETCH_MAX, packsToPrefetch } from '../src/features/packs/prefetch';
+
+const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+/** fetch that records each request's init, and answers with `answer` (or never, until aborted). */
+function fakeFetch(answer: (() => Response) | 'never') {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fn = vi.fn((url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    if (answer !== 'never') return Promise.resolve(answer());
+    return new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+    });
+  });
+  vi.stubGlobal('fetch', fn);
+  return calls;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  setCatalogShared(false);
+});
+
+describe('the catalog asked for without the cookie', () => {
+  it('goes with the cookie until /me says the catalog is the shared one', async () => {
+    const calls = fakeFetch(() => ok({ packs: [], categories: [] }));
+    await api.packs();
+    expect(calls[0]!.init.credentials).toBe('include');
+  });
+
+  it('goes without it for packs, a pack and categories once it is shared', async () => {
+    expect(setCatalogShared(true)).toBe(true);
+    expect(setCatalogShared(true)).toBe(false);
+    const calls = fakeFetch(() => ok({ packs: [], categories: [] }));
+    await api.packs();
+    await api.pack('6f1c2c0e-58f5-4f0b-9d3a-1d2f3e4a5b6c');
+    await api.categories();
+    expect(calls.map((c) => c.init.credentials)).toEqual(['omit', 'omit', 'omit']);
+  });
+
+  it('never drops the cookie from anything personal', async () => {
+    setCatalogShared(true);
+    const calls = fakeFetch(() => ok({}));
+    await api.me();
+    await api.wallet();
+    await api.pulls(5);
+    expect(calls.map((c) => c.init.credentials)).toEqual(['include', 'include', 'include']);
+  });
+
+  it('goes back to the cookie when the viewer stops sharing it (an admin signs in)', async () => {
+    setCatalogShared(true);
+    expect(setCatalogShared(false)).toBe(true);
+    const calls = fakeFetch(() => ok({ packs: [], categories: [] }));
+    await api.packs();
+    expect(calls[0]!.init.credentials).toBe('include');
+  });
+});
+
+describe('a read that never answers', () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  it('fails as a dropped connection after the timeout', async () => {
+    fakeFetch('never');
+    const read = api.packs();
+    const result = expect(read).rejects.toMatchObject({ code: 'NETWORK', status: 0 });
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    await result;
+    await expect(read).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('is not cut short before the timeout', async () => {
+    fakeFetch('never');
+    let settled = false;
+    const read = api.me().finally(() => (settled = true));
+    read.catch(() => {});
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+  });
+
+  it("leaves a write alone: it can be slow on purpose, and giving up wouldn't say whether it happened", async () => {
+    const calls = fakeFetch('never');
+    let settled = false;
+    void api.logout().then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS * 4);
+    expect(settled).toBe(false);
+    expect(calls[0]!.init.signal ?? null).toBeNull();
+  });
+});
+
+describe('a busy API on the first /me', () => {
+  it('is asked once more, so a blip is not the "can\'t connect" screen', async () => {
+    let n = 0;
+    const calls = fakeFetch(() => (++n === 1 ? new Response(JSON.stringify({ error: { code: 'BUSY', message: 'Busy' } }), { status: 503 }) : ok({ user: null })));
+    await expect(api.me()).resolves.toEqual({ user: null });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('only once, and never for maintenance or another read', async () => {
+    const busy = () => new Response(JSON.stringify({ error: { code: 'BUSY', message: 'Busy' } }), { status: 503 });
+    let calls = fakeFetch(busy);
+    await expect(api.me()).rejects.toMatchObject({ status: 503 });
+    expect(calls).toHaveLength(2);
+    calls = fakeFetch(() => new Response(JSON.stringify({ error: { code: 'MAINTENANCE', message: 'Back soon' } }), { status: 503 }));
+    await expect(api.me()).rejects.toMatchObject({ code: 'MAINTENANCE' });
+    expect(calls).toHaveLength(1);
+    calls = fakeFetch(busy);
+    await expect(api.wallet()).rejects.toMatchObject({ status: 503 });
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe('pack pages fetched ahead', () => {
+  const shelf = Array.from({ length: 12 }, (_, i) => `p${i}`);
+
+  it('fetches the one in view and the next few, never the whole catalog', () => {
+    expect(packsToPrefetch(shelf, 0)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(packsToPrefetch(shelf, 0)).toHaveLength(PREFETCH_MAX);
+  });
+
+  it('wraps to the start from the end of a shelf', () => {
+    expect(packsToPrefetch(shelf, 10)).toEqual(['p10', 'p11', 'p0', 'p1', 'p2', 'p3']);
+  });
+
+  it('takes a short shelf whole, and an empty one or a stray index without trouble', () => {
+    expect(packsToPrefetch(['a', 'b'], 1)).toEqual(['b', 'a']);
+    expect(packsToPrefetch([], 3)).toEqual([]);
+    expect(packsToPrefetch(['a', 'b'], -1)).toEqual(['a', 'b']);
+    expect(packsToPrefetch(['a', 'b'], 9)).toEqual(['b', 'a']);
+  });
+});

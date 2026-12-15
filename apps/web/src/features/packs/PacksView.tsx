@@ -43,7 +43,7 @@ import { BottleThumb, ErrorState, NoPacks, loadMessage, rememberPackFocus, remem
 import { packColors, tierClass } from './theme';
 import { loadImage, useReducedMotion } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
-import { prefetchPackDetails } from './prefetch';
+import { packsToPrefetch, prefetchPackDetails } from './prefetch';
 import { onHome, takeHome } from '../../lib/home';
 import { SHORT_SCREEN, shelfHeight, useSmallViewportHeight } from '../../design/viewport';
 import './packs.css';
@@ -140,9 +140,6 @@ export default function PacksView() {
 
   const all = useMemo(() => packs.data?.packs ?? [], [packs.data]);
   const qc = useQueryClient();
-  // Each pack's page, fetched once the shelf has settled: opening one then draws at once instead
-  // of a black page with a spinner (12 Dec 2026 user test, speed-01).
-  useEffect(() => prefetchPackDetails(qc, all), [qc, all]);
   const tabs = useMemo(() => shelvesFor(packs.data?.categories ?? [], all), [packs.data, all]);
   // The top switch is one tab per shelf (For Him, For Her); a shelf several categories share
   // gets a category row under it (Fragrances, Makeup, Bags). The unisex Vault shelf folds into the
@@ -192,6 +189,13 @@ export default function PacksView() {
   const shelf = useMemo(() => (tab ? all.filter((p) => shelfKey(p) === tab.key) : []), [all, tab]);
   const current = shelf.find((p) => p.id === focused) ?? shelf[0] ?? null;
   const index = current ? shelf.indexOf(current) : 0;
+  // The pages of the pack in view and the next few, fetched once the shelf has settled: opening
+  // one then draws at once instead of a black page with a spinner (12 Dec 2026 user test, speed-01).
+  // The Vault's own list isn't known here: its first packs.
+  const ahead = useMemo(() => packsToPrefetch(inVault ? all : shelf, inVault ? 0 : index), [inVault, all, shelf, index]);
+  const aheadKey = ahead.map((p) => p.id).join();
+  // Keyed by the ids: a new array of the same packs asks nothing again.
+  useEffect(() => prefetchPackDetails(qc, ahead), [qc, aheadKey]);
   // For Her turns the tab to the vanity look; For Him stays the brand's dark.
   usePackLook(inVault ? undefined : shelf[0]?.palette);
   // A fading carousel must not clear the new shelf's handle when it finally unmounts.

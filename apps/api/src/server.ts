@@ -23,7 +23,7 @@ import { creditMissedDeposits } from './deposit-watch';
 import { watchSentPayouts } from './payout-watch';
 import { openDatabase, verifyLedger } from './database';
 import { opsRunner } from './ops/run';
-import { RequestMetrics, startMetricsLog } from './metrics';
+import { RequestMetrics, startMetricsLog, trafficAlerts } from './metrics';
 import { runtimeOf } from '@rip/db';
 
 const env = loadEnv();
@@ -62,7 +62,7 @@ const payouts =
   env.PAYOUTS_PROVIDER === 'whop' ? whopPayouts(whop!, dbPayoutMethodStore(ctx)) : env.PAYOUTS_PROVIDER === 'manual' ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL! }) : fakePayouts;
 
 const metrics = new RequestMetrics();
-startMetricsLog(metrics, () => runtimeOf(db).takeStats());
+startMetricsLog(metrics, () => runtimeOf(db).takeStats(), 60_000, trafficAlerts(ctx.alerts));
 
 const app = await buildApp({
   ctx,

@@ -112,6 +112,18 @@ export async function loadViewerFlags(db: DbOrTx, userId: string | null | undefi
 }
 
 /**
+ * Whether this viewer sees the same catalog (GET /packs, /packs/:id, /categories) as a signed-out
+ * visitor from the same place. A catalog differs by viewer only through ViewerFlags: an admin sees
+ * every flag on, and a feature_flag_users row (a demo account, a tester) changes what they see.
+ * The web app then asks for the catalog without its cookie, and the edge answers from its cache
+ * instead of the API (2026-12-15: every signed-in shelf view reached the one API container).
+ * Their own fairness state still comes from GET /me.
+ */
+export function catalogSharedFor(viewer: ViewerFlags): boolean {
+  return !viewer.admin && viewer.overrides.size === 0;
+}
+
+/**
  * Whether `plugin` is on for this viewer in `region` (null = unknown region: only the "*" rows
  * and the default apply). Restricted regions always win.
  */

@@ -15,6 +15,7 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import { EDGE_KEEP_SECONDS, STORED_AT_HEADER, edgeCopyState } from './edge-cache';
+import { HEALTH_DEADLINE_MS, JOBS_DEADLINE_MS, SITE_DEADLINE_MS, within } from './deadline';
 
 /** Settings passed from the Worker's vars and secrets into the container's environment. */
 const PASSTHROUGH = [
@@ -386,15 +387,17 @@ async function notifyDown(env: Env, reason: string): Promise<void> {
 }
 
 async function tick(env: Env): Promise<void> {
-  const res = await api(env).fetch(new Request('https://api/health/ready', { headers: { 'x-origin-secret': env.ORIGIN_SECRET } }));
+  const res = await within(HEALTH_DEADLINE_MS, 'api health/ready', api(env).fetch(new Request('https://api/health/ready', { headers: { 'x-origin-secret': env.ORIGIN_SECRET } })));
   if (!res.ok) throw new Error(`api health/ready answered ${res.status}`);
   await res.body?.cancel();
-  const site = await fetch('https://ripwildcard.com/', { method: 'HEAD' }).catch((err: unknown) => err);
+  const site = await fetch('https://ripwildcard.com/', { method: 'HEAD', signal: AbortSignal.timeout(SITE_DEADLINE_MS) }).catch((err: unknown) => err);
   if (!(site instanceof Response) || !site.ok) throw new Error(`ripwildcard.com answered ${site instanceof Response ? site.status : String(site)}`);
   if (env.JOB_SECRET) {
     // Answers at once; the container runs the tick in the background.
-    const jobs = await api(env).fetch(
-      new Request('https://api/internal/jobs/tick', { method: 'POST', headers: { 'x-origin-secret': env.ORIGIN_SECRET, 'x-job-secret': env.JOB_SECRET } }),
+    const jobs = await within(
+      JOBS_DEADLINE_MS,
+      'jobs/tick',
+      api(env).fetch(new Request('https://api/internal/jobs/tick', { method: 'POST', headers: { 'x-origin-secret': env.ORIGIN_SECRET, 'x-job-secret': env.JOB_SECRET } })),
     );
     await jobs.body?.cancel();
     if (jobs.status !== 202) throw new Error(`jobs/tick answered ${jobs.status}`);

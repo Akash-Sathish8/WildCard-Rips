@@ -531,6 +531,26 @@ export interface WhopPayout {
   net_amount?: string | number | null;
   failure?: { code?: string | null; message?: string | null } | null;
   metadata?: Record<string, unknown> | null;
+  /** Free text we send (`Wildcard withdrawal <id>`), echoed on every read. */
+  notes?: string | null;
+  /** How it was made: `api` (by a key, ours), `dashboard` or `automatic` (by the account's owner or Whop). */
+  source?: string | null;
+}
+
+/** What every payout we send carries in `notes` (at most 255 characters; this is 56). */
+export const payoutNote = (withdrawalId: string): string => `Wildcard withdrawal ${withdrawalId}`;
+const NOTE_ID = /^Wildcard withdrawal ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/**
+ * The withdrawal a payout was sent for, or null when it names none. From our own account it is in
+ * metadata; from a player's sub-account Whop refuses metadata (a 400, 2026-12-15, though its docs list
+ * the field), so there it is read from notes.
+ */
+export function payoutWithdrawalId(p: Pick<WhopPayout, 'metadata' | 'notes'> | null | undefined): string | null {
+  const m = p?.metadata?.withdrawal_id;
+  if (typeof m === 'string' && m) return m;
+  const n = typeof p?.notes === 'string' ? NOTE_ID.exec(p.notes.trim()) : null;
+  return n ? n[1]!.toLowerCase() : null;
 }
 
 /** Whop's payout statuses as what they mean for the withdrawal. One it adds later is 'unknown' until this list learns it. */
@@ -556,7 +576,7 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
   if (!p || typeof p.id !== 'string' || !p.id || typeof p.status !== 'string' || !p.status) return null;
   const detail = typeof p.status_detail === 'string' && p.status_detail && p.status_detail !== p.status ? ` (${p.status_detail})` : '';
   const failure = [p.failure?.code, p.failure?.message].filter((v): v is string => typeof v === 'string' && v !== '').join(': ');
-  const withdrawalId = p.metadata?.withdrawal_id;
+  const withdrawalId = payoutWithdrawalId(p);
   return {
     reference: p.id,
     phase: WHOP_PAYOUT_PHASE[p.status] ?? 'unknown',
@@ -567,7 +587,7 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
     traceCode: typeof p.trace_code === 'string' && p.trace_code ? p.trace_code : null,
     receiveCents: centsFromDecimal(p.net_amount),
     failure: failure ? failure.slice(0, 300) : null,
-    withdrawalId: typeof withdrawalId === 'string' ? withdrawalId : null,
+    withdrawalId,
   };
 }
 
@@ -632,11 +652,16 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     });
 
   /**
-   * The payout Whop already has for a withdrawal, or null (we send the withdrawal id as metadata, and
-   * Whop echoes metadata on every read). Looks through every payout on the account it was sent from
-   * (ours, or the player's sub-account) since the withdrawal was asked for, less 10 minutes of clock
-   * skew, newest first. Not filtered by payout method: Whop's filter wants a pytk_ id and an unknown
-   * id matches nothing. Throws when it can't see them all: "none found" must mean none.
+   * The payout Whop already has for a withdrawal, or null. We name the withdrawal in metadata (our
+   * account) and in notes (both; the only place on a sub-account, where Whop refuses metadata), and
+   * Whop echoes both on every read. Looks through every payout on the account it was sent from (ours,
+   * or the player's sub-account) since the withdrawal was asked for, less 10 minutes of clock skew,
+   * newest first. Not filtered by payout method: Whop's filter wants a pytk_ id and an unknown id
+   * matches nothing. Throws when it can't see them all: "none found" must mean none.
+   *
+   * On a sub-account, a payout made by a key (`source` api, or not said) that names no withdrawal is
+   * one we can't rule out as this one (Whop dropped the note?): it throws rather than send a second.
+   * One the player made themselves on Whop (`dashboard`, `automatic`) is theirs and passed over.
    */
   const earlierPayout = async (withdrawalId: string, createdAt?: Date, accountId: string = cfg.accountId): Promise<WhopPayout | null> => {
     const since = new Date((createdAt ?? new Date(Date.now() - 30 * 86_400_000)).getTime() - 10 * 60_000).toISOString();
@@ -648,8 +673,16 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       ).catch((err: unknown) => {
         throw new Error(`could not list earlier Whop payouts: ${err instanceof Error ? err.message : String(err)}`);
       });
-      const found = (listed.data ?? []).find((p) => p.metadata?.withdrawal_id === withdrawalId);
+      const found = (listed.data ?? []).find((p) => payoutWithdrawalId(p) === withdrawalId);
       if (found) return found;
+      if (accountId !== cfg.accountId) {
+        const unplaced = (listed.data ?? []).find((p) => payoutWithdrawalId(p) === null && (p.source === 'api' || p.source == null));
+        if (unplaced) {
+          throw new Error(
+            `payout ${unplaced.id ?? '(no id)'} on the player's Whop sub-account ${accountId} names no withdrawal (notes ${JSON.stringify(unplaced.notes ?? null)}): cannot rule out that it is withdrawal ${withdrawalId}'s, so nothing is sent (ops: check Whop)`,
+          );
+        }
+      }
       if (!listed.page_info?.has_next_page) return null;
       after = listed.page_info.end_cursor ?? null;
       if (!after) throw new Error('Whop says there are more payouts but gave no cursor: cannot rule out an earlier payout (ops: check Whop)');
@@ -866,11 +899,14 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       // Reversed too: a payout found on a retry that has already come back is no payout.
       return { reference: po.id, state: whopPayoutState(po) ?? undefined, refused: po.status === 'failed' || po.status === 'denied' || po.status === 'canceled' || po.status === 'reversed' };
     };
-    const refuse = async (why: string): Promise<never> => {
+    const refuse = async (why: string, earlier = false): Promise<never> => {
+      // Whop's words, kept before the money moves: the transfer back can take a while (Robby's,
+      // 2026-12-15), and the try that finishes it only knows that a transfer back exists.
+      if (!earlier) await p.onRefusing?.(why);
       // The money is in the sub-account: back to ours first, then refused (which refunds the player).
       const back = await bringBack(withdrawalId, userId, source, amount, createdAt);
       await p.onReturned?.(back);
-      throw new PayoutRefused(why);
+      throw new PayoutRefused(why, earlier);
     };
 
     // 1. A payout already there (an earlier attempt that crashed or timed out after Whop took it).
@@ -880,8 +916,9 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       if (s.refused) return refuse(`payout ${s.reference} is ${earlier.status}`);
       return { reference: s.reference, state: s.state };
     }
-    // An earlier attempt was refused and its money already came back: the refusal stands.
-    if (p.transferId && (await earlierTransfer('back', withdrawalId, source, cfg.accountId, createdAt))) return refuse('the payout was refused earlier');
+    // An earlier attempt was refused and its money already came back: the refusal stands (that
+    // attempt recorded Whop's words through onRefusing).
+    if (p.transferId && (await earlierTransfer('back', withdrawalId, source, cfg.accountId, createdAt))) return refuse('an earlier try was refused', true);
 
     // 2. The money into the sub-account, once.
     let out: WhopTransfer | null = p.transferId ? await call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(p.transferId)}`) : await earlierTransfer('out', withdrawalId, cfg.accountId, source, createdAt);
@@ -925,7 +962,9 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       if (!q.quote_token) throw new Error('Whop returned no payout quote');
       paid = await call<WhopPayout>('POST', '/payouts', {
         idempotencyKey: `withdrawal:${withdrawalId}:${sha256(q.quote_token)}`,
-        body: { ...payout, quote_token: q.quote_token, metadata: { withdrawal_id: withdrawalId, user_id: userId }, notes: `Wildcard withdrawal ${withdrawalId}` },
+        // No metadata: from a sub-account Whop answers 400 "Metadata is not supported on this payout"
+        // (2026-12-15). The withdrawal is named in notes, which earlierPayout reads.
+        body: { ...payout, quote_token: q.quote_token, notes: payoutNote(withdrawalId) },
       });
     } catch (err) {
       if (err instanceof WhopError) {
@@ -1020,7 +1059,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
             ...payout,
             quote_token: q.quote_token,
             metadata: { withdrawal_id: withdrawalId, user_id: userId },
-            notes: `Wildcard withdrawal ${withdrawalId}`,
+            notes: payoutNote(withdrawalId),
           },
         });
         return settle(paid);

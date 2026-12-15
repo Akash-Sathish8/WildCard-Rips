@@ -20,7 +20,7 @@ import { buildApp } from '../src/app';
 import { moneyInSubAccount, payWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED } from '../src/payouts';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
 import { dbWhopKycStore, whopKyc } from '../src/kyc';
-import { dbPayoutMethodStore, venmoHandle, venmoLabel, whopPayouts, type WhopConfig } from '../src/whop';
+import { dbPayoutMethodStore, payoutNote, payoutWithdrawalId, venmoHandle, venmoLabel, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -52,11 +52,11 @@ const OURS = 'biz_ours';
 const QUOTE_TOKEN = `qt_${'k'.repeat(631)}`;
 /** As Whop lists them on a sub-account, 2026-12-15 (trimmed to the ones that matter, same fields). */
 const SUB_METHODS = [
-  { id: 'podst_std', name: 'Bank Transfer - Standard', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (a: number) => 2.5 },
-  { id: 'podst_nextday', name: 'Bank Transfer - Next Day', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (a: number) => 2.5 },
+  { id: 'podst_std', name: 'Bank Transfer - Standard', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (_a: number) => 2.5 },
+  { id: 'podst_nextday', name: 'Bank Transfer - Next Day', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (_a: number) => 2.5 },
   { id: 'podst_instant', name: 'Bank Transfer - Instant', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: false, supports_instant_delivery: true, supports_plaid: true, fee: null },
   { id: 'podst_paypal', name: 'PayPal', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: false, fee: (a: number) => a * 0.05 + 2.5 },
-  { id: 'podst_wire', name: 'Bank Wire', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (a: number) => 23 },
+  { id: 'podst_wire', name: 'Bank Wire', delivery_type: 'bank_deposit', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: false, supports_plaid: true, fee: (_a: number) => 23 },
   { id: 'podst_venmo', name: 'Venmo', delivery_type: 'mobile_wallet', category: null, rail: null, supports_standard_delivery: true, supports_instant_delivery: true, supports_plaid: false, fee: (a: number) => a * 0.05 + 2.5 },
 ];
 const VENMO_FIELDS = [
@@ -65,7 +65,7 @@ const VENMO_FIELDS = [
 ];
 
 type Transfer = { id: string; status: string; amount: { amount: string; currency: string } | null; fee: null; origin: { id: string }; destination: { id: string }; metadata: Record<string, unknown>; created_at: string; failure_code: string | null; failure_reason: string | null; idem: string; cents: number };
-type Payout = { id: string; account: string; status: string; status_detail: string | null; amount: number; net_amount: number; metadata: Record<string, unknown>; created_at: string; estimated_arrival: string | null; failure: unknown };
+type Payout = { id: string; account: string; status: string; status_detail: string | null; amount: number; net_amount: number; metadata: Record<string, unknown>; notes: string | null; source: 'api' | 'dashboard'; created_at: string; estimated_arrival: string | null; failure: unknown };
 
 const whop = {
   /** Settled USD per account, in cents. */
@@ -86,6 +86,8 @@ const whop = {
   holdArrivals: false,
   /** Transfers back to us answer 500 (Whop down for that call). */
   returnsDown: false,
+  /** Transfers back to us are created `processing` (reviewed), as Robby's was on 2026-12-15. */
+  returnsProcessing: false,
   /** The next payout from a sub-account is refused for good (400). */
   refusePayout: false,
   /** The next POST /payouts never answers (a timeout after Whop took it). */
@@ -210,7 +212,7 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     if (bal(body.origin_id) < c) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
     const t: Transfer = {
       id: `ctt_${randomBytes(6).toString('hex')}`,
-      status: whop.transferOutcome,
+      status: whop.returnsProcessing && body.destination_id === OURS ? 'processing' : whop.transferOutcome,
       amount: null,
       fee: null,
       origin: { id: body.origin_id },
@@ -254,6 +256,10 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     if (body.quote_token !== QUOTE_TOKEN) return err(400, 'invalid_request', 'Invalid payout quote', 'invalid_payout_quote');
     if (!m || m.account !== body.account_id) return err(404, 'not_found', 'Payout method not found');
     if (m.account !== OURS && body.platform_covers_fees !== false) return err(400, 'bad_request', 'platform_covers_fees must match the quote');
+    // Real Whop, 2026-12-15 (Robby's $11 to Wells Fargo): metadata on a payout from a sub-account is a
+    // 400 with no code, though its docs list the field. From our own account it is taken.
+    if (m.account !== OURS && body.metadata !== undefined) return err(400, 'bad_request', 'Metadata is not supported on this payout.');
+    if (body.notes !== undefined && body.notes !== null && (typeof body.notes !== 'string' || body.notes.length > 255)) return err(400, 'bad_request', 'Notes must be at most 255 characters');
     const c = cents(body.amount);
     if (c < 1000) return err(400, 'invalid_request', 'Amount is below the minimum of $10.00 for this payout method', 'amount_below_minimum');
     if (whop.refusePayout) {
@@ -263,7 +269,7 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     if (bal(body.account_id) < c) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
     whop.balances.set(body.account_id, bal(body.account_id) - c);
     const fee = SUB_METHODS.find((s) => s.id === m.supported)?.fee?.(c / 100) ?? 2.5;
-    const po: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: body.account_id, status: 'requested', status_detail: 'awaiting_provider_acceptance', amount: c / 100, net_amount: Math.round((c / 100 - fee) * 100) / 100, metadata: body.metadata, created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
+    const po: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: body.account_id, status: 'requested', status_detail: 'awaiting_provider_acceptance', amount: c / 100, net_amount: Math.round((c / 100 - fee) * 100) / 100, metadata: body.metadata ?? {}, notes: body.notes ?? null, source: 'api', created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
     whop.payouts.set(po.id, po);
     if (whop.payoutHangsUp) {
       whop.payoutHangsUp = false;
@@ -347,7 +353,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   whop.balances.set(OURS, 1_000_000);
-  Object.assign(whop, { holdArrivals: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
+  Object.assign(whop, { holdArrivals: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
   alerts.length = 0;
   resetPayoutWatch();
 });
@@ -402,7 +408,8 @@ async function addVenmo(token: string, handle: string) {
 /** Lets a sender that crashed mid-send be retried now (its claim would expire in ten minutes). */
 const unclaim = (id: string) => handle.db.update(schema.withdrawals).set({ payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
 const transfersOf = (withdrawalId: string) => [...whop.transfers.values()].filter((t) => t.metadata.withdrawal_id === withdrawalId);
-const payoutsOf = (withdrawalId: string) => [...whop.payouts.values()].filter((p) => p.metadata.withdrawal_id === withdrawalId);
+// Whop echoes notes on every read: what a payout from a sub-account is known by (it refuses metadata there).
+const payoutsOf = (withdrawalId: string) => [...whop.payouts.values()].filter((p) => p.metadata.withdrawal_id === withdrawalId || p.notes === `Wildcard withdrawal ${withdrawalId}`);
 const ledgerOk = async () => expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
 
 // ---------------------------------------------------------------------------
@@ -777,5 +784,100 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     expect(await retryWithdrawalPayouts(later, whopPayouts(cfg, dbPayoutMethodStore(ctx)), quiet)).toBe(1);
     expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutMethod: 'whop_own' });
     expect(bal(sub)).toBe(0);
+  });
+
+  it('a payout from the sub-account carries no metadata (Whop refuses it there) and names the withdrawal in its notes', async () => {
+    const { token, userId, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const id = (await withdraw(token, '1100')).json().withdrawal.id;
+    expect(await rowOf(id)).toMatchObject({ status: 'paid' });
+    const [po] = payoutsOf(id);
+    expect(po).toMatchObject({ account: sub, metadata: {}, notes: `Wildcard withdrawal ${id}`, source: 'api' });
+    expect(payoutWithdrawalId(po)).toBe(id);
+    // The transfers keep their metadata: Whop takes it there (both legs, live, 2026-12-15).
+    expect(transfersOf(id)[0]!.metadata).toMatchObject({ withdrawal_id: id, user_id: userId, leg: 'out' });
+    await ledgerOk();
+  });
+
+  it('a refusal whose money comes back slowly keeps Whop\'s own words, not "refused earlier" (Robby, 2026-12-15)', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const before = await balanceOf(token);
+    whop.refusePayout = true;
+    whop.returnsProcessing = true;
+    const id = (await withdraw(token, '1100')).json().withdrawal.id;
+    // Refused; the transfer back is still in review: not refunded yet (it would be paid twice).
+    expect(await rowOf(id)).toMatchObject({ status: 'requested' });
+    expect(await balanceOf(token)).toBe(before - 1100n);
+    const back = transfersOf(id).find((t) => t.metadata.leg === 'back')!;
+    // The transfer back carries exactly what the live one did (nothing new for Whop to refuse).
+    expect(back).toMatchObject({ status: 'processing' });
+    expect(Object.keys(back.metadata).sort()).toEqual(['leg', 'user_id', 'withdrawal_id']);
+
+    // Whop settles it; the next tick finds the transfer back and rejects in Whop's words.
+    settleTransfer(back);
+    whop.returnsProcessing = false;
+    alerts.length = 0;
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('rejected');
+    expect(await balanceOf(token)).toBe(before);
+    expect(bal(sub)).toBe(0);
+    const refused = alerts.find((a) => a.code === 'WITHDRAWAL_PAYOUT_REFUSED') as { data?: { reason?: string } } | undefined;
+    expect(refused?.data?.reason).toContain('This payout method is no longer valid');
+    const audit = await handle.db.select().from(schema.auditLog).where(eq(schema.auditLog.entityId, id));
+    expect(audit.find((a) => a.action === 'withdrawal.rejected')?.reason).toContain('This payout method is no longer valid');
+    expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out', 'back']);
+    expect(payoutsOf(id)).toEqual([]);
+    await ledgerOk();
+  });
+
+  it('a payout on the sub-account that names no withdrawal stops the send (it could be this one); one the player made on Whop does not', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    whop.holdArrivals = true;
+    const id = (await withdraw(token, '1000')).json().withdrawal.id;
+    releasePending(sub);
+    const before = await balanceOf(token);
+    const stray = (source: 'api' | 'dashboard') => {
+      const po = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: sub, status: 'processing', status_detail: null, amount: 10, net_amount: 7.5, metadata: {}, notes: null, source, created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
+      whop.payouts.set(po.id, po);
+      return po.id;
+    };
+
+    // Made by a key, naming nothing (Whop dropped the note?): could be ours. Nothing sent, nothing refunded, ops hear.
+    const unknown = stray('api');
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).not.toBe('paid');
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', reference: null });
+    expect(payoutsOf(id)).toEqual([]);
+    expect(await balanceOf(token)).toBe(before);
+    expect(bal(sub)).toBe(1000);
+    expect(alerts.map((a) => a.code)).toContain('WITHDRAWAL_PAYOUT_ERROR');
+
+    // Ops find it was the player's own (moved by hand on Whop): it goes once that payout is no longer in the way.
+    whop.payouts.delete(unknown);
+    stray('dashboard');
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
+    expect(payoutsOf(id)).toHaveLength(1);
+    expect(bal(sub)).toBe(0);
+    await ledgerOk();
+  });
+});
+
+describe('payoutWithdrawalId', () => {
+  const id = randomUUID();
+  it('reads metadata (our account) or our note (a sub-account), nothing else', () => {
+    expect(payoutNote(id)).toBe(`Wildcard withdrawal ${id}`);
+    expect(payoutNote(id).length).toBeLessThanOrEqual(255);
+    expect(payoutWithdrawalId({ metadata: { withdrawal_id: id } })).toBe(id);
+    expect(payoutWithdrawalId({ metadata: {}, notes: payoutNote(id) })).toBe(id);
+    expect(payoutWithdrawalId({ notes: ` ${payoutNote(id.toUpperCase())} ` })).toBe(id);
+    expect(payoutWithdrawalId({ notes: `${payoutNote(id)}: returned` })).toBeNull();
+    expect(payoutWithdrawalId({ notes: 'Wildcard withdrawal 1a9de6e4' })).toBeNull();
+    expect(payoutWithdrawalId({ notes: null, metadata: null })).toBeNull();
+    expect(payoutWithdrawalId(null)).toBeNull();
   });
 });

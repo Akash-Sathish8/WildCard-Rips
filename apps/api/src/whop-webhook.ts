@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { reverseDeposit, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment, isOwnRefund } from './deposit-credit';
-import { centsFromDecimal, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
+import { centsFromDecimal, payoutWithdrawalId, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
 import { applyPayoutState } from './payout-watch';
 import { recordKycResult, type KycProvider } from './kyc';
 import type { EmailSender } from './providers';
@@ -172,7 +172,8 @@ export async function handleWhopEvent(
     // Where the payout is now: on its way (with its arrival date), arrived, or bounced (the money
     // goes back to the player). The jobs tick reads the same from Whop for a webhook that never
     // comes; both go through applyPayoutState (payout-watch.ts).
-    const withdrawalId = uuidOrNull(d.metadata?.withdrawal_id);
+    // Named in metadata (our account) or notes (a player's sub-account, where Whop refuses metadata).
+    const withdrawalId = uuidOrNull(payoutWithdrawalId(d as WhopPayout));
     if (!withdrawalId) return;
     const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
     if (!w) return;

@@ -16,9 +16,9 @@
  * The ID check before the first withdrawal is separate (KYC_PROVIDER, kyc.ts).
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, eq, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
+import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, writeAudit, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
 import { recordPayoutSent } from './payout-watch';
 
 export interface PayoutAccount {
@@ -107,8 +107,33 @@ export interface PayoutState {
   withdrawalId: string | null;
 }
 
-/** The provider refused this payout for good (bad bank details, denied): the withdrawal is rejected and refunded. */
-export class PayoutRefused extends Error {}
+/**
+ * The provider refused this payout for good (bad bank details, denied): the withdrawal is rejected and
+ * refunded. `earlier`: refused on an earlier try, whose words onRefusing recorded (the message is ours).
+ */
+export class PayoutRefused extends Error {
+  constructor(
+    message: string,
+    readonly earlier = false,
+  ) {
+    super(message);
+  }
+}
+
+/** The audit entry onRefusing writes: the provider's words for a refusal, before its money comes back. */
+const PAYOUT_REFUSED_AUDIT = 'withdrawal.payout_refused';
+
+/** The provider's words for the last refusal of a withdrawal's payout (onRefusing), or null. */
+async function refusedBefore(ctx: CoreContext, withdrawalId: string): Promise<string | null> {
+  const [row] = await ctx.db
+    .select({ reason: schema.auditLog.reason })
+    .from(schema.auditLog)
+    .where(and(eq(schema.auditLog.entityType, 'withdrawal'), eq(schema.auditLog.entityId, withdrawalId), eq(schema.auditLog.action, PAYOUT_REFUSED_AUDIT)))
+    .orderBy(desc(schema.auditLog.id))
+    .limit(1);
+  return row?.reason ?? null;
+}
+
 /** The payout can't go out yet (our Whop balance hasn't settled enough): stays in progress, retried. */
 export class PayoutWaiting extends Error {}
 
@@ -146,6 +171,8 @@ export interface PayoutsProvider {
     transferId?: string | null;
     onTransfer?: (transferId: string) => Promise<void>;
     onReturned?: (transferId: string) => Promise<void>;
+    /** The provider refused the payout, in its words: called before the money is brought back. */
+    onRefusing?: (why: string) => Promise<void>;
     /**
      * Recorded before a transfer is asked for (TRANSFER_STARTED): from then until it's known whether
      * one was made, the withdrawal counts as having money in the sub-account and can't be refunded.
@@ -346,6 +373,11 @@ async function sendClaimed(
           await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: transferId }).where(eq(schema.withdrawals.id, w.id));
           w.payoutReturnTransferId = transferId;
         },
+        // Never in the money's way: a failed write only loses the words (the WHOP_REFUSED alert has them too).
+        onRefusing: (why) =>
+          writeAudit(ctx.db, { actor, action: PAYOUT_REFUSED_AUDIT, entityType: 'withdrawal', entityId: w.id, reason: why.slice(0, 500) }).catch((err: unknown) =>
+            log.error({ err, withdrawalId: w.id }, 'could not record why the payout was refused'),
+          ),
         onTransferStarting: async () => {
           await ctx.db.update(schema.withdrawals).set({ payoutTransferId: TRANSFER_STARTED }).where(eq(schema.withdrawals.id, w.id));
           w.payoutTransferId = TRANSFER_STARTED;
@@ -363,6 +395,8 @@ async function sendClaimed(
       return 'paid';
     } catch (err) {
       if (err instanceof PayoutRefused) {
+        // Refused on an earlier try (its money took a while to come back): that try's words, not ours.
+        const why = err.earlier ? ((await refusedBefore(ctx, w.id).catch(() => null)) ?? err.message) : err.message;
         // Never refund while the money sits in the player's sub-account (the provider brings it back
         // before refusing; this is the second lock on that door). Read fresh: the record is the truth.
         const [fresh] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
@@ -372,13 +406,13 @@ async function sendClaimed(
           await alertPayoutError(ctx, payouts, w, stuck);
           return 'unknown';
         }
-        await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${err.message}`.slice(0, 500), { duringSend: true });
+        await rejectWithdrawal(ctx, actor, w.id, `${payouts.name} refused the payout: ${why}`.slice(0, 500), { duringSend: true });
         failing.delete(w.id);
         await ctx.alerts.send({
           severity: 'warning',
           code: 'WITHDRAWAL_PAYOUT_REFUSED',
           message: `${payouts.name} refused withdrawal ${w.id}; it was rejected and the money is back in the balance`,
-          data: { withdrawalId: w.id, userId: w.userId, reason: err.message },
+          data: { withdrawalId: w.id, userId: w.userId, reason: why },
         });
         return 'rejected';
       }

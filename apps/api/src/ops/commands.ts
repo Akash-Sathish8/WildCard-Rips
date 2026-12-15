@@ -123,7 +123,7 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, payWithdrawal, WHOP_PAYOUT_METHODS } from '../payouts';
+import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, payWithdrawal, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits } from '../deposit-watch';
@@ -196,8 +196,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
   const assertNotSentAlready = async (id: string, why: string) => {
     const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
     if (!w || w.status !== 'requested' || !(WHOP_PAYOUT_METHODS as readonly string[]).includes(w.payoutMethod ?? '')) return;
-    assertMoneyNotInSubAccount(w, why);
     const payouts = payoutsProvider();
+    // A transfer whose answer was lost: ask Whop whether it was made before anything else (throws when it can't tell).
+    await settleStartedTransfer(ctx, payouts, w);
+    assertMoneyNotInSubAccount(w, why);
     if (!payouts.findPayout) return;
     const sent = await payouts.findPayout({ withdrawalId: w.id, createdAt: w.createdAt, source: w.payoutSource });
     if (sent && sent.phase !== 'bounced') {
@@ -711,6 +713,17 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
       if (!w) throw new Error('No such withdrawal');
       if (!moneyInSubAccount(w)) throw new Error(`Nothing to record: ${w.payoutTransferId ? `already back (${w.payoutReturnTransferId})` : 'no money was moved to a sub-account'}`);
+      // Checked at Whop: a typo or a transfer that failed would unlock a refund that pays twice.
+      const payouts = payoutsProvider();
+      if (!payouts.transferState) throw new Error(`Payouts are ${payouts.name}: there is no transfer to check`);
+      const t = await payouts.transferState(transferId);
+      const wrong = [
+        t.status !== 'succeeded' && `it is ${t.status}, not succeeded`,
+        t.origin !== w.payoutSource && `it came from ${t.origin ?? 'nowhere'}, not the player's sub-account ${w.payoutSource}`,
+        t.destination !== whopConfigFromEnv(env)?.accountId && `it went to ${t.destination ?? 'nowhere'}, not our account`,
+        t.amountCents !== w.amountCents && `it moved ${t.amountCents === null ? 'an unknown amount' : usd(t.amountCents)}, not ${usd(w.amountCents)}`,
+      ].filter(Boolean);
+      if (wrong.length) throw new Error(`Not recorded: Whop's transfer ${transferId} ${wrong.join('; ')}.`);
       await db.update(schema.withdrawals).set({ payoutReturnTransferId: transferId }).where(eq(schema.withdrawals.id, id));
       io.out(`Withdrawal ${id}: the money is recorded as back in our Whop balance (${transferId}). Now wd:reject or wd:return it if it isn't going out.`);
     },
@@ -725,7 +738,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async 'wd:return'(args) {
       need(args, 2, 'wd:return <id> <reason...>');
       const [row] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
-      if (row) assertMoneyNotInSubAccount(row, 'returning the money to the balance would pay the player twice');
+      if (row) {
+        await settleStartedTransfer(ctx, payoutsProvider(), row);
+        assertMoneyNotInSubAccount(row, 'returning the money to the balance would pay the player twice');
+      }
       const w = await reversePaidWithdrawal(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
       io.out(`Withdrawal ${w.id} returned; ${usd(w.amountCents)} back in the balance (forfeited to revenue if the account was deleted).`);
     },

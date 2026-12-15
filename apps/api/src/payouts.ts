@@ -43,7 +43,7 @@ export interface OwnPayoutMethods {
    * Whether the provider lets us move money to and from players' own accounts right now (Whop: our
    * key's payout:transfer_funds and payout:transfer:read). Not offered to players until it does.
    */
-  available(): Promise<boolean>;
+  available(source?: string): Promise<boolean>;
   /** A Plaid Link token for the player's sub-account: Plaid opens on our page with it. */
   plaidLinkToken(p: { userId: string; source: string }): Promise<string>;
   /** Save the bank the player linked in Plaid (Plaid's one-time public token). */
@@ -146,7 +146,12 @@ export interface PayoutsProvider {
     transferId?: string | null;
     onTransfer?: (transferId: string) => Promise<void>;
     onReturned?: (transferId: string) => Promise<void>;
-    /** The recorded transfer failed (Whop: final, nothing moved): forget it before PayoutRefused. */
+    /**
+     * Recorded before a transfer is asked for (TRANSFER_STARTED): from then until it's known whether
+     * one was made, the withdrawal counts as having money in the sub-account and can't be refunded.
+     */
+    onTransferStarting?: () => Promise<void>;
+    /** No transfer was made, or it failed (Whop: final, nothing moved): forget it. */
     onTransferFailed?: () => Promise<void>;
   }): Promise<{ reference: string; state?: PayoutState }>;
   /**
@@ -155,6 +160,13 @@ export interface PayoutsProvider {
    * isn't back yet (the sub-account doesn't hold it) or the transfer fails: nothing is refunded then.
    */
   reclaim?(p: { withdrawalId: string; userId: string; source: string; amount: Cents }): Promise<string>;
+  /**
+   * The transfer the provider made into the player's sub-account for a withdrawal, or null when it
+   * made none. Throws when it can't tell. Settles a TRANSFER_STARTED marker.
+   */
+  findTransfer?(p: { withdrawalId: string; source: string; createdAt?: Date }): Promise<string | null>;
+  /** A transfer as the provider has it (ops check one before recording it as the money's way back). */
+  transferState?(id: string): Promise<{ status: string; origin: string | null; destination: string | null; amountCents: Cents | null }>;
   /**
    * Where a payout this provider accepted is now, read from the provider. Null: `reference` isn't one
    * of its payouts (a transfer ops recorded by hand). Absent: the provider keeps no record to ask.
@@ -202,6 +214,12 @@ export function manualPayouts(opts: { supportEmail: string }): PayoutsProvider {
     },
   };
 }
+
+/**
+ * withdrawals.payout_transfer_id while a transfer into the sub-account is being asked for, before
+ * the provider's id is known (a crash or a lost answer leaves it): resolved with findTransfer.
+ */
+export const TRANSFER_STARTED = 'started';
 
 /** Withdrawals the API pays itself through Whop: to a recipient of ours, or from the player's sub-account. */
 export const WHOP_PAYOUT_METHODS = ['whop_bank', 'whop_own'] as const;
@@ -288,6 +306,9 @@ async function sendClaimed(
     // until ops release the hold (user:release) or reject the withdrawal (wd:reject).
     const hold = await holdStateOf(ctx.db, w.userId);
     if (!hold || hold.blockedAt || hold.paymentsHoldAt || hold.deletedAt) {
+      // A transfer into the sub-account was being asked for when the last try ended: find out
+      // whether Whop made it, so the record says where the money is (until then it can't be refunded).
+      await settleStartedTransfer(ctx, payouts, w).catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not tell whether a transfer to the sub-account was made; it stays unrefundable'));
       // Sent before the hold landed, but never recorded here (the provider accepted it, then our
       // record failed)? Then it is paid, hold or not: say so, or it sits "requested" for good and
       // rejecting it would pay the player twice.
@@ -313,7 +334,8 @@ async function sendClaimed(
         amount: w.amountCents,
         account,
         createdAt: w.createdAt,
-        transferId: w.payoutTransferId,
+        // The provider's id only: a TRANSFER_STARTED marker means "look it up".
+        transferId: w.payoutTransferId === TRANSFER_STARTED ? null : w.payoutTransferId,
         // Recorded the moment the money moves, before the payout is asked for: from then on the
         // withdrawal can't be refunded until the money is back (moneyInSubAccount).
         onTransfer: async (transferId) => {
@@ -323,6 +345,10 @@ async function sendClaimed(
         onReturned: async (transferId) => {
           await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: transferId }).where(eq(schema.withdrawals.id, w.id));
           w.payoutReturnTransferId = transferId;
+        },
+        onTransferStarting: async () => {
+          await ctx.db.update(schema.withdrawals).set({ payoutTransferId: TRANSFER_STARTED }).where(eq(schema.withdrawals.id, w.id));
+          w.payoutTransferId = TRANSFER_STARTED;
         },
         onTransferFailed: async () => {
           await ctx.db.update(schema.withdrawals).set({ payoutTransferId: null }).where(eq(schema.withdrawals.id, w.id));
@@ -358,7 +384,12 @@ async function sendClaimed(
       }
       if (err instanceof PayoutWaiting) {
         log.info({ withdrawalId: w.id, reason: err.message }, 'payout waiting for funds; the next tick retries it');
-        lastWhy.set(w.id, `waiting on ${payouts.name} (${err.message.slice(0, 200)}): it goes out on its own once ${payouts.name} can pay it; top its balance up to send it now`);
+        lastWhy.set(
+          w.id,
+          w.payoutMethod === 'whop_own'
+            ? `waiting on ${payouts.name} (${err.message.slice(0, 200)}): it goes out on its own once the transfer to the player's sub-account settles`
+            : `waiting on ${payouts.name} (${err.message.slice(0, 200)}): it goes out on its own once ${payouts.name} can pay it; top its balance up to send it now`,
+        );
         return 'retry';
       }
       log.error({ err, withdrawalId: w.id }, 'payout failed; the claim expires and a later tick retries it');
@@ -366,6 +397,21 @@ async function sendClaimed(
       return 'unknown';
     }
   }
+}
+
+/**
+ * A withdrawal left with TRANSFER_STARTED (a crash or a lost answer while the transfer was asked
+ * for): record the transfer the provider made, or clear the marker when it made none. Throws when
+ * the provider can't tell; the marker then stays, and the withdrawal stays unrefundable.
+ */
+export async function settleStartedTransfer(ctx: CoreContext, payouts: PayoutsProvider, w: { id: string; payoutTransferId: string | null; payoutSource: string | null; createdAt: Date }): Promise<void> {
+  if (w.payoutTransferId !== TRANSFER_STARTED || !w.payoutSource || !payouts.findTransfer) return;
+  const found = await payouts.findTransfer({ withdrawalId: w.id, source: w.payoutSource, createdAt: w.createdAt });
+  await ctx.db
+    .update(schema.withdrawals)
+    .set({ payoutTransferId: found })
+    .where(and(eq(schema.withdrawals.id, w.id), eq(schema.withdrawals.payoutTransferId, TRANSFER_STARTED)));
+  w.payoutTransferId = found;
 }
 
 /** A payout that keeps erroring tells ops again this often. */

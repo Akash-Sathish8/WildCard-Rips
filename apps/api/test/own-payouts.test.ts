@@ -15,9 +15,9 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, setKycStatus, type CoreContext } from '@rip/core';
+import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, holdUser, intakeItem, rejectWithdrawal, setKycStatus, type CoreContext } from '@rip/core';
 import { buildApp } from '../src/app';
-import { moneyInSubAccount, payWithdrawal, retryWithdrawalPayouts } from '../src/payouts';
+import { moneyInSubAccount, payWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED } from '../src/payouts';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
 import { dbWhopKycStore, whopKyc } from '../src/kyc';
 import { dbPayoutMethodStore, venmoHandle, venmoLabel, whopPayouts, type WhopConfig } from '../src/whop';
@@ -567,11 +567,11 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     whop.transferHangsUp = true;
     const res = await withdraw(token, '1200');
     const id = res.json().withdrawal.id;
-    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: null });
+    // Marked before it was asked for: unrefundable until it's known whether Whop made it.
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: TRANSFER_STARTED });
+    expect(moneyInSubAccount(await rowOf(id))).toBe(true);
     expect(transfersOf(id)).toHaveLength(1);
     expect(bal(sub)).toBe(1200);
-    // While it's there, ops can't refund it by hand.
-    expect(moneyInSubAccount({ ...(await rowOf(id)), payoutTransferId: transfersOf(id)[0]!.id })).toBe(true);
 
     // The next try finds that transfer (by its metadata), records it, and then Whop takes the payout but the answer is lost.
     whop.payoutHangsUp = true;
@@ -590,6 +590,47 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     expect(bal(OURS)).toBe(ours - 1200);
     expect(bal(sub)).toBe(0);
     await ledgerOk();
+  });
+
+  it('a transfer whose answer was lost, then a hold: Whop is asked, the transfer recorded, and nothing refunded', async () => {
+    const { token, userId, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    whop.transferHangsUp = true;
+    const id = (await withdraw(token, '1000')).json().withdrawal.id;
+    expect((await rowOf(id)).payoutTransferId).toBe(TRANSFER_STARTED);
+    // A chargeback or ops hold lands before the next try.
+    await holdUser(ctx, { type: 'system', name: 'test' }, userId, 'chargeback');
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('skipped');
+    // The hold path asked Whop: the transfer is on the record, so the money can't be refunded too.
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: transfersOf(id)[0]!.id });
+    expect(moneyInSubAccount(await rowOf(id))).toBe(true);
+    expect(payoutsOf(id)).toEqual([]);
+
+    // And when Whop made none (the request never reached it), the marker clears: refundable.
+    const other = await verifiedPlayer();
+    await linkPlaid(other.token, other.sub);
+    const before = await balanceOf(other.token);
+    whop.transfersAllowed = false; // refused outright, 403: nothing made
+    const w2 = (await withdraw(other.token, '1000')).json().withdrawal.id;
+    expect((await rowOf(w2)).payoutTransferId).toBeNull();
+    await unclaim(w2);
+    await rejectWithdrawal(ctx, { type: 'system', name: 'test' }, w2, 'test');
+    expect(await balanceOf(other.token)).toBe(before);
+  });
+
+  it('one withdrawal to the player\'s own account at a time; a retry of the same request is not a second', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    whop.transfersAllowed = false;
+    const idem = key();
+    const first = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': idem }), payload: { amountCents: '1000' } });
+    expect(first.json().withdrawal.status).toBe('requested');
+    const again = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': idem }), payload: { amountCents: '1000' } });
+    expect(again.json().withdrawal.id).toBe(first.json().withdrawal.id);
+    const second = await withdraw(token, '1000');
+    expect(second.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Your last withdrawal is still going out. Try again in a few minutes.' });
   });
 
   it('a transfer still processing waits; one Whop fails moved nothing, so the withdrawal is refunded', async () => {
@@ -706,13 +747,21 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutReturnTransferId: null });
     expect(await balanceOf(token)).toBe(before);
 
-    // It's back in the sub-account: the tick moves it to ours, then refunds the player.
+    // It's back in the sub-account, and the transfer to ours is still processing: quiet, no refund yet.
     whop.balances.set(sub, bal(sub) + 2000);
+    alerts.length = 0;
+    whop.transferOutcome = 'processing';
+    await watchSentPayouts(at(2.5), payouts, quiet, { all: true });
+    expect(alerts.map((a) => a.code)).toEqual([]);
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutReturnTransferId: null });
+    settleTransfer(transfersOf(id).find((t) => t.metadata.leg === 'back')!);
+    whop.transferOutcome = 'succeeded';
+    // Settled: the tick records it and refunds the player.
     const ours = bal(OURS);
     expect(await watchSentPayouts(at(3), payouts, quiet, { all: true })).toMatchObject({ bounced: 1 });
     expect(await rowOf(id)).toMatchObject({ status: 'returned', payoutReturnTransferId: expect.stringMatching(/^ctt_/) });
     expect(await balanceOf(token)).toBe(before + 2000n);
-    expect(bal(OURS)).toBe(ours + 2000);
+    expect(bal(OURS)).toBe(ours);
     expect(bal(sub)).toBe(0);
     await ledgerOk();
   });

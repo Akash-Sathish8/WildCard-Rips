@@ -429,7 +429,7 @@ function ChooseDestination({
           </p>
         )}
         {options.includes('bank') && (
-          <button type="button" className="wd-manual" disabled={linking} onClick={() => onPick('bank')}>
+          <button type="button" className="wd-manual" onClick={() => onPick('bank')}>
             Enter account and routing number
           </button>
         )}

@@ -469,12 +469,17 @@ type SupportedMethod = {
 type WhopTransfer = {
   id?: string;
   status?: 'processing' | 'succeeded' | 'failed' | string;
-  amount?: Money;
+  amount?: Money | string | number;
+  origin?: { id?: string } | null;
+  destination?: { id?: string } | null;
   fee?: Money;
   metadata?: Record<string, unknown> | null;
   failure_code?: string | null;
   failure_reason?: string | null;
 };
+/** What a transfer credited, in cents: Whop documents `{ amount: "10.00" }`; a bare decimal is read too. */
+const transferCents = (t: WhopTransfer): Cents | null => centsFromDecimal(typeof t.amount === 'object' && t.amount !== null ? t.amount.amount : t.amount);
+
 /** out: our balance → the player's sub-account. back: the sub-account → ours (the payout didn't go). */
 type TransferLeg = 'out' | 'back';
 
@@ -729,6 +734,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     if (back.status === 'failed') {
       throw new Error(`the transfer back from the player's Whop sub-account ${source} failed (${back.id}: ${[back.failure_code, back.failure_reason].filter(Boolean).join(': ') || 'no reason given'}): ops must move it back by hand`);
     }
+    // Most settle in seconds; a few are reviewed for hours. Waiting, not an error.
+    if (back.status === 'processing') throw new PayoutWaiting(`the transfer back from the player's Whop sub-account ${source} is processing (${back.id})`);
     throw new Error(`the transfer back from the player's Whop sub-account ${source} is ${back.status ?? 'in an unknown state'} (${back.id}): asked again next tick`);
   };
 
@@ -790,19 +797,25 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
 
   // Asked of Whop, not assumed: until our key may move money between balances, a withdrawal to
   // the player's own account could never be paid. Cached: an hour once granted, five minutes until.
-  let transfersGranted: { ok: boolean; at: number } | null = null;
+  // Both ways: ours (the transfer in) and the player's sub-account (the transfer back).
+  const transfersGranted = new Map<string, { ok: boolean; at: number }>();
+  const granted = async (resource: string): Promise<boolean> => {
+    const t = Date.now();
+    const known = transfersGranted.get(resource);
+    if (known && t - known.at < (known.ok ? 3_600_000 : 300_000)) return known.ok;
+    const needed = ['payout:transfer_funds', 'payout:transfer:read'];
+    const ok = await call<{ data?: { action?: string; granted?: boolean }[] }>('GET', `/permissions?resource_id=${encodeURIComponent(resource)}&actions=${needed.join(',')}`).then(
+      (r) => needed.every((a) => r.data?.some((x) => x.action === a && x.granted === true)),
+      // Refused or unanswered: whopClient has already told ops. Not offered meanwhile.
+      () => false,
+    );
+    if (transfersGranted.size > 10_000) transfersGranted.clear();
+    transfersGranted.set(resource, { ok, at: t });
+    return ok;
+  };
   const ownMethods: OwnPayoutMethods = {
-    async available() {
-      const t = Date.now();
-      if (transfersGranted && t - transfersGranted.at < (transfersGranted.ok ? 3_600_000 : 300_000)) return transfersGranted.ok;
-      const needed = ['payout:transfer_funds', 'payout:transfer:read'];
-      const ok = await call<{ data?: { action?: string; granted?: boolean }[] }>('GET', `/permissions?resource_id=${acct}&actions=${needed.join(',')}`).then(
-        (r) => needed.every((a) => r.data?.some((x) => x.action === a && x.granted === true)),
-        // Refused or unanswered: whopClient has already told ops. Not offered meanwhile.
-        () => false,
-      );
-      transfersGranted = { ok, at: t };
-      return ok;
+    async available(source) {
+      return (await granted(cfg.accountId)) && (source ? await granted(source) : true);
     },
     async plaidLinkToken({ source }) {
       // Not in Whop's API reference: what Whop's own withdraw element calls (2026-12-15), with our key.
@@ -850,7 +863,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     const { withdrawalId, userId, amount, account, createdAt } = p;
     const settle = (po: WhopPayout) => {
       if (!po.id) throw new Error('Whop returned no payout');
-      return { reference: po.id, state: whopPayoutState(po) ?? undefined, refused: po.status === 'failed' || po.status === 'denied' || po.status === 'canceled' };
+      // Reversed too: a payout found on a retry that has already come back is no payout.
+      return { reference: po.id, state: whopPayoutState(po) ?? undefined, refused: po.status === 'failed' || po.status === 'denied' || po.status === 'canceled' || po.status === 'reversed' };
     };
     const refuse = async (why: string): Promise<never> => {
       // The money is in the sub-account: back to ours first, then refused (which refunds the player).
@@ -874,7 +888,16 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     if (!out) {
       const available = await availableCents().catch(() => null);
       if (available !== null && available < amount) throw new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`);
-      out = await moveMoney('out', withdrawalId, userId, cfg.accountId, source, amount);
+      // Marked first: if the answer is lost, the withdrawal can't be refunded until it's known
+      // whether Whop made the transfer (findTransfer).
+      await p.onTransferStarting?.();
+      try {
+        out = await moveMoney('out', withdrawalId, userId, cfg.accountId, source, amount);
+      } catch (err) {
+        // Refused outright (a 4xx: Whop made nothing): nothing moved, so the marker goes.
+        if (err instanceof WhopError && err.permanent) await p.onTransferFailed?.();
+        throw err;
+      }
     }
     if (!out.id) throw new Error('Whop returned no transfer');
     if (out.id !== p.transferId) await p.onTransfer?.(out.id);
@@ -885,7 +908,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       throw new PayoutRefused(`the transfer to the player's Whop sub-account failed (${out.id}: ${[out.failure_code, out.failure_reason].filter(Boolean).join(': ') || 'no reason given'})`);
     }
     if (out.status !== 'succeeded') throw new PayoutWaiting(`the transfer to the player's Whop sub-account is ${out.status ?? 'in an unknown state'} (${out.id})`);
-    const credited = centsFromDecimal(out.amount?.amount);
+    const credited = transferCents(out);
     if (credited !== amount) {
       throw new Error(`the transfer ${out.id} put ${credited ?? 'an unknown amount'}c in the player's Whop sub-account, not ${amount}c: not paid out (ops: check Whop)`);
     }
@@ -1024,6 +1047,17 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
 
     async reclaim({ withdrawalId, userId, source, amount }) {
       return bringBack(withdrawalId, userId, source, amount);
+    },
+
+    async findTransfer({ withdrawalId, source, createdAt }) {
+      const t = await earlierTransfer('out', withdrawalId, cfg.accountId, source, createdAt);
+      // A failed one moved nothing.
+      return t?.id && t.status !== 'failed' ? t.id : null;
+    },
+
+    async transferState(id) {
+      const t = await call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(id)}`);
+      return { status: t.status ?? 'unknown', origin: t.origin?.id ?? null, destination: t.destination?.id ?? null, amountCents: transferCents(t) };
     },
 
     async payoutState(reference) {

@@ -24,7 +24,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, gt, inArray, isNull, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
-import { WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
+import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 
 /** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
 const UNTRACKED = 'untracked';
@@ -48,6 +48,9 @@ const unknownTold = new Set<string>();
 /** A bounced payout whose money isn't back from the sub-account yet tells ops again this often. */
 const RETURN_STUCK_EVERY_MS = 6 * 60 * 60_000;
 const returnStuckTold = new Map<string, number>();
+/** When a bounced payout's money was first seen still on its way back (a transfer back processing): quiet this long. */
+const returnWaitingSince = new Map<string, number>();
+const RETURN_WAIT_QUIET_MS = 2 * 60 * 60_000;
 
 const day = (d: Date): string => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
 
@@ -112,8 +115,18 @@ export async function applyPayoutState(
         await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: back }).where(eq(schema.withdrawals.id, w.id));
         w = { ...w, payoutReturnTransferId: back };
         returnStuckTold.delete(w.id);
+        returnWaitingSince.delete(w.id);
       } catch (err) {
         await record();
+        // On its way back (a transfer back still processing): quiet for a while, then it's stuck.
+        if (err instanceof PayoutWaiting) {
+          const since = returnWaitingSince.get(w.id) ?? ctx.now().getTime();
+          returnWaitingSince.set(w.id, since);
+          if (ctx.now().getTime() - since < RETURN_WAIT_QUIET_MS) {
+            log.info({ withdrawalId: w.id, reason: err.message }, 'bounced payout: the money is on its way back from the sub-account');
+            return 'ignored';
+          }
+        }
         const why = (err instanceof Error ? err.message : String(err)).slice(0, 300);
         log.error({ err, withdrawalId: w.id }, 'bounced payout: could not bring the money back from the sub-account; not refunded');
         const t = ctx.now().getTime();
@@ -286,4 +299,5 @@ export function resetPayoutWatch(): void {
   lateTold.clear();
   unknownTold.clear();
   returnStuckTold.clear();
+  returnWaitingSince.clear();
 }

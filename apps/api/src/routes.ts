@@ -188,6 +188,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     'POST /wallet/withdrawals',
     'POST /me/identity/session',
     'PUT /me/payout-account/bank',
+    'POST /me/payout-account/plaid/token',
+    'PUT /me/payout-account/plaid',
+    'PUT /me/payout-account/venmo',
     'POST /me/payout-account/link',
     'GET /wallet/withdrawals/quote',
     'POST /wallet/deposit',
@@ -204,7 +207,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Plaid and Venmo need the player's own Whop sub-account, verified by Whop's ID check (an ID
   // checked by hand leaves it unverified, and Whop won't pay out of it).
   const payoutOptionsFor = async (user: UserRow): Promise<('plaid' | 'venmo' | 'bank')[]> =>
-    deps.payoutLinking && payouts.ownMethods && user.kycStatus === 'verified' && user.whopAccountId && user.kycReference && (await payouts.ownMethods.available())
+    deps.payoutLinking && payouts.ownMethods && user.kycStatus === 'verified' && user.whopAccountId && user.kycReference && (await payouts.ownMethods.available(user.whopAccountId))
       ? ['plaid', 'venmo', 'bank']
       : ['bank'];
   const accountDto = (a: PayoutAccount) => ({ label: a.label, kind: a.kind ?? 'bank' });
@@ -817,7 +820,21 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     standardOnly(req.body.speed);
     // Venmo and linked banks have Whop's minimum (Venmo: $10): refused here, before any money moves,
     // never as a payout Whop turns down after the money reached the player's sub-account.
-    if (payouts.auto && account?.source && payouts.quote) await payouts.quote({ amount: BigInt(req.body.amountCents), account });
+    if (payouts.auto && account?.source && payouts.quote) {
+      // One at a time to the player's own account: the sub-account's balance is one pool, and each
+      // withdrawal's money must be told apart in it (a refusal or a bounce brings back exactly its own).
+      const [open] = await ctx.db
+        .select({ id: schema.withdrawals.id })
+        .from(schema.withdrawals)
+        .where(and(eq(schema.withdrawals.userId, user.id), eq(schema.withdrawals.status, 'requested'), eq(schema.withdrawals.payoutMethod, 'whop_own')))
+        .limit(1);
+      // A retry of the request that made it is its replay, not a second one.
+      const replay = open
+        ? (await ctx.db.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(and(eq(schema.withdrawals.userId, user.id), eq(schema.withdrawals.idempotencyKey, idempotencyKey(req)))).limit(1)).length > 0
+        : false;
+      if (open && !replay) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again in a few minutes.');
+      await payouts.quote({ amount: BigInt(req.body.amountCents), account });
+    }
     const { withdrawal } = await requestWithdrawal(ctx, {
       userId: user.id,
       amountCents: BigInt(req.body.amountCents),

@@ -27,6 +27,7 @@ import {
 import type { PackSummary } from '../../api/types';
 import { ChevronLeft, ChevronRight } from '../../design/icons';
 import { cents, formatMoney } from '../../lib/money';
+import { useReducedMotion } from '../../art/images';
 import { smallViewportHeight } from '../../design/viewport';
 import { springState } from '../vault/curves';
 
@@ -158,11 +159,11 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
 
   /** Spring from where the row is (with velocity `v0`, slots/s) to pack `i`. */
   const settle = useCallback(
-    (i: number, v0 = 0) => {
+    (i: number, v0 = 0, instant = false) => {
       const to = Math.max(0, Math.min(last, i));
       target.current = to;
       stop();
-      if (reduceMotion) {
+      if (reduceMotion || instant) {
         pos.current = to;
         heading.current = false;
         paintRef.current();
@@ -212,7 +213,7 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
   const rubber = useCallback((p: number) => (p < 0 ? p * 0.35 : p > last ? last + (p - last) * 0.35 : p), [last]);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || slot <= 0) return;
+    if (!e.isPrimary || e.button !== 0 || slot <= 0) return;
     heading.current = false;
     drag.current = { id: e.pointerId, x0: e.clientX, p0: pos.current, dragging: false, samples: [] };
     dragged.current = false;
@@ -240,8 +241,9 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
   };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const g = drag.current;
+    if (!g || g.id !== e.pointerId) return;
     drag.current = null;
-    if (!g || g.id !== e.pointerId || !g.dragging) return;
+    if (!g.dragging) return;
     const s = g.samples;
     const v = s.length > 1 ? (s[s.length - 1]!.p - s[0]!.p) / Math.max(0.016, (s[s.length - 1]!.t - s[0]!.t) / 1000) : 0;
     settle(Math.round(pos.current + v * PROJECT), v);
@@ -280,8 +282,8 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
     },
   }));
 
-  const go = (i: number) => {
-    settle(i);
+  const go = (i: number, instant = false) => {
+    settle(i, 0, instant);
     frame.current?.querySelectorAll<HTMLButtonElement>('.pk-box-btn')[Math.max(0, Math.min(last, i))]?.focus({ preventScroll: true });
   };
   // Arrows step; Home and End go to the first and last pack (desktop-09).
@@ -289,7 +291,7 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
     const to = ({ ArrowLeft: target.current - 1, ArrowRight: target.current + 1, Home: 0, End: last } as Record<string, number>)[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    go(to);
+    go(to, true);
   };
 
   return (
@@ -351,16 +353,4 @@ export function DeskCarousel({ packs, focused, onFocus, onOpen, Box, apiRef, fit
       )}
     </div>
   );
-}
-
-function useReducedMotion(): boolean {
-  const query = '(prefers-reduced-motion: reduce)';
-  const [reduce, setReduce] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const m = window.matchMedia(query);
-    const on = () => setReduce(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return reduce;
 }

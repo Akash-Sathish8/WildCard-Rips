@@ -14,7 +14,7 @@ import { useApp } from '../../app/model';
 import { MIN_WITHDRAWAL, cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
 import { BankIcon } from './icons';
 import { openHosted } from './ui';
-import { Alert } from '../profile/DeleteAccount';
+import { Alert } from '../../design/dialogs';
 import type { BankDetails, InstantPayouts, PayoutSpeed, WithdrawalQuote } from '../../api/types';
 import { withdrawalExpected } from '../../lib/withdrawals';
 import './wallet.css';

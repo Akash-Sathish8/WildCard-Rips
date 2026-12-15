@@ -606,14 +606,12 @@
 @media (prefers-reduced-motion: reduce) {
   .btn,
   .pressable,
-  .glass-btn,
-  .chip {
+  .glass-btn {
     transition-property: background-color, box-shadow, color;
   }
   .btn:active:not(:disabled),
   .pressable:active,
-  .glass-btn:active:not(:disabled),
-  .chip:active {
+  .glass-btn:active:not(:disabled) {
     transform: none;
   }
 }
@@ -646,8 +644,10 @@
     background-color var(--dur-press) var(--ease-press),
     color var(--dur-press) var(--ease-press);
 }
-.chip:active {
-  transform: scale(0.96);
+@media (prefers-reduced-motion: no-preference) {
+  .chip:active {
+    transform: scale(0.97);
+  }
 }
 /* 44px to tap, 32px to see. */
 .chip::after {
@@ -662,6 +662,28 @@
 .chip:focus-visible {
   outline: 2px solid var(--positive);
   outline-offset: 2px;
+}
+
+.chip-divider {
+  flex: none;
+  align-self: center;
+  margin-inline: 6px 2px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.chip[data-muted] {
+  color: var(--text-tertiary);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.chip[data-muted][aria-checked='true'] {
+  color: var(--text-primary);
+  background: var(--surface-raised);
 }
 
 /* Minimal pass: status badges drop the brand green. */

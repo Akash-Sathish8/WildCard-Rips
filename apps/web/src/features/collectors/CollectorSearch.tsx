@@ -8,6 +8,7 @@ import { api } from '../../api/client';
 import type { PublicCollection, ReportReason } from '../../api/types';
 import { useApp } from '../../app/model';
 import { GlassButton, PrimaryButton, Sheet, SheetBar, usePresence } from '../../design/components';
+import { ActionSheet } from '../../design/dialogs';
 import { cents, formatMoney } from '../../lib/money';
 import { normalizeUsername, usernameProblem } from '../../lib/rules';
 import { useStableCallback } from '../collection/chrome';
@@ -116,7 +117,7 @@ function PublicCollectionView({
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen);
-  const reportSheet = usePresence(reporting);
+  const more = useRef<HTMLButtonElement>(null);
   const [reported, setReported] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
@@ -187,6 +188,7 @@ function PublicCollectionView({
               <GlassButton
                 icon
                 className="cx-glass-wide"
+                ref={more}
                 aria-label="More"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
@@ -197,13 +199,15 @@ function PublicCollectionView({
               {menu.present && (
                 <>
                   {menuOpen && <div className="cx-menu-scrim" onClick={() => setMenuOpen(false)} />}
-                  <div className={`cx-menu${menu.leaving ? ' leaving' : ''}`} role="menu" inert={menu.leaving || undefined} onAnimationEnd={menu.onAnimationEnd}>
+                  <div className={`cx-menu${menu.leaving ? ' leaving' : ''}`} role="menu" inert={menu.leaving || undefined} onTransitionEnd={menu.onTransitionEnd}>
                     <button
                       type="button"
                       role="menuitem"
                       className="cx-menu-item"
                       autoFocus
                       onClick={() => {
+                        // The menu item disappears. Give focus back to its trigger after Cancel.
+                        more.current?.focus({ preventScroll: true });
                         setMenuOpen(false);
                         setReporting(true);
                       }}
@@ -271,28 +275,13 @@ function PublicCollectionView({
         </div>
       )}
 
-      {reportSheet.present && (
-        <div
-          className={`cx-action-sheet-backdrop${reportSheet.leaving ? ' leaving' : ''}`}
-          inert={reportSheet.leaving || undefined}
-          onClick={() => setReporting(false)}
-          onAnimationEnd={reportSheet.onAnimationEnd}
-        >
-          <div className="cx-action-sheet" role="dialog" aria-modal="true" aria-label={`Report @${username}?`} onClick={(e) => e.stopPropagation()}>
-            <div className="cx-action-sheet-group">
-              <p className="cx-action-sheet-title">Report @{username}?</p>
-              {REPORT_REASONS.map(({ reason, label }, i) => (
-                <button key={reason} type="button" className="cx-action-sheet-item" autoFocus={i === 0} onClick={() => void report(reason)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="cx-action-sheet-item cx-action-sheet-cancel" onClick={() => setReporting(false)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
+      <ActionSheet open={reporting} onCancel={() => setReporting(false)} title={`Report @${username}?`}>
+        {REPORT_REASONS.map(({ reason, label }) => (
+          <button key={reason} type="button" className="action-sheet-button" onClick={() => void report(reason)}>
+            {label}
+          </button>
+        ))}
+      </ActionSheet>
     </div>
   );
 }

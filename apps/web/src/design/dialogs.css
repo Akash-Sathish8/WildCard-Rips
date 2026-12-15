@@ -1,0 +1,150 @@
+/* System action sheet (confirmationDialog on iPhone) and alert. */
+.dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.5);
+  transition: opacity var(--dur-snappy) var(--ease-fade);
+}
+.dlg-bottom {
+  align-items: flex-end;
+  padding: 0 8px calc(var(--safe-bottom) + 8px);
+}
+.dlg-center {
+  align-items: center;
+  padding: 24px;
+}
+.action-sheet {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.action-sheet-group,
+.action-sheet-cancel,
+.alert {
+  background: var(--surface);
+  border-radius: 26px;
+  overflow: hidden;
+}
+.action-sheet-head {
+  padding: 16px 20px 14px;
+  text-align: center;
+  box-shadow: inset 0 -1px 0 var(--hairline-strong);
+}
+.action-sheet-title,
+.alert-title {
+  margin: 0 0 4px;
+  font-size: var(--text-footnote);
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.action-sheet-msg {
+  margin: 0;
+  font-size: var(--text-footnote);
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+.action-sheet-button,
+.action-sheet-cancel {
+  display: block;
+  width: 100%;
+  min-height: 56px;
+  font-size: var(--text-body);
+  line-height: 22px;
+  color: var(--text-primary);
+}
+.action-sheet-cancel {
+  font-weight: 600;
+}
+.action-sheet-button.destructive {
+  color: #ff4245;
+}
+.action-sheet-button:active,
+.action-sheet-cancel:active,
+.alert-button:active {
+  background: var(--surface-pressed);
+}
+.alert {
+  width: 100%;
+  max-width: 300px;
+  padding: 20px 20px 16px;
+  text-align: center;
+}
+.alert-title {
+  font-size: var(--text-headline);
+  line-height: 22px;
+  color: var(--text-primary);
+}
+.alert-msg {
+  margin: 0 0 16px;
+  font-size: var(--text-footnote);
+  line-height: 18px;
+  color: var(--text-primary);
+}
+.alert-buttons {
+  display: flex;
+  gap: 8px;
+}
+.alert-button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  font-size: var(--text-body);
+  color: var(--text-primary);
+}
+.alert-button.bold {
+  font-weight: 600;
+}
+
+.action-sheet-button + .action-sheet-button {
+  box-shadow: inset 0 1px 0 var(--hairline-strong);
+}
+@media (min-width: 768px) {
+  .dlg-bottom {
+    align-items: center;
+    padding: 24px;
+  }
+  .action-sheet {
+    max-width: 320px;
+  }
+}
+
+/* Interruptible in both directions. The dim owns the lifetime of the whole dialog. */
+.dlg-backdrop.leaving {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--dur-fade);
+}
+@starting-style {
+  .dlg-backdrop {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .action-sheet,
+  .alert {
+    --away: scale(0.97);
+    transition: transform var(--dur-snappy) var(--ease-press);
+  }
+  @media (max-width: 767px) {
+    .action-sheet {
+      --away: translateY(calc(100% + var(--safe-bottom) + 8px));
+    }
+  }
+  .dlg-backdrop.leaving :is(.action-sheet, .alert) {
+    transform: var(--away);
+    transition: transform var(--dur-fade) var(--ease-drawer);
+  }
+  @starting-style {
+    .action-sheet,
+    .alert {
+      transform: var(--away);
+    }
+  }
+}

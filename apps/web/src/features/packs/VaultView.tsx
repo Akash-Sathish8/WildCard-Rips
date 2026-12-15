@@ -4,22 +4,27 @@
  * section alone, the same rows at the same size, at the top. No For Him / For Her filter (Akash,
  * 13 Dec 2026). Dark brand look. Behind the `vault` feature flag (GET /packs -> features).
  */
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import type { CategoryManifest, PackSummary } from '../../api/types';
+import { ChipRow } from '../../design/components';
 import { PackBox, prewarmPackFace } from '../../art/PackBox';
 import { cents, formatMoney } from '../../lib/money';
 import { navTransition } from '../../lib/navTransition';
 import './vault-view.css';
 
-
 /**
  * The category picked in the Vault, kept while the player opens a pack and comes back. Opening the
- * Vault from its tab always starts on All (Akash, 2026-12-13): PacksView calls resetVaultCategory.
+ * Vault from its tab always starts on All (Akash, 2026-12-13): PacksView resets the selection in place.
  */
 let vaultCategory = 'all';
-export function resetVaultCategory() {
-  vaultCategory = 'all';
+export function useVaultCategory() {
+  const [category, setCategory] = useState(() => vaultCategory);
+  const pick = (id: string) => {
+    vaultCategory = id;
+    setCategory(id);
+  };
+  return [category, pick] as const;
 }
 
 const SHELF_ORDER: Record<string, number> = { him: 0, her: 1 };
@@ -109,9 +114,28 @@ export function prewarmVault(categories: readonly CategoryManifest[], packs: rea
   };
 }
 
-export function VaultView({ packs, categories }: { packs: PackSummary[]; categories: CategoryManifest[] }) {
+/** Remember shelves temporarily filtered out without keeping their canvases mounted. */
+function VaultRow({ id, positions, children }: { id: string; positions: Map<string, number>; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = ref.current!;
+    const left = positions.get(id);
+    if (left) row.scrollLeft = left;
+    return () => {
+      positions.set(id, row.scrollLeft);
+    };
+  }, [id, positions]);
+  return <div className="vv-row" ref={ref}>{children}</div>;
+}
+
+export function VaultView({ packs, categories, category, onCategoryChange }: {
+  packs: PackSummary[];
+  categories: CategoryManifest[];
+  category: string;
+  onCategoryChange: (id: string) => void;
+}) {
   const navigate = useNavigate();
-  const [category, setCategory] = useState(() => vaultCategory);
+  const [positions] = useState(() => new Map<string, number>());
   const sections = useMemo(() => vaultSections(categories, packs), [categories, packs]);
   const open = sections.filter((s) => !s.soon);
   const soon = sections.filter((s) => s.soon);
@@ -119,15 +143,11 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
   const picked = category === 'all' ? null : (sections.find((s) => s.category.id === category) ?? null);
   const go = (p: PackSummary) => navTransition('push', () => navigate(`/packs/${p.slug}`));
 
-  const pickCategory = (id: string) => {
-    vaultCategory = id;
-    setCategory(id);
-  };
-  const chip = (id: string, label: string, isSoon = false) => (
-    <button key={id} type="button" role="radio" aria-checked={(picked?.category.id ?? 'all') === id} className="vv-chip" data-soon={isSoon || undefined} onClick={() => pickCategory(id)}>
-      {label}
-    </button>
-  );
+  const options = [
+    { id: 'all', label: 'All' },
+    ...open.map(({ category: c }) => ({ id: c.id, label: c.displayName })),
+    ...soon.map(({ category: c }, i) => ({ id: c.id, label: c.displayName, muted: true, divider: i === 0 ? 'Soon' : undefined })),
+  ];
   const card = (p: PackSummary, c: CategoryManifest, isSoon: boolean, showShelf: boolean) => {
     const shelf = showShelf && (p.shelf === 'him' || p.shelf === 'her') ? p.shelfLabel : null;
     return (
@@ -164,7 +184,9 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
       {shelfRows(all).map((row) => (
         <div key={row.label ?? 'all'} className="vv-shelf">
           {row.label ? <h3 className="vv-subheading">{row.label}</h3> : null}
-          <div className="vv-row">{row.packs.map((p) => card(p, c, isSoon, !row.label))}</div>
+          <VaultRow id={`${c.id}:${row.label ?? 'all'}`} positions={positions}>
+            {row.packs.map((p) => card(p, c, isSoon, !row.label))}
+          </VaultRow>
         </div>
       ))}
     </section>
@@ -172,46 +194,27 @@ export function VaultView({ packs, categories }: { packs: PackSummary[]; categor
 
   return (
     <div className="vv">
-      <div className="vv-bar">
-        <div className="vv-chips" role="radiogroup" aria-label="Category">
-          {chip('all', 'All')}
-          {open.map((s) => chip(s.category.id, s.category.displayName))}
-          {soon.length > 0 ? (
-            <span className="vv-chip-divider" aria-hidden="true">
-              Soon
-            </span>
-          ) : null}
-          {soon.map((s) => chip(s.category.id, s.category.displayName, true))}
-        </div>
-      </div>
-
-      {sections.length === 0 ? (
-        <p className="vv-empty t-subheadline">Nothing here yet.</p>
-      ) : picked ? (
-        // One category: its section from All, moved to the top. Same rows, same box size.
-        section(picked)
-      ) : (
-        <>
-          {open.map(section)}
-          {soon.length > 0 ? (
-            <section className="vv-section vv-soon" aria-label="Coming soon">
-              <h2 className="vv-heading">Coming soon</h2>
-              <div className="vv-soon-grid">
-                {soon.map(({ category: c, packs: all }) => (
-                  <button key={c.id} type="button" className="vv-soon-tile" onClick={() => pickCategory(c.id)} aria-label={`${c.displayName}, coming soon`}>
-                    <span className="vv-soon-thumbs" aria-hidden="true">
-                      {previews(all).map((i) => (
-                        <img key={i.id} src={i.url} alt="" loading="lazy" decoding="async" onError={(e) => (e.currentTarget.hidden = true)} />
-                      ))}
-                    </span>
-                    <span className="vv-soon-name">{c.displayName}</span>
-                    <span className="vv-soon-when">Coming soon</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          ) : null}
-        </>
+      <ChipRow className="vv-chips" label="Category" options={options} value={picked?.category.id ?? 'all'} onChange={onCategoryChange} />
+      {sections.length === 0 && <p className="vv-empty t-subheadline">Nothing here yet.</p>}
+      {/* Same keyed siblings on All and on a category: keep the row's scroll and drawn canvases. */}
+      {(picked ? [picked] : open).map(section)}
+      {!picked && soon.length > 0 && (
+        <section className="vv-section vv-soon" aria-label="Coming soon">
+          <h2 className="vv-heading">Coming soon</h2>
+          <div className="vv-soon-grid">
+            {soon.map(({ category: c, packs: all }) => (
+              <button key={c.id} type="button" className="vv-soon-tile" onClick={() => onCategoryChange(c.id)} aria-label={`${c.displayName}, coming soon`}>
+                <span className="vv-soon-thumbs" aria-hidden="true">
+                  {previews(all).map((i) => (
+                    <img key={i.id} src={i.url} alt="" loading="lazy" decoding="async" onError={(e) => (e.currentTarget.hidden = true)} />
+                  ))}
+                </span>
+                <span className="vv-soon-name">{c.displayName}</span>
+                <span className="vv-soon-when">Coming soon</span>
+              </button>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

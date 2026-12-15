@@ -201,7 +201,9 @@
   box-shadow:
     0 0 0 0.5px var(--hairline),
     0 12px 40px rgb(0 0 0 / 0.16);
-  animation: menu-in var(--dur-spring-snappy) var(--spring-snappy);
+  transition:
+    opacity var(--dur-press) var(--ease-fade),
+    transform var(--dur-press) var(--ease-press);
   transform-origin: top right;
 }
 .cx-menu-item {
@@ -226,135 +228,20 @@
 }
 .cx-menu.leaving {
   pointer-events: none;
-  animation: menu-out var(--dur-fade) var(--ease-fade) forwards;
+  opacity: 0;
 }
-@keyframes menu-out {
-  to {
-    opacity: 0;
-    transform: scale(0.9);
-  }
-}
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: scale(0.9);
-  }
-}
-
-/* The Report confirmation (an action sheet). */
-.cx-action-sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  padding: 0 8px calc(var(--safe-bottom) + 8px);
-  /* The profile's action sheet's dim (dialogs.css), so the two confirmations look alike. */
-  background: rgb(0 0 0 / 0.5);
-  animation: fade-in var(--dur-fade) var(--ease-fade);
-}
-/* Leaving is quicker than arriving, on the drawer curve. */
-.cx-action-sheet-backdrop.leaving {
-  pointer-events: none;
-  animation: fade-out var(--dur-exit) var(--ease-fade) forwards;
-}
-.cx-action-sheet-backdrop.leaving .cx-action-sheet {
-  animation: sheet-down var(--dur-exit) var(--ease-drawer) forwards;
-}
-@media (prefers-reduced-motion: reduce) {
-  .cx-action-sheet-backdrop.leaving {
-    animation-duration: var(--dur-fade);
-  }
-  .cx-action-sheet-backdrop.leaving .cx-action-sheet {
-    animation: fade-out var(--dur-fade) var(--ease-fade) forwards;
-  }
-}
-@keyframes fade-out {
-  to {
+@starting-style {
+  .cx-menu {
     opacity: 0;
   }
 }
-@keyframes cx-pop {
-  from {
-    opacity: 0;
-    transform: scale(1.1);
-  }
-}
-/* 110%: it floats above the bottom edge, so its own height alone would leave a sliver showing. */
-@keyframes sheet-down {
-  to {
-    transform: translateY(110%);
-  }
-}
-@keyframes cx-sheet-up {
-  from {
-    transform: translateY(110%);
-  }
-}
-.cx-action-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  max-width: 420px;
-  animation: cx-sheet-up var(--dur-sheet) var(--spring-sheet);
-}
-.cx-action-sheet-group {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 14px;
-  background: var(--surface);
-}
-.cx-action-sheet-title {
-  margin: 0;
-  padding: 14px 16px;
-  font-size: var(--text-footnote);
-  line-height: var(--lh-tight);
-  font-weight: 600;
-  text-align: center;
-  color: var(--text-secondary);
-}
-.cx-action-sheet-item {
-  min-height: 56px;
-  font-size: 20px;
-  color: var(--negative);
-  background: var(--surface);
-  box-shadow: inset 0 0.5px 0 var(--hairline-strong);
-  transition: background-color var(--dur-press) var(--ease-press);
-}
-.cx-action-sheet-item:active {
-  background: var(--surface-pressed);
-}
-.cx-action-sheet-cancel {
-  border-radius: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  box-shadow: none;
-}
-@media (min-width: 768px) {
-  .cx-action-sheet-backdrop {
-    align-items: center;
-  }
-  /* Centred, it pops in and fades out, like the profile's confirmations (dialogs.css). */
-  .cx-action-sheet {
-    animation: cx-pop var(--dur-modal) var(--ease-press);
-  }
-  .cx-action-sheet-backdrop.leaving {
-    animation-duration: var(--dur-fade);
-  }
-  .cx-action-sheet-backdrop.leaving .cx-action-sheet {
-    animation: fade-out var(--dur-fade) var(--ease-fade) forwards;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cx-menu,
-  .cx-action-sheet {
-    animation: fade-in var(--dur-fade) var(--ease-fade);
-  }
-  /* Leaving fades too, rather than shrinking. */
+@media (prefers-reduced-motion: no-preference) {
   .cx-menu.leaving {
-    animation: fade-out var(--dur-fade) var(--ease-fade) forwards;
+    transform: scale(0.97);
+  }
+  @starting-style {
+    .cx-menu {
+      transform: scale(0.97);
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type PointerEvent as ReactPointerEvent, type RefObject, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type ComponentPropsWithRef, type PointerEvent as ReactPointerEvent, type RefObject, type CSSProperties, type ReactNode } from 'react';
 import type { Rarity } from '../api/types';
 import { formatMoney, type Cents } from '../lib/money';
 import { isHit, RARITY_LABEL } from '../lib/rarity';
@@ -161,12 +161,8 @@ export interface SheetProps {
   className?: string;
 }
 
-/**
- * Keeps a menu, action sheet or alert on screen after `open` turns false, for its exit: render it
- * while `present`, give it the `leaving` class (an exit animation in its CSS) and `onAnimationEnd`.
- * Unmounts when that ends (or, if no animation runs, shortly after).
- */
-export function usePresence(open: boolean): { present: boolean; leaving: boolean; onAnimationEnd: (e: { target: EventTarget; currentTarget: EventTarget }) => void } {
+/** Keep an exiting surface mounted through its own fade, ignoring children's transitions. */
+export function usePresence(open: boolean) {
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);
   const leaving = present && !open;
@@ -176,13 +172,10 @@ export function usePresence(open: boolean): { present: boolean; leaving: boolean
     const t = setTimeout(() => setPresent(false), EXIT.duration + 100);
     return () => clearTimeout(t);
   }, [leaving]);
-  return {
-    present,
-    leaving,
-    onAnimationEnd: (e) => {
-      if (leaving && e.target === e.currentTarget) setPresent(false);
-    },
+  const finish = (e: { target: EventTarget; currentTarget: EventTarget; propertyName?: string }) => {
+    if (leaving && e.target === e.currentTarget && (!e.propertyName || e.propertyName === 'opacity')) setPresent(false);
   };
+  return { present, leaving, onAnimationEnd: finish, onTransitionEnd: finish };
 }
 
 /**
@@ -330,6 +323,11 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   const backdropRef = useRef<HTMLDivElement>(null);
   const dimRef = useRef<HTMLDivElement>(null);
   const { depth, covered } = useSheetStack(open, backdropRef);
+  // A closing nested sheet has already left the focus stack. Keep its dim hidden until unmount.
+  const wasNested = useRef(false);
+  useLayoutEffect(() => {
+    if (open) wasNested.current = depth > 0;
+  }, [open, depth]);
   // On screen: open, or on its way out.
   const [present, setPresent] = useState(open);
   if (open && !present) setPresent(true);
@@ -369,6 +367,15 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   useEffect(() => (open ? watchKeyboard() : undefined), [open]);
   // Back (browser, Android, Safari's edge swipe) closes the sheet, not the page under it.
   useBackDismiss(open, () => closeRef.current());
+
+  const markSettled = () => {
+    const arrived = arrival.current;
+    if (arrived.settled) return;
+    arrived.settled = true;
+    arrived.waiting.forEach((fn) => fn());
+    arrived.waiting.clear();
+    settledRef.current?.();
+  };
 
   // In and out, on the compositor; each start reads where the sheet is now, so a turnaround
   // carries on from there instead of jumping to an end.
@@ -413,14 +420,15 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
     const a = panel.animate([from, open ? home : away], { ...timing, fill: 'forwards' });
     // A drag's inline position is now the animation's first frame.
     panel.style.transform = '';
-    if (dimRef.current) dimRef.current.style.opacity = '';
     m.panel = a;
 
     // The dim moves with the sheet: the same time and curve, so the page is never left bright
     // under a sheet still on screen, or dark before the sheet is up.
     const dim = dimRef.current;
     if (dim) {
-      const dimFrom = m.dim ? Number(getComputedStyle(dim).opacity) : open ? 0 : 1;
+      // Read before clearing the finger's inline opacity, including a re-grab during spring-back.
+      const dimFrom = m.dim || dim.style.opacity ? Number(getComputedStyle(dim).opacity) : open ? 0 : 1;
+      dim.style.opacity = '';
       m.dim?.cancel();
       m.dim = dim.animate([{ opacity: dimFrom }, { opacity: open ? 1 : 0 }], { duration: timing.duration, easing: reduced ? FADE.easing : timing.easing, fill: 'forwards' });
     }
@@ -433,11 +441,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
         m.dim?.cancel();
         m.panel = null;
         m.dim = null;
-        const arrived = arrival.current;
-        arrived.settled = true;
-        arrived.waiting.forEach((fn) => fn());
-        arrived.waiting.clear();
-        settledRef.current?.();
+        markSettled();
       } else {
         motion.current = { panel: null, dim: null, resize: null, rest: null, dragged: false, fling: null, dragging: false };
         setPresent(false);
@@ -490,7 +494,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const panel = ref.current;
     const target = e.target as Element;
-    if (!open || coveredRef.current || !panel || e.button !== 0) return;
+    if (!open || coveredRef.current || !panel || e.button !== 0 || !e.isPrimary || motion.current.dragging) return;
     if (!target.closest(DRAG_HANDLE) || target.closest(NOT_DRAGGABLE)) return;
     if (matchMedia('(min-width: 768px)').matches) return;
     const m = motion.current;
@@ -519,6 +523,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
     m.dragging = true;
     panel.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
       dy = ev.clientY - startY;
       samples.push({ y: ev.clientY, t: ev.timeStamp });
       while (samples.length > 2 && ev.timeStamp - samples[0]!.t > 100) samples.shift();
@@ -527,6 +532,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
       if (dimRef.current) dimRef.current.style.opacity = String(Math.max(0, 1 - Math.max(0, y) / height));
     };
     const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
       panel.removeEventListener('pointermove', move);
       panel.removeEventListener('pointerup', up);
       panel.removeEventListener('pointercancel', up);
@@ -536,7 +542,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
       const first = recent[0] ?? samples[samples.length - 1]!;
       const lastS = samples[samples.length - 1]!;
       const velocity = lastS.t - first.t > 0 ? (lastS.y - first.y) / (lastS.t - first.t) : 0;
-      if (dy > 0 && (velocity > DISMISS_VELOCITY || dy > height / 3)) {
+      if (ev.type === 'pointerup' && dy > 0 && (velocity > DISMISS_VELOCITY || dy > height / 3)) {
         m.dragged = true;
         // Its speed over the distance left, as a share of it per second.
         const v0 = (velocity * 1000) / Math.max(1, height - dy);
@@ -544,7 +550,12 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
         closeRef.current();
         return;
       }
-      if (y === 0) return;
+      if (y === 0) {
+        panel.style.transform = '';
+        if (dimRef.current) dimRef.current.style.opacity = '';
+        markSettled();
+        return;
+      }
       // Back to rest on the sheet spring, from where the finger left it and at its speed.
       const v0 = Math.max(-40, Math.min(40, (-velocity * 1000) / y));
       const timing = curveTiming(springWith(0.36, 0.86, v0));
@@ -552,14 +563,17 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
       panel.style.transform = '';
       const back = panel.animate([{ transform: from }, { transform: restTransform || 'none' }], timing);
       m.panel = back;
-      back.onfinish = back.oncancel = () => {
-        if (m.panel === back) m.panel = null;
+      back.onfinish = () => {
+        if (m.panel !== back) return;
+        m.panel = null;
+        m.dim = null;
+        markSettled();
       };
       const dim = dimRef.current;
       if (dim) {
         const o = Number(dim.style.opacity || 1);
         dim.style.opacity = '';
-        dim.animate([{ opacity: o }, { opacity: 1 }], timing);
+        m.dim = dim.animate([{ opacity: o }, { opacity: 1 }], timing);
       }
     };
     panel.addEventListener('pointermove', move);
@@ -568,7 +582,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
   };
 
   if (!present) return null;
-  const backdrop = ['sheet-backdrop', depth > 0 && 'nested', dark && 'theme-dark', !open && 'closing'].filter(Boolean).join(' ');
+  const backdrop = ['sheet-backdrop', (open ? depth > 0 : wasNested.current) && 'nested', dark && 'theme-dark', !open && 'closing'].filter(Boolean).join(' ');
   const panel = ['sheet', detent && `detent-${detent}`, glass && 'glass', covered && 'covered', className].filter(Boolean).join(' ');
   return (
     <div ref={backdropRef} className={backdrop} onClick={open ? onClose : undefined}>
@@ -613,7 +627,7 @@ export function GlassButton({
   className,
   children,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: boolean; prominent?: boolean; children: ReactNode }) {
+}: ComponentPropsWithRef<'button'> & { icon?: boolean; prominent?: boolean; children: ReactNode }) {
   const cls = ['glass-btn', icon && 'glass-icon', prominent && 'glass-prominent', className].filter(Boolean).join(' ');
   return (
     <button type="button" {...rest} className={cls}>
@@ -633,18 +647,38 @@ export function ChipRow<T extends string>({
   label,
   className,
 }: {
-  options: readonly { id: T; label: string }[];
+  options: readonly { id: T; label: string; divider?: string; muted?: boolean }[];
   value: T;
   onChange: (id: T) => void;
   label: string;
   className?: string;
 }) {
+  const selected = Math.max(0, options.findIndex((o) => o.id === value));
   return (
-    <div className={`chip-row ${className ?? ''}`} role="radiogroup" aria-label={label}>
-      {options.map((o) => (
-        <button key={o.id} type="button" role="radio" aria-checked={value === o.id} className="chip" onClick={() => onChange(o.id)}>
-          {o.label}
-        </button>
+    <div
+      className={`chip-row ${className ?? ''}`}
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={(e) => {
+        const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+        const i = buttons.findIndex((b) => b === e.target);
+        if (i < 0) return;
+        const n = buttons.length;
+        const next = ({ ArrowLeft: i - 1, ArrowUp: i - 1, ArrowRight: i + 1, ArrowDown: i + 1, Home: 0, End: n - 1 } as Record<string, number>)[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        const at = (next + n) % n;
+        buttons[at]!.focus();
+        onChange(options[at]!.id);
+      }}
+    >
+      {options.map((o, i) => (
+        <Fragment key={o.id}>
+          {o.divider && <span className="chip-divider" aria-hidden="true">{o.divider}</span>}
+          <button type="button" role="radio" aria-checked={value === o.id} tabIndex={selected === i ? 0 : -1} className="chip" data-muted={o.muted || undefined} onClick={() => onChange(o.id)}>
+            {o.label}
+          </button>
+        </Fragment>
       ))}
     </div>
   );

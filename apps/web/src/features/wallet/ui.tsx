@@ -1,9 +1,9 @@
 /** Small pieces the wallet and shipping screens share: SwiftUI's `.alert` and opening a link in a new tab. */
 import { useRef } from 'react';
-import { Alert as SystemAlert } from '../profile/DeleteAccount';
+import { Alert as SystemAlert } from '../../design/dialogs';
 import './wallet.css';
 
-/** `.alert(title, message) { Button("OK") }`: the app's one alert (profile/DeleteAccount), with one OK. */
+/** `.alert(title, message) { Button("OK") }`: the shared alert, with one OK. */
 export function Alert({ title, message, onDismiss }: { title: string; message: string | null; onDismiss: () => void }) {
   // The message stays while the alert fades out.
   const last = useRef(message);

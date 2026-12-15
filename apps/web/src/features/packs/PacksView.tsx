@@ -7,6 +7,7 @@
  * the vanity colours (art/packTheme.ts vanityTheme).
  */
 import {
+  createRef,
   memo,
   startTransition,
   useCallback,
@@ -28,7 +29,7 @@ import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
-import { prewarmVault, resetVaultCategory, VaultView } from './VaultView';
+import { prewarmVault, useVaultCategory, VaultView } from './VaultView';
 import { DeskCarousel } from './DeskCarousel';
 import { PackBox } from '../../art/PackBox';
 import { SecondaryButton } from '../../design/components';
@@ -40,7 +41,7 @@ import { cents, formatMoney } from '../../lib/money';
 import { DepositSheet } from '../wallet/DepositSheet';
 import { BottleThumb, ErrorState, NoPacks, loadMessage, rememberPackFocus, rememberedPackFocus } from './shared';
 import { packColors, tierClass } from './theme';
-import { loadImage } from '../../art/images';
+import { loadImage, useReducedMotion } from '../../art/images';
 import { navTransition } from '../../lib/navTransition';
 import { prefetchPackDetails } from './prefetch';
 import { onHome, takeHome } from '../../lib/home';
@@ -164,8 +165,7 @@ export default function PacksView() {
   // renders behind it as a transition: a shelf of boxes is the heaviest render on this screen, and
   // it must never hold the capsule (or a second tap) back.
   const [aiming, setAiming] = useState<string | null>(null);
-  /** Bumped each time the Vault tab is tapped: the Vault starts again on All. */
-  const [vaultVisit, setVaultVisit] = useState(0);
+  const [vaultCategory, pickCategory] = useVaultCategory();
   if (aiming !== null && aiming === (inVault ? VAULT : tab?.key)) setAiming(null);
   const go = (key: string, update: () => void) => {
     setAiming(key);
@@ -174,15 +174,13 @@ export default function PacksView() {
   const pickGroup = (id: string) => {
     if (id === VAULT) {
       // The Vault tab opens on All, even when it's tapped again from a category.
-      // A new key each visit: a fresh Vault, even if the copy still fading out from the last visit is reused.
-      resetVaultCategory();
-      setVaultVisit((n) => n + 1);
-      if (inVault) return;
+      pickCategory('all');
+      if (inVault && !aiming) return;
       changeLook('dark', () => go(VAULT, () => setPicked(VAULT)));
       return;
     }
     const g = groups.find((x) => x.id === id);
-    if (!g || (g === group && !inVault)) return;
+    if (!g || (g === group && !aiming)) return;
     let remembered: string | null = null;
     try {
       remembered = localStorage.getItem(categoryKey(g.id));
@@ -196,29 +194,11 @@ export default function PacksView() {
   const index = current ? shelf.indexOf(current) : 0;
   // For Her turns the tab to the vanity look; For Him stays the brand's dark.
   usePackLook(inVault ? undefined : shelf[0]?.palette);
-  const carousel = useRef<CarouselApi | null>(null);
+  // A fading carousel must not clear the new shelf's handle when it finally unmounts.
+  const carousel = useMemo(() => createRef<CarouselApi>(), [tab?.key]);
 
-  // Where this view sits in the switch (For Him, For Her, ..., then Vault; categories within a
-  // shelf): a switch slides the new shelf in from the side it was picked on.
-  const placeOf = (key: string): number => {
-    if (key === VAULT) return 1e6;
-    const gi = groups.findIndex((g) => g.tabs.some((t) => t.key === key));
-    return gi * 100 + Math.max(0, groups[gi]?.tabs.findIndex((t) => t.key === key) ?? 0);
-  };
-  const place = inVault ? 1e6 : tab ? placeOf(tab.key) : 0;
-  const lastPlace = useRef(place);
-  const [dir, setDir] = useState<'next' | 'prev' | null>(null);
-  if (place !== lastPlace.current) {
-    setDir(place > lastPlace.current ? 'next' : 'prev');
-    lastPlace.current = place;
-  }
-  // From the tap, before the new shelf has rendered, the old one is already on its way out: the
-  // switch is one motion, not a pause and then a cut.
-  const aimDir = aiming !== null ? (placeOf(aiming) > place ? 'next' : 'prev') : null;
-  const aimGroup = aiming === null ? null : aiming === VAULT ? VAULT : (groups.find((g) => g.tabs.some((t) => t.key === aiming))?.id ?? null);
   const stageId = inVault ? VAULT : (group?.id ?? 'none');
-  const groupLeaving = aimDir !== null && aimGroup !== stageId ? aimDir : null;
-  const shelfLeaving = aimDir !== null && aimGroup === stageId ? aimDir : null;
+  const groupIndex = inVault ? groups.length : groups.findIndex((g) => g.id === stageId);
 
   // Every shelf's first boxes with their bottles ready before they're asked for: a switch then
   // shows the box as it will be, not an empty window that fills a moment later.
@@ -250,7 +230,11 @@ export default function PacksView() {
   }, [vaultOn, inVault, categories, all]);
 
   const pickShelf = (key: string) => {
-    if (key === tab?.key && !inVault) return;
+    if (key === tab?.key) {
+      // A second tap can reverse the choice before the first transition has committed.
+      if (aiming) go(key, () => setPicked(key));
+      return;
+    }
     const next = all.find((p) => shelfKey(p) === key);
     // The old shelf cross-fades into the new one when the look changes with it.
     changeLook(isVanity(next?.palette) ? 'vanity' : 'dark', () =>
@@ -315,17 +299,17 @@ export default function PacksView() {
           label="Shelf"
         />
       ) : null}
-      <Stage id={stageId} dir={dir} leaving={groupLeaving} appear top={inVault}>
+      <Stage id={stageId} index={groupIndex} top={inVault}>
         {inVault ? (
-          <VaultView key={vaultVisit} packs={all} categories={packs.data?.categories ?? []} />
+          <VaultView category={vaultCategory} onCategoryChange={pickCategory} packs={all} categories={packs.data?.categories ?? []} />
         ) : packs.error && all.length === 0 ? (
           <ErrorState message={loadMessage(packs.error)} retry={() => void packs.refetch()} />
-        ) : current && group ? (
+        ) : current && group && tab ? (
           <>
-            {group.tabs.length > 1 && tab ? (
+            {group.tabs.length > 1 ? (
               <Segmented className="pk-categories" tabs={group.tabs.map((t) => ({ key: t.key, label: t.category }))} value={aiming !== null && group.tabs.some((t) => t.key === aiming) ? aiming : tab.key} onChange={pickShelf} label="Category" />
             ) : null}
-            <Stage id={tab?.key ?? ''} dir={dir} leaving={shelfLeaving}>
+            <Stage id={tab.key} index={group.tabs.indexOf(tab)}>
               <div className="pk-shelf-row">
                 <PackCarousel packs={shelf} focused={current.id} onFocus={setFocused} onOpen={open} apiRef={carousel} fitHeight={landscape} />
                 <PackShelfInfo pack={current} index={index} count={shelf.length} onOpen={() => open(current)} />
@@ -347,64 +331,57 @@ export default function PacksView() {
   );
 }
 
-type Side = 'next' | 'prev';
+type Layer = { id: string; index: number; top?: boolean; node: ReactNode };
 
 /**
- * A shelf switch as one motion on a shared axis. At the tap (`leaving`), the view on stage dims
- * and drifts a little toward the side it's leaving, then holds: the new view's render (the
- * heaviest on this screen) happens under something already moving, and the page is never empty
- * however long that render takes. When the new view commits, the old one fades the rest of the
- * way out while the new one slides in from its tab's side. All of it CSS on transform and opacity
- * (packs.css .pk-layer), so the compositor runs it even while the main thread is busy drawing the
- * new boxes. The dim is on the layer and the fade on its body: the two multiply, so the fade
- * carries on from wherever the dim got to, without reading or restarting anything. The leaving copy
- * is the same mounted element, frozen as it was (no remount, no re-render), dropped when it's out.
+ * Leave the current shelf in place until its replacement commits. Keep each keyed layer in
+ * DOM order while it fades so a quick reversal retargets the same transition, even on a third tap.
  */
-function Stage({ id, dir, leaving, appear, top, children }: { id: string; dir: Side | null; leaving: Side | null; appear?: boolean; top?: boolean; children: ReactNode }) {
-  // The last committed copy of the children: the one on screen when the switch happens.
-  const latest = useRef<{ id: string; node: ReactNode }>({ id, node: children });
-  const [gone, setGone] = useState<{ id: string; node: ReactNode; dir: Side } | null>(null);
-  // How the view on stage came in: faded up with the page (`appear`), already there with the view
-  // around it (`still`), or from a side.
-  const [entered, setEntered] = useState<{ id: string; how: 'appear' | 'still' | Side }>({ id, how: appear ? 'appear' : 'still' });
-  if (entered.id !== id) {
-    const from = latest.current;
-    // Not a switch (the packs just arrived): the view fades up, nothing slides.
-    setGone(dir && from.id !== id ? { ...from, dir } : null);
-    setEntered({ id, how: dir ?? 'appear' });
+function Stage({ id, index, top, children }: { id: string; index: number; top?: boolean; children: ReactNode }) {
+  const latest = useRef<Layer>({ id, index, top, node: children });
+  const [layers, setLayers] = useState<Layer[]>([latest.current]);
+  const [active, setActive] = useState(id);
+  if (id !== active) {
+    // The initial loading indicator can disappear immediately when the catalog arrives.
+    const next = latest.current.index < 0 ? [] : layers.map((l) => (l.id === active ? latest.current : l));
+    if (!next.some((l) => l.id === id)) next.push({ id, index, top, node: children });
+    setLayers(next);
+    setActive(id);
   }
   useLayoutEffect(() => {
-    latest.current = { id, node: children };
+    latest.current = { id, index, top, node: children };
   });
-  // If the fade never runs (a hidden tab), the old copy still goes.
+  // A hidden tab or a switch before first paint may never fire transitionend.
   useEffect(() => {
-    if (!gone) return;
-    const t = setTimeout(() => setGone((g) => (g === gone ? null : g)), 700);
-    return () => clearTimeout(t);
-  }, [gone]);
+    if (layers.length < 2) return;
+    const timer = setTimeout(() => setLayers((all) => all.filter((l) => l.id === id)), 400);
+    return () => clearTimeout(timer);
+  }, [layers, id]);
 
   return (
-    <div className="pk-stage" data-top={top || undefined}>
-      {[
-        ...(gone && gone.id !== id
-          ? [
-              <div key={gone.id} className="pk-layer" data-leaving={gone.dir} inert aria-hidden="true">
-                <div
-                  className="pk-layer-body"
-                  data-gone={gone.dir}
-                  onAnimationEnd={(e) => {
-                    if (e.target === e.currentTarget) setGone((g) => (g === gone ? null : g));
-                  }}
-                >
-                  {gone.node}
-                </div>
-              </div>,
-            ]
-          : []),
-        <div key={id} className="pk-layer" data-in={entered.how} data-leaving={leaving ?? undefined}>
-          <div className="pk-layer-body">{children}</div>
-        </div>,
-      ]}
+    <div className="pk-stage">
+      {layers.map((layer) => {
+        const out = layer.id !== id;
+        const delta = out ? layer.index - index : index - latest.current.index;
+        const side = latest.current.index < 0 || !delta ? undefined : delta < 0 ? 'left' : 'right';
+        return (
+          <div
+            key={layer.id}
+            className="pk-layer"
+            data-side={side}
+            data-top={layer.top || undefined}
+            inert={out || undefined}
+            aria-hidden={out || undefined}
+            onTransitionEnd={(e) => {
+              if (out && e.target === e.currentTarget && e.propertyName === 'opacity') {
+                setLayers((all) => all.filter((l) => l !== layer));
+              }
+            }}
+          >
+            <div className="pk-layer-body">{out ? layer.node : children}</div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -604,7 +581,7 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
     if (!el || slot <= 0) return;
     el.scrollLeft = focusedRef.current * slot;
     paint();
-  }, [slot]);
+  }, [slot, apiRef]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -660,12 +637,19 @@ function PhoneCarousel({ packs, focused, onFocus, onOpen, apiRef }: CarouselProp
 
   // Arrows step; Home and End go to the first and last pack (desktop-09).
   const onKey = (e: KeyboardEvent) => {
-    const to = ({ ArrowLeft: focusedIndex - 1, ArrowRight: focusedIndex + 1, Home: 0, End: packs.length - 1 } as Record<string, number>)[e.key];
+    const buttons = scroller.current?.querySelectorAll<HTMLButtonElement>('.pk-box-btn');
+    if (!buttons) return;
+    // The focused button advances synchronously, even when React is still painting the last pack.
+    const at = Array.from(buttons).findIndex((button) => button === e.target);
+    const from = at < 0 ? focusedIndex : at;
+    const to = ({ ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: packs.length - 1 } as Record<string, number>)[e.key];
     if (to === undefined) return;
     e.preventDefault();
     const next = Math.max(0, Math.min(packs.length - 1, to));
-    scrollTo(next);
-    scroller.current?.querySelectorAll<HTMLButtonElement>('.pk-box-btn')[next]?.focus({ preventScroll: true });
+    heading.current = null;
+    scroller.current?.scrollTo({ left: next * slot, behavior: 'instant' });
+    paint();
+    buttons[next]?.focus({ preventScroll: true });
   };
 
   const pad = Math.max(0, (width - slot) / 2);
@@ -746,18 +730,6 @@ const ShelfBox = memo(function ShelfBox({ pack, rotates }: { pack: PackSummary; 
     </span>
   );
 });
-
-function useReducedMotion(): boolean {
-  const query = '(prefers-reduced-motion: reduce)';
-  const [reduce, setReduce] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const m = window.matchMedia(query);
-    const on = () => setReduce(m.matches);
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
-  }, []);
-  return reduce;
-}
 
 /** Under the shelf: the middle pack's name and price, where it sits on the shelf, and its best bottles. */
 function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; index: number; count: number; onOpen: () => void }) {

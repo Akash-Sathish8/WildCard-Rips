@@ -3,53 +3,20 @@
 .vv {
   margin-top: 12px;
 }
-.vv-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 .vv-chips {
-  flex: 1;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
   /* The chips run to the screen edge, not the column's. */
   margin-inline: calc(-1 * var(--margin, 16px)) 0;
   padding-inline: var(--margin, 16px) 4px;
   scroll-padding-inline: var(--margin, 16px);
 }
-.vv-chips::-webkit-scrollbar {
-  display: none;
-}
-.vv-chip {
-  flex: none;
-  height: 30px;
-  padding: 0 14px;
-  border-radius: 999px;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--surface-raised);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-/* 44px to tap, 32px to see. */
-.vv-chip {
-  position: relative;
-  height: 32px;
-  margin-block: 6px;
-}
-.vv-chip::after {
-  content: '';
-  position: absolute;
-  inset: -6px 0;
-}
-.vv-chip[aria-checked='true'] {
-  color: var(--text-primary);
-  background: var(--line);
-}
 .vv-section {
   margin-top: 28px;
+  transition: opacity var(--dur-press) var(--ease-fade);
+}
+@starting-style {
+  .vv-section {
+    opacity: 0;
+  }
 }
 .vv-shelf + .vv-shelf {
   margin-top: 18px;
@@ -119,27 +86,6 @@
 }
 
 /* Coming soon: one marker everywhere it shows (chip, tile, a category's page, its packs). */
-.vv-chip-divider {
-  flex: none;
-  align-self: center;
-  margin-inline: 6px 2px;
-  padding-left: 12px;
-  border-left: 1px solid var(--line);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--text-tertiary);
-}
-.vv-chip[data-soon] {
-  color: var(--text-tertiary);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.vv-chip[data-soon][aria-checked='true'] {
-  color: var(--text-primary);
-  background: var(--surface-raised);
-}
 .vv-soon-badge {
   display: inline-flex;
   align-items: center;
@@ -228,8 +174,7 @@
   margin-top: 4px;
 }
 
-/* Presses: the chips, the cards and the coming-soon tiles answer a tap like the rest of the app. */
-.vv-chip,
+/* Presses: the cards and the coming-soon tiles answer a tap like the rest of the app. */
 .vv-card {
   transition: scale var(--dur-press) var(--ease-press);
 }
@@ -238,13 +183,11 @@
     background-color var(--dur-press) var(--ease-press),
     scale var(--dur-press) var(--ease-press);
 }
-.vv-chip:active,
 .vv-card:active,
 .vv-soon-tile:active {
   scale: 0.97;
 }
 @media (prefers-reduced-motion: reduce) {
-  .vv-chip:active,
   .vv-card:active,
   .vv-soon-tile:active {
     scale: none;

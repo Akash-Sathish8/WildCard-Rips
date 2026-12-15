@@ -179,7 +179,7 @@
   border-radius: 999px;
   background: var(--line);
   transform: translateX(calc(var(--seg-at) * (100% + 4px)));
-  transition: transform var(--dur-spring-snappy) var(--spring-snappy);
+  transition: transform var(--dur-fade) var(--ease-press);
 }
 .pk-segmented button {
   position: relative;
@@ -248,108 +248,39 @@
   }
 }
 
-/* A switch (For Him / For Her / Vault, or a category) is one motion on a shared axis (PacksView
-   Stage): at the tap the old view dims and drifts toward the side it's leaving; once the new view
-   has rendered, the old one fades the rest of the way (on its body, so the two multiply and the
-   fade picks up wherever the dim got to) while the new one slides in from its tab's side. Both
-   share one grid cell, so nothing below them jumps. Transform and opacity only: the compositor
-   keeps it moving while the new boxes are drawn. The page's first view just fades up. */
+/* Keep the outgoing shelf in its own layer. Transitions reverse from the displayed frame. */
 .pk-stage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
-.pk-stage > .pk-layer {
+.pk-layer {
   grid-area: 1 / 1;
   min-width: 0;
+  transition:
+    opacity var(--dur-fade) var(--ease-fade),
+    transform var(--dur-fade) var(--ease-press);
 }
-.pk-layer[data-in='appear'] {
-  animation: pk-fade var(--dur-fade) var(--ease-fade);
+.pk-layer-body {
+  display: flow-root;
+  min-width: 0;
 }
-.pk-layer[data-in='next'] {
-  animation:
-    pk-slide-in-next 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
-    pk-fade 240ms 40ms cubic-bezier(0.33, 0, 0.67, 1) backwards;
+@media (prefers-reduced-motion: no-preference) {
+  .pk-layer[data-side='left'] {
+    --shift: -8px;
+  }
+  .pk-layer[data-side='right'] {
+    --shift: 8px;
+  }
 }
-.pk-layer[data-in='prev'] {
-  animation:
-    pk-slide-in-prev 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards,
-    pk-fade 240ms 40ms cubic-bezier(0.33, 0, 0.67, 1) backwards;
-}
-/* Leaving (after the [data-in] rules, so it wins): dim and drift at the tap, and hold. */
-.pk-layer[data-leaving] {
+.pk-layer[inert] {
+  opacity: 0;
+  transform: translateX(var(--shift, 0px));
   pointer-events: none;
 }
-.pk-layer[data-leaving='next'] {
-  animation: pk-dim-next 150ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
-}
-.pk-layer[data-leaving='prev'] {
-  animation: pk-dim-prev 150ms cubic-bezier(0.25, 1, 0.5, 1) forwards;
-}
-/* The new view is in: the rest of the way out. */
-.pk-layer-body[data-gone='next'] {
-  animation: pk-gone-next 200ms cubic-bezier(0.33, 0, 0.67, 1) forwards;
-}
-.pk-layer-body[data-gone='prev'] {
-  animation: pk-gone-prev 200ms cubic-bezier(0.33, 0, 0.67, 1) forwards;
-}
-@keyframes pk-fade {
-  from {
+@starting-style {
+  .pk-layer[data-side] {
     opacity: 0;
-  }
-}
-@keyframes pk-slide-in-next {
-  from {
-    transform: translate3d(32px, 0, 0);
-  }
-}
-@keyframes pk-slide-in-prev {
-  from {
-    transform: translate3d(-32px, 0, 0);
-  }
-}
-@keyframes pk-dim-next {
-  to {
-    opacity: 0.5;
-    transform: translate3d(-10px, 0, 0);
-  }
-}
-@keyframes pk-dim-prev {
-  to {
-    opacity: 0.5;
-    transform: translate3d(10px, 0, 0);
-  }
-}
-@keyframes pk-gone-next {
-  to {
-    opacity: 0;
-    transform: translate3d(-14px, 0, 0);
-  }
-}
-@keyframes pk-gone-prev {
-  to {
-    opacity: 0;
-    transform: translate3d(14px, 0, 0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .pk-layer[data-in='next'],
-  .pk-layer[data-in='prev'] {
-    animation: pk-fade var(--dur-fade) var(--ease-fade) backwards;
-  }
-  .pk-layer[data-leaving] {
-    animation: pk-fade-to 150ms linear forwards;
-  }
-  .pk-layer-body[data-gone] {
-    animation: pk-fade-out 200ms linear forwards;
-  }
-}
-@keyframes pk-fade-to {
-  to {
-    opacity: 0.5;
-  }
-}
-@keyframes pk-fade-out {
-  to {
-    opacity: 0;
+    transform: translateX(var(--shift, 0px));
   }
 }
 
@@ -718,15 +649,25 @@
   .pk-shelf-page {
     display: flex;
     flex-direction: column;
-    min-height: 100svh;
+    height: 100svh;
+    padding-bottom: 0;
   }
+  /* Give each layer the same viewport space. A long Vault can overflow down the page
+     without stretching the row and moving the shelf halfway through its fade. */
   .pk-shelf-page > .pk-stage {
     flex: 1;
-    align-content: center;
-    padding-bottom: 48px;
+    min-height: 0;
+    grid-template-rows: 100%;
   }
-  /* The Vault is a list: it starts under the switch, whatever its length (a short category didn't). */
-  .pk-shelf-page > .pk-stage[data-top] {
+  .pk-shelf-page > .pk-stage > .pk-layer {
+    align-self: start;
+    min-height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+    padding-bottom: calc(64px + 48px);
+  }
+  .pk-shelf-page > .pk-stage > .pk-layer[data-top] {
     align-content: start;
   }
   /* A flex item with auto side margins would shrink to its labels: keep the switch its width. */

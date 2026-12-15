@@ -12,7 +12,7 @@ import { PrimaryButton, useWhenSheetSettles } from '../../design/components';
 import { useApp } from '../../app/model';
 import { US_STATES, isValidPostalCode, stateName } from '../../lib/rules';
 import { ExclamationCircleIcon } from '../wallet/icons';
-import { Alert } from '../profile/DeleteAccount';
+import { Alert } from '../../design/dialogs';
 import { addressSearchAvailable, resolve, suggest, type Suggestion } from './addressSearch';
 import '../wallet/wallet.css';
 import './shipping.css';

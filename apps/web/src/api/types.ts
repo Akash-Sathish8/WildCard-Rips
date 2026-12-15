@@ -284,6 +284,8 @@ export interface Wallet {
   instantPayouts?: InstantPayouts;
   /** Who checks IDs: 'manual' = we check it by email. */
   kycMode?: string;
+  /** A demo account: play money, never offered as something to withdraw. */
+  demo?: boolean;
   withdrawals: Withdrawal[];
 }
 

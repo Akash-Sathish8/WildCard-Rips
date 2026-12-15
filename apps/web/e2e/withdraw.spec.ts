@@ -212,3 +212,21 @@ test('Whop refusing an Instant fee fails only Instant: 1–5 days still goes', a
   await sheet.getByRole('radio', { name: /1–5 days/ }).click();
   await expect(sheet.getByRole('button', { name: 'Withdraw $20.00' })).toBeEnabled();
 });
+
+test('a demo account says play money, never "available to withdraw"', async ({ page, context }) => {
+  const user = createUser({ tag: 'demowallet' });
+  await signIn(context, user);
+  await whopWallet(page, user, { demo: true, withdrawableCents: '1000000' });
+  let asked = false;
+  await page.route('**/me/identity/session', (route) => {
+    asked = true;
+    return route.fallback();
+  });
+  await openWallet(page);
+  const balance = page.getByRole('region', { name: 'Balance' });
+  await expect(balance).toContainText('Demo account: play money, which can’t be withdrawn.');
+  await expect(balance).not.toContainText('available to withdraw');
+  await balance.getByRole('button', { name: 'Withdraw', exact: true }).click();
+  await expect(page.getByRole('alertdialog', { name: 'Withdraw' })).toContainText('Demo account: play money');
+  expect(asked).toBe(false);
+});

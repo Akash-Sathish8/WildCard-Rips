@@ -41,19 +41,25 @@ export function validRoutingNumber(routing: string): boolean {
   return (3 * (d[0]! + d[3]! + d[6]!) + 7 * (d[1]! + d[4]! + d[7]!) + (d[2]! + d[5]! + d[8]!)) % 10 === 0;
 }
 
+/** A demo account's balance: what it is, and what Withdraw answers. */
+export const DEMO_NOTE = 'Demo account: play money, which can’t be withdrawn.';
+
 /** What the wallet needs to say under Add funds and Withdraw. */
 export interface WithdrawState {
   depositsEnabled: boolean;
   withdrawalsEnabled: boolean;
   withdrawable: Cents;
   unplayed: Cents;
+  /** A demo account: its balance is play money. */
+  demo?: boolean;
 }
 
 /**
  * The line under the balance's buttons: why Withdraw is off, or what can go. Every state where
  * Withdraw does nothing useful says why, so the button is never a dead end.
  */
-export function withdrawNote({ depositsEnabled, withdrawalsEnabled, withdrawable, unplayed }: WithdrawState): string {
+export function withdrawNote({ depositsEnabled, withdrawalsEnabled, withdrawable, unplayed, demo = false }: WithdrawState): string {
+  if (demo) return DEMO_NOTE;
   if (!depositsEnabled) return 'Adding funds opens soon.';
   if (!withdrawalsEnabled) return 'Withdrawals open soon.';
   if (withdrawable >= MIN_WITHDRAWAL) return `${formatMoney(withdrawable)} available to withdraw.`;

@@ -47,6 +47,8 @@ describe('before a withdrawal', () => {
     expect(withdrawNote({ ...state, withdrawable: 500n, unplayed: 1000n })).toBe('Rip $10.00 more to unlock withdrawals.');
     expect(withdrawNote({ ...state, withdrawable: 500n })).toBe('Withdrawals start at $10.00.');
     expect(withdrawNote(state)).toBe('');
+    // Play money is never "available to withdraw".
+    expect(withdrawNote({ ...state, withdrawable: 1_000_000n, demo: true })).toBe('Demo account: play money, which can’t be withdrawn.');
   });
 
   it('says why there is nothing to withdraw before asking for an ID or a bank', () => {

@@ -745,7 +745,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.get('/wallet', async (req) => {
     const user = requireUser(req);
-    await demoTopUp(req);
+    const demo = await demoTopUp(req);
     // A check that finishes later (whop): back from Whop's page, the player sees the result even if
     // the webhook hasn't come yet. At most one look per player a minute.
     if (deps.withdrawalsEnabled && user.kycStatus === 'pending' && kyc.refresh && kycLooks.due(user.id)) {
@@ -768,6 +768,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       unplayedCents: limits.unplayedCents.toString(),
       kycStatus: limits.kycStatus,
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
+      // A demo account (src/demo.ts): its balance is play money, so the app never offers it as
+      // something to withdraw.
+      ...(demo ? { demo: true } : {}),
       // False while there's no processor: Add funds says it opens soon.
       depositsEnabled: depositsOpen(),
       // 'wallet': the one-tap Apple Pay / Google Pay sheet (web asks for a quote only then).

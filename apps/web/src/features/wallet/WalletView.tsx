@@ -30,7 +30,7 @@ import { missingDetails, type IdentityDetail } from './identityDetails';
 import { TransactionDetailSheet, signedMoney } from './TransactionDetail';
 import { activityFilters, activitySubject, activityTitle, matchesFilter, type ActivityFilter } from '../../lib/walletActivity';
 import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
-import { nothingToWithdraw, withdrawNote } from '../../lib/withdrawals';
+import { DEMO_NOTE, nothingToWithdraw, withdrawNote } from '../../lib/withdrawals';
 import { Alert as SystemAlert } from '../../design/dialogs';
 import './wallet.css';
 
@@ -146,7 +146,7 @@ export default function WalletView() {
   const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
 
   const withdrawFooter = wallet
-    ? withdrawNote({ depositsEnabled: wallet.depositsEnabled !== false, withdrawalsEnabled: wallet.withdrawalsEnabled === true, withdrawable, unplayed })
+    ? withdrawNote({ depositsEnabled: wallet.depositsEnabled !== false, withdrawalsEnabled: wallet.withdrawalsEnabled === true, withdrawable, unplayed, demo: wallet.demo === true })
     : '';
 
   const afterIdentity = async (session: IdentitySession) => {
@@ -196,6 +196,10 @@ export default function WalletView() {
    * the ID check (once), then the bank (once), then the amount.
    */
   const startWithdraw = async () => {
+    if (wallet?.demo) {
+      setWithdrawMessage(DEMO_NOTE);
+      return;
+    }
     const nothing = nothingToWithdraw(withdrawable, unplayed);
     if (nothing) {
       setWithdrawMessage(nothing);

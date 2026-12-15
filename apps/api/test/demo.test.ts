@@ -161,6 +161,8 @@ describe('demo accounts', () => {
     }
     const wallet = await app.inject({ method: 'GET', url: '/wallet', headers: auth(t) });
     expect(wallet.json().balanceCents).toBe(DEMO_BALANCE_CENTS.toString());
+    // The app says play money, never "available to withdraw".
+    expect(wallet.json().demo).toBe(true);
 
     const report = await checkLedgerInvariants(handle.db);
     expect(report).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });

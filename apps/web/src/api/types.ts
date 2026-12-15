@@ -244,13 +244,7 @@ export interface Withdrawal {
    */
   expectedAt?: IsoDate | null;
   arrivedAt?: IsoDate | null;
-  /** instant: minutes, a bigger fee. Absent from an API older than 2026-12-13 (= standard). */
-  speed?: PayoutSpeed;
 }
-
-export type PayoutSpeed = 'standard' | 'instant';
-/** ready: this bank takes instant payouts. add_bank: on, but save the bank again to get them. */
-export type InstantPayouts = 'ready' | 'add_bank' | null;
 
 /** GET /wallet/withdrawals/quote: Whop's payout fee comes out of the amount. */
 export interface WithdrawalQuote {
@@ -281,7 +275,6 @@ export interface Wallet {
   payoutMode?: string;
   /** Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet. */
   payoutAccount?: { label: string } | null;
-  instantPayouts?: InstantPayouts;
   /** Who checks IDs: 'manual' = we check it by email. */
   kycMode?: string;
   /** A demo account: play money, never offered as something to withdraw. */

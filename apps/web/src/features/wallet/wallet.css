@@ -736,8 +736,8 @@ button.ig-row:active:not(:disabled) {
 }
 
 /*
- * Withdraw (2026-12-15): the bank as one row, like a field (icon, name, Change at the end); each
- * speed with its fee under it; what arrives as the same summary Add funds shows.
+ * Withdraw (2026-12-15): the bank as one row, like a field (icon, name, Change at the end); what
+ * arrives as the same summary Add funds shows.
  */
 .wd-destination {
   display: flex;
@@ -757,21 +757,6 @@ button.ig-row:active:not(:disabled) {
 .wd-destination .wd-change {
   padding: 0 12px;
   font-size: var(--text-subheadline);
-}
-.wd-speeds .btn {
-  min-height: 56px;
-}
-.wd-speeds .btn > span:first-child {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-.wd-speed-fee {
-  font-size: var(--text-caption, 12px);
-  font-weight: 500;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
 }
 .wd-arrives {
   margin-top: 6px;

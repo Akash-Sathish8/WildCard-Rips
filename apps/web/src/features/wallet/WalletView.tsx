@@ -316,7 +316,6 @@ export default function WalletView() {
             withdrawable={withdrawable}
             account={payoutAccount}
             payoutMode={wallet.payoutMode}
-            instant={wallet.instantPayouts ?? null}
             signInFirst={signInFirst}
           />
         </>

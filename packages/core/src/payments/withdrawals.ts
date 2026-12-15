@@ -61,7 +61,7 @@ export interface RequestWithdrawalInput {
    * Where it goes, fixed now: changing the saved bank later doesn't move this withdrawal. `whop_bank`
    * is the player's bank saved at Whop (its payout method id); `bank` is paid by hand. Default: bank.
    */
-  payout?: { method: 'whop_bank'; payoutMethodId: string; speed?: 'standard' | 'instant' } | { method: 'bank' };
+  payout?: { method: 'whop_bank'; payoutMethodId: string } | { method: 'bank' };
 }
 
 export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdrawalInput): Promise<{ withdrawal: WithdrawalRow; replayed: boolean }> {
@@ -77,8 +77,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         principal: `user:${input.userId}`,
         scope: 'wallet.withdraw',
         key: input.idempotencyKey,
-        // Speed only when instant, so a standard request's replay matches one asked before speeds existed.
-        request: input.payout?.method === 'whop_bank' && input.payout.speed === 'instant' ? { amountCents: input.amountCents, speed: 'instant' } : { amountCents: input.amountCents },
+        request: { amountCents: input.amountCents },
       },
       async () => {
         const cash = await lockUserCash(tx, input.userId);
@@ -121,7 +120,7 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
             idempotencyKey: input.idempotencyKey,
             payoutMethod: input.payout?.method ?? 'bank',
             payoutAddress: input.payout?.method === 'whop_bank' ? input.payout.payoutMethodId : null,
-            payoutSpeed: input.payout?.method === 'whop_bank' && input.payout.speed === 'instant' ? 'instant' : 'standard',
+            payoutSpeed: 'standard',
             createdAt: ctx.now(),
           })
           .returning();

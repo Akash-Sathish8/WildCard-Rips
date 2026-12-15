@@ -14,7 +14,7 @@ import { useApp } from '../../app/model';
 import { MIN_WITHDRAWAL, cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
 import { BankIcon } from './icons';
 import { openHosted } from './ui';
-import type { BankDetails, InstantPayouts, PayoutSpeed, WithdrawalQuote } from '../../api/types';
+import type { BankDetails, WithdrawalQuote } from '../../api/types';
 import { validRoutingNumber, withdrawalExpected } from '../../lib/withdrawals';
 import './wallet.css';
 
@@ -29,8 +29,6 @@ interface WithdrawSheetProps {
   account: { label: string } | null;
   /** 'whop': bank typed here, sent at once. 'manual': we confirm the bank by email. */
   payoutMode?: string;
-  /** Instant payouts to this bank: ready, on after saving the bank again, or not offered. */
-  instant?: InstantPayouts;
   /** Saving a bank now would need a fresh sign-in: ask for it before the bank form, not after. */
   signInFirst?: boolean;
 }
@@ -48,16 +46,12 @@ export function WithdrawSheet(props: WithdrawSheetProps) {
 }
 
 /** sent: on its way to the bank (`expected`: the day the processor gives, when it already has one). */
-type Outcome = { kind: 'sent'; expected: string | null; instant: boolean } | { kind: 'requested' };
+type Outcome = { kind: 'sent'; expected: string | null } | { kind: 'requested' };
 
-/**
- * The fee for each speed offered, fetched for the amount as typed. 'failed' when the standard fee
- * couldn't be had; an Instant fee Whop refuses fails only Instant (standard still goes).
- */
-type SpeedQuote = WithdrawalQuote | null | 'failed';
-type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; by: Partial<Record<PayoutSpeed, SpeedQuote>> };
+/** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */
+type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; quote: WithdrawalQuote | null };
 
-function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMode, instant: initialInstant = null, signInFirst = false }: WithdrawSheetProps) {
+function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMode, signInFirst = false }: WithdrawSheetProps) {
   const app = useApp();
   const automatic = payoutMode === 'whop';
   const [account, setAccount] = useState(initialAccount);
@@ -69,12 +63,8 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
   const [key, setKey] = useState(() => newIdempotencyKey('withdraw'));
   const [quotes, setQuotes] = useState<Quotes>({ status: 'none' });
   const [quoteTry, setQuoteTry] = useState(0);
-  const [instant, setInstant] = useState<InstantPayouts>(initialInstant);
-  const [speed, setSpeed] = useState<PayoutSpeed>('standard');
   // Once saved here, the sign-in was fresh enough.
   const [needsSignIn, setNeedsSignIn] = useState(signInFirst);
-  const fast = speed === 'instant' && instant === 'ready';
-  const offersInstant = automatic && account !== null && instant === 'ready';
 
   // Empty: everything there is. Typed: exactly that, or nothing when it can't be read as dollars
   // and cents. It used to fall back to the whole balance for "abc" or "-10" (12 Dec 2026 user
@@ -83,14 +73,12 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
   const amount = typed ?? (0n as Cents);
   const inRange = typed !== null && amount >= MIN_WITHDRAWAL && amount <= withdrawable;
   // With Whop payouts the fee is known before the player confirms: no withdrawal goes without it.
-  const picked = quotes.status === 'ready' ? quotes.by[fast ? 'instant' : 'standard'] : undefined;
-  const pickedFailed = picked === 'failed';
-  const quoted = !automatic || account === null || (quotes.status === 'ready' && !pickedFailed);
+  const quoted = !automatic || account === null || quotes.status === 'ready';
   const allowed = inRange && quoted;
-  const quote = picked && picked !== 'failed' ? picked : null;
+  const quote = quotes.status === 'ready' ? quotes.quote : null;
 
-  // The fee and what arrives for each speed offered, for the amount as typed (after a pause in
-  // typing). A failure says so and offers another try: it never passes as "no fee".
+  // The fee and what arrives, for the amount as typed (after a pause in typing). A failure says so
+  // and offers another try: it never passes as "no fee".
   useEffect(() => {
     if (!automatic || !account || !inRange) {
       setQuotes({ status: 'none' });
@@ -98,19 +86,17 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
     }
     setQuotes({ status: 'loading' });
     let live = true;
-    const speeds: PayoutSpeed[] = offersInstant ? ['standard', 'instant'] : ['standard'];
     const t = setTimeout(() => {
-      void Promise.all(speeds.map((sp) => api.withdrawalQuote(amount.toString(), sp).catch((): SpeedQuote => 'failed'))).then((qs) => {
-        if (!live) return;
-        const by: Partial<Record<PayoutSpeed, SpeedQuote>> = Object.fromEntries(speeds.map((sp, i) => [sp, qs[i] ?? null]));
-        setQuotes(by.standard === 'failed' ? { status: 'failed' } : { status: 'ready', by });
-      });
+      api.withdrawalQuote(amount.toString()).then(
+        (q) => live && setQuotes({ status: 'ready', quote: q }),
+        () => live && setQuotes({ status: 'failed' }),
+      );
     }, 350);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [automatic, account, inRange, amount, offersInstant, quoteTry]);
+  }, [automatic, account, inRange, amount, quoteTry]);
 
   const changeAccount = async () => {
     if (automatic) {
@@ -130,13 +116,13 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
     setWorking(true);
     setError(null);
     try {
-      const res = await api.withdraw(amount.toString(), key, fast ? 'instant' : 'standard');
+      const res = await api.withdraw(amount.toString(), key);
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
         setError('Your bank turned the transfer down, so the money is back in your balance. Check your bank details.');
       } else {
-        setOutcome(res.withdrawal.status === 'paid' ? { kind: 'sent', expected: withdrawalExpected(res.withdrawal), instant: res.withdrawal.speed === 'instant' } : { kind: 'requested' });
+        setOutcome(res.withdrawal.status === 'paid' ? { kind: 'sent', expected: withdrawalExpected(res.withdrawal) } : { kind: 'requested' });
       }
     } catch (e) {
       // The bank was removed elsewhere: ask for it again (iOS does the same).
@@ -171,7 +157,6 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
           onSignIn={() => setNeedsSignIn(true)}
           onSaved={(a) => {
             setAccount({ label: a.label });
-            setInstant(a.instantPayouts);
             setEditing(false);
           }}
         />
@@ -220,37 +205,6 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
             {account ? 'Change' : 'Add'}
           </button>
         </div>
-        {offersInstant && (
-          <div className="deposit-methods wd-speeds" role="radiogroup" aria-label="Speed">
-            {(['standard', 'instant'] as const).map((sp) => {
-              const q = quotes.status === 'ready' ? quotes.by[sp] : undefined;
-              const fee = q && q !== 'failed' ? q : null;
-              return (
-                <SecondaryButton
-                  key={sp}
-                  type="button"
-                  compact
-                  role="radio"
-                  aria-checked={speed === sp}
-                  disabled={working || outcome !== null}
-                  onClick={() => {
-                    setSpeed(sp);
-                    setKey(newIdempotencyKey('withdraw'));
-                    setError(null);
-                  }}
-                >
-                  {sp === 'standard' ? '1–5 days' : 'Instant'}
-                  {fee && <small className="wd-speed-fee">{formatMoney(cents(fee.feeCents))} fee</small>}
-                </SecondaryButton>
-              );
-            })}
-          </div>
-        )}
-        {automatic && account && instant === 'add_bank' && !outcome && (
-          <button type="button" className="t-footnote wd-change" style={{ alignSelf: 'flex-start' }} disabled={working} onClick={() => setEditing(true)}>
-            Want it in minutes? Add your bank again
-          </button>
-        )}
         {error ? (
           <p className="ios-sheet-error" role="alert">
             {error}
@@ -261,11 +215,11 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
           <p className="ios-sheet-note">More than you can withdraw</p>
         ) : amount < MIN_WITHDRAWAL ? (
           <p className="ios-sheet-note">Minimum {formatMoney(MIN_WITHDRAWAL)}</p>
-        ) : quotes.status === 'failed' || pickedFailed ? (
+        ) : quotes.status === 'failed' ? (
           <p className="ios-sheet-error" role="alert">
-            {pickedFailed && fast ? 'Instant isn’t available right now. Choose 1–5 days, or ' : 'Couldn’t get the transfer fee. '}
+            Couldn’t get the transfer fee.{' '}
             <button type="button" className="wd-retry" onClick={() => setQuoteTry((n) => n + 1)}>
-              {pickedFailed && fast ? 'try again' : 'Try again'}
+              Try again
             </button>
           </p>
         ) : quotes.status === 'loading' ? (
@@ -288,7 +242,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
                 <dd>{formatMoney(cents(quote.receiveCents))}</dd>
               </div>
             </dl>
-            <p className="ios-sheet-note wd-arrives">{fast ? 'Usually there in minutes.' : 'Arrives in 1 to 5 business days.'}</p>
+            <p className="ios-sheet-note wd-arrives">Arrives in 1 to 5 business days.</p>
           </div>
         ) : null}
         <div className="sheet-cta">
@@ -297,11 +251,9 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, payoutMo
               <p className="t-body withdraw-outcome" role="status">
                 {outcome.kind === 'requested'
                   ? 'Withdrawal in progress.'
-                  : outcome.instant
-                    ? 'On its way. Usually there in minutes.'
-                    : outcome.expected
-                      ? `On its way. Expected ${outcome.expected}.`
-                      : 'On its way. Banks take 1 to 5 business days.'}
+                  : outcome.expected
+                    ? `On its way. Expected ${outcome.expected}.`
+                    : 'On its way. Banks take 1 to 5 business days.'}
               </p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
@@ -368,7 +320,7 @@ function BankForm({
   onCancel: () => void;
   /** The sign-in got too old while the form was open (REAUTH_REQUIRED): ask for a fresh one. */
   onSignIn: () => void;
-  onSaved: (a: { label: string; instantPayouts: InstantPayouts }) => void;
+  onSaved: (a: { label: string }) => void;
 }) {
   const app = useApp();
   const [bank, setBank] = useState<BankDetails>({ routingNumber: '', accountNumber: '', accountType: 'checking' });

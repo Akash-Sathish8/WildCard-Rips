@@ -356,17 +356,17 @@ export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
   return {
     async get(userId) {
       const [u] = await ctx.db
-        .select({ ref: schema.users.payoutProviderAccountId, instant: schema.users.payoutInstantMethodId })
+        .select({ ref: schema.users.payoutProviderAccountId })
         .from(schema.users)
         .where(eq(schema.users.id, userId));
       const [token, ...label] = (u?.ref ?? '').split('|');
-      return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank', instantToken: u?.instant ?? null } : null;
+      return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank' } : null;
     },
     async set(userId, account) {
       await ctx.db
         .update(schema.users)
-        // A new bank clears the old one's instant method: it would pay the old bank.
-        .set({ payoutProviderAccountId: `${account.token}|${account.label}`, payoutInstantMethodId: account.instantToken ?? null })
+        // A new bank clears any instant method left from 2026-12-13/15 (Instant payouts are gone).
+        .set({ payoutProviderAccountId: `${account.token}|${account.label}`, payoutInstantMethodId: null })
         .where(eq(schema.users.id, userId));
     },
   };
@@ -380,12 +380,9 @@ type SupportedMethod = {
   category?: string | null;
   rail?: string | null;
   supports_standard_delivery?: boolean;
-  supports_instant_delivery?: boolean;
   required_fields?: RequiredField[] | null;
 };
 
-/** How long Whop's answer to "are instant payouts on for us" is kept: it changes when Whop turns them on. */
-const INSTANT_CAPABILITY_TTL_MS = 10 * 60_000;
 type SavedMethod = { id?: string; institution_name?: string | null; account_reference?: string | null };
 
 /** "Chase ••1234": the bank's name and the account number's last four. */
@@ -490,7 +487,6 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     return usd ? (centsFromDecimal(usd.breakdown?.available) ?? null) : null;
   };
   let usBank: { id: string; fields: RequiredField[] } | null = null;
-  let instantBank: { id: string; fields: RequiredField[] } | null | undefined;
   let usBanks: SupportedMethod[] | null = null;
   const bankMethods = async () => {
     if (usBanks) return usBanks;
@@ -511,27 +507,6 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     if (!pick?.id) throw new Error('Whop lists no US bank payout method for this account');
     usBank = { id: pick.id, fields: await fieldsOf(pick.id) };
     return usBank;
-  };
-  // Whop's instant (real-time) bank method ("Bank Transfer - Instant", 2026-12-13): the same fields,
-  // a separate saved method. Null when Whop lists none. Cached.
-  const instantBankMethod = async () => {
-    if (instantBank !== undefined) return instantBank;
-    const pick = (await bankMethods()).find((m) => m.supports_instant_delivery === true);
-    instantBank = pick?.id ? { id: pick.id, fields: await fieldsOf(pick.id) } : null;
-    return instantBank;
-  };
-  // Whether Whop lets this business send instant payouts at all (the account's `instant_payout`
-  // capability; inactive until Whop turns it on). Kept 10 minutes. Whop not answering: off for now.
-  let instantOn: { on: boolean; at: number } | null = null;
-  const instantEnabled = async () => {
-    const age = instantOn ? Date.now() - instantOn.at : -1;
-    if (instantOn && age >= 0 && age < INSTANT_CAPABILITY_TTL_MS) return instantOn.on;
-    const on = await call<{ capabilities?: Record<string, string> }>('GET', `/accounts/${acct}`)
-      .then((a) => a.capabilities?.instant_payout === 'active')
-      .catch(() => null);
-    if (on === null) return instantOn?.on ?? false;
-    instantOn = { on, at: Date.now() };
-    return on;
   };
   const saveMethod = (supportedId: string, values: Record<string, string>, userId: string, recipient: PayoutRecipient, nickname: string) =>
     call<SavedMethod>('POST', '/payouts/methods', {
@@ -604,32 +579,15 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         throw err;
       }
       if (!saved.id) throw new Error('Whop returned no payout method');
-      // The same bank under Whop's instant method too, while Whop lets us send instant payouts. Not
-      // every bank takes them: a refusal leaves this player on standard only (whopClient already told
-      // ops), and never fails the save.
-      let instantToken: string | null = null;
-      if (await instantEnabled()) {
-        try {
-          const fast = await instantBankMethod();
-          const filled = fast ? bankFields(fast.fields, bank, holder) : null;
-          if (fast && filled && !filled.missing) instantToken = (await saveMethod(fast.id, filled.values, userId, recipient, 'Wildcard player instant')).id ?? null;
-        } catch (err) {
-          console.warn(`instant payout method not saved for ${userId}: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      }
-      const account = { token: saved.id, label: labelOf(saved, bank.accountNumber), instantToken };
+      const account = { token: saved.id, label: labelOf(saved, bank.accountNumber) };
       await store.set(userId, account);
       return account;
     },
 
-    async instant(account) {
-      if (!(await instantEnabled())) return null;
-      return account?.instantToken ? 'ready' : 'add_bank';
-    },
-
-    async quote({ amount, account, speed = 'standard' }) {
-      const method = speed === 'instant' ? account.instantToken : account.token;
-      if (!method) throw new DomainError('VALIDATION', "Instant isn't available for this bank");
+    // Standard bank payouts only (1 to 5 business days): Instant was taken out on 2026-12-15 (Akash).
+    async quote({ amount, account }) {
+      const method = account.token;
+      const speed = 'standard';
       const q = await call<{ fee?: Money; net_amount?: Money }>('POST', '/payouts/quotes', {
         idempotencyKey: `quote:${method}:${amount}:${Date.now()}`,
         body: { account_id: cfg.accountId, payout_method_id: method, amount: dollars(amount), currency: 'usd', speed },
@@ -639,9 +597,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return { amountCents: amount, feeCents: fee, receiveCents: net };
     },
 
-    async sendPayout({ withdrawalId, userId, amount, account, createdAt, speed = 'standard' }) {
-      // `account.token` is the method the withdrawal was asked for (its instant one, for instant).
-      const payout = { account_id: cfg.accountId, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed };
+    async sendPayout({ withdrawalId, userId, amount, account, createdAt }) {
+      const payout = { account_id: cfg.accountId, payout_method_id: account.token, amount: dollars(amount), currency: 'usd', speed: 'standard' };
       const settle = (p: WhopPayout) => {
         if (!p.id) throw new Error('Whop returned no payout');
         if (p.status === 'failed' || p.status === 'denied' || p.status === 'canceled') throw new PayoutRefused(`payout ${p.id} is ${p.status}`);
@@ -655,8 +612,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       if (earlier) return settle(earlier);
       // Whop pays out of settled money only: short of it, the withdrawal waits (in progress) for the next
       // tick. A balance Whop won't show doesn't block it: Whop's own answer decides.
-      // Instant payouts can draw on pending money too (Whop's docs): Whop's own answer decides those.
-      const available = speed === 'instant' ? null : await availableCents().catch(() => null);
+      const available = await availableCents().catch(() => null);
       if (available !== null && available < amount) throw new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`);
       try {
         // The amount includes the fee: the player receives the quote's net amount. The payout body must

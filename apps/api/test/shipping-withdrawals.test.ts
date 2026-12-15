@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -324,7 +324,7 @@ describe('Withdrawals', () => {
     expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: null, signInFirst: false });
     expect((await saveBank({ ...BANK, routingNumber: '021000022' })).json().error).toMatchObject({ code: 'VALIDATION', details: { field: 'routingNumber' } });
     expect((await saveBank({ ...BANK, accountNumber: '12ab' })).statusCode).toBe(400);
-    expect((await saveBank(BANK)).json()).toEqual({ account: { label: 'Test Bank ••6789' }, instantPayouts: null });
+    expect((await saveBank(BANK)).json()).toEqual({ account: { label: 'Test Bank ••6789' } });
     expect(banks.get(userId)).toMatchObject({ holder: 'Test User', bank: BANK });
     expect((await open.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toEqual({ account: { label: 'Test Bank ••6789' }, signInFirst: false });
 
@@ -650,7 +650,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   });
 
   /** A player with winnings, the ID check passed and a bank saved. */
-  async function verifiedWithBank(): Promise<{ token: string; bank: { account: { label: string }; instantPayouts: string | null } }> {
+  async function verifiedWithBank(): Promise<{ token: string; bank: { account: { label: string } } }> {
     const { token } = await playerWithWinnings();
     await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
     const ref = (await userRow(token)).kycReference!;
@@ -661,49 +661,43 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     return { token, bank: bank.json() };
   }
 
-  it('instant payouts: hidden while Whop has them off, then the bank saved twice, quoted and sent in minutes', async () => {
-    const off = await verifiedWithBank();
-    expect(off.bank.instantPayouts).toBeNull();
-    expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(off.token) })).json().instantPayouts).toBeNull();
-    const refused = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(off.token, { 'idempotency-key': key() }), payload: { amountCents: '1000', speed: 'instant' } });
-    expect(refused.json().error).toMatchObject({ code: 'VALIDATION', message: "Instant isn't available for this bank" });
-
-    // Whop turns them on (the answer is kept 10 minutes).
+  it('instant payouts are gone: only the standard bank is saved, and an app asking for instant is refused, never paid', async () => {
+    // Even with Whop's instant payouts on for us and its instant bank method listed.
     instantCapability = 'active';
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11 * 60_000 });
     try {
-      // A bank saved before: save it again to get instant.
-      expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(off.token) })).json().instantPayouts).toBe('add_bank');
-      const on = await verifiedWithBank();
-      expect(on.bank).toEqual({ account: { label: 'JPMorgan Chase ••6789' }, instantPayouts: 'ready' });
-      const fast = (await userRow(on.token)).payoutInstantMethodId!;
-      expect(instantMethods.has(fast)).toBe(true);
-      // Both speeds quoted: instant is 4% + $2.50.
-      const q = (speed: string) => app.inject({ method: 'GET', url: `/wallet/withdrawals/quote?amountCents=2000&speed=${speed}`, headers: auth(on.token) }).then((r) => r.json().quote);
-      expect(await q('standard')).toEqual({ amountCents: '2000', feeCents: '250', receiveCents: '1750' });
-      expect(await q('instant')).toEqual({ amountCents: '2000', feeCents: '330', receiveCents: '1670' });
+      const { token, bank } = await verifiedWithBank();
+      expect(bank).toEqual({ account: { label: 'JPMorgan Chase ••6789' } });
+      expect(instantMethods.size).toBe(0);
+      const before = await userRow(token);
+      expect(before.payoutInstantMethodId).toBeNull();
+      expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json()).not.toHaveProperty('instantPayouts');
 
-      // Sent at once to the instant method, at instant speed, even with nothing settled at Whop.
-      available = '0.00';
+      // An instant method left from before (2026-12-13/15) is cleared when the bank is saved again.
+      await handle.db.update(schema.users).set({ payoutInstantMethodId: 'potk_fastold' }).where(eq(schema.users.id, before.id));
+      await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+      expect((await userRow(token)).payoutInstantMethodId).toBeNull();
+
+      // An old app asking for instant: refused before anything reaches Whop, and no money moves.
       whopCalls.length = 0;
-      const ok = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(on.token, { 'idempotency-key': key() }), payload: { amountCents: '1000', speed: 'instant' } });
-      expect(ok.statusCode, ok.body).toBe(200);
-      expect(ok.json().withdrawal).toMatchObject({ status: 'paid', speed: 'instant' });
-      expect(whopCalls).toEqual(['GET /payouts', 'POST /payouts/quotes', 'POST /payouts']);
-      const sent = payoutFor(ok.json().withdrawal.id);
-      expect(sent).toMatchObject({ speed: 'instant' });
-      const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
-      expect(row).toMatchObject({ payoutSpeed: 'instant', payoutAddress: fast });
+      const balance = (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents;
+      const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=2000&speed=instant', headers: auth(token) });
+      expect(quote.json().error).toMatchObject({ code: 'VALIDATION', message: 'Instant payouts are off. Choose 1–5 days.' });
+      const sent = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '1000', speed: 'instant' } });
+      expect(sent.json().error).toMatchObject({ code: 'VALIDATION', message: 'Instant payouts are off. Choose 1–5 days.' });
+      expect(whopCalls).toEqual([]);
+      expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents).toBe(balance);
 
-      // Saving the bank again replaces its instant method too: never the old bank's.
-      await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(on.token), payload: BANK });
-      const again = (await userRow(on.token)).payoutInstantMethodId;
-      expect(again).toMatch(/^potk_fast/);
-      expect(again).not.toBe(fast);
+      // Standard, asked for by name or not, goes out at standard speed to the standard method.
+      const q = (url: string) => app.inject({ method: 'GET', url, headers: auth(token) }).then((r) => r.json().quote);
+      expect(await q('/wallet/withdrawals/quote?amountCents=2000&speed=standard')).toEqual({ amountCents: '2000', feeCents: '250', receiveCents: '1750' });
+      const ok = await app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: '1000', speed: 'standard' } });
+      expect(ok.statusCode, ok.body).toBe(200);
+      expect(ok.json().withdrawal).toMatchObject({ status: 'paid', speed: 'standard' });
+      expect(payoutFor(ok.json().withdrawal.id)).toMatchObject({ speed: 'standard' });
+      const [row] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, ok.json().withdrawal.id));
+      expect(row).toMatchObject({ payoutSpeed: 'standard', payoutAddress: expect.stringMatching(/^potk_chain/) });
     } finally {
-      vi.useRealTimers();
       instantCapability = 'inactive';
-      available = '1000.00';
     }
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
@@ -737,7 +731,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     // Then the bank, saved at Whop as a recipient payout method, and the withdrawal goes out at once.
     expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
     const bank = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
-    expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789' }, instantPayouts: null });
+    expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789' } });
     // The first bank is no news: no "changed" email.
     expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified']);
     const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=1000', headers: auth(token) });

@@ -6,6 +6,10 @@ const packs = '/packs?shelf=fragrances:him';
 
 test('interrupting a Vault switch reverses the displayed layer without a flash', async ({ page }) => {
   await page.goto(packs);
+  // The 200 ms fade, stretched: on a slow CI machine the Vault took longer than that to render, the
+  // fade was over before it could be caught, and the test failed (CI, 2026-12-15). Interrupted at
+  // the same point of the curve (30%), it checks the same thing on any machine.
+  await page.addStyleTag({ content: '.pk-layer { --dur-fade: 10s !important; }' });
   const vault = page.getByRole('radio', { name: 'Vault' });
   await expect(vault).toBeVisible();
   const result = await vault.evaluate(async (button) => {
@@ -18,7 +22,7 @@ test('interrupting a Vault switch reverses the displayed layer without a flash',
     // Interrupt at a known frame, independently of browser frame rate or React scheduling.
     for (const animation of layer.getAnimations()) {
       animation.pause();
-      animation.currentTime = 60;
+      animation.currentTime = Number(animation.effect?.getComputedTiming().duration ?? 0) * 0.3;
     }
     const before = opacity();
     shelf.click();

@@ -66,6 +66,13 @@ async function call(token: string | null, method: string, path: string, body?: u
   }
 }
 
+/** A sign-up step the run can't do without: a refusal stops this player, loudly, instead of every later call failing. */
+async function need(r: Promise<Res>, step: string): Promise<Res> {
+  const res = await r;
+  if (res.status !== 200) throw new Error(`${step}: ${res.status} ${JSON.stringify(res.json?.error ?? res.json)}`);
+  return res;
+}
+
 async function signUp(i: number): Promise<string> {
   const email = `load-${i}-${randomUUID().slice(0, 8)}@soak.test`;
   const start = await call(null, 'POST', '/auth/email/start', { email, password: 'load-password-123' });
@@ -74,10 +81,13 @@ async function signUp(i: number): Promise<string> {
   const v = await call(null, 'POST', '/auth/email/verify', { email, code });
   const token = v.json?.token as string;
   if (!token) throw new Error(`no token: ${v.status} ${JSON.stringify(v.json)}`);
-  await call(token, 'PUT', '/me/profile', { legalFirstName: 'Load', legalLastName: `Player${i}`, dateOfBirth: '1990-04-12' });
-  await call(token, 'PUT', '/me/address', { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' });
-  await call(token, 'POST', '/me/terms');
-  await call(token, 'POST', '/me/onboarding/complete');
+  // Sign-up's one step (an allowed home state, 18+ and the Terms), then what the first deposit asks.
+  await need(call(token, 'PUT', '/me/eligibility', { region: 'NC', acceptTerms: true }), 'eligibility');
+  // Letters only, as on an ID.
+  const name = `Player${i.toString(26).replace(/\d/g, (d) => 'abcdefghij'[Number(d)]!)}`;
+  await need(call(token, 'PUT', '/me/profile', { legalFirstName: 'Load', legalLastName: name, dateOfBirth: '1990-04-12' }), 'profile');
+  await need(call(token, 'PUT', '/me/address', { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' }), 'address');
+  await need(call(token, 'POST', '/me/onboarding/complete'), 'onboarding');
   return token;
 }
 
@@ -106,7 +116,7 @@ async function ripper(i: number, until: number) {
   const token = await signUp(i);
   const packs = await shelves(token);
   if (!packs.length) throw new Error('no rippable packs');
-  await call(token, 'POST', '/wallet/deposit', { amountCents: '50000' }, `dep-${randomUUID()}`);
+  await need(call(token, 'POST', '/wallet/deposit', { amountCents: '50000' }, `dep-${randomUUID()}`), 'deposit');
   while (Date.now() < until) {
     const p = pick(packs);
     await call(token, 'GET', `/packs/${p.id}`);

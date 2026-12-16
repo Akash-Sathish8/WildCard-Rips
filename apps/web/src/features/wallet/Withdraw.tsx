@@ -286,7 +286,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
                 <dd>{formatMoney(cents(quote.receiveCents))}</dd>
               </div>
             </dl>
-            <p className="ios-sheet-note wd-arrives">{account?.kind === 'venmo' ? 'Usually arrives within a day.' : 'Arrives in 1 to 5 business days.'}</p>
+            <p className="ios-sheet-note wd-arrives">{account?.kind === 'venmo' ? 'Arrival time depends on Venmo.' : 'Arrives in 1 to 5 business days.'}</p>
           </div>
         ) : null}
         <div className="sheet-cta">

@@ -399,7 +399,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
                 <>
                   <div className={`decision-context-pack ${tierClass(pack.tier)}`}>{pack.name}</div>
                   <div className="decision-context-sub">
-                    {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))} · {VOLATILITY_LABEL[volatility]} odds
+                    {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))}
                   </div>
                 </>
               ) : undefined

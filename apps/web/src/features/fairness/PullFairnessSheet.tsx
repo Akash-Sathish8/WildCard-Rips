@@ -140,7 +140,7 @@ function PullProof({ pull: given }: { pull: PullView }) {
       <ListSection header="How it works">
         <p className="ls-row no-icon pf-explainer">
           We publish the server seed&apos;s hash before you buy. Your draw is HMAC-SHA256(server seed, &quot;client seed:nonce&quot;) mod the pool&apos;s total
-          weight, which picks the item. The weights are the odds you picked (Steady, Classic or Wild). Starting a new seed reveals this one so you can confirm the result.
+          weight, which picks the item. The weights are the odds shown on the pack. Starting a new seed reveals this one so you can confirm the result.
         </p>
       </ListSection>
     </div>

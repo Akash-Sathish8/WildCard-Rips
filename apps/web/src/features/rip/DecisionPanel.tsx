@@ -200,7 +200,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
         {decision.kind === 'sold' ? (
           <Outcome pull={p.pull} badge="SoldBack_Ring" title={`Sold back for ${formatMoney(decision.amount)}`} detail="Added to your balance." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : decision.kind === 'vaulted' ? (
-          <Outcome pull={p.pull} badge="Vaulted_Tile" title="In your collection" detail="Sell it back any time." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
+          <Outcome pull={p.pull} badge="Vaulted_Tile" title="In your collection" detail="Sell it back later, at a lower offer." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : decision.kind === 'shipped' ? (
           <Outcome pull={p.pull} badge="Shipped_Tile" title="On its way soon" detail="We'll add tracking when it ships." onDone={p.onDone} onAgain={p.onAgain} price={price} short={p.short} />
         ) : (
@@ -228,7 +228,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
               onExpired={p.onOfferExpired}
             />
             <div className="decision-tiles">
-              <ActionTile icon={<Cabinet size={23} />} title="Keep" detail="Sell back any time" shortcut="K" loading={decision.kind === 'working' && decision.what === 'vault'} disabled={working} onClick={p.onVault} />
+              <ActionTile icon={<Cabinet size={23} />} title="Keep" detail="Sell back later" shortcut="K" loading={decision.kind === 'working' && decision.what === 'vault'} disabled={working} onClick={p.onVault} />
               <ActionTile icon={<ShippingBox size={21} />} title="Ship it" detail={ships} shortcut="P" disabled={working} onClick={p.onShip} />
             </div>
           </div>

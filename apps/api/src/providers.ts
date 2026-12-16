@@ -111,7 +111,7 @@ export type AccountNotice =
   /** A saved shipping address was replaced; `address` is the new one, on one line. */
   | { kind: 'address_changed'; address: string }
   /** Where withdrawals go was changed; `destination` says where, on one line. */
-  | { kind: 'payout_destination_changed'; destination: string }
+  | { kind: 'payout_destination_changed'; destination: string; /** A replaced destination: when withdrawals can first go there. */ readyAt?: Date }
   /** The password was reset with an emailed code. */
   | { kind: 'password_changed' }
   /** The ID check (KYC_PROVIDER=whop) finished after the player left the app. */
@@ -128,6 +128,10 @@ export interface EmailSender {
 }
 
 /** Subject and text of each notice. */
+/** "Thu, Dec 17, 2:15 PM ET": players are across the US; ET is the one time we name. */
+const whenET = (d: Date): string =>
+  `${d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET`;
+
 export function noticeEmail(notice: AccountNotice): { subject: string; text: string } {
   switch (notice.kind) {
     case 'invite_only':
@@ -146,10 +150,16 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
         text: `The shipping address on your Wildcard account is now:\n\n${notice.address}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
       };
     case 'payout_destination_changed':
-      return {
-        subject: 'Where your withdrawals go',
-        text: `Withdrawals from your Wildcard account now go to:\n\n${notice.destination}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
-      };
+      // A replaced destination waits 48 hours: say until when, the window to stop a change that wasn't theirs.
+      return notice.readyAt
+        ? {
+            subject: 'Where your withdrawals go',
+            text: `Withdrawals from your Wildcard account will go to:\n\n${notice.destination}\n\nfrom ${whenET(notice.readyAt)}. If this wasn't you, write to support@ripwildcard.com before then.`,
+          }
+        : {
+            subject: 'Where your withdrawals go',
+            text: `Withdrawals from your Wildcard account now go to:\n\n${notice.destination}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
+          };
     case 'password_changed':
       return {
         subject: 'Your password was changed',

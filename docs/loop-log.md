@@ -455,6 +455,56 @@ Carried (after Friday):
 
 Checks: lint 0, typecheck 0, API 273, web 193, core 118, db 15, e2e 590 passed (0 failed).
 
+## Deploy note: iterations 10 and 11 are live (2026-12-16, 02:30 ET)
+
+709a8d1: API 35ee0b36, then web 59745dda. The first web attempt refused itself: the before-deploy
+sign-in check failed once on iPhone Safari ("Sign in" never showed on the signed-out page), right
+after the API deploy finished. Not reproduced: the live site (old web, new API) passed all four
+browsers, the same build passed the before-deploy check twice on its own, and the Worker logs had
+no errors or 5xx in that window. The deploy was run again with every check in place and passed
+all four browsers before and after. If it happens again, it gets a real look, not a rerun.
+After: health 200, `ops wd:list` empty, no errors or 5xx; GET /me with no cookie is now answered
+at the edge (401 in ~75 ms, the API's own body and CORS).
+
+## Iteration 12: legal and compliance copy (2026-12-16)
+
+A fresh reviewer read every player-facing word against the Terms, Privacy, Help and the emails
+(live pages match the repo). Consistent already: 18+ and state wording everywhere, 2-minute 100%
+sell-back, $9.99 shipping, $10 minimums, tax and total before paying, odds before buying, no
+"guaranteed"/"risk-free"/gambling words, deletion copy, sign-in emails, demo money labelled.
+10 findings; each checked. Fixed now (copy only; the email with a test that fails without it):
+1. Fixed (security email). "Withdrawals from your Wildcard account now go to: X" was sent for a
+   replaced destination that waits 48 hours. It now says "will go to X from Thu, Dec 17, 2:15 PM
+   ET. If this wasn't you, write to support@ripwildcard.com before then": the date is the window
+   a player whose account was taken over has to stop it.
+2. Fixed (rule 5). Venmo: "Usually arrives within a day" is not proven (no real Venmo payout
+   yet). Now "Arrival time depends on Venmo." until one is.
+3. Fixed. "Sell it back any time" at the 2-minute decision read as full value later. Now "Sell it
+   back later, at a lower offer." (Keep tile: "Sell back later").
+4. Fixed. The pull proof said "the odds you picked (Steady, Classic or Wild)" and the desktop rip
+   said "Classic odds": web players never pick. Now "the odds shown on the pack".
+5. Fixed. Help (support.html) said withdrawals go only to a bank: now bank or Venmo, the fee shown
+   before confirming, banks 1 to 5 business days.
+6. Fixed (facts). Privacy now names Plaid, Venmo and Neon (the database left Cloudflare on 12/11),
+   says Resend sends all our emails, and is dated December 16.
+
+For Akash (judgment calls or the Terms, which need a new TERMS_VERSION and re-acceptance):
+- Terms: withdrawals by bank or Venmo, the fee shown before confirming, banks 1 to 5 business days
+  (terms.html:51 says bank only, no fees); and "90% until 24 hours after the pull, then 80%"
+  (terms.html:39 reads as 24 hours after the first 2 minutes). Then bump TERMS_VERSION.
+- At deposit, say added funds can't be withdrawn until used on packs ("Funds are for packs.");
+  and "Rip $X more to unlock withdrawals" reads like a wagering requirement. Wording is yours.
+- One responsible-play line in Help ("Want a break? Email support and we'll pause your account").
+- The company's exact legal name and address in the Terms (the Wilmington address is a registered
+  agent's), and "Payments are processed by Whop" plus how the charge shows on a card statement.
+- Privacy: name, birthday and address are no longer entered "during setup"; and check that
+  shipment addresses kept after deletion match "nothing in them that identifies you".
+
+Checked and dropped: "no third-party analytics" is true (the live page loads no beacon; the CSP
+only allows one).
+
+Checks: lint 0, typecheck 0, API 273, web 193, core 118, db 15, e2e 590 passed (0 failed).
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.
@@ -474,3 +524,6 @@ Checks: lint 0, typecheck 0, API 273, web 193, core 118, db 15, e2e 590 passed (
   the tax), but the pay sheet adds tax on top of the pack price. Which is intended?
 - On a real phone: Share from the rip result on an iPhone, and the ID check opened inside
   Instagram (camera, and the way back).
+- Legal copy (iteration 12): the Terms on Venmo, fees and the 90% window (needs a TERMS_VERSION
+  bump); saying at deposit that funds must be used on packs before withdrawing; a responsible-play
+  line in Help; the company's legal name and address, and "Payments are processed by Whop".

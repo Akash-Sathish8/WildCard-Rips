@@ -990,7 +990,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
    */
   const markDestinationChanged = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount, at: Date | null): Promise<Date | null> => {
     await deps.email
-      .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
+      .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label, ...(at ? { readyAt: new Date(at.getTime() + PAYOUT_CHANGE_WAIT_MS) } : {}) })
       ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
     return at;
   };

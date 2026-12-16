@@ -22,7 +22,7 @@ import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
 import { dbWhopKycStore, whopKyc } from '../src/kyc';
 import { dbPayoutMethodStore, payoutNote, payoutWithdrawalId, venmoHandle, venmoLabel, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
-import { fakePayments, headerGeoProvider } from '../src/providers';
+import { fakePayments, headerGeoProvider, noticeEmail } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
 
@@ -325,7 +325,7 @@ function releasePending(acct: string) {
 // ---------------------------------------------------------------------------
 
 const cfg: WhopConfig = { env: 'sandbox', apiKey: 'whop_test', accountId: OURS, returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.test/wallet/return' }, fetch: fakeWhop };
-const notices: { to: string; kind: string; destination?: string }[] = [];
+const notices: { to: string; kind: string; destination?: string; readyAt?: Date }[] = [];
 let app: FastifyInstance;
 let off: FastifyInstance; // PAYOUT_LINKING off
 let base: Parameters<typeof buildApp>[0];
@@ -338,7 +338,7 @@ beforeAll(async () => {
     ctx,
     geo: headerGeoProvider,
     payments: fakePayments,
-    email: { name: 'test', async sendLoginCode() {}, async sendNotice(to: string, n: { kind: string; destination?: string }) { notices.push({ to, ...n }); } },
+    email: { name: 'test', async sendLoginCode() {}, async sendNotice(to: string, n: { kind: string; destination?: string; readyAt?: Date }) { notices.push({ to, ...n }); } },
     identity: (await testIdentity()).verifier,
     sessionSecret: 'x'.repeat(48),
     exposeDevCodes: true,
@@ -555,6 +555,11 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
     expect(await rowOfUser(token)).toMatchObject({ payoutOwnMethodId: null, payoutOwnKind: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
     expect(changed().map((n) => n.destination)).toEqual(['Wells Fargo ••4321', 'Chase ••1234', 'Venmo a•••@gmail.com', 'Wells Fargo ••4321']);
+    // The email says when a replaced one can be used (48 hours on); the first one, at once.
+    const readies = changed().map((n) => n.readyAt);
+    expect(readies[0]).toBeUndefined();
+    for (const r of readies.slice(1)) expect(r!.getTime() - Date.now()).toBeGreaterThan(47 * 60 * 60_000);
+    expect(noticeEmail({ kind: 'payout_destination_changed', destination: 'Chase ••1234', readyAt: readies[1] }).text).toMatch(/will go to:\n\nChase ••1234\n\nfrom \w{3}, \w{3} \d{1,2}, \d{1,2}:\d{2} [AP]M ET\. If this wasn't you, write to support@ripwildcard\.com before then\./);
     // A destination that replaced another waits 48 hours, and says until when (an account taken over
     // can't swap in a bank and cash out before the player reads the email).
     const { account } = (await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json();

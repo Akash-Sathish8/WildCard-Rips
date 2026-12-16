@@ -678,6 +678,10 @@ Reviewer (fresh, read-only) returned 6 findings. Verified each against the code.
 6. Carried: /me waits 15 s while the database may take 20 s (R5/R6 load test question).
 
 Checks: lint 0, typecheck 0, all unit tests pass (api 280, web 203).
+e2e 602 passed. Deploy (85f3cb7, 05:20): API 30eeb018, web 3e3fd23e, LIVE. Sign-in passed on all
+four browsers before and after; live-assets saw all 60 files; health, ready, packs, site 200; /me
+401; wd:list empty; Workers: 0 errors, 0 5xx. Wallet pay's new "couldn't confirm" path is not proven
+live (it needs Whop to time out on a real charge).
 
 ## Iteration 19: mobile web UX (re-check), 2026-12-16
 

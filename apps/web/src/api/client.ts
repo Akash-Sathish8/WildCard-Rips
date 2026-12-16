@@ -88,6 +88,15 @@ let catalogShared = (() => {
   }
 })();
 
+/**
+ * Until then (ms), the catalog goes with the cookie even when shared, which skips the edge's copy
+ * (kept up to EDGE_KEEP_SECONDS, 60 s). Set when a purchase is refused because the pack moved
+ * (price, odds, paused): "Back to pack" must show it as it is now, not the copy that was refused.
+ */
+let catalogFreshUntil = 0;
+const EDGE_KEEP_MS = 60_000;
+const PACK_MOVED = new Set(['PRICE_CHANGED', 'ODDS_CHANGED', 'PACK_UNAVAILABLE']);
+
 /** From GET /me. True when it changed: the catalog then has to be asked for again. */
 export function setCatalogShared(shared: boolean): boolean {
   if (shared === catalogShared) return false;
@@ -100,14 +109,23 @@ export function setCatalogShared(shared: boolean): boolean {
   return true;
 }
 
-/** A read with no answer by then fails as a dropped connection (the query retries once), instead of spinning forever. */
+/**
+ * A read with no answer by then fails as a dropped connection (the query retries once), instead of
+ * spinning forever. The catalog and /me answer from the edge or the database, so 15 s is already
+ * far too long. Other reads can wait on Whop (the server gives each Whop call 20 s, and some reads
+ * make two in a row: the withdrawal fee, where withdrawals go), so they get longer: cutting one off
+ * early would say "Can't connect" while Whop was only slow, and ask it all again.
+ */
 export const READ_TIMEOUT_MS = 15_000;
+export const SLOW_READ_TIMEOUT_MS = 45_000;
 
 interface SendOptions {
   /** The catalog (packs, a pack, categories): the same for every viewer whose catalog is shared. */
   catalog?: boolean;
   /** A read that isn't behind a query's own retry: asked once more when the API is busy or the connection drops. */
   retryBusy?: boolean;
+  /** A read's own time limit (the catalog's is READ_TIMEOUT_MS, other reads' SLOW_READ_TIMEOUT_MS). */
+  timeoutMs?: number;
   body?: unknown;
   idempotencyKey?: string;
   /** False for sign-in calls: a 401 there is a wrong password or code, not an expired session. */
@@ -157,7 +175,7 @@ async function sendOnce<T>(method: string, path: string, opts: SendOptions = {})
     ? setTimeout(() => {
         timedOut = true;
         timer.abort();
-      }, READ_TIMEOUT_MS)
+      }, opts.timeoutMs ?? (opts.catalog ? READ_TIMEOUT_MS : SLOW_READ_TIMEOUT_MS))
     : undefined;
   if (timer && opts.signal) {
     if (opts.signal.aborted) timer.abort();
@@ -170,7 +188,7 @@ async function sendOnce<T>(method: string, path: string, opts: SendOptions = {})
       method,
       headers,
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-      credentials: opts.catalog && catalogShared ? 'omit' : 'include',
+      credentials: opts.catalog && catalogShared && Date.now() >= catalogFreshUntil ? 'omit' : 'include',
       cache: 'no-store',
       signal: timer?.signal ?? opts.signal,
     });
@@ -216,7 +234,7 @@ export const api = {
 
   // Me
   /** Once more on a busy API: a failed first /me is the "can't connect" screen (launch traffic, 2026-12-15). */
-  me: () => send<Me>('GET', '/me', { retryBusy: true }),
+  me: () => send<Me>('GET', '/me', { retryBusy: true, timeoutMs: READ_TIMEOUT_MS }),
   /** Sends back what the confirmation showed; the server answers BALANCE_CHANGED if it changed. */
   deleteAccount: (expected: { expectedBalanceCents: string; expectedItems: number }) =>
     send<{ ok: true; forfeitedCents: string; forfeitedItems: number }>('DELETE', '/me', { body: expected }),
@@ -249,6 +267,9 @@ export const api = {
         ...(expectedOddsVersion ? { expectedOddsVersion } : {}),
       },
       idempotencyKey,
+    }).catch((err: unknown) => {
+      if (err instanceof ApiError && PACK_MOVED.has(err.code)) catalogFreshUntil = Date.now() + EDGE_KEEP_MS;
+      throw err;
     }),
 
   // Pulls

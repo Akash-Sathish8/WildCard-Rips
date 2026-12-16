@@ -15,6 +15,7 @@ import {
   fairnessStateDto,
   getActiveSeed,
   catalogSharedFor,
+  forgetCatalog,
   loadViewerFlags,
   getPackDetail,
   getPullView,
@@ -649,6 +650,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     getPackDetail(ctx, req.params.id, req.user?.id ?? null, { region: deps.geo.regionFor(req) }),
   );
 
+  /** Purchase refusals that mean the player's copy of the pack is out of date. */
+  const PACK_MOVED = new Set(['PRICE_CHANGED', 'ODDS_CHANGED', 'PACK_UNAVAILABLE']);
   app.post(
     '/packs/:id/purchase',
     { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional() }) } },
@@ -666,6 +669,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         expectedPriceCents: req.body.expectedPriceCents === undefined ? undefined : BigInt(req.body.expectedPriceCents),
         volatility: req.body.volatility,
         expectedOddsVersion: req.body.expectedOddsVersion,
+      }).catch((err: unknown) => {
+        // The player saw this pack as it was: the page they go back to must show it as it is.
+        if (err instanceof DomainError && PACK_MOVED.has(err.code)) forgetCatalog(ctx, req.params.id);
+        throw err;
       });
       const [pull, balance] = await Promise.all([getPullView(ctx, pullId, user.id), getUserCashBalance(ctx.db, user.id)]);
       return { pull, balanceCents: balance.toString(), replayed };

@@ -403,6 +403,16 @@ async function computePackSummaries(ctx: CoreContext): Promise<CatalogEntry[]> {
   });
 }
 
+/**
+ * Drop the cached shelves and this pack's cached page, so the next read builds them from the
+ * database. For a purchase refused because the pack moved (price, odds, paused): the player is sent
+ * back to the pack to see it as it is now, and a cached copy would show them the old one again.
+ */
+export function forgetCatalog(ctx: Pick<CoreContext, 'db'>, packId: string): void {
+  catalogCache.delete(ctx.db);
+  detailCache.get(ctx.db)?.delete(packId);
+}
+
 type PackDetailBase = { categoryId: string; detail: Omit<PackDetailDto, 'fairness'> } | null;
 const detailCache = new WeakMap<object, Map<string, { expires: number; value: Promise<PackDetailBase> }>>();
 

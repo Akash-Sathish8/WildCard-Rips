@@ -5,7 +5,7 @@ vi.hoisted(() => {
   (globalThis as { location?: unknown }).location ??= new URL('https://ripwildcard.com/');
 });
 
-import { ApiError, READ_TIMEOUT_MS, api, setCatalogShared } from '../src/api/client';
+import { ApiError, READ_TIMEOUT_MS, SLOW_READ_TIMEOUT_MS, api, setCatalogShared } from '../src/api/client';
 import { PREFETCH_MAX, packsToPrefetch } from '../src/features/packs/prefetch';
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -65,6 +65,37 @@ describe('the catalog asked for without the cookie', () => {
   });
 });
 
+describe('after a purchase refused because the pack moved', () => {
+  const refused = (code: string) => () => new Response(JSON.stringify({ error: { code, message: 'x' } }), { status: 409 });
+
+  it('asks for the catalog with the cookie for a minute (past the edge copy), then without it again', async () => {
+    vi.useFakeTimers();
+    setCatalogShared(true);
+    for (const code of ['PRICE_CHANGED', 'ODDS_CHANGED', 'PACK_UNAVAILABLE']) {
+      fakeFetch(refused(code));
+      await expect(api.purchase('p', '1500', 'buy-1')).rejects.toMatchObject({ code });
+      const calls = fakeFetch(() => ok({ packs: [], categories: [] }));
+      await api.pack('6f1c2c0e-58f5-4f0b-9d3a-1d2f3e4a5b6c');
+      await api.packs();
+      expect(calls.map((c) => c.init.credentials)).toEqual(['include', 'include']);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await api.packs();
+      expect(calls[2]!.init.credentials).toBe('omit');
+    }
+  });
+
+  it('not for a refusal that says nothing about the pack', async () => {
+    // Well past any minute the test above started.
+    vi.useFakeTimers({ now: Date.now() + 10 * 60_000 });
+    setCatalogShared(true);
+    fakeFetch(refused('INSUFFICIENT_FUNDS'));
+    await expect(api.purchase('p', '1500', 'buy-2')).rejects.toMatchObject({ code: 'INSUFFICIENT_FUNDS' });
+    const calls = fakeFetch(() => ok({ packs: [], categories: [] }));
+    await api.packs();
+    expect(calls[0]!.init.credentials).toBe('omit');
+  });
+});
+
 describe('a read that never answers', () => {
   beforeEach(() => vi.useFakeTimers());
 
@@ -86,6 +117,20 @@ describe('a read that never answers', () => {
     expect(settled).toBe(false);
   });
 
+  it('gives a read that waits on Whop (wallet, withdrawal fee) longer than Whop gets on the server', async () => {
+    fakeFetch('never');
+    for (const read of [() => api.wallet(), () => api.payoutAccount()]) {
+      let settled = false;
+      const r = read().finally(() => (settled = true));
+      r.catch(() => {});
+      // The server gives each Whop call 20 s, and some reads make two in a row.
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(SLOW_READ_TIMEOUT_MS - 40_000);
+      await expect(r).rejects.toMatchObject({ code: 'NETWORK' });
+    }
+  });
+
   it("leaves a write alone: it can be slow on purpose, and giving up wouldn't say whether it happened", async () => {
     const calls = fakeFetch('never');
     let settled = false;
@@ -93,7 +138,7 @@ describe('a read that never answers', () => {
       () => (settled = true),
       () => (settled = true),
     );
-    await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS * 4);
+    await vi.advanceTimersByTimeAsync(SLOW_READ_TIMEOUT_MS * 4);
     expect(settled).toBe(false);
     expect(calls[0]!.init.signal ?? null).toBeNull();
   });

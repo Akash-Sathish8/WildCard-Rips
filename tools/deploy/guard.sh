@@ -18,7 +18,9 @@ deploy_guard() {
 
 # CI (.github/workflows/ci.yml: lint, typecheck, every suite, e2e) must have passed on this exact
 # commit. 2026-12-15: 228760d failed lint on CI and was deployed anyway, because nothing looked.
-# A run still going is waited for (about 25 minutes after a push), up to CI_WAIT_MINUTES (45).
+# A run still going is waited for (25 to 50 minutes after a push, queue included), up to CI_WAIT_MINUTES
+# (90: 45 ran out on 2026-12-15). After the wait, the commit must still be origin/main: a fix pushed
+# meanwhile is never rolled back by deploying the older commit.
 # Fails closed: no gh, no answer from GitHub, or no run for the commit is a refusal.
 # Emergency only (CI itself broken, production down): SKIP_CI_CHECK=1, and say why in the commit after.
 ci_guard() {
@@ -26,17 +28,24 @@ ci_guard() {
   [ "${SKIP_CI_CHECK:-}" = 1 ] && { echo "CI check skipped (SKIP_CI_CHECK=1)" >&2; return 0; }
   command -v gh >/dev/null 2>&1 || { echo "Refusing to deploy: the GitHub CLI (gh) is needed to check CI on this commit." >&2; exit 1; }
   local sha; sha="$(git -C "$root" rev-parse HEAD)"
-  local limit=$(( ${CI_WAIT_MINUTES:-45} * 60 )) poll="${CI_POLL_SECONDS:-30}" waited=0 said=""
+  local limit=$(( ${CI_WAIT_MINUTES:-90} * 60 )) poll="${CI_POLL_SECONDS:-30}" waited=0 said=""
   while :; do
     local out
     out="$(cd "$root" && gh run list --workflow ci.yml --commit "$sha" --event push --limit 1 \
-      --json status,conclusion,url --jq '.[0] // {} | "\(.status // "none") \(.conclusion // "-") \(.url // "-")"' 2>&1)" \
+      --json status,conclusion,url --jq '.[0] // {} | [(.status // "" | if . == "" then "none" else . end), (.conclusion // "" | if . == "" then "-" else . end), (.url // "" | if . == "" then "-" else . end)] | join(" ")' 2>&1)" \
       || { echo "Refusing to deploy: couldn't ask GitHub about CI for ${sha:0:7}: $out" >&2; exit 1; }
     local status conclusion url
     read -r status conclusion url <<<"$out"
     case "$status" in
       completed)
-        [ "$conclusion" = success ] && { echo "CI passed on ${sha:0:7} ($url)"; return 0; }
+        if [ "$conclusion" = success ]; then
+          echo "CI passed on ${sha:0:7} ($url)"
+          # A long wait: main may have moved on. Deploy only what is still its tip.
+          git -C "$root" fetch -q origin main
+          [ "$(git -C "$root" rev-parse origin/main)" = "$sha" ] \
+            || { echo "Refusing to deploy: main moved on while CI ran (now ${sha:0:7} -> $(git -C "$root" rev-parse --short origin/main)). Pull and deploy again." >&2; exit 1; }
+          return 0
+        fi
         echo "Refusing to deploy: CI on ${sha:0:7} ended '$conclusion'. Fix it on main first: $url" >&2; exit 1 ;;
       none)
         # GitHub can take a minute to register the run after a push.

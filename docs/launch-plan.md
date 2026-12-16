@@ -1,0 +1,297 @@
+# Launch plan: every open issue, and the order to fix them
+
+Written 2026-12-15, after the CEO launch review
+(`~/.gstack/projects/Akash-Sathish8-WildCard-Rips/ceo-review-launch-readiness-2026-12-15.md`) and what
+came up since. Target: the creator post on **Fri 2026-12-19**. Decision numbers (D3 to D18) are the
+review's; every one marked approved was answered by Akash on 2026-12-15.
+
+How to read it: **Part 1** is how every task is done (the bar). **Part 2** is the order: who does
+what, which day, and what each day must prove. **Part 3** is every task, grouped by when it must land.
+**Part 4** is what we chose not to fix, so it stays a decision and isn't forgotten.
+
+---
+
+## Part 1. The bar: definition of done for every task
+
+A task is done only when all of these are true. No exceptions for "small" changes.
+
+1. **Tested at the right level.** Each behaviour change has a test that fails before it and passes
+   after. Money paths are tested against a fake that obeys the provider's real limits (CLAUDE.md rule
+   3). When a real response surprises us, the fake learns it in the same change.
+2. **Green locally and in CI.** `pnpm lint && pnpm typecheck && pnpm test`. Web changes also run the
+   e2e suite on all four browsers. Changes to `_headers`, `@whop/elements` or `features/wallet` also
+   run `pnpm --filter @rip/web paycheck`.
+3. **Reviewed.** Run `/review` (or a second agent) on the diff before it reaches main. Read its
+   findings and fix them or write down why not.
+4. **Shipped from main, CI green.** Deploy with `tools/deploy/api.sh` / `web.sh` only after CI
+   passes on that commit (task O1 makes the scripts enforce this).
+5. **Looked at after deploy** (rule 6): the alert inbox, `ops wd:list`, the live pay sheet, the server
+   logs for 15 minutes.
+6. **Money paths proven live** (rule 5): one real transaction, with the provider's own id and status
+   checked. Until then it says "not proven live" in `docs/gaps.md`.
+7. **Ops can act on it.** Every new alert has a runbook entry: what it means, what to check, the
+   command that fixes it.
+8. **Copy stays short.** No spending or deposit limits, ever. A confirmation is not a limit.
+
+Size rules: one concern per commit. A money change never shares a deploy with a large UI change, so
+a rollback (roll forward) touches one thing.
+
+---
+
+## Part 2. The order
+
+### Who does what
+
+- **Claude**: all code, tests, reviews, deploys, post-deploy checks, live-test verification on Whop.
+- **Akash**: dashboards, money and logins only a person can do (the `H` tasks), go/no-go calls.
+- **Robby**: real-money tests from his account, as the first outside player.
+
+### Tracks (independent; run side by side)
+
+```
+  Track      Mon 15 (tonight)    Tue 16                  Wed 17                   Thu 18                     Fri 19
+  -------    -----------------   ---------------------   ----------------------   ------------------------   -------------
+  Founder    H1 H2 H3 H4 H5      H6 (Plaid retry)        H7 H8 (Apple Pay, Venmo)  H9 rehearsal, go/no-go     post
+  Money      plan                DEPLOY A: M1, M3-M8         DEPLOY C: E1 E2 F1-F4     fixes from live tests      freeze
+  Reliab.                        R1-R4 (with deploy A)   DEPLOY B: R5-R9 S1-S4     O2-O5
+  Web                                                    W5-W8 (build)            DEPLOY D: W5-W8, paycheck  freeze
+  Ops        O1                                                                   runbook, kill-switch drill  watch
+```
+
+### The critical path
+
+`H1 float` and `M1 clearing` gate cash-out safety. `R1 to R4` gate the site staying up.
+`H6 to H8` gate the three unproven pay paths. Everything else can slip a week without hurting
+Friday.
+
+### Daily gates (a day isn't over until its gate passes)
+
+- **Tue night:** deploy A live; a fresh card deposit shows "clearing" and can't be withdrawn; Robby's
+  Plaid retry paid (Whop `wdrl_` id and status checked) or Plaid/Venmo switched off.
+- **Wed night:** deploys B and C live; a load test at 3x the expected peak holds with p95 under 1s;
+  sign-in works with the alert key broken; real Apple Pay $10 and Venmo $10 done.
+- **Thu 6pm go/no-go:** every **P0** in Part 3 is checked off and proven, the runbook is rehearsed,
+  the uptime SMS reached a phone. If any P0 is open, **move the post**, don't skip the task.
+- **Fri:** no deploys from 2h before the post to 4h after (O5). Claude watches alerts and logs.
+
+### If time runs out
+
+Cut from the bottom of P1, never from P0. Move the post before cutting a P0.
+
+---
+
+## Part 3. Every task
+
+Format: **ID (priority) title.** What and why, then where, then *done when*. Priority: **P0** blocks
+the post, **P1** lands before the post if at all possible (else in week 1), **P2** weeks 2 to 4,
+**P3** this quarter.
+
+### Founder tasks (only a person can do these)
+
+- [ ] **H1 (P0) Pre-fund the Whop balance** (Akash: more money is going in). $48.92 was available on
+  2026-12-15. Payouts fail when it runs short (D3). *Done when* the available balance covers day-one withdrawals (suggest $1,000).
+- [x] **H2 (P0) Turn on Whop 2FA.** Done 2026-12-15 (authenticator app, Require 2FA on the team); Whop's required actions are empty and the API key still has payout and transfer rights on our account and Robby's sub-account. A real payout under it is proven by H6. Whop marks it required for payouts and transfers, on our account
+  and on sub-accounts (D13). *Done when* `required_actions` is empty on `biz_nBo93Zj6DK3APi`.
+- [ ] **H3 (P0) A second Resend key for alerts, and the plan's limits.** Sign-in and alerts share one
+  key (D7). *Done when* the new key is in `prod.env` as an alert key and the plan's daily and per-second
+  limits are written in the runbook.
+- [ ] **H4 (P0) An uptime monitor that texts you.** Nothing pages a person when the site is down
+  (D8). *Done when* stopping the API in a drill sends an SMS within 2 minutes.
+- [ ] **H5 (P1) Rotate the livecheck password** (printed by accident on 2026-12-15). *Done when*
+  `~/.config/wildcard/livecheck.txt` has the new one and the web deploy's live sign-ins pass.
+- [ ] **H6 (P0) Robby retries Plaid: $10 or more.** The fix for "Metadata is not supported on this
+  payout" is live (d98d64d) but unproven. *Done when* the Whop payout id and status are checked
+  (Claude does that).
+- [ ] **H7 (P0) One real $10 Apple Pay deposit on an iPhone** (D17). Also open the pay sheet in
+  Safari to settle the Dec 14 Apple Pay scare (that screenshot was Chrome). *Done when* the Whop
+  payment id is checked and the deposit is credited.
+- [ ] **H8 (P0) One real $10 Venmo withdrawal** (D12). *Done when* the Whop transfer and payout ids
+  and statuses are checked.
+- [ ] **H9 (P0) Rehearse the launch-day runbook** with Claude (O3): flip a category off and on, the
+  kill switch, pausing a pack. *Done when* each was done once against production and undone.
+- [ ] **H10 (P1) The creator brief.** The creator uses a real, funded account on camera, never a demo
+  account (a demo balance shown as real money would be deceptive). The tracked link is ready. *Done
+  when* the creator has the brief and the link.
+- [ ] **H11 (P2) Update the Whop business description** (still says "Fragrance packs").
+
+### Money (API)
+
+- [ ] **M1 (P0) Deposits clear before they can be withdrawn** (D4; the first-withdrawal approval was
+  dropped by Akash on 2026-12-15: the ID check stands in for it). A card deposit's money can be
+  ripped right away but not withdrawn until Whop says the payment has settled. The wallet shows
+  "clearing" with the date. Closes the stolen-card cash-out. *Where:* `packages/core` ledger and
+  withdrawals, `apps/api/src/routes.ts`, `features/wallet`. *Done when* tests cover deposit, then
+  withdraw before and after settlement, a refund while clearing, and a dispute while clearing; paycheck
+  passes; a real deposit shows clearing on the live site.
+- [ ] **M3 (P0) A short float waits quietly and tells the player** (D3). Today each retry can alert.
+  *Done when* a test with the fake out of money shows one alert and the player message.
+- [ ] **M4 (P0) Classify Whop errors by their code, never by message words** (D11, CLAUDE.md rule 1;
+  `whop.ts:1031/1033`). *Done when* no regex runs on an error message, and tests cover each code we
+  act on.
+- [ ] **M5 (P0) Watch refunds and disputes the webhook never told us about** (D11;
+  `deposit-watch.ts:55`). Read both the nested and top-level payment id on disputes. *Done when* a
+  refund made only on Whop's side is reversed and alerted within 15 minutes, in a test.
+- [ ] **M6 (P0) Alerts: a digest for the noisy ones; Whop refusals and money alerts are never
+  capped** (D11). `WITHDRAWAL_REQUESTED` stops texting. Alerts use the H3 key. *Done when* a test
+  floods 100 alerts and every money one still goes out.
+- [ ] **M7 (P0) A changed payout destination waits 48 hours** (D12). Alert when one bank or Venmo is
+  on more than one account. *Done when* tested; the copy says when it will be available.
+- [ ] **M8 (P0) Bump `TERMS_VERSION`** so players accept the Dec 13 terms (D11). *Done when* an old
+  account is asked to accept on its next visit.
+- [ ] **M9 (P1) `ops deposit:credit` and `ops deposit:restore`** (D11): credit a payment Whop took
+  that we never credited, and undo a wrong reversal. *Done when* both are tested and in the runbook.
+- [ ] **M10 (P1) The one-at-a-time withdrawal check runs inside the transaction** (D11). *Done when* a
+  test with two parallel requests makes exactly one withdrawal.
+- [ ] **M11 (P1) `ops wd:reclaim`** brings money back from a player's sub-account (D12). *Done when*
+  tested and in the runbook.
+- [ ] **M12 (P1) A typed-in bank is checked against the verified name.** Today it is saved under the
+  name typed at sign-up (`routes.ts:990`), and Whop's account-holder name check is skipped (we omit
+  `acknowledge_bank_warning` on the payout). Save the bank under the ID-verified name, and send `false`
+  so Whop refuses the payout when the bank can't confirm that name (the withdrawal is refunded and the
+  player told why). *Done when* the fake refuses a mismatch at payout and a test shows the message.
+- [ ] **M13 (P1) Plaid banks pay Next Day when Whop offers it** (same $2.50 fee as Standard; arrives
+  in 1 business day, not 1 to 5), falling back to Standard. Only after H6 passes. *Done when* a real
+  Next Day withdrawal is checked on Whop.
+- [ ] **M14 (P1) Apple Pay and Google Pay: one shared quote per amount, quiet card fallback on 429,
+  the quoteId cap set from the real size** (D17; `routes.ts:1124`). Record the real quote and payment
+  shapes from H7 into the fake. *Done when* paycheck and the wallet e2e pass on four browsers.
+- [ ] **M15 (P2) Record declined payments** (`payment_declines` is never written).
+- [ ] **M16 (P2) A partial refund takes back the right amount** (today it includes tax).
+- [ ] **M17 (P2) The deposit watch pages by time**, not the newest 2,000 payments.
+- [ ] **M18 (P2) GET /wallet stops waiting on Whop** (20s timeouts): serve from our DB, refresh in the
+  background.
+- [ ] **M19 (P2) Sell-back is booked as revenue, not inventory**, so the books show the house edge.
+- [ ] **M20 (P2) Demo money is blocked in `packages/core`**, not only in the routes.
+
+### Engine (packs and odds)
+
+- [ ] **E1 (P0) The house edge can't drift.** Re-solve a pack's odds after any price change. A solve
+  more than 10 bp off target fails. Refuse any pack at or above 100% EV. Alert when a live pack drifts
+  50 bp (D15; `pool.ts:400`, pricing at `pricing.ts:56-57`). *Done when* a property test over every live
+  pack holds, and a price override in a test triggers a re-solve.
+- [ ] **E2 (P1) Sold-out products leave packs, and a winner whose item can't be bought gets 100% of
+  its value** (D15). A scheduled stock check; `ops ship:cancel --refund-value`. *Done when* tested and
+  the stock job has run once in production.
+- [ ] **E3 (P1) Finish the one-odds-type trim** (D14): the server part is done in the original
+  worktree (uncommitted); web copy, docs and tests remain. *Done when* nothing says Steady, Classic or
+  Wild.
+- [ ] **E4 (P2) The fairness commitment covers item values**, not only the seed.
+
+### Shipping and ID checks
+
+- [ ] **F1 (P1) The ship email fits the item**: the retailer link and specs, not a FragranceNet
+  search for LEGO or Tech (D16; `shipments.ts:213-215`).
+- [ ] **F2 (P1) ID check rejections and "needs a document" alert ops, and the player gets Whop's link
+  to fix it** (D16; `kyc.ts:137-148, 248-264`). Treat these as money alerts (never capped).
+- [ ] **F3 (P1) Shipments waiting over 24 hours alert ops; players get an email when theirs ships or
+  is canceled** (D16).
+- [ ] **F4 (P1) Deleting an account with pending shipments alerts ops** (D16).
+- [ ] **F5 (P0 before the first real shipment) Prove one shipment end to end**: a real order bought,
+  shipped and delivered. Zero shipments so far.
+
+### Reliability and load
+
+- [x] **R1 (P0) Prefetch only the packs on screen** (D8). Was about 36 requests per shelf view; now the
+  pack in view and the next five on its shelf (`packsToPrefetch`, branch t3/traffic).
+- [ ] **R2 (P0) Pack reads go without cookies, so the edge cache serves signed-in players** (D8;
+  `apps/api/deploy/src/index.ts:262`). *Done when* a signed-in shelf shows `x-edge-cache: HIT`.
+  Live since 2026-12-15 (API 3182c477, web 43f394fc, commit 9974d23): `/me` says `catalogShared`
+  (not admin, no per-user flags) and the web asks for packs without the cookie. Checked live: a
+  demo account gets `catalogShared: false` and keeps its cookie; cookie-less shelf reads HIT the
+  edge. Not yet seen live: an ordinary player's shelf HIT (no non-demo test login).
+- [x] **R3 (P0) A statement timeout on Postgres; a 15-second client timeout; `/me` retries once on
+  503** (D8). The statement timeout was already 20s (`database.ts:16`; the review was wrong). Reads
+  now time out at 15s; `/me` retries once (t3/traffic).
+- [x] **R4 (P0) 5xx rate and p95 alerts; the DOWN check times out instead of hanging** (D8).
+  `API_ERRORS` (critical, texted) and `API_SLOW` (warning) from the minute metrics; the 5-minute
+  check gives up after 90s/20s/30s and alerts DOWN (t3/traffic).
+- [ ] **R5 (P0) A load test before the post.** *Done when* 3x the expected peak holds with p95 under
+  1s and no 5xx. 2026-12-15 on the soak copy (same build 9974d23, same container size, its own
+  Neon database): 150 players ripping and 400 visitors for 10 minutes, 83,798 requests (137/s),
+  7,963 rips (~13/s), 0 5xx, 0 503s, writes p95 359 ms, reads p95 under 200 ms, ledger checks out.
+  Still to do: agree the expected peak, and a read-only check on production (edge HIT for a
+  signed-in shelf) after deploy.
+- [ ] **R6 (P1) Pin Neon compute** for launch week so it doesn't scale to zero or cold-start (D8).
+- [ ] **R7 (P2) Cache the public collection page** at the edge with a short TTL.
+- [ ] **R8 (P3) More than one API instance.** One container behind one Durable Object means every
+  deploy is a short outage and one bad request can stall everyone.
+
+### Sign-in and security
+
+- [ ] **S1 (P0) A failed sign-in email doesn't use up the code, and alerts** (D7).
+- [ ] **S2 (P1) Turnstile on email sign-in start and password reset** (D7).
+- [ ] **S3 (P1) The lockout is keyed by email and IP**, so nobody can lock out someone else's
+  account for 24 hours (D7).
+- [ ] **S4 (P2) `/ops/*` behind Cloudflare Access** as well as the shared secret.
+- [ ] **S5 (P2) Apple sign-in trusts only verified emails**, like Google.
+- [ ] **S6 (P2) Sessions extend while in use.**
+
+### Observability and ops
+
+- [x] **O1 (P0) Deploys refuse a commit whose CI is red.** Done in d68af9b. CI on main was red for about 14 hours on
+  2026-12-15 (lint, from the Plaid commit 228760d) and that commit was deployed. Add a `gh run` check
+  to `tools/deploy/api.sh` and `web.sh`. *Done when* deploying a red commit is refused.
+- [ ] **O2 (P0) The launch runbook** (`docs/runbook.md`): every alert code, what it means, the
+  command that fixes it; kill switches; who gets paged; how to roll forward. Fix the curl recipe for
+  the kill switch so it sends an actor (D13).
+- [ ] **O3 (P0) Rehearse it** (with H9).
+- [ ] **O4 (P1) Every error response carries a request id; 4xx are logged with the user id; browser
+  errors are reported to the API** (D13). *Done when* a player's screenshot of an error can be traced
+  to the log line.
+- [ ] **O5 (P0) Deploy freeze from 2h before the post to 4h after** (D13).
+- [ ] **O6 (P1) A launch dashboard**: deposits, first-time depositors, withdrawals waiting, 5xx, p95,
+  alerts today. Also the memo's two kill numbers (strangers who deposited; strangers who deposited
+  twice), counted daily.
+
+### Web (the first look)
+
+- [ ] **W5 (P1) Pack pages say what's inside**: category, a one-line description, and "Most likely:
+  $11 to $14" (76% of pulls) before the long tail (D9).
+- [ ] **W6 (P0) Per-pack link previews** (image, title, price) for iMessage and Instagram (D9). The
+  post's link preview is the first impression.
+- [ ] **W7 (P1) An "Open in Safari" banner in in-app browsers** (Instagram, TikTok), before the pay
+  sheet (D9).
+- [ ] **W8 (P1) Add funds shows the right balance** (D9).
+- [ ] **W9 (P1) Fewer steps to the first rip** (about 13 taps and 8 fields today). Run
+  `/plan-design-review` first; it owns the target.
+- [ ] **W10 (P2) Tech, Golf and LEGO visible outside "Vault"** (needs a design decision).
+
+### Legal and docs
+
+- [ ] **L1 (P1) The Privacy Policy matches reality** (counsel): the database is Neon, Cloudflare
+  Analytics runs, shipment addresses are kept after deletion.
+- [ ] **L2 (P1) The Terms say "your bank or Venmo"**, not "a US bank account in your name" (counsel).
+- [ ] **L3 (P1) `docs/gaps.md` and `WILDCARD.md` match the code** after each deploy above.
+
+---
+
+## Part 4. Decided not to fix (revisit dates)
+
+- **No fraud check on shipping** (D5, "leave as is"). Revisit at the first shipment (F5) or the first
+  chargeback on an account that shipped.
+- **No legal gate**: only Washington blocked, no counsel, no free-entry path (D6, "leave as is").
+  Whop suspended this account once as `mystery_box_gambling_site` (2026-11-15). This is the risk most
+  likely to end the business. Revisit before any paid marketing, and at 100 depositing players.
+
+- **No approval of a player's first withdrawal** (part of D4, dropped by Akash on 2026-12-15: "KYC is
+  enough"). Withdrawals stay automatic after Whop's ID check. What remains open: the ID check proves
+  who the person is, not that the card was theirs; the clearing wait (M1) and the name check (M12)
+  cover part of that. Revisit at the first chargeback on a withdrawn account.
+
+- **No first-screen rewrite and no calmer reveal** (D9 headline, sell-back promise before paying,
+  first-rip confirmation; D10 retail-tone reveal: dropped by Akash on 2026-12-15, "don't need"). The
+  landing page, pay flow and reveal (BIG W / KING PULL, multipliers) stay as they are. Revisit if the
+  creator post brings visits but few first deposits, or if Whop or a store reviewer flags the reveal.
+
+## Open questions (need an answer, not code)
+
+- **Will we make money?** After Whop's fees we keep about 3.5% of each deposit on $15 and $25 packs,
+  and about 8 to 9% on Aces, if players play once. The memo's test answers whether strangers come
+  back: 25 depositing strangers and 10 repeat depositors by 2027-01-09, or change direction.
+- **Is a $2.50 payout fee on small withdrawals acceptable?** On $11 it is 23%, paid by the player.
+
+## Done already (2026-12-15)
+
+- [x] Plaid and Venmo payouts no longer send metadata Whop refuses on sub-accounts; the double-pay
+  guard reads notes; a refusal keeps Whop's words (d98d64d, deployed). Proven when H6 passes.
+- [x] CI is green on main again (the three lint errors from 228760d fixed in d98d64d).

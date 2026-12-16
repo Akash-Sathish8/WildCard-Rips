@@ -276,6 +276,37 @@ describe('Whose catalog is the shared one (GET /me catalogShared)', () => {
   });
 });
 
+describe('A purchase refused because the pack moved', () => {
+  it('drops the cached pack, so going back to it shows it as it is now', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-moved-0001' }), payload: { amountCents: '50000' } });
+    // Production keeps the catalog in memory (catalogCacheMs): a reprice isn't seen until it expires.
+    ctx.catalogCacheMs = 60_000;
+    const [before] = await handle.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
+    try {
+      const seen = (await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) })).json();
+      await handle.db.update(schema.packs).set({ priceCents: before!.priceCents + 100n }).where(eq(schema.packs.id, packId));
+      // Still the cached copy...
+      expect((await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) })).json().priceCents).toBe(seen.priceCents);
+      const buy = await app.inject({
+        method: 'POST',
+        url: `/packs/${packId}/purchase`,
+        headers: auth(token, { 'idempotency-key': 'buy-moved-0001' }),
+        payload: { expectedPriceCents: seen.priceCents },
+      });
+      expect(buy.json().error.code).toBe('PRICE_CHANGED');
+      // ...until the refusal: then the page and the shelf show the new price.
+      const now = (before!.priceCents + 100n).toString();
+      expect((await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) })).json().priceCents).toBe(now);
+      const shelf = (await app.inject({ method: 'GET', url: '/packs', headers: auth(token) })).json().packs as { id: string; priceCents: string }[];
+      expect(shelf.find((p) => p.id === packId)!.priceCents).toBe(now);
+    } finally {
+      await handle.db.update(schema.packs).set({ priceCents: before!.priceCents }).where(eq(schema.packs.id, packId));
+      ctx.catalogCacheMs = undefined;
+    }
+  });
+});
+
 describe('Public collections', () => {
   it('shows a public collection by username, hides private ones, and never sends cost', async () => {
     const owner = await signIn();

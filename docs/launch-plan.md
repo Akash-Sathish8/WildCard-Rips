@@ -134,7 +134,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **M6 (P0) Alerts: a digest for the noisy ones; Whop refusals and money alerts are never
   capped** (D11). `WITHDRAWAL_REQUESTED` stops texting. Alerts use the H3 key. *Done when* a test
   floods 100 alerts and every money one still goes out.
-- [ ] **M7 (P0) A changed payout destination waits 48 hours** (D12). Alert when one bank or Venmo is
+- [~] **M7 (P0) A changed payout destination waits 48 hours** *(Iteration 2: the wait, with "New Venmo: ready Thu, Dec 17" in the sheet; iteration 3: every new destination, the first too, emails the player. Left: the alert when one bank or Venmo is on more than one account.)* (D12). Alert when one bank or Venmo is
   on more than one account. *Done when* tested; the copy says when it will be available.
 - [x] **M8 (P0) Bump `TERMS_VERSION`** *(Iteration 2: now 2026-12-13, the date on terms.html, which already says a withdrawal can wait while recent payments settle.)* so players accept the Dec 13 terms (D11). *Done when* an old
   account is asked to accept on its next visit.
@@ -225,6 +225,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **S4 (P2) `/ops/*` behind Cloudflare Access** as well as the shared secret.
 - [ ] **S5 (P2) Apple sign-in trusts only verified emails**, like Google.
 - [ ] **S6 (P2) Sessions extend while in use.**
+- [x] **Iteration 3 (security, 2026-12-15):** wallet quotes are signed with their amount and player; per-player limits on ID checks (20/15 min) and withdrawals (30/15 min); wrong-code lockouts are a warning, not a text; the sign-in email's Resend key fits 256; the Worker limits by the decoded path; a password reset emails the player.
 
 ### Observability and ops
 

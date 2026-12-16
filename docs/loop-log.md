@@ -112,6 +112,9 @@ Carried (tracked in the plan): sign-in email bombing and the per-address code bu
 someone keep a chosen person (say, the creator) from getting codes (S2 Turnstile, S3); Apple
 sign-in joining an existing account by email (S5); demo logins can be guessed (play money only).
 
+Checks: lint 0, typecheck 0, API 251, Worker limits 2, e2e 574 passed (0 failed). Commit c8c0ae3; to
+be pushed once iteration 2's deploy is done (the deploy guard refuses if main moves while it waits).
+
 ## Needs Akash
 - Expected peak traffic for Friday, for the load bar (3x peak).
 - Real-money checks only you can do: Robby's Plaid retry, a $10 Apple Pay deposit, a $10 Venmo
@@ -119,3 +122,4 @@ sign-in joining an existing account by email (S5); demo logins can be guessed (p
 - The clearing wait's fallback when Whop gives no settlement time: 5 days (cap 14). Say if you
   want another number.
 - Live check after the deploy: make a small card deposit and see "clears" with a date in the wallet.
+- After iteration 3's deploy: one real Apple Pay or Google Pay deposit, to see a signed quote pay.

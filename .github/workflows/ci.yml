@@ -14,7 +14,8 @@ jobs:
     # postgres://localhost:5432/<suite db> URL; TEST_DATABASE_URL would replace the database name too.
     services:
       postgres:
-        image: postgres:16
+        # The official image, from AWS's public mirror: Docker Hub rate-limits GitHub's shared runners (429s blocked a deploy, 2026-12-16).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -48,7 +49,8 @@ jobs:
     # apps/web/e2e/start-api.ts), on the same service as the check job.
     services:
       postgres:
-        image: postgres:16
+        # The official image, from AWS's public mirror: Docker Hub rate-limits GitHub's shared runners (429s blocked a deploy, 2026-12-16).
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

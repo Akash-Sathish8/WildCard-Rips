@@ -172,6 +172,11 @@ function regionsToCheck(geo: GeoContext): string[] {
   return addr && addr !== ip ? [ip, addr] : [ip];
 }
 
+/** What a player is told when a feature is switched off where they are. */
+export function regionOffMessage(region: string): string {
+  return countryOf(region) === 'US' ? 'Not available in your state yet.' : 'Wildcard is only available in the US.';
+}
+
 /** Region-level gate for a feature (and optionally a category). Throws a DomainError when blocked. */
 export async function assertRegionAllows(
   ctx: CoreContext,
@@ -188,7 +193,8 @@ export async function assertRegionAllows(
       throw new DomainError('REGION_BLOCKED', 'This service is not available in your region', { region });
     }
     if (!resolveFlag(snap.flags, opts.feature, region)) {
-      throw new DomainError('FEATURE_DISABLED', `${opts.feature} is not available in your region`, {
+      // Shown to the player as is (the pay sheet, the rip button): say where, not the flag's name.
+      throw new DomainError('FEATURE_DISABLED', regionOffMessage(region), {
         region,
         feature: opts.feature,
       });

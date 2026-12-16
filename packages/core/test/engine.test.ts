@@ -339,6 +339,22 @@ describe('compliance', () => {
     await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: { ipRegion: 'CA-ON', addressRegion: null } }), 'REGION_BLOCKED');
   });
 
+  it('US-only (packs and deposits off everywhere, on in the US): abroad is told so in words, the US plays on', async () => {
+    const { user, packId } = await setup();
+    await env.ctx.db.insert(schema.featureFlags).values([
+      { flag: 'packs', region: '*', enabled: false },
+      { flag: 'packs', region: 'US', enabled: true },
+    ]);
+    const abroad = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: { ipRegion: 'GB-ENG', addressRegion: 'US-NC' } }).catch((e: unknown) => e);
+    expect(abroad).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Wildcard is only available in the US.' });
+    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'packs', region: 'US-TX', enabled: false });
+    const offInState = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: { ipRegion: 'US-TX', addressRegion: null } }).catch((e: unknown) => e);
+    expect(offInState).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Not available in your state yet.' });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
+    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBeLessThan(5000n);
+  });
+
   it('category restricted regions and per-region feature flags apply', async () => {
     const { user, packId } = await setup();
     await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: { ipRegion: 'CA-QC', addressRegion: null } }), 'FEATURE_DISABLED');

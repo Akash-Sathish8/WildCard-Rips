@@ -928,10 +928,11 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
 (below) or is listed under each iteration as after launch.
 
 ## Needs Akash
-- Before Friday, players outside the US (iteration 26). Today anyone abroad can add funds and open
-  packs but can never withdraw. To make it US-only, run these (ops CLI, no deploy needed):
-  `flag:set packs '*' off`, `flag:set packs US on`, `flag:set deposits '*' off`,
-  `flag:set deposits US on`. Then check with `flag:list`. Your call; I haven't changed it.
+- Done 2026-12-16 13:24 ET, at Akash's word: packs and deposits are US-only (flags packs and
+  deposits off for "*", on for US; check with `flag:list`). Abroad, browsing still works; paying or
+  ripping says "Wildcard is only available in the US." Withdrawals stay open everywhere, so anyone
+  who already added money can still take it out. Puerto Rico and other territories count as
+  abroad (Cloudflare gives them their own country code); say if they should be on.
 - Deleting an account with unspent deposits (iteration 26): it gives the money up today. Options:
   refund the unspent part to the card at deletion (Whop's refund call already exists), or refuse
   deletion while $10 or more is unspent and point to support. Say which.

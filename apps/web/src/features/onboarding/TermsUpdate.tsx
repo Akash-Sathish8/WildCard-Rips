@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import { useApp } from '../../app/model';
 import { PrimaryButton, SecondaryButton } from '../../design/components';
+import { SIGN_OUT_FAILED } from '../../lib/signOut';
 import { LINKS } from '../auth/links';
 
 export default function TermsUpdate() {
@@ -53,7 +54,16 @@ export default function TermsUpdate() {
         <PrimaryButton loading={working} onClick={() => void accept()}>
           I'm 18 or older and accept
         </PrimaryButton>
-        <SecondaryButton onClick={() => void app.signOut()}>Sign out</SecondaryButton>
+        <SecondaryButton
+          onClick={() => {
+            setError(null);
+            void app.signOut().then((ok) => {
+              if (!ok) setError(SIGN_OUT_FAILED);
+            });
+          }}
+        >
+          Sign out
+        </SecondaryButton>
       </main>
     </div>
   );

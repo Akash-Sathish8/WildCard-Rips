@@ -6,6 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
+import { confirmSignOut } from '../lib/signOut';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
 import { reportSignInNotKept } from './problems';
@@ -28,7 +29,12 @@ export interface AppModel {
   didSignIn(user: User): Promise<void>;
   updateUser(user: User): void;
   finishOnboarding(user: User): void;
-  signOut(): Promise<void>;
+  /**
+   * Ends the session on the server, then here. False when the server never confirmed: still signed
+   * in (say so). `anyway`: clear this screen regardless, for "Sign in again", where the person signs
+   * in on the spot and the new session replaces the old cookie.
+   */
+  signOut(opts?: { anyway?: boolean }): Promise<boolean>;
   deleteAccount(expected: { expectedBalanceCents: string; expectedItems: number }): Promise<void>;
   setBalance(balance: Cents): void;
   applyBalance(balance: Cents): void;
@@ -160,9 +166,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setUser(u);
         setPhase('signedIn');
       },
-      async signOut() {
-        await api.logout().catch(() => undefined);
-        clearSession();
+      async signOut(opts) {
+        const ok = await confirmSignOut(() => api.logout(), (ms) => new Promise((r) => setTimeout(r, ms)));
+        if (ok || opts?.anyway) clearSession();
+        return ok;
       },
       async deleteAccount(expected) {
         await api.deleteAccount(expected);

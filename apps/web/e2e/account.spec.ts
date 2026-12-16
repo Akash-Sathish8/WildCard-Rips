@@ -227,3 +227,32 @@ test('a code that never arrived: Send a new code, without typing everything agai
   else await sheet.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expectSignedIn(page);
 });
+
+test('sign out that never reaches the server says so and stays signed in (a shared phone must not be handed over signed in)', async ({ page, context }) => {
+  const user = createUser({ tag: 'signout-offline', password: true });
+  await signIn(context, user);
+  await page.goto('/');
+  await expectPacks(page);
+  await openTab(page, 'Profile');
+
+  // Every try is dropped: the cookie still works, so the screen must not say signed out.
+  let tries = 0;
+  await page.route('**/auth/logout', (route) => {
+    tries++;
+    return route.abort('internetdisconnected');
+  });
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('alert')).toHaveText("Couldn't sign out. Check your connection and try again.");
+  expect(tries).toBe(3);
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  await page.reload();
+  await expectSignedIn(page);
+
+  // Back online: it signs out.
+  await page.unroute('**/auth/logout');
+  await openTab(page, 'Profile');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expectSignedOut(page);
+  await page.reload();
+  await expectSignedOut(page);
+});

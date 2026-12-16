@@ -345,7 +345,7 @@ function SignInFirst({ replacing, choosing, onCancel }: { replacing: boolean; ch
             loading={working}
             onClick={() => {
               setWorking(true);
-              void app.signOut();
+              void app.signOut({ anyway: true });
             }}
           >
             Sign in again

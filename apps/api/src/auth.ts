@@ -293,9 +293,12 @@ export async function startEmailLogin(
 type CodeRow = typeof schema.emailLoginCodes.$inferSelect;
 
 /**
- * Check the newest live code of this purpose for the email. Each guess spends an attempt
- * (atomically, so parallel guesses can't share one). Returns the row; consume it in the
- * transaction that acts on it with `consumeCode`.
+ * Check a code against the newest two live codes of this purpose for the email: after "Send a new
+ * code" the first email often lands too (slow mail, or iOS fills in the first code), and refusing
+ * it, and then letting each retype spend the new code's tries, left people sure codes were broken.
+ * Each guess spends one attempt of the newest code (atomically, so parallel guesses can't share
+ * one): the budget is the same as with one code. Returns the matching row; consume it in the
+ * transaction that acts on it with `consumeCode`, which uses up the other live codes too.
  */
 async function checkCode(ctx: CoreContext, secret: string, email: string, code: string, purpose: CodeRow['purpose']): Promise<CodeRow> {
   const now = ctx.now();
@@ -303,7 +306,7 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
   // Too many wrong guesses for this email today: every code is refused, right or wrong, the same way.
   const failures = await recentCodeFailures(ctx.db, email, now);
   if (failures >= MAX_CODE_FAILURES) throw invalid;
-  const [row] = await ctx.db
+  const live = await ctx.db
     .select()
     .from(schema.emailLoginCodes)
     .where(
@@ -315,17 +318,21 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
       ),
     )
     .orderBy(desc(schema.emailLoginCodes.createdAt))
-    .limit(1);
-  if (!row) throw invalid;
+    .limit(2);
+  const [newest] = live;
+  if (!newest) throw invalid;
   const spent = await ctx.db
     .update(schema.emailLoginCodes)
     .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
-    .where(and(eq(schema.emailLoginCodes.id, row.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
+    .where(and(eq(schema.emailLoginCodes.id, newest.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
     .returning({ id: schema.emailLoginCodes.id });
   if (spent.length === 0) throw invalid;
-  const a = Buffer.from(row.codeHash, 'hex');
   const b = Buffer.from(hashCode(secret, email, code), 'hex');
-  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+  const row = live.find((r) => {
+    const a = Buffer.from(r.codeHash, 'hex');
+    return a.length === b.length && timingSafeEqual(a, b);
+  });
+  if (!row) {
     if (failures + 1 === MAX_CODE_FAILURES) {
       // A warning, not critical: anyone can cause it (wrong guesses for addresses they made up), and
       // critical alerts are texted, so a flood of these would use up the hour's texts that money needs.
@@ -348,6 +355,11 @@ async function consumeCode(tx: DbOrTx, row: CodeRow, now: Date): Promise<void> {
     .where(and(eq(schema.emailLoginCodes.id, row.id), isNull(schema.emailLoginCodes.consumedAt)))
     .returning({ id: schema.emailLoginCodes.id });
   if (consumed.length === 0) throw new DomainError('UNAUTHENTICATED', 'That code is invalid or expired');
+  // The other codes sent for the same sign-in (or reset) are done with too.
+  await tx
+    .update(schema.emailLoginCodes)
+    .set({ consumedAt: now })
+    .where(and(eq(schema.emailLoginCodes.email, row.email), eq(schema.emailLoginCodes.purpose, row.purpose), isNull(schema.emailLoginCodes.consumedAt)));
 }
 
 /**

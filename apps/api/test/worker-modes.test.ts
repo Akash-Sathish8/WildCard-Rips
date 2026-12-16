@@ -18,9 +18,11 @@ describe('the maintenance switch', () => {
     expect(refusedInMode('readonly', 'POST', '/auth/logout')).toBe(false);
   });
 
-  it('closed refuses all but webhooks, health and preflights; frozen refuses webhooks too', () => {
+  it('closed refuses all but webhooks, health, Sign out and preflights; frozen refuses webhooks too', () => {
     expect(refusedInMode('closed', 'GET', '/me')).toBe(true);
-    expect(refusedInMode('closed', 'POST', '/auth/logout')).toBe(true);
+    // Sign out still goes: the screen only says "signed out" once the server has ended the session.
+    expect(refusedInMode('closed', 'POST', '/auth/logout')).toBe(false);
+    expect(refusedInMode('frozen', 'POST', '/auth/logout')).toBe(true);
     expect(refusedInMode('closed', 'POST', '/webhooks/whop')).toBe(false);
     expect(refusedInMode('closed', 'GET', '/health/ready')).toBe(false);
     expect(refusedInMode('closed', 'OPTIONS', '/me')).toBe(false);

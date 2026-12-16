@@ -344,7 +344,7 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
             className="alert-button bold"
             onClick={() => {
               setReauth(null);
-              void app.signOut();
+              void app.signOut({ anyway: true });
             }}
           >
             Sign in again

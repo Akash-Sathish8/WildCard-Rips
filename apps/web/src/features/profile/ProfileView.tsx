@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
 import { useApp } from '../../app/model';
+import { SIGN_OUT_FAILED } from '../../lib/signOut';
 import { UsernameEditor } from '../collectors/UsernameEditor';
 import { HowItWorksSheet } from '../onboarding/HowItWorksSheet';
 import { AddressForm } from '../shipping/AddressForm';
@@ -73,6 +74,8 @@ function ProfileHome() {
   const [savingVisibility, setSavingVisibility] = useState(false);
   const [visibilityError, setVisibilityError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
   const [sound, setSound] = useFeedbackSetting('rip.sound');
   const [haptics, setHaptics] = useFeedbackSetting('rip.haptics');
   // A mouse and keyboard can't buzz: the switch is only offered on touch screens.
@@ -210,10 +213,24 @@ function ProfileHome() {
         <SupportLinks />
       </ListSection>
 
-      <ListSection>
-        <button type="button" className="ls-row no-icon tinted" onClick={() => void app.signOut()}>
-          <span className="ls-title">Sign out</span>
+      <ListSection footer={signOutError ? <span role="alert"><FooterError>{signOutError}</FooterError></span> : undefined}>
+        <button
+          type="button"
+          className="ls-row no-icon tinted"
+          aria-busy={signingOut || undefined}
+          onClick={() => {
+            if (signingOut) return;
+            setSigningOut(true);
+            setSignOutError(null);
+            void app.signOut().then((ok) => {
+              setSigningOut(false);
+              if (!ok) setSignOutError(SIGN_OUT_FAILED);
+            });
+          }}
+        >
+          <span className="ls-title">{signingOut ? 'Signing out…' : 'Sign out'}</span>
         </button>
+
         <button type="button" className="ls-row no-icon destructive" onClick={() => setConfirmingDelete(true)}>
           <span className="ls-title">Delete account</span>
         </button>

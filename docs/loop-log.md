@@ -565,6 +565,35 @@ fails closed); bounces return money once; every unmoved-money case alerts. 3 fin
 
 Checks: lint 0, typecheck 0, API 275, core 118, web 199, e2e 590 passed (0 failed).
 
+## Iteration 15: sign-in and sessions, re-checked (2026-12-16)
+
+A fresh reviewer read sign-in, codes, cookies, sign out, expiry, limits and both Workers, with
+Friday's audience in mind (phones, Instagram and TikTok in-app browsers, older iOS). Sound: the
+`__Host-` cookie (Secure, HttpOnly, Lax, no Domain) is same-site across ripwildcard.com and the
+API, so it goes with requests in Safari and in-app browsers; writes need our origin; the web
+Worker never touches API traffic; a cookie that doesn't stick is caught and reported; only real
+401s sign a player out; personal data leaves the screen when the user changes. 5 findings:
+1. Fixed. Sign out ignored a failed request and showed "signed out" while the HttpOnly cookie
+   still worked: on a weak signal (or in maintenance mode "closed", which refused it), the next
+   person on a shared phone was signed in as the last one. Sign out now tries three times and only
+   clears the screen once the server confirms; otherwise "Couldn't sign out. Check your
+   connection and try again." "Sign in again" flows still clear at once (the new sign-in replaces
+   the cookie). "closed" lets Sign out through, like "readonly". (e2e fails without it.)
+2. Fixed. After "Send a new code", only the newest code was checked: the first email's code
+   (slow mail in the launch rush, or iOS filling it in) was refused, and each retype spent the new
+   code's tries until it died too. The newest two live codes are now accepted, on the same budget
+   of 5 tries, and signing in uses up both. (API test fails without it.)
+3. Carried. A reload on the password-reset code step goes back to the start (sign-in's code step
+   survives one). With 2, asking again still leaves the emailed code working. After Friday.
+4. Known (S3, open). Anyone can pause email sign-in for a known address (5 starts per 15 minutes,
+   20 wrong codes a day). Apple and Google still work, but not inside Instagram or TikTok, where
+   their buttons are hidden. S3 (approved in D7) is this; its numbers trade lockouts against
+   guessing from many IPs, so a proposal is under Needs Akash.
+5. Carried. If Resend delivers but our two 8-second waits for its answer both run out, the code
+   is withdrawn and the delivered one is refused. Rare; it alerts.
+
+Checks: lint 0, typecheck 0, API 276, core 118, web 201, e2e 594 passed (0 failed).
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.
@@ -589,3 +618,8 @@ Checks: lint 0, typecheck 0, API 275, core 118, web 199, e2e 590 passed (0 faile
   line in Help; the company's legal name and address, and "Payments are processed by Whop".
 - Whop: the error code for "insufficient balance" on POST /payouts (docs give none). Then the
   bank payout path can match the code instead of the words (iteration 14, rule 1).
+- Sign-in lockout by a stranger (S3, approved in D7, still open; iteration 15): anyone who knows
+  an email can pause its email sign-in for 24 hours, and inside Instagram/TikTok that is the only
+  way in. Proposal: count wrong codes per email and IP (20 a day locks only that IP), with a
+  per-email backstop of 100 a day (guessing odds stay under 1 in 10,000 a day); code requests 5
+  per 15 minutes per email and IP, 15 per email. Say yes (or other numbers) and it ships.

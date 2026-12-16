@@ -188,6 +188,33 @@ describe('The password is judged after the code', () => {
   });
 });
 
+describe('Send a new code', () => {
+  it('the first email\'s code still works after asking for a new one, on the same budget of tries, and both are used up', async () => {
+    const email = await passwordAccount();
+    await start(email);
+    const first = lastCode(email, 'login')!;
+    await start(email);
+    const second = lastCode(email, 'login')!;
+    expect(second).not.toBe(first);
+
+    // The first email lands late and its code is typed: it signs in.
+    const res = await verify(email, first);
+    expect(res.statusCode, res.body).toBe(200);
+    // Neither code works again.
+    expect((await verify(email, first)).json().error.code).toBe('UNAUTHENTICATED');
+    expect((await verify(email, second)).json().error.code).toBe('UNAUTHENTICATED');
+
+    // Guesses still have one budget of 5, however many codes are live.
+    await start(email);
+    const a = lastCode(email, 'login')!;
+    await start(email);
+    const b = lastCode(email, 'login')!;
+    const wrong = ['000000', '111111', '222222', '333333', '444444', '555555'].filter((c) => c !== a && c !== b).slice(0, 5);
+    for (const w of wrong) expect((await verify(email, w)).statusCode).toBe(401);
+    expect((await verify(email, b)).json().error.code).toBe('UNAUTHENTICATED');
+  });
+});
+
 describe('Code lockout', () => {
   it('stops every code for an email after 20 wrong guesses in a day, alerts once, and lifts after a day', async () => {
     const email = await passwordAccount();

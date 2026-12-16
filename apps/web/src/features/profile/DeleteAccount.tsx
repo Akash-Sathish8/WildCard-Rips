@@ -102,7 +102,7 @@ export function DeleteAccountConfirmation({ open, onClose }: { open: boolean; on
               className="alert-button bold"
               onClick={() => {
                 dismissError();
-                void app.signOut();
+                void app.signOut({ anyway: true });
               }}
             >
               Sign in again

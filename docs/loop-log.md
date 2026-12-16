@@ -933,9 +933,13 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
   ripping says "Wildcard is only available in the US." Withdrawals stay open everywhere, so anyone
   who already added money can still take it out. Puerto Rico and other territories count as
   abroad (Cloudflare gives them their own country code); say if they should be on.
-- Deleting an account with unspent deposits (iteration 26): it gives the money up today. Options:
-  refund the unspent part to the card at deletion (Whop's refund call already exists), or refuse
-  deletion while $10 or more is unspent and point to support. Say which.
+- Deleting an account with unspent deposits (iteration 26). Decided 2026-12-16: block deletion,
+  no refund and no support detour. Done: while the unspent added funds still buy a pack the player
+  can open from where they are (cheapest pack on sale, their state on), deleting is refused
+  (RIP_FIRST): "Your $X in added funds is for rips. Use it, then delete your account." The sheet
+  offers "See packs". Less than the cheapest pack, or no pack open to them (abroad, state off, all
+  paused), can't be spent, so deleting gives it up as before: never a dead end. Core, API, web unit
+  and e2e tests; core and API tests fail without it.
 - For counsel (iteration 26): governing law and a dispute clause; what happens to a balance on
   suspension or when a state is blocked later (today it's stuck); the Privacy Policy's "erased"
   (Whop keeps its own records); the refund/chargeback debt in the Terms; a shipping delay notice

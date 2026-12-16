@@ -9,7 +9,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { API_PORT } from './env';
-import { apiCall, createUser, deposit, ripPack, signIn } from './support/backend';
+import { apiCall, createUser, deposit, ripPack, signIn, sql } from './support/backend';
 import { gate, openEmailSignIn, openTab } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
@@ -209,6 +209,8 @@ test('Delete account offers Withdraw first when there is money to take out', asy
     const { soldForCents } = await apiCall<{ soldForCents: string }>(user, 'POST', `/pulls/${pull.id}/sell`, {}, true);
     sold += BigInt(soldForCents);
   }
+  // The rest of the $100 played too (added funds that still buy a pack go on rips first).
+  sql(`update users set unplayed_deposit_cents = 0 where id = '${user.id}'`);
   await signIn(context, user);
   await page.goto('/profile');
   await page.getByRole('button', { name: 'Delete account' }).click();

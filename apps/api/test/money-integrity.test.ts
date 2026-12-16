@@ -11,8 +11,13 @@ import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
+  activatePack,
+  addToPool,
   checkLedgerInvariants,
+  createPack,
   ensureSystemAccounts,
+  intakeItem,
+  pausePack,
   getUserReceivable,
   markWithdrawalPaid,
   releaseHold,
@@ -452,6 +457,41 @@ describe('Deleting an account (#26, #38)', () => {
     await markWithdrawalPaid(ctx, OPS, last.id, 'ref');
     const ok = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: { expectedBalanceCents: '0', expectedItems: 0 } });
     expect(ok.json()).toEqual({ ok: true, forfeitedCents: '0', forfeitedItems: 0 });
+    await expectBalancedBooks();
+  });
+});
+
+describe('Deleting an account with added funds left (Akash, 2026-12-16)', () => {
+  async function packAt(priceCents: bigint): Promise<string> {
+    const { item } = await intakeItem(ctx, OPS, {
+      categoryId: 'fragrances',
+      title: `Rip first ${priceCents}`,
+      attributes: { brand: 'Test House', name: `Rip first ${priceCents}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100, family: 'woody', discontinued: false, guideValueCents: '1000' },
+      costBasisCents: 500n,
+    });
+    const pack = await createPack(ctx, OPS, { slug: `rip-first-${randomUUID().slice(0, 8)}`, name: 'Rip first', categoryId: 'fragrances', tier: 'starter', priceCents, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 10_000_000 });
+    await addToPool(ctx, OPS, pack.id, [{ itemId: item.id, weight: 1 }]);
+    await activatePack(ctx, OPS, pack.id);
+    return pack.id;
+  }
+
+  it('asks them to use it on rips while it buys a pack they can open; gives up what buys nothing', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_RIPFIRST');
+    const packId = await packAt(1500n);
+    const preview = (await app.inject({ method: 'GET', url: '/me/deletion', headers: u.h() })).json();
+    expect(preview).toMatchObject({ balanceCents: '2500', withdrawableCents: '0', ripFirstCents: '2500' });
+    const body = { expectedBalanceCents: preview.balanceCents, expectedItems: preview.items };
+    const refused = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: body });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error).toMatchObject({ code: 'RIP_FIRST', message: 'Your $25.00 in added funds is for rips. Use it, then delete your account.', details: { ripFirstCents: '2500' } });
+    expect(await balance(u)).toBe(2500n);
+
+    // No pack they can open: nothing to spend it on, so deleting is never a dead end.
+    await pausePack(ctx, OPS, packId, 'test');
+    expect((await app.inject({ method: 'GET', url: '/me/deletion', headers: u.h() })).json().ripFirstCents).toBe('0');
+    const ok = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: body });
+    expect(ok.json()).toEqual({ ok: true, forfeitedCents: '2500', forfeitedItems: 0 });
     await expectBalancedBooks();
   });
 });

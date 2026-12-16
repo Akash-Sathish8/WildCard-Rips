@@ -121,14 +121,14 @@ test('the odds: no volatility choice, no 0% tier, and what a tier means', async 
 
 test('deleting with less than $10 withdrawable: a warning, then it is given up', async ({ page, context }) => {
   const user = createUser({ tag: 'under10' });
-  await deposit(user, 25);
-  // $4.20 of the $25.00 is played (withdrawable): under the $10 minimum.
-  sql(`update users set unplayed_deposit_cents = 2080 where id = '${user.id}'`);
+  await deposit(user, 14);
+  // $4.20 of the $14.00 is played (withdrawable): under the $10 minimum. The $9.80 unplayed buys no pack.
+  sql(`update users set unplayed_deposit_cents = 980 where id = '${user.id}'`);
   await signIn(context, user);
   await page.goto('/profile');
   await page.getByRole('button', { name: 'Delete account' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
-  await expect(confirm).toContainText("Withdrawals start at $10.00, so your $4.20 can't be withdrawn. You'll give up your $25.00 balance.");
+  await expect(confirm).toContainText("Withdrawals start at $10.00, so your $4.20 can't be withdrawn. You'll give up your $14.00 balance.");
   await expect(confirm.getByRole('button', { name: 'Withdraw first' })).toHaveCount(0);
   const deleted = page.waitForResponse((r) => r.url().endsWith('/me') && r.request().method() === 'DELETE');
   await confirm.getByRole('button', { name: 'Delete account' }).click();
@@ -139,12 +139,13 @@ test('deleting with less than $10 withdrawable: a warning, then it is given up',
 test('deleting with $10 or more withdrawable: withdraw first', async ({ page, context }) => {
   const user = createUser({ tag: 'over10' });
   await deposit(user, 25);
-  sql(`update users set unplayed_deposit_cents = 1500 where id = '${user.id}'`);
+  // $11 played; the $14 unplayed is under the cheapest pack, so only the withdrawal waits.
+  sql(`update users set unplayed_deposit_cents = 1400 where id = '${user.id}'`);
   await signIn(context, user);
   await page.goto('/profile');
   await page.getByRole('button', { name: 'Delete account' }).click();
   const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
-  await expect(confirm).toContainText('Withdraw your $10.00 first, then delete your account.');
+  await expect(confirm).toContainText('Withdraw your $11.00 first, then delete your account.');
   await expect(confirm.getByRole('button', { name: 'Withdraw first' })).toBeVisible();
   await expect(confirm.getByRole('button', { name: 'Delete account' })).toHaveCount(0);
 });

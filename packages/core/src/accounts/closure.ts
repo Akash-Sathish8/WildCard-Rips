@@ -1,10 +1,11 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import type { DbOrTx, Tx } from '../context';
-import { DomainError } from '../errors';
+import { assertRegionAllows, type GeoContext } from '../compliance/regions';
+import type { CoreContext, DbOrTx, Tx } from '../context';
+import { DomainError, isDomainError } from '../errors';
 import { getUserCashBalance, getUserReceivable, lockUserCash } from '../ledger/ledger';
 import { postBalanceForfeited } from '../ledger/operations';
-import type { Cents } from '../money';
+import { formatUsd, type Cents } from '../money';
 import { MIN_WITHDRAWAL_CENTS, withdrawableNowAndLater } from '../payments/withdrawals';
 
 export interface ForfeitedHoldings {
@@ -21,6 +22,51 @@ export interface DeletionExpectation {
   expectedItems?: number;
   /** WITHDRAWALS_ENABLED: then money the user could withdraw must be withdrawn first. */
   withdrawalsEnabled?: boolean;
+  /** The cheapest pack this player can open right now (`cheapestRip`), or null when they can't open any. */
+  cheapestRipCents?: Cents | null;
+}
+
+/**
+ * Added funds that must go on rips before the account can be deleted: the unplayed part of the
+ * balance, when it still buys a pack this player can open. Less than that (or no pack open to
+ * them) can't be spent, so deleting gives it up rather than leave them stuck (Akash, 2026-12-16).
+ */
+export function ripFirstCents(balance: Cents, unplayed: Cents, cheapestRip: Cents | null | undefined): Cents {
+  const unspent = unplayed < balance ? unplayed : balance;
+  return cheapestRip != null && unspent > 0n && unspent >= cheapestRip ? unspent : 0n;
+}
+
+/**
+ * The price of the cheapest pack on sale that this player may open from where they are, or null
+ * when they can't open any (packs off in their state, abroad, location unknown).
+ */
+export async function cheapestRip(ctx: CoreContext, geo: GeoContext, userId: string): Promise<Cents | null> {
+  const packs = await ctx.db
+    .select({ categoryId: schema.packs.categoryId, priceCents: schema.packs.priceCents })
+    .from(schema.packs)
+    .where(eq(schema.packs.status, 'active'));
+  let cheapest: Cents | null = null;
+  const allowed = new Map<string, boolean>();
+  for (const p of packs) {
+    if (cheapest !== null && p.priceCents >= cheapest) continue;
+    if (!allowed.has(p.categoryId)) {
+      const rippable = !ctx.registry.has(p.categoryId) || ctx.registry.get(p.categoryId).rippable !== false;
+      allowed.set(p.categoryId, rippable && (await regionAllowsPacks(ctx, geo, p.categoryId, userId)));
+    }
+    if (allowed.get(p.categoryId)) cheapest = p.priceCents;
+  }
+  return cheapest;
+}
+
+/** The purchase's own region check, as a yes or no. Our own refusal, not a provider's: nothing to report. */
+async function regionAllowsPacks(ctx: CoreContext, geo: GeoContext, categoryId: string, userId: string): Promise<boolean> {
+  try {
+    await assertRegionAllows(ctx, geo, { feature: 'packs', categoryId, userId });
+    return true;
+  } catch (err) {
+    if (isDomainError(err)) return false;
+    throw err;
+  }
 }
 
 /** What deleting would give up, for the dialog. Send `balanceCents` and `items` back as the expectation. */
@@ -36,11 +82,13 @@ export interface DeletionPreview {
   /** Withdrawable once card money still clearing has cleared (at `clearsAt`): deletion waits for that too. */
   withdrawableLaterCents: Cents;
   clearsAt: Date | null;
+  /** Added funds to use on rips first (`ripFirstCents`): deletion waits for that. 0 when nothing does. */
+  ripFirstCents: Cents;
 }
 
 const FORFEITABLE = ['revealed', 'vaulted', 'ship_requested'] as const;
 
-export async function deletionPreview(db: DbOrTx, userId: string, now: Date): Promise<DeletionPreview> {
+export async function deletionPreview(db: DbOrTx, userId: string, now: Date, cheapestRipCents: Cents | null = null): Promise<DeletionPreview> {
   const [u] = await db.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
   if (!u) throw new DomainError('NOT_FOUND', 'Account not found');
   const balance = await getUserCashBalance(db, userId);
@@ -61,6 +109,7 @@ export async function deletionPreview(db: DbOrTx, userId: string, now: Date): Pr
     pendingWithdrawals: pending,
     withdrawableLaterCents: w.later,
     clearsAt: w.clearsAt,
+    ripFirstCents: ripFirstCents(balance, u.unplayed, cheapestRipCents),
   };
 }
 
@@ -70,7 +119,8 @@ export async function deletionPreview(db: DbOrTx, userId: string, now: Date): Pr
  * ones waiting to ship (that shipment is canceled; its fee stays revenue). Bottles already shipped
  * are theirs. Lock order matches sell-back: user cash row -> pull rows -> item rows -> system rows.
  *
- * Refused while a withdrawal is still to be paid, and (with withdrawals on) while the user could
+ * Refused while a withdrawal is still to be paid, while added funds can still buy a pack the user
+ * can open (`ripFirstCents`: they're for rips, never refunded), and (with withdrawals on) while the user could
  * withdraw $10 or more (they withdraw first; less than that is given up with the rest). With an expectation, refused with BALANCE_CHANGED when the
  * balance or bottle count differs from what the user confirmed. Checked under the locks, so what
  * is forfeited is exactly what was shown.
@@ -107,8 +157,14 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
       pendingWithdrawals: pending.length,
     });
   }
+  const [u] = await tx.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
+  const ripFirst = ripFirstCents(available, u?.unplayed ?? 0n, expect.cheapestRipCents);
+  if (ripFirst > 0n) {
+    throw new DomainError('RIP_FIRST', `Your ${formatUsd(ripFirst)} in added funds is for rips. Use it, then delete your account.`, {
+      ripFirstCents: ripFirst.toString(),
+    });
+  }
   if (expect.withdrawalsEnabled) {
-    const [u] = await tx.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
     // By a withdrawal's own rules: money owed comes off, card money still clearing waits.
     const w = await withdrawableNowAndLater(tx, userId, available, u?.unplayed ?? 0n, now);
     // Under the $10 minimum (Whop's own floor for a bank payout) it can't be withdrawn: the

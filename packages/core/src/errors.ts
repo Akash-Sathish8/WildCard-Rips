@@ -38,6 +38,7 @@ export type DomainErrorCode =
   | 'PAYMENTS_HOLD'
   | 'BALANCE_CHANGED'
   | 'WITHDRAW_FIRST'
+  | 'RIP_FIRST'
   | 'TERMS_REQUIRED';
 
 const HTTP_STATUS: Record<DomainErrorCode, number> = {
@@ -82,6 +83,7 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   PAYMENTS_HOLD: 403,
   BALANCE_CHANGED: 409,
   WITHDRAW_FIRST: 409,
+  RIP_FIRST: 409,
   // The Terms changed since the user accepted them: POST /me/terms, then retry.
   TERMS_REQUIRED: 403,
 };

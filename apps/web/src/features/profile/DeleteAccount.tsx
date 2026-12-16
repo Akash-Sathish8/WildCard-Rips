@@ -58,7 +58,23 @@ export function DeleteAccountConfirmation({ open, onClose }: { open: boolean; on
   return (
     <>
       <ActionSheet open={open} title="Delete your account?" message={message} onCancel={onClose}>
-        {preview && preview.pendingWithdrawals.length === 0 && preview.withdrawalsEnabled && BigInt(preview.withdrawableCents) >= MIN_WITHDRAWAL ? (
+        {preview && preview.pendingWithdrawals.length === 0 && BigInt(preview.ripFirstCents ?? '0') > 0n ? (
+          <button
+            type="button"
+            className="action-sheet-button"
+            onClick={() => {
+              onClose();
+              navigate('/packs');
+            }}
+          >
+            See packs
+          </button>
+        ) : null}
+        {preview &&
+        preview.pendingWithdrawals.length === 0 &&
+        BigInt(preview.ripFirstCents ?? '0') === 0n &&
+        preview.withdrawalsEnabled &&
+        BigInt(preview.withdrawableCents) >= MIN_WITHDRAWAL ? (
           <button
             type="button"
             className="action-sheet-button"

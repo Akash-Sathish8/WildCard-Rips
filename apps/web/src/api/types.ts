@@ -368,4 +368,6 @@ export interface DeletionPreview {
   /** Withdrawable once card money still clearing has cleared, at clearsAt. */
   withdrawableLaterCents?: CentsString;
   clearsAt?: string | null;
+  /** Added funds to use on rips before deleting ("0" when nothing waits). */
+  ripFirstCents?: CentsString;
 }

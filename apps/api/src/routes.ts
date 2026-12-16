@@ -45,6 +45,7 @@ import {
   type ShipmentRow,
   type WithdrawalRow,
   assertNoHold,
+  cheapestRip,
   deletionPreview,
   writeAudit,
 } from '@rip/core';
@@ -530,7 +531,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // items back with DELETE /me; the server refuses (BALANCE_CHANGED) if either changed meanwhile.
   app.get('/me/deletion', async (req) => {
     const user = requireUser(req);
-    const p = await deletionPreview(ctx.db, user.id, ctx.now());
+    const p = await deletionPreview(ctx.db, user.id, ctx.now(), await cheapestRip(ctx, await geoOf(req), user.id));
     return {
       balanceCents: p.balanceCents.toString(),
       withdrawableCents: p.withdrawableCents.toString(),
@@ -539,6 +540,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       items: p.items,
       shippingItems: p.shippingItems,
       pendingWithdrawals: p.pendingWithdrawals.map((w) => ({ id: w.id, amountCents: w.amountCents.toString() })),
+      ripFirstCents: p.ripFirstCents.toString(),
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
     };
   });
@@ -552,6 +554,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       expectedBalanceCents: BigInt(req.body?.expectedBalanceCents ?? '0'),
       expectedItems: req.body?.expectedItems ?? 0,
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
+      cheapestRipCents: await cheapestRip(ctx, await geoOf(req), user.id),
     });
     if (isWebClient(req)) clearSessionCookie(reply, web);
     // Close unpaid deposits: a checkout link paid after this is refunded when its webhook arrives.

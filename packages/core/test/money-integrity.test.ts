@@ -8,6 +8,7 @@ import { rawAll, schema } from '@rip/db';
 import {
   blockUser,
   cancelShipment,
+  cheapestRip,
   checkLedgerInvariants,
   collectReceivable,
   deletionPreview,
@@ -19,6 +20,7 @@ import {
   isDomainError,
   markShipmentShipped,
   markWithdrawalPaid,
+  pausePack,
   postWithdrawalRequested,
   purchasePack,
   rejectWithdrawal,
@@ -296,3 +298,41 @@ describe('account deletion forfeits exactly what was shown (#26, #38)', () => {
     await expectInvariants();
   });
 });
+
+describe('added funds go on rips before an account can be deleted (Akash, 2026-12-16)', () => {
+  it('refuses while unplayed money still buys a pack the player can open, and lets less than that go', async () => {
+    const user = await createUser(env, 5_000n);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 5_000n }).where(eq(schema.users.id, user));
+    const items = await createItems(env, [500n, 500n]);
+    const cheap = await createActivePack(env, [{ itemId: items[0]!, weight: 1 }], { priceCents: 1_500n });
+    await createActivePack(env, [{ itemId: items[1]!, weight: 1 }], { priceCents: 2_500n });
+    expect(await cheapestRip(env.ctx, GEO_NC, user)).toBe(1_500n);
+
+    const del = (cheapestRipCents: bigint | null) =>
+      inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), { expectedBalanceCents: 5_000n, expectedItems: 0, withdrawalsEnabled: true, cheapestRipCents }));
+    // $50 of added funds, a $15 pack open to them: rip first, and the preview says the same.
+    const err = await del(1_500n).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'RIP_FIRST', message: 'Your $50.00 in added funds is for rips. Use it, then delete your account.', details: { ripFirstCents: '5000' } });
+    expect((await deletionPreview(env.ctx.db, user, env.ctx.now(), 1_500n)).ripFirstCents).toBe(5_000n);
+    expect((await deletionPreview(env.ctx.db, user, env.ctx.now(), null)).ripFirstCents).toBe(0n);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(5_000n);
+
+    // No pack open to them (packs off in their state, abroad, all paused): nothing to spend it on, so no dead end.
+    await env.ctx.db.insert(schema.featureFlags).values({ flag: 'packs', region: 'US-TX', enabled: false });
+    expect(await cheapestRip(env.ctx, { ipRegion: 'US-TX', addressRegion: null }, user)).toBeNull();
+    expect(await cheapestRip(env.ctx, { ipRegion: null, addressRegion: null }, user)).toBeNull();
+    await pausePack(env.ctx, env.admin, cheap, 'test');
+    expect(await cheapestRip(env.ctx, GEO_NC, user)).toBe(2_500n);
+
+    // Under the cheapest pack it can't buy anything: deleting gives it up, as the dialog says.
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 2_499n }).where(eq(schema.users.id, user));
+    await expectCode(del(2_500n), 'WITHDRAW_FIRST'); // the played $25.01 is withdrawable: that rule still applies
+    // Unplayed counts only up to the balance.
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 9_000n }).where(eq(schema.users.id, user));
+    expect(await del(5_000n).catch((e: unknown) => e)).toMatchObject({ code: 'RIP_FIRST', details: { ripFirstCents: '5000' } });
+    expect(await del(5_001n)).toEqual({ cents: 5_000n, items: 0, shipmentsCanceled: 0 });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+    await expectInvariants();
+  });
+});
+

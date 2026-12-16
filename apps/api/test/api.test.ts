@@ -423,7 +423,12 @@ describe('Deleting an account with money and bottles in it', () => {
 
     // The dialog shows what will be given up; the delete sends it back.
     const preview = (await app.inject({ method: 'GET', url: '/me/deletion', headers: auth(token) })).json();
-    expect(preview).toMatchObject({ balanceCents: '7500', items: 1, shippingItems: 0, pendingWithdrawals: [], withdrawalsEnabled: false });
+    expect(preview).toMatchObject({ balanceCents: '7500', items: 1, shippingItems: 0, pendingWithdrawals: [], withdrawalsEnabled: false, ripFirstCents: '7500' });
+    // The $75 left is added funds that still buy a pack: they go on rips first (Akash, 2026-12-16).
+    const unspent = await app.inject({ method: 'DELETE', url: '/me', headers: auth(token), payload: { expectedBalanceCents: '7500', expectedItems: 1 } });
+    expect(unspent.json().error).toMatchObject({ code: 'RIP_FIRST', details: { ripFirstCents: '7500' } });
+    // Played through (say, sell-backs), it's balance like any other, and deleting gives it up.
+    await handle.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, me.user.id));
     // An app that doesn't say what it showed only deletes an empty account; a stale amount is refused.
     const bare = await app.inject({ method: 'DELETE', url: '/me', headers: auth(token) });
     expect(bare.statusCode).toBe(409);

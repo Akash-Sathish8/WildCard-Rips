@@ -16,10 +16,13 @@ export function deleteAccountMessage(balance: Cents, items: number, noun: Noun, 
   return `You'll give up ${losses.join(' and ')}. Your account will be gone for good. ${tail}`;
 }
 
-/** Why the account can't be deleted yet, or null. The server refuses the same cases (WITHDRAW_FIRST). */
+/** Why the account can't be deleted yet, or null. The server refuses the same cases (WITHDRAW_FIRST, RIP_FIRST). */
 export function deletionBlocker(p: DeletionPreview): string | null {
   const pending = p.pendingWithdrawals.reduce((sum, w) => sum + BigInt(w.amountCents), 0n);
   if (pending > 0n) return `Your ${formatMoney(pending)} withdrawal is on its way. Delete your account once it arrives.`;
+  // Added funds are for rips: the server refuses (RIP_FIRST) while they still buy a pack.
+  const ripFirst = BigInt(p.ripFirstCents ?? '0');
+  if (ripFirst > 0n) return `Your ${formatMoney(ripFirst)} in added funds is for rips. Use it, then delete your account.`;
   const withdrawable = BigInt(p.withdrawableCents);
   if (p.withdrawalsEnabled && withdrawable >= MIN_WITHDRAWAL) return `Withdraw your ${formatMoney(withdrawable)} first, then delete your account.`;
   // Withdrawable once card money clears: a withdrawal would refuse it today, so don't send them there.

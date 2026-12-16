@@ -74,9 +74,28 @@ test('forgot password: reset with the emailed code, signed in; the old password 
   await expectSignedIn(page);
 });
 
+test('delete account with added funds that still buy a pack: use them on rips first', async ({ page, context }) => {
+  const user = createUser({ tag: 'delete-unspent' });
+  await deposit(user, 25);
+  await signIn(context, user);
+  await page.goto('/');
+  await expectPacks(page);
+
+  await openTab(page, 'Profile');
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
+  await expect(confirm).toContainText('Your $25.00 in added funds is for rips. Use it, then delete your account.');
+  await expect(confirm.getByRole('button', { name: 'Delete account' })).toHaveCount(0);
+  await confirm.getByRole('button', { name: 'See packs' }).click();
+  await expect(confirm).toBeHidden();
+  await expectPacks(page);
+  expect(sql(`select (deleted_at is null)::text from users where id = '${user.id}'`)).toBe('true');
+});
+
 test('delete account with a fresh session: confirmed, then signed out', async ({ page, context }) => {
   const user = createUser({ tag: 'delete' });
-  await deposit(user, 25);
+  // Under the cheapest pack ($15): it can't buy a rip, so deleting gives it up.
+  await deposit(user, 14);
   await signIn(context, user);
   await page.goto('/');
   await expectPacks(page);
@@ -86,7 +105,7 @@ test('delete account with a fresh session: confirmed, then signed out', async ({
   const confirm = page.getByRole('alertdialog', { name: 'Delete your account?' });
   await expect(confirm).toBeVisible();
   // It says what is given up.
-  await expect(confirm).toContainText("You'll give up your $25.00 balance. Your account will be gone for good. This can't be undone.");
+  await expect(confirm).toContainText("You'll give up your $14.00 balance. Your account will be gone for good. This can't be undone.");
   // Nothing has been played, so there is nothing to withdraw first.
   await expect(confirm.getByRole('button', { name: 'Withdraw first' })).toHaveCount(0);
   // Cancel first: nothing happens.

@@ -31,6 +31,13 @@ describe('deleting with bottles waiting to ship or money still to withdraw', () 
     expect(deletionBlocker({ ...preview, pendingWithdrawals: [{ id: 'w', amountCents: '1000' }] })).toBe('Your $10.00 withdrawal is on its way. Delete your account once it arrives.');
   });
 
+  it('added funds that still buy a pack: use them on rips first (a withdrawal on its way still comes first)', () => {
+    const unspent = { ...preview, withdrawalsEnabled: true, withdrawableCents: '0', ripFirstCents: '2500' };
+    expect(deletionBlocker(unspent)).toBe('Your $25.00 in added funds is for rips. Use it, then delete your account.');
+    expect(deletionBlocker({ ...unspent, ripFirstCents: '0' })).toBeNull();
+    expect(deletionBlocker({ ...unspent, pendingWithdrawals: [{ id: 'w', amountCents: '1000' }] })).toBe('Your $10.00 withdrawal is on its way. Delete your account once it arrives.');
+  });
+
   it('card money still clearing: says when it can be withdrawn, not "withdraw first" (a withdrawal would refuse it)', () => {
     const clearing = { ...preview, withdrawalsEnabled: true, withdrawableCents: '0', withdrawableLaterCents: '2500', clearsAt: '2026-12-19T17:00:00.000Z' };
     expect(deletionBlocker(clearing)).toBe('Your $25.00 can be withdrawn from Sat, Dec 19. Withdraw it, then delete your account.');

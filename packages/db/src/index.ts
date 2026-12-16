@@ -10,7 +10,7 @@ export type { Db };
 export type Tx = Db;
 /** Anything that can run queries. */
 export type DbOrTx = Db;
-export { DbBusy, LedgerUnbalanced, inTransaction, pgCode, rawAll, rawRun, runtimeOf, Runtime, sessionOptions, type RuntimeOptions, type WriterStats } from './runtime';
+export { DbBusy, DbUnavailable, LedgerUnbalanced, inTransaction, pgCode, rawAll, rawRun, runtimeOf, Runtime, sessionOptions, type RuntimeOptions, type WriterStats } from './runtime';
 export { NOW_MS, UUID_SQL } from './schema';
 
 export interface DbHandle {

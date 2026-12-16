@@ -135,6 +135,22 @@ describe('Postgres runtime', () => {
 });
 
 describe('Behind a transaction-mode pooler', () => {
+  it('gives up on a read outside a transaction after the statement timeout, as the server would', async () => {
+    const pooled = openDb({ url: testDatabaseUrl(), max: 1, pooled: true, statementTimeoutMs: 300 });
+    const started = Date.now();
+    await expect(rawAll(pooled.db, sql`select pg_sleep(3)`)).rejects.toMatchObject({ code: '57014' });
+    expect(Date.now() - started).toBeLessThan(2000);
+    // The connection is usable again for the next read.
+    expect(await rawAll<{ one: number }>(pooled.db, sql`select 1 as one`)).toEqual([{ one: 1 }]);
+    await pooled.close();
+  });
+
+  it('names a connection that failed as unavailable, not as an unknown error', async () => {
+    const nowhere = openDb({ url: 'postgres://u:p@127.0.0.1:1/none', max: 1, pooled: true, statementTimeoutMs: 3000 });
+    await expect(rawAll(nowhere.db, sql`select 1`)).rejects.toMatchObject({ code: 'DB_UNAVAILABLE' });
+    await nowhere.close();
+  });
+
   it('sets the timeouts in each transaction instead of at startup (Neon refuses startup options)', async () => {
     const pooled = openDb({ url: testDatabaseUrl(), max: 1, pooled: true, lockTimeoutMs: 300, statementTimeoutMs: 4000 });
     const inside = await inTransaction(pooled.db, () =>

@@ -181,7 +181,8 @@ describe('API main flow', () => {
     const after = await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) });
     expect(after.json()).toMatchObject({ poolSize: 6, status: 'active' });
 
-    clock.now = new Date(clock.now.getTime() + 121_000);
+    // Past the 2-minute mark and the 15 s allowed for a slow answer to the tap.
+    clock.now = new Date(clock.now.getTime() + 136_000);
     const stale = await app.inject({ method: 'POST', url: `/pulls/${pull.id}/sell`, headers: auth(token, { 'idempotency-key': 'sell-000001' }), payload: { expectedOfferCents: pull.buyback.offerCents } });
     expect(stale.statusCode).toBe(409);
     expect(stale.json().error.code).toBe('PRICE_CHANGED');
@@ -459,6 +460,19 @@ async function balanceOf(code: string): Promise<bigint> {
 }
 
 describe('Database timeouts', () => {
+  it('answers 503 BUSY, not 500, when the database connection fails (a restart or cold start)', async () => {
+    const nowhere = openDb({ url: 'postgres://u:p@127.0.0.1:1/none', max: 1, pooled: true, statementTimeoutMs: 3000 });
+    const downApp = await buildApp({ ...appDeps, ctx: { ...ctx, db: nowhere.db } });
+    try {
+      const res = await downApp.inject({ method: 'GET', url: '/packs' });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error).toMatchObject({ code: 'BUSY', details: { reason: 'unavailable' } });
+    } finally {
+      await downApp.close();
+      await nowhere.close();
+    }
+  });
+
   it('answers 503 BUSY when a row lock wait times out, and the purchase can be retried', async () => {
     const token = await signIn();
     await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': `dep-${randomUUID()}` }), payload: { amountCents: '5000' } });

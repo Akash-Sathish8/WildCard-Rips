@@ -26,6 +26,9 @@ export interface SellBackInput {
  * The item re-enters inventory with the buyback price as its new cost basis,
  * matching the inventory debit on the ledger.
  */
+/** How long after an offer changes a sale at the offer the player saw is still honoured. */
+export const SELL_GRACE_MS = 15_000;
+
 export async function sellBack(ctx: CoreContext, input: SellBackInput): Promise<{ pullId: string; soldForCents: string; replayed: boolean }> {
   const [meta] = await ctx.db
     .select({ categoryId: schema.items.categoryId })
@@ -56,7 +59,14 @@ export async function sellBack(ctx: CoreContext, input: SellBackInput): Promise<
         if (pull.status !== 'revealed' && pull.status !== 'vaulted') {
           throw new DomainError('INVALID_STATE', `This item can't be sold back (it is ${pull.status})`, { status: pull.status });
         }
-        const offer = buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now);
+        let offer = buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now);
+        // The player accepted an offer they saw. Waiting for a connection, the app's busy-retries,
+        // a cold start or a deploy all happen after the tap: an offer that was live up to
+        // SELL_GRACE_MS ago is still honoured, so a tap at 1:55 isn't refused at 2:03.
+        if (input.expectedOfferCents !== undefined && offer.cents < input.expectedOfferCents) {
+          const atTap = buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, new Date(now.getTime() - SELL_GRACE_MS));
+          if (atTap.cents >= input.expectedOfferCents) offer = atTap;
+        }
         if (input.expectedOfferCents !== undefined && offer.cents < input.expectedOfferCents) {
           throw new DomainError('PRICE_CHANGED', 'The sell-back offer changed', {
             offerCents: offer.cents.toString(),

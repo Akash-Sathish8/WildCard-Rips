@@ -11,6 +11,7 @@ import type { PayoutsProvider } from './payouts';
 import type { KycProvider } from './kyc';
 import { ORIGIN_SECRET_HEADER, cameThroughCloudflare, rateLimitIp, type EmailSender, type GeoProvider } from './providers';
 import { registerRoutes } from './routes';
+import { WhopError } from './whop';
 
 export interface AppDeps {
   ctx: CoreContext;
@@ -177,10 +178,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // refusing connections: busy, not broken. Nothing was committed.
     const dbCode = dbErrorCode(err);
     const reason =
-      dbCode === 'DB_BUSY' ? 'queue' : dbCode === '55P03' ? 'lock_timeout' : dbCode === '57014' ? 'statement_timeout' : dbCode === '53300' || dbCode === '57P03' || dbCode === '08006' || dbCode === '08001' ? 'unavailable' : null;
+      dbCode === 'DB_BUSY' ? 'queue' : dbCode === '55P03' ? 'lock_timeout' : dbCode === '57014' ? 'statement_timeout' : dbCode === 'DB_UNAVAILABLE' || dbCode === '53300' || dbCode === '57P01' || dbCode === '57P02' || dbCode === '57P03' || dbCode === '08006' || dbCode === '08001' ? 'unavailable' : null;
     if (reason) {
       req.log.warn({ dbCode, message: (err as Error).message }, 'database busy');
       return reply.status(503).send(errorBody('BUSY', 'Busy right now. Try again in a moment.', { reason }));
+    }
+    // Whop asking us to slow down (600 calls a minute per operation, for the whole business):
+    // busy for a moment, like the database, not "Something went wrong". whopClient told ops.
+    if (err instanceof WhopError && err.status === 429) {
+      req.log.warn({ message: err.message }, 'Whop rate limit');
+      return reply.status(503).header('retry-after', '5').send(errorBody('BUSY', 'Busy right now. Try again in a moment.', { reason: 'provider' }));
     }
     if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') {
       req.log.error({ message: (err as Error).message }, 'email provider unavailable');

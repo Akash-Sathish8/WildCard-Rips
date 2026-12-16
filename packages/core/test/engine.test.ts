@@ -18,6 +18,7 @@ import {
   purchasePack,
   refreshItemPrice,
   rotateSeed,
+  SELL_GRACE_MS,
   sellBack,
   setClientSeed,
   setPoolWeights,
@@ -452,9 +453,16 @@ describe('sell-back and vault', () => {
     expect(BigInt((await sellBack(env.ctx, { userId: b.user, pullId: b.pullId, idempotencyKey: idem(), geo: GEO_NC })).soldForCents)).toBe((b.fmv * 8000n) / 10000n);
   });
 
+  it('honours the offer the player tapped when the sale lands just after it changed (a slow or busy server)', async () => {
+    const { user, pullId, fmv } = await pulled();
+    // Tapped at 1:55 on 100%; the server got to it at 2:10.
+    env.clock.advance(130_000);
+    expect(BigInt((await sellBack(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC, expectedOfferCents: fmv })).soldForCents)).toBe(fmv);
+  });
+
   it('refuses if the accepted offer is higher than the live one', async () => {
     const { user, pullId, fmv } = await pulled();
-    env.clock.advance(120_000);
+    env.clock.advance(120_000 + SELL_GRACE_MS);
     await expect(sellBack(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC, expectedOfferCents: fmv })).rejects.toSatisfy(
       (e: unknown) => isDomainError(e, 'PRICE_CHANGED') && e.details?.offerCents === ((fmv * 9000n) / 10000n).toString(),
     );

@@ -50,6 +50,8 @@ const EnvSchema = z.object({
   /** `console` logs login codes (dev only). `resend` emails them. */
   EMAIL_PROVIDER: z.enum(['console', 'resend']).default('console'),
   RESEND_API_KEY: optional(z.string().min(1)),
+  /** Our pace for every call to Resend (its limit is 10 a second per team, all keys together). Raise both together. */
+  RESEND_PER_SECOND: z.coerce.number().positive().default(8),
   /** Sender on a domain verified in Resend, e.g. `WildCard <login@wildcard.example.com>`. */
   EMAIL_FROM: optional(z.string().min(3)),
   /**

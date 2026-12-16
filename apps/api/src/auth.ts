@@ -243,7 +243,7 @@ export async function startEmailLogin(
     fixedCode?: string;
     policy?: SignupPolicy;
   } = {},
-): Promise<{ email: string; code: string; outcome: EmailLoginOutcome }> {
+): Promise<{ email: string; code: string; codeId: string; outcome: EmailLoginOutcome }> {
   const email = normalizeEmail(rawEmail);
   // Every account's password has at least this many characters, so this says nothing about the email.
   if (password.length < PASSWORD_MIN) {
@@ -268,15 +268,18 @@ export async function startEmailLogin(
   if (outcome === 'code' && (await codesLocked(db, email, now))) outcome = 'locked';
 
   const code = opts.fixedCode ?? newCode();
-  await db.insert(schema.emailLoginCodes).values({
-    email,
-    codeHash: hashCode(secret, email, code),
-    pendingPasswordHash,
-    purpose: 'login',
-    expiresAt: new Date(now.getTime() + CODE_TTL_MS),
-    createdAt: now,
-  });
-  return { email, code, outcome };
+  const [row] = await db
+    .insert(schema.emailLoginCodes)
+    .values({
+      email,
+      codeHash: hashCode(secret, email, code),
+      pendingPasswordHash,
+      purpose: 'login',
+      expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+      createdAt: now,
+    })
+    .returning({ id: schema.emailLoginCodes.id });
+  return { email, code, codeId: row!.id, outcome };
 }
 
 type CodeRow = typeof schema.emailLoginCodes.$inferSelect;
@@ -386,7 +389,7 @@ export async function startPasswordReset(
   secret: string,
   rawEmail: string,
   now: Date,
-): Promise<{ email: string; code: string; outcome: 'code' | 'locked' | null }> {
+): Promise<{ email: string; code: string; codeId: string; outcome: 'code' | 'locked' | null }> {
   const email = normalizeEmail(rawEmail);
   await assertCodeBudget(db, email, now);
   const [user] = await db
@@ -395,14 +398,31 @@ export async function startPasswordReset(
     .where(and(eq(schema.users.email, email), isNull(schema.users.deletedAt), isNull(schema.users.blockedAt)));
   const outcome = !user ? null : (await codesLocked(db, email, now)) ? 'locked' : 'code';
   const code = newCode(RESET_CODE_DIGITS);
-  await db.insert(schema.emailLoginCodes).values({
-    email,
-    codeHash: hashCode(secret, email, code),
-    purpose: 'password_reset',
-    expiresAt: new Date(now.getTime() + CODE_TTL_MS),
-    createdAt: now,
-  });
-  return { email, code, outcome };
+  const [row] = await db
+    .insert(schema.emailLoginCodes)
+    .values({
+      email,
+      codeHash: hashCode(secret, email, code),
+      purpose: 'password_reset',
+      expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+      createdAt: now,
+    })
+    .returning({ id: schema.emailLoginCodes.id });
+  return { email, code, codeId: row!.id, outcome };
+}
+
+/**
+ * Send a code just written, or take it back if it never went: a code the email service refused
+ * (busy, rate limited) reached nobody, so it must not count toward the address's budget (five
+ * taps on "Send" during an email outage would otherwise lock the player out once it recovers).
+ */
+export async function sendOrWithdrawCode(db: Db, codeId: string, send: () => Promise<void>): Promise<void> {
+  try {
+    await send();
+  } catch (err) {
+    if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') await db.delete(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.id, codeId));
+    throw err;
+  }
 }
 
 /**

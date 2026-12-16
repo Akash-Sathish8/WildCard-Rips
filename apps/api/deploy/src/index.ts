@@ -14,9 +14,10 @@
  *   putting EV-guard-paused packs back on sale. /internal/* is never reachable from the internet.
  */
 import { DurableObject } from 'cloudflare:workers';
-import { EDGE_KEEP_SECONDS, STORED_AT_HEADER, edgeCopyState } from './edge-cache';
+import { EDGE_RESCUE_SECONDS, RefreshGate, STORED_AT_HEADER, edgeCopyState } from './edge-cache';
 import { HEALTH_DEADLINE_MS, JOBS_DEADLINE_MS, SITE_DEADLINE_MS, within } from './deadline';
 import { limitKindFor, routedPath } from './limits';
+import { Readiness } from './readiness';
 
 /** Settings passed from the Worker's vars and secrets into the container's environment. */
 const PASSTHROUGH = [
@@ -121,7 +122,8 @@ const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
 const TRUSTED_HEADERS = ['cf-connecting-ip', 'cf-ipcountry', 'cf-region-code', 'x-origin-secret', 'x-job-secret', 'x-forwarded-for', 'x-real-ip', 'true-client-ip'];
 
 export class ApiContainer extends DurableObject<Env> {
-  private starting: Promise<void> | undefined;
+  private readonly readiness = new Readiness(() => this.ensureRunning());
+  private keptAliveAt = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -130,17 +132,25 @@ export class ApiContainer extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
-    // Concurrent requests share one startup and readiness check.
-    this.starting ??= this.ensureRunning().finally(() => {
-      this.starting = undefined;
-    });
-    await this.starting;
+    // One startup and readiness check, shared by the requests that arrive meanwhile; then none
+    // until a forward fails or the container stops (readiness.ts).
+    await this.readiness.ensure(this.ctx.container!.running);
+    // Every request used to renew the inactivity timeout; now at most every 5 minutes, off the request's path.
+    if (Date.now() - this.keptAliveAt > 5 * 60_000) {
+      this.keptAliveAt = Date.now();
+      this.ctx.waitUntil(this.ctx.container!.setInactivityTimeout(INACTIVITY_TIMEOUT_MS).catch((err: unknown) => console.error('setInactivityTimeout failed', err)));
+    }
     const url = new URL(request.url);
     url.protocol = 'http:';
     url.host = 'container';
     const forwarded = new Request(url, request);
     forwarded.headers.delete('host');
-    return this.ctx.container!.getTcpPort(PORT).fetch(forwarded);
+    try {
+      return await this.ctx.container!.getTcpPort(PORT).fetch(forwarded);
+    } catch (err) {
+      this.readiness.forget();
+      throw err;
+    }
   }
 
   /** Set once this object has made sure the running container belongs to the current deploy. */
@@ -186,6 +196,7 @@ export class ApiContainer extends DurableObject<Env> {
       if (this.env.CF_VERSION_METADATA?.id) await this.ctx.storage.put('startedByVersion', this.env.CF_VERSION_METADATA.id);
     }
     await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
+    this.keptAliveAt = Date.now();
     // The API migrates Postgres before it listens (seconds; a slow first connection is allowed for).
     const port = container.getTcpPort(PORT);
     let lastError: unknown;
@@ -267,6 +278,8 @@ function edgeCatalogKey(request: Request, url: URL): Request | null {
   return new Request(key.toString());
 }
 
+const refreshGate = new RefreshGate();
+
 async function cachedCatalog(request: Request, env: Env, key: Request, ctx: ExecutionContext): Promise<Response> {
   const cache = caches.default;
   /** Ask the API, and keep the answer for the next visitors. */
@@ -274,25 +287,48 @@ async function cachedCatalog(request: Request, env: Env, key: Request, ctx: Exec
     const res = await api(env).fetch(forApi(request, env));
     if (res.status !== 200) return res;
     const stored = new Response(res.clone().body, res);
-    stored.headers.set('cache-control', `public, max-age=${EDGE_KEEP_SECONDS}`);
+    stored.headers.set('cache-control', `public, max-age=${EDGE_RESCUE_SECONDS}`);
     stored.headers.set(STORED_AT_HEADER, String(Date.now()));
     stored.headers.delete('set-cookie');
     ctx.waitUntil(cache.put(key, stored).catch(() => undefined));
     return res;
   };
-  const hit = await cache.match(key).catch(() => undefined);
-  if (hit) {
-    const state = edgeCopyState(hit.headers.get(STORED_AT_HEADER), Date.now());
-    // Past fresh: this visitor still gets the copy now; the next one gets the new answer.
-    if (state === 'stale') ctx.waitUntil(refresh().then((r) => r.body?.cancel()).catch(() => undefined));
-    const res = new Response(hit.body, hit);
+  const serve = (copy: Response, label: string): Response => {
+    const res = new Response(copy.body, copy);
     res.headers.set('cache-control', 'no-store');
     res.headers.delete(STORED_AT_HEADER);
-    res.headers.set('x-edge-cache', state === 'fresh' ? 'HIT' : 'STALE');
+    res.headers.set('x-edge-cache', label);
+    return res;
+  };
+  const hit = await cache.match(key).catch(() => undefined);
+  const state = hit ? edgeCopyState(hit.headers.get(STORED_AT_HEADER), Date.now()) : null;
+  if (hit && state !== 'rescue') {
+    // Past fresh: this visitor still gets the copy now; one refresh (not one per visitor) runs behind it.
+    if (state === 'stale' && refreshGate.claim(key.url, Date.now())) {
+      ctx.waitUntil(
+        refresh()
+          .then((r) => r.body?.cancel())
+          .catch(() => undefined)
+          .finally(() => refreshGate.done(key.url)),
+      );
+    }
+    return serve(hit, state === 'fresh' ? 'HIT' : 'STALE');
+  }
+  let res: Response;
+  try {
+    res = await refresh();
+  } catch (err) {
+    // The API can't be reached at all: an old copy beats an error page.
+    if (hit) return serve(hit, 'RESCUE');
+    throw err;
+  }
+  if (res.status !== 200) {
+    if (hit && res.status >= 500) {
+      await res.body?.cancel();
+      return serve(hit, 'RESCUE');
+    }
     return res;
   }
-  const res = await refresh();
-  if (res.status !== 200) return res;
   const out = new Response(res.body, res);
   out.headers.set('x-edge-cache', 'MISS');
   return out;

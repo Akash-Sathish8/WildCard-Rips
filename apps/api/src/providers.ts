@@ -201,8 +201,44 @@ export function resendKey(to: string, subject: string, nowMs: number): string {
   return `email:${createHash('sha256').update(`${to}\n${subject}`).digest('hex')}:${Math.floor(nowMs / 60_000)}`;
 }
 
-export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch, retryDelayMs = 1_000): EmailSender {
-  const attempt = async (to: string, subject: string, text: string): Promise<{ ok: true } | { ok: false; retry: boolean; why: string }> => {
+/**
+ * Paces every call to Resend from this process (sign-in codes, notices, alerts, texts): Resend
+ * allows 10 requests a second per team, all keys together, and answers 429 past it. A burst of
+ * sign-ups waits its turn for a moment instead of failing at once and having the whole crowd
+ * retry together. One API container, so this is the whole site's rate.
+ */
+export class SendPacer {
+  private nextAt = 0;
+  constructor(
+    readonly perSecond: number,
+    private readonly now: () => number = Date.now,
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+  ) {}
+
+  /** Wait for a turn; false (no turn taken) when it would be later than `maxWaitMs` from now. */
+  async take(maxWaitMs: number): Promise<boolean> {
+    const t = this.now();
+    const at = Math.max(t, this.nextAt);
+    if (at - t > maxWaitMs) return false;
+    this.nextAt = at + 1000 / this.perSecond;
+    if (at > t) await this.sleep(at - t);
+    return true;
+  }
+}
+
+/** How long a sign-in email may wait for its turn before the player is told to try again. */
+const EMAIL_TURN_WAIT_MS = 6_000;
+
+/** Resend's `retry-after` (seconds), else the default, at most 3 s, with jitter so a crowd doesn't retry at once. */
+function retryDelay(res: Response | null, defaultMs: number): number {
+  const after = Number(res?.headers.get('retry-after'));
+  const base = Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 3_000) : defaultMs;
+  return base + Math.floor(Math.random() * Math.max(1, defaultMs / 2));
+}
+
+export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch, retryDelayMs = 1_000, pacer?: SendPacer): EmailSender {
+  const attempt = async (to: string, subject: string, text: string): Promise<{ ok: true } | { ok: false; retry: boolean; why: string; res: Response | null }> => {
+    if (pacer && !(await pacer.take(EMAIL_TURN_WAIT_MS))) return { ok: false, retry: false, why: 'too many emails going out right now (our own pace for Resend)', res: null };
     try {
       const res = await doFetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -211,15 +247,16 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
         signal: AbortSignal.timeout(8_000),
       });
       if (res.ok) return { ok: true };
-      return { ok: false, retry: res.status === 429 || res.status >= 500, why: `Resend error ${res.status}: ${(await res.text()).slice(0, 200)}` };
+      return { ok: false, retry: res.status === 429 || res.status >= 500, why: `Resend error ${res.status}: ${(await res.text()).slice(0, 200)}`, res };
     } catch (err) {
-      return { ok: false, retry: true, why: `Resend unreachable: ${(err as Error).message}` };
+      return { ok: false, retry: true, why: `Resend unreachable: ${(err as Error).message}`, res: null };
     }
   };
   const send = async (to: string, subject: string, text: string) => {
     let r = await attempt(to, subject, text);
     if (!r.ok && r.retry) {
-      await new Promise((done) => setTimeout(done, retryDelayMs));
+      const wait = retryDelayMs === 0 ? 0 : retryDelay(r.res, retryDelayMs);
+      await new Promise((done) => setTimeout(done, wait));
       r = await attempt(to, subject, text);
     }
     if (!r.ok) throw new EmailUnavailable(r.why);
@@ -305,6 +342,9 @@ const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);
 /** Texts per rolling hour (a phone is a worse place for a burst than a mailbox); then one "paused" text. */
 export const ALERT_TEXTS_PER_HOUR = 12;
 
+/** How long an alert may wait for its turn at Resend's rate (`SendPacer`). */
+const ALERT_TURN_WAIT_MS = 20_000;
+
 /** How long one try at Resend may take: an alert is awaited by webhooks and the jobs tick. */
 const ALERT_EMAIL_TIMEOUT_MS = 10_000;
 
@@ -312,7 +352,7 @@ const ALERT_EMAIL_TIMEOUT_MS = 10_000;
  * `smsTo`: a phone's email-to-text address. Critical alerts and money warnings also go there as a
  * short text (Akash, 2026-12-13: a second channel, by SMS), so one unread mailbox can't hide them.
  */
-export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string } = {}): AlertSink {
+export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: SendPacer } = {}): AlertSink {
   let textedAt: number[] = [];
   let textsPausedAt = Number.NEGATIVE_INFINITY;
   /** One try at Resend, retried once unless refused for good; false (and logged) when it never went. */
@@ -320,6 +360,11 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
     const body = JSON.stringify({ from, ...payload });
     let why = '';
     for (let attempt = 0; attempt < 2; attempt++) {
+      // Alerts wait their turn behind sign-in codes, longer than a player would.
+      if (opts.pacer && !(await opts.pacer.take(ALERT_TURN_WAIT_MS))) {
+        why = 'too many emails going out right now (our own pace for Resend)';
+        break;
+      }
       try {
         const res = await doFetch('https://api.resend.com/emails', {
           method: 'POST',

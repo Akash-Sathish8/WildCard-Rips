@@ -65,6 +65,7 @@ import {
   signInWithIdentity,
   startEmailLogin,
   startPasswordReset,
+  sendOrWithdrawCode,
   verifyEmailLogin,
   type UserRow,
 } from './auth';
@@ -360,14 +361,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       // App Review's account gets its fixed code and no email; the password check is the same.
       const review = deps.reviewAccount;
       const fixedCode = review && normalizeEmail(req.body.email) === normalizeEmail(review.email) ? review.code : undefined;
-      const { email, code, outcome } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
+      const { email, code, codeId, outcome } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
         fixedCode,
         policy: signup,
       });
       // The same answer whatever the email: whether it has an account, needs an invite, or the
       // password was right is for its inbox (and the verify step) to know.
       if (!fixedCode) {
-        if (outcome === 'code') await deps.email.sendLoginCode(email, code);
+        if (outcome === 'code') await sendOrWithdrawCode(ctx.db, codeId, () => deps.email.sendLoginCode(email, code));
         else await deps.email.sendNotice?.(email, { kind: outcome === 'invite_only' ? 'invite_only' : 'codes_paused' });
       }
       return deps.exposeDevCodes && outcome === 'code' ? { ok: true, devCode: code } : { ok: true };
@@ -393,7 +394,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.post('/auth/password/reset/start', { schema: { body: z.object({ email: z.string().email().max(254) }) } }, async (req) => {
     await resetStartPerIp(req);
     const reset = await startPasswordReset(ctx.db, deps.sessionSecret, req.body.email, ctx.now());
-    if (reset.outcome === 'code') await deps.email.sendPasswordResetCode?.(reset.email, reset.code);
+    if (reset.outcome === 'code') await sendOrWithdrawCode(ctx.db, reset.codeId, async () => deps.email.sendPasswordResetCode?.(reset.email, reset.code));
     else if (reset.outcome === 'locked') await deps.email.sendNotice?.(reset.email, { kind: 'codes_paused' });
     return deps.exposeDevCodes && reset.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
   });

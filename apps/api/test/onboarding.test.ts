@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import { TERMS_VERSION, ageOn, parseDate } from '../src/profile';
 import { normalizeUsername } from '../src/community';
-import { EmailUnavailable, cloudflareClientIp, cloudflareGeoProvider, fakePayments, headerGeoProvider, resendEmailSender } from '../src/providers';
+import { EmailUnavailable, cloudflareClientIp, cloudflareGeoProvider, fakePayments, headerGeoProvider, resendEmailSender, SendPacer } from '../src/providers';
 import { loadEnv } from '../src/env';
 import { buildRegistry } from '../src/registry';
 import { APPLE_WEB_AUD, fakeAppleTokens, testIdentity } from './identity-keys';
@@ -708,6 +708,57 @@ describe('Production wiring', () => {
       throw new TypeError('fetch failed');
     }) as typeof fetch;
     await expect(resendEmailSender('re_key', 'x@y.z', down, 0).sendLoginCode('a@b.co', '123456')).rejects.toMatchObject({ code: 'EMAIL_UNAVAILABLE' });
+  });
+
+  it('paces every call to Resend under its 10-a-second limit: a burst waits its turn, and past a few seconds says try again', async () => {
+    let t = 0;
+    const slept: number[] = [];
+    const pacer = new SendPacer(8, () => t, async (ms) => void slept.push(ms));
+    // 60 sign-ups in the same instant: the first goes now, the rest 125 ms apart, up to 6 s out.
+    const turns = [];
+    for (let i = 0; i < 60; i++) turns.push(await pacer.take(6_000));
+    expect(turns.filter(Boolean)).toHaveLength(49);
+    expect(slept.at(-1)).toBe(6_000);
+    // A second later there is room again.
+    t += 1_000;
+    expect(await pacer.take(6_000)).toBe(true);
+
+    // A sender whose turn won't come in time says EMAIL_UNAVAILABLE without calling Resend.
+    let calls = 0;
+    const ok = (async () => (calls++, new Response('{"id":"1"}', { status: 200 }))) as typeof fetch;
+    const full = new SendPacer(1, () => 0, async () => {});
+    await full.take(0);
+    for (let i = 0; i < 6; i++) await full.take(6_000);
+    await expect(resendEmailSender('re_key', 'x@y.z', ok, 0, full).sendLoginCode('a@b.co', '123456')).rejects.toMatchObject({ code: 'EMAIL_UNAVAILABLE' });
+    expect(calls).toBe(0);
+  });
+
+  it('a code the email service never sent does not count toward the five an address gets', async () => {
+    const down = await buildApp({
+      ctx: { ...ctx, alerts: { send() {} } },
+      geo: headerGeoProvider,
+      payments: fakePayments,
+      email: {
+        name: 'down',
+        async sendLoginCode() {
+          throw new EmailUnavailable('Resend 429');
+        },
+      },
+      identity: ids.verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: false,
+      emailAuthPerIp: 1000,
+      logger: false,
+    });
+    const email = `outage-${randomUUID()}@b.co`;
+    // Eight taps on Send during an outage: every one says try again, none says too many codes.
+    for (let i = 0; i < 8; i++) {
+      const res = await down.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } });
+      expect(res.json().error.code).toBe('EMAIL_UNAVAILABLE');
+    }
+    await down.close();
+    // Once email is back, the first try works.
+    expect((await app.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email, password: PASSWORD } })).statusCode).toBe(200);
   });
 
   it('answers 503 EMAIL_UNAVAILABLE (not 500) when the code email cannot be sent, and tells ops once', async () => {

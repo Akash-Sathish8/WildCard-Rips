@@ -31,6 +31,8 @@ const REGION = { 'x-dev-region': 'US-NC' };
 type Call = { method: string; path: string; headers: Record<string, string>; body: Record<string, unknown> };
 const calls: Call[] = [];
 let refuseCharge = false;
+/** Whop is rate limiting quotes (600 a minute per operation, for the whole business). */
+let quotesLimited = false;
 /** Whop answers 200 to the charge but with no payment in it (a shape we can't read). */
 let answerWithoutPayment = false;
 /** What Whop's own payment list says was paid (GET /payments), newest first. */
@@ -45,6 +47,7 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
   calls.push(c);
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
   if (c.path === '/checkout_configurations') return json({ id: 'ch_1', purchase_url: 'https://whop.com/checkout/ch_1' });
+  if (c.path === '/payment_quotes' && quotesLimited) return json({ error: { type: 'rate_limit', message: 'Too many requests' } }, 429);
   if (c.path === '/payment_quotes') {
     // 7.25% sales tax: on top of an exclusive price, inside an inclusive one.
     const v = c.body.variant as { initial_price: number; override_tax_type?: string };
@@ -225,6 +228,20 @@ describe('Apple Pay deposits', () => {
     // Still pending: the card checkout (or Apple Pay again) can pay it.
     expect((await app.inject({ method: 'GET', url: `/wallet/deposits/${id}`, headers: p.h() })).json().deposit.status).toBe('pending');
     expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_again')).json().status).toBe('pending');
+  });
+
+  it('Whop rate limiting quotes reads as busy for a moment, not as a crash', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1000');
+    quotesLimited = true;
+    try {
+      const res = await quote(p, id);
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error).toMatchObject({ code: 'BUSY', details: { reason: 'provider' } });
+    } finally {
+      quotesLimited = false;
+    }
+    expect((await quote(p, id)).statusCode).toBe(200);
   });
 
   it('a wallet charge that fails without a refusal from Whop tells ops; a decline does not', async () => {

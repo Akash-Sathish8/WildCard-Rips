@@ -26,6 +26,14 @@ export class DbBusy extends Error {
   readonly code = 'DB_BUSY';
 }
 
+/** The connection to the database failed or dropped (a restart, a cold start, the network): try again. */
+export class DbUnavailable extends Error {
+  readonly code = 'DB_UNAVAILABLE';
+}
+
+/** How postgres.js and Node name a connection that failed or dropped (their error codes, not words). */
+const CONNECTION_LOST = new Set(['CONNECT_TIMEOUT', 'CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+
 /** A ledger transaction that doesn't balance to zero with at least two entries (checked at COMMIT). */
 export class LedgerUnbalanced extends Error {
   readonly code = 'LEDGER_UNBALANCED';
@@ -138,10 +146,29 @@ export class Runtime {
     const st = this.als.getStore();
     const conn: postgres.Sql | postgres.TransactionSql = st?.open ? st.sql : this.sql;
     const q = conn.unsafe(text, params.map(toParam) as postgres.ParameterOrJSON<never>[]);
+    const run = async () => {
+      try {
+        return mode === 'array' ? await q.values() : [...(await q)];
+      } catch (err) {
+        throw mapError(err);
+      }
+    };
+    // Behind the pooler a statement outside a transaction has no server-side timeout (the timeouts
+    // are set per transaction), and postgres.js queues reads without one: a slow or cold database
+    // would pile reads up on every connection. Bounded here instead, waiting included.
+    const ms = this.opts.statementTimeoutMs;
+    if (st?.open || !this.pooled || !ms) return run();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        q.cancel();
+        reject(Object.assign(new Error(`no answer from the database in ${ms} ms`), { code: '57014' }));
+      }, ms);
+    });
     try {
-      return mode === 'array' ? await q.values() : [...(await q)];
-    } catch (err) {
-      throw mapError(err);
+      return await Promise.race([run(), deadline]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -252,7 +279,9 @@ function toParam(v: unknown): unknown {
 
 /** Errors the rest of the code knows by class. */
 function mapError(err: unknown): unknown {
-  if (err instanceof LedgerUnbalanced || err instanceof DbBusy) return err;
+  if (err instanceof LedgerUnbalanced || err instanceof DbBusy || err instanceof DbUnavailable) return err;
+  const code = (err as { code?: unknown })?.code;
+  if (typeof code === 'string' && CONNECTION_LOST.has(code)) return new DbUnavailable(`the database connection failed (${code})`, { cause: err });
   const message = String((err as Error)?.message ?? '');
   if (pgCode(err) === '23514' && /ledger transaction .* (unbalanced|entries; at least 2)/.test(message)) {
     return Object.assign(new LedgerUnbalanced(message), { cause: err });

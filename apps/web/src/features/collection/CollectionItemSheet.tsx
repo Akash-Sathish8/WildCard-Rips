@@ -9,6 +9,8 @@ import { useApp } from '../../app/model';
 import { KitBadge, statusBadge } from '../../design/badges';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar, StatView } from '../../design/components';
 import { cents, formatMoney } from '../../lib/money';
+import { announce } from '../../lib/announce';
+import { offerWarning } from '../../lib/offerWarning';
 import { SELL_BACK_SCHEDULE, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../lib/rules';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import { ShipSheet } from '../shipping/ShipSheet';
@@ -69,6 +71,8 @@ export function CollectionItemSheet({
     try {
       const res = await api.sell(pull.id, pull.buyback.offerCents, sellKey.current);
       app.applyBalance(cents(res.balanceCents));
+      // The sheet closes and the bottle leaves the shelf: say what happened.
+      announce(`Sold back for ${formatMoney(cents(res.soldForCents))}.`);
       onClose();
     } catch (err) {
       if (err instanceof ApiError && err.isDefiniteRefusal) sellKey.current = newIdempotencyKey('sell');
@@ -217,6 +221,14 @@ function OfferRate({ bps, nextBps, nextChangeAt }: { bps: number; nextBps: numbe
     return () => clearInterval(id);
   }, [bps, nextChangeAt]);
   const remaining = nextChangeAt ? Math.max(0, (new Date(nextChangeAt).getTime() - now) / 1000) : null;
-  // A ticking clock: shown, not read out every second (the button is named "Sell back $X").
-  return <span className="item-sheet-sell-rate" aria-hidden="true">{sellOfferCaption(bps, nextBps, remaining)}</span>;
+  // A ticking clock: shown, not read out every second (the button is named "Sell back $X"). A
+  // screen reader hears it once, 30 s before full value ends.
+  return (
+    <>
+      <span className="item-sheet-sell-rate" aria-hidden="true">{sellOfferCaption(bps, nextBps, remaining)}</span>
+      <span className="visually-hidden" aria-live="polite" data-testid="offer-warning">
+        {offerWarning(bps, nextBps, remaining)}
+      </span>
+    </>
+  );
 }

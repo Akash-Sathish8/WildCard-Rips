@@ -227,6 +227,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
           inputMode="decimal"
           placeholder="Amount"
           aria-label="Amount"
+          aria-describedby="withdraw-amount-hint"
           maxLength={10}
           value={text}
           disabled={working || outcome !== null}
@@ -249,7 +250,10 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
           <p className="ios-sheet-error" role="alert">
             {error}
           </p>
-        ) : waitNote ? (
+        ) : null}
+        {/* Why Withdraw is off, or the fee: tied to the field and the button, read as it changes. */}
+        <div id="withdraw-amount-hint" aria-live="polite">
+        {error ? null : waitNote ? (
           <p className="ios-sheet-note" data-testid="withdraw-wait">
             {waitNote}
           </p>
@@ -267,9 +271,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
             </button>
           </p>
         ) : quotes.status === 'loading' ? (
-          <p className="ios-sheet-note" role="status">
-            Getting the transfer fee…
-          </p>
+          <p className="ios-sheet-note">Getting the transfer fee…</p>
         ) : quote ? (
           <div data-testid="withdraw-quote">
             <dl className="deposit-summary">
@@ -289,6 +291,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
             <p className="ios-sheet-note wd-arrives">{account?.kind === 'venmo' ? 'Arrival time depends on Venmo.' : 'Arrives in 1 to 5 business days.'}</p>
           </div>
         ) : null}
+        </div>
         <div className="sheet-cta">
           {outcome ? (
             <>
@@ -306,7 +309,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
               </PrimaryButton>
             </>
           ) : (
-            <PrimaryButton type="submit" loading={working} disabled={!allowed}>
+            <PrimaryButton type="submit" loading={working} disabled={!allowed} aria-describedby="withdraw-amount-hint">
               {typed === null ? 'Withdraw' : `Withdraw ${formatMoney(amount)}`}
             </PrimaryButton>
           )}

@@ -43,6 +43,9 @@ test('withdraw a sell-back: ID check, then the amount, then it shows in activity
   await sheet.getByRole('textbox', { name: 'Amount' }).fill('-10');
   await expect(sheet.getByText('Enter dollars and cents, like 25 or 25.50')).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Withdraw', exact: true })).toBeDisabled();
+  // A screen reader hears why, on the field and on the dimmed button.
+  await expect(sheet.getByRole('textbox', { name: 'Amount' })).toHaveAccessibleDescription('Enter dollars and cents, like 25 or 25.50');
+  await expect(sheet.getByRole('button', { name: 'Withdraw', exact: true })).toHaveAccessibleDescription('Enter dollars and cents, like 25 or 25.50');
   await sheet.getByRole('textbox', { name: 'Amount' }).fill('10');
   const sent = page.waitForResponse((r) => r.url().endsWith('/wallet/withdrawals') && r.request().method() === 'POST');
   await sheet.getByRole('button', { name: 'Withdraw $10.00' }).click();
@@ -184,6 +187,8 @@ test('no withdrawal goes before its fee is known: a failed quote says so and can
   fail = false;
   await sheet.getByRole('button', { name: 'Try again' }).click();
   await expect(sheet.getByTestId('withdraw-quote')).toContainText('You receive$17.30');
+  // A screen reader hears the fee with the button, before the tap.
+  await expect(sheet.getByRole('button', { name: /^Withdraw \$/ })).toHaveAccessibleDescription(/Transfer fee.*You receive \$17\.30/);
   await expect(sheet.getByRole('button', { name: 'Withdraw $20.00' })).toBeEnabled();
 });
 

@@ -12,6 +12,7 @@ import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '..
 import { useApp } from '../../app/model';
 import { payingNow } from '../../app/problems';
 import { waitForCredit as waitForDepositCredit } from '../../lib/creditWait';
+import { announce } from '../../lib/announce';
 import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, payLabel, type Cents } from '../../lib/money';
 import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
@@ -194,6 +195,8 @@ function DepositBody({
   const finish = (balance: Cents) => {
     setWorking(false);
     app.applyBalance(balance);
+    // The sheet closes on success: a screen reader hears that the money landed.
+    announce(`Funds added. Balance ${formatMoney(balance)}.`);
     onPaid?.(balance);
     onClose();
   };
@@ -359,6 +362,7 @@ function DepositBody({
               inputMode="decimal"
               placeholder="Other amount"
               aria-label="Other amount"
+              aria-describedby="deposit-amount-hint"
               maxLength={10}
               value={custom}
               disabled={locked}
@@ -374,13 +378,17 @@ function DepositBody({
           <p className="ios-sheet-error" role="alert">
             {error}
           </p>
-        ) : unreadable ? (
-          <p className="ios-sheet-note">Enter dollars and cents, like 25 or 25.50</p>
-        ) : amount < MIN_DEPOSIT ? (
-          <p className="ios-sheet-note">Minimum {formatMoney(MIN_DEPOSIT)}</p>
-        ) : amount > MAX_DEPOSIT ? (
-          <p className="ios-sheet-note">Up to {formatMoneyCompact(MAX_DEPOSIT)} at a time</p>
         ) : null}
+        {/* Why the amount can't go yet: tied to the field and read as it changes. */}
+        <div id="deposit-amount-hint" aria-live="polite">
+          {error ? null : unreadable ? (
+            <p className="ios-sheet-note">Enter dollars and cents, like 25 or 25.50</p>
+          ) : amount < MIN_DEPOSIT ? (
+            <p className="ios-sheet-note">Minimum {formatMoney(MIN_DEPOSIT)}</p>
+          ) : amount > MAX_DEPOSIT ? (
+            <p className="ios-sheet-note">Up to {formatMoneyCompact(MAX_DEPOSIT)} at a time</p>
+          ) : null}
+        </div>
         {amountAllowed && !paidAwaitingCredit && (
           <dl className="deposit-summary" aria-live="polite">
             {fixedAmount === undefined && (

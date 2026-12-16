@@ -711,6 +711,31 @@ Reviewer (fresh, read-only) found no blocker on the main phone path and returned
 6. Left (small): tapping the dimmed area above the Venmo form to hide the keyboard closes it.
 
 Checks: lint 0, typecheck 0, all unit tests pass (api 280, web 204, core 118).
+e2e 604 passed. Pushed 97cae0f (web only).
+
+## Iteration 20: accessibility (re-check), 2026-12-16
+
+Reviewer (fresh, read-only) returned 9 findings. Verified each against the code.
+
+1. Fixed. Nobody using a screen reader was told the full sell-back value was running out (the
+   clock is shown, not read, and missing it costs 10%). Now, on the rip screen and in Collection,
+   a screen reader hears once, 30 s before: "Full value ends in 30 seconds. Then 90%."
+2. Fixed. A sale from Collection and a deposit that landed close their sheet with nothing said.
+   One app-wide polite announcer now says "Sold back for $X." and "Funds added. Balance $X."
+3. Left (medium confidence, needs a real Android phone): TalkBack may reach the page behind the
+   rip screen or a sheet (aria-modal without inert).
+4. Fixed. Withdraw and Add funds: why the button is dimmed ("Minimum $10", "More than you can
+   withdraw") and the fee were never heard. The hint and the fee are now one live region tied to
+   the amount field and the Withdraw button.
+5. Left: multi-step sheets (Withdraw: Change/Add) drop focus to the page on a step change.
+6. Left (unverified in a browser): the Sell pill clips its text at 200% zoom.
+7. Dropped: S/K/P shortcuts already ignore modifier keys and form fields; a desktop feature.
+8. Left: rarity is a coloured dot only in the pack's item list and the fairness list.
+9. Fixed. The fee's "Try again" and the rip screen's "OK"/"Sign in" are now 44 px to tap.
+
+Tests: dead-ends.spec "a screen reader hears full value ending 30 s ahead, and the sale" and
+withdraw.spec (descriptions on the field and button, the fee before the tap): 10 fail without the
+fix. offerWarning.test. Paycheck passed (rule 4). Lint 0, typecheck 0, web 206, e2e 606 passed.
 
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and

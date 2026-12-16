@@ -276,3 +276,35 @@ test("Share inside Instagram's own browser says what it could do, beside the ico
   await expect(stage.getByText('Card saved. Link copied.')).toHaveCount(0);
   expect(downloaded).toBe(false);
 });
+
+test('a screen reader hears full value ending 30 s ahead, and the sale once the sheet closes', async ({ page, context }) => {
+  const user = createUser({ tag: 'heard' });
+  await deposit(user, 100);
+  await ripPack(user, PACK.slug);
+  await signIn(context, user);
+  // Full value has 32 s left on the copy this page gets (the server's own window is longer).
+  await page.route(new RegExp(`:${API_PORT}/(vault|pulls)(\\?|/|$)`), async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const res = await route.fetch();
+    const body = (await res.json()) as unknown;
+    const soon = new Date(Date.now() + 32_000).toISOString();
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) return v.forEach(walk);
+      if (v && typeof v === 'object') {
+        const o = v as Record<string, unknown>;
+        const b = o.buyback as { bps?: number; nextChangeAt?: string | null } | undefined;
+        if (b && b.bps === 10_000 && b.nextChangeAt) b.nextChangeAt = soon;
+        Object.values(o).forEach(walk);
+      }
+    };
+    walk(body);
+    await route.fulfill({ response: res, json: body });
+  });
+  await page.goto('/collection?sheet=item');
+  const sheet = page.getByRole('dialog').filter({ hasText: /Sell back/ });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByTestId('offer-warning')).toHaveText('Full value ends in 30 seconds. Then 90%.', { timeout: 10_000 });
+  await sheet.getByRole('button', { name: /^Sell back/ }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId('announcer')).toHaveText(/^Sold back for \$\d/);
+});

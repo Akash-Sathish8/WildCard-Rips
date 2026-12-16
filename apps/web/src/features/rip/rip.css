@@ -420,6 +420,11 @@
 .decision-error button {
   font-weight: 600;
   color: var(--stage-secondary);
+  /* The only way on from the error: a full 44px to tap, the text where it was. */
+  min-width: 44px;
+  min-height: 44px;
+  margin: -12px -8px -12px 0;
+  padding: 0 8px;
 }
 
 /* Sell: its own deadline, a band of light draining across it. */

@@ -12,6 +12,7 @@ import { HIT_STAMP, KitBadge, type KitBadgeName } from '../../design/badges';
 import { PrimaryButton, RarityChip, SecondaryButton } from '../../design/components';
 import { cents, formatMoney, formatMoneyCompact } from '../../lib/money';
 import { isHit, rarityRank } from '../../lib/rarity';
+import { offerWarning } from '../../lib/offerWarning';
 import { FULL_VALUE_WINDOW_SECONDS, SHIPPING_FEE_CENTS, sellOfferCaption } from '../../lib/rules';
 import { timing } from '../vault/curves';
 import { FREEZE_AT, frozenEpochDate } from '../vault/demo';
@@ -264,7 +265,13 @@ function SellButton(p: { pull: PullView; loading: boolean; disabled: boolean; on
     return () => a.cancel();
   }, [draining, drainEnd]);
   const amount = formatMoney(cents(offer.offerCents));
+  const warning = offerWarning(offer.bps, offer.nextBps, remaining);
   return (
+    <>
+    {/* The clock below ticks every second and isn't read out; this is said once, 30 s before. */}
+    <span className="visually-hidden" aria-live="polite" data-testid="offer-warning">
+      {warning}
+    </span>
     <button type="button" className="sell pressable" onClick={onSell} disabled={disabled} aria-keyshortcuts="S" aria-busy={loading || undefined}>
       <span ref={bandRef} className="sell-band" style={draining ? undefined : { transform: `scaleX(${fraction})` }} aria-hidden="true" />
       <span className="sell-text" style={loading ? { opacity: 0 } : undefined}>
@@ -273,6 +280,7 @@ function SellButton(p: { pull: PullView; loading: boolean; disabled: boolean; on
       </span>
       {loading && <span className="spinner sell-spinner" role="status" aria-label="Loading" />}
     </button>
+    </>
   );
 }
 

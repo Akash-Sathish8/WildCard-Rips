@@ -30,4 +30,11 @@ describe('deleting with bottles waiting to ship or money still to withdraw', () 
     expect(deletionBlocker({ ...preview, withdrawalsEnabled: true })).toBe('Withdraw your $15.00 first, then delete your account.');
     expect(deletionBlocker({ ...preview, pendingWithdrawals: [{ id: 'w', amountCents: '1000' }] })).toBe('Your $10.00 withdrawal is on its way. Delete your account once it arrives.');
   });
+
+  it('card money still clearing: says when it can be withdrawn, not "withdraw first" (a withdrawal would refuse it)', () => {
+    const clearing = { ...preview, withdrawalsEnabled: true, withdrawableCents: '0', withdrawableLaterCents: '2500', clearsAt: '2026-12-19T17:00:00.000Z' };
+    expect(deletionBlocker(clearing)).toBe('Your $25.00 can be withdrawn from Sat, Dec 19. Withdraw it, then delete your account.');
+    // Under the minimum even then: nothing to wait for.
+    expect(deletionBlocker({ ...clearing, withdrawableLaterCents: '500' })).toBeNull();
+  });
 });

@@ -65,6 +65,24 @@ export async function clearingOf(db: DbOrTx, userId: string, now: Date): Promise
  */
 const heldBackOf = (unplayed: Cents, clearing: Cents): Cents => (unplayed > clearing ? unplayed : clearing);
 
+/**
+ * What of `balance` can be withdrawn now, and what once card money still clearing has cleared, by
+ * the same rules as a withdrawal (money owed comes off first). Account deletion asks: it must never
+ * say "withdraw first" for money a withdrawal would refuse.
+ */
+export async function withdrawableNowAndLater(
+  db: DbOrTx,
+  userId: string,
+  balance: Cents,
+  unplayed: Cents,
+  now: Date,
+): Promise<{ now: Cents; later: Cents; clearsAt: Date | null }> {
+  const owed = await getUserReceivable(db, userId);
+  const clearing = await clearingOf(db, userId, now);
+  const free = balance - (owed < balance ? owed : balance);
+  return { now: withdrawableFrom(free, heldBackOf(unplayed, clearing.cents)), later: withdrawableFrom(free, unplayed), clearsAt: clearing.until };
+}
+
 export async function withdrawalLimits(db: DbOrTx, userId: string, now: Date): Promise<WithdrawalLimits> {
   const [u] = await db
     .select({ unplayed: schema.users.unplayedDepositCents, kyc: schema.users.kycStatus })

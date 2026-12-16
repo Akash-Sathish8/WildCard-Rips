@@ -365,4 +365,7 @@ export interface DeletionPreview {
   /** Withdrawals not paid yet: deleting waits for them. */
   pendingWithdrawals: { id: string; amountCents: CentsString }[];
   withdrawalsEnabled: boolean;
+  /** Withdrawable once card money still clearing has cleared, at clearsAt. */
+  withdrawableLaterCents?: CentsString;
+  clearsAt?: string | null;
 }

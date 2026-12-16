@@ -538,7 +538,32 @@ Checked and left:
   transactions, payouts are claimed and idempotent); /health/ready doesn't report the version.
   Real but small, and none harms a player before Friday. After launch.
 
-Checks: see the commit.
+Checks: lint 0, typecheck 0, API 274, web 198, e2e 590 passed (0 failed).
+
+## Iteration 14: money paths, re-checked (2026-12-16)
+
+The second pass over the angles starts with money. A fresh reviewer traced deposits, wallet pay,
+crediting, buys, sell-backs, withdrawals (bank, Plaid, Venmo), refunds and webhooks. Sound, by its
+reading and mine: a deposit is credited once (claimed payment id, row lock, ledger key) whatever
+order or how often webhooks come; a second payment on one deposit is refunded with an alert; no
+balance goes negative (reversals become money owed); no payout goes twice (claim, Whop lookup that
+fails closed); bounces return money once; every unmoved-money case alerts. 3 findings:
+1. Fixed. Deleting an account worked out "withdrawable" without card money still clearing or money
+   owed. A player who deposited by card, played it through and sold back was told "Withdraw your
+   balance first", and the withdrawal refused it for up to 5 days: a circle. Deletion now uses the
+   withdrawal's own rules (withdrawableNowAndLater) and says "Your $25.00 can be withdrawn from
+   Sat, Dec 19. Withdraw it, then delete your account." (API test fails without it.)
+2. Left, for Akash (rule 1). The typed-in bank payout reads Whop's words ("insufficient",
+   "balance") to tell "wait for funds" from "refused". Whop documents no code for it (POST /payouts:
+   400 "for example insufficient balance"; checked 2026-12-16), so codes alone would bounce every
+   real shortfall back to its player. Both outcomes already alert (WHOP_REFUSED at once,
+   WITHDRAWALS_NOT_PAID at 30 minutes). Ask Whop support for the code, or capture one, then match it.
+3. Carried. Wallet pay answered "pending" is treated as paid; if Whop later fails it, the deposit
+   stays pending ("Processing") and the app stops watching after 2 minutes without saying it
+   failed. No money moves and a new tap makes a new deposit. Rare for a device-authenticated wallet
+   payment, and the fix touches deposit states before launch: after Friday, or sooner if seen.
+
+Checks: lint 0, typecheck 0, API 275, core 118, web 199, e2e 590 passed (0 failed).
 
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
@@ -562,3 +587,5 @@ Checks: see the commit.
 - Legal copy (iteration 12): the Terms on Venmo, fees and the 90% window (needs a TERMS_VERSION
   bump); saying at deposit that funds must be used on packs before withdrawing; a responsible-play
   line in Help; the company's legal name and address, and "Payments are processed by Whop".
+- Whop: the error code for "insufficient balance" on POST /payouts (docs give none). Then the
+  bank payout path can match the code instead of the words (iteration 14, rule 1).

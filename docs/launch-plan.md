@@ -231,6 +231,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **Iteration 11 (performance, 2026-12-16):** a signed-out GET /me is answered at the edge (the shop opens while the API restarts); no warming other shelves' photos on Data Saver or 3G; a tab open across two deploys reloads again after 10 minutes; Vault → For Him → Vault on a slow phone no longer leaves a blank Packs page.
 - [x] **Iteration 12 (legal copy, 2026-12-16):** the new-destination email says when it can first be used (48 hours) and to write before then; Venmo arrival not promised until proven; "Sell back later, at a lower offer"; no Steady/Classic/Wild on web; Help covers Venmo and fees; Privacy names Plaid, Venmo and Neon. Terms changes left for Akash (L2).
 - [x] **Iteration 13 (deploy and rollback safety, 2026-12-16):** web.sh rolls back on any failed check after the deploy, not only sign-in; catalog visitors get the edge copy after 3 s while the API restarts instead of a blank page.
+- [x] **Iteration 14 (money paths re-checked, 2026-12-16):** crediting, balances, payouts and bounces traced sound; deleting an account with card money still clearing says when it can be withdrawn instead of sending the player to a withdrawal that refuses it.
 
 ### Observability and ops
 

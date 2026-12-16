@@ -515,10 +515,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // items back with DELETE /me; the server refuses (BALANCE_CHANGED) if either changed meanwhile.
   app.get('/me/deletion', async (req) => {
     const user = requireUser(req);
-    const p = await deletionPreview(ctx.db, user.id);
+    const p = await deletionPreview(ctx.db, user.id, ctx.now());
     return {
       balanceCents: p.balanceCents.toString(),
       withdrawableCents: p.withdrawableCents.toString(),
+      withdrawableLaterCents: p.withdrawableLaterCents.toString(),
+      clearsAt: p.clearsAt?.toISOString() ?? null,
       items: p.items,
       shippingItems: p.shippingItems,
       pendingWithdrawals: p.pendingWithdrawals.map((w) => ({ id: w.id, amountCents: w.amountCents.toString() })),

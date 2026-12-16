@@ -474,6 +474,21 @@ describe('Card money clears before it can be withdrawn', () => {
     await expectBalancedBooks();
   });
 
+  it('deleting the account while it clears: says when, never "withdraw first" for money a withdrawal refuses', async () => {
+    const u = await newUser();
+    const settles = new Date(start.getTime() + 3 * DAY).toISOString();
+    await whopWebhook('payment.succeeded', paidSettling(await openDeposit(u), 'pay_CLRDEL', settles));
+    await makeWithdrawable(u);
+    const preview = (await app.inject({ method: 'GET', url: '/me/deletion', headers: u.h() })).json();
+    expect(preview).toMatchObject({ balanceCents: '2500', withdrawableCents: '0', withdrawableLaterCents: '2500', clearsAt: settles });
+    const body = { expectedBalanceCents: preview.balanceCents, expectedItems: preview.items };
+    const res = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: body });
+    expect(res.json().error).toMatchObject({ code: 'WITHDRAW_FIRST', details: { withdrawableLaterCents: '2500', clearsAt: settles } });
+    expect(res.json().error.message).toMatch(/still clearing/);
+    // And the withdrawal it would have sent them to does refuse it.
+    expect((await withdraw(u, '1000')).json().error.code).toBe('INSUFFICIENT_FUNDS');
+  });
+
   it('without a settlement time from Whop it clears after 5 days; a far-off one is capped at 14', async () => {
     const u = await newUser();
     await whopWebhook('payment.succeeded', paidSettling(await openDeposit(u), 'pay_CLR2', null));

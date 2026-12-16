@@ -1,6 +1,7 @@
 import { countOf, type Noun } from '../../lib/noun';
 import { MIN_WITHDRAWAL, formatMoney, type Cents } from '../../lib/money';
 import type { DeletionPreview } from '../../api/types';
+import { clearsOn } from '../../lib/withdrawals';
 
 /**
  * What deleting the account gives up, in words. The user reads this before confirming. `shipping`
@@ -21,6 +22,10 @@ export function deletionBlocker(p: DeletionPreview): string | null {
   if (pending > 0n) return `Your ${formatMoney(pending)} withdrawal is on its way. Delete your account once it arrives.`;
   const withdrawable = BigInt(p.withdrawableCents);
   if (p.withdrawalsEnabled && withdrawable >= MIN_WITHDRAWAL) return `Withdraw your ${formatMoney(withdrawable)} first, then delete your account.`;
+  // Withdrawable once card money clears: a withdrawal would refuse it today, so don't send them there.
+  const later = BigInt(p.withdrawableLaterCents ?? '0');
+  const day = clearsOn(p.clearsAt);
+  if (p.withdrawalsEnabled && later >= MIN_WITHDRAWAL && day) return `Your ${formatMoney(later)} can be withdrawn from ${day}. Withdraw it, then delete your account.`;
   return null;
 }
 

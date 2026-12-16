@@ -253,7 +253,7 @@ describe('account deletion forfeits exactly what was shown (#26, #38)', () => {
   it('refuses on a changed balance or count, while a withdrawal is pending, and while money is withdrawable', async () => {
     const { user, pullId } = await userWithBottle(5_000n);
     await requestShipment(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC });
-    const preview = await deletionPreview(env.ctx.db, user);
+    const preview = await deletionPreview(env.ctx.db, user, env.ctx.now());
     expect(preview).toMatchObject({ items: 1, shippingItems: 1, pendingWithdrawals: [] });
 
     const del = (expect: Parameters<typeof forfeitHoldings>[3]) => inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), expect));

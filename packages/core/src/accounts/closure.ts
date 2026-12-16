@@ -5,7 +5,7 @@ import { DomainError } from '../errors';
 import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
 import { postBalanceForfeited } from '../ledger/operations';
 import type { Cents } from '../money';
-import { MIN_WITHDRAWAL_CENTS, withdrawableFrom } from '../payments/withdrawals';
+import { MIN_WITHDRAWAL_CENTS, withdrawableNowAndLater } from '../payments/withdrawals';
 
 export interface ForfeitedHoldings {
   cents: Cents;
@@ -33,11 +33,14 @@ export interface DeletionPreview {
   shippingItems: number;
   /** Withdrawals not paid yet: deletion waits for them. */
   pendingWithdrawals: Array<{ id: string; amountCents: Cents }>;
+  /** Withdrawable once card money still clearing has cleared (at `clearsAt`): deletion waits for that too. */
+  withdrawableLaterCents: Cents;
+  clearsAt: Date | null;
 }
 
 const FORFEITABLE = ['revealed', 'vaulted', 'ship_requested'] as const;
 
-export async function deletionPreview(db: DbOrTx, userId: string): Promise<DeletionPreview> {
+export async function deletionPreview(db: DbOrTx, userId: string, now: Date): Promise<DeletionPreview> {
   const [u] = await db.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
   if (!u) throw new DomainError('NOT_FOUND', 'Account not found');
   const balance = await getUserCashBalance(db, userId);
@@ -49,12 +52,15 @@ export async function deletionPreview(db: DbOrTx, userId: string): Promise<Delet
     .select({ id: schema.withdrawals.id, amountCents: schema.withdrawals.amountCents })
     .from(schema.withdrawals)
     .where(and(eq(schema.withdrawals.userId, userId), eq(schema.withdrawals.status, 'requested')));
+  const w = await withdrawableNowAndLater(db, userId, balance, u.unplayed, now);
   return {
     balanceCents: balance,
-    withdrawableCents: withdrawableFrom(balance, u.unplayed),
+    withdrawableCents: w.now,
     items: pulls.length,
     shippingItems: pulls.filter((p) => p.status === 'ship_requested').length,
     pendingWithdrawals: pending,
+    withdrawableLaterCents: w.later,
+    clearsAt: w.clearsAt,
   };
 }
 
@@ -93,11 +99,19 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
   }
   if (expect.withdrawalsEnabled) {
     const [u] = await tx.select({ unplayed: schema.users.unplayedDepositCents }).from(schema.users).where(eq(schema.users.id, userId));
-    const withdrawable = withdrawableFrom(available, u?.unplayed ?? 0n);
+    // By a withdrawal's own rules: money owed comes off, card money still clearing waits.
+    const w = await withdrawableNowAndLater(tx, userId, available, u?.unplayed ?? 0n, now);
     // Under the $10 minimum (Whop's own floor for a bank payout) it can't be withdrawn: the
     // confirmation warns, and deleting gives it up (Akash, 2026-12-13).
-    if (withdrawable >= MIN_WITHDRAWAL_CENTS) {
-      throw new DomainError('WITHDRAW_FIRST', 'Withdraw your balance first, then delete your account.', { withdrawableCents: withdrawable.toString() });
+    if (w.now >= MIN_WITHDRAWAL_CENTS) {
+      throw new DomainError('WITHDRAW_FIRST', 'Withdraw your balance first, then delete your account.', { withdrawableCents: w.now.toString() });
+    }
+    // Withdrawable once it clears: say so, rather than send them to a withdrawal that refuses it.
+    if (w.later >= MIN_WITHDRAWAL_CENTS && w.clearsAt) {
+      throw new DomainError('WITHDRAW_FIRST', 'Part of your balance is still clearing. Withdraw it once it clears, then delete your account.', {
+        withdrawableLaterCents: w.later.toString(),
+        clearsAt: w.clearsAt.toISOString(),
+      });
     }
   }
   if (

@@ -324,7 +324,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       return payment.status === 'paid' && (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) === 0n;
     },
     async paidPayments(since) {
-      type Row = { id?: string; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
+      type Row = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
       const out: PaidPayment[] = [];
       let after: string | null = null;
       // Newest first, a hundred a page; 20 pages is far past two days of deposits.
@@ -335,6 +335,9 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
         for (const r of res.data ?? []) {
           const at = r.paid_at ?? r.created_at;
           if (!r.id || r.status !== 'paid' || !at) continue;
+          // A payment on a player's own sub-account is never ours, whatever deposit it names (the
+          // webhook refuses these too, and alerts): a player could pay themselves and be credited.
+          if (r.account_id && r.account_id !== cfg.accountId) continue;
           const depositId = r.metadata?.deposit_id;
           out.push({
             paymentId: r.id,

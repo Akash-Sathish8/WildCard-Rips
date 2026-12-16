@@ -280,6 +280,8 @@ describe('a paid deposit whose webhook never arrived', () => {
   const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
   const paid = (id: string, depositId: string, subtotal: string, paidMinutesAgo: number, over: Record<string, unknown> = {}) => ({
     id,
+    // Whop's payments carry the account they were taken on.
+    account_id: 'biz_ours',
     status: 'paid',
     substatus: 'succeeded',
     currency: 'usd',
@@ -338,6 +340,15 @@ describe('a paid deposit whose webhook never arrived', () => {
     expect(out).toMatchObject({ seen: 2, alreadyCredited: 1, unknown: 1, credited: 0, unresolved: 0, missed: [] });
     expect(alerts).toEqual([]);
     expect(await balance(p)).toBe('1500');
+  });
+
+  it("never credits a payment a player took on their own sub-account, naming their deposit", async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '2500');
+    paidAtWhop = [paid('pay_own_sub1', id, '25.00', 30, { account_id: 'biz_player_sub' })];
+    const { out } = await watch();
+    expect(out).toMatchObject({ seen: 0, credited: 0 });
+    expect(await balance(p)).toBe('0');
   });
 
   it('a payment refunded at Whop before its credit landed is never credited, however often Whop retries it', async () => {

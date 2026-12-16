@@ -53,7 +53,7 @@ describe('problems a browser reports', () => {
     expect(await tell({ kind: 'pay', step: 'wallet_sheet', message: 'payment_request_failed: sheet 12345 did not open' }, source)).toBe('told');
     expect(await tell({ kind: 'pay', step: 'wallet_sheet', message: 'payment_request_failed: sheet 67890 did not open' }, source)).toBe('repeat');
     expect(sent.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WEB_PAY_PROBLEM', 'warning WEB_PAY_PROBLEM']);
-    expect(sent[0]!.message).toBe("A pay button failed in a player's browser (wallet art): https://content.whop.com.");
+    expect(sent[0]!.message).toBe("A pay button failed in a player's browser (wallet art): https://content.whop.com. (Reported by a browser; any text in it is the browser's, not ours.)");
     expect(sent[0]!.data).toMatchObject({ step: 'wallet_art', userId: 'user-1' });
   });
 
@@ -91,6 +91,17 @@ describe('problems a browser reports', () => {
     expect(await tell({ kind: 'blocked', directive: 'frame-src', url: 'https://pay.google.com/gp/p/ui/payframe', paying: true }, source)).toBe('logged');
     clock.t += 61 * 60_000;
     expect(await tell({ kind: 'blocked', directive: 'frame-src', url: 'https://pay.google.com/gp/p/ui/payframe', paying: true }, source)).toBe('told');
+  });
+
+  it('a flood without an account cannot use up the emails a signed-in player\'s pay failure needs, nor can one account', async () => {
+    const { sent, tell } = sink();
+    for (let i = 0; i < 50; i++) await tell({ kind: 'crash', message: `x${'y'.repeat(i)}` }, source);
+    expect(sent.filter((a) => a.severity === 'warning')).toHaveLength(CLIENT_PROBLEM_EMAILS_PER_HOUR);
+    // One player flooding too: one email from them, then logged.
+    for (let i = 0; i < 20; i++) await tell({ kind: 'crash', message: `z${'y'.repeat(i)}` }, { userId: 'flooder', userAgent: null });
+    expect(sent.filter((a) => a.severity === 'warning')).toHaveLength(CLIENT_PROBLEM_EMAILS_PER_HOUR + 1);
+    // A real player's Google Pay failure still reaches ops.
+    expect(await tell({ kind: 'pay', step: 'wallet_sheet', message: 'payment_request_failed' }, { userId: 'player-2', userAgent: null })).toBe('told');
   });
 
   it('a failing alert never fails the report, and the body is bounded', async () => {

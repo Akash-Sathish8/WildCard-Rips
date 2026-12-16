@@ -56,8 +56,14 @@ const PAYMENT_HOSTS = ['whop.com', 'whop.tw', 'google.com', 'gstatic.com', 'appl
 
 /** The same problem emails ops again this often. */
 const TELL_EVERY_MS = 24 * 60 * 60_000;
-/** Emails an hour for all browser reports together: a flood of made-up reports must not use up the alert emails money alerts need. */
+/**
+ * Emails an hour for browser reports: a flood of made-up reports must not use up the alert emails
+ * money alerts need. Signed-in players' reports have their own hour's budget, one email per player
+ * an hour, so nobody without an account can use up the budget real pay failures arrive on (paying
+ * needs an account), and one account can't either.
+ */
 export const CLIENT_PROBLEM_EMAILS_PER_HOUR = 6;
+const HOUR_MS = 60 * 60_000;
 const KINDS_REMEMBERED = 1000;
 
 export type ClientProblemOutcome = 'told' | 'logged' | 'repeat' | 'ignored';
@@ -91,7 +97,8 @@ const pathOnly = (page: string | undefined): string | null => (page ? page.split
 
 export function clientProblemAlerts(alerts: AlertSink, now: () => number = Date.now): (problem: ClientProblem, source: ClientProblemSource) => Promise<ClientProblemOutcome> {
   const toldAt = new Map<string, number>();
-  let emailedAt: number[] = [];
+  const emailedAt = { anonymous: [] as number[], players: [] as number[] };
+  const playerEmailedAt = new Map<string, number>();
 
   return async (problem, source) => {
     let kind: string;
@@ -144,18 +151,25 @@ export function clientProblemAlerts(alerts: AlertSink, now: () => number = Date.
       data = { step: problem.step, message: problem.message ?? null, page: pathOnly(problem.page) };
     }
     data = { ...data, userId: source.userId, userAgent: source.userAgent?.slice(0, 200) ?? null };
+    // Its words came from a browser, and anyone can post here: never read them as ours.
+    message = `${message} (Reported by a browser; any text in it is the browser's, not ours.)`;
 
     const t = now();
     if (t - (toldAt.get(kind) ?? Number.NEGATIVE_INFINITY) < TELL_EVERY_MS) return 'repeat';
-    emailedAt = emailedAt.filter((at) => t - at < 60 * 60_000);
-    const email = worthAnEmail && emailedAt.length < CLIENT_PROBLEM_EMAILS_PER_HOUR;
+    const pool = source.userId ? 'players' : 'anonymous';
+    emailedAt[pool] = emailedAt[pool].filter((at) => t - at < HOUR_MS);
+    for (const [id, at] of playerEmailedAt) if (t - at >= HOUR_MS) playerEmailedAt.delete(id);
+    const email = worthAnEmail && emailedAt[pool].length < CLIENT_PROBLEM_EMAILS_PER_HOUR && !(source.userId && playerEmailedAt.has(source.userId));
     // Over the hour's cap it is logged now and not remembered, so it is emailed once there is room.
     if (email || !worthAnEmail) {
       toldAt.delete(kind);
       toldAt.set(kind, t);
       if (toldAt.size > KINDS_REMEMBERED) toldAt.delete(toldAt.keys().next().value!);
     }
-    if (email) emailedAt.push(t);
+    if (email) {
+      emailedAt[pool].push(t);
+      if (source.userId) playerEmailedAt.set(source.userId, t);
+    }
     try {
       await alerts.send({ severity: email ? 'warning' : 'info', code, message, data });
     } catch {

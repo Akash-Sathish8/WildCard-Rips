@@ -233,6 +233,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **Iteration 13 (deploy and rollback safety, 2026-12-16):** web.sh rolls back on any failed check after the deploy, not only sign-in; catalog visitors get the edge copy after 3 s while the API restarts instead of a blank page.
 - [x] **Iteration 14 (money paths re-checked, 2026-12-16):** crediting, balances, payouts and bounces traced sound; deleting an account with card money still clearing says when it can be withdrawn instead of sending the player to a withdrawal that refuses it.
 - [x] **Iteration 15 (sign-in re-checked, 2026-12-16):** Sign out only says signed out once the server ended the session (a shared phone is never handed over signed in); the first code still works after "Send a new code".
+- [x] **Iteration 16 (security re-checked, 2026-12-16):** the deposit watch never credits a payment taken on a player's own Whop sub-account; strangers can't use up the alert emails real pay failures need.
 
 ### Observability and ops
 

@@ -594,6 +594,29 @@ Worker never touches API traffic; a cookie that doesn't stick is caught and repo
 
 Checks: lint 0, typecheck 0, API 276, core 118, web 201, e2e 594 passed (0 failed).
 
+## Iteration 16: security and abuse, re-checked (2026-12-16)
+
+A fresh reviewer probed authorization, ops and internal routes, webhooks, injection, limits,
+promotions, money races and stolen sessions. Sound: every pull, deposit, withdrawal and shipment
+read or write is the caller's own; sell-back, ship, vault and buys lock and re-check; payouts are
+claimed and never refunded while the money sits in a sub-account; clearing can't be dodged by
+the 2-minute sell-back; webhooks are HMAC-checked in a 5-minute window; a stolen session needs a
+fresh sign-in to move the address or payout destination, and a new destination waits 48 hours;
+no `sql.raw` on a request path, plain-text emails, no promo money to farm. 2 findings, both fixed
+(each with a test that fails without it):
+1. Fixed. The 10-minute deposit watch credited any paid payment in Whop's list that named a
+   pending deposit, without the webhook's check that it was taken on our own account. If Whop's
+   list includes our players' sub-accounts, a player could pay themselves $2,500 on their own
+   sub-account, name their deposit, and be credited $2,500 (it alerted, but money moved). The
+   watch now skips a payment on any other account.
+2. Fixed. Browser problem reports (anyone can post them) shared one budget of 6 emails an hour,
+   so a stranger could post six made-up crashes an hour and every real Google Pay or blocked
+   script report after that was only logged. Signed-in players' reports now have their own budget
+   (paying needs an account), one email per player an hour; and the emails say their text came
+   from a browser, not from us (anyone could have written it).
+
+Checks: lint 0, typecheck 0, API 278; e2e with the deploy below.
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

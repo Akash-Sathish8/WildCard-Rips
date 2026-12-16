@@ -782,6 +782,30 @@ tries (iteration 15) never got their turn. Fixed: a write may ask for a limit; l
 a try (it answers in 0.1 s). Test: client.test "a logout request that never answers gives up
 after 5 s" (never settles without the fix).
 
+## Iteration 23: data integrity and the ledger (re-check), 2026-12-16
+
+Reviewer (fresh, read-only) found the core sound (every money flow locks the player's cash row
+first; one item can't go to two players or be shipped and sold back) and returned 5 findings.
+
+1. Fixed. A chargeback after a partial refund (or a refund after a chargeback) was silent: the
+   CHARGEBACK_OPENED alert fired only when nothing at all was left, so a $25 dispute after an $8
+   refund could send $8 out twice. Now either order alerts with the overlapping amount; a
+   re-delivered event stays quiet. Tests: money-integrity (the partial-refund case now expects the
+   alert; new "a refund after a chargeback").
+2. Fixed. A Plaid/Venmo payout sent back more than 7 days after it arrived was recorded by the
+   webhook and never acted on (the jobs tick watched arrivals for 7 days only): the player's money
+   sat in their sub-account, the withdrawal "paid", nobody told. The tick now also picks up any
+   recorded bounce still marked paid, whatever its age (matching Whop's status by its first word:
+   it records "reversed (awaiting_provider_acceptance)"). Test: own-payouts (fails without).
+3. Fixed. A player owing money or on a payments hold could delete their account: the balance went
+   to revenue instead of the debt, and the details a dispute needs were wiped. Deleting now says
+   "A payment on your account is under review. Write to support@ripwildcard.com to delete it."
+   Test: money-integrity (refund test).
+4. Left (ops tool): `ops deposit:reverse` takes no amount and reverses everything left.
+5. Left (low confidence): a refund webhook with an unreadable amount reverses the whole deposit.
+
+Checks: lint 0, typecheck 0, all unit tests pass (api 288, core 119, web 207); e2e 606 passed.
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

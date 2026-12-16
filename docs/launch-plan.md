@@ -239,6 +239,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **Iteration 19 (mobile, 2026-12-16):** signing in again from the rip screen no longer freezes scrolling; Share in an app's browser says what it did; iOS 15.0-15.3 can add funds and rip. Deposits inside Instagram/TikTok: not proven live.
 - [x] **Iteration 20 (accessibility, 2026-12-16):** screen readers hear full value ending 30 s ahead, a sale or deposit that closed its sheet, and why Withdraw is dimmed plus its fee; recovery buttons are 44 px.
 - [x] **Iteration 21 (alerts, 2026-12-16):** many players declined with nobody paying texts ops; a failing website no longer stops the money jobs; one burst can't use up the phone's texts; a security email that didn't send is heard; rips never wait on an alert email.
+- [x] **Iteration 22-23 (sign-out, ledger, 2026-12-16):** sign-out can't hang on one stalled request; a chargeback overlapping a refund alerts; a late bounce is still refunded; deleting is refused while money is owed.
 
 ### Observability and ops
 

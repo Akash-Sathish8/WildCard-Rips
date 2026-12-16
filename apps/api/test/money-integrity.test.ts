@@ -246,6 +246,11 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await whopWebhook('dispute.created', { id: 'dspt_1', payment: { id: 'pay_A100' }, amount: 25, status: 'needs_response' });
     expect(codes()).toEqual(['DEPOSIT_REVERSED', 'CHARGEBACK_OPENED']);
     expect(await getUserReceivable(handle.db, u.id)).toBe(2000n);
+    // Owing $20 and on hold: the account can't be deleted out from under the debt.
+    const del = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: { expectedBalanceCents: '0', expectedItems: 0 } });
+    expect(del.statusCode).toBe(403);
+    expect(del.json().error).toMatchObject({ code: 'PAYMENTS_HOLD', details: { owedCents: '2000' } });
+    expect((await userRow(u.id)).deletedAt ?? null).toBeNull();
     await expectBalancedBooks();
   });
 
@@ -266,7 +271,24 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     expect(await balance(u)).toBe(0n);
     expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
     await whopWebhook('dispute.updated', { id: 'dspt_part', payment: { id: 'pay_PART' }, amount: 25, status: 'needs_response' });
-    expect(codes()).toEqual(['DEPOSIT_REVERSED', 'DEPOSIT_REVERSED', 'DEPOSIT_REVERSED']);
+    // The bank disputes the whole $25, though $8 went back already: ops hear, or $8 goes out twice.
+    expect(codes()).toEqual(['DEPOSIT_REVERSED', 'DEPOSIT_REVERSED', 'DEPOSIT_REVERSED', 'CHARGEBACK_OPENED']);
+    expect(alerts.at(-1)!.message).toContain('of which $8.00 was already refunded');
+    // The same dispute delivered again: quiet.
+    await whopWebhook('dispute.created', { id: 'dspt_part', payment: { id: 'pay_PART' }, amount: 25, status: 'needs_response' });
+    expect(codes()).toHaveLength(4);
+    await expectBalancedBooks();
+  });
+
+  it('a refund in the Whop dashboard after a chargeback took the money back: ops hear', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_DR');
+    alerts.length = 0;
+    await whopWebhook('dispute.created', { id: 'dspt_dr', payment: { id: 'pay_DR' }, amount: 25, status: 'needs_response' });
+    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    await whopWebhook('refund.created', { id: 'rf_dr', payment_id: 'pay_DR', status: 'succeeded', amount: { amount: '25.00', currency: 'usd' } });
+    expect(codes()).toEqual(['DEPOSIT_REVERSED', 'CHARGEBACK_OPENED']);
+    expect(alerts.at(-1)!.message).toContain('already taken back in full');
     await expectBalancedBooks();
   });
 

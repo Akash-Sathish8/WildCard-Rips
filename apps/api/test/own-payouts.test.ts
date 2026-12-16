@@ -895,6 +895,29 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     await ledgerOk();
   });
 
+  it('a payout sent back more than 7 days after it arrived is still brought back and refunded', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const id = (await withdraw(token, '2000')).json().withdrawal.id;
+    const payout = payoutsOf(id)[0]!;
+    const before = await balanceOf(token);
+    // It arrived 8 days ago, and was last asked about then.
+    const eightDays = new Date(Date.now() - 8 * 24 * 60 * 60_000);
+    await ctx.db.update(schema.withdrawals).set({ payoutStatus: 'completed', payoutArrivedAt: eightDays, payoutCheckedAt: eightDays }).where(eq(schema.withdrawals.id, id));
+
+    // Now the bank sends it back: the webhook records it; the tick (not asked to look at everything) acts.
+    Object.assign(payout, { status: 'reversed', failure: { code: 'account_closed', message: 'Account closed' } });
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payout.reversed', account_id: sub, data: payout });
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body })).statusCode).toBe(200);
+    whop.balances.set(sub, bal(sub) + 2000);
+    const later = { ...ctx, now: () => new Date(Date.now() + 20 * 60_000) };
+    expect(await watchSentPayouts(later, payouts, quiet)).toMatchObject({ bounced: 1 });
+    expect(await rowOf(id)).toMatchObject({ status: 'returned' });
+    expect(await balanceOf(token)).toBe(before + 2000n);
+    await ledgerOk();
+  });
+
   it('the jobs tick pays one a hiccup left behind, from the sub-account', async () => {
     const { token, sub } = await verifiedPlayer();
     await linkPlaid(token, sub);

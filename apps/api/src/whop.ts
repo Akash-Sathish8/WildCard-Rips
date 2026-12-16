@@ -584,6 +584,9 @@ const WHOP_PAYOUT_PHASE: Record<string, PayoutPhase> = {
   denied: 'bounced',
 };
 
+/** Whop's payout statuses that mean the money came back (a webhook records them; the jobs tick acts). */
+export const WHOP_BOUNCED_STATUSES = Object.keys(WHOP_PAYOUT_PHASE).filter((s) => WHOP_PAYOUT_PHASE[s] === 'bounced');
+
 const dateOrNull = (v: unknown): Date | null => {
   if (typeof v !== 'string' || !v) return null;
   const d = new Date(v);

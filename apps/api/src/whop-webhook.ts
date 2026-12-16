@@ -144,7 +144,19 @@ export async function handleWhopEvent(
       return;
     }
     // Each refund is its own reversal (a partial refund, then another, then a chargeback of the rest).
-    await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop refund', { amountCents: centsOf(d.amount) ?? undefined, eventKey: d.id ?? undefined });
+    const refunded = centsOf(d.amount);
+    const r = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop refund', { amountCents: refunded ?? undefined, eventKey: d.id ?? undefined });
+    // A refund on money a chargeback already took back: the player may get it twice.
+    const overlap = (refunded ?? 0n) - r.amountCents;
+    const sameEventAgain = r.replayed && r.amountCents > 0n;
+    if (!sameEventAgain && (r.amountCents === 0n || overlap > 0n)) {
+      await ctx.alerts.send({
+        severity: 'critical',
+        code: 'CHARGEBACK_OPENED',
+        message: `Whop: a ${refunded === null ? '' : `${usd(refunded)} `}refund on a payment for a ${usd(dep.amountCents)} deposit that was already taken back${r.amountCents === 0n ? ' in full' : ` except ${usd(r.amountCents)}`} (a dispute?). The money may go out twice: check the dispute and the refund in the Whop dashboard.`,
+        data: { refundId: d.id ?? null, paymentId, depositId: dep.id, refundedCents: refunded?.toString() ?? null, reversedCents: r.amountCents.toString() },
+      });
+    }
     return;
   }
 
@@ -154,15 +166,19 @@ export async function handleWhopEvent(
   if (type === 'dispute.created') {
     const dep = await depositByPayment(ctx, disputedPayment);
     if (dep?.status === 'succeeded') {
+      const disputed = centsOf(d.amount) ?? dep.amountCents;
       const r = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: centsOf(d.amount) ?? undefined, eventKey: d.id ?? undefined });
-      // Nothing left to take back (refunded already): the player owes nothing more, but the bank may
-      // take the money a second time. Ops answer the dispute with the refund.
-      if (r.replayed && r.amountCents === 0n) {
+      // Part or all of it refunded already: the player owes nothing more for that part, but the bank
+      // may take it a second time. Ops answer the dispute with the refund. A re-delivered dispute
+      // reads back what it took (replayed, not nothing): quiet.
+      const alreadyBack = disputed - r.amountCents;
+      const sameEventAgain = r.replayed && r.amountCents > 0n;
+      if (alreadyBack > 0n && !sameEventAgain) {
         await ctx.alerts.send({
           severity: 'critical',
           code: 'CHARGEBACK_OPENED',
-          message: `Whop: dispute on a payment for a ${usd(dep.amountCents)} deposit that was already refunded in full. Answer it in the Whop dashboard with the refund, or the money goes out twice.`,
-          data: { disputeId: d.id ?? null, paymentId: disputedPayment, depositId: dep.id },
+          message: `Whop: a ${usd(disputed)} dispute on a payment for a ${usd(dep.amountCents)} deposit of which ${usd(alreadyBack)} was already refunded. Answer it in the Whop dashboard with the refund, or that money goes out twice.`,
+          data: { disputeId: d.id ?? null, paymentId: disputedPayment, depositId: dep.id, disputedCents: disputed.toString(), alreadyBackCents: alreadyBack.toString() },
         });
       }
       return;

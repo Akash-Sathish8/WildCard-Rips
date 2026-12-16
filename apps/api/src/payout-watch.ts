@@ -24,6 +24,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { and, asc, eq, gt, inArray, isNull, isNotNull, lt, ne, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
+import { WHOP_BOUNCED_STATUSES } from './whop';
 import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
 
 /** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
@@ -256,8 +257,22 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
     .orderBy(asc(schema.withdrawals.payoutCheckedAt))
     .limit(PER_TICK);
 
+  // A bounce a webhook recorded (a webhook can't move money back) whatever its age: one that came
+  // back more than 7 days after arriving was never asked about again, so the player's money sat in
+  // their sub-account with the withdrawal still "paid" and nobody told.
+  const seenIds = new Set([...onTheirWay, ...arrived].map((w) => w.id));
+  const bouncedSeen = (
+    await ctx.db
+      .select()
+      .from(schema.withdrawals)
+      // The status as recorded: Whop's word, then its sub-status in brackets ("reversed (…)").
+      .where(and(sent, inArray(sql`split_part(${schema.withdrawals.payoutStatus}, ' ', 1)`, WHOP_BOUNCED_STATUSES), due(FRESH_MS / 4)))
+      .orderBy(asc(schema.withdrawals.payoutCheckedAt))
+      .limit(PER_TICK)
+  ).filter((w) => !seenIds.has(w.id));
+
   const late: { w: WithdrawalRow; state: PayoutState }[] = [];
-  for (const w of [...onTheirWay, ...arrived]) {
+  for (const w of [...onTheirWay, ...arrived, ...bouncedSeen]) {
     try {
       const state = await payouts.payoutState(w.reference!);
       report.asked++;

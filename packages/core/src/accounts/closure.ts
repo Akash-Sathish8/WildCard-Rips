@@ -2,7 +2,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { DbOrTx, Tx } from '../context';
 import { DomainError } from '../errors';
-import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
+import { getUserCashBalance, getUserReceivable, lockUserCash } from '../ledger/ledger';
 import { postBalanceForfeited } from '../ledger/operations';
 import type { Cents } from '../money';
 import { MIN_WITHDRAWAL_CENTS, withdrawableNowAndLater } from '../payments/withdrawals';
@@ -88,6 +88,16 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
     .orderBy(schema.pulls.id)
     .for('update');
 
+  // A payment taken back (a refund or chargeback) puts the account on hold and may leave money
+  // owed. Deleting then would book the balance as revenue instead of against what is owed, and
+  // wipe the details a dispute needs: ops settle it first.
+  const [held] = await tx.select({ holdAt: schema.users.paymentsHoldAt }).from(schema.users).where(eq(schema.users.id, userId));
+  const owed = await getUserReceivable(tx, userId);
+  if (held?.holdAt || owed > 0n) {
+    throw new DomainError('PAYMENTS_HOLD', 'A payment on your account is under review. Write to support@ripwildcard.com to delete it.', {
+      owedCents: owed.toString(),
+    });
+  }
   const pending = await tx
     .select({ id: schema.withdrawals.id })
     .from(schema.withdrawals)

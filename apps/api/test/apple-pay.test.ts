@@ -17,11 +17,12 @@ import { testIdentity } from './identity-keys';
 import { whopSignedHeaders } from './whop-sign';
 
 const handle = createTestDb();
+const sentAlerts: Alert[] = [];
 const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
   seedKey: randomBytes(32),
-  alerts: { send() {} },
+  alerts: { send: (a) => void sentAlerts.push(a) },
   now: () => new Date(),
 };
 const SECRET = 'ws_test_webhook_secret_for_tests';
@@ -30,6 +31,8 @@ const REGION = { 'x-dev-region': 'US-NC' };
 type Call = { method: string; path: string; headers: Record<string, string>; body: Record<string, unknown> };
 const calls: Call[] = [];
 let refuseCharge = false;
+/** Whop answers 200 to the charge but with no payment in it (a shape we can't read). */
+let answerWithoutPayment = false;
 /** What Whop's own payment list says was paid (GET /payments), newest first. */
 let paidAtWhop: Record<string, unknown>[] = [];
 const fakeWhop = (async (url: string, init: RequestInit) => {
@@ -62,6 +65,7 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     if (c.method === 'POST' && one[2]) found.refunded_amount = found.subtotal;
     return json(found);
   }
+  if (c.path === '/payments' && answerWithoutPayment) return json({ status: 'pending' });
   if (c.path === '/payments' && refuseCharge) return json({ error: { type: 'invalid_request', message: 'Your card was declined.' } }, 400);
   if (c.path === '/payments') return json({ id: `pay_${calls.length}`, status: 'pending', client_secret: 'secret_1' });
   return json({ error: { message: `fake Whop has no ${c.method} ${c.path}` } }, 404);
@@ -221,6 +225,27 @@ describe('Apple Pay deposits', () => {
     // Still pending: the card checkout (or Apple Pay again) can pay it.
     expect((await app.inject({ method: 'GET', url: `/wallet/deposits/${id}`, headers: p.h() })).json().deposit.status).toBe('pending');
     expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_again')).json().status).toBe('pending');
+  });
+
+  it('a wallet charge that fails without a refusal from Whop tells ops; a decline does not', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1000');
+    sentAlerts.length = 0;
+    refuseCharge = true;
+    try {
+      expect((await pay(p, id, (await quote(p, id)).json().quoteId)).statusCode).toBe(402);
+    } finally {
+      refuseCharge = false;
+    }
+    // A card declined is Whop's refusal: whopClient tells ops, not this route.
+    expect(sentAlerts.map((a) => a.code)).not.toContain('DEPOSIT_WALLET_PAY_FAILED');
+    answerWithoutPayment = true;
+    try {
+      expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_odd')).statusCode).toBe(402);
+    } finally {
+      answerWithoutPayment = false;
+    }
+    expect(sentAlerts.filter((a) => a.code === 'DEPOSIT_WALLET_PAY_FAILED')).toEqual([expect.objectContaining({ severity: 'warning', data: expect.objectContaining({ depositId: id }) })]);
   });
 });
 

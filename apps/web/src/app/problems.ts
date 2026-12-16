@@ -1,6 +1,7 @@
 /**
  * OWNER: app. Tells the API (POST /client/problems) what only this browser can see: something the
- * site's own security policy (public/_headers) blocked, or a pay button that failed.
+ * site's own security policy (public/_headers) blocked, a pay button that failed, or a screen that
+ * crashed.
  *
  * Why: on 2026-12-11 the policy blocked Google Pay's logo and its frame. Players saw a blank white
  * bar that did nothing; the page, the API and every test were fine. Now the first browser to hit a
@@ -9,7 +10,7 @@
  * Quiet by design: each problem once per page load, a few per load at most, never an error shown.
  */
 import { API_BASE } from '../api/client';
-import { blockedProblem, type PayStep, type Problem } from '../lib/blocked';
+import { blockedProblem, crashProblem, type PayStep, type Problem } from '../lib/blocked';
 
 export type { PayStep, Problem, Violation } from '../lib/blocked';
 
@@ -47,6 +48,12 @@ function post(key: string, problem: Problem): void {
 /** A pay button failed in a way the player can't fix (not a decline, not closing the sheet). */
 export function reportPayProblem(step: PayStep, message?: string): void {
   post(`pay ${step}`, { kind: 'pay', step, ...(message ? { message: message.slice(0, 300) } : {}), page: window.location.pathname.slice(0, 120) });
+}
+
+/** A screen threw while rendering and the player sees "Something went wrong" (ErrorBoundary). */
+export function reportCrash(error: unknown): void {
+  const problem = crashProblem(error, window.location.pathname, navigator.onLine !== false);
+  if (problem) post(`crash ${problem.message}`, problem);
 }
 
 /** Once, at startup: report what this page's security policy blocks. */

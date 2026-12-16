@@ -292,6 +292,16 @@ export const ALERT_EMAILS_PER_HOUR = 40;
  */
 const MONEY_ALERT = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND)/;
 
+/**
+ * Emails never held back by the hourly cap: money warnings, and what a provider or a browser says
+ * about paying (CLAUDE.md rules 1 and 4: a refusal is never silent). Whop's are already one per
+ * kind per six hours (`whopErrorAlerts`) and browsers' a few an hour (`client-problems.ts`).
+ */
+const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_)/;
+
+/** Money news, not trouble: emailed, never texted, so they can't use up the texts trouble needs. */
+const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);
+
 /** Texts per rolling hour (a phone is a worse place for a burst than a mailbox); then one "paused" text. */
 export const ALERT_TEXTS_PER_HOUR = 12;
 
@@ -330,6 +340,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   };
   const text = async (alert: Parameters<AlertSink["send"]>[0]) => {
     if (!opts.smsTo) return;
+    if (NOT_TEXTED.has(alert.code)) return;
     if (alert.severity !== 'critical' && !(alert.severity === 'warning' && MONEY_ALERT.test(alert.code))) return;
     const t = now();
     textedAt = textedAt.filter((at) => t - at < 60 * 60_000);
@@ -354,8 +365,9 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
       // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
       const t = now();
       sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
-      // Critical alerts, money warnings and bottles to ship always go out; only routine ones count against the cap.
-      const routine = (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') || (alert.severity === 'warning' && !MONEY_ALERT.test(alert.code));
+      // Critical alerts, money warnings, provider refusals and bottles to ship always go out. Only
+      // routine ones count against the cap, so a burst of money alerts can't silence the routine ones.
+      const routine = (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') || (alert.severity === 'warning' && !ALWAYS_EMAILED.test(alert.code));
       if (routine && sentAt.length >= ALERT_EMAILS_PER_HOUR) {
         suppressed++;
         if (t - suppressionNoticeAt < 60 * 60_000) return;
@@ -367,7 +379,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
           data: { suppressedSoFar: suppressed },
         };
       }
-      sentAt.push(t);
+      if (routine) sentAt.push(t);
       // Resend saying no (a bad key, an unverified domain, the quota used up) used to vanish without
       // a log line: every money alert depends on this. Now it is retried once and, if it still
       // fails, logged loudly with Resend's answer (the alert itself is in the log above).

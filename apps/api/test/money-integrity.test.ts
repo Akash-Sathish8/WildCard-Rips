@@ -163,6 +163,8 @@ describe('Whop webhooks credit deposits', () => {
     const stale = whopSignedHeaders(body, WHOP_SECRET, Math.floor(Date.now() / 1000) - 600);
     expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: stale, payload: body })).statusCode).toBe(401);
     expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: { 'content-type': 'application/json' }, payload: body })).statusCode).toBe(401);
+    // A rotated secret refuses every real event: ops hear it once (anyone can post here), not per post.
+    expect(codes().filter((c) => c === 'WHOP_WEBHOOK_REFUSED')).toHaveLength(1);
   });
 
   it('a failed payment leaves the deposit open for another card', async () => {

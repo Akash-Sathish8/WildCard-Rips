@@ -57,6 +57,18 @@ describe('problems a browser reports', () => {
     expect(sent[0]!.data).toMatchObject({ step: 'wallet_art', userId: 'user-1' });
   });
 
+  it('emails ops when a screen crashes, one email per kind of crash', async () => {
+    const { sent, tell } = sink();
+    expect(await tell({ kind: 'crash', message: "TypeError: Cannot read properties of undefined (reading 'odds')", page: '/packs/42?x=1' }, source)).toBe('told');
+    // The same crash on another pack, or a chunk with another hash, is the same kind.
+    expect(await tell({ kind: 'crash', message: "TypeError: Cannot read properties of undefined (reading 'odds')", page: '/packs/7' }, source)).toBe('repeat');
+    expect(await tell({ kind: 'crash', message: 'TypeError: Failed to fetch dynamically imported module: https://ripwildcard.com/assets/Vault-AbC12.js' }, source)).toBe('told');
+    expect(await tell({ kind: 'crash', message: 'TypeError: Failed to fetch dynamically imported module: https://ripwildcard.com/assets/Vault-Zz99q.js' }, source)).toBe('repeat');
+    expect(sent.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WEB_CRASH', 'warning WEB_CRASH']);
+    expect(sent[0]!.data).toMatchObject({ page: '/packs/42' });
+    expect(ClientProblem.safeParse({ kind: 'crash' }).success).toBe(false);
+  });
+
   it('a flood of made-up reports cannot use up the alert emails', async () => {
     const { sent, clock, tell } = sink();
     for (let i = 0; i < 200; i++) await tell({ kind: 'blocked', directive: 'img-src', url: `https://fake${i}.whop.com/x.png`, paying: true }, source);

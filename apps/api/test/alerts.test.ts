@@ -37,6 +37,29 @@ describe('Alert emails', () => {
     }
   });
 
+  it('never hold back a Whop refusal or a browser pay problem, and count only routine ones against the cap', async () => {
+    const subjects: string[] = [];
+    const doFetch = (async (_url: string, init: RequestInit) => (subjects.push(JSON.parse(String(init.body)).subject), new Response('{}'))) as typeof fetch;
+    const sink = emailAlerts('key', 'from@x', 'to@x', doFetch, () => 0);
+    const log = console.log;
+    console.log = () => {};
+    try {
+      // A launch hour of money news first: it must not use up the routine alerts' room.
+      for (let i = 0; i < ALERT_EMAILS_PER_HOUR + 10; i++) await sink.send({ severity: 'warning', code: 'WITHDRAWAL_REQUESTED', message: `w ${i}` });
+      await sink.send({ severity: 'warning', code: 'PRICE_FEED', message: 'routine, still has room' });
+      expect(subjects.at(-1)).toContain('PRICE_FEED');
+      for (let i = 0; i < ALERT_EMAILS_PER_HOUR; i++) await sink.send({ severity: 'warning', code: 'PRICE_FEED', message: `item ${i}` });
+      expect(subjects.at(-1)).toContain('ALERTS_SUPPRESSED');
+      // Over the cap: a Whop refusal (2026-12-11 again) and a pay button failing still go out.
+      await sink.send({ severity: 'warning', code: 'WHOP_REFUSED', message: 'Whop answered 400 to POST /payouts' });
+      expect(subjects.at(-1)).toContain('WHOP_REFUSED');
+      await sink.send({ severity: 'warning', code: 'WEB_PAY_PROBLEM', message: 'wallet art' });
+      expect(subjects.at(-1)).toContain('WEB_PAY_PROBLEM');
+    } finally {
+      console.log = log;
+    }
+  });
+
   it('send an alert\'s own text as the body when it has one', async () => {
     const bodies: string[] = [];
     const doFetch = (async (_url: string, init: RequestInit) => (bodies.push(JSON.parse(String(init.body)).text), new Response('{}'))) as typeof fetch;
@@ -95,6 +118,8 @@ describe('Alert emails', () => {
       const texts = () => sent.filter((m) => m.to === '5550001111@vtext.com');
       await sink.send({ severity: 'info', code: 'WITHDRAWAL_SENT', message: 'routine' });
       await sink.send({ severity: 'warning', code: 'PRICE_FEED', message: 'not money' });
+      // A withdrawal asked for is news, not trouble: a busy hour of them must not use up the texts.
+      await sink.send({ severity: 'warning', code: 'WITHDRAWAL_REQUESTED', message: 'w' });
       expect(texts()).toEqual([]);
       await sink.send({ severity: 'warning', code: 'WITHDRAWAL_RETURNED', message: 'x'.repeat(400) });
       await sink.send({ severity: 'critical', code: 'JOBS_FAILING', message: 'tick failing' });
@@ -104,6 +129,7 @@ describe('Alert emails', () => {
       expect(sent.filter((m) => m.to === 'ops@x').map((m) => m.subject)).toEqual([
         expect.stringContaining('WITHDRAWAL_SENT'),
         expect.stringContaining('PRICE_FEED'),
+        expect.stringContaining('WITHDRAWAL_REQUESTED'),
         expect.stringContaining('WITHDRAWAL_RETURNED'),
         expect.stringContaining('JOBS_FAILING'),
       ]);

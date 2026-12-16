@@ -1009,6 +1009,29 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 
+  it('payouts that can\'t be read three ticks running tell ops once, then not again until it recurs', async () => {
+    await settleEarlierPayouts();
+    const alerts: { code: string; severity: string }[] = [];
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    await waitingWithdrawal();
+    await retryWithdrawalPayouts(at(1), payouts, quiet);
+    alerts.length = 0;
+    // An answer we can't read: not a Whop refusal, so whopClient says nothing about it.
+    const unreadable = { ...payouts, payoutState: async () => { throw new Error('unexpected payout shape'); } };
+    for (const m of [6, 11]) expect((await watchSentPayouts(at(m), unreadable, quiet, { all: true })).failed).toBe(1);
+    expect(alerts).toEqual([]);
+    await watchSentPayouts(at(16), unreadable, quiet, { all: true });
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WITHDRAWAL_WATCH_FAILING']);
+    await watchSentPayouts(at(21), unreadable, quiet, { all: true });
+    expect(alerts).toHaveLength(1);
+    // A good tick starts the count again.
+    await watchSentPayouts(at(26), payouts, quiet, { all: true });
+    for (const m of [31, 36]) await watchSentPayouts(at(m), unreadable, quiet, { all: true });
+    expect(alerts).toHaveLength(1);
+  });
+
   it('a payout Whop took is recorded as paid even when a hold lands mid-send or our record of it was lost', async () => {
     await settleEarlierPayouts();
     const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));

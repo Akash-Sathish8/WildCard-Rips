@@ -109,7 +109,8 @@ const app = await buildApp({
           await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
           await step('ledger check', () => runDbVerifyTick(ctx, () => verifyLedger(db)));
           await step('maintenance', () => runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC));
-          return runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) });
+          // Prices, pausing and resuming packs: failing quietly would leave packs off sale.
+          await step('pricing', () => runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) }));
         },
       }
     : undefined,

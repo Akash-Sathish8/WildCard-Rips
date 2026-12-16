@@ -88,7 +88,7 @@ import {
 import { DEPOSITS_CLOSED_MESSAGE, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
-import { verifyWhopWebhook, type WhopEvent } from './whop';
+import { WhopError, verifyWhopWebhook, type WhopEvent } from './whop';
 import { handleWhopEvent } from './whop-webhook';
 import { closeOpenDeposits } from './deposit-credit';
 import { fakeKyc, recordKycResult } from './kyc';
@@ -1200,6 +1200,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         paid = await provider.payWallet!({ depositId: dep.id, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });
       } catch (err) {
         req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
+        // Whop's own refusals are told by whopClient. Anything else (no answer, an answer we can't
+        // read, our own bug) would look like a decline to everyone: tell ops.
+        if (!(err instanceof WhopError)) {
+          await Promise.resolve(
+            ctx.alerts.send({
+              severity: 'warning',
+              code: 'DEPOSIT_WALLET_PAY_FAILED',
+              message: `Wallet pay for deposit ${dep.id} failed without a refusal from Whop: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}. If Whop took it, the webhook or the 10-minute watch credits it.`,
+              data: { depositId: dep.id, userId: user.id },
+            }),
+          ).catch(() => undefined);
+        }
         throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
       }
       return { status: paid.status, clientSecret: paid.clientSecret };
@@ -1230,6 +1242,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // a 2xx tells Whop to stop retrying, so anything that fails answers 500 and comes again.
   const whopProvider = () => deps.paymentProviders?.find((x) => x.name === 'whop') ?? deps.payments;
   const handledWebhooks = new Set<string>();
+  // A rotated or wrong secret refuses every real event: deposits then wait for the 10-minute watch.
+  // Anyone can post here, so it is told at most hourly.
+  let badSignatureToldAt = Number.NEGATIVE_INFINITY;
   app.post('/webhooks/whop', async (req, reply) => {
     const secrets = deps.whopWebhookSecrets ?? [];
     if (!secrets.length) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Whop is not configured', details: {} } });
@@ -1239,6 +1254,19 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     };
     const id = h('webhook-id');
     if (!verifyWhopWebhook(req.rawBody ?? '', { id, timestamp: h('webhook-timestamp'), signature: h('webhook-signature') }, secrets)) {
+      req.log.warn({ webhookId: id ?? null }, 'Whop webhook with a bad signature');
+      const t = ctx.now().getTime();
+      if (t - badSignatureToldAt >= 60 * 60_000) {
+        badSignatureToldAt = t;
+        await Promise.resolve(
+          ctx.alerts.send({
+            severity: 'warning',
+            code: 'WHOP_WEBHOOK_REFUSED',
+            message: "A webhook to /webhooks/whop failed its signature check. If it's Whop's (its webhook secret changed?), deposits are credited only by the 10-minute watch until WHOP_WEBHOOK_SECRET matches.",
+            data: { webhookId: id ?? null, signed: Boolean(h('webhook-signature')) },
+          }),
+        ).catch(() => undefined);
+      }
       return reply.status(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Bad webhook signature', details: {} } });
     }
     // A redelivery of one already handled (every branch is idempotent anyway; this skips the work).

@@ -50,6 +50,12 @@ const RETURN_STUCK_EVERY_MS = 6 * 60 * 60_000;
 const returnStuckTold = new Map<string, number>();
 /** When a bounced payout's money was first seen still on its way back (a transfer back processing): quiet this long. */
 const returnWaitingSince = new Map<string, number>();
+/**
+ * Ticks in a row with a payout that couldn't be read. A read failing for good (an answer we can't
+ * parse) would otherwise only be logged, and bounces and late payouts would go unseen: after three
+ * ticks (15 minutes) ops hear it, then hourly while it lasts.
+ */
+let failingTicks = 0;
 const RETURN_WAIT_QUIET_MS = 2 * 60 * 60_000;
 
 const day = (d: Date): string => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
@@ -273,6 +279,17 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
     }
   }
   report.late = late.length;
+  failingTicks = report.failed > 0 ? failingTicks + 1 : 0;
+  if (failingTicks === 3 || (failingTicks > 3 && (failingTicks - 3) % 12 === 0)) {
+    await Promise.resolve(
+      ctx.alerts.send({
+        severity: 'warning',
+        code: 'WITHDRAWAL_WATCH_FAILING',
+        message: `${report.failed} sent payout(s) couldn't be read from ${payouts.name}, ${failingTicks} ticks running: bounces and late payouts go unseen until this is fixed. See the API log ("could not read the payout").`,
+        data: { failed: report.failed, asked: report.asked, ticks: failingTicks },
+      }),
+    ).catch((err: unknown) => log.error({ err }, 'could not tell ops the payout watch is failing'));
+  }
   await tellOpsAboutLatePayouts(ctx, payouts.name, late).catch((err: unknown) => log.error({ err }, 'could not tell ops about late payouts'));
   return report;
 }
@@ -296,6 +313,7 @@ async function tellOpsAboutLatePayouts(ctx: CoreContext, provider: string, late:
 
 /** Tests: forget what ops were told. */
 export function resetPayoutWatch(): void {
+  failingTicks = 0;
   lateTold.clear();
   unknownTold.clear();
   returnStuckTold.clear();

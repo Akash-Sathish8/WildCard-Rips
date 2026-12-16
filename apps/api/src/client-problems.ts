@@ -1,6 +1,7 @@
 /**
  * Problems a player's browser reports from the web app (POST /client/problems): something the
- * site's own security policy (apps/web/public/_headers) blocked, or a pay button that failed.
+ * site's own security policy (apps/web/public/_headers) blocked, a pay button that failed, or a
+ * screen that crashed.
  *
  * Why: on 2026-12-11 that policy blocked Google Pay's logo and its frame. Players saw a blank
  * white bar that did nothing, and nothing on our side knew: the page loaded, the API answered,
@@ -33,6 +34,12 @@ export const ClientProblem = z.discriminatedUnion('kind', [
     /** Which part failed: the wallet button's logo, its sheet, its setup, Whop's script. */
     step: z.enum(['wallet_art', 'wallet_sheet', 'wallet_setup', 'whop_load']),
     message: text(300).optional(),
+    page: text(120).optional(),
+  }),
+  z.object({
+    kind: z.literal('crash'),
+    /** A screen threw while rendering and the player got "Something went wrong": the error's name and message. */
+    message: text(300),
     page: text(120).optional(),
   }),
 ]);
@@ -87,6 +94,14 @@ export function clientProblemAlerts(alerts: AlertSink, now: () => number = Date.
       code = 'WEB_BLOCKED';
       message = `The site's security policy blocked https://${host} (${directive}) in a player's browser${paying ? ' while a pay sheet was open' : ''}. If the app needs it, allow it in apps/web/public/_headers and deploy the web app; if it is a browser extension's, ignore this.`;
       data = { directive, origin: `https://${host}`, path: blocked.pathname.slice(0, 200), page: pathOnly(problem.page), paying };
+    } else if (problem.kind === 'crash') {
+      // One kind per error, whatever chunk, id or number it names.
+      const words = problem.message.replace(/\/assets\/\S+|[0-9a-f]{8}-[0-9a-f-]{27}|\d+/gi, '#').slice(0, 120);
+      kind = `crash ${words}`;
+      worthAnEmail = true;
+      code = 'WEB_CRASH';
+      message = `A screen crashed in a player's browser ("Something went wrong") on ${pathOnly(problem.page) ?? 'a page'}: ${problem.message}`;
+      data = { message: problem.message, page: pathOnly(problem.page) };
     } else {
       const words = (problem.message ?? '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}|\d+/gi, '#').slice(0, 80);
       kind = `pay ${problem.step} ${words}`;

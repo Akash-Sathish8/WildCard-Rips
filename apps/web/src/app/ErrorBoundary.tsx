@@ -3,11 +3,12 @@
  * shows a short message with Reload, instead of React unmounting the whole page. A new `resetKey`
  * (the route) clears it, so moving to another tab tries again. Offline, it says so and reloads by
  * itself when the connection comes back (React keeps a failed chunk failed, so a reload is the
- * only real retry).
+ * only real retry). Online, it tells the API (POST /client/problems), so ops hear about the crash.
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { PrimaryButton } from '../design/components';
 import { OfflineIcon } from '../design/icons';
+import { reportCrash } from './problems';
 
 interface Props {
   children: ReactNode;
@@ -45,6 +46,8 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override componentDidCatch(error: Error, info: ErrorInfo) {
     console.error(error, info.componentStack);
+    // Nobody on our side would know otherwise (offline is left out: that's the connection's).
+    reportCrash(error);
   }
 
   override render() {

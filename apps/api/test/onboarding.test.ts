@@ -710,9 +710,10 @@ describe('Production wiring', () => {
     await expect(resendEmailSender('re_key', 'x@y.z', down, 0).sendLoginCode('a@b.co', '123456')).rejects.toMatchObject({ code: 'EMAIL_UNAVAILABLE' });
   });
 
-  it('answers 503 EMAIL_UNAVAILABLE (not 500) when the code email cannot be sent', async () => {
+  it('answers 503 EMAIL_UNAVAILABLE (not 500) when the code email cannot be sent, and tells ops once', async () => {
+    const told: { code: string; severity: string }[] = [];
     const down = await buildApp({
-      ctx,
+      ctx: { ...ctx, alerts: { send: (a) => void told.push(a) } },
       geo: headerGeoProvider,
       payments: fakePayments,
       email: {
@@ -730,6 +731,8 @@ describe('Production wiring', () => {
     const res = await down.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email: 'email-down@b.co', password: PASSWORD } });
     expect(res.statusCode).toBe(503);
     expect(res.json().error.code).toBe('EMAIL_UNAVAILABLE');
+    await down.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email: 'email-down-2@b.co', password: PASSWORD } });
+    expect(told.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical EMAIL_UNAVAILABLE']);
     await down.close();
   });
 

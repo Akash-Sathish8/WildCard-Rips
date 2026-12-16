@@ -128,6 +128,8 @@ export function setCatalogShared(shared: boolean): boolean {
  */
 export const READ_TIMEOUT_MS = 15_000;
 export const SLOW_READ_TIMEOUT_MS = 45_000;
+/** One try at signing out (it answers in a tenth of a second); confirmSignOut tries three times. */
+export const LOGOUT_TIMEOUT_MS = 5_000;
 
 interface SendOptions {
   /** The catalog (packs, a pack, categories): the same for every viewer whose catalog is shared. */
@@ -180,9 +182,11 @@ async function sendOnce<T>(method: string, path: string, opts: SendOptions = {})
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (opts.idempotencyKey) headers['idempotency-key'] = opts.idempotencyKey;
   if (DEV_REGION) headers['x-dev-region'] = DEV_REGION;
-  // Reads only: a write can be slow on purpose (a payout waits on Whop), and giving up on one
-  // early would only hide whether it happened. AbortSignal.any is too new for older Safari.
-  const timer = method === 'GET' ? new AbortController() : null;
+  // Reads, and a write that asks for one: a write can be slow on purpose (a payout waits on
+  // Whop), and giving up on one early would only hide whether it happened. Sign-out asks: it is
+  // safe to try again, and with no limit one stalled request held "Signing out" for good.
+  // AbortSignal.any is too new for older Safari.
+  const timer = method === 'GET' || opts.timeoutMs !== undefined ? new AbortController() : null;
   let timedOut = false;
   const stop = () => timer?.abort();
   const timeout = timer
@@ -244,7 +248,7 @@ export const api = {
   startPasswordReset: (email: string) => send<{ ok: true; devCode?: string }>('POST', '/auth/password/reset/start', { body: { email }, authed: false }),
   finishPasswordReset: (email: string, code: string, newPassword: string) =>
     send<{ user: User }>('POST', '/auth/password/reset/finish', { body: { email, code, newPassword }, authed: false }),
-  logout: () => send<{ ok: true }>('POST', '/auth/logout', { body: {}, authed: false }),
+  logout: () => send<{ ok: true }>('POST', '/auth/logout', { body: {}, authed: false, timeoutMs: LOGOUT_TIMEOUT_MS }),
 
   // Me
   /** Once more on a busy API: a failed first /me is the "can't connect" screen (launch traffic, 2026-12-15). */

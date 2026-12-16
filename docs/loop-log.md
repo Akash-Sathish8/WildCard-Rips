@@ -768,7 +768,19 @@ Reviewer (fresh, read-only) returned 10 findings (known gaps H3/H4, M5, M6, M15 
 10. Fixed. A pack paused by the EV check during a rip made that rip wait for the alert email.
     Now sent in the background (alertInBackground). Test: core alert-in-background.
 
-Checks: lint 0, typecheck 0, all unit tests pass (api 286, core 119, web 206); Worker bundles.
+Checks: lint 0, typecheck 0, all unit tests pass (api 286, core 119, web 207); Worker bundles; e2e 606 passed (with iteration 22).
+
+## Deploy of 97cae0f/a268fe8 (iteration 19) refused, 06:00, and the fix (iteration 22)
+
+web.sh built a268fe8 and its sign-in check failed on Mac Safari before deploying: signed in,
+stayed signed in, then Sign out never finished within 20 s (still on /profile, signed in). Nothing
+was deployed; live stayed on iteration 18 (3e3fd23e). Re-runs: the live site and the same build
+through the local worker both passed on all four browsers, so it was one stalled request, not the
+build. Cause found: writes have no time limit (a payout may be slow on purpose), and sign-out is a
+write, so one logout request that never answered held "Signing out" for good and the three
+tries (iteration 15) never got their turn. Fixed: a write may ask for a limit; logout asks for 5 s
+a try (it answers in 0.1 s). Test: client.test "a logout request that never answers gives up
+after 5 s" (never settles without the fix).
 
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and

@@ -5,7 +5,7 @@ vi.hoisted(() => {
   (globalThis as { location?: unknown }).location ??= new URL('https://ripwildcard.com/');
 });
 
-import { ApiError, READ_TIMEOUT_MS, SLOW_READ_TIMEOUT_MS, api, retryDelayMs, setCatalogShared } from '../src/api/client';
+import { ApiError, LOGOUT_TIMEOUT_MS, READ_TIMEOUT_MS, SLOW_READ_TIMEOUT_MS, api, retryDelayMs, setCatalogShared } from '../src/api/client';
 import { PREFETCH_MAX, packsToPrefetch } from '../src/features/packs/prefetch';
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -134,7 +134,7 @@ describe('a read that never answers', () => {
   it("leaves a write alone: it can be slow on purpose, and giving up wouldn't say whether it happened", async () => {
     const calls = fakeFetch('never');
     let settled = false;
-    void api.logout().then(
+    void api.sell('pull-1', '2500', 'sell-key').then(
       () => (settled = true),
       () => (settled = true),
     );
@@ -192,5 +192,18 @@ describe('retrying a busy server', () => {
     expect(retryDelayMs(0, 0.999)).toBeLessThan(2000);
     expect(retryDelayMs(1, 0)).toBe(2000);
     expect(retryDelayMs(1, 0.999)).toBeLessThan(4000);
+  });
+});
+
+describe('signing out', () => {
+  it('a logout request that never answers gives up after 5 s, so sign-out can try again (writes otherwise wait)', async () => {
+    vi.useFakeTimers();
+    fakeFetch('never');
+    const out = api.logout().then(
+      () => 'ok',
+      (e: unknown) => (e instanceof ApiError ? e.code : String(e)),
+    );
+    await vi.advanceTimersByTimeAsync(LOGOUT_TIMEOUT_MS + 10);
+    expect(await out).toBe('NETWORK');
   });
 });

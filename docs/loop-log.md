@@ -648,6 +648,12 @@ deploy got the same blank page.
 
 Checks: lint 0, typecheck 0, web 202, e2e 602 passed (0 failed), with iterations 15 and 16.
 
+Deploy (6d311c0, iterations 13-17, 04:35): API 2a831e6d, web fbaa957b, LIVE. live-assets saw this
+build's page and all 60 scripts and stylesheets (its early probes got 404s while the build spread,
+the exact case it waits out); sign-in passed on iPhone Safari, Mac Safari, Android and desktop
+Chrome before and after. health, ready, packs, site 200; /me 401; wd:list empty; Workers: 0 errors,
+0 5xx.
+
 ## Iteration 18: load and failure modes (re-check), 2026-12-16
 
 Reviewer (fresh, read-only) returned 6 findings. Verified each against the code.

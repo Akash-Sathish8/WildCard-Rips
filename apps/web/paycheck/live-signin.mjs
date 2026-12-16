@@ -76,6 +76,9 @@ async function check({ name, type, context, login }) {
     // Where it threw, too: a message alone ("The provided value is non-finite", iPhone, once in
     // ~40 runs on 2026-12-15) can't be traced afterwards.
     page.on('pageerror', (e) => {
+      // Not an error: the browser saying a resize notification waits for the next frame (the
+      // spec fires it as one; Sentry ignores it). It failed a good deploy on Mac Safari, 2026-12-15.
+      if (/^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/.test(e.message)) return;
       const at = (e.stack ?? '').split('\n').filter((l) => l.includes('/')).slice(0, 4).map((l) => l.trim().slice(0, 160));
       problems.push(`page error on ${new URL(page.url()).pathname}: ${e.message}${at.length ? `\n      ${at.join('\n      ')}` : ''}`);
     });

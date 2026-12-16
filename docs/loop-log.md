@@ -679,6 +679,35 @@ Reviewer (fresh, read-only) returned 6 findings. Verified each against the code.
 
 Checks: lint 0, typecheck 0, all unit tests pass (api 280, web 203).
 
+## Iteration 19: mobile web UX (re-check), 2026-12-16
+
+Reviewer (fresh, read-only) found no blocker on the main phone path and returned 6 findings.
+
+1. Needs Akash. Deposits inside Instagram and TikTok's own browsers have never been run: on an
+   iPhone there, Apple Pay can't show, so only Whop's card form appears, and nothing tests Whop's
+   checkout in an app's browser. Not proven live (rule 5). A real $10 card deposit from inside
+   Instagram (iPhone) and TikTok (Android) settles it. W7 ("Open in Safari" before paying) is open.
+2. Fixed. Signing in again from the rip screen (a session ending mid-rip) left the whole app
+   unable to scroll until a reload: the sign-in sheet saved the rip screen's "no scroll" as the
+   page's own and put it back. The rip screen now shares the sheets' counted lock. Test:
+   dead-ends.spec "the session ends on the decision panel" now closes sign-in and checks the
+   page scrolls; fails without the fix.
+3. Fixed. Share in an Android app's browser (no share sheet, downloads ignored) said "Card saved.
+   Link copied." without either happening, and on the reveal screen the tap looked dead (the
+   note was for screen readers only). It now says only what happened ("Link copied.", or "Can't
+   share from here. Open the site in your browser."), skips the download in an app's browser,
+   and shows the note beside the icon for a moment. Tests: dead-ends.spec "Share inside
+   Instagram's own browser" (fails without the fix), shareNote.test.
+4. Fixed (part). iOS 15.0-15.3 has no crypto.randomUUID, so Add funds, Withdraw and every rip
+   threw to "Something went wrong"; there is now a fallback. Its sheets had no height limit
+   (no dvh): each dvh height now has a vh line before it. Test: old-safari.spec now also lacks
+   randomUUID (all 8 fail without the fix). Left: iOS 15's page scrolling behind a sheet, and the
+   result buttons on a 320-point iOS 15 phone (both small reach).
+5. Left (small reach): landscape on a notched iPhone puts the rip close button in the corner.
+6. Left (small): tapping the dimmed area above the Venmo form to hide the keyboard closes it.
+
+Checks: lint 0, typecheck 0, all unit tests pass (api 280, web 204, core 118).
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.
@@ -708,3 +737,5 @@ Checks: lint 0, typecheck 0, all unit tests pass (api 280, web 203).
   way in. Proposal: count wrong codes per email and IP (20 a day locks only that IP), with a
   per-email backstop of 100 a day (guessing odds stay under 1 in 10,000 a day); code requests 5
   per 15 minutes per email and IP, 15 per email. Say yes (or other numbers) and it ships.
+- Deposits from inside Instagram (iPhone) and TikTok (Android): one real $10 card deposit each,
+  then check the Whop payment and the wallet (iteration 19; not proven live).

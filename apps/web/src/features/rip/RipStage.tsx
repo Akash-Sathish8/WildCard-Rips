@@ -15,7 +15,7 @@ import type { ApiError } from '../../api/client';
 import type { PackSummary, Volatility } from '../../api/types';
 import { VOLATILITY_LABEL } from '../../lib/volatility';
 import { useApp } from '../../app/model';
-import { OverlayLayer, PrimaryButton, trapTab } from '../../design/components';
+import { OverlayLayer, PrimaryButton, lockScroll, trapTab } from '../../design/components';
 import { useBackDismiss } from '../../design/backDismiss';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
@@ -119,12 +119,11 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
 
   // The page under the stage stays put; focus comes to the stage for the keyboard.
   useEffect(() => {
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
     const prev = document.activeElement as HTMLElement | null;
     rootRef.current?.focus({ preventScroll: true });
     return () => {
-      document.body.style.overflow = overflow;
+      unlock();
       prev?.focus?.();
     };
   }, []);

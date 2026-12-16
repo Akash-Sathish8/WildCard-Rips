@@ -4,13 +4,15 @@
  * without any share sheet it downloads the card and copies the link. Mirrors
  * apps/ios/Rip/Features/Collection/SharePull.swift. Nothing private goes on the card.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { PullView, User } from '../../api/types';
 import { useApp } from '../../app/model';
 import { formatMoney } from '../../lib/money';
 import { itemLabel } from '../../lib/itemLabel';
 import { RARITY_HEX, RARITY_LABEL } from '../../lib/rarity';
+import { IN_APP } from '../auth/inApp';
 import { ShareIcon } from './icons';
+import { shareNote } from './shareNote';
 
 const ORIGIN = 'https://ripwildcard.com';
 
@@ -110,10 +112,25 @@ export async function drawShareCard(pull: PullView, link: string): Promise<Blob 
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (!navigator.clipboard) return false;
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function SharePullButton({ pull, className, iconOnly }: { pull: PullView; className?: string; iconOnly?: boolean }) {
   const app = useApp();
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!note || !iconOnly) return;
+    const t = setTimeout(() => setNote(null), 4000);
+    return () => clearTimeout(t);
+  }, [note, iconOnly]);
 
   const share = async () => {
     setBusy(true);
@@ -129,16 +146,18 @@ export function SharePullButton({ pull, className, iconOnly }: { pull: PullView;
       } else if (navigator.share) {
         await navigator.share({ title: name, text, url: link });
       } else {
-        // Desktop without a share sheet: save the card, copy the link.
-        if (blob) {
+        // No share sheet (a desktop, or an Android app's own browser): save the card, copy the
+        // link, and say only what happened. An app's browser ignores a download, so it isn't tried.
+        const saved = !!blob && !IN_APP;
+        if (saved) {
           const a = document.createElement('a');
           a.href = URL.createObjectURL(blob);
           a.download = 'wildcard-pull.png';
           a.click();
           setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         }
-        await navigator.clipboard?.writeText(`${text} ${link}`).catch(() => undefined);
-        setNote('Card saved. Link copied.');
+        const copied = await copyText(`${text} ${link}`);
+        setNote(shareNote(saved, copied));
       }
     } catch (e) {
       // Closing the share sheet isn't an error.
@@ -158,6 +177,12 @@ export function SharePullButton({ pull, className, iconOnly }: { pull: PullView;
         {note ?? ''}
       </span>
       {note && !iconOnly && <span className="share-pull-note t-footnote tertiary">{note}</span>}
+      {/* Beside the icon alone (the reveal), the note shows for a moment, so a tap never looks dead. */}
+      {note && iconOnly && (
+        <span className="share-pull-tip t-footnote" aria-hidden="true">
+          {note}
+        </span>
+      )}
     </>
   );
 }

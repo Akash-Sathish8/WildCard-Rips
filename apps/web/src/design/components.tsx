@@ -272,10 +272,14 @@ export function useWhenSheetSettles(): (fn: () => void) => () => void {
   };
 }
 
-/** Scroll locks on the page, counted: it scrolls again once the last sheet lets go. */
+/**
+ * Scroll locks on the page, counted: it scrolls again once the last sheet (or the rip stage) lets
+ * go. Everything that holds the page still goes through here: a lock of its own would save another
+ * lock's "hidden" as the page's own and put it back after both had gone.
+ */
 let scrollLocks = 0;
 let unlocked = { overflow: '', paddingRight: '' };
-function lockScroll(): () => void {
+export function lockScroll(): () => void {
   if (scrollLocks++ === 0) {
     const body = document.body;
     unlocked = { overflow: body.style.overflow, paddingRight: body.style.paddingRight };

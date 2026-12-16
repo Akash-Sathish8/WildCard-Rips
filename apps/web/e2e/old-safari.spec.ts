@@ -3,7 +3,8 @@
  * easing it can't read. Every sheet used to animate with a `linear()` spring, so on those phones
  * the first sheet took the whole app down to the error screen (2026-12-13 audit). Today's browsers
  * can't show that, so this page is made to behave like the old Safari: `CSS.supports` says no to
- * `linear()` and `animate()` throws on it. Then: sign in by email, and Add funds opens.
+ * `linear()` and `animate()` throws on it, and (iOS 15.0-15.3) there is no `crypto.randomUUID`.
+ * Then: sign in by email, and Add funds opens.
  */
 import { expect, test } from '@playwright/test';
 import { createUser, signIn, OLD_PASSWORD } from './support/backend';
@@ -11,6 +12,8 @@ import { enterCode, expectPacks, expectSignedIn, openEmailSignIn, openTab, submi
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
+    // iOS 15.0-15.3: no crypto.randomUUID (every keyed write, Add funds and Withdraw included).
+    Object.defineProperty(Crypto.prototype, 'randomUUID', { value: undefined, configurable: true });
     const supports = CSS.supports.bind(CSS) as (a: string, b?: string) => boolean;
     CSS.supports = ((a: string, b?: string) => (/linear\(/.test(`${a} ${b ?? ''}`) ? false : supports(a, b))) as typeof CSS.supports;
     const animate = Element.prototype.animate;

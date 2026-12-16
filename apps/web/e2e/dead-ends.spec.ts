@@ -189,6 +189,12 @@ test('the session ends on the decision panel: Sign in, not OK', async ({ page, c
   await sell.click();
   await stage.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(gate(page)).toBeVisible();
+  await expect(stage).toBeHidden();
+  // The sign-in sheet opened while the stage still held the page still: once both are gone,
+  // the page scrolls again (it used to stay frozen until a reload).
+  await page.keyboard.press('Escape');
+  await expect(gate(page)).toBeHidden();
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
 });
 
 test('Delete account offers Withdraw first when there is money to take out', async ({ page, context }) => {
@@ -242,4 +248,31 @@ test('a legal name that is not letters is caught beside the field', async ({ pag
   await details.getByRole('textbox', { name: 'First name' }).fill('😀');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await expect(details.getByText('Use letters as on your ID.')).toBeVisible();
+});
+
+test("Share inside Instagram's own browser says what it could do, beside the icon, and never claims a save", async ({ page, context }) => {
+  // An app's browser on Android: no share sheet, downloads ignored, and here no clipboard either.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 Instagram 350.0' });
+    Object.defineProperty(navigator, 'share', { value: undefined });
+    Object.defineProperty(navigator, 'canShare', { value: undefined });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) } });
+  });
+  const user = createUser({ tag: 'share-in-app' });
+  await deposit(user, 100);
+  await signIn(context, user);
+  await openPackAndRip(page);
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  const vault = stage.getByRole('img', { name: /^Vault open\./ });
+  await expect(vault).toBeVisible();
+  const box = (await vault.boundingBox())!;
+  await vault.tap({ position: { x: box.width / 2, y: box.height * 0.2 } });
+  await stage.getByRole('button', { name: /^Sell back \$/ }).click();
+  await expect(stage.getByText(/^Sold back for /)).toBeVisible();
+  let downloaded = false;
+  page.on('download', () => (downloaded = true));
+  await stage.getByRole('button', { name: 'Share this pull' }).click();
+  await expect(stage.getByText('Can’t share from here. Open the site in your browser.', { exact: true }).first()).toBeVisible();
+  await expect(stage.getByText('Card saved. Link copied.')).toHaveCount(0);
+  expect(downloaded).toBe(false);
 });

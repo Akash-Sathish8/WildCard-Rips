@@ -16,6 +16,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { EDGE_KEEP_SECONDS, STORED_AT_HEADER, edgeCopyState } from './edge-cache';
 import { HEALTH_DEADLINE_MS, JOBS_DEADLINE_MS, SITE_DEADLINE_MS, within } from './deadline';
+import { limitKindFor, routedPath } from './limits';
 
 /** Settings passed from the Worker's vars and secrets into the container's environment. */
 const PASSTHROUGH = [
@@ -225,11 +226,8 @@ const api = (env: Env) => env.API.get(env.API.idFromName('api'), { locationHint:
  * address, or everything else. Whop's webhooks come from Whop's shared IPs and are never capped.
  */
 function limiterFor(path: string, method: string, env: Env): RateLimiter | undefined {
-  if (path.startsWith('/webhooks/')) return undefined;
-  if (method === 'POST' && (path === '/auth/email/start' || path === '/auth/password/reset/start')) return env.EMAIL_LIMIT;
-  if (method === 'GET' && (path === '/packs' || path.startsWith('/packs/') || path === '/categories')) return env.CATALOG_LIMIT;
-  if (method === 'OPTIONS') return undefined;
-  return env.GENERAL_LIMIT;
+  const kind = limitKindFor(path, method);
+  return kind === 'email' ? env.EMAIL_LIMIT : kind === 'catalog' ? env.CATALOG_LIMIT : kind === 'general' ? env.GENERAL_LIMIT : undefined;
 }
 
 /** Headers for an answer the Worker gives itself: CORS for our web origins (a bare error without them looks like a network failure). */
@@ -309,12 +307,7 @@ export default {
       return Response.redirect(url.toString(), 308);
     }
     // Scheduled-job routes are for the cron below only. (Decoded, so %2F tricks don't slip past.)
-    let path = url.pathname;
-    try {
-      path = decodeURIComponent(path);
-    } catch {
-      // Malformed escapes: keep the raw path.
-    }
+    const path = routedPath(url.pathname);
     if (/^\/+internal(\/|$)/i.test(path)) {
       return Response.json({ error: { code: 'NOT_FOUND', message: 'Not found', details: {} } }, { status: 404 });
     }
@@ -325,7 +318,8 @@ export default {
       const write = request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS';
       if (mode === 'closed' ? request.method !== 'OPTIONS' : write) return maintenance(request, env);
     }
-    const limiter = limiterFor(url.pathname, request.method, env);
+    // The decoded path, as the API routes it (/auth/email/%73tart is /auth/email/start).
+    const limiter = limiterFor(path, request.method, env);
     const ip = request.headers.get('cf-connecting-ip');
     if (limiter && ip) {
       // A failing limiter never blocks players.

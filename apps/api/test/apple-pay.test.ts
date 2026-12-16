@@ -109,6 +109,8 @@ async function openDeposit(p: Player, amountCents = '2500'): Promise<string> {
   return res.json().deposit.id;
 }
 const quote = (p: Player, id: string) => app.inject({ method: 'POST', url: `/wallet/deposits/${id}/apple-pay/quote`, headers: p.h() });
+/** Whop's own quote id inside the one the app is given (signed with its amount and player). */
+const whopQuote = (signed: string) => signed.split('~')[0];
 const pay = (p: Player, id: string, quoteId: string, confirmationToken = 'ctok_sheet1') =>
   app.inject({ method: 'POST', url: `/wallet/deposits/${id}/apple-pay`, headers: p.h(), payload: { quoteId, confirmationToken } });
 const balance = async (p: Player) => (await app.inject({ method: 'GET', url: '/wallet', headers: p.h() })).json().balanceCents;
@@ -121,14 +123,14 @@ describe('Apple Pay deposits', () => {
     const q = await quote(p, id);
     expect(q.statusCode).toBe(200);
     // The sheet shows what is charged: $25 plus the NC sales tax (the player pays it).
-    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_/), totalCents: '2681', accountId: 'biz_ours', environment: 'sandbox' });
+    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_[^~]+~\d+~[\w-]+$/), totalCents: '2681', accountId: 'biz_ours', environment: 'sandbox' });
     expect(calls.at(-1)!.body).toMatchObject({ shipping_address: { line1: '1 Franklin St', state: 'NC', postal_code: '27514', country: 'US' } });
 
     const charged = await pay(p, id, q.json().quoteId);
     expect(charged.json()).toEqual({ status: 'pending', clientSecret: 'secret_1' });
     const charge = calls.at(-1)!;
     expect(charge.path).toBe('/payments');
-    expect(charge.body).toMatchObject({ confirmation_token: 'ctok_sheet1', quote_id: q.json().quoteId, metadata: { deposit_id: id } });
+    expect(charge.body).toMatchObject({ confirmation_token: 'ctok_sheet1', quote_id: whopQuote(q.json().quoteId), metadata: { deposit_id: id } });
     // Nothing is credited until Whop says it's paid.
     expect(await balance(p)).toBe('0');
 
@@ -165,13 +167,31 @@ describe('Apple Pay deposits', () => {
   it('web: quotes the amount before any deposit exists, then the deposit is charged at that quote', async () => {
     const p = await newPlayer();
     const q = await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: p.h(), payload: { amountCents: '5000' } });
-    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_/), totalCents: '5363', accountId: 'biz_ours', environment: 'sandbox' });
+    expect(q.json()).toEqual({ quoteId: expect.stringMatching(/^pq_[^~]+~\d+~[\w-]+$/), totalCents: '5363', accountId: 'biz_ours', environment: 'sandbox' });
     const id = await openDeposit(p, '5000');
     expect((await pay(p, id, q.json().quoteId, 'ctok_web')).json()).toEqual({ status: 'pending', clientSecret: 'secret_1' });
-    expect(calls.at(-1)!.body).toMatchObject({ quote_id: q.json().quoteId, metadata: { deposit_id: id }, variant: { initial_price: 50 } });
+    expect(calls.at(-1)!.body).toMatchObject({ quote_id: whopQuote(q.json().quoteId), metadata: { deposit_id: id }, variant: { initial_price: 50 } });
 
     const outOfRange = await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: p.h(), payload: { amountCents: '500' } });
     expect(outOfRange.json().error.code).toBe('VALIDATION');
+  });
+
+  it('a quote pays only the amount and the player it was made for: a $10 quote never pays a $2,500 deposit', async () => {
+    const p = await newPlayer();
+    const cheap = (await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: p.h(), payload: { amountCents: '1000' } })).json().quoteId as string;
+    const big = await openDeposit(p, '250000');
+    const before = calls.length;
+    const refused = await pay(p, big, cheap, 'ctok_cheap');
+    expect(refused.json().error).toMatchObject({ code: 'VALIDATION', message: 'That price is out of date. Try again.' });
+    // Whop's bare id, a changed amount, a forged signature, another player's quote: all refused, nothing charged.
+    const [id, , sig] = cheap.split('~');
+    for (const forged of [id!, `${id}~250000~${sig}`, `${id}~250000~${'A'.repeat(sig!.length)}`]) {
+      expect((await pay(p, big, forged, 'ctok_forged')).json().error.code).toBe('VALIDATION');
+    }
+    const other = await newPlayer();
+    const theirs = (await app.inject({ method: 'POST', url: '/wallet/deposit/quote', headers: other.h(), payload: { amountCents: '250000' } })).json().quoteId as string;
+    expect((await pay(p, big, theirs, 'ctok_theirs')).json().error.code).toBe('VALIDATION');
+    expect(calls.slice(before).filter((c) => c.path === '/payments')).toEqual([]);
   });
 
   it('web: no quote until the first deposit details are in (the card checkout asks for them)', async () => {

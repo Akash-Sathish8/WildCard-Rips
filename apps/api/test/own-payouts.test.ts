@@ -547,13 +547,14 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     // The first destination is usable at once: no readyAt.
     expect(typed.json()).toEqual({ account: { label: 'Wells Fargo ••4321', kind: 'bank' } });
     const changed = () => notices.filter((n) => n.to === email && n.kind === 'payout_destination_changed');
-    expect(changed()).toEqual([]);
+    // The first one is emailed too: someone in the account adding a bank is news.
+    expect(changed().map((n) => n.destination)).toEqual(['Wells Fargo ••4321']);
     await linkPlaid(token, sub);
     expect(await rowOfUser(token)).toMatchObject({ payoutProviderAccountId: null, payoutOwnKind: 'bank' });
     expect((await addVenmo(token, 'Ann.Bee@gmail.com')).json().account).toMatchObject({ label: 'Venmo a•••@gmail.com', kind: 'venmo', readyAt: expect.any(String) });
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
     expect(await rowOfUser(token)).toMatchObject({ payoutOwnMethodId: null, payoutOwnKind: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
-    expect(changed().map((n) => n.destination)).toEqual(['Chase ••1234', 'Venmo a•••@gmail.com', 'Wells Fargo ••4321']);
+    expect(changed().map((n) => n.destination)).toEqual(['Wells Fargo ••4321', 'Chase ••1234', 'Venmo a•••@gmail.com', 'Wells Fargo ••4321']);
     // A destination that replaced another waits 48 hours, and says until when (an account taken over
     // can't swap in a bank and cash out before the player reads the email).
     const { account } = (await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json();
@@ -692,6 +693,25 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     expect(again.json().withdrawal.id).toBe(first.json().withdrawal.id);
     const second = await withdraw(token, '1000');
     expect(second.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Your last withdrawal is still going out. Try again in a few minutes.' });
+  });
+
+  it('one account looping on withdrawals or ID checks can\'t use up Whop for everyone', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const quotesBefore = whop.calls.filter((c) => c.startsWith('GET /payouts/supported_methods')).length;
+    const answers: string[] = [];
+    for (let i = 0; i < 31; i++) answers.push((await withdraw(token, '100000000')).json().error.code);
+    expect(answers.slice(0, 30).every((c) => c === 'INSUFFICIENT_FUNDS')).toBe(true);
+    expect(answers[30]).toBe('RATE_LIMITED');
+    expect(whop.calls.filter((c) => c.startsWith('GET /payouts/supported_methods')).length - quotesBefore).toBeLessThanOrEqual(30);
+
+    const fresh = await signIn();
+    expect((await app.inject({ method: 'PUT', url: '/me/profile', headers: auth(fresh), payload: { legalFirstName: 'Test', legalLastName: 'User', dateOfBirth: '1990-04-12' } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PUT', url: '/me/address', headers: auth(fresh), payload: { line1: '1 Franklin St', city: 'Chapel Hill', region: 'NC', postalCode: '27514' } })).statusCode).toBe(200);
+    const started: number[] = [];
+    for (let i = 0; i < 21; i++) started.push((await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(fresh), payload: {} })).statusCode);
+    expect(started.slice(0, 20).every((s) => s === 200)).toBe(true);
+    expect(started[20]).toBe(429);
   });
 
   it('two withdrawals sent at the same moment: one goes, the other is told to wait (the check holds under the lock)', async () => {

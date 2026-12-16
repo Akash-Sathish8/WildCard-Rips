@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { isIPv6 } from 'node:net';
 import type { FastifyRequest } from 'fastify';
 import { DomainError, consoleAlerts, normalizeRegion, type AlertSink, type PaymentsProvider } from '@rip/core';
@@ -112,6 +112,8 @@ export type AccountNotice =
   | { kind: 'address_changed'; address: string }
   /** Where withdrawals go was changed; `destination` says where, on one line. */
   | { kind: 'payout_destination_changed'; destination: string }
+  /** The password was reset with an emailed code. */
+  | { kind: 'password_changed' }
   /** The ID check (KYC_PROVIDER=whop) finished after the player left the app. */
   | { kind: 'identity_verified' }
   | { kind: 'identity_rejected' };
@@ -145,8 +147,13 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
       };
     case 'payout_destination_changed':
       return {
-        subject: 'Where your withdrawals go was changed',
+        subject: 'Where your withdrawals go',
         text: `Withdrawals from your Wildcard account now go to:\n\n${notice.destination}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
+      };
+    case 'password_changed':
+      return {
+        subject: 'Your password was changed',
+        text: "Your Wildcard password was just changed, and you're signed out everywhere else.\n\nIf this wasn't you, write to support@ripwildcard.com right away.",
       };
     case 'identity_verified':
       return {
@@ -185,12 +192,21 @@ export class EmailUnavailable extends Error {
  * Resend's REST API. `from` must be on a domain verified in Resend, e.g. "WildCard <login@wildcard.example.com>".
  * Each send waits at most 8 s and is tried once more after a 429, a 5xx or a dropped connection.
  */
+/**
+ * Resend's Idempotency-Key: the same email to the same address within a minute is sent once.
+ * Resend refuses keys over 256 characters; an address can be 254, so the address and subject go in
+ * as a SHA-256 (a long key would refuse every email to that address, as Whop's did on 2026-12-11).
+ */
+export function resendKey(to: string, subject: string, nowMs: number): string {
+  return `email:${createHash('sha256').update(`${to}\n${subject}`).digest('hex')}:${Math.floor(nowMs / 60_000)}`;
+}
+
 export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch, retryDelayMs = 1_000): EmailSender {
   const attempt = async (to: string, subject: string, text: string): Promise<{ ok: true } | { ok: false; retry: boolean; why: string }> => {
     try {
       const res = await doFetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', 'idempotency-key': `${to}:${subject}:${Math.floor(Date.now() / 60_000)}` },
+        headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', 'idempotency-key': resendKey(to, subject, Date.now()) },
         body: JSON.stringify({ from, to: [to], subject, text }),
         signal: AbortSignal.timeout(8_000),
       });

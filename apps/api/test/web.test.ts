@@ -307,6 +307,8 @@ describe('Forgot password', () => {
 
     const done = await app.inject({ method: 'POST', url: '/auth/password/reset/finish', headers: WEB, payload: { email, code, newPassword: 'a brand new password' } });
     expect(done.statusCode).toBe(200);
+    // Whoever has the inbox can do this: the player is told it happened.
+    expect(notices).toContainEqual({ to: email, kind: 'password_changed' });
     const fresh = sessionCookie(done);
     expect((await app.inject({ method: 'GET', url: '/me', headers: { ...WEB, cookie: oldCookie } })).statusCode).toBe(401);
     expect((await app.inject({ method: 'GET', url: '/me', headers: { ...WEB, cookie: fresh } })).statusCode).toBe(200);

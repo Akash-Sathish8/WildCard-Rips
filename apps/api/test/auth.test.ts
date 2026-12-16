@@ -193,7 +193,7 @@ describe('Code lockout', () => {
     expect(resetCode).toMatch(/^\d{8}$/);
     // ...and the 20th wrong guess.
     await guessWrong(1);
-    expect(alerts.slice(before)).toEqual([expect.objectContaining({ severity: 'critical', code: 'AUTH_CODES_LOCKED', data: { email, purpose: 'login' } })]);
+    expect(alerts.slice(before)).toEqual([expect.objectContaining({ severity: 'warning', code: 'AUTH_CODES_LOCKED', data: { email, purpose: 'login' } })]);
 
     // Now even the right reset code is refused, the same way as a wrong one.
     const reset = await app.inject({

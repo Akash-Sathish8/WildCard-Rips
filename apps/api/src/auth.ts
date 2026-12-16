@@ -316,8 +316,10 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
   const b = Buffer.from(hashCode(secret, email, code), 'hex');
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
     if (failures + 1 === MAX_CODE_FAILURES) {
+      // A warning, not critical: anyone can cause it (wrong guesses for addresses they made up), and
+      // critical alerts are texted, so a flood of these would use up the hour's texts that money needs.
       await ctx.alerts.send({
-        severity: 'critical',
+        severity: 'warning',
         code: 'AUTH_CODES_LOCKED',
         message: `${MAX_CODE_FAILURES} wrong codes for one email in a day: its sign-in and reset codes are paused for 24 hours`,
         data: { email, purpose },

@@ -740,8 +740,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect((await withdraw('1000')).json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
     const bank = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
     expect(bank.json()).toEqual({ account: { label: 'JPMorgan Chase ••6789', kind: 'bank' } });
-    // The first bank is no news: no "changed" email.
-    expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified']);
+    // The first bank is emailed too (someone in the account adding a bank is news); it can be used at once.
+    expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified', 'payout_destination_changed']);
     const quote = await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=1000', headers: auth(token) });
     expect(quote.json()).toEqual({ quote: { amountCents: '1000', feeCents: '250', receiveCents: '750' } });
     whopCalls.length = 0;
@@ -790,7 +790,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     // Changing it is news: the player is told where withdrawals go now.
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
     await destinationSettled(app, token);
-    expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified', 'payout_destination_changed']);
+    expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified', 'payout_destination_changed', 'payout_destination_changed']);
     const withdraw = (cents: string) =>
       app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } });
     const statusOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!.status;

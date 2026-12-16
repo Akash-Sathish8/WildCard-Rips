@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -279,6 +280,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   };
   const depositPerUser = userLimit('deposit', 40);
   const walletQuotePerUser = userLimit('wallet-quote', 120);
+  // Each start of an ID check can open a new check at Whop; each withdrawal can ask Whop for its fee
+  // before the balance is checked. One account looping on either must not use up Whop for everyone.
+  const identityPerUser = userLimit('identity', 20);
+  const withdrawPerUser = userLimit('withdraw', 30);
   const reportPerIp = ipLimit('report');
   const sessionMeta = (req: FastifyRequest) => ({ region: deps.geo.regionFor(req), userAgent: req.headers['user-agent'] ?? null, ip: clientIp(req) });
   const signup = deps.signup ?? { inviteOnly: false };
@@ -404,6 +409,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     async (req, reply) => {
       await resetFinishPerIp(req);
       const { token, user } = await finishPasswordReset(ctx, deps.sessionSecret, { ...req.body, ...sessionMeta(req) });
+      // Whoever has the inbox can reset the password: the player hears it happened.
+      await deps.email
+        .sendNotice?.(user.email, { kind: 'password_changed' })
+        ?.catch((err: unknown) => req.log.error({ err }, 'password changed notice failed'));
       return issueSession(req, reply, token, user);
     },
   );
@@ -837,6 +846,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
 
   app.post('/wallet/withdrawals', { schema: { body: z.object({ amountCents: CentsString, speed: PayoutSpeed }) } }, async (req) => {
     const user = requireUser(req);
+    await withdrawPerUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
     const account = await payouts.payoutAccount(user.id);
@@ -902,6 +912,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // call alerts them, and the answer stays `pending` until they record the result.
   app.post('/me/identity/session', async (req) => {
     const user = requireUser(req);
+    await identityPerUser(req);
     if (!deps.withdrawalsEnabled) throw new DomainError('FEATURE_DISABLED', "Withdrawals aren't open yet");
     await requireProfile(ctx.db, user);
     if (user.kycStatus === 'verified') return { status: 'verified', verificationUrl: null };
@@ -952,13 +963,13 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     return { user, own, source: user.whopAccountId };
   };
   /**
-   * A replaced destination (not the first) waits 48 hours before a withdrawal can use it, and the
-   * player is emailed. Returns when it changed (null: the first one, no wait).
+   * The player is emailed whenever where their withdrawals go is set, the first time too (someone in
+   * their account adding a bank is news). A replaced one (not the first) also waits 48 hours before
+   * a withdrawal can use it. Returns when it changed (null: the first one, no wait).
    */
   const markDestinationChanged = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount): Promise<Date | null> => {
-    if (!before) return null;
-    const at = ctx.now();
-    await ctx.db.update(schema.users).set({ payoutChangedAt: at }).where(eq(schema.users.id, user.id));
+    const at = before ? ctx.now() : null;
+    if (at) await ctx.db.update(schema.users).set({ payoutChangedAt: at }).where(eq(schema.users.id, user.id));
     await deps.email
       .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
       ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
@@ -1044,7 +1055,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         before: before ? { label: before.label } : null,
         after: { label: account.label },
       });
-      // Only a change is news (an email, and 48 hours before it can be used): the first bank a player adds needs neither.
+      // An email every time; a change (not the first bank) also waits 48 hours.
       const changedAt = await markDestinationChanged(req, user, before, account);
       return { account: accountDto(account, changedAt) };
     },
@@ -1135,6 +1146,25 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   // Apple Pay and Google Pay on the web: the browser must open the sheet inside the tap, so the
   // total with tax is quoted for the amount before any deposit exists. Refused (and the web shows
   // the card checkout alone) until the first deposit's details are in.
+  /**
+   * A wallet quote handed to the app is Whop's quote id signed with its amount and the player:
+   * paying a deposit takes back only a quote made for that amount and that player. Without this a
+   * $10 quote could be sent to pay a $2,500 deposit (Whop charges the quote; we credit the deposit).
+   * Stateless (survives a restart); the app treats the string as opaque.
+   */
+  const quoteSig = (quoteId: string, amount: bigint, userId: string) =>
+    createHmac('sha256', deps.sessionSecret).update(`wallet-quote:${quoteId}:${amount}:${userId}`).digest('base64url');
+  const signedQuote = (quoteId: string, amount: bigint, userId: string) => `${quoteId}~${amount}~${quoteSig(quoteId, amount, userId)}`;
+  const quoteFor = (signed: string, amount: bigint, userId: string): string => {
+    const [quoteId, forAmount, sig] = signed.split('~');
+    const want = quoteId && forAmount === amount.toString() ? Buffer.from(quoteSig(quoteId, amount, userId)) : null;
+    const got = Buffer.from(sig ?? '');
+    if (!quoteId || !want || want.length !== got.length || !timingSafeEqual(want, got)) {
+      throw new DomainError('VALIDATION', 'That price is out of date. Try again.');
+    }
+    return quoteId;
+  };
+
   app.post('/wallet/deposit/quote', { schema: { body: z.object({ amountCents: CentsString }) } }, async (req) => {
     const user = requireUser(req);
     await walletQuotePerUser(req);
@@ -1149,23 +1179,25 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const amount = BigInt(req.body.amountCents);
     if (amount < MIN_DEPOSIT_CENTS || amount > MAX_DEPOSIT_CENTS) throw new DomainError('VALIDATION', 'Pick an amount between $10 and $2,500.');
     const quote = await provider.quoteWallet({ amount, payer: payerOf(req, user, address) });
-    return { quoteId: quote.quoteId, totalCents: quote.totalCents.toString(), accountId: quote.sheet.accountId, environment: quote.sheet.environment };
+    return { quoteId: signedQuote(quote.quoteId, amount, user.id), totalCents: quote.totalCents.toString(), accountId: quote.sheet.accountId, environment: quote.sheet.environment };
   });
 
   app.post('/wallet/deposits/:id/apple-pay/quote', { schema: { params: IdParams } }, async (req) => {
-    const { dep, provider, payer } = await walletDeposit(req);
+    const { user, dep, provider, payer } = await walletDeposit(req);
     const quote = await provider.quoteWallet!({ amount: dep.amountCents, payer });
-    return { quoteId: quote.quoteId, totalCents: quote.totalCents.toString(), accountId: quote.sheet.accountId, environment: quote.sheet.environment };
+    return { quoteId: signedQuote(quote.quoteId, dep.amountCents, user.id), totalCents: quote.totalCents.toString(), accountId: quote.sheet.accountId, environment: quote.sheet.environment };
   });
 
   app.post(
     '/wallet/deposits/:id/apple-pay',
-    { schema: { params: IdParams, body: z.object({ quoteId: z.string().min(1).max(200), confirmationToken: z.string().regex(/^ctok_[A-Za-z0-9_]+$/) }) } },
+    { schema: { params: IdParams, body: z.object({ quoteId: z.string().min(1).max(400), confirmationToken: z.string().regex(/^ctok_[A-Za-z0-9_]+$/) }) } },
     async (req) => {
       const { user, dep, provider, payer } = await walletDeposit(req);
+      // Only a quote made for this deposit's amount, for this player.
+      const quoteId = quoteFor(req.body.quoteId, dep.amountCents, user.id);
       let paid;
       try {
-        paid = await provider.payWallet!({ depositId: dep.id, userId: user.id, amount: dep.amountCents, payer, quoteId: req.body.quoteId, confirmationToken: req.body.confirmationToken });
+        paid = await provider.payWallet!({ depositId: dep.id, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });
       } catch (err) {
         req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
         throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");

@@ -688,6 +688,13 @@ describe('Production wiring', () => {
     expect(requests[0]!.url).toBe('https://api.resend.com/emails');
     expect((requests[0]!.init.headers as Record<string, string>).authorization).toBe('Bearer re_key');
     expect(JSON.parse(requests[0]!.init.body as string)).toMatchObject({ from: 'WildCard <login@wildcard.test>', to: ['a@b.co'], subject: '123456 is your Wildcard code' });
+    // Resend refuses an Idempotency-Key over 256 characters: even the longest address (254) fits.
+    const longest = `${'a'.repeat(64)}@${'b'.repeat(185)}.com`;
+    await resendEmailSender('re_key', 'x@y.z', fake).sendLoginCode(longest, '123456');
+    const key = (requests.at(-1)!.init.headers as Record<string, string>)['idempotency-key']!;
+    expect(longest.length).toBe(254);
+    expect(key.length).toBeLessThanOrEqual(256);
+    expect(key).not.toContain(longest);
 
     const failing = (async () => new Response('nope', { status: 422 })) as typeof fetch;
     await expect(resendEmailSender('re_key', 'x@y.z', failing).sendLoginCode('a@b.co', '123456')).rejects.toThrow(/Resend error 422/);

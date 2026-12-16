@@ -68,6 +68,7 @@ beforeAll(async () => {
     payments: whopLike,
     paymentProviders: [whopLike],
     whopWebhookSecrets: [WHOP_SECRET],
+    whopAccountId: 'biz_test',
     withdrawalsEnabled: true,
     payouts: manualPayouts({ supportEmail: 'support@test.local' }),
     email: { name: 'test', async sendLoginCode() {} },
@@ -115,6 +116,8 @@ function whopWebhook(type: string, data: Record<string, unknown>) {
 }
 const paid = (depositId: string, paymentId: string, amount = '25.00') => ({
   id: paymentId,
+  // Real payments name the business that took them (checked live 2026-12-15 on pay_dda0tItWnoRyl6).
+  account_id: 'biz_test',
   status: 'paid',
   currency: 'usd',
   metadata: { deposit_id: depositId },
@@ -391,6 +394,48 @@ describe('Deleting an account (#26, #38)', () => {
     await markWithdrawalPaid(ctx, OPS, last.id, 'ref');
     const ok = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: { expectedBalanceCents: '0', expectedItems: 0 } });
     expect(ok.json()).toEqual({ ok: true, forfeitedCents: '0', forfeitedItems: 0 });
+    await expectBalancedBooks();
+  });
+});
+
+describe('Whop money events on another account (a player\'s sub-account)', () => {
+  const onAccount = (account: string, type: string, data: Record<string, unknown>) => {
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, api_version: 'v1', timestamp: clock.now.toISOString(), account_id: account, data });
+    return app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, WHOP_SECRET), payload: body });
+  };
+
+  it('a payment a player took on their own sub-account, naming their deposit, credits nobody and ops hear at once', async () => {
+    const u = await newUser();
+    const id = await openDeposit(u);
+    alerts.length = 0;
+    const res = await onAccount('biz_player_sub', 'payment.succeeded', { ...paid(id, 'pay_on_sub'), account_id: 'biz_player_sub' });
+    expect(res.statusCode).toBe(200);
+    expect((await depositRow(id)).status).toBe('pending');
+    expect(await balance(u)).toBe(0n);
+    expect(alerts).toEqual([expect.objectContaining({ code: 'WHOP_EVENT_OTHER_ACCOUNT', severity: 'critical' })]);
+    // Ours still credits the same deposit afterwards.
+    expect((await whopWebhook('payment.succeeded', paid(id, 'pay_ours'))).statusCode).toBe(200);
+    expect((await depositRow(id)).status).toBe('succeeded');
+    await expectBalancedBooks();
+  });
+
+  it('a refund or dispute on another account takes nothing back, even for a payment id we know', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_KEEP');
+    alerts.length = 0;
+    await onAccount('biz_player_sub', 'refund.created', { id: 'rf_sub', payment: { id: 'pay_KEEP' }, status: 'succeeded', amount: '25.00' });
+    await whopWebhook('dispute.created', { id: 'dspt_sub', account_id: 'biz_player_sub', payment: { id: 'pay_KEEP' }, amount: 25, status: 'needs_response' });
+    expect(await balance(u)).toBe(2500n);
+    expect(codes()).toEqual(['WHOP_EVENT_OTHER_ACCOUNT', 'WHOP_EVENT_OTHER_ACCOUNT']);
+  });
+
+  it('a dispute that names its payment as payment_id is still matched and reversed', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_FLAT');
+    alerts.length = 0;
+    await whopWebhook('dispute.created', { id: 'dspt_flat', account_id: 'biz_test', payment_id: 'pay_FLAT', amount: 25, status: 'needs_response' });
+    expect(await balance(u)).toBe(0n);
+    expect(codes()).toEqual(['DEPOSIT_REVERSED']);
     await expectBalancedBooks();
   });
 });

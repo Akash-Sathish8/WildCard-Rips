@@ -33,7 +33,7 @@ export async function handleWhopEvent(
   payments: PaymentsProvider,
   event: WhopEvent,
   log: FastifyBaseLogger,
-  extra: { kyc?: KycProvider; email?: EmailSender } = {},
+  extra: { kyc?: KycProvider; email?: EmailSender; accountId?: string } = {},
 ): Promise<void> {
   const type = event.type ?? '';
   const d = event.data ?? {};
@@ -53,6 +53,27 @@ export async function handleWhopEvent(
     const result = await kyc.refresh(userId);
     if (result) await recordKycResult(ctx, kyc, userId, result, extra.email);
     return;
+  }
+
+  // Players' sub-accounts are our account's children, and a webhook can carry their events too.
+  // A payment, refund or dispute there is never ours: crediting one would let a player pay
+  // themselves on their own sub-account (with a deposit's id in its metadata) and be credited here.
+  // The object's own account first (payments and disputes carry it); refunds only have the envelope's.
+  if (extra.accountId && /^(payment|refund|dispute)\./.test(type)) {
+    const owner = d.account_id ?? event.account_id ?? event.company_id ?? null;
+    if (owner && owner !== extra.accountId) {
+      const depositId = uuidOrNull(d.metadata?.deposit_id);
+      log.warn({ type, owner, objectId: d.id ?? null, depositId }, 'whop money event on another account; nothing changed');
+      await ctx.alerts.send({
+        severity: depositId ? 'critical' : 'warning',
+        code: 'WHOP_EVENT_OTHER_ACCOUNT',
+        message: depositId
+          ? `Whop sent ${type} (${d.id ?? 'no id'}) on ${owner}, not our business, naming deposit ${depositId}. Nobody was credited. Someone may be paying a sub-account to get credited: look at it in the Whop dashboard now.`
+          : `Whop sent ${type} (${d.id ?? 'no id'}) on ${owner}, not our business. No balance changed. Check it in the Whop dashboard.`,
+        data: { type, owner, objectId: d.id ?? null, depositId },
+      });
+      return;
+    }
   }
 
   if (type === 'payment.succeeded') {
@@ -126,8 +147,11 @@ export async function handleWhopEvent(
     return;
   }
 
+  // Disputes name the payment nested (payment.id); read payment_id too, as refunds do.
+  const disputedPayment = d.payment?.id ?? d.payment_id ?? null;
+
   if (type === 'dispute.created') {
-    const dep = await depositByPayment(ctx, d.payment?.id);
+    const dep = await depositByPayment(ctx, disputedPayment);
     if (dep?.status === 'succeeded') {
       const r = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: centsOf(d.amount) ?? undefined, eventKey: d.id ?? undefined });
       // Nothing left to take back (refunded already): the player owes nothing more, but the bank may
@@ -137,7 +161,7 @@ export async function handleWhopEvent(
           severity: 'critical',
           code: 'CHARGEBACK_OPENED',
           message: `Whop: dispute on a payment for a ${usd(dep.amountCents)} deposit that was already refunded in full. Answer it in the Whop dashboard with the refund, or the money goes out twice.`,
-          data: { disputeId: d.id ?? null, paymentId: d.payment?.id ?? null, depositId: dep.id },
+          data: { disputeId: d.id ?? null, paymentId: disputedPayment, depositId: dep.id },
         });
       }
       return;
@@ -148,7 +172,7 @@ export async function handleWhopEvent(
       message: dep
         ? `Whop: dispute on a payment for a ${usd(dep.amountCents)} deposit that was not credited with it. Check it in the Whop dashboard.`
         : 'Whop: dispute on a payment that matches no deposit. Check it in the Whop dashboard.',
-      data: { disputeId: d.id ?? null, paymentId: d.payment?.id ?? null, depositId: dep?.id ?? null },
+      data: { disputeId: d.id ?? null, paymentId: disputedPayment, depositId: dep?.id ?? null },
     });
     return;
   }
@@ -157,12 +181,12 @@ export async function handleWhopEvent(
     // Lost: already reversed when it opened. Won: the money comes back to us; the player stays on a
     // hold until ops look (their deposit was reversed when the dispute opened).
     if (d.status === 'won') {
-      const dep = await depositByPayment(ctx, d.payment?.id);
+      const dep = await depositByPayment(ctx, disputedPayment);
       await ctx.alerts.send({
         severity: 'warning',
         code: 'CHARGEBACK_WON',
         message: 'Whop: a dispute was won. Review the player (their deposit was reversed and they are on a hold).',
-        data: { disputeId: d.id ?? null, paymentId: d.payment?.id ?? null, depositId: dep?.id ?? null, userId: dep?.userId ?? null },
+        data: { disputeId: d.id ?? null, paymentId: disputedPayment, depositId: dep?.id ?? null, userId: dep?.userId ?? null },
       });
     }
     return;

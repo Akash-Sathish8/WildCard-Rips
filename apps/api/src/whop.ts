@@ -100,6 +100,9 @@ export function idempotencyHeader(key: string): string {
   return `${key.slice(0, 120).replace(/[^\x21-\x7e]/g, '_')}:sha256:${sha256(key)}`;
 }
 
+/** Per withdrawal and leg: how many transfers Whop refused outright (whopPayouts' moveMoney). One per process, whichever provider object asked. */
+const refusedTransfers = new Map<string, number>();
+
 export function whopClient(cfg: WhopConfig) {
   const doFetch = cfg.fetch ?? fetch;
   return async function call<T>(method: Method, path: string, opts: { body?: unknown; idempotencyKey?: string } = {}): Promise<T> {
@@ -723,10 +726,19 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     throw new Error(`more than ${PAYOUT_LOOKUP_PAGES * 100} transfers since this withdrawal was asked for: cannot rule out an earlier one (ops: check Whop)`);
   };
 
-  /** Move `amount` from one of our balances to the other, once per withdrawal and leg (Whop's idempotence key). */
-  const moveMoney = (leg: TransferLeg, withdrawalId: string, userId: string, origin: string, destination: string, amount: Cents) => {
-    const key = `withdrawal:${withdrawalId}:transfer:${leg}`;
-    return call<WhopTransfer>('POST', '/transfers', {
+  /**
+   * Move `amount` from one of our balances to the other, once per withdrawal and leg (Whop's idempotence key).
+   * Whop answers a key with the same 4xx for 24 hours, even once the cause is gone (our balance topped
+   * up, a permission granted): after a refusal outright (a 4xx: Whop made nothing) the next try takes a
+   * new key. Only that moves the key on; an unclear answer (a timeout, a 5xx) keeps it, so a retry can
+   * never make a second transfer. After a restart the count starts over: each tick walks one refused
+   * key forward (Whop replays it) until a new one goes, and the caller looks for a transfer first anyway.
+   */
+  const moveMoney = async (leg: TransferLeg, withdrawalId: string, userId: string, origin: string, destination: string, amount: Cents) => {
+    const base = `withdrawal:${withdrawalId}:transfer:${leg}`;
+    const refused = refusedTransfers.get(base) ?? 0;
+    const key = refused ? `${base}:${refused}` : base;
+    const t = await call<WhopTransfer>('POST', '/transfers', {
       idempotencyKey: key,
       body: {
         type: 'balance',
@@ -738,7 +750,12 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         metadata: { withdrawal_id: withdrawalId, user_id: userId, leg },
         notes: leg === 'out' ? `Wildcard withdrawal ${withdrawalId}` : `Wildcard withdrawal ${withdrawalId}: returned`,
       },
+    }).catch((err: unknown) => {
+      if (err instanceof WhopError && err.permanent) refusedTransfers.set(base, refused + 1);
+      throw err;
     });
+    refusedTransfers.delete(base);
+    return t;
   };
 
   /** A transfer as it stands now: Whop may answer `processing` at first (most settle in seconds). */
@@ -969,7 +986,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     } catch (err) {
       if (err instanceof WhopError) {
         const code = String((err.body as { error?: { code?: string } } | null)?.error?.code ?? '');
-        if (/idempotency/i.test(code)) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
+        if (code.startsWith('idempotency_')) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
         if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
         // Short of settled money in the sub-account (by Whop's code): wait, never bounce it back.
         if (code === 'insufficient_balance' || code === 'insufficient_funds') throw new PayoutWaiting(err.message);
@@ -1069,7 +1086,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
           // Whop answers 400 "insufficient balance" when settled money ran short in between: wait, don't refuse.
           if (err.permanent && /insufficient|balance/i.test(`${code} ${err.message}`)) throw new PayoutWaiting(err.message);
           // Idempotency trouble means "unclear", not "no": leave it in progress and look again next tick.
-          if (/idempotency/i.test(`${code} ${err.message}`)) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
+          // By Whop's documented codes (idempotency_key_mismatch, idempotency_request_in_progress), never its words.
+          if (code.startsWith('idempotency_')) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
           // Our key refused (revoked, a permission taken away) is our problem, never the player's: the
           // withdrawal waits while ops fix it (whopErrorAlerts already sent a critical alert), rather
           // than every withdrawal bouncing back to its player.
@@ -1158,6 +1176,8 @@ export interface WhopEvent {
   company_id?: string | null;
   data?: {
     id?: string;
+    /** Payments and disputes: the business it belongs to (`biz_…`). Refunds carry none. */
+    account_id?: string | null;
     status?: string;
     currency?: string;
     metadata?: Record<string, unknown> | null;

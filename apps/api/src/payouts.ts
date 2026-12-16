@@ -350,7 +350,24 @@ async function sendClaimed(
         return 'paid';
       }
       log.warn({ withdrawalId: w.id, userId: w.userId, reason: hold?.holdReason ?? null }, 'withdrawal held; not paying');
-      lastWhy.set(w.id, `the account is on hold${hold?.holdReason ? ` (${hold.holdReason})` : ''}: release it (user:release) or reject the withdrawal (wd:reject)`);
+      const held = `the account is on hold${hold?.holdReason ? ` (${hold.holdReason})` : ''}`;
+      if (moneyInSubAccount(w)) {
+        // The player can reach money in their own sub-account at Whop: ops hear now, not in 30 minutes.
+        const why = `${held}, and its money (transfer ${w.payoutTransferId}) is already in the player's Whop sub-account ${w.payoutSource}, where they can reach it: transfer it back to ours in Whop and record it (wd:returned ${w.id} <ctt_…>), or release the hold (user:release)`;
+        lastWhy.set(w.id, why);
+        const t = ctx.now().getTime();
+        if (t - (heldInSubTold.get(w.id) ?? Number.NEGATIVE_INFINITY) >= UNPAID_REMIND_EVERY_MS) {
+          heldInSubTold.set(w.id, t);
+          await ctx.alerts.send({
+            severity: 'critical',
+            code: 'WITHDRAWAL_HELD_IN_SUB_ACCOUNT',
+            message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)}: ${why}.`,
+            data: { withdrawalId: w.id, userId: w.userId, transferId: w.payoutTransferId, source: w.payoutSource, holdReason: hold?.holdReason ?? null },
+          });
+        }
+      } else {
+        lastWhy.set(w.id, `${held}: release it (user:release) or reject the withdrawal (wd:reject)`);
+      }
       return 'skipped';
     }
     const actor: Actor = { type: 'system', name: payouts.name };
@@ -495,6 +512,8 @@ const UNPAID_REMIND_EVERY_MS = 6 * 60 * 60_000;
 const unpaidTold = new Map<string, number>();
 /** Why each open withdrawal didn't go out, at its last try (in memory: a restart forgets, the next try says again). */
 const lastWhy = new Map<string, string>();
+/** When ops last heard that a held withdrawal's money sits in the player's sub-account. */
+const heldInSubTold = new Map<string, number>();
 
 const ago = (ms: number): string => (ms < 90 * 60_000 ? `${Math.round(ms / 60_000)} minutes` : ms < 48 * 60 * 60_000 ? `${Math.round(ms / (60 * 60_000))} hours` : `${Math.round(ms / (24 * 60 * 60_000))} days`);
 

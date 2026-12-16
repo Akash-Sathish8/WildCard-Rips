@@ -85,6 +85,17 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
       },
       async () => {
         const cash = await lockUserCash(tx, input.userId);
+        // One at a time to the player's own account: the sub-account's balance is one pool, and each
+        // withdrawal's money must be told apart in it. Checked under the lock above, so two sent at once
+        // can't both pass (the route's earlier check only spares the Whop quote).
+        if (input.payout?.method === 'whop_own') {
+          const [open] = await tx
+            .select({ id: schema.withdrawals.id })
+            .from(schema.withdrawals)
+            .where(and(eq(schema.withdrawals.userId, input.userId), eq(schema.withdrawals.status, 'requested'), eq(schema.withdrawals.payoutMethod, 'whop_own')))
+            .limit(1);
+          if (open) throw new DomainError('INVALID_STATE', 'Your last withdrawal is still going out. Try again in a few minutes.');
+        }
         const [u] = await tx
           .select({ unplayed: schema.users.unplayedDepositCents, kyc: schema.users.kycStatus, deletedAt: schema.users.deletedAt })
           .from(schema.users)

@@ -91,6 +91,7 @@ const app = await buildApp({
   sessionSecret: env.SESSION_SECRET,
   exposeDevCodes: env.NODE_ENV !== 'production' && env.EMAIL_PROVIDER === 'console',
   whopWebhookSecrets: list(env.WHOP_WEBHOOK_SECRET),
+  whopAccountId: whop?.accountId,
   withdrawalsEnabled: env.WITHDRAWALS_ENABLED,
   payoutLinking: env.PAYOUT_LINKING,
   payouts,

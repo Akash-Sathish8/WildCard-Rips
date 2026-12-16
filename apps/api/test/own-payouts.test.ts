@@ -12,7 +12,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, holdUser, intakeItem, rejectWithdrawal, setKycStatus, type CoreContext } from '@rip/core';
@@ -77,6 +77,8 @@ const whop = {
   calls: [] as string[],
   /** Before 2026-12-15 our key had no payout:transfer_funds: every transfer was a 403. */
   transfersAllowed: true,
+  /** Whop refuses transfers into sub-accounts outright (a 4xx, nothing made): our balance spent by another transfer in between, say. */
+  refuseTransfersOut: false,
   /** What GET /permissions says about payout:transfer_funds and payout:transfer:read. */
   transferPermission: true,
   /** How the next transfers settle: at once, still processing, or failed (Whop: final, nothing moved). */
@@ -107,7 +109,25 @@ const cents = (dollars: unknown) => {
 const checks = new Map<string, string>();
 let nextCheck = 0;
 
+/**
+ * Whop stores a POST's answer under its Idempotency-Key: a 4xx comes back unchanged for the same key
+ * (for 24 hours), even after the cause is fixed; a corrected request needs a new key
+ * (docs.whop.com/developer/api/idempotency, read 2026-12-15). 409 (still in progress) and 429 aren't stored.
+ */
+const stored4xx = new Map<string, { status: number; text: string }>();
 const fakeWhop = (async (url: string, init: RequestInit) => {
+  const idem = (init.headers as Record<string, string> | undefined)?.['idempotency-key'];
+  const post = (init.method ?? 'GET') === 'POST' && idem;
+  const earlier = post ? stored4xx.get(idem) : undefined;
+  if (earlier) return new Response(earlier.text, { status: earlier.status, headers: { 'idempotent-replayed': 'true' } });
+  const res = await answerWhop(url, init);
+  if (post && res.status >= 400 && res.status < 500 && res.status !== 409 && res.status !== 429) {
+    stored4xx.set(idem, { status: res.status, text: await res.clone().text() });
+  }
+  return res;
+}) as typeof fetch;
+
+const answerWhop = (async (url: string, init: RequestInit) => {
   const method = init.method ?? 'GET';
   const p = url.replace(/^https:\/\/sandbox-api\.whop\.com\/api\/v1/, '');
   const q = new URL(`https://x${p}`).searchParams;
@@ -207,6 +227,7 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     if (body.type !== 'balance' || body.currency !== 'usd' || typeof body.idempotence_key !== 'string') return err(400, 'bad_request', 'Invalid transfer');
     const existing = [...whop.transfers.values()].find((t) => t.idem === body.idempotence_key);
     if (existing) return json(existing);
+    if (whop.refuseTransfersOut && body.destination_id !== OURS) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
     const c = cents(body.amount);
     if (!whop.balances.has(body.origin_id) || !whop.balances.has(body.destination_id)) return err(404, 'not_found', 'Account not found');
     if (bal(body.origin_id) < c) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
@@ -353,7 +374,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   whop.balances.set(OURS, 1_000_000);
-  Object.assign(whop, { holdArrivals: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
+  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
   alerts.length = 0;
   resetPayoutWatch();
 });
@@ -609,7 +630,10 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     // A chargeback or ops hold lands before the next try.
     await holdUser(ctx, { type: 'system', name: 'test' }, userId, 'chargeback');
     await unclaim(id);
+    alerts.length = 0;
     expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('skipped');
+    // The player can reach that money at Whop: ops hear at once, with what to do.
+    expect(alerts).toEqual([expect.objectContaining({ code: 'WITHDRAWAL_HELD_IN_SUB_ACCOUNT', severity: 'critical' })]);
     // The hold path asked Whop: the transfer is on the record, so the money can't be refunded too.
     expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: transfersOf(id)[0]!.id });
     expect(moneyInSubAccount(await rowOf(id))).toBe(true);
@@ -627,6 +651,25 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     expect(await balanceOf(other.token)).toBe(before);
   });
 
+  it('a transfer Whop refused outright goes on the next try once the cause is gone (Whop repeats a 4xx for the same key for 24 hours)', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    whop.refuseTransfersOut = true;
+    const id = (await withdraw(token, '1000')).json().withdrawal.id;
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: null });
+    expect(transfersOf(id)).toEqual([]);
+    whop.refuseTransfersOut = false;
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
+    expect(transfersOf(id)).toHaveLength(1);
+    // And again later: still the one transfer.
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('skipped');
+    expect(transfersOf(id)).toHaveLength(1);
+    await ledgerOk();
+  });
+
   it('one withdrawal to the player\'s own account at a time; a retry of the same request is not a second', async () => {
     const { token, sub } = await verifiedPlayer();
     await linkPlaid(token, sub);
@@ -638,6 +681,21 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     expect(again.json().withdrawal.id).toBe(first.json().withdrawal.id);
     const second = await withdraw(token, '1000');
     expect(second.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Your last withdrawal is still going out. Try again in a few minutes.' });
+  });
+
+  it('two withdrawals sent at the same moment: one goes, the other is told to wait (the check holds under the lock)', async () => {
+    const { token, userId, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    whop.transfersAllowed = false;
+    const [a, b] = await Promise.all([withdraw(token, '1000'), withdraw(token, '1000')]);
+    const open = await handle.db
+      .select({ id: schema.withdrawals.id })
+      .from(schema.withdrawals)
+      .where(and(eq(schema.withdrawals.userId, userId), eq(schema.withdrawals.status, 'requested')));
+    expect(open).toHaveLength(1);
+    const refused = [a, b].find((r) => r.statusCode !== 200)!;
+    expect(refused.json().error).toMatchObject({ code: 'INVALID_STATE', message: 'Your last withdrawal is still going out. Try again in a few minutes.' });
+    await ledgerOk();
   });
 
   it('a transfer still processing waits; one Whop fails moved nothing, so the withdrawal is refunded', async () => {

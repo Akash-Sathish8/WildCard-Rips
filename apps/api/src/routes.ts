@@ -1186,7 +1186,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     }
     // A redelivery of one already handled (every branch is idempotent anyway; this skips the work).
     if (id && handledWebhooks.has(id)) return { received: true };
-    await handleWhopEvent(ctx, whopProvider(), req.body as WhopEvent, req.log, { kyc, email: deps.email });
+    await handleWhopEvent(ctx, whopProvider(), req.body as WhopEvent, req.log, { kyc, email: deps.email, accountId: deps.whopAccountId });
     if (id) {
       if (handledWebhooks.size > 5_000) handledWebhooks.clear();
       handledWebhooks.add(id);

@@ -33,6 +33,8 @@ export interface AppDeps {
   exposeDevCodes: boolean;
   /** Whop's webhook signing secrets (`ws_…`). Empty: /webhooks/whop answers 404. */
   whopWebhookSecrets?: string[];
+  /** Our Whop business (WHOP_ACCOUNT_ID). A payment, refund or dispute Whop reports on any other account (a player's sub-account) never moves a balance. */
+  whopAccountId?: string;
   /** Cash withdrawals switched on (WITHDRAWALS_ENABLED). Default off. */
   withdrawalsEnabled?: boolean;
   /** Players can link a bank with Plaid or add Venmo (PAYOUT_LINKING). Default off. */

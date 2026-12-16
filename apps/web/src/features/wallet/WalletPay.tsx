@@ -33,7 +33,8 @@ export interface WalletPayProps {
   /** Make (or reuse) the pending deposit for this amount; resolves with its id. */
   createDeposit: () => Promise<string>;
   /** Charged: wait for the webhook to credit this deposit. */
-  onPaid: (depositId: string) => void;
+  /** `unconfirmed`: Whop didn't say yes or no (timed out); the charge may have gone through. */
+  onPaid: (depositId: string, unconfirmed?: boolean) => void;
   /** Not charged. null: the player closed the sheet, so nothing to say. */
   onFail: (message: string | null) => void;
 }
@@ -131,8 +132,9 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
         // The quote is spent (or the sheet closed): price again for the next tap.
         setRound((r) => r + 1);
       }
+      let depositId: string | null = null;
       try {
-        const depositId = await createDeposit();
+        depositId = await createDeposit();
         const res = await api.payDepositWithWallet(depositId, ready.quoteId, ctok);
         if (['paid', 'pending', 'processing', 'succeeded'].includes(res.status)) return onPaid(depositId);
         // A step left for the bank (3-D Secure): in a dialog here, or a page that returns to /wallet/return.
@@ -143,6 +145,8 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
         }
         onFail(DECLINED);
       } catch (e) {
+        // Maybe charged: watch for the credit, never invite a second payment on this deposit.
+        if (depositId && e instanceof ApiError && e.code === 'PAYMENT_UNCONFIRMED') return onPaid(depositId, true);
         onFail(e instanceof Error ? e.message : DECLINED);
       }
     })();

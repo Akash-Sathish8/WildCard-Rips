@@ -19,7 +19,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { EDGE_RESCUE_SECONDS, EDGE_RESCUE_WAIT_MS, RefreshGate, STORED_AT_HEADER, answerWithin, edgeCopyState } from './edge-cache';
 import { HEALTH_DEADLINE_MS, JOBS_DEADLINE_MS, SITE_DEADLINE_MS, within } from './deadline';
 import { limitKindFor, routedPath } from './limits';
-import { Readiness } from './readiness';
+import { PLAYER_START_WAIT_MS, Readiness } from './readiness';
 
 /** Settings passed from the Worker's vars and secrets into the container's environment. */
 const PASSTHROUGH = [
@@ -126,7 +126,10 @@ export class ApiContainer extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     // One startup and readiness check, shared by the requests that arrive meanwhile; then none
     // until a forward fails or the container stops (readiness.ts).
-    await this.readiness.ensure(this.ctx.container!.running);
+    // A player waits at most PLAYER_START_WAIT_MS for a start (then "busy", and the app asks again);
+    // the uptime check and the jobs tick keep their own, longer limits (deadline.ts).
+    const internal = /^\/(health(\/|$)|internal\/)/.test(new URL(request.url).pathname);
+    await this.readiness.ensure(this.ctx.container!.running, internal ? undefined : PLAYER_START_WAIT_MS);
     // Every request used to renew the inactivity timeout; now at most every 5 minutes, off the request's path.
     if (Date.now() - this.keptAliveAt > 5 * 60_000) {
       this.keptAliveAt = Date.now();

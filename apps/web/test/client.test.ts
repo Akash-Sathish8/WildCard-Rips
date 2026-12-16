@@ -5,7 +5,7 @@ vi.hoisted(() => {
   (globalThis as { location?: unknown }).location ??= new URL('https://ripwildcard.com/');
 });
 
-import { ApiError, READ_TIMEOUT_MS, SLOW_READ_TIMEOUT_MS, api, setCatalogShared } from '../src/api/client';
+import { ApiError, READ_TIMEOUT_MS, SLOW_READ_TIMEOUT_MS, api, retryDelayMs, setCatalogShared } from '../src/api/client';
 import { PREFETCH_MAX, packsToPrefetch } from '../src/features/packs/prefetch';
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -183,5 +183,14 @@ describe('pack pages fetched ahead', () => {
     expect(packsToPrefetch([], 3)).toEqual([]);
     expect(packsToPrefetch(['a', 'b'], -1)).toEqual(['a', 'b']);
     expect(packsToPrefetch(['a', 'b'], 9)).toEqual(['b', 'a']);
+  });
+});
+
+describe('retrying a busy server', () => {
+  it('waits 1 to 2 s, then 2 to 4 s: a crowd retrying gives an overloaded server room, never three tries in a second', () => {
+    expect(retryDelayMs(0, 0)).toBe(1000);
+    expect(retryDelayMs(0, 0.999)).toBeLessThan(2000);
+    expect(retryDelayMs(1, 0)).toBe(2000);
+    expect(retryDelayMs(1, 0.999)).toBeLessThan(4000);
   });
 });

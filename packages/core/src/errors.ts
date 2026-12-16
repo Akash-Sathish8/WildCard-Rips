@@ -29,6 +29,7 @@ export type DomainErrorCode =
   | 'INVITE_REQUIRED'
   | 'REAUTH_REQUIRED'
   | 'PAYMENT_DECLINED'
+  | 'PAYMENT_UNCONFIRMED'
   | 'INTERNAL'
   | 'ODDS_CHANGED'
   | 'IDENTITY_DETAILS_REQUIRED'
@@ -71,6 +72,8 @@ const HTTP_STATUS: Record<DomainErrorCode, number> = {
   INVITE_REQUIRED: 403,
   REAUTH_REQUIRED: 403,
   PAYMENT_DECLINED: 402,
+  // The provider didn't say yes or no (timed out, failed on its side): the charge may have gone through.
+  PAYMENT_UNCONFIRMED: 502,
   ODDS_CHANGED: 409,
   IDENTITY_DETAILS_REQUIRED: 409,
   CARD_FORM_UNSUPPORTED: 409,

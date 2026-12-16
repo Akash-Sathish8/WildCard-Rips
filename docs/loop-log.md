@@ -648,6 +648,31 @@ deploy got the same blank page.
 
 Checks: lint 0, typecheck 0, web 202, e2e 602 passed (0 failed), with iterations 15 and 16.
 
+## Iteration 18: load and failure modes (re-check), 2026-12-16
+
+Reviewer (fresh, read-only) returned 6 findings. Verified each against the code.
+
+1. Fixed. Wallet pay (Apple Pay / Google Pay) called every failed charge "declined", including
+   Whop timing out, answering 429 or 5xx. The charge may have gone through, and a player told
+   "declined" pays again. Now only Whop's own refusal reads as declined; 429 becomes "busy, try
+   again" (the key makes a retry safe); a timeout or 5xx answers PAYMENT_UNCONFIRMED and the pay
+   sheet waits for the credit ("We couldn't confirm that payment yet. If it went through, it's
+   added within 10 minutes."). The 10-minute deposit watch already alerts if Whop took money we
+   never credit (rule 2). Test: apple-pay.test "only a refusal from Whop reads as declined"
+   (fake answers 429, 500 and a timeout); fails without the fix. Paycheck passed (rule 4).
+2. Fixed. A player's request waited with no limit while the API container started (or never
+   started). Now a player's request waits at most 30 s, then gets the usual "busy" 503 and the app
+   retries; health checks and internal calls still wait as long as it takes. Test:
+   worker-readiness.test.
+3. Carried (Needs Akash list, unchanged): a hung container is never restarted.
+4. Carried: reads bypass the overload gate (a design choice; writes are what the gate protects).
+5. Fixed. When the server was busy, the app retried a write twice within about 3 s, so a crowd
+   tripled the load on an overloaded API. Now 1-2 s, then 2-4 s, with jitter (the server's
+   Retry-After isn't readable across origins). Test: client.test "retrying a busy server".
+6. Carried: /me waits 15 s while the database may take 20 s (R5/R6 load test question).
+
+Checks: lint 0, typecheck 0, all unit tests pass (api 280, web 203).
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

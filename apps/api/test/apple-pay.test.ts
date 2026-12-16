@@ -35,6 +35,8 @@ let refuseCharge = false;
 let quotesLimited = false;
 /** Whop answers 200 to the charge but with no payment in it (a shape we can't read). */
 let answerWithoutPayment = false;
+/** Whop's answer to the charge itself: 'limited' (429, turned away), 'down' (500), 'slow' (no answer: the request fails). */
+let chargeTrouble: 'limited' | 'down' | 'slow' | null = null;
 /** What Whop's own payment list says was paid (GET /payments), newest first. */
 let paidAtWhop: Record<string, unknown>[] = [];
 /** Every other payment Whop has (GET /payments/:id answers 404 for any it doesn't). */
@@ -73,6 +75,9 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     return json(found);
   }
   if (c.path === '/payments' && answerWithoutPayment) return json({ status: 'pending' });
+  if (c.path === '/payments' && chargeTrouble === 'limited') return json({ error: { type: 'rate_limit', message: 'Too many requests' } }, 429);
+  if (c.path === '/payments' && chargeTrouble === 'down') return json({ error: { type: 'api_error', message: 'Something went wrong' } }, 500);
+  if (c.path === '/payments' && chargeTrouble === 'slow') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
   if (c.path === '/payments' && refuseCharge) return json({ error: { type: 'invalid_request', message: 'Your card was declined.' } }, 400);
   if (c.path === '/payments') {
     const made = { id: `pay_${calls.length}`, status: 'pending', client_secret: 'secret_1', refunded_amount: { amount: '0.00', currency: 'usd' } };
@@ -253,6 +258,29 @@ describe('Apple Pay deposits', () => {
     expect((await quote(p, id)).statusCode).toBe(200);
   });
 
+  it('only a refusal from Whop reads as declined: busy is "try again", no answer is "couldn\'t confirm" (never an invitation to pay twice)', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1000');
+    const tryWith = async (trouble: typeof chargeTrouble, ctok: string) => {
+      chargeTrouble = trouble;
+      try {
+        return await pay(p, id, (await quote(p, id)).json().quoteId, ctok);
+      } finally {
+        chargeTrouble = null;
+      }
+    };
+    // Turned away before anything was charged: busy for a moment.
+    const limited = await tryWith('limited', 'ctok_limited');
+    expect(limited.statusCode).toBe(503);
+    expect(limited.json().error).toMatchObject({ code: 'BUSY' });
+    // Whop failing on its side, or no answer in time: it may have charged.
+    for (const [trouble, ctok] of [['down', 'ctok_down'], ['slow', 'ctok_slow']] as const) {
+      const res = await tryWith(trouble, ctok);
+      expect(res.statusCode, trouble).toBe(502);
+      expect(res.json().error).toMatchObject({ code: 'PAYMENT_UNCONFIRMED', message: "We couldn't confirm that payment yet. If it went through, it's added within 10 minutes." });
+    }
+  });
+
   it('a wallet charge that fails without a refusal from Whop tells ops; a decline does not', async () => {
     const p = await newPlayer();
     const id = await openDeposit(p, '1000');
@@ -267,7 +295,7 @@ describe('Apple Pay deposits', () => {
     expect(sentAlerts.map((a) => a.code)).not.toContain('DEPOSIT_WALLET_PAY_FAILED');
     answerWithoutPayment = true;
     try {
-      expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_odd')).statusCode).toBe(402);
+      expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_odd')).statusCode).toBe(502);
     } finally {
       answerWithoutPayment = false;
     }

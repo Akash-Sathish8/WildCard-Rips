@@ -235,6 +235,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **Iteration 15 (sign-in re-checked, 2026-12-16):** Sign out only says signed out once the server ended the session (a shared phone is never handed over signed in); the first code still works after "Send a new code".
 - [x] **Iteration 16 (security re-checked, 2026-12-16):** the deposit watch never credits a payment taken on a player's own Whop sub-account; strangers can't use up the alert emails real pay failures need.
 - [x] **Iteration 17 (deploys, 2026-12-16):** a page whose scripts 404 in the seconds a deploy takes to spread reloads once instead of staying blank; web.sh waits for the whole build to be served before the live sign-in check, which now logs what failed.
+- [x] **Iteration 18 (load and failures, 2026-12-16):** wallet pay says "declined" only when Whop refuses (a timeout waits for the credit instead of inviting a second charge); a player waits at most 30 s for a starting API; busy retries back off to 1-2 s, then 2-4 s.
 
 ### Observability and ops
 

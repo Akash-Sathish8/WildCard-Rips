@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Readiness } from '../deploy/src/readiness';
+import { PLAYER_START_WAIT_MS, Readiness } from '../deploy/src/readiness';
 
 describe('the Worker in front of the API container', () => {
   it('checks the container once, not before every request, and again after a failure or a stop', async () => {
@@ -28,5 +28,24 @@ describe('the Worker in front of the API container', () => {
     expect(checks).toBe(4);
     await r.ensure(true);
     expect(checks).toBe(4);
+  });
+
+  it('a player waits a bounded time for a start, then hears "busy"; the start carries on for the next request', async () => {
+    let checks = 0;
+    let finish: () => void = () => {};
+    const r = new Readiness(() => {
+      checks++;
+      return new Promise<void>((done) => {
+        finish = done;
+      });
+    });
+    await expect(r.ensure(false, 20)).rejects.toThrow('still starting');
+    // The next request joins the same start rather than beginning another.
+    const next = r.ensure(false, 1000);
+    finish();
+    await next;
+    expect(checks).toBe(1);
+    // Internal callers (no limit) wait the start out.
+    expect(PLAYER_START_WAIT_MS).toBeLessThanOrEqual(30_000);
   });
 });

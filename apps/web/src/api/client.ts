@@ -135,6 +135,8 @@ interface SendOptions {
 
 /** Retries for a keyed write the server was too busy for (or the network dropped). */
 const BUSY_RETRIES = 2;
+/** How long before retry `attempt` (0-based): doubling from 1 s, with jitter so a crowd doesn't retry in step. */
+export const retryDelayMs = (attempt: number, random = Math.random()): number => (attempt + 1) * (1000 + random * 1000);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -151,7 +153,9 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
       const busy = err instanceof ApiError && ((err.status === 503 && err.code !== 'MAINTENANCE') || err.code === 'NETWORK');
       const retries = opts.idempotencyKey ? BUSY_RETRIES : opts.retryBusy && method === 'GET' ? 1 : 0;
       if (!busy || attempt >= retries || opts.signal?.aborted) throw err;
-      await sleep((attempt + 1) * (300 + Math.random() * 600));
+      // 1-2 s, then 2-4 s: a busy server gets room to recover, not every write again within a
+      // second (the server asks for 2-5 s; its Retry-After isn't readable across origins).
+      await sleep(retryDelayMs(attempt));
     }
   }
 }

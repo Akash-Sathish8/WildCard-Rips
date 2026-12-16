@@ -133,7 +133,9 @@ function DepositBody({
   const [custom, setCustom] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [paidAwaitingCredit, setPaidAwaitingCredit] = useState(false);
+  /** Paid (or maybe paid: Whop didn't confirm), not credited yet: the sheet says so and waits. */
+  const [awaiting, setAwaiting] = useState<'paid' | 'unconfirmed' | null>(null);
+  const paidAwaitingCredit = awaiting !== null;
   // Whop's checkout for this deposit, once the server has made it.
   const [checkout, setCheckout] = useState<{ id: string; depositId: string } | null>(null);
   const [paying, setPaying] = useState(false);
@@ -197,7 +199,9 @@ function DepositBody({
   };
 
   /** Nothing left to pay on this deposit (wallet authorized, or an earlier try paid it): wait up to ~20 s for the credit. */
-  const waitForCredit = async (id: string) => {
+  const waitForCredit = async (id: string, unconfirmed = false) => {
+    // Whatever happens next, this deposit is spoken for: another try makes a new one.
+    if (unconfirmed) key.current = newIdempotencyKey('deposit');
     setWorking(true);
     const out = await waitForDepositCredit({
       here: () => alive.current,
@@ -216,7 +220,7 @@ function DepositBody({
     app.watchDeposit(id);
     if (out.kind === 'left') return;
     setWorking(false);
-    setPaidAwaitingCredit(true);
+    setAwaiting(unconfirmed ? 'unconfirmed' : 'paid');
   };
 
   const submit = async () => {
@@ -400,7 +404,9 @@ function DepositBody({
         <div className="sheet-cta">
           {paidAwaitingCredit ? (
             <>
-              <p className="ios-sheet-note" role="status">Processing. Your balance updates in a minute or two.</p>
+              <p className="ios-sheet-note" role="status">
+                {awaiting === 'unconfirmed' ? 'We couldn’t confirm that payment yet. If it went through, it’s added within 10 minutes.' : 'Processing. Your balance updates in a minute or two.'}
+              </p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
               </PrimaryButton>
@@ -425,7 +431,7 @@ function DepositBody({
                       setError(null);
                     }}
                     createDeposit={createWalletDeposit}
-                    onPaid={(id) => void waitForCredit(id)}
+                    onPaid={(id, unconfirmed) => void waitForCredit(id, unconfirmed)}
                     onFail={(msg) => (msg ? fail(msg) : setWorking(false))}
                   />
                 </Suspense>

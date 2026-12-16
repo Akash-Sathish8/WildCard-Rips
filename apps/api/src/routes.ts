@@ -1244,8 +1244,13 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         paid = await provider.payWallet!({ depositId: dep.id, userId: user.id, amount: dep.amountCents, payer, quoteId, confirmationToken: req.body.confirmationToken });
       } catch (err) {
         req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
-        // Whop's own refusals are told by whopClient. Anything else (no answer, an answer we can't
-        // read, our own bug) would look like a decline to everyone: tell ops.
+        // Whop's own refusal (a card declined, a token refused): nothing was charged.
+        if (err instanceof WhopError && err.permanent) throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
+        // Rate limited: Whop turned the request away before charging anything. "Busy, try again."
+        if (err instanceof WhopError && err.status === 429) throw err;
+        // Anything else (no answer in time, Whop failing on its side, an answer we can't read) may
+        // have charged the player. Calling it a decline invited a second payment on the same deposit.
+        // Whop's own failures are told by whopClient; the rest are told here.
         if (!(err instanceof WhopError)) {
           await Promise.resolve(
             ctx.alerts.send({
@@ -1256,7 +1261,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
             }),
           ).catch(() => undefined);
         }
-        throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
+        throw new DomainError('PAYMENT_UNCONFIRMED', "We couldn't confirm that payment yet. If it went through, it's added within 10 minutes.");
       }
       return { status: paid.status, clientSecret: paid.clientSecret };
     },

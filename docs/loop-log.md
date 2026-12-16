@@ -156,7 +156,55 @@ Carried:
 
 Checks: lint 0, typecheck 0, API 255, web 178, core 117, e2e 574 passed (0 failed). Commit 9ed488d.
 
+## Iteration 5: load and failure modes (2026-12-15)
+
+A fresh reviewer asked what a few thousand arrivals in ten minutes, a slow or restarting database,
+and a slow or limiting Whop or Resend would break. 7 findings plus 2 smaller; each checked against
+the code (the live database was checked read-only: it is on Neon's pooler, and the app role has
+no statement_timeout). Fixed (each with a test that fails without it):
+1. Fixed. Reads outside a transaction had no time limit in production: behind the pooler the
+   timeouts are set per transaction, and postgres.js queues reads without one. A slow or cold
+   database would pile reads (the session lookup on every request) onto all 40 connections. Now
+   bounded at 20 s, waiting included, and the statement is cancelled.
+2. Fixed. A dropped or refused database connection (a Neon restart, a cold start) answered 500
+   "Something went wrong"; the app only retries a 503. Now 503 Busy, like a busy database.
+3. Fixed. The Durable Object in front of the API ran the start-and-health check before every
+   request (a /health round trip each, with a 1 s timeout that a GC pause could trip, holding every
+   request behind it). Now once, and again only after a forward fails or the container stops.
+4. Fixed. Every visitor on a stale catalog copy started its own refresh: with the API slow, one API
+   call per visitor. Now one per copy at a time; and when the API fails, a copy up to 10 minutes
+   old is shown instead of an error page (nothing can be bought on it).
+5. Fixed. Sign-in emails: Resend allows 10 requests a second per team (its docs), shared with every
+   alert. A burst failed at once with "couldn't send", each tap wrote a new code, and the sixth tap
+   said "too many codes" even after Resend recovered. Now every call to Resend is paced (8 a
+   second, `RESEND_PER_SECOND`), a burst waits up to 6 s for its turn, a 429 is retried after
+   Resend's retry-after with jitter, and a code never sent doesn't count toward the five.
+6. Fixed (money). The 100% sell-back was judged when the sale committed, not when the player
+   tapped: waiting for a connection, busy-retries or a deploy could turn a tap at 1:55 into a
+   refusal. An offer live up to 15 s before the sale is honoured now.
+7. Fixed. Whop rate limiting (429; 600 a minute per operation for the whole business) answered 500.
+   Now 503 Busy.
+
+Carried:
+- Apple Pay / Google Pay: after a 20 s Whop timeout the player is told it didn't go through; a
+  second tap with a new token can charge again (refunded by `DEPOSIT_PAID_TWICE`, but seen twice).
+  Better: "checking your payment" and poll the deposit.
+- M14: the deposit sheet and the wallet button each ask Whop for a quote per amount change; 150
+  players on the pay sheet in a minute can reach Whop's 600.
+- Per request, a pack read and a rip re-read the compliance tables 2 to 4 times, and a rip reloads
+  the whole pool under the pack's lock: a 10 s in-process cache would help.
+- R5 (load test) ran with console email and a fake Whop: re-run with fakes that enforce Resend's
+  and Whop's 429s.
+Checked and fine: no hot ledger rows (house accounts have no stored balance), no network call inside
+a money transaction, withdrawals survive a restart mid-send, in-memory maps are bounded.
+
+Checks: lint 0, typecheck 0, API 262, web 178, core 118, db 12, e2e 574 passed (0 failed). Commit 9f4c9e9.
+
 ## Needs Akash
+- Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
+  alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.
+  If Friday may need more than 10 emails a second, ask Resend to raise the team limit, then set
+  RESEND_PER_SECOND a little under it.
 - A second way for alerts to reach you that doesn't go through Resend, the email service that also
   sends sign-in codes. Options: an outside uptime monitor that texts or calls (H4), or a separate
   Resend key for alerts (H3). Then a drill: trip one alert and see it on your phone.

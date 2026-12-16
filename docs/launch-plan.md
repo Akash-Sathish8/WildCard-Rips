@@ -92,7 +92,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   2026-12-15. Payouts fail when it runs short (D3). *Done when* the available balance covers day-one withdrawals (suggest $1,000).
 - [x] **H2 (P0) Turn on Whop 2FA.** Done 2026-12-15 (authenticator app, Require 2FA on the team); Whop's required actions are empty and the API key still has payout and transfer rights on our account and Robby's sub-account. A real payout under it is proven by H6. Whop marks it required for payouts and transfers, on our account
   and on sub-accounts (D13). *Done when* `required_actions` is empty on `biz_nBo93Zj6DK3APi`.
-- [ ] **H3 (P0) A second Resend key for alerts, and the plan's limits.** Sign-in and alerts share one
+- [ ] **H3 (P0) A second Resend key for alerts, and the plan's limits.** *(Iteration 5: Resend's API limit is 10 requests a second per team, all keys together, so a second key doesn't add room; the API now paces itself at 8/s. Left for Akash: the plan's daily quota.)* Sign-in and alerts share one
   key (D7). *Done when* the new key is in `prod.env` as an alert key and the plan's daily and per-second
   limits are written in the runbook.
 - [ ] **H4 (P0) An uptime monitor that texts you.** Nothing pages a person when the site is down
@@ -200,12 +200,12 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   demo account gets `catalogShared: false` and keeps its cookie; cookie-less shelf reads HIT the
   edge. Not yet seen live: an ordinary player's shelf HIT (no non-demo test login).
 - [x] **R3 (P0) A statement timeout on Postgres; a 15-second client timeout; `/me` retries once on
-  503** (D8). The statement timeout was already 20s (`database.ts:16`; the review was wrong). Reads
+  503** *(Iteration 5: the statement timeout held only inside transactions behind Neon's pooler; reads outside one are now bounded at 20 s too, and a dropped connection is 503 Busy, not 500.)* (D8). The statement timeout was already 20s (`database.ts:16`; the review was wrong). Reads
   now time out at 15s; `/me` retries once (t3/traffic).
 - [x] **R4 (P0) 5xx rate and p95 alerts; the DOWN check times out instead of hanging** (D8).
   `API_ERRORS` (critical, texted) and `API_SLOW` (warning) from the minute metrics; the 5-minute
   check gives up after 90s/20s/30s and alerts DOWN (t3/traffic).
-- [ ] **R5 (P0) A load test before the post.** *Done when* 3x the expected peak holds with p95 under
+- [ ] **R5 (P0) A load test before the post.** *(Iteration 5: re-run with fakes that enforce Resend's 10/s and Whop's 429s; the code now paces Resend at 8/s and answers Whop's 429 as Busy.)* *Done when* 3x the expected peak holds with p95 under
   1s and no 5xx. 2026-12-15 on the soak copy (same build 9974d23, same container size, its own
   Neon database): 150 players ripping and 400 visitors for 10 minutes, 83,798 requests (137/s),
   7,963 rips (~13/s), 0 5xx, 0 503s, writes p95 359 ms, reads p95 under 200 ms, ledger checks out.

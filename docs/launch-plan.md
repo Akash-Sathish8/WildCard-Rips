@@ -223,7 +223,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **S3 (P1) The lockout is keyed by email and IP**, so nobody can lock out someone else's
   account for 24 hours (D7).
 - [ ] **S4 (P2) `/ops/*` behind Cloudflare Access** as well as the shared secret.
-- [ ] **S5 (P2) Apple sign-in trusts only verified emails**, like Google.
+- [x] **S5 (P2) Apple sign-in trusts only verified emails**, like Google. *(Iteration 7: and joins an existing account only for Apple's own addresses, iCloud and Hide My Email, as Google only for Gmail and Workspace.)*
 - [ ] **S6 (P2) Sessions extend while in use.**
 - [x] **Iteration 3 (security, 2026-12-15):** wallet quotes are signed with their amount and player; per-player limits on ID checks (20/15 min) and withdrawals (30/15 min); wrong-code lockouts are a warning, not a text; the sign-in email's Resend key fits 256; the Worker limits by the decoded path; a password reset emails the player.
 
@@ -250,7 +250,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   $11 to $14" (76% of pulls) before the long tail (D9).
 - [ ] **W6 (P0) Per-pack link previews** (image, title, price) for iMessage and Instagram (D9). The
   post's link preview is the first impression.
-- [ ] **W7 (P1) An "Open in Safari" banner in in-app browsers** (Instagram, TikTok), before the pay
+- [ ] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
   sheet (D9).
 - [ ] **W8 (P1) Add funds shows the right balance** (D9).
 - [ ] **W9 (P1) Fewer steps to the first rip** (about 13 taps and 8 fields today). Run

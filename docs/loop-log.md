@@ -246,6 +246,51 @@ Both ran while the full e2e suite was running on the same machine, which slowed 
 past its 20 s waits. With nothing else running the new build passed the Android check 3 times in a
 row and the live site 2 of 2. Rule from now on: no e2e or other heavy job during a deploy.
 
+## Deploy note: iterations 3 to 6 are live (2026-12-15, 22:04 ET)
+
+b0fea10 deployed: API 1c18e26e, web 150b2bea. All four browsers passed the sign-in check before and
+after. Health 200, `ops wd:list` empty, no errors or 5xx in the Worker logs. The third web attempt
+before this (8b99d80) was refused by one iPhone page error, "The provided value is non-finite",
+not seen again in ~40 iPhone runs; the check now prints where a page error threw, so the next one
+can be traced.
+
+## Iteration 7: sign-in and sessions (2026-12-15)
+
+A fresh reviewer asked how sign-in, sessions and their edges hold up for a wave of new players,
+many arriving inside Instagram or TikTok. No quick takeover and nothing that stops sign-in on
+Friday. 9 findings; each checked. Fixed (each with a test that fails without it):
+1. Fixed. A browser that doesn't keep the session cookie (cookies blocked, an in-app browser, a
+   Safari change like 2026-12-13) signed in, showed the app for a moment, then went back to Sign in
+   without a word, and nobody heard. Now the sign-in asks /me before the sheet closes: if the
+   session didn't stick, the sheet says "Couldn't keep you signed in. Allow cookies, or open this
+   in Safari or Chrome." and ops get `WEB_SIGNIN_NOT_KEPT` (once a day per browser family).
+2. Fixed (privacy). Forgot password answered later for an address with an account (it waited on
+   the email), or "couldn't send" during a Resend problem, so timing it told whether an address
+   gambles here. Now the answer never waits on the email; a failed send is logged, alerts
+   (`EMAIL_UNAVAILABLE`) and doesn't count toward the five codes.
+3. Fixed (security). Sign in with Apple joined an existing account on any email domain. An Apple
+   ID made with an address someone once controlled (a recycled work address) could open the
+   account its owner made later. Now only for Apple's own addresses (iCloud, Hide My Email), as
+   Google is only for Gmail and Workspace; others are told to sign in the way they did before.
+4. Fixed. Five wrong passwords (each spends a sign-in code) also refused "Forgot password?" for
+   15 minutes: a dead end. Each now has its own five.
+5. Fixed. In read-only mode the Worker refused Sign out, and the app showed signed out anyway: on
+   a shared phone the next person was signed back in. Sign out now goes through in read-only.
+6. Fixed. Threads, LINE and WeChat weren't recognised as in-app browsers: Apple and Google were
+   offered there and fail. Email is offered, as in Instagram and TikTok.
+
+Dropped: Safari capping the cookie at 7 days because the site and the API sit on different IPv6
+prefixes. Both names resolve to the same addresses now.
+
+Carried:
+- No "sign out other devices" and no list of sessions; a password reset ends them all (works for
+  Apple-only accounts too).
+- No email when a new sign-in method (Apple, Google) is added to an account.
+- Apple- or Google-only accounts have only the 6-digit code as a factor (20 guesses a day per
+  address, owner emailed each code); Turnstile (S2) would cut it further.
+
+Checks: lint 0, typecheck 0, API 270, web 180, core 118, db 15, e2e 578 passed (0 failed).
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

@@ -939,22 +939,34 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect((await rowOf(id)).payoutExpectedAt).toEqual(day);
     expect(alerts.map((a) => a.code)).toEqual(['WITHDRAWAL_SENT']);
 
-    // A day past its day and still not there: ops hear once, then daily.
-    const past = (hours: number) => (day.getTime() - Date.now()) / 60_000 + hours * 60;
-    await watchSentPayouts(at(past(25)), payouts, quiet);
-    await watchSentPayouts(at(past(26.1)), payouts, quiet);
+    // Past its first day but inside Whop's window (day to day + 4): on time, nothing said (until
+    // 2026-12-16 a day past the first day counted as late).
+    const end = new Date(day.getTime() + 4 * 86_400_000);
+    const inWindow = (hours: number) => (day.getTime() - Date.now()) / 60_000 + hours * 60;
+    await watchSentPayouts(at(inWindow(25)), payouts, quiet);
+    await watchSentPayouts(at(inWindow(90)), payouts, quiet);
+    expect(alerts.map((a) => a.code)).toEqual(['WITHDRAWAL_SENT']);
+
+    // Past the window's end and still not there: ops hear once, then daily, and a restart (a deploy)
+    // doesn't say it again (until 2026-12-16 each one did).
+    const past = (hours: number) => (end.getTime() - Date.now()) / 60_000 + hours * 60;
+    await watchSentPayouts(at(past(1)), payouts, quiet);
     expect(alerts.map((a) => a.code)).toEqual(['WITHDRAWAL_SENT', 'WITHDRAWALS_LATE']);
     expect(alerts[1]!.message).toContain(id);
     expect(alerts[1]!.message).toContain(payout.id);
-    await watchSentPayouts(at(past(49.2)), payouts, quiet);
+    expect(alerts[1]!.message).toContain(' to ');
+    resetPayoutWatch();
+    await watchSentPayouts(at(past(2.1)), payouts, quiet);
+    expect(alerts.map((a) => a.code)).toEqual(['WITHDRAWAL_SENT', 'WITHDRAWALS_LATE']);
+    await watchSentPayouts(at(past(25.2)), payouts, quiet);
     expect(alerts.map((a) => a.code)).toEqual(['WITHDRAWAL_SENT', 'WITHDRAWALS_LATE', 'WITHDRAWALS_LATE']);
 
     // Whop finishes it: arrived, said once, whether the tick or the webhook sees it first.
     Object.assign(payout, { status: 'completed', status_detail: null, trace_code: '021000020000123' });
-    expect((await watchSentPayouts(at(past(50.3)), payouts, quiet)).arrived).toBe(1);
+    expect((await watchSentPayouts(at(past(26.3)), payouts, quiet)).arrived).toBe(1);
     const arrivedFirst = (await rowOf(id)).payoutArrivedAt;
     expect((await payoutWebhook('payout.updated', payout)).statusCode).toBe(200);
-    expect((await watchSentPayouts(at(past(63)), payouts, quiet)).arrived).toBe(0);
+    expect((await watchSentPayouts(at(past(39)), payouts, quiet)).arrived).toBe(0);
     expect((await rowOf(id)).payoutArrivedAt).toEqual(arrivedFirst);
     expect(alerts.map((a) => a.code)).toEqual(['WITHDRAWAL_SENT', 'WITHDRAWALS_LATE', 'WITHDRAWALS_LATE', 'WITHDRAWAL_ARRIVED']);
     expect(alerts[3]!.message).toContain('021000020000123');

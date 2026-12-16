@@ -975,3 +975,18 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
 - Deposits from inside Instagram (iPhone) and TikTok (Android): one real $10 card deposit each,
   then check the Whop payment and the wallet (iteration 19; not proven live).
 - Decided 2026-12-16: Add funds keeps starting at $100.
+
+## 2026-12-16 afternoon: alerts and cost
+
+- WITHDRAWALS_LATE was wrong twice. It counted a payout late a day after the first day of Whop's
+  window (Robby's $12.90: Whop's window is Dec 15 to Dec 19, so it was on time), and the "told
+  already" memory lived in the container, so every deploy or restart emailed it again. Now late
+  means past the window's end, and reminders are kept in Postgres (alert_reminders, migration 0009;
+  apps/api/src/reminders.ts): once a day across restarts and containers, and due at once if the
+  email didn't go out. Test fails without it. Other in-memory alert memories (payouts.ts unpaidTold
+  and heldInSubTold, payout-watch returnStuckTold, kyc, deposit-watch) can move to the same helper.
+- The soak (load-test) API ran its keep-warm cron, a 2 vCPU / 8 GiB container all day (~$50 of the
+  ~$105/month). Cron cleared live and in wrangler.jsonc; it now sleeps an hour after use.
+- CI pulls Postgres from public.ecr.aws (Docker Hub 429s failed two runs and blocked a deploy).
+- Needs Akash: the wallet shows Whop's first day ("expected Tue, Dec 15"). Showing the window's end
+  ("by Sat, Dec 19") would stop on-time transfers looking late to players.

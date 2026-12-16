@@ -64,6 +64,13 @@
       "when": 1797380925235,
       "tag": "0008_clearing_and_payout_wait",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797458309412,
+      "tag": "0009_alert_reminders",
+      "breakpoints": true
     }
   ]
 }

@@ -26,6 +26,7 @@ import { schema } from '@rip/db';
 import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
 import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
+import { forgetReminders, reminderDue } from './reminders';
 
 /** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
 const UNTRACKED = 'untracked';
@@ -40,11 +41,16 @@ const ARRIVED_EVERY_MS = 12 * 60 * 60_000;
 /** Payouts asked about per tick (the longest unasked first). */
 const PER_TICK = 50;
 
-/** A payout this far past the day the player was told is late, as is one the provider never dated after this long. */
+/**
+ * Late: past the end of the provider's arrival window (Whop gives a first day and a last, e.g. Dec 15
+ * to Dec 19 for a bank transfer). Given only a day, a day past it; never dated, this long after sending.
+ * Until 2026-12-16 a day past the window's first day counted, and ops heard "late" about payouts on time.
+ */
 const LATE_AFTER_EXPECTED_MS = 24 * 60 * 60_000;
 const LATE_UNDATED_MS = 7 * 24 * 60 * 60_000;
+/** Told again daily while it stays late; which were told is kept in Postgres (reminders.ts), so a restart doesn't repeat it. */
 const LATE_REMIND_EVERY_MS = 24 * 60 * 60_000;
-const lateTold = new Map<string, number>();
+const lateKey = (withdrawalId: string) => `withdrawal_late:${withdrawalId}`;
 const unknownTold = new Set<string>();
 /** A bounced payout whose money isn't back from the sub-account yet tells ops again this often. */
 const RETURN_STUCK_EVERY_MS = 6 * 60 * 60_000;
@@ -180,7 +186,7 @@ export async function applyPayoutState(
       await record();
       return 'unchanged';
     }
-    lateTold.delete(w.id);
+    await forgetReminders(ctx.db, [lateKey(w.id)]);
     await ctx.alerts.send({
       severity: 'info',
       code: 'WITHDRAWAL_ARRIVED',
@@ -285,7 +291,8 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
       if (outcome === 'arrived') report.arrived++;
       if (outcome === 'on_its_way' || outcome === 'unknown') {
         const expectedAt = state.expectedAt ?? w.payoutExpectedAt;
-        const lateAt = expectedAt ? expectedAt.getTime() + LATE_AFTER_EXPECTED_MS : (w.decidedAt ?? w.createdAt).getTime() + LATE_UNDATED_MS;
+        const expectedBy = state.expectedBy ?? w.payoutExpectedBy;
+        const lateAt = expectedBy ? expectedBy.getTime() : expectedAt ? expectedAt.getTime() + LATE_AFTER_EXPECTED_MS : (w.decidedAt ?? w.createdAt).getTime() + LATE_UNDATED_MS;
         if (state.delayed || now.getTime() > lateAt) late.push({ w, state });
       }
     } catch (err) {
@@ -305,31 +312,45 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
       }),
     ).catch((err: unknown) => log.error({ err }, 'could not tell ops the payout watch is failing'));
   }
-  await tellOpsAboutLatePayouts(ctx, payouts.name, late).catch((err: unknown) => log.error({ err }, 'could not tell ops about late payouts'));
+  await tellOpsAboutLatePayouts(ctx, payouts.name, late, log).catch((err: unknown) => log.error({ err }, 'could not tell ops about late payouts'));
   return report;
 }
 
 /** One email for every sent payout past its day: when a new one joins the list, and daily while any is on it. */
-async function tellOpsAboutLatePayouts(ctx: CoreContext, provider: string, late: { w: WithdrawalRow; state: PayoutState }[]): Promise<void> {
-  const now = ctx.now().getTime();
-  if (!late.some(({ w }) => now - (lateTold.get(w.id) ?? Number.NEGATIVE_INFINITY) >= LATE_REMIND_EVERY_MS)) return;
-  for (const { w } of late) lateTold.set(w.id, now);
+async function tellOpsAboutLatePayouts(
+  ctx: CoreContext,
+  provider: string,
+  late: { w: WithdrawalRow; state: PayoutState }[],
+  log: { error: (obj: object, msg: string) => void },
+): Promise<void> {
+  if (!late.length) return;
+  const now = ctx.now();
+  const told: string[] = [];
+  for (const { w } of late) {
+    if (await reminderDue(ctx.db, lateKey(w.id), now, LATE_REMIND_EVERY_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the late-payout reminder; telling ops anyway'))) told.push(lateKey(w.id));
+  }
+  if (!told.length) return;
   const line = ({ w, state }: (typeof late)[number]) => {
     const expectedAt = state.expectedAt ?? w.payoutExpectedAt;
-    return `${w.id} (${formatUsd(w.amountCents)}, ${provider} payout ${state.reference}, "${state.status}"${state.delayed ? `, ${provider} says delayed` : ''}): ${expectedAt ? `expected ${day(expectedAt)}` : `sent ${day(w.decidedAt ?? w.createdAt)} with no arrival date`}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`;
+    const expectedBy = state.expectedBy ?? w.payoutExpectedBy;
+    const when = expectedBy ? `expected ${expectedAt ? `${day(expectedAt)} to ` : 'by '}${day(expectedBy)}` : expectedAt ? `expected ${day(expectedAt)}` : `sent ${day(w.decidedAt ?? w.createdAt)} with no arrival date`;
+    return `${w.id} (${formatUsd(w.amountCents)}, ${provider} payout ${state.reference}, "${state.status}"${state.delayed ? `, ${provider} says delayed` : ''}): ${when}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`;
   };
-  await ctx.alerts.send({
+  await Promise.resolve(ctx.alerts.send({
     severity: 'warning',
     code: 'WITHDRAWALS_LATE',
     message: late.length === 1 ? `A sent withdrawal has not arrived: ${line(late[0]!)}. Check it at ${provider}.` : `${late.length} sent withdrawals have not arrived. ${late.map(line).join('. ')}. Check them at ${provider}.`,
-    data: { withdrawals: late.map(({ w, state }) => ({ withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, expectedAt: (state.expectedAt ?? w.payoutExpectedAt)?.toISOString() ?? null, traceCode: state.traceCode })) },
+    data: { withdrawals: late.map(({ w, state }) => ({ withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, expectedAt: (state.expectedAt ?? w.payoutExpectedAt)?.toISOString() ?? null, expectedBy: (state.expectedBy ?? w.payoutExpectedBy)?.toISOString() ?? null, traceCode: state.traceCode })) },
+  })).catch(async (err: unknown) => {
+    // Not sent: due again on the next tick, not in a day.
+    await forgetReminders(ctx.db, told, now).catch(() => undefined);
+    throw err;
   });
 }
 
 /** Tests: forget what ops were told. */
 export function resetPayoutWatch(): void {
   failingTicks = 0;
-  lateTold.clear();
   unknownTold.clear();
   returnStuckTold.clear();
   returnWaitingSince.clear();

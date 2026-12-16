@@ -1013,6 +1013,15 @@ export const featureFlagUsers = pgTable(
   (t) => [primaryKey({ columns: [t.flag, t.userId] }), index('feature_flag_users_user_idx').on(t.userId)],
 );
 
+/**
+ * When ops were last emailed about something that lasts (a late payout): kept here, not in memory,
+ * so a deploy or restart doesn't email it again, and every container sees the same (apps/api/src/reminders.ts).
+ */
+export const alertReminders = pgTable('alert_reminders', {
+  key: text('key').primaryKey(),
+  toldAt: ts('told_at').notNull(),
+});
+
 /** Runtime-editable policy values (JSON), so policy changes need no deploy. */
 export const settings = pgTable('settings', {
   key: text('key').primaryKey(),

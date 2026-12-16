@@ -73,7 +73,12 @@ async function check({ name, type, context, login }) {
     }
     const page = await ctx.newPage();
     let signedIn = false;
-    page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+    // Where it threw, too: a message alone ("The provided value is non-finite", iPhone, once in
+    // ~40 runs on 2026-12-15) can't be traced afterwards.
+    page.on('pageerror', (e) => {
+      const at = (e.stack ?? '').split('\n').filter((l) => l.includes('/')).slice(0, 4).map((l) => l.trim().slice(0, 160));
+      problems.push(`page error on ${new URL(page.url()).pathname}: ${e.message}${at.length ? `\n      ${at.join('\n      ')}` : ''}`);
+    });
     page.on('console', (m) => {
       if (m.type() === 'error' && /Content Security Policy|Refused to/i.test(m.text())) problems.push(`blocked: ${m.text().slice(0, 200)}`);
     });

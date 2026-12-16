@@ -1,0 +1,74 @@
+/**
+ * tools/deploy/web.sh, run for real with wrangler, curl, node and the checks stubbed: once the new
+ * version is live, any check that fails puts the version before back up. Before 2026-12-16 only
+ * the sign-in check did; a failed redirect deploy, a site that never answered 200 or the wrong
+ * security headers left the new version live and the script just stopped.
+ */
+import { execFileSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+
+const webSh = fileURLToPath(new URL('../../../tools/deploy/web.sh', import.meta.url));
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+type Fail = 'none' | 'redirect' | 'up' | 'headers' | 'signin';
+
+function deploy(fail: Fail): { code: number; log: string } {
+  const root = mkdtempSync(join(tmpdir(), 'web-sh-'));
+  dirs.push(root);
+  const log = join(root, 'calls.log');
+  const file = (path: string, text: string, exec = false) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), text);
+    if (exec) chmodSync(join(root, path), 0o755);
+  };
+  mkdirSync(join(root, 'tools/deploy'), { recursive: true });
+  copyFileSync(webSh, join(root, 'tools/deploy/web.sh'));
+  file('tools/deploy/guard.sh', 'deploy_guard() { :; }\n');
+  file(
+    'tools/deploy/signin-check.sh',
+    'signin_check_build() { :; }\nsignin_check_live() { echo signin-live >> "$CALLS"; [ "$FAIL" != signin ]; }\n',
+  );
+  mkdirSync(join(root, 'apps/web/deploy/redirect'), { recursive: true });
+  file('home/.config/wildcard/prod.env', 'VITE_MAPKIT_TOKEN=test\n');
+  const stub = (name: string, body: string) => file(`bin/${name}`, `#!/bin/bash\n${body}\n`, true);
+  stub('pnpm', 'echo "pnpm $*" >> "$CALLS"');
+  stub('npx', 'echo "npx $(basename "$PWD") $*" >> "$CALLS"; [ "$FAIL" = redirect ] && [ "$(basename "$PWD")" = redirect ] && exit 1; exit 0');
+  stub('curl', '[ "$FAIL" = up ] && echo 503 || echo 200');
+  stub('node', 'echo "node $*" >> "$CALLS"; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; exit 0');
+  stub('git', 'echo abc1234');
+  stub('sleep', ':');
+  let code = 0;
+  try {
+    execFileSync('bash', [join(root, 'tools/deploy/web.sh')], {
+      env: { PATH: `${join(root, 'bin')}:/usr/bin:/bin`, HOME: join(root, 'home'), CALLS: log, FAIL: fail },
+      stdio: 'pipe',
+    });
+  } catch (err) {
+    code = (err as { status: number }).status;
+  }
+  return { code, log: readFileSync(log, 'utf8') };
+}
+
+describe('the web deploy', () => {
+  it('leaves a deploy that passes every check live', () => {
+    const { code, log } = deploy('none');
+    expect(code).toBe(0);
+    expect(log).toContain('npx deploy -y wrangler@4.156.0 deploy');
+    expect(log).not.toContain('rollback');
+  });
+
+  it.each(['redirect', 'up', 'headers', 'signin'] as const)('rolls back when the %s check fails after the deploy', (fail) => {
+    const { code, log } = deploy(fail);
+    expect(code).toBe(1);
+    expect(log).toMatch(/npx deploy -y wrangler@4\.156\.0 rollback -y/);
+    // And checks that people can sign in on the version put back.
+    expect(log.split('\n').filter((l) => l === 'signin-live').length).toBeGreaterThanOrEqual(1);
+  });
+});

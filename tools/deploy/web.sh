@@ -12,8 +12,10 @@
 #
 # The sign-in check (tools/deploy/signin-check.sh) signs in with demo accounts in iPhone Safari, Mac
 # Safari and Chrome against the live API: first on this build through the real worker, and the
-# deploy stops if anyone can't sign in and stay signed in; then on the live site, and the site is
-# rolled back to the version before if it fails there (2026-12-13: Safari signed everyone out).
+# deploy stops if anyone can't sign in and stay signed in; then on the live site. If that or any
+# other check after the deploy fails, the site is rolled back to the version before (2026-12-13:
+# Safari signed everyone out). By hand: cd apps/web/deploy && npx -y wrangler@4.156.0 rollback,
+# then node apps/web/paycheck/live-signin.mjs (the web only; never roll back the API).
 #
 #   tools/deploy/web.sh
 set -euo pipefail
@@ -40,20 +42,25 @@ pnpm --filter @rip/web build
 signin_check_build "$ROOT" || { echo "Refusing to deploy: this build fails the sign-in check (above)." >&2; exit 1; }
 cd apps/web/deploy
 npx -y wrangler@4.156.0 deploy
-# app.ripwildcard.com and www.ripwildcard.com redirect to ripwildcard.com.
-(cd redirect && npx -y wrangler@4.156.0 deploy)
 
-for i in $(seq 1 20); do
-  [ "$(curl -s -o /dev/null -w '%{http_code}' https://ripwildcard.com/)" = 200 ] && { echo "ripwildcard.com is up"; up=1; break; }
-  sleep 3
-done
-[ "${up:-}" = 1 ] || { echo "ripwildcard.com did not answer 200" >&2; exit 1; }
-# What players get must be what the pay check passed under.
-node "$ROOT/apps/web/paycheck/live-headers.mjs"
-# And people can sign in on it. If not, the version before goes back up at once.
-if ! signin_check_live "$ROOT"; then
-  echo "The live site fails the sign-in check: rolling ripwildcard.com back to the version before." >&2
-  npx -y wrangler@4.156.0 rollback -y --message "sign-in check failed after deploy of $(git -C "$ROOT" rev-parse --short HEAD)"
+# From here the new version is live: if anything below fails, the version before goes back up.
+live_ok() {
+  # app.ripwildcard.com and www.ripwildcard.com redirect to ripwildcard.com.
+  (cd redirect && npx -y wrangler@4.156.0 deploy) || { echo "The redirect deploy failed." >&2; return 1; }
+  local up=""
+  for _ in $(seq 1 20); do
+    [ "$(curl -s -o /dev/null -w '%{http_code}' https://ripwildcard.com/)" = 200 ] && { echo "ripwildcard.com is up"; up=1; break; }
+    sleep 3
+  done
+  [ "$up" = 1 ] || { echo "ripwildcard.com did not answer 200." >&2; return 1; }
+  # What players get must be what the pay check passed under.
+  node "$ROOT/apps/web/paycheck/live-headers.mjs" || { echo "The live site's headers are not the ones the pay check passed." >&2; return 1; }
+  # And people can sign in on it.
+  signin_check_live "$ROOT" || { echo "The live site fails the sign-in check." >&2; return 1; }
+}
+if ! live_ok; then
+  echo "Rolling ripwildcard.com back to the version before." >&2
+  npx -y wrangler@4.156.0 rollback -y --message "post-deploy check failed after deploy of $(git -C "$ROOT" rev-parse --short HEAD)"
   signin_check_live "$ROOT" && echo "Rolled back; sign-in works again. Fix and redeploy." >&2 \
     || echo "Rolled back, and sign-in STILL fails: look now (API? Whop? Cloudflare?)." >&2
   exit 1

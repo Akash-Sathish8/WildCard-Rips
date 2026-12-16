@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EDGE_FRESH_SECONDS, EDGE_KEEP_SECONDS, EDGE_RESCUE_SECONDS, REFRESH_EVERY_MS, RefreshGate, edgeCopyState } from '../deploy/src/edge-cache';
+import { EDGE_FRESH_SECONDS, EDGE_KEEP_SECONDS, EDGE_RESCUE_SECONDS, EDGE_RESCUE_WAIT_MS, REFRESH_EVERY_MS, RefreshGate, answerWithin, edgeCopyState } from '../deploy/src/edge-cache';
 
 describe('the edge copy of a signed-out catalog answer', () => {
   const stored = 1_800_000_000_000;
@@ -42,5 +42,13 @@ describe('the edge copy of a signed-out catalog answer', () => {
   it('is kept longer than it is fresh, but not for long', () => {
     expect(EDGE_KEEP_SECONDS).toBeGreaterThan(EDGE_FRESH_SECONDS);
     expect(EDGE_KEEP_SECONDS).toBeLessThanOrEqual(60);
+  });
+
+  it('a visitor with a rescue copy waits a few seconds for the API, not its whole start', async () => {
+    expect(EDGE_RESCUE_WAIT_MS).toBeLessThanOrEqual(3000);
+    const starting = new Promise<string>((resolve) => setTimeout(() => resolve('late'), 200));
+    expect(await answerWithin(starting, 20)).toBeNull();
+    expect(await answerWithin(Promise.resolve('now'), 20)).toBe('now');
+    await expect(answerWithin(Promise.reject(new Error('down')), 20)).rejects.toThrow('down');
   });
 });

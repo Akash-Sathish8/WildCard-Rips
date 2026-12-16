@@ -16,7 +16,7 @@
 import { type Mode, parseMode, refusedInMode } from './modes';
 import { isSignedOutMe, signedOutMe } from './signed-out';
 import { DurableObject } from 'cloudflare:workers';
-import { EDGE_RESCUE_SECONDS, RefreshGate, STORED_AT_HEADER, edgeCopyState } from './edge-cache';
+import { EDGE_RESCUE_SECONDS, EDGE_RESCUE_WAIT_MS, RefreshGate, STORED_AT_HEADER, answerWithin, edgeCopyState } from './edge-cache';
 import { HEALTH_DEADLINE_MS, JOBS_DEADLINE_MS, SITE_DEADLINE_MS, within } from './deadline';
 import { limitKindFor, routedPath } from './limits';
 import { Readiness } from './readiness';
@@ -306,14 +306,21 @@ async function cachedCatalog(request: Request, env: Env, key: Request, ctx: Exec
     }
     return serve(hit, state === 'fresh' ? 'HIT' : 'STALE');
   }
-  let res: Response;
+  let res: Response | null;
+  const asked = refresh();
   try {
-    res = await refresh();
+    res = hit ? await answerWithin(asked, EDGE_RESCUE_WAIT_MS) : await asked;
   } catch (err) {
     // The API can't be reached at all: an old copy beats an error page.
     if (hit) return serve(hit, 'RESCUE');
     throw err;
   }
+  if (res === null && hit) {
+    // The API is slow (starting after a deploy, or busy): the old copy now, the new one when it comes.
+    ctx.waitUntil(asked.then((r) => r.body?.cancel()).catch(() => undefined));
+    return serve(hit, 'RESCUE');
+  }
+  if (!res) throw new Error('no answer from the API');
   if (res.status !== 200) {
     if (hit && res.status >= 500) {
       await res.body?.cancel();

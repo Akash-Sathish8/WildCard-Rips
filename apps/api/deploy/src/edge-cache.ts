@@ -8,7 +8,7 @@
  * every first open of a pack page was a miss). Now only a page nobody asked for in a minute waits.
  *
  * Under load (EDGE_RESCUE_SECONDS, RefreshGate): one refresh per copy at a time, and when the API
- * fails a copy up to 10 minutes old is served instead of an error.
+ * fails, or hasn't answered in 3 s, a copy up to 10 minutes old is served instead of an error.
  *
  * A visitor, or a signed-in player whose catalog is the shared one (GET /me catalogShared: the web
  * asks for it without the cookie since 2026-12-15), can see a price or odds up to a minute old.
@@ -26,6 +26,26 @@ export const EDGE_KEEP_SECONDS = 60;
  * it recovers is checked against the live price and odds as always.
  */
 export const EDGE_RESCUE_SECONDS = 600;
+/**
+ * How long a visitor with a rescue copy waits on the API before getting the copy. An API that is
+ * starting (after a deploy or a restart: migrations, then listening, tens of seconds) doesn't fail,
+ * it just doesn't answer yet; without this the visitor stared at a blank page the whole time.
+ * The API's answer still replaces the copy when it comes.
+ */
+export const EDGE_RESCUE_WAIT_MS = 3000;
+
+/** `answer`, or `null` if it hasn't settled within `ms`. A failure within `ms` is thrown. */
+export async function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** When the copy was stored (ms since the epoch), on the stored response. */
 export const STORED_AT_HEADER = 'x-edge-stored-at';
 

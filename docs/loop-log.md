@@ -505,6 +505,41 @@ only allows one).
 
 Checks: lint 0, typecheck 0, API 273, web 193, core 118, db 15, e2e 590 passed (0 failed).
 
+## Deploy note: iteration 12 is live (2026-12-16, 02:58 ET)
+
+3315c3b: API 9bb46ad9, web 40cb39f3. Pay check passed; sign-in passed on iPhone Safari, Mac
+Safari, Android Chrome and Desktop Chrome, on the build and live. After: health, ready, packs,
+site 200; signed-out /me 401 at the edge; /privacy dated December 16 and /support says 1 to 5
+business days; ops wd:list empty; Workers logs: 0 errors, 0 5xx in the 30 minutes after.
+
+## Iteration 13: deploy and rollback safety (2026-12-16)
+
+A fresh reviewer read the deploy scripts, the guard, the Worker's container start and stop, the
+edge copies and the maintenance switch. 8 findings; each checked against the code. Fixed now, each
+with a test that fails without it:
+1. Fixed. tools/deploy/web.sh rolled the site back only when the live sign-in check failed. A
+   failed redirect deploy, a site that never answered 200, or live security headers that differ
+   from what the pay check passed (the 2026-12-11 Google Pay failure) stopped the script with the
+   new version still live. Every check after the deploy now rolls back, then re-checks sign-in on
+   the version put back (apps/web/test/deploy-rollback.test.ts runs web.sh with stubbed tools;
+   3 of its cases fail on the old script).
+2. Fixed. During an API restart (every API deploy; migrations, then listening), a visitor whose
+   edge copy of a catalog page was over a minute old waited for the whole start: a blank page
+   for tens of seconds. The edge now waits 3 s, then serves the copy (up to 10 minutes old) and
+   lets the API's answer replace it when it comes. Nothing can be bought from a copy; purchases
+   are checked against live prices as always.
+3. Documented. The manual web rollback (web only, never the API) is in web.sh's header.
+
+Checked and left:
+- The maintenance switch blocks /ops/run in readonly and closed. Deliberate: readonly held every
+  write during the database move, and an ops write then would have been lost.
+- No check that every secret is set before an API deploy; a branch override that is all or
+  nothing; the old container is destroyed rather than asked to stop (in-flight writes are
+  transactions, payouts are claimed and idempotent); /health/ready doesn't report the version.
+  Real but small, and none harms a player before Friday. After launch.
+
+Checks: see the commit.
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

@@ -200,6 +200,52 @@ a money transaction, withdrawals survive a restart mid-send, in-memory maps are 
 
 Checks: lint 0, typecheck 0, API 262, web 178, core 118, db 12, e2e 574 passed (0 failed). Commit 9f4c9e9.
 
+
+## Iteration 6: data integrity and the ledger (2026-12-15)
+
+A fresh reviewer asked whether money or items can be created, lost, counted twice or stuck. The
+ledger's own rules hold, enforced by the database: every transaction balances (checked at commit),
+balances move only by trigger, entries can't be edited, no player goes below zero, money is integer
+cents, and one item can't have two live pulls. 8 findings; each checked. Fixed (each with a test that
+fails without it):
+1. Fixed (money). Whop retries a missed `payment.succeeded` for days, and the event carries the
+   payment as it was when paid. If the first delivery was missed (a deploy) and ops refunded the
+   player meanwhile, the retry credited the deposit too: the player kept both. Now Whop is asked
+   whether any of the payment was refunded before it is credited; if so the deposit is closed, ops
+   get one critical alert (`DEPOSIT_REFUNDED_BEFORE_CREDIT`), and later retries are quiet.
+2. Fixed (money). The 48-hour wait on a replaced bank or Venmo could be skipped: the change time was
+   written after the destination, and withdrawals read it from the session's copy. A withdrawal in
+   between paid the new destination at once. Now the time is written first (put back if saving
+   fails), and withdrawals read it from the database after the destination.
+
+Carried:
+- The daily ledger check only checks the ledger against itself: no cross-check that pending
+  withdrawals equal requested ones, each credited deposit has one posting, a sold pull has its
+  buyback posting, or that the books match Whop's balance.
+- A ledger key reused with different lines replays the old posting silently. Not changed: the
+  dispute path relies on a replay with nothing left to reverse, so a strict check would make Whop's
+  redeliveries fail.
+- M9 (`ops deposit:restore`): a won dispute leaves the deposit reversed and the player on hold, with
+  no command to undo it. Hand SQL until then.
+- Demo play money posts to the same house accounts as real money (tagged `demo` only); turning
+  `demo_account` off makes a play balance ordinary (the ID check still guards withdrawal).
+- M19: sold-back items sit in inventory at the offer price and in no pool; inventory and profit
+  will read high from day one.
+- M16: a partial refund reverses Whop's amount including tax against a deposit credited without it.
+- Deleting an account with money still clearing says "withdraw first" for money that can't go yet
+  (it waits; nothing is lost).
+
+Checks: lint 0, typecheck 0, API 264, web 178, core 118, db 15, e2e 574 passed (0 failed). Commit cb6f77d.
+
+## Deploy note: iterations 3 and 4 (2026-12-15 evening)
+
+The API for 8b99d80 went live (version 83c6ef4a; health 200, `ops wd:list` empty, no errors or 5xx
+in the Worker logs). The web deploy went out, failed the after-deploy sign-in check on Android
+Chrome, and rolled itself back; the retry was stopped by the before-deploy check, again on Android.
+Both ran while the full e2e suite was running on the same machine, which slowed the emulated Pixel
+past its 20 s waits. With nothing else running the new build passed the Android check 3 times in a
+row and the live site 2 of 2. Rule from now on: no e2e or other heavy job during a deploy.
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

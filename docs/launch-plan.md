@@ -138,7 +138,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   on more than one account. *Done when* tested; the copy says when it will be available.
 - [x] **M8 (P0) Bump `TERMS_VERSION`** *(Iteration 2: now 2026-12-13, the date on terms.html, which already says a withdrawal can wait while recent payments settle.)* so players accept the Dec 13 terms (D11). *Done when* an old
   account is asked to accept on its next visit.
-- [ ] **M9 (P1) `ops deposit:credit` and `ops deposit:restore`** (D11): credit a payment Whop took
+- [ ] **M9 (P1) `ops deposit:credit` and `ops deposit:restore`** *(Iteration 6: still open; a won dispute leaves the deposit reversed and the player on hold, hand SQL until then. A refund before a late credit is now caught: `DEPOSIT_REFUNDED_BEFORE_CREDIT`.)* (D11): credit a payment Whop took
   that we never credited, and undo a wrong reversal. *Done when* both are tested and in the runbook.
 - [x] **M10 (P1) The one-at-a-time withdrawal check runs inside the transaction** *(Iteration 2, tested with two parallel requests.)* (D11). *Done when* a
   test with two parallel requests makes exactly one withdrawal.

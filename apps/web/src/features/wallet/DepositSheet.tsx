@@ -11,7 +11,8 @@ import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { useApp } from '../../app/model';
 import { payingNow } from '../../app/problems';
-import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, type Cents } from '../../lib/money';
+import { waitForCredit as waitForDepositCredit } from '../../lib/creditWait';
+import { MAX_DEPOSIT, MIN_DEPOSIT, cents, formatMoney, formatMoneyCompact, parseMoney, payLabel, type Cents } from '../../lib/money';
 import { savePendingDeposit, saveResumeToken } from './pendingDeposit';
 import { IdentityDetailsSheet } from './IdentityDetailsSheet';
 import { missingDetails, type IdentityDetail } from './identityDetails';
@@ -195,23 +196,27 @@ function DepositBody({
     onClose();
   };
 
-  /** Nothing left to pay on this deposit (paid on an earlier try): wait up to ~20 s for the credit. */
+  /** Nothing left to pay on this deposit (wallet authorized, or an earlier try paid it): wait up to ~20 s for the credit. */
   const waitForCredit = async (id: string) => {
     setWorking(true);
-    for (let attempt = 0; attempt < 20; attempt++) {
-      if (!alive.current) return;
-      if (attempt > 0) await new Promise((r) => setTimeout(r, 1000));
-      const res = await api.depositStatus(id).catch(() => null);
-      if (!res) continue;
-      if (res.deposit.status === 'succeeded') return finish(cents(res.balanceCents));
-      if (res.deposit.status === 'failed') {
-        key.current = newIdempotencyKey('deposit');
-        return fail(FAILED);
-      }
+    const out = await waitForDepositCredit({
+      here: () => alive.current,
+      status: async () => {
+        const res = await api.depositStatus(id).catch(() => null);
+        return res ? { status: res.deposit.status, balanceCents: res.balanceCents } : null;
+      },
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    });
+    if (out.kind === 'succeeded') return finish(cents(out.balanceCents));
+    if (out.kind === 'failed') {
+      key.current = newIdempotencyKey('deposit');
+      return fail(FAILED);
     }
+    // Closed mid-wait, or slow: the app keeps watching, so the balance updates without a reload.
+    app.watchDeposit(id);
+    if (out.kind === 'left') return;
     setWorking(false);
     setPaidAwaitingCredit(true);
-    app.watchDeposit(id);
   };
 
   const submit = async () => {
@@ -395,13 +400,19 @@ function DepositBody({
         <div className="sheet-cta">
           {paidAwaitingCredit ? (
             <>
-              <p className="ios-sheet-note">Processing. Your balance updates when the payment clears.</p>
+              <p className="ios-sheet-note">Processing. Your balance updates in a minute or two.</p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
               </PrimaryButton>
             </>
           ) : (
             <>
+              {/* Apple Pay / Google Pay authorized: its button is greyed out while the payment goes through. */}
+              {working && walletShown && (
+                <p className="ios-sheet-note" role="status">
+                  Adding your funds…
+                </p>
+              )}
               {amountAllowed && walletPay && (
                 <Suspense fallback={null}>
                   <WalletPay
@@ -425,7 +436,7 @@ function DepositBody({
                 </SecondaryButton>
               ) : (
                 <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
-                  {fixedAmount !== undefined ? `Pay ${formatMoney(amount)}` : amountAllowed ? `Add ${formatMoney(amount)}` : 'Add funds'}
+                  {fixedAmount !== undefined ? payLabel(amount, tax) : amountAllowed ? `Add ${formatMoney(amount)}` : 'Add funds'}
                 </PrimaryButton>
               )}
             </>

@@ -338,6 +338,9 @@ button.ig-row:active:not(:disabled) {
 /* Whop's checkout in the Add funds sheet (its frame sizes itself). */
 .deposit-checkout {
   min-height: 420px;
+  /* The large sheet has no bottom padding, and Whop's Pay button ends this step (no .sheet-cta):
+     keep it off the home indicator, where a swipe switches apps. */
+  padding-bottom: max(16px, var(--safe-bottom));
 }
 .deposit-checkout-loading {
   display: grid;

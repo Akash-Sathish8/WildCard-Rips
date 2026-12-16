@@ -12,6 +12,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { createUser, deposit, ripPack, signIn } from './support/backend';
+import { API_PORT } from './env';
 import { gate, openEmailSignIn } from './support/ui';
 
 /** The $25 Jack (For Him): cheap, and its pool stays in band after a few pulls. */
@@ -105,6 +106,17 @@ test('an unknown pack says so and offers the packs', async ({ page }) => {
   await expect(page.getByText(/shelf any more/)).toHaveCount(0);
   await page.getByRole('link', { name: 'See packs' }).click();
   await expect(page).toHaveURL(/\/packs$/);
+});
+
+test("a pack link opened where nothing is on sale says so, not that the pack doesn't exist", async ({ page }) => {
+  // A state we don't serve gets an empty catalog (the creator's link still lands here).
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/packs',
+    (route) => route.fulfill({ json: { packs: [], categories: [] } }),
+  );
+  await page.goto(`/packs/${JACK.slug}`);
+  await expect(page.getByRole('heading', { name: 'No packs in your area yet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pack not found' })).toHaveCount(0);
 });
 
 test('an unknown address says so instead of turning into Packs', async ({ page }) => {

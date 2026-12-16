@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { User } from '../src/api/types';
 import { birthdayDigits, birthdayIso, formatBirthday, isAdultBirthday, latestAdultBirthday, missingDetails } from '../src/features/wallet/identityDetails';
-import { checkoutOutcome, clearResumeToken, markResumeCredited, resumeAllowed, saveResumeToken } from '../src/features/wallet/pendingDeposit';
+import { checkoutOutcome, clearResumeToken, markResumeCredited, resumeAllowed, retryPath, saveResumeToken } from '../src/features/wallet/pendingDeposit';
 
 describe('ID check details', () => {
   const user = (over: Partial<User>): User =>
@@ -80,5 +80,15 @@ describe('birthday field', () => {
     expect(formatBirthday('04121990')).toBe('04 / 12 / 1990');
     expect(birthdayIso('0412199')).toBe('');
     expect(birthdayIso('04121990')).toBe('1990-04-12');
+  });
+});
+
+describe('Try again after a declined checkout', () => {
+  it("reopens the pack's pay sheet when the player was paying for a pack", () => {
+    expect(retryPath('/packs/mystery-box?resume=open')).toBe('/packs/mystery-box?sheet=pay');
+  });
+  it('reopens Add funds otherwise', () => {
+    expect(retryPath('/wallet')).toBe('/wallet?sheet=deposit');
+    expect(retryPath('/collection')).toBe('/wallet?sheet=deposit');
   });
 });

@@ -18,7 +18,7 @@ import { BankIcon, VenmoIcon } from './icons';
 import { linkWithPlaid } from './plaid';
 import { openHosted } from './ui';
 import type { BankDetails, PayoutAccount, PayoutOption, WithdrawalQuote } from '../../api/types';
-import { destinationWait, validRoutingNumber, withdrawalExpected } from '../../lib/withdrawals';
+import { destinationWait, validRoutingNumber, venmoHint, withdrawalExpected } from '../../lib/withdrawals';
 import './wallet.css';
 
 
@@ -500,9 +500,9 @@ function VenmoForm({ onCancel, onSignIn, onSaved }: { onCancel: () => void; onSi
             setError(null);
           }}
         />
-        {error ? (
+        {error || venmoHint(handle) ? (
           <p className="ios-sheet-error" role="alert">
-            {error}
+            {error ?? venmoHint(handle)}
           </p>
         ) : (
           <p className="ios-sheet-note">The one on your Venmo account. Fee 5% + $2.50.</p>

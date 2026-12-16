@@ -204,3 +204,26 @@ test("a browser that doesn't keep the session cookie: told on the sheet, and ops
   await expect.poll(() => reports).toContainEqual(expect.objectContaining({ kind: 'signin', step: 'not_kept' }));
   await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeAttached();
 });
+
+test('a code that never arrived: Send a new code, without typing everything again', async ({ page }) => {
+  const user = createUser({ tag: 'resend', password: true });
+  await page.goto('/');
+  await expectPacks(page);
+  await openEmailSignIn(page);
+  const first = await submitEmailAndPassword(page, user.email, OLD_PASSWORD);
+  expect(first.status()).toBe(200);
+  const sheet = gate(page);
+  await expect(sheet.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  const field = sheet.getByRole('textbox', { name: '6-digit code' });
+  await field.fill('');
+  const again = page.waitForResponse((r) => r.url().endsWith('/auth/email/start') && r.request().method() === 'POST');
+  await sheet.getByRole('button', { name: 'Send a new code' }).click();
+  const second = await again;
+  expect(second.status()).toBe(200);
+  await expect(sheet.getByRole('button', { name: 'New code sent. Check spam too.' })).toBeDisabled();
+  // The newest code is the one that works.
+  const { devCode } = (await second.json()) as { devCode: string };
+  if ((await field.inputValue()) === '') await field.fill(devCode);
+  else await sheet.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expectSignedIn(page);
+});

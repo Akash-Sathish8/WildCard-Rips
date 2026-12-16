@@ -26,7 +26,7 @@ import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
 import { DepositSheet, type PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
-import { BackChevron, BottleThumb, ErrorState, loadMessage, NotFound, rememberPackFocus } from './shared';
+import { BackChevron, BottleThumb, ErrorState, loadMessage, NoPacks, NotFound, rememberPackFocus } from './shared';
 import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
@@ -218,7 +218,8 @@ export default function PackDetailView() {
           }
         />
       ) : missing ? (
-        <NotFound title="Pack not found" />
+        // Nothing on sale where they are (a state we don't serve): say that, not "not found".
+        packs.data?.packs.length === 0 ? <NoPacks /> : <NotFound title="Pack not found" />
       ) : error ? (
         <ErrorState message={loadMessage(error)} retry={() => void (summary ? detailQuery.refetch() : packs.refetch())} />
       ) : (

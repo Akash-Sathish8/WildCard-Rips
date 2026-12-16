@@ -33,3 +33,11 @@ describe('the medium sheet scale', () => {
     }
   });
 });
+
+describe('the bottom of the screen', () => {
+  it('a large sheet’s last control clears the home indicator: Whop’s checkout too', () => {
+    const wallet = readFileSync(join(src, 'features/wallet/wallet.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.deposit-checkout\s*\{([^}]*)\}/.exec(wallet)?.[1] ?? '';
+    expect(rule).toMatch(/padding-bottom:\s*max\(16px,\s*var\(--safe-bottom\)\)/);
+  });
+});

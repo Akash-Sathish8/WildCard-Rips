@@ -119,3 +119,16 @@ test('a blocked state is refused at Before you rip (REGION_BLOCKED)', async ({ p
   await expect(gate(page)).toBeHidden();
   await expect(page.getByRole('dialog', { name: PACK.name })).toBeVisible();
 });
+
+test("Wallet's Add funds asks for the state and 18+ first, not \"Finish sign-up first\" with no way to", async ({ page, context }) => {
+  const user = createUser({ tag: 'walletgate', onboarded: false });
+  await signIn(context, user);
+  await page.goto('/wallet');
+  await expect(page.getByRole('heading', { level: 1, name: 'Wallet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add funds', exact: true }).click();
+  await expect(gate(page).getByRole('heading', { name: 'Before you rip' })).toBeVisible();
+  await expect(page.getByText('Finish sign-up first.')).toHaveCount(0);
+  // A link straight to Add funds goes the same way.
+  await page.goto('/wallet?sheet=deposit');
+  await expect(gate(page).getByRole('heading', { name: 'Before you rip' })).toBeVisible();
+});

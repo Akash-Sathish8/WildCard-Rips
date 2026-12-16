@@ -11,7 +11,7 @@ import { api } from '../../api/client';
 import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
 import { cents } from '../../lib/money';
-import { checkoutOutcome, clearPendingDeposit, markResumeCredited, readPendingDeposit } from './pendingDeposit';
+import { checkoutOutcome, clearPendingDeposit, markResumeCredited, readPendingDeposit, retryPath } from './pendingDeposit';
 import './wallet.css';
 
 type Phase = { kind: 'checking' } | { kind: 'declined' } | { kind: 'waiting' };
@@ -89,13 +89,13 @@ export default function WalletReturn() {
           <p className="t-headline">That payment didn’t go through.</p>
           <p className="t-subheadline secondary">Try another card.</p>
           <div style={{ height: 8 }} />
-          <PrimaryButton onClick={() => navigate('/wallet?sheet=deposit', { replace: true })}>Try again</PrimaryButton>
+          <PrimaryButton onClick={() => navigate(retryPath(resumeTo), { replace: true })}>Try again</PrimaryButton>
           <SecondaryButton onClick={() => navigate(resumeTo, { replace: true })}>Not now</SecondaryButton>
         </div>
       ) : (
         <div aria-live="polite">
           <p className="t-headline">Processing.</p>
-          <p className="t-subheadline secondary">Your balance updates when the payment clears.</p>
+          <p className="t-subheadline secondary">Your balance updates in a minute or two.</p>
           <div style={{ height: 8 }} />
           <PrimaryButton onClick={() => navigate(resumeTo, { replace: true })}>Done</PrimaryButton>
         </div>

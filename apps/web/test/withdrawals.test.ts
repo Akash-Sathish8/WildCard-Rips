@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Withdrawal } from '../src/api/types';
-import { destinationWait, nothingToWithdraw, validRoutingNumber, withdrawNote, withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
+import { destinationWait, nothingToWithdraw, validRoutingNumber, venmoHint, withdrawNote, withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
 
 const w = (over: Partial<Withdrawal>): Withdrawal => ({ id: 'w1', amountCents: '1290', status: 'paid', createdAt: '2026-12-12T00:02:35.000Z', decidedAt: '2026-12-12T04:35:09.000Z', ...over });
 
@@ -55,6 +55,12 @@ describe('before a withdrawal', () => {
     expect(nothingToWithdraw(1000n, 0n)).toBeNull();
     expect(nothingToWithdraw(999n, 0n)).toBe('The minimum withdrawal is $10.00.');
     expect(nothingToWithdraw(0n, 5000n)).toMatch(/^Deposits have to be used on rips/);
+    // Nothing clearing (wallet money): a sell-back can go at once.
+    expect(nothingToWithdraw(0n, 5000n)).toMatch(/Sell-backs can be withdrawn right away\.$/);
+    // A fresh card deposit is unplayed and clearing: a sell-back waits for it to clear, so don't promise "right away".
+    const fresh = nothingToWithdraw(0n, 2500n, 2500n, '2026-12-16T17:00:00.000Z')!;
+    expect(fresh).toMatch(/^Deposits have to be used on rips/);
+    expect(fresh).not.toMatch(/right away/);
   });
 
   it('card money still clearing says when it can go, and never hides money that can go now', () => {
@@ -82,5 +88,17 @@ describe('a destination that replaced another', () => {
     expect(destinationWait({ readyAt }, Date.parse(readyAt) + 1)).toBeNull();
     expect(destinationWait({ kind: 'bank' }, now)).toBeNull();
     expect(destinationWait(null, now)).toBeNull();
+  });
+});
+
+describe('the Venmo field', () => {
+  it('says why an @username is refused, and stays quiet otherwise', () => {
+    expect(venmoHint('@akash')).toBe('Use the phone number or email on your Venmo, not your @username.');
+    expect(venmoHint(' @Akash-Sathish ')).toBe('Use the phone number or email on your Venmo, not your @username.');
+    // Typing a phone number or an email (even half-way): nothing to say.
+    expect(venmoHint('')).toBeNull();
+    expect(venmoHint('415 555')).toBeNull();
+    expect(venmoHint('akash@')).toBeNull();
+    expect(venmoHint('akash@gmail.com')).toBeNull();
   });
 });

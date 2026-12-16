@@ -102,8 +102,20 @@ export function withdrawNote({ depositsEnabled, withdrawalsEnabled, withdrawable
 /** Why there's nothing to withdraw yet (null: there is). Asked before the ID check or the bank. */
 export function nothingToWithdraw(withdrawable: Cents, unplayed: Cents, clearing: Cents = 0n, clearsAt: string | null = null): string | null {
   if (withdrawable >= MIN_WITHDRAWAL) return null;
-  if (unplayed > 0n && unplayed >= clearing) return 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away.';
+  // "Sell-backs right away" only when nothing is clearing: card money clears first, sold back or not.
+  if (unplayed > 0n && unplayed >= clearing)
+    return clearing > 0n
+      ? 'Deposits have to be used on rips before they can be withdrawn. Card payments clear first, in a few days.'
+      : 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away.';
   const clears = clearingLine(clearing, clearsAt);
   if (clears) return `Card money clears before it can be withdrawn: ${clears}.`;
   return `The minimum withdrawal is ${formatMoney(MIN_WITHDRAWAL)}.`;
+}
+
+/** Venmo: what's wrong with what was typed, when it's clearly not a handle Whop can pay (null: nothing to say yet). */
+export function venmoHint(v: string): string | null {
+  const t = v.trim();
+  // "@name" with no domain: a Venmo username, which Whop can't pay to.
+  if (/^@[^\s@.]+$/.test(t)) return 'Use the phone number or email on your Venmo, not your @username.';
+  return null;
 }

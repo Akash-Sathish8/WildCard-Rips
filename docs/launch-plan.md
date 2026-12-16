@@ -226,6 +226,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **S5 (P2) Apple sign-in trusts only verified emails**, like Google. *(Iteration 7: and joins an existing account only for Apple's own addresses, iCloud and Hide My Email, as Google only for Gmail and Workspace.)*
 - [ ] **S6 (P2) Sessions extend while in use.**
 - [x] **Iteration 3 (security, 2026-12-15):** wallet quotes are signed with their amount and player; per-player limits on ID checks (20/15 min) and withdrawals (30/15 min); wrong-code lockouts are a warning, not a text; the sign-in email's Resend key fits 256; the Worker limits by the decoded path; a password reset emails the player.
+- [x] **Iterations 8 and 9 (phone UX, first-time player, 2026-12-15):** Apple/Google Pay deposits closed mid-payment are still credited and say "Adding your funds…"; "Send a new code"; Add funds asks state and 18+ first; "Pay $X + tax" until the quote; Try again after a declined card returns to the pack; a blocked state's pack link says "No packs in your area yet"; wallet-sheet cancel by Whop's code only (rule 1).
 
 ### Observability and ops
 

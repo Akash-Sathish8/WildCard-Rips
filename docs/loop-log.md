@@ -291,6 +291,89 @@ Carried:
 
 Checks: lint 0, typecheck 0, API 270, web 180, core 118, db 15, e2e 578 passed (0 failed).
 
+## Iteration 8: mobile web UX on iPhone Safari and Android Chrome (2026-12-15)
+
+A fresh reviewer read every screen as a first-time player on a phone (inputs and keyboards, the
+notch and home indicator, sheets, Back, dead ends, copy). 8 findings and 2 unsure; each checked.
+Fixed (each with a test that fails without it):
+1. Fixed (money). Apple Pay / Google Pay in "Add funds" or "Add funds and rip": while the payment
+   went through, the sheet showed nothing but greyed-out buttons, and closing it (tap outside,
+   swipe down, Back) dropped the deposit: the pack still said "Balance too low" until the app was
+   reopened, inviting a second payment. Now the sheet says "Adding your funds…", and a deposit
+   still in flight when the sheet closes is handed to the app's own watch, so the balance updates.
+2. Fixed. The code screen had no way to get another code: only "Change email", which also cleared
+   the password. On launch day some codes will land in spam or late. Now "Send a new code" sends
+   another (the newest works) and says "New code sent. Check spam too."
+3. Fixed (trust). Withdraw said "Sell-backs can be withdrawn right away" while card money was
+   still clearing; after ripping and selling back, the player was told to wait for the card to
+   clear. The promise is now made only when nothing is clearing.
+4. Fixed. Typing a Venmo @username kept "Save Venmo" grey with no reason. Now: "Use the phone
+   number or email on your Venmo, not your @username."
+5. Fixed (money rule 1). A closed Apple Pay / Google Pay sheet was recognised by the word "cancel"
+   anywhere in an error, so a refusal like "card canceled" did nothing and wasn't reported. Now
+   only Whop's documented code (`payment_request_cancelled`) or an AbortError counts as a close.
+6. Fixed. Whop's checkout step in the tall sheet had no bottom padding: its Pay button sat on the
+   iPhone home indicator, where a swipe switches apps.
+
+Carried:
+- Sheets close on a tap outside, a swipe or Back even mid-request (Withdraw, Ship). Nothing is
+  lost (the request finishes; the deposit case is fixed above), but the player misses "On its
+  way". A `busy` sheet that ignores those is a change to every sheet: after Friday.
+- Share from the rip result draws the card before calling the share sheet; Safari may refuse the
+  share once the tap is that old, and the icon-only button shows no message. Needs a real iPhone.
+- ID check inside Instagram/TikTok: Whop's page may not get the camera and nothing brings the
+  player back (W7 covers the pay sheet only). Needs a real phone.
+- Closing the rip on slow 3G before the purchase lands may not show "your item is waiting".
+- Minor: Withdraw greyed out with no reason when the wallet fails to load; clearing Other amount
+  leaves the old amount; the Provable Odds chip on the result is ~28px tall.
+
+Checks: lint 0, typecheck 0, all unit tests, e2e 588 passed (0 failed), pay check passed.
+
+## Deploy note: iteration 7 is live (2026-12-15, 23:25 ET)
+
+API 122b77ea went live first (health 200, `ops wd:list` empty, no errors or 5xx). The first web
+deploy (d2bfccb8) passed every check before it, then failed the after-deploy check on Mac Safari
+with "ResizeObserver loop completed with undelivered notifications" and rolled itself back. That
+notice is the browser saying a resize callback ran late, not an error in our code; the check now
+ignores exactly that message (2b040fc). The redeploy (web e424548c) passed all four browsers
+before and after. Health 200, `ops wd:list` empty, no errors or 5xx in the Worker logs.
+
+## Iteration 9: first-time player journey (2026-12-15)
+
+A fresh reviewer walked a creator's follower from the link to their first rip and back: landing,
+sign-up, state and 18+, Add funds, paying, the rip, selling back, the wallet. 11 findings; each
+checked. Fixed (1, 3, 4 and 6 each with a test that fails without it; 2, 5 and 7 are copy):
+1. Fixed. Wallet's "Add funds" (and `/wallet?sheet=deposit`) opened the payment before the state
+   and 18+ step, which the packs ask first; a player in a state we don't serve could pay and then
+   find nothing to rip. Now Add funds asks "Before you rip" first, like the packs.
+2. Fixed. Inside Instagram or TikTok the "open in your browser" hint didn't say to sign in again
+   there: "…(tap ••• then Open in browser), then sign in with the same email."
+3. Fixed (money, trust). "Add funds and rip" said "Pay $20.00" before the tax quote arrived, then
+   charged more once tax was added. Until the quote is in it says "Pay $20.00 + tax".
+4. Fixed. "Try again" after a declined card (3-D Secure) on a pack sent the player to the wallet,
+   losing the pack. Now it reopens that pack's pay sheet.
+5. Fixed. "Your balance updates when the payment clears" sat next to a wallet line saying a card
+   payment "clears" in days, so a player read it as days without funds. The balance updates in a
+   minute or two; the copy now says so.
+6. Fixed. The creator's pack link opened from a state we don't serve said "Pack not found". It
+   now says "No packs in your area yet", as the packs page does.
+7. Fixed. The ID check prompt now says "Have your photo ID ready."
+
+Carried:
+- Profile shows the ID check as "In review" for an account that hasn't started it (an API
+  change).
+- A Whop checkout that ends in another tab or browser lands on the wallet without "Adding your
+  funds…"; the balance appears on the next refresh.
+- The clearing line on Withdraw can promise more than ripping unlocks when part of a deposit is
+  already used.
+- `docs/gaps.md` says deposits are tax-inclusive since 12/10; the pay sheet adds tax on top.
+  Which is right is a money question for Akash.
+
+Checks: as iteration 8 (one run for both). The first e2e run timed out on every WebKit test: the
+Mac's display had gone to sleep, and headless WebKit stops drawing then (a bare test page failed
+the same way). With the display kept awake (`caffeinate -d -i -u`) it passed. Overnight deploys
+need the same, since web.sh signs in through WebKit.
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.
@@ -306,3 +389,7 @@ Checks: lint 0, typecheck 0, API 270, web 180, core 118, db 15, e2e 578 passed (
   want another number.
 - Live check after the deploy: make a small card deposit and see "clears" with a date in the wallet.
 - After iteration 3's deploy: one real Apple Pay or Google Pay deposit, to see a signed quote pay.
+- Deposits and tax: `docs/gaps.md` says deposits have been tax-inclusive since 12/10 (Wildcard bears
+  the tax), but the pay sheet adds tax on top of the pack price. Which is intended?
+- On a real phone: Share from the rip result on an iPhone, and the ID check opened inside
+  Instagram (camera, and the way back).

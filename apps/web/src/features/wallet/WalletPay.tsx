@@ -11,6 +11,7 @@
  * deposit's details): the card checkout below it is the way then.
  */
 import { useEffect, useState } from 'react';
+import { isWalletCancel } from '../../lib/walletCancel';
 import { WhopElements, useWhop } from '@whop/elements-react';
 import type { Whop } from '@whop/elements';
 import { ApiError, api } from '../../api/client';
@@ -123,7 +124,7 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
       try {
         ctok = (await sheet).ctok;
       } catch (e) {
-        if (isCancel(e)) return onFail(null);
+        if (isWalletCancel(e)) return onFail(null);
         reportPayProblem('wallet_sheet', `${ready.type}: ${describe(e)}`);
         return onFail('The wallet didn’t open. Pay by card instead.');
       } finally {
@@ -177,8 +178,3 @@ function describe(e: unknown): string {
   return (typeof code === 'string' && code ? `${code}: ${message}` : message).slice(0, 280);
 }
 
-function isCancel(e: unknown): boolean {
-  const code = (e as { code?: string } | null)?.code ?? '';
-  const message = e instanceof Error ? e.message : String(e);
-  return /cancel/i.test(code) || /cancel/i.test(message);
-}

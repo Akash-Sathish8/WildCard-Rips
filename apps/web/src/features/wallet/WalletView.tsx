@@ -10,6 +10,7 @@ import { ApiError, api } from '../../api/client';
 import type { PayoutAccount, PayoutOption, Wallet, WalletTransaction } from '../../api/types';
 import { ChipRow, PrimaryButton, SecondaryButton } from '../../design/components';
 import { useApp } from '../../app/model';
+import { useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, type Cents } from '../../lib/money';
 import { relativeTime } from '../../lib/rules';
 import { DepositSheet } from './DepositSheet';
@@ -54,6 +55,10 @@ const message = (e: unknown) => (e instanceof Error ? e.message : 'Something wen
 
 export default function WalletView() {
   const app = useApp();
+  // Adding funds goes through the gate, like the header pill: an account that still owes its
+  // state + 18+ step does that first, not "Finish sign-up first." with no way to.
+  const requireAccount = useRequireAccount();
+  const accountReady = useAccountReady();
   const { balance, holdingsVersion, setBalance } = app;
   const [params, setParams] = useSearchParams();
   const [wallet, setWallet] = useState<Wallet | null>(null);
@@ -90,7 +95,13 @@ export default function WalletView() {
 
   // `?sheet=deposit` opens Add funds once (a deep link, or Try again after a failed payment);
   // the sheet's own history entry makes Back close it.
-  const [depositing, setDepositing] = useState(() => params.get('sheet') === 'deposit');
+  const [depositing, setDepositing] = useState(() => params.get('sheet') === 'deposit' && accountReady);
+  const depositLink = useRef(params.get('sheet') === 'deposit' && !accountReady);
+  useEffect(() => {
+    if (!depositLink.current) return;
+    depositLink.current = false;
+    requireAccount(() => setDepositing(true), 'funds');
+  }, [requireAccount]);
   // `?sheet=verify` (Profile's identity row): start the ID check once the wallet is in.
   const verifyLink = useRef(params.get('sheet') === 'verify');
   // Before the sheet adds its history entry (a passive effect), so Back lands on a clean URL.
@@ -252,7 +263,9 @@ export default function WalletView() {
         <span className="eyebrow">Balance</span>
         <span className="t-value">{formatMoney(balance)}</span>
         <div className="wallet-actions">
-          <PrimaryButton className="btn-calm" onClick={() => setDepositing(true)}>Add funds</PrimaryButton>
+          <PrimaryButton className="btn-calm" onClick={() => requireAccount(() => setDepositing(true), 'funds')}>
+            Add funds
+          </PrimaryButton>
           <SecondaryButton loading={checkingId} disabled={wallet?.withdrawalsEnabled !== true} onClick={() => void startWithdraw()}>
             Withdraw
           </SecondaryButton>
@@ -342,7 +355,7 @@ export default function WalletView() {
       <SystemAlert
         open={idPage !== null}
         title="Verify your ID"
-        message="Whop, our payments partner, checks your ID in a new tab. Come back here when you’re done."
+        message="Whop, our payments partner, checks your ID in a new tab. Have your photo ID ready. Come back here when you’re done."
         onEscape={() => setIdPage(null)}
       >
         <button type="button" className="alert-button" onClick={() => setIdPage(null)}>

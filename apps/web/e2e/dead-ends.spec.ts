@@ -47,7 +47,8 @@ test('Rip another with too little left says Add funds and rip, and opens Add fun
   await stage.getByRole('button', { name: 'Add funds and rip · $25' }).click();
   // The pack page's own Pay and rip: the shortfall from a card, then the rip.
   const pay = page.getByRole('dialog', { name: PACK.name });
-  await expect(pay.getByRole('button', { name: 'Pay $20.00' })).toBeVisible();
+  // Tax is added on top: the button doesn't promise less than the card is charged.
+  await expect(pay.getByRole('button', { name: 'Pay $20.00 + tax' })).toBeVisible();
   expect(purchases, 'no rip was tried').toBe(0);
 });
 

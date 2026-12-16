@@ -32,6 +32,15 @@ export function readPendingDeposit(): PendingDeposit | null {
   }
 }
 
+/**
+ * "Try again" after a declined checkout: back to what the player was paying for. A pack's
+ * "Pay and rip" reopens that pack's pay sheet; anything else reopens Add funds.
+ */
+export function retryPath(resumeTo: string): string {
+  const path = pathOf(resumeTo);
+  return /^\/packs\/[^/]+$/.test(path) ? `${path}?sheet=pay` : '/wallet?sheet=deposit';
+}
+
 export function clearPendingDeposit(): void {
   try {
     sessionStorage.removeItem(KEY);

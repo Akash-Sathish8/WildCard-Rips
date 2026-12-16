@@ -261,28 +261,37 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     // Any name is let through: a demo account signs in with a login name instead of an email.
     DevLogin.matches(email, password) || (email.trim().length > 0 && password.length >= PASSWORD_MIN);
 
-  const sendCode = async () => {
-    if (workingRef.current || !canSendCode) return;
+  const sendCode = async (): Promise<boolean> => {
+    if (workingRef.current || !canSendCode) return false;
     begin('email');
     try {
       if (DevLogin.matches(email, password)) {
         await signedIn(await DevLogin.signIn());
-        return;
+        return true;
       }
       const res = await api.startEmailAuth(normalizedEmail, password);
       // A demo account is signed in straight away: there's no code to enter.
       if (res.user) {
         await signedIn(res.user);
-        return;
+        return true;
       }
       // The local API hands back the code (no inbox in development).
       setCode(res.devCode ?? '');
       switchTo('code');
+      return true;
     } catch (e) {
       fail(e);
+      return false;
     } finally {
       end();
     }
+  };
+
+  /** A code that didn't arrive (spam, a slow inbox): another, without typing everything again. */
+  const [resent, setResent] = useState(false);
+  const resendCode = async () => {
+    setResent(false);
+    if (await sendCode()) setResent(true);
   };
 
   const verifyCode = async (value = code) => {
@@ -402,7 +411,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton disabled={working !== null} onClick={() => switchTo('email')}>
                 Continue with email
               </PrimaryButton>
-              <p className="acct-hint">For Apple, Google or Apple Pay, open this page in Safari or Chrome (tap ••• then Open in browser).</p>
+              <p className="acct-hint">For Apple, Google or Apple Pay, open this page in Safari or Chrome (tap ••• then Open in browser), then sign in with the same email.</p>
             </div>
           )}
           {mode === 'providers' && !IN_APP && (
@@ -433,7 +442,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
           )}
 
           {mode === 'email' && (
-            <form className="acct-stack" onSubmit={submit(sendCode)} noValidate>
+            <form className="acct-stack" onSubmit={submit(async () => void (await sendCode()))} noValidate>
               {/* username + current-password let the browser offer saved logins. */}
               <input
                 ref={emailField}
@@ -512,12 +521,19 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || code.length < 6}>
                 Sign in
               </PrimaryButton>
+              {/* The password is still here unless the tab was reloaded on this step: then Change email. */}
+              {canSendCode && (
+                <button type="button" className="acct-text-btn" disabled={working !== null || resent} onClick={() => void resendCode()}>
+                  {resent ? 'New code sent. Check spam too.' : 'Send a new code'}
+                </button>
+              )}
               <button
                 type="button"
                 className="acct-text-btn"
                 onClick={() => {
                   setCode('');
                   setPassword('');
+                  setResent(false);
                   switchTo('email');
                 }}
               >

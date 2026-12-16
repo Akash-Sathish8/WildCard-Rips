@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyBps, formatMoney, formatMoneyCompact, oneIn, parseMoney, percentFromBps, percentFromPpm } from '../src/lib/money';
+import { applyBps, formatMoney, formatMoneyCompact, oneIn, parseMoney, payLabel, percentFromBps, percentFromPpm, type Cents } from '../src/lib/money';
 
 describe('money (mirrors Money.swift)', () => {
   it('formats', () => {
@@ -51,5 +51,13 @@ describe('money (mirrors Money.swift)', () => {
     expect(oneIn(6000)).toBe('1 in 167');
     expect(oneIn(1)).toBe('1 in 1,000,000');
     expect(oneIn(0)).toBe('—');
+  });
+});
+
+describe('the Pay button', () => {
+  it('never promises less than the card is charged: the total with tax, or "+ tax" before it is known', () => {
+    expect(payLabel(1500n as Cents, 105n as Cents)).toBe('Pay $16.05');
+    expect(payLabel(1500n as Cents, 0n as Cents)).toBe('Pay $15.00');
+    expect(payLabel(1500n as Cents, null)).toBe('Pay $15.00 + tax');
   });
 });

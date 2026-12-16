@@ -76,3 +76,8 @@ export function oneIn(ppm: number): string {
   const n = Math.floor((1_000_000 + Math.floor(ppm / 2)) / ppm);
   return `1 in ${n.toLocaleString('en-US')}`;
 }
+
+/** "Pay" says what the card is charged: tax is added on top, so the total once known, else "+ tax" (Whop's checkout adds it). */
+export function payLabel(amount: Cents, tax: Cents | null): string {
+  return tax === null ? `Pay ${formatMoney(amount)} + tax` : `Pay ${formatMoney((amount + tax) as Cents)}`;
+}

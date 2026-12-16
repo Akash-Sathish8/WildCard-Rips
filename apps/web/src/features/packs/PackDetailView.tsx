@@ -20,6 +20,7 @@ import { AccountPill, useAccountReady, useRequireAccount } from '../auth/Account
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
+import { holdBackPrefetch } from '../../lib/network';
 import { OddsPanel } from './VolatilityBoard';
 import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
@@ -331,7 +332,8 @@ function PackContent({
     let live = true;
     const urls = (from: number, to: number) => groups.slice(from, to).flatMap((g) => g.row.item.imageUrl ?? []);
     void Promise.all(urls(0, POOL_PREVIEW).map(loadImage)).then(() => {
-      if (live) for (const url of urls(POOL_PREVIEW, POOL_PREVIEW + POOL_AHEAD)) void loadImage(url);
+      // On Data Saver or a slow connection, only the rows on screen: the rest when asked for.
+      if (live && !holdBackPrefetch()) for (const url of urls(POOL_PREVIEW, POOL_PREVIEW + POOL_AHEAD)) void loadImage(url);
     });
     return () => {
       live = false;
@@ -478,9 +480,9 @@ function WaitingPull() {
   );
 }
 
-/** Rows of the pool shown before "Show all", and how many more have their photos fetched ahead. */
+/** Rows of the pool shown before "Show all", and how many more have their photos fetched ahead (its first screen). */
 const POOL_PREVIEW = 6;
-const POOL_AHEAD = 24;
+const POOL_AHEAD = 12;
 
 function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number }[] {
   const out: { row: OddsRow; count: number }[] = [];

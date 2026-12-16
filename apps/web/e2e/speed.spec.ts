@@ -79,3 +79,72 @@ test('Collection plays its entrance once per visit, not on every return to the t
   await openTab(page, 'Collection');
   await expect(page.locator('.shelves.still')).toHaveCount(1);
 });
+
+/** The pool's photos past the rows on screen, grouped as the page groups them. */
+function aheadPhotos(detail: { odds: { item: { title: string; subtitle?: string; fmvCents: string; badges: string[]; imageUrl?: string } }[]; topItems?: { imageUrl?: string }[] }): { ahead: string[]; shown: string[] } {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const { item } of detail.odds) {
+    const key = [item.title, item.subtitle, item.fmvCents, item.badges.join(',')].join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (item.imageUrl) urls.push(item.imageUrl);
+  }
+  const shown = urls.slice(0, 6);
+  const elsewhere = new Set([...shown, ...(detail.topItems ?? []).flatMap((i) => i.imageUrl ?? [])]);
+  return { ahead: urls.slice(6, 18).filter((u) => !elsewhere.has(u)), shown };
+}
+
+for (const saveData of [false, true]) {
+  test(`a pack's pool photos past the screen are fetched ahead${saveData ? ' only without Data Saver' : ''}`, async ({ page }) => {
+    if (saveData) {
+      await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'connection', { configurable: true, get: () => ({ saveData: true, effectiveType: '4g' }) });
+      });
+    }
+    const asked = new Set<string>();
+    page.on('request', (r) => asked.add(r.url()));
+    const slug = 'her-niche-reserve';
+    const loaded = page.waitForResponse((r) => {
+      const u = new URL(r.url());
+      // Asked for by id, not slug.
+      return u.port === String(API_PORT) && /^\/packs\/[^/]+$/.test(u.pathname) && r.request().method() === 'GET';
+    });
+    await page.goto(`/packs/${slug}`);
+    const { ahead, shown } = aheadPhotos(await (await loaded).json());
+    const abs = (u: string) => new URL(u, page.url()).href;
+    shown.splice(0, shown.length, ...shown.map(abs));
+    ahead.splice(0, ahead.length, ...ahead.map(abs));
+    expect(ahead.length).toBeGreaterThan(0);
+    // The rows on screen get theirs either way.
+    await expect.poll(() => shown.filter((u) => asked.has(u)).length, { timeout: 15_000 }).toBe(shown.length);
+    if (!saveData) {
+      await expect.poll(() => ahead.filter((u) => asked.has(u)).length, { timeout: 15_000 }).toBe(ahead.length);
+    } else {
+      // Long enough for the fetch-ahead to have started if it were going to.
+      await page.waitForTimeout(2_000);
+      expect(ahead.filter((u) => asked.has(u))).toEqual([]);
+    }
+  });
+}
+
+test("on Data Saver the shelf doesn't fetch a photo for every pack to warm the Vault tab", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'connection', { configurable: true, get: () => ({ saveData: true, effectiveType: '4g' }) });
+  });
+  const asked = new Set<string>();
+  page.on('request', (r) => asked.add(r.url()));
+  const listed = page.waitForResponse((r) => {
+    const u = new URL(r.url());
+    return u.port === String(API_PORT) && u.pathname === '/packs' && r.request().method() === 'GET';
+  });
+  await page.goto('/packs');
+  const { packs } = (await (await listed).json()) as { packs: { topItems: { imageUrl?: string }[] }[] };
+  const heroes = new Set(packs.flatMap((p) => p.topItems[0]?.imageUrl ?? []).map((u) => new URL(u, page.url()).href));
+  await expect(page.getByRole('button', { name: /^View pack, / })).toBeVisible();
+  // Idle long enough for the warm-up (it waits for an idle moment, up to 2 s).
+  await page.waitForTimeout(4_000);
+  const fetched = [...heroes].filter((u) => asked.has(u)).length;
+  // The shelf on screen draws its own few; not one per pack.
+  expect(fetched).toBeLessThan(heroes.size / 2);
+});

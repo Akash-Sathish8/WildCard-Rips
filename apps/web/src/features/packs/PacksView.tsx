@@ -231,7 +231,8 @@ export default function PacksView() {
   // The Vault's boxes drawn while the shelf is idle, so tapping Vault mounts them already drawn.
   const categories = packs.data?.categories;
   useEffect(() => {
-    if (!vaultOn || inVault || !categories || all.length === 0) return;
+    // Not on Data Saver or a slow connection: a photo per pack, for a tab nobody tapped yet.
+    if (!vaultOn || inVault || !categories || all.length === 0 || holdBackPrefetch()) return;
     return prewarmVault(categories, all);
   }, [vaultOn, inVault, categories, all]);
 

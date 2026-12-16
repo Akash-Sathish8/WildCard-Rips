@@ -850,6 +850,39 @@ Checks: lint 0, typecheck 0, all unit tests pass (api 288, core 119, web 210); e
 (Google Pay button and its logo, Google's sheet, Plaid). Every new e2e test failed without its
 fix.
 
+## Iteration 25: performance on a phone (re-check), 2026-12-16
+Angle: a visitor on a mid-range phone on cellular, inside Instagram or TikTok, arriving with
+hundreds of others. Fresh reviewer: a production build and about 20 read-only requests to the
+live site. Already fine: hashed files are cached for a year, the page revalidates, the catalog
+answers from the edge (92 ms hit, 390 ms miss), the reveal doesn't re-render React every frame.
+
+1. Fixed. The page warmed its API connection only for requests sent without the cookie. /me,
+   which the first screen waits on, carries the cookie, so it opened a connection of its own
+   (about 2 round trips, roughly 300 ms on cellular, in Chrome). index.html now warms both kinds.
+   Test: indexHtml.test.
+2. Fixed. Opening a pack fetched 30 full-size photos (640 px) for 40 px rows, 24 of them for
+   "Show all" before anyone tapped it, even on Data Saver: about 1.8 MB on a LEGO pack. Now 12
+   ahead (Show all's first screen), and none on Data Saver or 3G. Test: speed.spec ("pool photos",
+   with and without Data Saver).
+3. Fixed. The shelf warmed the Vault tab by fetching one photo per pack (27 here), even on Data
+   Saver. It now skips that on Data Saver or 3G. Test: speed.spec ("warm the Vault tab").
+4. Fixed (small). The Apple Pay / Google Pay button waited 350 ms before its first price. That
+   wait is meant for typing an amount; the first price now goes at once. Covered by the pay check
+   (the button shows, with its logo, and opens Google's sheet).
+5. Left. Nothing paints until the app's script runs (about 211 KB before the first frame, an
+   estimated 2 s of black on a slow phone). A plain-HTML launch screen would fix it, but it
+   touches the boot-retry logic and the first frame; too risky two days out. After launch.
+6. Left. The first rip fetches about 730 KB of sound when tapped, including an uncompressed
+   194 KB WAV, so early sounds may be late on cellular. Fixing it means re-encoding or preloading
+   the reveal's audio; the reveal stays as it is. After launch.
+7. Left. Android: the body font is swapped in after first paint (a small reflow). Changes how
+   text looks; after launch.
+8. Left. Android: reveal photo caches have no limit (about 1.3 MB per distinct bottle; roughly
+   70 MB after 50 different rips). Matters only in very long sessions.
+
+Checks: lint 0, typecheck 0, all unit tests pass (api 288, core 119, web 211); e2e 634 passed; pay check passed.
+Each new test failed without its fix.
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

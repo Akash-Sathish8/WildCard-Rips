@@ -10,7 +10,7 @@
  * Shows nothing when no wallet can pay here (or the quote is refused, e.g. before the first
  * deposit's details): the card checkout below it is the way then.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isWalletCancel } from '../../lib/walletCancel';
 import { WhopElements, useWhop } from '@whop/elements-react';
 import type { Whop } from '@whop/elements';
@@ -68,14 +68,17 @@ function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, on
   const [round, setRound] = useState(0);
   // Google Pay's logo that didn't load (blocked, offline): the button says its name instead, never a blank bar.
   const [failedArt, setFailedArt] = useState<string | null>(null);
+  const pricedOnce = useRef(false);
 
   useEffect(() => {
     if (!w) return;
     let live = true;
     // The button on screen stays (disabled while it's re-priced), so a new amount doesn't take it
     // away and bring it back, swapping the sheet's buttons and moving its edge twice per tap.
-    // Wait for the amount to settle (typing a custom amount) before pricing it.
+    // Wait for the amount to settle (typing a custom amount) before pricing it; the first price
+    // at once, so the button is up as soon as Whop's script is.
     const price = setTimeout(async () => {
+      pricedOnce.current = true;
       try {
         const q = await api.depositQuote(amount.toString());
         const total = Number(q.totalCents);
@@ -99,7 +102,7 @@ function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, on
         if (!(e instanceof ApiError)) reportPayProblem('wallet_setup', describe(e));
         if (live) setReady(null);
       }
-    }, 350);
+    }, pricedOnce.current ? 350 : 0);
     const reprice = setTimeout(() => setRound((r) => r + 1), REPRICE_MS);
     return () => {
       live = false;

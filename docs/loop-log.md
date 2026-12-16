@@ -78,6 +78,12 @@ Carried (not fixed in this iteration):
   with `wd:returned`.
 - Account deletion while money is clearing says "withdraw first", and the withdrawal says when it
   clears: not a dead end, but two steps.
+- e2e: "the Vault tab: everything in one place" failed once on chromium-phone in the full run
+  (23 s, the All chip not found) and passed 4 of 4 alone: flaky under load, not from this change.
+
+Checks: lint, typecheck, unit tests (api 247, web 177, core 117), e2e 573 of 574 (the flake above).
+Iteration 1 deployed 2026-12-15 ~20:00 ET: API deec5df3, web d7282245; pay check and sign-in on
+four browsers passed before and after; health ready, no requested withdrawals, no Worker errors.
 
 ## Needs Akash
 - Expected peak traffic for Friday, for the load bar (3x peak).

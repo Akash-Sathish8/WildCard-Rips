@@ -165,6 +165,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // Sign-in codes that can't be sent lock new and signed-out players out: ops hear it, at most every 15 minutes.
   let emailDownToldAt = Number.NEGATIVE_INFINITY;
+  const emailDown = (err: unknown, path: string | null) => {
+    const t = deps.ctx.now().getTime();
+    if (t - emailDownToldAt < 15 * 60_000) return;
+    emailDownToldAt = t;
+    void Promise.resolve(
+      deps.ctx.alerts.send({
+        severity: 'critical',
+        code: 'EMAIL_UNAVAILABLE',
+        message: `A sign-in email couldn't be sent: ${(err as Error).message.slice(0, 200)}. Players can't get codes until Resend takes them.`,
+        data: { path },
+      }),
+    ).catch(() => undefined);
+  };
   app.setErrorHandler((err, req, reply) => {
     if (isDomainError(err)) return reply.status(err.httpStatus).send(errorBody(err.code, err.message, err.details));
     if (hasZodFastifySchemaValidationErrors(err)) {
@@ -191,18 +204,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') {
       req.log.error({ message: (err as Error).message }, 'email provider unavailable');
-      const t = deps.ctx.now().getTime();
-      if (t - emailDownToldAt >= 15 * 60_000) {
-        emailDownToldAt = t;
-        void Promise.resolve(
-          deps.ctx.alerts.send({
-            severity: 'critical',
-            code: 'EMAIL_UNAVAILABLE',
-            message: `A sign-in email couldn't be sent: ${(err as Error).message.slice(0, 200)}. Players can't get codes until Resend takes them.`,
-            data: { path: req.routeOptions.url ?? null },
-          }),
-        ).catch(() => undefined);
-      }
+      emailDown(err, req.routeOptions.url ?? null);
       return reply.status(503).send(errorBody('EMAIL_UNAVAILABLE', "We couldn't send the email just now. Try again in a minute."));
     }
     const status = (err as { statusCode?: number }).statusCode;
@@ -281,7 +283,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   }
 
-  await registerRoutes(app, deps);
+  await registerRoutes(app, deps, { emailDown });
   return app;
 }
 

@@ -294,7 +294,7 @@ describe('Forgot password', () => {
     expect(start.statusCode).toBe(200);
     const code = start.json().devCode as string;
     expect(code).toMatch(/^\d{8}$/);
-    expect(resetCodes.at(-1)).toBe(code);
+    await expect.poll(() => resetCodes.at(-1)).toBe(code);
 
     // A reset code can't sign in, and a wrong code can't reset.
     expect((await app.inject({ method: 'POST', url: '/auth/email/verify', headers: WEB, payload: { email, code } })).statusCode).toBe(400);

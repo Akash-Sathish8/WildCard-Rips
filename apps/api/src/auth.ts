@@ -186,11 +186,19 @@ export async function openSession(tx: DbOrTx, userId: string, now: Date, meta: S
 }
 
 /** Codes issued per email per 15 minutes. Every start issues one, whatever the email, so this can't tell accounts apart. */
-async function assertCodeBudget(db: Db, email: string, now: Date): Promise<void> {
+async function assertCodeBudget(db: Db, email: string, purpose: 'login' | 'password_reset', now: Date): Promise<void> {
+  // Each purpose has its own five: a wrong password spends a sign-in code (it is judged after the
+  // code), and five of those must not also refuse "Forgot password?", the way out.
   const recent = await db
     .select({ id: schema.emailLoginCodes.id })
     .from(schema.emailLoginCodes)
-    .where(and(eq(schema.emailLoginCodes.email, email), gt(schema.emailLoginCodes.createdAt, new Date(now.getTime() - CODE_WINDOW_MS))));
+    .where(
+      and(
+        eq(schema.emailLoginCodes.email, email),
+        eq(schema.emailLoginCodes.purpose, purpose),
+        gt(schema.emailLoginCodes.createdAt, new Date(now.getTime() - CODE_WINDOW_MS)),
+      ),
+    );
   if (recent.length >= MAX_CODES_PER_WINDOW) {
     throw new DomainError('RATE_LIMITED', 'Too many codes requested. Try again in a few minutes.');
   }
@@ -249,7 +257,7 @@ export async function startEmailLogin(
   if (password.length < PASSWORD_MIN) {
     throw new DomainError('VALIDATION', `Password needs at least ${PASSWORD_MIN} characters.`, { field: 'password' });
   }
-  await assertCodeBudget(db, email, now);
+  await assertCodeBudget(db, email, 'login', now);
 
   const [user] = await db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email));
   let outcome: EmailLoginOutcome = 'code';
@@ -391,7 +399,7 @@ export async function startPasswordReset(
   now: Date,
 ): Promise<{ email: string; code: string; codeId: string; outcome: 'code' | 'locked' | null }> {
   const email = normalizeEmail(rawEmail);
-  await assertCodeBudget(db, email, now);
+  await assertCodeBudget(db, email, 'password_reset', now);
   const [user] = await db
     .select({ id: schema.users.id })
     .from(schema.users)

@@ -8,8 +8,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
+import { reportSignInNotKept } from './problems';
 
 /** `onboarding`: signed in, but eligibility or the explainer is still to do. `unreachable`: /me failed for a reason other than 401. */
+/** Signed in, but the browser didn't keep the session cookie (the next request was signed out). */
+export const SESSION_NOT_KEPT_MESSAGE = "Couldn't keep you signed in. Allow cookies, or open this in Safari or Chrome.";
+
 export type Phase = 'launching' | 'signedOut' | 'onboarding' | 'signedIn' | 'unreachable';
 
 export interface AppModel {
@@ -77,20 +81,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPhase('signedOut');
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const me = await api.me();
+  const applyMe = useCallback(
+    (me: Awaited<ReturnType<typeof api.me>>) => {
       // Asked for with the wrong credentials so far (an admin's own, or the shared one): again.
       if (setCatalogShared(me.catalogShared === true)) for (const key of CATALOG_QUERIES) void qc.invalidateQueries({ queryKey: [key] });
       setUser(me.user);
       setBalanceState(cents(me.balanceCents));
       setFairness(me.fairness);
       setPhase(phaseFor(me.user));
+    },
+    [qc],
+  );
+
+  const refresh = useCallback(async () => {
+    try {
+      applyMe(await api.me());
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) clearSession();
       else setPhase((p) => (p === 'launching' ? 'unreachable' : p));
     }
-  }, [clearSession, qc]);
+  }, [clearSession, applyMe]);
 
   useEffect(() => {
     // A signed-in request came back 401 partway through: the session expired or was revoked.
@@ -129,11 +139,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await refresh();
       },
       async didSignIn(u) {
-        // In at once on the user the sign-in returned; balance and seed follow from /me. If that
-        // fails the user is still signed in (the cookie is set), and the next refresh catches up.
-        setUser(u);
-        setPhase(phaseFor(u));
-        void refresh();
+        // Ask /me before closing the sheet: it proves the browser kept the session cookie. When
+        // one doesn't (cookies blocked, an in-app browser, a Safari change like 2026-12-13), the
+        // player is told on the sheet, not bounced back to Sign in a moment later, and ops hear.
+        try {
+          applyMe(await api.me());
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            clearSession();
+            reportSignInNotKept();
+            throw new ApiError(401, 'SESSION_NOT_KEPT', SESSION_NOT_KEPT_MESSAGE);
+          }
+          // Couldn't check (offline, busy): in on the user the sign-in returned; the next refresh catches up.
+          setUser(u);
+          setPhase(phaseFor(u));
+        }
       },
       updateUser: setUser,
       finishOnboarding(u) {
@@ -176,7 +196,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })();
       },
     }),
-    [phase, user, balance, fairness, holdingsVersion, refresh, clearSession],
+    [phase, user, balance, fairness, holdingsVersion, refresh, clearSession, applyMe],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

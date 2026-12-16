@@ -6,7 +6,8 @@ export type PayStep = 'wallet_art' | 'wallet_sheet' | 'wallet_setup' | 'whop_loa
 export type Problem =
   | { kind: 'blocked'; directive: string; url: string; page: string; paying: boolean }
   | { kind: 'pay'; step: PayStep; message?: string; page: string }
-  | { kind: 'crash'; message: string; page: string };
+  | { kind: 'crash'; message: string; page: string }
+  | { kind: 'signin'; step: 'not_kept'; page: string };
 
 /** What a `securitypolicyviolation` event carries that matters here. */
 export interface Violation {

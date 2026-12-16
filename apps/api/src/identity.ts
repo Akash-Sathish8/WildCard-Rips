@@ -12,9 +12,11 @@ export interface VerifiedIdentity {
   emailVerified: boolean;
   /**
    * True when the provider is the authority for this address, so it may link to an
-   * existing account with the same email. Apple always is. Google is for gmail.com and
-   * Workspace (`hd`) addresses only: its `email_verified` for any other domain reflects
-   * a one-time check, not current control of the inbox.
+   * existing account with the same email. Apple is for its own addresses (iCloud, Hide My
+   * Email); Google for gmail.com and Workspace (`hd`) addresses. For any other domain their
+   * "verified" reflects a one-time check when the Apple ID or Google account was made, not
+   * current control of the inbox: whoever had a recycled or lapsed address then could
+   * otherwise open the account its owner made with it later.
    */
   emailAuthoritative: boolean;
   givenName: string | null;
@@ -87,6 +89,9 @@ function checkNonce(p: JWTPayload, rawNonce: string): void {
   if (typeof p.nonce !== 'string' || !sameHex(p.nonce, expected)) throw rejected();
 }
 
+/** Addresses Apple runs: Sign in with Apple's say over these is current. */
+const APPLE_DOMAINS = new Set(['privaterelay.appleid.com', 'icloud.com', 'me.com', 'mac.com']);
+
 /** Checks ID tokens against Apple's and Google's signing keys. */
 export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier {
   const appleKeys = opts.appleKeys ?? createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'));
@@ -105,7 +110,7 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
         email: appleEmail,
         // Apple only issues addresses it has verified, including private relay ones.
         emailVerified: p.email_verified === undefined ? appleEmail !== null : truthy(p.email_verified),
-        emailAuthoritative: true,
+        emailAuthoritative: appleEmail !== null && APPLE_DOMAINS.has(appleEmail.slice(appleEmail.lastIndexOf('@') + 1)),
         givenName: null,
         familyName: null,
         clientId: aud,

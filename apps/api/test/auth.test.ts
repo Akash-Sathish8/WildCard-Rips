@@ -172,6 +172,20 @@ describe('The password is judged after the code', () => {
 
     await signIn(email);
   });
+
+  it('five wrong passwords still leave Forgot password open', async () => {
+    const email = await passwordAccount();
+    // Each wrong password spends a sign-in code (it is judged after the code).
+    for (let i = 0; i < 5; i++) {
+      expect((await start(email, `wrong guess number ${i}`)).statusCode).toBe(200);
+      expect((await verify(email, lastCode(email, 'login')!)).json().error.code).toBe('WRONG_PASSWORD');
+    }
+    expect((await start(email, 'wrong guess number 6')).json().error.code).toBe('RATE_LIMITED');
+    // The way out is still open.
+    const reset = await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
+    expect(reset.statusCode).toBe(200);
+    await expect.poll(() => lastCode(email, 'reset')).toMatch(/^\d{8}$/);
+  });
 });
 
 describe('Code lockout', () => {
@@ -189,6 +203,7 @@ describe('Code lockout', () => {
     }
     // A reset code issued before the lockout...
     await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { 'x-test-ip': ip() } });
+    await expect.poll(() => lastCode(email, 'reset')).toBeDefined();
     const resetCode = lastCode(email, 'reset')!;
     expect(resetCode).toMatch(/^\d{8}$/);
     // ...and the 20th wrong guess.
@@ -212,7 +227,8 @@ describe('Code lockout', () => {
     expect((await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { 'x-test-ip': ip() } })).body).toBe(
       '{"ok":true}',
     );
-    expect(mail.slice(sentBefore).map((m) => m.kind)).toEqual(['codes_paused', 'codes_paused']);
+    // (Forgot password's email goes after its answer.)
+    await expect.poll(() => mail.slice(sentBefore).map((m) => m.kind)).toEqual(['codes_paused', 'codes_paused']);
     expect(alerts.length - before).toBe(1);
 
     // A day later the old guesses have aged out.

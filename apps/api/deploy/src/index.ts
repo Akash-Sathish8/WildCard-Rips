@@ -13,6 +13,7 @@
  *   then calls /internal/jobs/tick (with JOB_SECRET) for scheduled jobs: the daily reprice and
  *   putting EV-guard-paused packs back on sale. /internal/* is never reachable from the internet.
  */
+import { type Mode, parseMode, refusedInMode } from './modes';
 import { DurableObject } from 'cloudflare:workers';
 import { EDGE_RESCUE_SECONDS, RefreshGate, STORED_AT_HEADER, edgeCopyState } from './edge-cache';
 import { HEALTH_DEADLINE_MS, JOBS_DEADLINE_MS, SITE_DEADLINE_MS, within } from './deadline';
@@ -68,17 +69,7 @@ const PASSTHROUGH = [
 
 type RateLimiter = { limit(opts: { key: string }): Promise<{ success: boolean }> };
 
-/**
- * The maintenance switch, flipped without a deploy (KV key "mode" in the MODE namespace):
- *   open      normal (also when the key or the binding is missing)
- *   readonly  reads work; every write answers 503 MAINTENANCE (Whop webhooks still land)
- *   closed    everything answers 503 MAINTENANCE except Whop webhooks and health checks
- *   frozen    closed, and Whop's webhooks too (Whop retries them: 30 s, 2, 8, 30 min, ...), and the
- *             5-minute jobs tick is skipped: nothing writes at all. For moving the database.
- *   npx wrangler kv key put mode readonly --binding MODE --remote   (from apps/api/deploy)
- * Each Worker isolate re-reads it at most every 10 s.
- */
-type Mode = 'open' | 'readonly' | 'closed' | 'frozen';
+/** The maintenance switch (modes.ts). Each Worker isolate re-reads it at most every 10 s. */
 let modeCache: { value: Mode; until: number } | null = null;
 
 async function currentMode(env: Env): Promise<Mode> {
@@ -86,7 +77,7 @@ async function currentMode(env: Env): Promise<Mode> {
   const now = Date.now();
   if (modeCache && modeCache.until > now) return modeCache.value;
   const raw = await env.MODE.get('mode').catch(() => null);
-  const value: Mode = raw === 'readonly' || raw === 'closed' || raw === 'frozen' ? raw : 'open';
+  const value = parseMode(raw);
   modeCache = { value, until: now + 10_000 };
   return value;
 }
@@ -347,13 +338,7 @@ export default {
     if (/^\/+internal(\/|$)/i.test(path)) {
       return Response.json({ error: { code: 'NOT_FOUND', message: 'Not found', details: {} } }, { status: 404 });
     }
-    const mode = await currentMode(env);
-    const health = path === '/health' || path === '/health/ready';
-    if (mode === 'frozen' && !health && request.method !== 'OPTIONS') return maintenance(request, env);
-    if (mode !== 'open' && !path.startsWith('/webhooks/') && !health) {
-      const write = request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS';
-      if (mode === 'closed' ? request.method !== 'OPTIONS' : write) return maintenance(request, env);
-    }
+    if (refusedInMode(await currentMode(env), request.method, path)) return maintenance(request, env);
     // The decoded path, as the API routes it (/auth/email/%73tart is /auth/email/start).
     const limiter = limiterFor(path, request.method, env);
     const ip = request.headers.get('cf-connecting-ip');

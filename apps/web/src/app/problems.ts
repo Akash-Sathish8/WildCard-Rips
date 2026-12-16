@@ -1,7 +1,7 @@
 /**
  * OWNER: app. Tells the API (POST /client/problems) what only this browser can see: something the
- * site's own security policy (public/_headers) blocked, a pay button that failed, or a screen that
- * crashed.
+ * site's own security policy (public/_headers) blocked, a pay button that failed, a screen that
+ * crashed, or a sign-in the browser didn't keep.
  *
  * Why: on 2026-12-11 the policy blocked Google Pay's logo and its frame. Players saw a blank white
  * bar that did nothing; the page, the API and every test were fine. Now the first browser to hit a
@@ -54,6 +54,11 @@ export function reportPayProblem(step: PayStep, message?: string): void {
 export function reportCrash(error: unknown): void {
   const problem = crashProblem(error, window.location.pathname, navigator.onLine !== false);
   if (problem) post(`crash ${problem.message}`, problem);
+}
+
+/** Signed in, and the next request came back signed out: this browser didn't keep the session cookie. */
+export function reportSignInNotKept(): void {
+  post('signin not_kept', { kind: 'signin', step: 'not_kept', page: window.location.pathname.split(/[?#]/)[0]!.slice(0, 120) });
 }
 
 /** Once, at startup: report what this page's security policy blocks. */

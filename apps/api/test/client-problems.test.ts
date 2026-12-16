@@ -69,6 +69,20 @@ describe('problems a browser reports', () => {
     expect(ClientProblem.safeParse({ kind: 'crash' }).success).toBe(false);
   });
 
+  it('emails ops when a browser does not keep the session, once a day per browser', async () => {
+    const { sent, tell } = sink();
+    const iphoneSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+    const instagram = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 357.0.0.25.101';
+    expect(await tell({ kind: 'signin', step: 'not_kept', page: '/?x=1' }, { userId: null, userAgent: iphoneSafari })).toBe('told');
+    expect(await tell({ kind: 'signin', step: 'not_kept' }, { userId: null, userAgent: iphoneSafari })).toBe('repeat');
+    expect(await tell({ kind: 'signin', step: 'not_kept' }, { userId: null, userAgent: instagram })).toBe('told');
+    expect(sent.map((a) => `${a.severity} ${a.code}`)).toEqual(['warning WEB_SIGNIN_NOT_KEPT', 'warning WEB_SIGNIN_NOT_KEPT']);
+    expect(sent[0]!.message).toContain('Safari on iOS');
+    expect(sent[1]!.data).toMatchObject({ browser: 'Instagram on iOS' });
+    expect(sent[0]!.data).toMatchObject({ page: '/' });
+    expect(ClientProblem.safeParse({ kind: 'signin', step: 'other' }).success).toBe(false);
+  });
+
   it('a flood of made-up reports cannot use up the alert emails', async () => {
     const { sent, clock, tell } = sink();
     for (let i = 0; i < 200; i++) await tell({ kind: 'blocked', directive: 'img-src', url: `https://fake${i}.whop.com/x.png`, paying: true }, source);

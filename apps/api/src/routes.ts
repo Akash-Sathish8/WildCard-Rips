@@ -167,7 +167,12 @@ function idempotencyKey(req: FastifyRequest): string {
   return key;
 }
 
-export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Promise<void> {
+export interface RouteHooks {
+  /** An email that had to go didn't (Resend down or refusing): ops hear, at most every 15 minutes. */
+  emailDown(err: unknown, path: string | null): void;
+}
+
+export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks: RouteHooks = { emailDown: () => undefined }): Promise<void> {
   const app = root.withTypeProvider<ZodTypeProvider>();
   const { ctx } = deps;
   // Spec §8: both the IP region and the address region must be allowed.
@@ -394,8 +399,21 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.post('/auth/password/reset/start', { schema: { body: z.object({ email: z.string().email().max(254) }) } }, async (req) => {
     await resetStartPerIp(req);
     const reset = await startPasswordReset(ctx.db, deps.sessionSecret, req.body.email, ctx.now());
-    if (reset.outcome === 'code') await sendOrWithdrawCode(ctx.db, reset.codeId, async () => deps.email.sendPasswordResetCode?.(reset.email, reset.code));
-    else if (reset.outcome === 'locked') await deps.email.sendNotice?.(reset.email, { kind: 'codes_paused' });
+    // The answer never waits on the email: an address with an account would otherwise answer
+    // later (the send queue, Resend) or with "couldn't send", and that says it has an account.
+    // A send that fails is logged, ops hear, and an unsent code doesn't count toward the five.
+    const send =
+      reset.outcome === 'code'
+        ? () => sendOrWithdrawCode(ctx.db, reset.codeId, async () => deps.email.sendPasswordResetCode?.(reset.email, reset.code))
+        : reset.outcome === 'locked'
+          ? async () => deps.email.sendNotice?.(reset.email, { kind: 'codes_paused' })
+          : null;
+    if (send) {
+      void send().catch((err: unknown) => {
+        req.log.error({ err }, 'password reset email failed');
+        hooks.emailDown(err, '/auth/password/reset/start');
+      });
+    }
     return deps.exposeDevCodes && reset.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
   });
 

@@ -37,6 +37,12 @@ export const ClientProblem = z.discriminatedUnion('kind', [
     page: text(120).optional(),
   }),
   z.object({
+    kind: z.literal('signin'),
+    /** Signed in, and the very next request came back signed out: the browser didn't keep the session cookie. */
+    step: z.enum(['not_kept']),
+    page: text(120).optional(),
+  }),
+  z.object({
     kind: z.literal('crash'),
     /** A screen threw while rendering and the player got "Something went wrong": the error's name and message. */
     message: text(300),
@@ -59,6 +65,25 @@ export type ClientProblemOutcome = 'told' | 'logged' | 'repeat' | 'ignored';
 export interface ClientProblemSource {
   userId: string | null;
   userAgent: string | null;
+}
+
+/** The browser, roughly, from its user agent: in-app browsers first (they embed Safari's or Chrome's name). */
+export function browserFamily(userAgent: string | null): string {
+  const ua = userAgent ?? '';
+  const families: [RegExp, string][] = [
+    [/Instagram/i, 'Instagram'],
+    [/FBAN|FBAV|FB_IAB|FBIOS|FB4A/i, 'Facebook'],
+    [/musical_ly|BytedanceWebview|TikTok/i, 'TikTok'],
+    [/Snapchat/i, 'Snapchat'],
+    [/Barcelona/i, 'Threads'],
+    [/Twitter/i, 'X'],
+    [/CriOS|Chrome\//i, 'Chrome'],
+    [/FxiOS|Firefox\//i, 'Firefox'],
+    [/Version\/[\d.]+.*Safari\//i, 'Safari'],
+  ];
+  const named = families.find(([re]) => re.test(ua))?.[1] ?? 'other';
+  const platform = /iPhone|iPad|iPod/i.test(ua) ? 'iOS' : /Android/i.test(ua) ? 'Android' : /Macintosh/i.test(ua) ? 'Mac' : /Windows/i.test(ua) ? 'Windows' : '';
+  return platform ? `${named} on ${platform}` : named;
 }
 
 /** Path only: no query, no fragment (a report never carries what a URL's query might). */
@@ -94,6 +119,14 @@ export function clientProblemAlerts(alerts: AlertSink, now: () => number = Date.
       code = 'WEB_BLOCKED';
       message = `The site's security policy blocked https://${host} (${directive}) in a player's browser${paying ? ' while a pay sheet was open' : ''}. If the app needs it, allow it in apps/web/public/_headers and deploy the web app; if it is a browser extension's, ignore this.`;
       data = { directive, origin: `https://${host}`, path: blocked.pathname.slice(0, 200), page: pathOnly(problem.page), paying };
+    } else if (problem.kind === 'signin') {
+      // One kind per browser family: a new one (an app's in-app browser, a Safari release) emails again.
+      const family = browserFamily(source.userAgent);
+      kind = `signin ${problem.step} ${family}`;
+      worthAnEmail = true;
+      code = 'WEB_SIGNIN_NOT_KEPT';
+      message = `A player signed in, and their browser (${family}) didn't keep the session: they are back at Sign in. If more follow, sign in on that browser and look at the session cookie (2026-12-13 was the same kind of thing).`;
+      data = { step: problem.step, browser: family, page: pathOnly(problem.page) };
     } else if (problem.kind === 'crash') {
       // One kind per error, whatever chunk, id or number it names.
       const words = problem.message.replace(/\/assets\/\S+|[0-9a-f]{8}-[0-9a-f-]{27}|\d+/gi, '#').slice(0, 120);

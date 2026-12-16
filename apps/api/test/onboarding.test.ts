@@ -159,11 +159,25 @@ describe('Sign in with Apple', () => {
     expect(me.json().user.id).toBe(first.json().user.id);
   });
 
-  it('links to an existing account with the same email', async () => {
-    const email = `${randomUUID()}@test.local`;
-    const viaEmail = await emailSignIn(email);
-    const viaApple = await appleSignIn({ sub: `apple-${randomUUID()}`, email, email_verified: true });
-    expect(viaApple.json().user.id).toBe(viaEmail.user.id);
+  it("links to an existing account with the same email when the address is Apple's own", async () => {
+    for (const domain of ['icloud.com', 'privaterelay.appleid.com']) {
+      const email = `${randomUUID()}@${domain}`;
+      const viaEmail = await emailSignIn(email);
+      const viaApple = await appleSignIn({ sub: `apple-${randomUUID()}`, email, email_verified: true });
+      expect(viaApple.json().user.id).toBe(viaEmail.user.id);
+    }
+
+    // Any other domain: an Apple ID made with it once doesn't mean the inbox is still theirs.
+    const other = `${randomUUID()}@outlook.example`;
+    await emailSignIn(other);
+    const sub = `apple-${randomUUID()}`;
+    const refused = await appleSignIn({ sub, email: other, email_verified: true });
+    expect(refused.statusCode).toBe(401);
+    expect(refused.json().error.message).toMatch(/already has an account/);
+    expect(await handle.db.select().from(schema.authIdentities).where(eq(schema.authIdentities.subject, sub))).toHaveLength(0);
+
+    // With no account yet, the same address signs up.
+    expect((await appleSignIn({ sub: `apple-${randomUUID()}`, email: `${randomUUID()}@outlook.example`, email_verified: true })).statusCode).toBe(200);
   });
 
   it('rejects a bad nonce, wrong audience, expired token and a garbage token', async () => {
@@ -784,6 +798,48 @@ describe('Production wiring', () => {
     expect(res.json().error.code).toBe('EMAIL_UNAVAILABLE');
     await down.inject({ method: 'POST', url: '/auth/email/start', headers: REGION, payload: { email: 'email-down-2@b.co', password: PASSWORD } });
     expect(told.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical EMAIL_UNAVAILABLE']);
+    await down.close();
+  });
+
+  it('Forgot password answers alike for any address, even when its email can not go out; ops hear', async () => {
+    // An address with an account used to wait on the email (the send queue, Resend) or answer
+    // "couldn't send", so anyone could time the answer to learn the address had an account.
+    const told: { code: string; severity: string }[] = [];
+    let release: () => void = () => undefined;
+    const resendStuck = new Promise<void>((r) => (release = r));
+    const down = await buildApp({
+      ctx: { ...ctx, alerts: { send: (a) => void told.push(a) } },
+      geo: headerGeoProvider,
+      payments: fakePayments,
+      email: {
+        name: 'down',
+        async sendLoginCode() {},
+        async sendPasswordResetCode() {
+          await resendStuck;
+          throw new EmailUnavailable('Resend unreachable');
+        },
+      },
+      identity: ids.verifier,
+      sessionSecret: 'x'.repeat(48),
+      exposeDevCodes: false,
+      emailAuthPerIp: 1000,
+      logger: false,
+    });
+    const member = `reset-member-${randomUUID()}@b.co`;
+    await emailSignIn(member);
+    const ask = (email: string) => down.inject({ method: 'POST', url: '/auth/password/reset/start', headers: REGION, payload: { email } });
+    const known = await ask(member);
+    const unknown = await ask(`reset-nobody-${randomUUID()}@b.co`);
+    // Answered while the email is still stuck: same status, same body.
+    expect([known.statusCode, known.body]).toEqual([200, '{"ok":true}']);
+    expect([unknown.statusCode, unknown.body]).toEqual([200, '{"ok":true}']);
+    expect(told).toEqual([]);
+    release();
+    // The send fails after the answer: ops hear, and the unsent code doesn't count toward the five.
+    await expect.poll(() => told.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical EMAIL_UNAVAILABLE']);
+    await expect
+      .poll(async () => (await handle.db.select().from(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, member))).filter((c) => c.purpose === 'password_reset').length)
+      .toBe(0);
     await down.close();
   });
 

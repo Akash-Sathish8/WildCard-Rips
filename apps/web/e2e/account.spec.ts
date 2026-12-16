@@ -177,3 +177,30 @@ test('a reload while waiting for the emailed code comes back to the code step', 
   await expectSignedIn(page);
   await expect(gate(page)).toBeHidden();
 });
+
+test("a browser that doesn't keep the session cookie: told on the sheet, and ops hear", async ({ page }) => {
+  // Cookies blocked, an in-app browser, or a Safari change like 2026-12-13: the sign-in works
+  // and its cookie never comes back, so the next request is signed out.
+  const user = createUser({ tag: 'nocookie', password: true });
+  const reports: unknown[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/client/problems')) reports.push(r.postDataJSON());
+  });
+  await page.goto('/');
+  await expectPacks(page);
+  await openEmailSignIn(page);
+  const started = await submitEmailAndPassword(page, user.email, OLD_PASSWORD);
+  await page.route('**/me', (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': new URL(page.url()).origin, 'access-control-allow-credentials': 'true' },
+      body: JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: 'Sign in first.', details: {} } }),
+    }),
+  );
+  await enterCode(page, user.email, started);
+  // Not bounced back to Sign in without a word: the sheet says why, and stays.
+  await expect(gate(page).getByText("Couldn't keep you signed in. Allow cookies, or open this in Safari or Chrome.")).toBeVisible();
+  await expect.poll(() => reports).toContainEqual(expect.objectContaining({ kind: 'signin', step: 'not_kept' }));
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true }).first()).toBeAttached();
+});

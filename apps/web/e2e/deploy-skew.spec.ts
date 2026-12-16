@@ -1,0 +1,32 @@
+/**
+ * Mid-deploy, a page can ask for scripts its edge doesn't have yet and get 404s (Cloudflare's
+ * logs, 2026-12-16): the app never starts. public/boot-retry.js reloads once, so the visitor gets
+ * the site a moment later instead of a blank page; a real outage is never a reload loop.
+ */
+import { expect, test } from '@playwright/test';
+import { expectSignedOut } from './support/ui';
+
+const ENTRY = '**/src/main.tsx';
+
+test("the app's own script 404s once (mid-deploy): the page reloads by itself and the site opens", async ({ page }) => {
+  // Missing for the whole first load (WebKit asks for it twice), there on the next one.
+  let missing = true;
+  await page.route(ENTRY, (route) => (missing ? route.fulfill({ status: 404, body: 'Not found' }) : route.continue()));
+  let loads = 0;
+  page.on('load', () => {
+    loads++;
+    missing = false;
+  });
+  await page.goto('/');
+  await expectSignedOut(page);
+  expect(loads).toBe(2);
+});
+
+test('the script keeps failing (an outage): one reload, never a loop', async ({ page }) => {
+  await page.route(ENTRY, (route) => route.fulfill({ status: 404, body: 'Not found' }));
+  let loads = 0;
+  page.on('load', () => loads++);
+  await page.goto('/');
+  await page.waitForTimeout(6000);
+  expect(loads).toBe(2);
+});

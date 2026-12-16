@@ -53,6 +53,8 @@ live_ok() {
     sleep 3
   done
   [ "$up" = 1 ] || { echo "ripwildcard.com did not answer 200." >&2; return 1; }
+  # The whole build is served (its page and every script), before anyone signs in on it.
+  node "$ROOT/apps/web/paycheck/live-assets.mjs" || { echo "The live site is not serving this whole build." >&2; return 1; }
   # What players get must be what the pay check passed under.
   node "$ROOT/apps/web/paycheck/live-headers.mjs" || { echo "The live site's headers are not the ones the pay check passed." >&2; return 1; }
   # And people can sign in on it.

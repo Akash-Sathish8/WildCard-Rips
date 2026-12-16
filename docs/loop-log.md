@@ -615,7 +615,38 @@ no `sql.raw` on a request path, plain-text emails, no promo money to farm. 2 fin
    (paying needs an account), one email per player an hour; and the emails say their text came
    from a browser, not from us (anyone could have written it).
 
-Checks: lint 0, typecheck 0, API 278; e2e with the deploy below.
+Checks: lint 0, typecheck 0, API 278; e2e with iteration 17.
+
+## Deploy note: iterations 13 and 14, web rolled back by its own check (2026-12-16, 03:47 ET)
+
+d4f9407: API 34a22cdb is live (health, ready, packs 200; signed-out /me 401 at the edge; ops
+wd:list empty; Workers logs 0 errors, 0 5xx). The web deploy passed the pay check and the build's
+sign-in check on all four browsers, went live, and then the live check failed on iPhone Safari
+("Sign in" never appeared; the other three passed). web.sh rolled ripwildcard.com back to
+40cb39f3 (iteration 12's web) and the re-check passed on all four. Iteration 13's new rollback did
+its job. The web side of 13 and 14 ships with the next deploy.
+
+## Iteration 17: deploy and rollback safety, from the failed deploy (2026-12-16)
+
+The same first-browser failure as the 709a8d1 build check, so not luck. Cloudflare's Workers logs
+showed why: at 03:46 ET, while the new version was reaching every edge, ripwildcard.com answered
+404 for its own scripts in both directions (the old page's index-0kSL8ALG.js under the new
+version; the new page's packs-WvWDMzZX.js and PackBox-2E2Uzhbs.js under the old). A page whose
+scripts 404 never starts: blank, no Sign in. Players opening the site in those seconds of any
+deploy got the same blank page.
+1. Fixed. public/boot-retry.js, loaded before the app: if one of the site's own scripts or
+   stylesheets fails before the app has drawn anything, reload once (at most every 10 minutes, so
+   an outage is never a loop); a moment later page and scripts come from one version. A classic
+   script from 'self', so the security policy needs no change. (e2e: the page opens after a 404
+   on its entry script, on iPhone Safari, Mac Safari and Chrome; blank without it; one reload on
+   a lasting failure.)
+2. Fixed. web.sh now waits, after the deploy and before signing in, until the live page loads this
+   build's entry scripts and every script and stylesheet of the build answers 200
+   (paycheck/live-assets.mjs); if that never happens in 90 s, it rolls back.
+3. Fixed. The sign-in check now records the site's failed requests and what was on screen when it
+   fails, so a failure can be explained from the log.
+
+Checks: lint 0, typecheck 0, web 202, e2e 602 passed (0 failed), with iterations 15 and 16.
 
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and

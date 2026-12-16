@@ -53,6 +53,9 @@ expect.configure({ timeout: 20_000 });
 
 async function check({ name, type, context, login }) {
   const problems = [];
+  /** The site's own requests that failed: why a page came up without its buttons, if it does. */
+  const notes = [];
+  let page = null;
   const browser = await type.launch();
   try {
     const ctx = await browser.newContext({ ...context, ignoreHTTPSErrors: !!via });
@@ -71,7 +74,16 @@ async function check({ name, type, context, login }) {
         }
       });
     }
-    const page = await ctx.newPage();
+    page = await ctx.newPage();
+    const site = new URL(SITE).hostname;
+    page.on('requestfailed', (r) => {
+      const u = new URL(r.url());
+      if (u.hostname === site) notes.push(`${u.pathname} failed: ${r.failure()?.errorText ?? '?'}`);
+    });
+    page.on('response', (r) => {
+      const u = new URL(r.url());
+      if (u.hostname === site && r.status() >= 400) notes.push(`${u.pathname} answered ${r.status()}`);
+    });
     let signedIn = false;
     // Where it threw, too: a message alone ("The provided value is non-finite", iPhone, once in
     // ~40 runs on 2026-12-15) can't be traced afterwards.
@@ -141,6 +153,11 @@ async function check({ name, type, context, login }) {
     await expect(balance).toBeHidden();
   } catch (e) {
     problems.push(String(e.message ?? e).split('\n').slice(0, 4).join(' '));
+    // What the browser had, so a failure can be explained afterwards (2026-12-16: twice the first
+    // browser on a fresh deploy found no Sign in button, with no page error).
+    for (const n of notes.slice(0, 6)) problems.push(`site request: ${n}`);
+    const shown = page ? await page.locator('body').innerText({ timeout: 2000 }).catch(() => '') : '';
+    problems.push(`on screen (${page ? new URL(page.url()).pathname : '-'}): ${shown.replace(/\s+/g, ' ').trim().slice(0, 160) || '(nothing)'}`);
   } finally {
     await browser.close();
   }

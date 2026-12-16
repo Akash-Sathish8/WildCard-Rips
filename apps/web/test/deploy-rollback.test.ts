@@ -17,7 +17,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-type Fail = 'none' | 'redirect' | 'up' | 'headers' | 'signin';
+type Fail = 'none' | 'redirect' | 'up' | 'assets' | 'headers' | 'signin';
 
 function deploy(fail: Fail): { code: number; log: string } {
   const root = mkdtempSync(join(tmpdir(), 'web-sh-'));
@@ -41,7 +41,7 @@ function deploy(fail: Fail): { code: number; log: string } {
   stub('pnpm', 'echo "pnpm $*" >> "$CALLS"');
   stub('npx', 'echo "npx $(basename "$PWD") $*" >> "$CALLS"; [ "$FAIL" = redirect ] && [ "$(basename "$PWD")" = redirect ] && exit 1; exit 0');
   stub('curl', '[ "$FAIL" = up ] && echo 503 || echo 200');
-  stub('node', 'echo "node $*" >> "$CALLS"; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; exit 0');
+  stub('node', 'echo "node $*" >> "$CALLS"; [ "$FAIL" = headers ] && [[ "$1" == *live-headers* ]] && exit 1; [ "$FAIL" = assets ] && [[ "$1" == *live-assets* ]] && exit 1; exit 0');
   stub('git', 'echo abc1234');
   stub('sleep', ':');
   let code = 0;
@@ -62,9 +62,12 @@ describe('the web deploy', () => {
     expect(code).toBe(0);
     expect(log).toContain('npx deploy -y wrangler@4.156.0 deploy');
     expect(log).not.toContain('rollback');
+    // The whole build is checked as served before anyone signs in on it.
+    expect(log.indexOf('live-assets.mjs')).toBeGreaterThan(-1);
+    expect(log.indexOf('live-assets.mjs')).toBeLessThan(log.indexOf('signin-live'));
   });
 
-  it.each(['redirect', 'up', 'headers', 'signin'] as const)('rolls back when the %s check fails after the deploy', (fail) => {
+  it.each(['redirect', 'up', 'assets', 'headers', 'signin'] as const)('rolls back when the %s check fails after the deploy', (fail) => {
     const { code, log } = deploy(fail);
     expect(code).toBe(1);
     expect(log).toMatch(/npx deploy -y wrangler@4\.156\.0 rollback -y/);

@@ -47,6 +47,12 @@ export interface PaymentsProvider {
   /** Whether a captured payment still stands (not refunded). For telling whose refund a webhook reports. */
   paymentStanding?(providerRef: string, depositId: string): Promise<boolean>;
   /**
+   * True when the processor shows any of this payment given back (refunded). Asked before a payment
+   * is credited: a payment refunded before its credit landed (the webhook missed, ops refunded it,
+   * then the processor retried the old "paid" event) must not be credited as well.
+   */
+  paymentRefunded?(providerRef: string): Promise<boolean>;
+  /**
    * A wallet sheet in the app (Apple Pay): price the deposit with any sales tax for the payer's
    * address, so the sheet shows exactly what is charged.
    */

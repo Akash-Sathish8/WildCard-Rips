@@ -12,6 +12,9 @@ import { ACCOUNT_DELETED_REASON, failDeposit, isDomainError, settleDeposit, type
  * - A deposit made with another processor is never credited here (critical alert, never silent).
  * Returns the deposit as it stands, or null when there's no such deposit or it isn't this provider's.
  */
+/** Why a deposit whose payment was refunded before it was credited is closed. */
+export const REFUNDED_BEFORE_CREDIT = 'Refunded at the processor before it was credited';
+
 export async function creditDepositPayment(
   ctx: CoreContext,
   payments: PaymentsProvider,
@@ -54,6 +57,20 @@ export async function creditDepositPayment(
     return claimed;
   }
 
+  // Refunded before its credit landed (Whop retries a missed "paid" event for days, and ops may
+  // have refunded the player meanwhile): never credited as well. Asked of Whop, not of the event,
+  // which is the payment as it was when it was paid. Failing to ask throws: asked again on retry.
+  if (claimed.status === 'pending' && payments.paymentRefunded && (await payments.paymentRefunded(p.paymentId))) {
+    await failDeposit(ctx, dep.id, REFUNDED_BEFORE_CREDIT);
+    await ctx.alerts.send({
+      severity: 'critical',
+      code: 'DEPOSIT_REFUNDED_BEFORE_CREDIT',
+      message: `${payments.name} shows payment ${p.paymentId} refunded before deposit ${dep.id} was credited: not credited. If the refund was a mistake, credit it by hand.`,
+      data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString() },
+    });
+    return (await read())!;
+  }
+
   // Card money clears when the processor settles it (or after its fallback, when it doesn't say):
   // playable now, withdrawable then. A processor that can't pull money back has no clearing.
   const clearsAt = payments.clearingMs === undefined ? null : clearsAtFor(p.settlesAt ?? null, ctx.now(), payments.clearingMs);
@@ -68,7 +85,8 @@ export async function creditDepositPayment(
       depositId: dep.id,
       code: forDeleted ? 'DEPOSIT_REFUND_FAILED' : 'DEPOSIT_SUCCEEDED_AFTER_FAILED',
       message: 'A payment succeeded for a deposit that will not be credited',
-      quietIfRefunded: forDeleted,
+      // Refunded before its credit: told once when it was closed; Whop's retries are quiet.
+      quietIfRefunded: forDeleted || settled.failureReason === REFUNDED_BEFORE_CREDIT,
     });
   }
   return settled;

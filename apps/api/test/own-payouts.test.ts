@@ -571,6 +571,34 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     expect(transfersOf(res.json().withdrawal.id)).toEqual([]);
   });
 
+  it('a withdrawal racing a change of destination sees the new destination\'s wait, never the new destination without it', async () => {
+    const { token } = await verifiedPlayer();
+    await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
+    const id = (await rowOfUser(token)).id;
+    // While this withdrawal reads the destination, someone in the account saves another bank: its
+    // change time first, then the bank, as the destination routes do.
+    let raced = false;
+    const inner = base.payouts!;
+    const racing = Object.assign(Object.create(inner), {
+      async payoutAccount(userId: string) {
+        if (!raced) {
+          raced = true;
+          await handle.db.update(schema.users).set({ payoutChangedAt: new Date() }).where(eq(schema.users.id, id));
+          await handle.db.update(schema.users).set({ payoutProviderAccountId: 'potk_rTaken|Taken ••9999' }).where(eq(schema.users.id, id));
+        }
+        return inner.payoutAccount(userId);
+      },
+    });
+    const raceApp = await buildApp({ ...base, payoutLinking: true, payouts: racing });
+    try {
+      const res = await raceApp.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': `wd-${randomUUID()}` }), payload: { amountCents: '1000' } });
+      expect(raced).toBe(true);
+      expect(res.json().error).toMatchObject({ code: 'INVALID_STATE', message: "A new bank can be used 48 hours after it's added." });
+    } finally {
+      await raceApp.close();
+    }
+  });
+
   it('a bad Plaid token is the player\'s to retry; an expired one is refused in words', async () => {
     const { token } = await verifiedPlayer();
     expect((await app.inject({ method: 'PUT', url: '/me/payout-account/plaid', headers: auth(token), payload: { publicToken: 'nope' } })).statusCode).toBe(400);

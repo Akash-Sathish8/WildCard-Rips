@@ -856,8 +856,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     }
     standardOnly(req.body.speed);
     // A destination that just replaced another waits 48 hours (an account taken over can't swap in a
-    // bank and cash out before the player reads the email about it).
-    const readyAt = account ? payoutReadyAt(user.payoutChangedAt) : null;
+    // bank and cash out before the player reads the email about it). Read after the destination, and
+    // from the database, not the session's copy: a change writes its time before the destination.
+    const [changed] = await ctx.db.select({ at: schema.users.payoutChangedAt }).from(schema.users).where(eq(schema.users.id, user.id));
+    const readyAt = account ? payoutReadyAt(changed?.at ?? null) : null;
     if (readyAt) {
       throw new DomainError('INVALID_STATE', `A new ${account?.kind === 'venmo' ? 'Venmo' : 'bank'} can be used 48 hours after it's added.`, { readyAt: readyAt.toISOString() });
     }
@@ -968,15 +970,34 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
    * their account adding a bank is news). A replaced one (not the first) also waits 48 hours before
    * a withdrawal can use it. Returns when it changed (null: the first one, no wait).
    */
-  const markDestinationChanged = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount): Promise<Date | null> => {
-    const at = before ? ctx.now() : null;
-    if (at) await ctx.db.update(schema.users).set({ payoutChangedAt: at }).where(eq(schema.users.id, user.id));
+  const markDestinationChanged = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount, at: Date | null): Promise<Date | null> => {
     await deps.email
       .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
       ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
     return at;
   };
-  const recordNewDestination = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount): Promise<Date | null> => {
+  /**
+   * Save a new destination. A replaced one's change time is written before the new destination, not
+   * after: a withdrawal reads the destination, then the change time, so one that sees the new
+   * destination always sees its wait too (the other order let a withdrawal in between pay the new
+   * one at once). If saving fails, the old change time is put back.
+   */
+  const changeDestination = async <T,>(user: UserRow, before: PayoutAccount | null, save: () => Promise<T>): Promise<{ account: T; changedAt: Date | null }> => {
+    const changedAt = before ? ctx.now() : null;
+    if (changedAt) await ctx.db.update(schema.users).set({ payoutChangedAt: changedAt }).where(eq(schema.users.id, user.id));
+    try {
+      return { account: await save(), changedAt };
+    } catch (err) {
+      if (changedAt) {
+        await ctx.db
+          .update(schema.users)
+          .set({ payoutChangedAt: user.payoutChangedAt ?? null })
+          .where(and(eq(schema.users.id, user.id), eq(schema.users.payoutChangedAt, changedAt)));
+      }
+      throw err;
+    }
+  };
+  const recordNewDestination = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount, changedAt: Date | null): Promise<Date | null> => {
     await writeAudit(ctx.db, {
       actor: { type: 'user', userId: user.id },
       action: 'payout_account.changed',
@@ -985,7 +1006,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       before: before ? { label: before.label, kind: before.kind ?? 'bank' } : null,
       after: { label: account.label, kind: account.kind ?? 'bank' },
     });
-    return markDestinationChanged(req, user, before, account);
+    return markDestinationChanged(req, user, before, account, changedAt);
   };
 
   // Plaid Link opens on our page with this token (Whop's Plaid: the bank is linked to the sub-account).
@@ -997,16 +1018,16 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
   app.put('/me/payout-account/plaid', { schema: { body: z.object({ publicToken: z.string().trim().regex(/^public-[A-Za-z0-9-]{8,200}$/, 'Link your bank again') }) } }, async (req) => {
     const { user, own, source } = await ownMethodsFor(req);
     const before = await payouts.payoutAccount(user.id);
-    const account = await own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken });
-    const changedAt = await recordNewDestination(req, user, before, account);
+    const { account, changedAt } = await changeDestination(user, before, () => own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken }));
+    await recordNewDestination(req, user, before, account, changedAt);
     return { account: accountDto(account, changedAt) };
   });
 
   app.put('/me/payout-account/venmo', { schema: { body: z.object({ handle: z.string().trim().min(3).max(254) }) } }, async (req) => {
     const { user, own, source } = await ownMethodsFor(req);
     const before = await payouts.payoutAccount(user.id);
-    const account = await own.saveVenmo({ userId: user.id, source, handle: req.body.handle });
-    const changedAt = await recordNewDestination(req, user, before, account);
+    const { account, changedAt } = await changeDestination(user, before, () => own.saveVenmo({ userId: user.id, source, handle: req.body.handle }));
+    await recordNewDestination(req, user, before, account, changedAt);
     return { account: accountDto(account, changedAt) };
   });
 
@@ -1038,16 +1059,18 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         throw new DomainError('IDENTITY_DETAILS_REQUIRED', 'Add your legal name and address first.', { missing: missingIdentityDetails(user, address) });
       }
       const before = await payouts.payoutAccount(user.id);
-      const account = await payouts.saveBank({
+      const firstName = user.legalFirstName;
+      const lastName = user.legalLastName;
+      const { account, changedAt } = await changeDestination(user, before, () => payouts.saveBank!({
         userId: user.id,
         bank: req.body,
         recipient: {
-          firstName: user.legalFirstName,
-          lastName: user.legalLastName,
+          firstName,
+          lastName,
           email: user.email,
           address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
         },
-      });
+      }));
       await writeAudit(ctx.db, {
         actor: { type: 'user', userId: user.id },
         action: 'payout_account.changed',
@@ -1057,7 +1080,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         after: { label: account.label },
       });
       // An email every time; a change (not the first bank) also waits 48 hours.
-      const changedAt = await markDestinationChanged(req, user, before, account);
+      await markDestinationChanged(req, user, before, account, changedAt);
       return { account: accountDto(account, changedAt) };
     },
   );

@@ -315,6 +315,10 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       // Whop answers with the payment, not the refund: our record is keyed by the payment.
       return { kind: 'refund', refundId: `${paymentId}:refund`, amountCents: null };
     },
+    async paymentRefunded(paymentId) {
+      const payment = await call<{ refunded_amount?: Money }>('GET', `/payments/${encodeURIComponent(paymentId)}`);
+      return (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) > 0n;
+    },
     async paymentStanding(paymentId) {
       const payment = await call<{ refunded_amount?: Money; status?: string }>('GET', `/payments/${encodeURIComponent(paymentId)}`);
       return payment.status === 'paid' && (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) === 0n;

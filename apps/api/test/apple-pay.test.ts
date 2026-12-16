@@ -37,6 +37,10 @@ let quotesLimited = false;
 let answerWithoutPayment = false;
 /** What Whop's own payment list says was paid (GET /payments), newest first. */
 let paidAtWhop: Record<string, unknown>[] = [];
+/** Every other payment Whop has (GET /payments/:id answers 404 for any it doesn't). */
+const madeAtWhop = new Map<string, Record<string, unknown>>();
+/** Whop has this payment, paid and not refunded: what a payment.succeeded webhook says. */
+const knownAtWhop = (id: string, over: Record<string, unknown> = {}) => void madeAtWhop.set(id, { id, status: 'paid', refunded_amount: { amount: '0.00', currency: 'usd' }, ...over });
 const fakeWhop = (async (url: string, init: RequestInit) => {
   const c: Call = {
     method: init.method ?? 'GET',
@@ -63,14 +67,18 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
   // One payment, and refunding one (Whop answers a refund with the payment, refunded).
   const one = /^\/payments\/(pay_[A-Za-z0-9_]+)(\/refund)?$/.exec(c.path);
   if (one) {
-    const found = paidAtWhop.find((p) => p.id === one[1]);
+    const found = paidAtWhop.find((p) => p.id === one[1]) ?? madeAtWhop.get(one[1]!);
     if (!found) return json({ error: { type: 'not_found', message: 'Payment not found' } }, 404);
     if (c.method === 'POST' && one[2]) found.refunded_amount = found.subtotal;
     return json(found);
   }
   if (c.path === '/payments' && answerWithoutPayment) return json({ status: 'pending' });
   if (c.path === '/payments' && refuseCharge) return json({ error: { type: 'invalid_request', message: 'Your card was declined.' } }, 400);
-  if (c.path === '/payments') return json({ id: `pay_${calls.length}`, status: 'pending', client_secret: 'secret_1' });
+  if (c.path === '/payments') {
+    const made = { id: `pay_${calls.length}`, status: 'pending', client_secret: 'secret_1', refunded_amount: { amount: '0.00', currency: 'usd' } };
+    madeAtWhop.set(made.id, made);
+    return json(made);
+  }
   return json({ error: { message: `fake Whop has no ${c.method} ${c.path}` } }, 404);
 }) as unknown as typeof fetch;
 
@@ -141,6 +149,7 @@ describe('Apple Pay deposits', () => {
     // Nothing is credited until Whop says it's paid.
     expect(await balance(p)).toBe('0');
 
+    knownAtWhop('pay_ap1');
     const paidBody = JSON.stringify({
       id: `evt_${randomUUID()}`,
       type: 'payment.succeeded',
@@ -305,6 +314,7 @@ describe('a paid deposit whose webhook never arrived', () => {
     const again = await watch();
     expect(again.alerts).toEqual([]);
     expect(again.out).toMatchObject({ alreadyCredited: 1, credited: 0, missed: [] });
+    knownAtWhop('pay_missed1');
     const late = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_missed1', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '20.00', currency: 'usd' } } });
     expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(late, SECRET), payload: late })).statusCode).toBe(200);
     expect(await balance(p)).toBe('2000');
@@ -314,6 +324,7 @@ describe('a paid deposit whose webhook never arrived', () => {
   it('leaves alone what the webhook credited, what was refunded, and payments for no deposit of ours', async () => {
     const p = await newPlayer();
     const id = await openDeposit(p, '1500');
+    knownAtWhop('pay_normal1');
     const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_normal1', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '15.00', currency: 'usd' } } });
     await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body });
     const refunded = await openDeposit(p, '1000');
@@ -329,9 +340,24 @@ describe('a paid deposit whose webhook never arrived', () => {
     expect(await balance(p)).toBe('1500');
   });
 
+  it('a payment refunded at Whop before its credit landed is never credited, however often Whop retries it', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1000');
+    // The paid webhook was missed (a deploy), ops refunded the player in Whop; then Whop retries the old event.
+    knownAtWhop('pay_refundedfirst', { refunded_amount: { amount: '10.00', currency: 'usd' } });
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_refundedfirst', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '10.00', currency: 'usd' } } });
+    sentAlerts.length = 0;
+    for (let i = 0; i < 3; i++) expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body })).statusCode).toBe(200);
+    expect(await balance(p)).toBe('0');
+    expect((await app.inject({ method: 'GET', url: `/wallet/deposits/${id}`, headers: p.h() })).json().deposit.status).toBe('failed');
+    expect(sentAlerts.filter((a) => a.severity === 'critical').map((a) => a.code)).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT']);
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
   it('a second payment for a credited deposit, its webhook lost, is refunded and ops are told', async () => {
     const p = await newPlayer();
     const id = await openDeposit(p, '1200');
+    knownAtWhop('pay_first2');
     const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_first2', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '12.00', currency: 'usd' } } });
     await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body });
     expect(await balance(p)).toBe('1200');

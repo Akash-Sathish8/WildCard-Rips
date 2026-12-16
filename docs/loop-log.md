@@ -883,7 +883,51 @@ answers from the edge (92 ms hit, 390 ms miss), the reveal doesn't re-render Rea
 Checks: lint 0, typecheck 0, all unit tests pass (api 288, core 119, web 211); e2e 634 passed; pay check passed.
 Each new test failed without its fix.
 
+## Iteration 26: legal and compliance copy (re-check), 2026-12-16
+Angle: the Terms, Privacy Policy, Help and in-app copy against what the code does, read as a
+regulator, a processor's risk team, a consumer lawyer and a confused player. Fresh reviewer, 10
+findings. Checked and matching: sell-back 100% for 2 min, then 90% to 24 h, then 80%; $9.99
+shipping; $10 withdrawal minimum; 18+ at the birthday; odds per tier; clearing dates; no "win",
+"free" or "guaranteed" wording.
+
+Nothing here is mine to change alone: each is a legal, money-policy or production-setting call.
+All went to Needs Akash, most important first:
+1. Confirmed: players outside the US can sign up, add funds and open packs. Only Washington is
+   blocked; a Canadian or UK location passes every check (compliance/regions.ts), and live flags
+   have no country rows (checked with ops flag:list, read-only). They can never withdraw (the ID
+   check needs an SSN), so it ends in chargebacks, and a global creator audience makes it likely.
+2. Confirmed: deleting an account gives up money added but never spent, of any size: unspent
+   deposits can't be withdrawn, so "withdraw first" never stops it. The dialog does say "You'll
+   give up your $X balance", but a player who disputes the charge will likely win.
+3. Confirmed: if a state is blocked later, players already there can't withdraw, sell back, ship
+   or delete (every one is checked against location and address).
+4. The Terms have no governing law, no dispute process and no rule for a balance when an account
+   is suspended. For counsel.
+5. Deleting never reaches Whop, and we keep the Whop account, ID-check and payout ids, so the
+   Privacy Policy's "erased" overstates it.
+6. The Terms understate a refund or chargeback: money already spent becomes a debt taken from the
+   next withdrawal, and the hold also stops shipping, adding funds and deleting.
+7. Shipping: "usually 5 to 10 business days" with no shipment sent yet; no delay notice or
+   cancel for the player (FTC Mail Order Rule).
+8. The ID check never compares the birthday on the ID with 18+; only the typed birthday is
+   checked. Worth confirming that Whop refuses a mismatch.
+9. "Provably fair" reads like crypto-casino wording to a processor's risk reviewer.
+Dropped: the Venmo fee label (Whop's exact fee shows before confirming); the 48-hour wait on a
+new payout account (the app already says when it's ready); the $2,500 per-deposit ceiling (a
+commitment in the underwriting packet, not a spending limit).
+
 ## Needs Akash
+- Before Friday, players outside the US (iteration 26). Today anyone abroad can add funds and open
+  packs but can never withdraw. To make it US-only, run these (ops CLI, no deploy needed):
+  `flag:set packs '*' off`, `flag:set packs US on`, `flag:set deposits '*' off`,
+  `flag:set deposits US on`. Then check with `flag:list`. Your call; I haven't changed it.
+- Deleting an account with unspent deposits (iteration 26): it gives the money up today. Options:
+  refund the unspent part to the card at deletion (Whop's refund call already exists), or refuse
+  deletion while $10 or more is unspent and point to support. Say which.
+- For counsel (iteration 26): governing law and a dispute clause; what happens to a balance on
+  suspension or when a state is blocked later (today it's stuck); the Privacy Policy's "erased"
+  (Whop keeps its own records); the refund/chargeback debt in the Terms; a shipping delay notice
+  with a cancel; whether Whop checks the ID's birthday against 18+; "Provably fair" wording.
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.
   If Friday may need more than 10 emails a second, ask Resend to raise the team limit, then set

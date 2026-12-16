@@ -242,6 +242,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **Iteration 22-23 (sign-out, ledger, 2026-12-16):** sign-out can't hang on one stalled request; a chargeback overlapping a refund alerts; a late bounce is still refunded; deleting is refused while money is owed.
 - [x] **Iteration 24 (first-time player, 2026-12-16):** a first deposit comes back priced after the details, so Apple Pay and Google Pay can be used; the details sheet says why it asks and keeps the state from sign-up; Add funds says added money goes on rips; Add funds from a pack returns to it; an uncredited payment is watched for 12 minutes; a creator link keeps its query.
 - [x] **Iteration 25 (performance, 2026-12-16):** /me no longer opens its own connection; a pack fetches its pool photos only for its first screens and none ahead on Data Saver; the shelf no longer warms the Vault on Data Saver; the wallet button prices at once. Left for after launch: a plain-HTML launch screen, reveal audio preloading, Android font swap, reveal photo cache cap.
+- [ ] **Iteration 26 (legal copy re-check, 2026-12-16):** no code changes; decisions for Akash: US-only flags before Friday (anyone abroad can pay and never withdraw), unspent deposits on deletion, and a list for counsel (see loop-log Needs Akash).
 
 ### Observability and ops
 

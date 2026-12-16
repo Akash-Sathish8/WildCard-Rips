@@ -287,7 +287,7 @@ function MainTabs() {
       </div>
       <Lazy>
         <Routes>
-          <Route path="/" element={<Navigate to="/packs" replace />} />
+          <Route path="/" element={<ToPacks />} />
           <Route path="/packs" element={<PacksView />} />
           <Route path="/packs/:slug" element={<PackDetailView />} />
           <Route path="/collection" element={<CollectionRoute />} />
@@ -313,6 +313,12 @@ function MainTabs() {
 }
 
 /** A shared shelves link, ripwildcard.com/u/<name>: that collector's shelves on Collection. */
+/** The bare domain opens the packs, keeping the link's query (a creator's tracked link) and hash. */
+function ToPacks() {
+  const { search, hash } = useLocation();
+  return <Navigate to={`/packs${search}${hash}`} replace />;
+}
+
 function CollectorLink() {
   const { name = '' } = useParams();
   return <Navigate to={`/collection?collector=${encodeURIComponent(name)}`} replace />;

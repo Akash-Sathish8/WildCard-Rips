@@ -4,6 +4,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { createUser, signIn } from './support/backend';
+import { API_PORT } from './env';
 import { expectPacks, openTab } from './support/ui';
 
 test('add $100 with the fake provider: balance and activity update', async ({ page, context }) => {
@@ -31,6 +32,8 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   // The first deposit: legal name and birthday, then the home address.
   const details = page.getByRole('dialog', { name: 'Your details' });
   await expect(details.getByRole('heading', { name: 'About you' })).toBeVisible();
+  // Why it asks, before a stranger is asked for their name as on their ID.
+  await expect(details.getByTestId('identity-why')).toHaveText('Asked once, for card payments and withdrawals.');
   await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await details.getByLabel('Birthday').fill('1990-04-12');
@@ -38,7 +41,8 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   await expect(details.getByRole('heading', { name: 'Home address' })).toBeVisible();
   await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
   await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
-  await details.getByRole('combobox', { name: 'State' }).selectOption({ label: 'North Carolina' });
+  // The state picked at sign-up is already there.
+  await expect(details.getByRole('combobox', { name: 'State' })).toHaveValue('NC');
   await details.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
   const paid = depositCall();
   await details.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -61,4 +65,96 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   // Still there after a reload (it's the server's balance, not local state).
   await page.reload();
   await expect(page.getByRole('region', { name: 'Balance' })).toContainText('$100.00');
+});
+
+test('with Apple Pay / Google Pay on, the first deposit comes back priced after the details, not straight to the card', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'deposit-priced' }));
+  // The processor takes wallet payments (the fake one doesn't): the sheet asks for quotes.
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const res = await route.fetch();
+      const body = (await res.json()) as Record<string, unknown>;
+      await route.fulfill({ response: res, json: { ...body, depositMethods: ['card', 'wallet'] } });
+    },
+  );
+  let addressSaved = false;
+  page.on('response', (r) => {
+    if (r.url().endsWith('/me/address') && r.request().method() === 'PUT' && r.ok()) addressSaved = true;
+  });
+  // As the server does: no quote before the details, then the amount plus its sales tax.
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet/deposit/quote',
+    (route) =>
+      addressSaved
+        ? route.fulfill({ json: { quoteId: 'quote-1', totalCents: '10700', accountId: 'biz_test', environment: 'sandbox' } })
+        : route.fulfill({
+            status: 409,
+            json: { error: { code: 'IDENTITY_DETAILS_REQUIRED', message: 'Add your legal name, birthday and address first.', details: { missing: ['name', 'birthday', 'address'] } } },
+          }),
+  );
+
+  await page.goto('/wallet');
+  const balance = page.getByRole('region', { name: 'Balance' });
+  await balance.getByRole('button', { name: 'Add funds' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await sheet.getByRole('button', { name: '$100', exact: true }).click();
+  // No address yet, so no tax to show.
+  await expect(sheet.getByText('At checkout')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Add $100.00' }).click();
+
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
+  await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
+  await details.getByLabel('Birthday').fill('1990-04-12');
+  await details.getByRole('button', { name: 'Continue', exact: true }).click();
+  await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
+  await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
+  await details.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
+  let charged = false;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/wallet/deposit') && r.method() === 'POST') charged = true;
+  });
+  await details.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(details).toBeHidden();
+
+  // Back on the sheet with the total, so Apple Pay can be offered and nothing is paid unseen.
+  await expect(sheet.getByText('Total')).toBeVisible();
+  await expect(sheet).toContainText('$107.00');
+  expect(charged).toBe(false);
+
+  await sheet.getByRole('button', { name: /^(Add \$100\.00|Pay by card)$/ }).click();
+  await expect(sheet).toBeHidden();
+  await expect(balance).toContainText('$100.00');
+});
+
+test('Add funds says the withdrawal rule before the money goes in', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'deposit-rule' }));
+  await page.goto('/wallet');
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Add funds' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await expect(sheet.getByTestId('deposit-rule')).toHaveText('Added funds are for rips. Sell-backs can be withdrawn.');
+});
+
+test("Add funds from a pack's balance pill comes back to that pack after a hosted checkout, and never opens it by itself", async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'deposit-pill' }));
+  // A processor whose checkout is a page of its own: the deposit is pending until it's paid there.
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet/deposit',
+    (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ json: { deposit: { id: 'dep-hosted', status: 'pending', amountCents: '10000' }, balanceCents: '0', checkoutUrl: '/terms.html' } })
+        : route.fallback(),
+  );
+  await page.goto('/packs/her-niche-reserve');
+  await page.getByRole('button', { name: /^Balance .*Add funds$/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await sheet.getByRole('button', { name: '$100', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Add $100.00' }).click();
+  await page.waitForURL((u) => u.pathname === '/terms.html');
+  const stored = await page.evaluate(() => ({ pending: sessionStorage.getItem('wallet.pendingDeposit'), resume: sessionStorage.getItem('wallet.resumeOpen') }));
+  expect(JSON.parse(stored.pending ?? '{}')).toMatchObject({ depositId: 'dep-hosted', resumeTo: '/packs/her-niche-reserve' });
+  // Only "Pay and rip" may open the box on return; plain Add funds only comes back.
+  expect(stored.resume).toBeNull();
 });

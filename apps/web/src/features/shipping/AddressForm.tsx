@@ -39,7 +39,8 @@ export function AddressForm({ askRecipient = true, onSaved, saveTitle = 'Continu
   const [line1, setLine1] = useState(saved?.line1 ?? '');
   const [line2, setLine2] = useState(saved?.line2 ?? '');
   const [city, setCity] = useState(saved?.city ?? '');
-  const [region, setRegion] = useState(saved?.region ?? '');
+  // The state picked at sign-up, so a first address doesn't ask for it twice.
+  const [region, setRegion] = useState(saved?.region ?? user?.homeRegion ?? '');
   const [postalCode, setPostalCode] = useState(saved?.postalCode ?? '');
   const [regionError, setRegionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -24,6 +24,8 @@ type PaymentRequestResource = ReturnType<Whop['payments']['paymentRequest']['cre
 
 export interface WalletPayProps {
   amount: Cents;
+  /** Changes when the sheet wants a fresh quote (the first deposit's details were just saved). */
+  priceRound?: number;
   email?: string;
   disabled: boolean;
   /** Whether a wallet button is showing, so the sheet can make the card the second choice. */
@@ -59,7 +61,7 @@ interface Ready {
   art: { color: string; image: string } | null;
 }
 
-function WalletButton({ amount, email, disabled, onAvailable, onStart, createDeposit, onPaid, onFail }: WalletPayProps) {
+function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, onStart, createDeposit, onPaid, onFail }: WalletPayProps) {
   const w = useWhop();
   const [ready, setReady] = useState<Ready | null>(null);
   // Bumped to price again: a quote is used once, and lapses.
@@ -104,7 +106,7 @@ function WalletButton({ amount, email, disabled, onAvailable, onStart, createDep
       clearTimeout(price);
       clearTimeout(reprice);
     };
-  }, [w, amount, email, round]);
+  }, [w, amount, email, round, priceRound]);
 
   const shown = ready !== null;
   /** Priced for another amount: on screen, but not tappable until the new quote lands. */

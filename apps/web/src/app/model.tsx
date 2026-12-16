@@ -9,6 +9,7 @@ import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenti
 import { confirmSignOut } from '../lib/signOut';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
+import { watchCredit } from '../lib/creditWait';
 import { reportSignInNotKept } from './problems';
 
 /** `onboarding`: signed in, but eligibility or the explainer is still to do. `unreachable`: /me failed for a reason other than 401. */
@@ -182,25 +183,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       holdingsChanged: () => setHoldingsVersion((v) => v + 1),
       applyFairness: setFairness,
-      /** A payment went through but wasn't credited yet: keep checking for two minutes. */
+      /** A payment went through but wasn't credited yet: keep checking, past the server's own 10-minute check. */
       watchDeposit(id) {
         depositWatch.current?.abort();
         const ctl = new AbortController();
         depositWatch.current = ctl;
-        void (async () => {
-          for (let i = 0; i < 40 && !ctl.signal.aborted; i++) {
-            await new Promise((r) => setTimeout(r, 3000));
-            if (ctl.signal.aborted) return;
+        void watchCredit({
+          stopped: () => ctl.signal.aborted,
+          status: async () => {
             const res = await api.depositStatus(id).catch(() => null);
-            if (!res) continue;
-            if (res.deposit.status === 'succeeded') {
-              setBalanceState(cents(res.balanceCents));
-              setHoldingsVersion((v) => v + 1);
-              return;
-            }
-            if (res.deposit.status === 'failed') return;
-          }
-        })();
+            return res ? { status: res.deposit.status, balanceCents: res.balanceCents } : null;
+          },
+          sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+          onCredited: (b) => {
+            setBalanceState(cents(b));
+            setHoldingsVersion((v) => v + 1);
+          },
+        });
       },
     }),
     [phase, user, balance, fairness, holdingsVersion, refresh, clearSession, applyMe],

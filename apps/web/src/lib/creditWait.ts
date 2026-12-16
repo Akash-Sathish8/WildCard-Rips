@@ -29,3 +29,27 @@ export async function waitForCredit(opts: {
   }
   return { kind: 'slow' };
 }
+
+/**
+ * The app's own watch on a paid deposit, after the sheet stopped waiting: every 3 s for two
+ * minutes, then every 20 s up to 12 minutes. A lost webhook is credited by the server's check
+ * within 10 minutes (apps/api deposit-watch); the watch used to stop at two, so a player who came
+ * back saw $0.00 and "Balance too low", and paid again.
+ */
+export const WATCH_DELAYS_MS: readonly number[] = [...Array<number>(40).fill(3_000), ...Array<number>(30).fill(20_000)];
+
+export async function watchCredit(opts: {
+  stopped: () => boolean;
+  status: () => Promise<{ status: string; balanceCents: string } | null>;
+  sleep: (ms: number) => Promise<void>;
+  onCredited: (balanceCents: string) => void;
+}): Promise<void> {
+  for (const ms of WATCH_DELAYS_MS) {
+    await opts.sleep(ms);
+    if (opts.stopped()) return;
+    const res = await opts.status();
+    if (!res) continue;
+    if (res.status === 'succeeded') return opts.onCredited(res.balanceCents);
+    if (res.status === 'failed') return;
+  }
+}

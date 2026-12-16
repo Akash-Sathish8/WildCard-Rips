@@ -909,3 +909,12 @@ button.ig-row:active:not(:disabled) {
 .wd-destination > svg.wd-venmo-mark {
   color: #008cff;
 }
+
+/* The details sheet's first line: why it asks. */
+.identity-why {
+  margin: 4px 0 12px;
+}
+.deposit-rule {
+  margin-top: 12px;
+  text-align: center;
+}

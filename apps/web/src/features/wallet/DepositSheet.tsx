@@ -49,6 +49,8 @@ export interface PayBreakdown {
 /** One of each pack price: Deuce, Jack, King, Ace. */
 const PRESETS: Cents[] = [1_500n, 2_500n, 10_000n, 25_000n];
 const FAILED = 'That payment didn’t go through. Try again.';
+/** Added money has to go on rips before it can be withdrawn; what's sold back can go. */
+export const DEPOSIT_RULE = 'Added funds are for rips. Sell-backs can be withdrawn.';
 
 /** The details sheet over this one, and what carries the deposit on once they're saved. */
 type DetailsRequest = { missing: IdentityDetail[]; resume: () => void };
@@ -165,6 +167,8 @@ function DepositBody({
   // amount, the tax and the total before any tap (as a checkout does). Before the first deposit's
   // details there is no address to price at: the checkout adds it then.
   const [priced, setPriced] = useState<{ amount: Cents; total: Cents } | null>(null);
+  // Bumped once the first deposit's details are saved: the quotes refused before them can be had now.
+  const [priceRound, setPriceRound] = useState(0);
   useEffect(() => {
     if (!walletPay || !amountAllowed) return;
     let live = true;
@@ -178,7 +182,7 @@ function DepositBody({
       live = false;
       clearTimeout(t);
     };
-  }, [walletPay, amountAllowed, amount]);
+  }, [walletPay, amountAllowed, amount, priceRound]);
   const tax = priced && priced.amount === amount ? ((priced.total - amount) as Cents) : null;
 
   const changeAmount = (next: Cents) => {
@@ -239,8 +243,9 @@ function DepositBody({
           if (!res.checkoutId && !res.checkoutUrl) return await waitForCredit(res.deposit.id);
           // Paying ends on /wallet/return (a full page load), which resumes from here.
           savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
-          // "Pay and rip": the pack page may open the box once /wallet/return sees this deposit credited.
-          if (resumeTo) saveResumeToken(res.deposit.id, resumeTo);
+          // "Pay and rip" (a fixed amount) only: the pack page may open the box once /wallet/return
+          // sees this deposit credited. Plain Add funds just goes back to the page.
+          if (resumeTo && fixedAmount !== undefined) saveResumeToken(res.deposit.id, resumeTo);
           if (!res.checkoutId) {
             window.location.assign(res.checkoutUrl!);
             return;
@@ -258,7 +263,10 @@ function DepositBody({
       if (e instanceof ApiError && e.code === 'IDENTITY_DETAILS_REQUIRED') {
         // The first deposit: legal name, birthday and address, then this same deposit carries on.
         setWorking(false);
-        askDetails({ missing: missingDetails(e.details.missing, app.user), resume: () => void submit() });
+        // With wallet payments on, back to this sheet priced: the tax and total show, and Apple Pay
+        // or Google Pay can be offered (both need the address). Otherwise straight on to the card.
+        const resume = walletPay ? () => setPriceRound((r) => r + 1) : () => void submit();
+        askDetails({ missing: missingDetails(e.details.missing, app.user), resume });
         return;
       }
       if (e instanceof ApiError && e.isDefiniteRefusal) key.current = newIdempotencyKey('deposit');
@@ -275,7 +283,7 @@ function DepositBody({
     }
     // A bank step may leave for a page that ends on /wallet/return, which resumes from here.
     savePendingDeposit({ depositId: res.deposit.id, resumeTo: resumeTo ?? '/wallet' });
-    if (resumeTo) saveResumeToken(res.deposit.id, resumeTo);
+    if (resumeTo && fixedAmount !== undefined) saveResumeToken(res.deposit.id, resumeTo);
     return res.deposit.id;
   };
 
@@ -409,6 +417,12 @@ function DepositBody({
             )}
           </dl>
         )}
+        {/* The withdrawal rule, before the money goes in rather than after (lib/withdrawals.ts). */}
+        {fixedAmount === undefined && !paidAwaitingCredit && (
+          <p className="ios-sheet-note deposit-rule" data-testid="deposit-rule">
+            {DEPOSIT_RULE}
+          </p>
+        )}
         <div className="sheet-cta">
           {paidAwaitingCredit ? (
             <>
@@ -431,6 +445,7 @@ function DepositBody({
                 <Suspense fallback={null}>
                   <WalletPay
                     amount={amount}
+                    priceRound={priceRound}
                     email={app.user?.email}
                     disabled={working}
                     onAvailable={setWalletShown}

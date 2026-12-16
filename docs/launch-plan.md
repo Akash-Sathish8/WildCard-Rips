@@ -240,6 +240,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **Iteration 20 (accessibility, 2026-12-16):** screen readers hear full value ending 30 s ahead, a sale or deposit that closed its sheet, and why Withdraw is dimmed plus its fee; recovery buttons are 44 px.
 - [x] **Iteration 21 (alerts, 2026-12-16):** many players declined with nobody paying texts ops; a failing website no longer stops the money jobs; one burst can't use up the phone's texts; a security email that didn't send is heard; rips never wait on an alert email.
 - [x] **Iteration 22-23 (sign-out, ledger, 2026-12-16):** sign-out can't hang on one stalled request; a chargeback overlapping a refund alerts; a late bounce is still refunded; deleting is refused while money is owed.
+- [x] **Iteration 24 (first-time player, 2026-12-16):** a first deposit comes back priced after the details, so Apple Pay and Google Pay can be used; the details sheet says why it asks and keeps the state from sign-up; Add funds says added money goes on rips; Add funds from a pack returns to it; an uncredited payment is watched for 12 minutes; a creator link keeps its query.
 
 ### Observability and ops
 

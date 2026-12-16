@@ -132,3 +132,12 @@ test("Wallet's Add funds asks for the state and 18+ first, not \"Finish sign-up 
   await page.goto('/wallet?sheet=deposit');
   await expect(gate(page).getByRole('heading', { name: 'Before you rip' })).toBeVisible();
 });
+
+test("a creator's link to the bare domain keeps its tracking query on the way to the packs", async ({ page }) => {
+  await page.goto('/?utm_source=creator&utm_campaign=launch#top');
+  await expectPacks(page);
+  const url = new URL(page.url());
+  expect(url.pathname).toBe('/packs');
+  expect(url.searchParams.get('utm_source')).toBe('creator');
+  expect(url.searchParams.get('utm_campaign')).toBe('launch');
+});

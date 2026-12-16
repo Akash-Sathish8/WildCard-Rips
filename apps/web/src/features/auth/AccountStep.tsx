@@ -411,7 +411,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton disabled={working !== null} onClick={() => switchTo('email')}>
                 Continue with email
               </PrimaryButton>
-              <p className="acct-hint">For Apple, Google or Apple Pay, open this page in Safari or Chrome (tap ••• then Open in browser), then sign in with the same email.</p>
+              <p className="acct-hint">For Apple, Google or Apple Pay, open this page in Safari or Chrome (tap ••• then Open in browser).</p>
             </div>
           )}
           {mode === 'providers' && !IN_APP && (

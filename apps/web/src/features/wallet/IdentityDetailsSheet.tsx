@@ -45,6 +45,12 @@ function DetailsBody({ missing, onClose, onDone }: IdentityDetailsSheetProps & {
     <>
       <SheetBar className="wallet-bar" title={step === 'about' ? 'About you' : 'Home address'} leading={leading} />
       <div className="ship-address step-fade" key={step}>
+        {/* Why, on the first step: asked out of nowhere before a first payment, it read as a grab. */}
+        {step === (needsAbout ? 'about' : 'address') && (
+          <p className="ios-sheet-note identity-why" data-testid="identity-why">
+            {IDENTITY_WHY}
+          </p>
+        )}
         {step === 'about' ? (
           <AboutYouForm onSaved={aboutSaved} />
         ) : (
@@ -60,6 +66,9 @@ function DetailsBody({ missing, onClose, onDone }: IdentityDetailsSheetProps & {
     </>
   );
 }
+
+/** One line on why these are asked. */
+export const IDENTITY_WHY = 'Asked once, for card payments and withdrawals.';
 
 /** A name as on an ID: letters (any alphabet), spaces, hyphens, apostrophes and periods. */
 const NAME_RE = /^[\p{L}\p{M}' .’-]+$/u;

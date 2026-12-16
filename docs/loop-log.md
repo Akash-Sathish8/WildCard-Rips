@@ -806,6 +806,50 @@ first; one item can't go to two players or be shipped and sold back) and returne
 
 Checks: lint 0, typecheck 0, all unit tests pass (api 288, core 119, web 207); e2e 606 passed.
 
+## Deploy note: iterations 19 to 22 are live (2026-12-16, 06:46 ET)
+ece8435: API 943a5243, web after it. Sign-in passed on iPhone Safari, Mac Safari, Android Chrome
+and Desktop Chrome, both before the deploy (this build through the real worker) and after it. The
+site serves all 60 files and this checkout's headers. health, ready, packs and the site answer 200,
+/me 401; no withdrawals waiting; Workers logs show 0 errors and 0 5xx. Iteration 23 (047672a)
+was pushed at 06:47 and deploys at 11:00 or later (no deploys 07:30 to 11:00).
+
+## Iteration 24: first-time player journey (re-check), 2026-12-16
+Angle: a viewer from the creator's link, on a phone, from landing to the first rip and sale.
+Fresh reviewer, 8 findings; I checked each in the code.
+
+1. Fixed. With Apple Pay and Google Pay on, a first deposit could never use them. The quote is
+   refused until the details exist, and saving the details went straight to the card checkout,
+   with tax still "At checkout". Now saving the details brings the sheet back, priced: the tax
+   and total show, and Apple Pay or Google Pay is offered when the phone has it. Without wallet
+   payments it carries on to the card as before. Test: wallet.spec ("comes back priced").
+2. Fixed. The details sheet asked for a legal name "as on your ID" before a $15 payment and never
+   said why. Its first step now says "Asked once, for card payments and withdrawals." The state
+   picked at sign-up fills the address form's State. Test: wallet.spec (first deposit).
+3. Fixed. Add funds didn't say that added money has to go on rips before it can be withdrawn;
+   players met that rule only after paying. One line now: "Added funds are for rips. Sell-backs
+   can be withdrawn." Test: wallet.spec.
+4. Fixed. Add funds from a pack's balance pill came back to Wallet after a hosted checkout, not to
+   the pack. It now comes back to the pack. Only "Pay and rip" may open the box on the way back.
+   Test: wallet.spec (pill).
+5. Fixed. A payment Whop took but we hadn't credited was watched for 2 minutes only. A server
+   check credits a lost webhook within 10. A player who came back in between saw $0.00 and
+   "Balance too low", and could pay again. The app now watches for 12 minutes, slowing to every
+   20 s after the first two. Test: creditWatch.test.
+6. Fixed. A creator's link to the bare domain lost its query (?utm_...) on the redirect to
+   /packs, so the tracked link couldn't be told apart. It now keeps the query and the hash. Test:
+   onboarding.spec.
+7. Fixed (copy). The in-app sign-in hint ended "then sign in with the same email", which reads as
+   if a newcomer already has one. Cut.
+8. Dropped. The "Card $15.00" row beside "Total $16.05": the summary under it shows the tax, so
+   the numbers agree.
+9. Left. The ID check says only "Have your photo ID ready" (Whop also asks for a selfie and SSN)
+   and has no way back from inside Instagram. Already on the real-phone list below.
+10. Left. Add funds starts at $100. That's a taste call: say if it should start lower.
+
+Checks: lint 0, typecheck 0, all unit tests pass (api 288, core 119, web 210); e2e 622 passed; pay check passed
+(Google Pay button and its logo, Google's sheet, Plaid). Every new e2e test failed without its
+fix.
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.
@@ -826,7 +870,7 @@ Checks: lint 0, typecheck 0, all unit tests pass (api 288, core 119, web 207); e
 - On a real phone: Share from the rip result on an iPhone, and the ID check opened inside
   Instagram (camera, and the way back).
 - Legal copy (iteration 12): the Terms on Venmo, fees and the 90% window (needs a TERMS_VERSION
-  bump); saying at deposit that funds must be used on packs before withdrawing; a responsible-play
+  bump); a responsible-play
   line in Help; the company's legal name and address, and "Payments are processed by Whop".
 - Whop: the error code for "insufficient balance" on POST /payouts (docs give none). Then the
   bank payout path can match the code instead of the words (iteration 14, rule 1).
@@ -837,3 +881,4 @@ Checks: lint 0, typecheck 0, all unit tests pass (api 288, core 119, web 207); e
   per 15 minutes per email and IP, 15 per email. Say yes (or other numbers) and it ships.
 - Deposits from inside Instagram (iPhone) and TikTok (Android): one real $10 card deposit each,
   then check the Whop payment and the wallet (iteration 19; not proven live).
+- Add funds starts at $100 (iteration 24). Lower it (say $25) if that feels pushy for a first visit.

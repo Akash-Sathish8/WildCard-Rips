@@ -26,6 +26,7 @@ import { checkWebhookCoverage } from '../src/deposit-credit';
 import { manualPayouts } from '../src/payouts';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
+import { declineWatch } from '../src/decline-watch';
 import { testIdentity } from './identity-keys';
 import { whopSignedHeaders } from './whop-sign';
 
@@ -174,6 +175,39 @@ describe('Whop webhooks credit deposits', () => {
     expect(await depositRow(id)).toMatchObject({ status: 'pending', failureReason: 'Your card was declined.' });
     await whopWebhook('payment.succeeded', paid(id, 'pay_ok'));
     expect(await balance(u)).toBe(2500n);
+  });
+
+  it("many players declined and nobody paid: ops hear once; one player's bad card, or payments still landing, stay quiet", async () => {
+    const before = clock.now;
+    clock.now = new Date(before.getTime() + 24 * 60 * 60_000); // earlier tests' deposits are out of the window
+    try {
+      const watch = declineWatch();
+      const decline = async (u: Awaited<ReturnType<typeof newUser>>, n: number) => {
+        const id = await openDeposit(u);
+        await whopWebhook('payment.failed', { id: `pay_dec_${n}`, status: 'failed', metadata: { deposit_id: id }, failure_message: 'Your card was declined.' });
+      };
+      // One player, five cards: their bad luck, not an outage.
+      const unlucky = await newUser();
+      for (let i = 0; i < 5; i++) await decline(unlucky, i);
+      alerts.length = 0;
+      expect(await watch(ctx)).toMatchObject({ declinedPlayers: 1, alerted: false });
+      // Four more players declined: five in all, and nobody paid.
+      for (let i = 0; i < 4; i++) await decline(await newUser(), 10 + i);
+      expect(await watch(ctx)).toMatchObject({ declinedPlayers: 5, paid: 0, alerted: true });
+      expect(alerts).toEqual([expect.objectContaining({ severity: 'critical', code: 'DEPOSITS_DECLINING', message: expect.stringContaining('"Your card was declined." (9)') })]);
+      // Five minutes on, still the same outage: not again yet.
+      clock.now = new Date(clock.now.getTime() + 5 * 60_000);
+      expect(await watch(ctx)).toMatchObject({ alerted: false });
+      expect(alerts).toHaveLength(1);
+
+      // A fresh watch where payments still land: quiet however many are declined.
+      const landing = declineWatch();
+      const u = await newUser();
+      await whopWebhook('payment.succeeded', paid(await openDeposit(u), 'pay_landed'));
+      expect(await landing(ctx)).toMatchObject({ declinedPlayers: 5, paid: 1, alerted: false });
+    } finally {
+      clock.now = before;
+    }
   });
 
   it('a payment whose amount differs from the deposit is not credited, and ops are told', async () => {

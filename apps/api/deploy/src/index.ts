@@ -17,7 +17,7 @@ import { type Mode, parseMode, refusedInMode } from './modes';
 import { isSignedOutMe, signedOutMe } from './signed-out';
 import { DurableObject } from 'cloudflare:workers';
 import { EDGE_RESCUE_SECONDS, EDGE_RESCUE_WAIT_MS, RefreshGate, STORED_AT_HEADER, answerWithin, edgeCopyState } from './edge-cache';
-import { HEALTH_DEADLINE_MS, JOBS_DEADLINE_MS, SITE_DEADLINE_MS, within } from './deadline';
+import { tick } from './tick';
 import { limitKindFor, routedPath } from './limits';
 import { PLAYER_START_WAIT_MS, Readiness } from './readiness';
 
@@ -374,7 +374,12 @@ export default {
     // Frozen: the database is being moved; no job may write to the old one.
     if ((await currentMode(env)) === 'frozen') return;
     try {
-      await tick(env);
+      await tick({
+        api: (req) => api(env).fetch(req),
+        site: (signal) => fetch('https://ripwildcard.com/', { method: 'HEAD', signal }),
+        originSecret: env.ORIGIN_SECRET,
+        jobSecret: env.JOB_SECRET,
+      });
     } catch (err) {
       // The uptime alarm: the API itself can't email when it is the thing that's down.
       await notifyDown(env, err instanceof Error ? err.message : String(err));
@@ -414,20 +419,3 @@ async function notifyDown(env: Env, reason: string): Promise<void> {
   console.error(`DOWN EMAIL NOT SENT: ${sent instanceof Response ? `Resend ${sent.status}: ${(await sent.text().catch(() => '')).slice(0, 300)}` : String(sent)}`);
 }
 
-async function tick(env: Env): Promise<void> {
-  const res = await within(HEALTH_DEADLINE_MS, 'api health/ready', api(env).fetch(new Request('https://api/health/ready', { headers: { 'x-origin-secret': env.ORIGIN_SECRET } })));
-  if (!res.ok) throw new Error(`api health/ready answered ${res.status}`);
-  await res.body?.cancel();
-  const site = await fetch('https://ripwildcard.com/', { method: 'HEAD', signal: AbortSignal.timeout(SITE_DEADLINE_MS) }).catch((err: unknown) => err);
-  if (!(site instanceof Response) || !site.ok) throw new Error(`ripwildcard.com answered ${site instanceof Response ? site.status : String(site)}`);
-  if (env.JOB_SECRET) {
-    // Answers at once; the container runs the tick in the background.
-    const jobs = await within(
-      JOBS_DEADLINE_MS,
-      'jobs/tick',
-      api(env).fetch(new Request('https://api/internal/jobs/tick', { method: 'POST', headers: { 'x-origin-secret': env.ORIGIN_SECRET, 'x-job-secret': env.JOB_SECRET } })),
-    );
-    await jobs.body?.cancel();
-    if (jobs.status !== 202) throw new Error(`jobs/tick answered ${jobs.status}`);
-  }
-}

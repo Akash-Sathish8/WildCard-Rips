@@ -20,6 +20,7 @@ const handle = createTestDb();
 const START = new Date('2026-11-06T15:00:00.000Z');
 const clock = { now: START };
 const alerts: Alert[] = [];
+let noticesFail = false;
 const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
@@ -62,6 +63,7 @@ beforeAll(async () => {
         mail.push({ to, kind: 'reset', code });
       },
       async sendNotice(to, notice) {
+        if (noticesFail) throw new Error('Resend 429: rate_limit_exceeded');
         mail.push({ to, kind: notice.kind, notice });
       },
     },
@@ -294,6 +296,22 @@ describe('Moving the shipping address', () => {
     expect((await put(fresh, '9 Main St', 'Durham')).statusCode).toBe(200);
     const notice = mail.filter((m) => m.to === email && m.kind === 'address_changed');
     expect(notice).toEqual([expect.objectContaining({ notice: { kind: 'address_changed', address: '9 Main St, Durham, NC 27514' } })]);
+  });
+
+  it("an address-change email that doesn't send: the change stands, and ops hear", async () => {
+    const email = await passwordAccount();
+    const token = await signIn(email);
+    expect((await put(token, '1 Franklin St')).statusCode).toBe(200);
+    const before = alerts.length;
+    noticesFail = true;
+    try {
+      expect((await put(token, '9 Main St', 'Durham')).statusCode).toBe(200);
+    } finally {
+      noticesFail = false;
+    }
+    expect(alerts.slice(before)).toEqual([
+      expect.objectContaining({ severity: 'warning', code: 'SECURITY_NOTICE_NOT_SENT', data: expect.objectContaining({ kind: 'address_changed' }) }),
+    ]);
   });
 
   it('says before the bank form whether saving a bank will need a fresh sign-in, with time to type', async () => {

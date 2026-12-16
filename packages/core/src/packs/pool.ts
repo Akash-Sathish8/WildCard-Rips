@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
 import { categoryManifest, defaultShelf } from '../categories/manifest';
-import { inTransaction, type Actor, type Alert, type CoreContext } from '../context';
+import { alertInBackground, inTransaction, type Actor, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { formatUsd, type Cents } from '../money';
 import { checkEvBand, type EvCheck } from './ev';
@@ -132,7 +132,8 @@ export async function enforceEvBand(ctx: CoreContext, packId: string, trigger: s
     const pool = await loadActivePool(tx, packId);
     return applyEvGuard(tx, pack, pool, trigger, ctx.now());
   });
-  if (alert) await ctx.alerts.send(alert);
+  // A rip can be waiting on this (its pre-check): it never waits for the email.
+  if (alert) alertInBackground(ctx.alerts, alert);
   return check;
 }
 

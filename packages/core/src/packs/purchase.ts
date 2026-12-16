@@ -3,7 +3,7 @@ import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { isDemoAccount } from '../accounts/demo';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
-import { inTransaction, type Alert, type CoreContext } from '../context';
+import { alertInBackground, inTransaction, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { draw, oddsVersionOf, poolSnapshotKey } from '../fairness/fairness';
 import { claimNonce } from '../fairness/seeds';
@@ -187,7 +187,8 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
         },
       ),
     );
-    for (const a of alerts) await ctx.alerts.send(a);
+    // The rip is done: the player doesn't wait for the email to go out.
+    for (const a of alerts) alertInBackground(ctx.alerts, a);
     return { pullId: result.pullId, replayed };
   } catch (err) {
     if (err instanceof EvOutOfBand) {

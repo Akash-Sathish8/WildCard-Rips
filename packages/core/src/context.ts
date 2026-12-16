@@ -15,6 +15,18 @@ export interface AlertSink {
   send(alert: Alert): void | Promise<void>;
 }
 
+/**
+ * Send without waiting: for a player's request (a rip), which must not wait on the email service
+ * (queued behind sign-in codes, a 10 s timeout and a retry). Started now, so it is still sent.
+ */
+export function alertInBackground(alerts: AlertSink, alert: Alert): void {
+  try {
+    void Promise.resolve(alerts.send(alert)).catch(() => undefined);
+  } catch {
+    // A sink that throws at once: it has logged what it could.
+  }
+}
+
 export const consoleAlerts: AlertSink = {
   send(alert) {
     console.warn(`[alert:${alert.severity}] ${alert.code}: ${alert.message}`, alert.data ?? '');

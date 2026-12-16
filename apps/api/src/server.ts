@@ -20,6 +20,7 @@ import { buildRegistry } from './registry';
 import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
 import { loadCatalogs, productKeysBySku, supplierLinks } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
+import { declineWatch } from './decline-watch';
 import { creditMissedDeposits } from './deposit-watch';
 import { watchSentPayouts } from './payout-watch';
 import { openDatabase, verifyLedger } from './database';
@@ -107,6 +108,8 @@ const app = await buildApp({
           // A payment Whop took whose webhook never came: credited here, and ops told (deposit-watch.ts).
           // First: a slow payout retry (Whop struggling) must not hold up crediting money already taken.
           for (const provider of paymentProviders) await step(`paid-deposit check (${provider.name})`, () => creditMissedDeposits(ctx, provider, app.log));
+          // Many players' cards declined and nobody's paid: the money never arrives (decline-watch.ts).
+          await step('declined-deposit check', () => watchDeclines(ctx));
           await step('withdrawal payouts', () => retryWithdrawalPayouts(ctx, payouts, app.log));
           // Sent withdrawals, followed to the bank: arrival dates, arrivals, bounces, late ones (payout-watch.ts).
           await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
@@ -125,6 +128,7 @@ const app = await buildApp({
  * notice money that hasn't moved: one quietly failing would leave that unnoticed too.
  */
 const stepFailures = new Map<string, number>();
+const watchDeclines = declineWatch();
 async function step(name: string, run: () => Promise<unknown>): Promise<void> {
   try {
     await run();

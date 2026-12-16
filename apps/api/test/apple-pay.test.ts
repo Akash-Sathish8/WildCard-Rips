@@ -7,6 +7,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { createTestDb, truncateAll } from '@rip/db/testing';
+import { schema } from '@rip/db';
+import { eq } from 'drizzle-orm';
 import { checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
@@ -293,6 +295,9 @@ describe('Apple Pay deposits', () => {
     }
     // A card declined is Whop's refusal: whopClient tells ops, not this route.
     expect(sentAlerts.map((a) => a.code)).not.toContain('DEPOSIT_WALLET_PAY_FAILED');
+    // It is recorded on the deposit, like a card declined at checkout, for the decline watch.
+    const [row] = await handle.db.select({ failureReason: schema.deposits.failureReason, status: schema.deposits.status }).from(schema.deposits).where(eq(schema.deposits.id, id));
+    expect(row).toMatchObject({ status: 'pending', failureReason: expect.stringMatching(/.+/) });
     answerWithoutPayment = true;
     try {
       expect((await pay(p, id, (await quote(p, id)).json().quoteId, 'ctok_odd')).statusCode).toBe(502);

@@ -737,6 +737,39 @@ Tests: dead-ends.spec "a screen reader hears full value ending 30 s ahead, and t
 withdraw.spec (descriptions on the field and button, the fee before the tap): 10 fail without the
 fix. offerWarning.test. Paycheck passed (rule 4). Lint 0, typecheck 0, web 206, e2e 606 passed.
 
+## Iteration 21: observability and alerts (re-check), 2026-12-16
+
+Reviewer (fresh, read-only) returned 10 findings (known gaps H3/H4, M5, M6, M15 left out).
+
+1. Fixed. Card payments declined at Whop's checkout were only written on the deposit: if Whop
+   flagged the account, every new player could be declined with nobody told. New decline watch in
+   the jobs tick: 5 or more different players declined in 30 minutes and no deposit paid is a
+   critical alert (DEPOSITS_DECLINING, with the commonest reasons), again every 2 hours while it
+   lasts. One player trying five cards, or payments still landing, stays quiet. Wallet pay
+   declines are now recorded on the deposit too, so Whop refusing every wallet payment (the
+   2026-12-11 kind) trips it as well. Tests: money-integrity "many players declined", apple-pay.
+2. Covered by 1 for the money case (Whop refusals stay one email per kind per 6 h otherwise).
+3. Fixed. The 5-minute check asked the website before the API's jobs and stopped there if the
+   site failed: a site outage or a challenge page stopped the deposit watch, payout retries and the
+   stuck-withdrawal alarm. The jobs now always run; both failures are reported. Test:
+   worker-tick.test (tick moved to deploy/src/tick.ts).
+4. Fixed. The 12 texts an hour were shared by every code, so one burst (ten withdrawals failing
+   in one tick) left a second incident email-only. Now at most 3 texts per code an hour, and a code
+   not texted this hour always is. Test: alerts.test.
+5. Left: a client-side error after a 200 (a changed field) reads "Can't connect" and isn't
+   reported. No window.onerror / unhandledrejection reporting yet.
+6. Fixed. A password, address or payout-destination email to the player that failed to send was
+   only logged; the 48-hour wait on a new payout destination relies on that email. Now ops hear it
+   (SECURITY_NOTICE_NOT_SENT; critical for payout destinations). Test: auth.test (fails without).
+7. Left: the 40-an-hour cap on routine alert emails can be used up by AUTH_CODES_LOCKED and
+   withdrawal news.
+8. Left: browser reports, one email per kind per 24 h.
+9. Left: watchdog failure counts reset when the container restarts.
+10. Fixed. A pack paused by the EV check during a rip made that rip wait for the alert email.
+    Now sent in the background (alertInBackground). Test: core alert-in-background.
+
+Checks: lint 0, typecheck 0, all unit tests pass (api 286, core 119, web 206); Worker bundles.
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

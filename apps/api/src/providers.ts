@@ -351,6 +351,12 @@ const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);
 
 /** Texts per rolling hour (a phone is a worse place for a burst than a mailbox); then one "paused" text. */
 export const ALERT_TEXTS_PER_HOUR = 12;
+/**
+ * Texts per code per rolling hour: the rest of a burst is in the mailbox. A code not texted this
+ * hour is always texted, cap or not, so one burst (ten withdrawals failing in one tick) can't hide
+ * a second, different incident from the phone.
+ */
+export const ALERT_TEXTS_PER_CODE_PER_HOUR = 3;
 
 /** How long an alert may wait for its turn at Resend's rate (`SendPacer`). */
 const ALERT_TURN_WAIT_MS = 20_000;
@@ -363,7 +369,7 @@ const ALERT_EMAIL_TIMEOUT_MS = 10_000;
  * short text (Akash, 2026-12-13: a second channel, by SMS), so one unread mailbox can't hide them.
  */
 export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: SendPacer } = {}): AlertSink {
-  let textedAt: number[] = [];
+  let textedAt: { at: number; code: string }[] = [];
   let textsPausedAt = Number.NEGATIVE_INFINITY;
   /** One try at Resend, retried once unless refused for good; false (and logged) when it never went. */
   const deliver = async (label: string, payload: Record<string, unknown>): Promise<boolean> => {
@@ -398,14 +404,16 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
     if (NOT_TEXTED.has(alert.code)) return;
     if (alert.severity !== 'critical' && !(alert.severity === 'warning' && MONEY_ALERT.test(alert.code))) return;
     const t = now();
-    textedAt = textedAt.filter((at) => t - at < 60 * 60_000);
+    textedAt = textedAt.filter((x) => t - x.at < 60 * 60_000);
+    const sameCode = textedAt.filter((x) => x.code === alert.code).length;
+    if (sameCode >= ALERT_TEXTS_PER_CODE_PER_HOUR) return;
     let body = `${alert.code}: ${alert.message}`;
-    if (textedAt.length >= ALERT_TEXTS_PER_HOUR) {
+    if (sameCode > 0 && textedAt.length >= ALERT_TEXTS_PER_HOUR) {
       if (t - textsPausedAt < 60 * 60_000) return;
       textsPausedAt = t;
       body = `ALERT TEXTS PAUSED for the hour (over ${ALERT_TEXTS_PER_HOUR}). Check the alert email. Latest: ${alert.code}`;
     }
-    textedAt.push(t);
+    textedAt.push({ at: t, code: alert.code });
     // Carriers cut a text at about 160 characters, subject included.
     await deliver(`ALERT TEXT NOT SENT (${alert.code})`, { to: [opts.smsTo], subject: 'Wildcard', text: body.slice(0, 140) });
   };

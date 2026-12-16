@@ -314,6 +314,21 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // The web app says when a browser blocked something the site's policy doesn't allow, or a pay
   // button failed (client-problems.ts): the only place that sees it. Open to signed-out visitors
   // (they browse and reach the pay sheet's gate); a noisy IP is dropped without an error.
+  /**
+   * A security email to the player (password, address or payout destination changed) that didn't
+   * send: logged, and ops hear, since the player can't object to a change they never heard about.
+   */
+  const noticeNotSent = (req: FastifyRequest, userId: string, kind: string, err: unknown): void => {
+    req.log.error({ err }, `${kind} notice failed`);
+    void Promise.resolve(
+      ctx.alerts.send({
+        severity: kind === 'payout_destination_changed' ? 'critical' : 'warning',
+        code: 'SECURITY_NOTICE_NOT_SENT',
+        message: `The ${kind.replace(/_/g, ' ')} email to a player didn't send. Tell them another way.`,
+        data: { userId, kind, error: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200) },
+      }),
+    ).catch(() => undefined);
+  };
   const tellClientProblem = clientProblemAlerts({ send: (alert) => ctx.alerts.send(alert) }, () => ctx.now().getTime());
   const clientProblemsPerIp = app.createRateLimit({ max: 20, timeWindow: '15 minutes', keyGenerator: (req) => `client-problem|${limitIp(req)}` });
   app.post('/client/problems', { schema: { body: ClientProblem } }, async (req) => {
@@ -431,7 +446,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // Whoever has the inbox can reset the password: the player hears it happened.
       await deps.email
         .sendNotice?.(user.email, { kind: 'password_changed' })
-        ?.catch((err: unknown) => req.log.error({ err }, 'password changed notice failed'));
+        ?.catch((err: unknown) => noticeNotSent(req, user.id, 'password_changed', err));
       return issueSession(req, reply, token, user);
     },
   );
@@ -618,7 +633,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         try {
           await deps.email.sendNotice?.(user.email, { kind: 'address_changed', address: addressLine(saved) });
         } catch (err) {
-          req.log.error({ err }, 'address change notice failed');
+          noticeNotSent(req, user.id, 'address_changed', err);
         }
       }
       return { user: await loadUserDto(ctx.db, user) };
@@ -993,7 +1008,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const markDestinationChanged = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount, at: Date | null): Promise<Date | null> => {
     await deps.email
       .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label, ...(at ? { readyAt: new Date(at.getTime() + PAYOUT_CHANGE_WAIT_MS) } : {}) })
-      ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
+      ?.catch((err: unknown) => noticeNotSent(req, user.id, 'payout_destination_changed', err));
     return at;
   };
   /**
@@ -1245,7 +1260,15 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       } catch (err) {
         req.log.warn({ err, depositId: dep.id }, 'Apple Pay charge refused');
         // Whop's own refusal (a card declined, a token refused): nothing was charged.
-        if (err instanceof WhopError && err.permanent) throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
+        if (err instanceof WhopError && err.permanent) {
+          // Recorded like a card declined at checkout, so many players declined at once is heard
+          // (decline-watch.ts): Whop refusing every wallet payment looks like this from here.
+          await ctx.db
+            .update(schema.deposits)
+            .set({ failureReason: err.message.slice(0, 500) || 'declined', updatedAt: ctx.now() })
+            .where(and(eq(schema.deposits.id, dep.id), eq(schema.deposits.status, 'pending')));
+          throw new DomainError('PAYMENT_DECLINED', "That payment didn't go through. Try again or pay by card.");
+        }
         // Rate limited: Whop turned the request away before charging anything. "Busy, try again."
         if (err instanceof WhopError && err.status === 429) throw err;
         // Anything else (no answer in time, Whop failing on its side, an answer we can't read) may

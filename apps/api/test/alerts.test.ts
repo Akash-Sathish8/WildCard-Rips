@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALERT_EMAILS_PER_HOUR, ALERT_TEXTS_PER_HOUR, emailAlerts } from '../src/providers';
+import { ALERT_EMAILS_PER_HOUR, ALERT_TEXTS_PER_CODE_PER_HOUR, ALERT_TEXTS_PER_HOUR, emailAlerts } from '../src/providers';
 
 describe('Alert emails', () => {
   it('stop after the hourly cap with one notice, then resume an hour later', async () => {
@@ -133,9 +133,17 @@ describe('Alert emails', () => {
         expect.stringContaining('WITHDRAWAL_RETURNED'),
         expect.stringContaining('JOBS_FAILING'),
       ]);
+      // One burst: three texts of it, the rest in the mailbox.
       for (let i = 0; i < ALERT_TEXTS_PER_HOUR + 5; i++) await sink.send({ severity: 'critical', code: 'LEDGER_DRIFT', message: `${i}` });
+      expect(texts()).toHaveLength(2 + ALERT_TEXTS_PER_CODE_PER_HOUR);
+      // More bursts fill the hour's texts; a repeat past the cap gets one "paused" text.
+      for (const code of ['WITHDRAWAL_PAYOUT_ERROR', 'DEPOSIT_CREDITED_WITHOUT_WEBHOOK', 'DEPOSIT_PAID_NOT_CREDITED'])
+        for (let i = 0; i < 3; i++) await sink.send({ severity: 'critical', code, message: `${i}` });
       expect(texts()).toHaveLength(ALERT_TEXTS_PER_HOUR + 1);
       expect(texts().at(-1)!.text).toContain('ALERT TEXTS PAUSED');
+      // A different incident still reaches the phone.
+      await sink.send({ severity: 'critical', code: 'API_ERRORS', message: 'a second incident' });
+      expect(texts().at(-1)!.text).toBe('API_ERRORS: a second incident');
       t += 61 * 60_000;
       await sink.send({ severity: 'critical', code: 'DEPOSIT_REVERSED', message: 'later' });
       expect(texts().at(-1)!.text).toContain('DEPOSIT_REVERSED');

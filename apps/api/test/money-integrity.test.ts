@@ -5,7 +5,7 @@
  * exactly what was shown.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
@@ -436,6 +436,81 @@ describe('Whop money events on another account (a player\'s sub-account)', () =>
     await whopWebhook('dispute.created', { id: 'dspt_flat', account_id: 'biz_test', payment_id: 'pay_FLAT', amount: 25, status: 'needs_response' });
     expect(await balance(u)).toBe(0n);
     expect(codes()).toEqual(['DEPOSIT_REVERSED']);
+    await expectBalancedBooks();
+  });
+});
+
+describe('Card money clears before it can be withdrawn', () => {
+  const DAY = 86_400_000;
+  const clearing = whopLike as { clearingMs?: number };
+  const start = clock.now;
+  const wallet = async (u: User) => (await app.inject({ method: 'GET', url: '/wallet', headers: u.h() })).json();
+  const paidSettling = (depositId: string, paymentId: string, settlesAt: string | null, amount = '25.00') => ({ ...paid(depositId, paymentId, amount), settlement_time_at: settlesAt });
+
+  beforeEach(() => {
+    clearing.clearingMs = 5 * DAY;
+    clock.now = start;
+  });
+  afterEach(() => {
+    delete clearing.clearingMs;
+    clock.now = start;
+  });
+
+  it('playable at once, withdrawable when Whop settles it (its settlement time), and the wallet says when', async () => {
+    const u = await newUser();
+    const id = await openDeposit(u);
+    const settles = new Date(start.getTime() + 3 * DAY).toISOString();
+    await whopWebhook('payment.succeeded', paidSettling(id, 'pay_CLR1', settles));
+    await makeWithdrawable(u); // played through: only clearing holds it back now
+    expect(await wallet(u)).toMatchObject({ balanceCents: '2500', withdrawableCents: '0', clearingCents: '2500', clearsAt: settles });
+    const early = await withdraw(u, '1000');
+    expect(early.json().error).toMatchObject({ code: 'INSUFFICIENT_FUNDS', details: { availableCents: '0', clearingCents: '2500', clearsAt: settles } });
+
+    clock.now = new Date(start.getTime() + 3 * DAY + 1);
+    expect(await wallet(u)).toMatchObject({ withdrawableCents: '2500', clearingCents: '0', clearsAt: null });
+    expect((await withdraw(u, '1000')).statusCode).toBe(200);
+    await expectBalancedBooks();
+  });
+
+  it('without a settlement time from Whop it clears after 5 days; a far-off one is capped at 14', async () => {
+    const u = await newUser();
+    await whopWebhook('payment.succeeded', paidSettling(await openDeposit(u), 'pay_CLR2', null));
+    await makeWithdrawable(u);
+    expect((await wallet(u)).clearsAt).toBe(new Date(start.getTime() + 5 * DAY).toISOString());
+
+    const v = await newUser();
+    await whopWebhook('payment.succeeded', paidSettling(await openDeposit(v), 'pay_CLR3', '2027-06-01T00:00:00.000Z'));
+    expect((await wallet(v)).clearsAt).toBe(new Date(start.getTime() + 14 * DAY).toISOString());
+  });
+
+  it('older money stays withdrawable beside a deposit still clearing; only the larger of unplayed and clearing is held', async () => {
+    const u = await newUser();
+    await credited(u, 'pay_OLD');
+    await makeWithdrawable(u);
+    clock.now = new Date(start.getTime() + 6 * DAY); // the first has cleared (5 days, no settlement time)
+    const id = await openDeposit(u, '1000');
+    await whopWebhook('payment.succeeded', paidSettling(id, 'pay_NEW', new Date(clock.now.getTime() + 2 * DAY).toISOString(), '10.00'));
+    // $25 older and played, $10 new: unplayed and clearing at once, held back once.
+    expect(await wallet(u)).toMatchObject({ balanceCents: '3500', unplayedCents: '1000', clearingCents: '1000', withdrawableCents: '2500' });
+    expect((await withdraw(u, '2600')).json().error.code).toBe('INSUFFICIENT_FUNDS');
+    expect((await withdraw(u, '2500')).statusCode).toBe(200);
+    await expectBalancedBooks();
+  });
+
+  it('a refund or a dispute while clearing takes the money back and holds the account', async () => {
+    const u = await newUser();
+    await whopWebhook('payment.succeeded', paidSettling(await openDeposit(u), 'pay_CLR_RF', null));
+    await makeWithdrawable(u);
+    await whopWebhook('refund.created', { id: 'rf_clr', payment_id: 'pay_CLR_RF', status: 'succeeded', amount: { amount: '25.00', currency: 'usd' } });
+    expect(await wallet(u)).toMatchObject({ balanceCents: '0', withdrawableCents: '0' });
+    expect((await userRow(u.id)).paymentsHoldAt).not.toBeNull();
+
+    const v = await newUser();
+    await whopWebhook('payment.succeeded', paidSettling(await openDeposit(v), 'pay_CLR_DS', null));
+    await makeWithdrawable(v);
+    await whopWebhook('dispute.created', { id: 'dspt_clr', account_id: 'biz_test', payment: { id: 'pay_CLR_DS' }, amount: 25, status: 'needs_response' });
+    expect((await wallet(v)).balanceCents).toBe('0');
+    expect((await userRow(v.id)).paymentsHoldAt).not.toBeNull();
     await expectBalancedBooks();
   });
 });

@@ -41,6 +41,18 @@ export function validRoutingNumber(routing: string): boolean {
   return (3 * (d[0]! + d[3]! + d[6]!) + 7 * (d[1]! + d[4]! + d[7]!) + (d[2]! + d[5]! + d[8]!)) % 10 === 0;
 }
 
+/**
+ * A destination that replaced another waits 48 hours (the API's readyAt): "New Venmo: ready Thu,
+ * Dec 17, 9:14 PM", or null when it can be used now.
+ */
+export function destinationWait(account: { kind?: 'bank' | 'venmo'; readyAt?: string } | null | undefined, now = Date.now(), locale = 'en-US'): string | null {
+  if (!account?.readyAt) return null;
+  const at = new Date(account.readyAt);
+  if (Number.isNaN(at.getTime()) || at.getTime() <= now) return null;
+  const when = at.toLocaleString(locale, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `New ${account.kind === 'venmo' ? 'Venmo' : 'bank'}: ready ${when}`;
+}
+
 /** A demo account's balance: what it is, and what Withdraw answers. */
 export const DEMO_NOTE = 'Demo account: play money, which can’t be withdrawn.';
 
@@ -50,28 +62,48 @@ export interface WithdrawState {
   withdrawalsEnabled: boolean;
   withdrawable: Cents;
   unplayed: Cents;
+  /** Card money not settled yet: playable, not withdrawable until `clearsAt`. */
+  clearing?: Cents;
+  clearsAt?: string | null;
   /** A demo account: its balance is play money. */
   demo?: boolean;
 }
+
+/** "Wed, Dec 16": the day card money clears, or null without a good date. */
+export function clearsOn(clearsAt: string | null | undefined, locale = 'en-US'): string | null {
+  if (!clearsAt) return null;
+  const at = new Date(clearsAt);
+  return Number.isNaN(at.getTime()) ? null : at.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/** "$25.00 clears Wed, Dec 16" while card money is clearing; else null. */
+const clearingLine = (clearing: Cents, clearsAt: string | null | undefined): string | null => {
+  const day = clearsOn(clearsAt);
+  return clearing > 0n && day ? `${formatMoney(clearing)} clears ${day}` : null;
+};
 
 /**
  * The line under the balance's buttons: why Withdraw is off, or what can go. Every state where
  * Withdraw does nothing useful says why, so the button is never a dead end.
  */
-export function withdrawNote({ depositsEnabled, withdrawalsEnabled, withdrawable, unplayed, demo = false }: WithdrawState): string {
+export function withdrawNote({ depositsEnabled, withdrawalsEnabled, withdrawable, unplayed, clearing = 0n, clearsAt = null, demo = false }: WithdrawState): string {
   if (demo) return DEMO_NOTE;
   if (!depositsEnabled) return 'Adding funds opens soon.';
   if (!withdrawalsEnabled) return 'Withdrawals open soon.';
-  if (withdrawable >= MIN_WITHDRAWAL) return `${formatMoney(withdrawable)} available to withdraw.`;
-  if (unplayed > 0n) return `Rip ${formatMoney(unplayed)} more to unlock withdrawals.`;
+  const clears = clearingLine(clearing, clearsAt);
+  if (withdrawable >= MIN_WITHDRAWAL) return `${formatMoney(withdrawable)} available to withdraw.${clears ? ` ${clears}.` : ''}`;
+  // Whichever holds more back is the one to say: a fresh deposit is both unplayed and clearing.
+  if (unplayed > 0n && unplayed >= clearing) return `Rip ${formatMoney(unplayed)} more to unlock withdrawals.`;
+  if (clears) return `Card money clears before it can be withdrawn: ${clears}.`;
   if (withdrawable > 0n) return `Withdrawals start at ${formatMoney(MIN_WITHDRAWAL)}.`;
   return '';
 }
 
 /** Why there's nothing to withdraw yet (null: there is). Asked before the ID check or the bank. */
-export function nothingToWithdraw(withdrawable: Cents, unplayed: Cents): string | null {
+export function nothingToWithdraw(withdrawable: Cents, unplayed: Cents, clearing: Cents = 0n, clearsAt: string | null = null): string | null {
   if (withdrawable >= MIN_WITHDRAWAL) return null;
-  return unplayed > 0n
-    ? 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away.'
-    : `The minimum withdrawal is ${formatMoney(MIN_WITHDRAWAL)}.`;
+  if (unplayed > 0n && unplayed >= clearing) return 'Deposits have to be used on rips before they can be withdrawn. Sell-backs can be withdrawn right away.';
+  const clears = clearingLine(clearing, clearsAt);
+  if (clears) return `Card money clears before it can be withdrawn: ${clears}.`;
+  return `The minimum withdrawal is ${formatMoney(MIN_WITHDRAWAL)}.`;
 }

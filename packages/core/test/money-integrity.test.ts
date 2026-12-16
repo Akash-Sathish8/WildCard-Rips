@@ -139,7 +139,7 @@ describe('deposit reversal (#11, #15)', () => {
     await setKycStatus(env.ctx, user, 'verified', 'test');
     await fund(env, user, 3_000n);
     await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
-    expect((await withdrawalLimits(env.ctx.db, user)).withdrawableCents).toBe(1_000n);
+    expect((await withdrawalLimits(env.ctx.db, user, env.ctx.now())).withdrawableCents).toBe(1_000n);
 
     // More than the rest: refused, nothing collected.
     const tooMuch = await requestWithdrawal(env.ctx, { userId: user, amountCents: 1_500n, idempotencyKey: idem(), geo: GEO_NC }).catch((e: unknown) => e);

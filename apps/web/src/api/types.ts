@@ -264,6 +264,8 @@ export interface BankDetails {
 export interface PayoutAccount {
   label: string;
   kind?: 'bank' | 'venmo';
+  /** It replaced another less than 48 hours ago: withdrawals can use it from then. */
+  readyAt?: string;
 }
 /** plaid: sign in to the bank. venmo. bank: account and routing number typed in. */
 export type PayoutOption = 'plaid' | 'venmo' | 'bank';
@@ -273,6 +275,9 @@ export interface Wallet {
   transactions: WalletTransaction[];
   withdrawableCents: CentsString;
   unplayedCents: CentsString;
+  /** Card money Whop hasn't settled yet: playable, not withdrawable until clearsAt. */
+  clearingCents?: CentsString;
+  clearsAt?: string | null;
   kycStatus: KycStatus;
   withdrawalsEnabled: boolean;
   /** False while there's no payment processor: Add funds says it opens soon. Missing from older APIs (= open). */

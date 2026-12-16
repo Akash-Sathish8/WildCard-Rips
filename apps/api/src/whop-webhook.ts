@@ -97,6 +97,7 @@ export async function handleWhopEvent(
       paymentId: d.id,
       amountCents: centsOf(d.subtotal),
       currency: (typeof d.subtotal === 'object' && d.subtotal?.currency) || d.currency || '',
+      settlesAt: typeof d.settlement_time_at === 'string' ? new Date(d.settlement_time_at) : null,
     });
     // Null is also a deposit made with another processor (creditDepositPayment told ops about that).
     if (!dep && !(await depositById(ctx, depositId))) {

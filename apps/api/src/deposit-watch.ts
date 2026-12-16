@@ -90,7 +90,7 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       let credited = false;
       let why = 'it could not be credited (see the alert before this one, if any)';
       try {
-        credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency }))?.status === 'succeeded';
+        credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
       } catch (err) {
         why = `crediting it failed (${err instanceof Error ? err.message : String(err)})`;
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not credit a paid deposit the webhook missed');
@@ -120,7 +120,7 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       // deposit and its webhook never came (it would have refunded it). The same path refunds it now
       // and tells ops (DEPOSIT_PAID_TWICE). Before 2026-12-13 this counted as "already credited".
       result.unresolved++;
-      await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency }).catch(async (err: unknown) => {
+      await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not refund a second payment for a credited deposit');
         await ctx.alerts.send({
           severity: 'critical',

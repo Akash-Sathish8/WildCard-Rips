@@ -116,7 +116,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 ### Money (API)
 
-- [ ] **M1 (P0) Deposits clear before they can be withdrawn** (D4; the first-withdrawal approval was
+- [~] **M1 (P0) Deposits clear before they can be withdrawn** *(Code and tests done 2026-12-15 in the loop, iteration 2: `deposits.clears_at` from Whop's `settlement_time_at`, else 5 days, never over 14; the wallet says "$X clears Wed, Dec 16". Not proven live: a real deposit showing clearing.)* (D4; the first-withdrawal approval was
   dropped by Akash on 2026-12-15: the ID check stands in for it). A card deposit's money can be
   ripped right away but not withdrawn until Whop says the payment has settled. The wallet shows
   "clearing" with the date. Closes the stolen-card cash-out. *Where:* `packages/core` ledger and
@@ -125,10 +125,10 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   passes; a real deposit shows clearing on the live site.
 - [ ] **M3 (P0) A short float waits quietly and tells the player** (D3). Today each retry can alert.
   *Done when* a test with the fake out of money shows one alert and the player message.
-- [ ] **M4 (P0) Classify Whop errors by their code, never by message words** (D11, CLAUDE.md rule 1;
+- [~] **M4 (P0) Classify Whop errors by their code, never by message words** *(Iteration 2: idempotency answers by Whop's documented codes. Left: the typed-in bank payout still reads "insufficient"/"balance" in the message, because Whop doesn't document that error's code and no real one has been seen; both readings are safe (wait, or refund the player and alert).)* (D11, CLAUDE.md rule 1;
   `whop.ts:1031/1033`). *Done when* no regex runs on an error message, and tests cover each code we
   act on.
-- [ ] **M5 (P0) Watch refunds and disputes the webhook never told us about** (D11;
+- [~] **M5 (P0) Watch refunds and disputes the webhook never told us about** *(Iteration 2: disputes read both payment id shapes. Left: the watch for refunds made only on Whop's side.)* (D11;
   `deposit-watch.ts:55`). Read both the nested and top-level payment id on disputes. *Done when* a
   refund made only on Whop's side is reversed and alerted within 15 minutes, in a test.
 - [ ] **M6 (P0) Alerts: a digest for the noisy ones; Whop refusals and money alerts are never
@@ -136,11 +136,11 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   floods 100 alerts and every money one still goes out.
 - [ ] **M7 (P0) A changed payout destination waits 48 hours** (D12). Alert when one bank or Venmo is
   on more than one account. *Done when* tested; the copy says when it will be available.
-- [ ] **M8 (P0) Bump `TERMS_VERSION`** so players accept the Dec 13 terms (D11). *Done when* an old
+- [x] **M8 (P0) Bump `TERMS_VERSION`** *(Iteration 2: now 2026-12-13, the date on terms.html, which already says a withdrawal can wait while recent payments settle.)* so players accept the Dec 13 terms (D11). *Done when* an old
   account is asked to accept on its next visit.
 - [ ] **M9 (P1) `ops deposit:credit` and `ops deposit:restore`** (D11): credit a payment Whop took
   that we never credited, and undo a wrong reversal. *Done when* both are tested and in the runbook.
-- [ ] **M10 (P1) The one-at-a-time withdrawal check runs inside the transaction** (D11). *Done when* a
+- [x] **M10 (P1) The one-at-a-time withdrawal check runs inside the transaction** *(Iteration 2, tested with two parallel requests.)* (D11). *Done when* a
   test with two parallel requests makes exactly one withdrawal.
 - [ ] **M11 (P1) `ops wd:reclaim`** brings money back from a player's sub-account (D12). *Done when*
   tested and in the runbook.

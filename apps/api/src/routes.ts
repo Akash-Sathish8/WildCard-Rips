@@ -213,7 +213,16 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     deps.payoutLinking && payouts.ownMethods && user.kycStatus === 'verified' && user.whopAccountId && user.kycReference && (await payouts.ownMethods.available(user.whopAccountId))
       ? ['plaid', 'venmo', 'bank']
       : ['bank'];
-  const accountDto = (a: PayoutAccount) => ({ label: a.label, kind: a.kind ?? 'bank' });
+  /** A replaced destination can be used 48 hours after the change (users.payoutChangedAt). */
+  const PAYOUT_CHANGE_WAIT_MS = 48 * 60 * 60_000;
+  const payoutReadyAt = (changedAt: Date | null | undefined): Date | null => {
+    const at = changedAt ? new Date(changedAt.getTime() + PAYOUT_CHANGE_WAIT_MS) : null;
+    return at && at > ctx.now() ? at : null;
+  };
+  const accountDto = (a: PayoutAccount, changedAt?: Date | null) => {
+    const readyAt = payoutReadyAt(changedAt);
+    return { label: a.label, kind: a.kind ?? 'bank', ...(readyAt ? { readyAt: readyAt.toISOString() } : {}) };
+  };
   const kyc = deps.kyc ?? fakeKyc;
   // When GET /wallet last asked the ID-check provider about a player (kept in memory, per process).
   const kycLooks = {
@@ -783,7 +792,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     }
     const [wallet, limits, withdrawals] = await Promise.all([
       getWallet(ctx, user.id),
-      withdrawalLimits(ctx.db, user.id),
+      withdrawalLimits(ctx.db, user.id, ctx.now()),
       listWithdrawals(ctx.db, user.id),
     ]);
     const account = deps.withdrawalsEnabled && user.kycStatus === 'verified' ? await payouts.payoutAccount(user.id) : null;
@@ -792,6 +801,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       ...wallet,
       withdrawableCents: limits.withdrawableCents.toString(),
       unplayedCents: limits.unplayedCents.toString(),
+      // Card money Whop hasn't settled: playable now, withdrawable from clearsAt.
+      clearingCents: limits.clearingCents.toString(),
+      clearsAt: limits.clearsAt?.toISOString() ?? null,
       kycStatus: limits.kycStatus,
       withdrawalsEnabled: deps.withdrawalsEnabled === true,
       // A demo account (src/demo.ts): its balance is play money, so the app never offers it as
@@ -805,7 +817,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       // 'manual' = ops send a bank transfer (details by email).
       payoutMode: payouts.name,
       // Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet.
-      payoutAccount: account ? accountDto(account) : null,
+      payoutAccount: account ? accountDto(account, user.payoutChangedAt) : null,
       // The ways to add one, best first: 'plaid' (sign in to the bank), 'venmo', 'bank' (typed in).
       payoutOptions: await payoutOptionsFor(user),
       // Who checks IDs: 'manual' means ops check it by email.
@@ -832,6 +844,12 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       throw new DomainError('PAYOUT_ACCOUNT_REQUIRED', 'Add your bank account first');
     }
     standardOnly(req.body.speed);
+    // A destination that just replaced another waits 48 hours (an account taken over can't swap in a
+    // bank and cash out before the player reads the email about it).
+    const readyAt = account ? payoutReadyAt(user.payoutChangedAt) : null;
+    if (readyAt) {
+      throw new DomainError('INVALID_STATE', `A new ${account?.kind === 'venmo' ? 'Venmo' : 'bank'} can be used 48 hours after it's added.`, { readyAt: readyAt.toISOString() });
+    }
     // Venmo and linked banks have Whop's minimum (Venmo: $10): refused here, before any money moves,
     // never as a payout Whop turns down after the money reached the player's sub-account.
     if (payouts.auto && account?.source && payouts.quote) {
@@ -916,7 +934,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const fresh = { signInFirst: signInFirst(req, ctx.now()) };
     if (!deps.withdrawalsEnabled || user.kycStatus !== 'verified') return { account: null, ...fresh };
     const account = await payouts.payoutAccount(user.id);
-    return { account: account ? accountDto(account) : null, options: await payoutOptionsFor(user), ...fresh };
+    return { account: account ? accountDto(account, user.payoutChangedAt) : null, options: await payoutOptionsFor(user), ...fresh };
   });
 
   // A bank linked by signing in (Plaid), or Venmo: saved on the player's own Whop sub-account (made
@@ -933,7 +951,20 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     await payoutPerUser(req);
     return { user, own, source: user.whopAccountId };
   };
-  const recordNewDestination = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount) => {
+  /**
+   * A replaced destination (not the first) waits 48 hours before a withdrawal can use it, and the
+   * player is emailed. Returns when it changed (null: the first one, no wait).
+   */
+  const markDestinationChanged = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount): Promise<Date | null> => {
+    if (!before) return null;
+    const at = ctx.now();
+    await ctx.db.update(schema.users).set({ payoutChangedAt: at }).where(eq(schema.users.id, user.id));
+    await deps.email
+      .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
+      ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
+    return at;
+  };
+  const recordNewDestination = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount): Promise<Date | null> => {
     await writeAudit(ctx.db, {
       actor: { type: 'user', userId: user.id },
       action: 'payout_account.changed',
@@ -942,10 +973,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
       before: before ? { label: before.label, kind: before.kind ?? 'bank' } : null,
       after: { label: account.label, kind: account.kind ?? 'bank' },
     });
-    if (before)
-      await deps.email
-        .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
-        ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
+    return markDestinationChanged(req, user, before, account);
   };
 
   // Plaid Link opens on our page with this token (Whop's Plaid: the bank is linked to the sub-account).
@@ -958,16 +986,16 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
     const { user, own, source } = await ownMethodsFor(req);
     const before = await payouts.payoutAccount(user.id);
     const account = await own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken });
-    await recordNewDestination(req, user, before, account);
-    return { account: accountDto(account) };
+    const changedAt = await recordNewDestination(req, user, before, account);
+    return { account: accountDto(account, changedAt) };
   });
 
   app.put('/me/payout-account/venmo', { schema: { body: z.object({ handle: z.string().trim().min(3).max(254) }) } }, async (req) => {
     const { user, own, source } = await ownMethodsFor(req);
     const before = await payouts.payoutAccount(user.id);
     const account = await own.saveVenmo({ userId: user.id, source, handle: req.body.handle });
-    await recordNewDestination(req, user, before, account);
-    return { account: accountDto(account) };
+    const changedAt = await recordNewDestination(req, user, before, account);
+    return { account: accountDto(account, changedAt) };
   });
 
   // Save (or replace) the bank withdrawals go to (PAYOUTS_PROVIDER=whop). The numbers go straight to
@@ -1016,12 +1044,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps): Prom
         before: before ? { label: before.label } : null,
         after: { label: account.label },
       });
-      // Only a change is news: the first bank a player adds needs no email.
-      if (before)
-        await deps.email
-          .sendNotice?.(user.email, { kind: 'payout_destination_changed', destination: account.label })
-          ?.catch((err: unknown) => req.log.error({ err }, 'payout destination notice failed'));
-      return { account: accountDto(account) };
+      // Only a change is news (an email, and 48 hours before it can be used): the first bank a player adds needs neither.
+      const changedAt = await markDestinationChanged(req, user, before, account);
+      return { account: accountDto(account, changedAt) };
     },
   );
 

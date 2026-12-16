@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Withdrawal } from '../src/api/types';
-import { nothingToWithdraw, validRoutingNumber, withdrawNote, withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
+import { destinationWait, nothingToWithdraw, validRoutingNumber, withdrawNote, withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
 
 const w = (over: Partial<Withdrawal>): Withdrawal => ({ id: 'w1', amountCents: '1290', status: 'paid', createdAt: '2026-12-12T00:02:35.000Z', decidedAt: '2026-12-12T04:35:09.000Z', ...over });
 
@@ -55,5 +55,32 @@ describe('before a withdrawal', () => {
     expect(nothingToWithdraw(1000n, 0n)).toBeNull();
     expect(nothingToWithdraw(999n, 0n)).toBe('The minimum withdrawal is $10.00.');
     expect(nothingToWithdraw(0n, 5000n)).toMatch(/^Deposits have to be used on rips/);
+  });
+
+  it('card money still clearing says when it can go, and never hides money that can go now', () => {
+    const state = { depositsEnabled: true, withdrawalsEnabled: true, withdrawable: 0n, unplayed: 0n };
+    const at = '2026-12-16T17:00:00.000Z';
+    // Played through and sold back, not settled yet: when, not "rip more".
+    expect(withdrawNote({ ...state, clearing: 2500n, clearsAt: at })).toBe('Card money clears before it can be withdrawn: $25.00 clears Wed, Dec 16.');
+    expect(nothingToWithdraw(0n, 0n, 2500n, at)).toBe('Card money clears before it can be withdrawn: $25.00 clears Wed, Dec 16.');
+    // A fresh deposit is unplayed and clearing at once: ripping it comes first.
+    expect(withdrawNote({ ...state, unplayed: 2500n, clearing: 2500n, clearsAt: at })).toBe('Rip $25.00 more to unlock withdrawals.');
+    // Some can go now: said first, with what clears later.
+    expect(withdrawNote({ ...state, withdrawable: 4000n, clearing: 2500n, clearsAt: at })).toBe('$40.00 available to withdraw. $25.00 clears Wed, Dec 16.');
+    expect(nothingToWithdraw(4000n, 0n, 2500n, at)).toBeNull();
+    // No good date: nothing about clearing is made up.
+    expect(withdrawNote({ ...state, withdrawable: 4000n, clearing: 2500n, clearsAt: null })).toBe('$40.00 available to withdraw.');
+  });
+});
+
+describe('a destination that replaced another', () => {
+  it('says when it can be used, and nothing once it can', () => {
+    const now = Date.parse('2026-12-15T20:00:00.000Z');
+    const readyAt = '2026-12-17T20:00:00.000Z';
+    expect(destinationWait({ kind: 'venmo', readyAt }, now)).toMatch(/^New Venmo: ready Thu, Dec 17, /);
+    expect(destinationWait({ kind: 'bank', readyAt }, now)).toMatch(/^New bank: ready /);
+    expect(destinationWait({ readyAt }, Date.parse(readyAt) + 1)).toBeNull();
+    expect(destinationWait({ kind: 'bank' }, now)).toBeNull();
+    expect(destinationWait(null, now)).toBeNull();
   });
 });

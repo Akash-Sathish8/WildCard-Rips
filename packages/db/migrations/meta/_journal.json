@@ -57,6 +57,13 @@
       "when": 1797311405975,
       "tag": "0007_own_payout_methods",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797380925235,
+      "tag": "0008_clearing_and_payout_wait",
+      "breakpoints": true
     }
   ]
 }

@@ -19,6 +19,11 @@ export const MAX_DEPOSIT_CENTS = 250_000n;
 export interface PaymentsProvider {
   readonly name: string;
   /**
+   * Card money can be pulled back until the processor settles it: how long a credited payment stays
+   * "clearing" (playable, not withdrawable) when the processor gives no settlement time. Unset: never.
+   */
+  readonly clearingMs?: number;
+  /**
    * Start collecting `amount` for a deposit. `settled: true` means the money is already captured
    * (fake provider). Otherwise the app opens the processor's checkout (`checkoutUrl`, or the
    * checkout embedded in the web app for `checkoutId`) and a webhook settles the deposit later.
@@ -77,6 +82,8 @@ export interface PaidPayment {
   amountCents: Cents | null;
   currency: string;
   paidAt: Date;
+  /** When the processor settles it (Whop's settlement_time_at), if it says. */
+  settlesAt?: Date | null;
   /** Some or all of it has been given back. */
   refunded: boolean;
 }
@@ -193,8 +200,11 @@ async function getDeposit(ctx: CoreContext, id: string): Promise<DepositRow> {
   return row;
 }
 
-/** Credit a captured deposit to the user's balance. Safe to call more than once (webhook retries). */
-export async function settleDeposit(ctx: CoreContext, depositId: string): Promise<DepositRow> {
+/**
+ * Credit a captured deposit to the user's balance. Safe to call more than once (webhook retries).
+ * `clearsAt`: until then the money can be played but not withdrawn (the processor can still pull it back).
+ */
+export async function settleDeposit(ctx: CoreContext, depositId: string, opts: { clearsAt?: Date | null } = {}): Promise<DepositRow> {
   return inTransaction(ctx.db, async (tx) => {
     const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
     if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
@@ -222,7 +232,7 @@ export async function settleDeposit(ctx: CoreContext, depositId: string): Promis
       .where(eq(schema.users.id, dep.userId));
     const [updated] = await tx
       .update(schema.deposits)
-      .set({ status: 'succeeded', ledgerTransactionId: posted.transactionId, updatedAt: ctx.now() })
+      .set({ status: 'succeeded', ledgerTransactionId: posted.transactionId, clearsAt: opts.clearsAt ?? null, updatedAt: ctx.now() })
       .where(eq(schema.deposits.id, dep.id))
       .returning();
     return updated!;

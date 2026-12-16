@@ -250,10 +250,18 @@ function taxAddress(payer: Payer) {
   return { name, line1: a.line1, city: a.city, state: a.region, postal_code: a.postalCode, country: a.country };
 }
 
+/**
+ * How long a card payment counts as clearing when Whop gives no settlement time. Whop's own
+ * settlement_time_at is used when it has one (a Google Pay payment on 2026-12-12 04:07 UTC settled
+ * 2026-12-16 00:00 UTC: about four days). See deposit-credit.ts.
+ */
+export const WHOP_CLEARING_FALLBACK_MS = 5 * 86_400_000;
+
 export function whopPayments(cfg: WhopConfig): PaymentsProvider {
   const call = whopClient(cfg);
   return {
     name: 'whop',
+    clearingMs: WHOP_CLEARING_FALLBACK_MS,
     async createPayment({ depositId, userId, amount, client }) {
       // Same key for the same deposit: asking again for an unpaid deposit returns the same checkout.
       const config = await call<{ id?: string; purchase_url?: string | null }>('POST', '/checkout_configurations', {
@@ -312,7 +320,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       return payment.status === 'paid' && (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) === 0n;
     },
     async paidPayments(since) {
-      type Row = { id?: string; status?: string; paid_at?: string | null; created_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
+      type Row = { id?: string; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
       const out: PaidPayment[] = [];
       let after: string | null = null;
       // Newest first, a hundred a page; 20 pages is far past two days of deposits.
@@ -331,6 +339,7 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
             amountCents: centsFromDecimal(r.subtotal?.amount),
             currency: r.subtotal?.currency ?? r.currency ?? '',
             paidAt: new Date(at),
+            settlesAt: r.settlement_time_at ? new Date(r.settlement_time_at) : null,
             refunded: (centsFromDecimal(r.refunded_amount?.amount) ?? 0n) > 0n,
           });
         }
@@ -1186,6 +1195,8 @@ export interface WhopEvent {
     decline_code?: string | null;
     /** Refunds: the payment refunded. */
     payment_id?: string | null;
+    /** Payments: when Whop settles it (until then the money can still be pulled back). */
+    settlement_time_at?: string | null;
     /** Disputes: the payment disputed. */
     payment?: { id?: string } | null;
     amount?: Money | number | string;

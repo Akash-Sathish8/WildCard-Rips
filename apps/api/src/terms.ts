@@ -4,4 +4,4 @@
  * the update screen when `user.termsCurrent` is false) and can't buy packs or add funds until
  * they do (TERMS_REQUIRED). Selling, shipping and withdrawing stay open.
  */
-export const TERMS_VERSION = '2026-11-21';
+export const TERMS_VERSION = '2026-12-13';

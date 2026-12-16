@@ -18,7 +18,7 @@ import { BankIcon, VenmoIcon } from './icons';
 import { linkWithPlaid } from './plaid';
 import { openHosted } from './ui';
 import type { BankDetails, PayoutAccount, PayoutOption, WithdrawalQuote } from '../../api/types';
-import { validRoutingNumber, withdrawalExpected } from '../../lib/withdrawals';
+import { destinationWait, validRoutingNumber, withdrawalExpected } from '../../lib/withdrawals';
 import './wallet.css';
 
 
@@ -86,7 +86,9 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
   const inRange = typed !== null && amount >= MIN_WITHDRAWAL && amount <= withdrawable;
   // With Whop payouts the fee is known before the player confirms: no withdrawal goes without it.
   const quoted = !automatic || account === null || quotes.status === 'ready';
-  const allowed = inRange && quoted;
+  // A destination that just replaced another can't be used for 48 hours: said, and nothing sent.
+  const waitNote = destinationWait(account);
+  const allowed = inRange && quoted && waitNote === null;
   const quote = quotes.status === 'ready' ? quotes.quote : null;
 
   // The fee and what arrives, for the amount as typed (after a pause in typing). A failure says so
@@ -246,6 +248,10 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
         {error ? (
           <p className="ios-sheet-error" role="alert">
             {error}
+          </p>
+        ) : waitNote ? (
+          <p className="ios-sheet-note" data-testid="withdraw-wait">
+            {waitNote}
           </p>
         ) : typed === null ? (
           <p className="ios-sheet-note">Enter dollars and cents, like 25 or 25.50</p>

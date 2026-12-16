@@ -178,6 +178,13 @@ async function balance(app: FastifyInstance, token: string): Promise<string> {
   return (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents;
 }
 
+
+/** 49 hours after the player last changed where withdrawals go: the new one can be used (routes.ts, 48 hours). */
+async function destinationSettled(app: FastifyInstance, token: string) {
+  const id: string = (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id;
+  await handle.db.update(schema.users).set({ payoutChangedAt: new Date(Date.now() - 49 * 3_600_000) }).where(eq(schema.users.id, id));
+}
+
 describe('Shipping', () => {
   it('asks for an address and a name, refuses air-only states, charges $9.99 under $100', async () => {
     const token = await signIn(closed);
@@ -677,6 +684,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
       expect((await userRow(token)).payoutInstantMethodId).toBeNull();
 
+      await destinationSettled(app, token);
       // An old app asking for instant: refused before anything reaches Whop, and no money moves.
       whopCalls.length = 0;
       const balance = (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents;
@@ -781,6 +789,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
     // Changing it is news: the player is told where withdrawals go now.
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+    await destinationSettled(app, token);
     expect(notices.filter((n) => n.to === email).map((n) => n.kind)).toEqual(['identity_verified', 'payout_destination_changed']);
     const withdraw = (cents: string) =>
       app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } });

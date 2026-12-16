@@ -16,7 +16,7 @@ export async function creditDepositPayment(
   ctx: CoreContext,
   payments: PaymentsProvider,
   log: FastifyBaseLogger,
-  p: { depositId: string; paymentId: string; amountCents: bigint | null; currency: string },
+  p: { depositId: string; paymentId: string; amountCents: bigint | null; currency: string; settlesAt?: Date | null },
 ): Promise<DepositRow | null> {
   const read = async () => (await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, p.depositId)))[0] ?? null;
   const dep = await read();
@@ -54,7 +54,10 @@ export async function creditDepositPayment(
     return claimed;
   }
 
-  const settled = await settleDeposit(ctx, dep.id).catch(async (err: unknown) => {
+  // Card money clears when the processor settles it (or after its fallback, when it doesn't say):
+  // playable now, withdrawable then. A processor that can't pull money back has no clearing.
+  const clearsAt = payments.clearingMs === undefined ? null : clearsAtFor(p.settlesAt ?? null, ctx.now(), payments.clearingMs);
+  const settled = await settleDeposit(ctx, dep.id, { clearsAt }).catch(async (err: unknown) => {
     if (!isDomainError(err) || err.code !== 'INVALID_STATE') throw err;
     return (await read())!;
   });
@@ -70,6 +73,13 @@ export async function creditDepositPayment(
   }
   return settled;
 }
+
+/** Never past CLEARING_MAX_MS from now, whatever the processor says: a bad date must not lock money for long. */
+const CLEARING_MAX_MS = 14 * 86_400_000;
+const clearsAtFor = (settlesAt: Date | null, now: Date, fallbackMs: number): Date => {
+  const t = settlesAt && Number.isFinite(settlesAt.getTime()) ? settlesAt.getTime() : now.getTime() + fallbackMs;
+  return new Date(Math.min(t, now.getTime() + CLEARING_MAX_MS));
+};
 
 /**
  * Whether a refund or void the processor reports is one WildCard sent itself (recorded in

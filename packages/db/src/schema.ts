@@ -123,6 +123,12 @@ export const users = pgTable('users', {
   payoutOwnKind: text('payout_own_kind'),
   payoutOwnLabel: text('payout_own_label'),
   payoutOwnSupportedId: text('payout_own_supported_id'),
+  /**
+   * When the player last replaced where withdrawals go (not when they added the first): withdrawals
+   * wait 48 hours from then, so someone who took over the account can't swap in their own bank and
+   * cash out before the player sees the email about it.
+   */
+  payoutChangedAt: ts('payout_changed_at'),
   /** The ID check at the provider (Whop: the verification, `idpf_…`), to match its webhooks. */
   kycReference: text('kyc_reference').unique(),
   /** Set by ops when an account is blocked for abuse. Blocked users can't sign in. */
@@ -340,6 +346,11 @@ export const deposits = pgTable(
      * (and a late transfer still matches) for longer: see USDC_MATCH_WINDOW_MS.
      */
     expiresAt: ts('expires_at'),
+    /**
+     * Card money (Whop): until the processor has settled the payment it can still be pulled back, so
+     * it can be played but not withdrawn before this (withdrawals.ts clearingOf). Null: never held.
+     */
+    clearsAt: ts('clears_at'),
     createdAt: ts('created_at').notNull().default(NOW_MS),
     updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },

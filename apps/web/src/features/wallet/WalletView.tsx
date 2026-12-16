@@ -145,9 +145,11 @@ export default function WalletView() {
 
   const withdrawable: Cents = wallet ? cents(wallet.withdrawableCents) : 0n;
   const unplayed: Cents = wallet ? cents(wallet.unplayedCents) : 0n;
+  const clearing: Cents = wallet?.clearingCents ? cents(wallet.clearingCents) : 0n;
+  const clearsAt = wallet?.clearsAt ?? null;
 
   const withdrawFooter = wallet
-    ? withdrawNote({ depositsEnabled: wallet.depositsEnabled !== false, withdrawalsEnabled: wallet.withdrawalsEnabled === true, withdrawable, unplayed, demo: wallet.demo === true })
+    ? withdrawNote({ depositsEnabled: wallet.depositsEnabled !== false, withdrawalsEnabled: wallet.withdrawalsEnabled === true, withdrawable, unplayed, clearing, clearsAt, demo: wallet.demo === true })
     : '';
 
   const afterIdentity = async (session: IdentitySession) => {
@@ -201,7 +203,7 @@ export default function WalletView() {
       setWithdrawMessage(DEMO_NOTE);
       return;
     }
-    const nothing = nothingToWithdraw(withdrawable, unplayed);
+    const nothing = nothingToWithdraw(withdrawable, unplayed, clearing, clearsAt);
     if (nothing) {
       setWithdrawMessage(nothing);
       return;

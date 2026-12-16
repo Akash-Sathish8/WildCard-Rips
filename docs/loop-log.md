@@ -35,8 +35,54 @@ Not fixed here (carried to their angles):
 - No test that the catalog is asked again when /me changes catalogShared (sign-in angle).
 - The Vault tab prefetches the first 6 packs overall, not the category on screen (performance).
 
+Shipped: 59d8f0e (deploy: API, then web, through the guard; see below).
+
+## Iteration 2: money paths
+
+A fresh reviewer read the money paths (deposits, wallet pay, withdrawals, refunds, webhooks).
+Each finding was checked against the code, the live Whop API (read-only) and Whop's docs:
+1. Fixed (M10). Two withdrawals sent at once to the player's own Whop account both went through:
+   the one-at-a-time check ran outside the transaction. Now checked under the per-player lock.
+   Test: two in parallel make one (failed before the fix).
+2. Fixed. A Whop webhook can carry a player sub-account's events (Whop's `child_resource_events`;
+   our ID-check events already arrive that way), and nothing checked whose account a payment,
+   refund or dispute was on: a player paying their own sub-account with their deposit's id in the
+   metadata would have been credited. Now an event on any account but ours changes no balance and
+   alerts (critical when it names a deposit). Real payments carry `account_id` (checked live on
+   pay_dda0tItWnoRyl6). Disputes also read a top-level `payment_id` (M5, part).
+3. Fixed. Whop answers the same Idempotency-Key with the same 4xx for 24 hours, even once the cause
+   is gone (Whop's docs). A transfer into a sub-account refused outright kept its key, so it would
+   have stayed refused for a day after the cause was fixed. Now the next try takes a new key, only
+   after a definite refusal. The fake Whop now replays 4xx answers per key. Test failed before.
+4. Fixed. A held player's withdrawal whose money already sits in their Whop sub-account (where they
+   can reach it) now alerts ops at once (critical), with the steps, not 30 minutes later.
+5. Fixed (M4, part). Idempotency answers are read by Whop's documented codes, not message words.
+   Carried: the typed-in bank payout's "insufficient balance" is still read from the message
+   (Whop documents no code for it and none has been seen live; both outcomes are safe).
+6. Fixed (M1). Card deposits clear before they can be withdrawn: `deposits.clears_at` is Whop's
+   `settlement_time_at` (a live Google Pay payment settled in about 4 days), else 5 days, never
+   over 14. Held back: the larger of unplayed and clearing. The wallet says "$25.00 clears Wed,
+   Dec 16". Tests: before and after settlement, no settlement time, the cap, older money beside a
+   clearing deposit, a refund and a dispute while clearing.
+7. Fixed (M8). TERMS_VERSION was 2026-11-21 while the terms page says December 13: players who
+   accepted before never saw the Dec 13 terms. Now 2026-12-13; everyone is asked once more
+   (buying and adding funds wait for it; selling, shipping and withdrawing don't).
+8. Checked, nothing to fix: transfer list answers do carry metadata (seen live), so finding a
+   withdrawal's transfer by metadata works.
+
+Carried (not fixed in this iteration):
+- A Plaid or Venmo payout reversed more than 7 days after it arrived is not watched
+  (`payout-watch.ts` stops watching then). Whop's late returns are rare; the money comes back to
+  the player's sub-account, not ours.
+- `ops wd:reclaim` (M11): today ops move sub-account money back in Whop's dashboard and record it
+  with `wd:returned`.
+- Account deletion while money is clearing says "withdraw first", and the withdrawal says when it
+  clears: not a dead end, but two steps.
+
 ## Needs Akash
-- Commit `docs/launch-plan.md`? (now committed with this log, as the loop keeps it current)
 - Expected peak traffic for Friday, for the load bar (3x peak).
 - Real-money checks only you can do: Robby's Plaid retry, a $10 Apple Pay deposit, a $10 Venmo
   withdrawal; then check the alert mailbox after deploys.
+- The clearing wait's fallback when Whop gives no settlement time: 5 days (cap 14). Say if you
+  want another number.
+- Live check after the deploy: make a small card deposit and see "clears" with a date in the wallet.

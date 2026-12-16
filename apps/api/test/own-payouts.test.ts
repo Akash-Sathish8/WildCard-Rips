@@ -544,15 +544,26 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
   it('one destination at a time: each replaces the other, and a change emails the player', async () => {
     const { token, email, sub } = await verifiedPlayer();
     const typed = await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
+    // The first destination is usable at once: no readyAt.
     expect(typed.json()).toEqual({ account: { label: 'Wells Fargo ••4321', kind: 'bank' } });
     const changed = () => notices.filter((n) => n.to === email && n.kind === 'payout_destination_changed');
     expect(changed()).toEqual([]);
     await linkPlaid(token, sub);
     expect(await rowOfUser(token)).toMatchObject({ payoutProviderAccountId: null, payoutOwnKind: 'bank' });
-    expect((await addVenmo(token, 'Ann.Bee@gmail.com')).json().account).toEqual({ label: 'Venmo a•••@gmail.com', kind: 'venmo' });
+    expect((await addVenmo(token, 'Ann.Bee@gmail.com')).json().account).toMatchObject({ label: 'Venmo a•••@gmail.com', kind: 'venmo', readyAt: expect.any(String) });
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
     expect(await rowOfUser(token)).toMatchObject({ payoutOwnMethodId: null, payoutOwnKind: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
     expect(changed().map((n) => n.destination)).toEqual(['Chase ••1234', 'Venmo a•••@gmail.com', 'Wells Fargo ••4321']);
+    // A destination that replaced another waits 48 hours, and says until when (an account taken over
+    // can't swap in a bank and cash out before the player reads the email).
+    const { account } = (await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json();
+    const readyAt = Date.parse(account.readyAt);
+    expect(readyAt - Date.now()).toBeGreaterThan(47.9 * 3_600_000);
+    const early = await withdraw(token, '1000');
+    expect(early.json().error).toMatchObject({ code: 'INVALID_STATE', message: "A new bank can be used 48 hours after it's added.", details: { readyAt: account.readyAt } });
+    const id = (await rowOfUser(token)).id;
+    await handle.db.update(schema.users).set({ payoutChangedAt: new Date(Date.now() - 49 * 3_600_000) }).where(eq(schema.users.id, id));
+    expect((await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json().account.readyAt).toBeUndefined();
     // The typed-in bank still goes out from our balance, as a recipient of ours.
     const res = await withdraw(token, '1000');
     expect(await rowOf(res.json().withdrawal.id)).toMatchObject({ status: 'paid', payoutMethod: 'whop_bank', payoutTransferId: null });

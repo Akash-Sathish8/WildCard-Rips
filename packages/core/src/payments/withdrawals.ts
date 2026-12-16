@@ -11,7 +11,7 @@
  *    (Akash, 2026-12-13: yes, take it out of the next withdrawal).
  */
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
@@ -32,15 +32,40 @@ export interface WithdrawalLimits {
   balanceCents: Cents;
   unplayedCents: Cents;
   withdrawableCents: Cents;
+  /** Card deposits the processor hasn't settled yet (capped at the balance): playable, not withdrawable. */
+  clearingCents: Cents;
+  /** When the last of them clears (null when nothing is clearing). */
+  clearsAt: Date | null;
   kycStatus: KycStatus;
 }
 
-export function withdrawableFrom(balance: Cents, unplayed: Cents): Cents {
-  const w = balance - unplayed;
+/** What can go out of `balance` while `heldBack` of it can't (unplayed deposits, or deposits still clearing). */
+export function withdrawableFrom(balance: Cents, heldBack: Cents): Cents {
+  const w = balance - heldBack;
   return w > 0n ? w : 0n;
 }
 
-export async function withdrawalLimits(db: DbOrTx, userId: string): Promise<WithdrawalLimits> {
+/**
+ * Card deposits still clearing: the processor can pull that money back until it settles, so it can
+ * be played but not withdrawn (a stolen card ripped, sold back and cashed out is the case this
+ * closes). A refund or dispute meanwhile reverses the deposit and holds the account anyway.
+ */
+export async function clearingOf(db: DbOrTx, userId: string, now: Date): Promise<{ cents: Cents; until: Date | null }> {
+  const [row] = await db
+    .select({ cents: sql<string>`COALESCE(SUM(${schema.deposits.amountCents}), 0)::text`, until: sql<Date | null>`MAX(${schema.deposits.clearsAt})` })
+    .from(schema.deposits)
+    .where(and(eq(schema.deposits.userId, userId), eq(schema.deposits.status, 'succeeded'), gt(schema.deposits.clearsAt, now)));
+  const cents = BigInt(row?.cents ?? '0');
+  return { cents, until: cents > 0n && row?.until ? new Date(row.until) : null };
+}
+
+/**
+ * Held back from a withdrawal: unplayed deposit money and money still clearing overlap (a fresh
+ * deposit is both), so the larger of the two, not their sum.
+ */
+const heldBackOf = (unplayed: Cents, clearing: Cents): Cents => (unplayed > clearing ? unplayed : clearing);
+
+export async function withdrawalLimits(db: DbOrTx, userId: string, now: Date): Promise<WithdrawalLimits> {
   const [u] = await db
     .select({ unplayed: schema.users.unplayedDepositCents, kyc: schema.users.kycStatus })
     .from(schema.users)
@@ -48,8 +73,16 @@ export async function withdrawalLimits(db: DbOrTx, userId: string): Promise<With
   if (!u) throw new DomainError('NOT_FOUND', 'User not found');
   const balance = await getUserCashBalance(db, userId);
   const owed = await getUserReceivable(db, userId);
+  const clearing = await clearingOf(db, userId, now);
   const unplayed = u.unplayed > balance ? balance : u.unplayed;
-  return { balanceCents: balance, unplayedCents: unplayed, withdrawableCents: withdrawableFrom(balance - (owed < balance ? owed : balance), u.unplayed), kycStatus: u.kyc };
+  return {
+    balanceCents: balance,
+    unplayedCents: unplayed,
+    withdrawableCents: withdrawableFrom(balance - (owed < balance ? owed : balance), heldBackOf(u.unplayed, clearing.cents)),
+    clearingCents: clearing.cents > balance ? balance : clearing.cents,
+    clearsAt: clearing.until,
+    kycStatus: u.kyc,
+  };
 }
 
 export interface RequestWithdrawalInput {
@@ -107,12 +140,14 @@ export async function requestWithdrawal(ctx: CoreContext, input: RequestWithdraw
         const owedRows = await tx.execute<{ balance: string }>(sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(input.userId)} FOR UPDATE`);
         const owed = BigInt(owedRows[0]?.balance ?? '0');
         const collect = owed > 0n ? (owed < cash.available ? owed : cash.available) : 0n;
-        const withdrawable = withdrawableFrom(cash.available - collect, u.unplayed);
+        const clearing = await clearingOf(tx, input.userId, ctx.now());
+        const withdrawable = withdrawableFrom(cash.available - collect, heldBackOf(u.unplayed, clearing.cents));
         if (input.amountCents > withdrawable) {
           throw new DomainError('INSUFFICIENT_FUNDS', 'That is more than you can withdraw right now', {
             availableCents: withdrawable.toString(),
             priceCents: input.amountCents.toString(),
             unplayedCents: (u.unplayed > cash.available ? cash.available : u.unplayed).toString(),
+            ...(clearing.cents > 0n ? { clearingCents: (clearing.cents > cash.available ? cash.available : clearing.cents).toString(), clearsAt: clearing.until?.toISOString() ?? null } : {}),
             ...(owed > 0n ? { owedCents: owed.toString() } : {}),
           });
         }

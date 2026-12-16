@@ -131,7 +131,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [~] **M5 (P0) Watch refunds and disputes the webhook never told us about** *(Iteration 2: disputes read both payment id shapes. Left: the watch for refunds made only on Whop's side.)* (D11;
   `deposit-watch.ts:55`). Read both the nested and top-level payment id on disputes. *Done when* a
   refund made only on Whop's side is reversed and alerted within 15 minutes, in a test.
-- [ ] **M6 (P0) Alerts: a digest for the noisy ones; Whop refusals and money alerts are never
+- [~] **M6 (P0)** *(Iteration 4: Whop refusals and browser pay reports are never capped, only routine sends count toward the cap, `WITHDRAWAL_REQUESTED` no longer texts. Left: the digest.)* **Alerts: a digest for the noisy ones; Whop refusals and money alerts are never
   capped** (D11). `WITHDRAWAL_REQUESTED` stops texting. Alerts use the H3 key. *Done when* a test
   floods 100 alerts and every money one still goes out.
 - [~] **M7 (P0) A changed payout destination waits 48 hours** *(Iteration 2: the wait, with "New Venmo: ready Thu, Dec 17" in the sheet; iteration 3: every new destination, the first too, emails the player. Left: the alert when one bank or Venmo is on more than one account.)* (D12). Alert when one bank or Venmo is
@@ -218,7 +218,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 ### Sign-in and security
 
-- [ ] **S1 (P0) A failed sign-in email doesn't use up the code, and alerts** (D7).
+- [~] **S1 (P0) A failed sign-in email doesn't use up the code, and alerts** *(Iteration 4: it alerts, critical, at most every 15 minutes.)* (D7).
 - [ ] **S2 (P1) Turnstile on email sign-in start and password reset** (D7).
 - [ ] **S3 (P1) The lockout is keyed by email and IP**, so nobody can lock out someone else's
   account for 24 hours (D7).
@@ -236,7 +236,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   command that fixes it; kill switches; who gets paged; how to roll forward. Fix the curl recipe for
   the kill switch so it sends an actor (D13).
 - [ ] **O3 (P0) Rehearse it** (with H9).
-- [ ] **O4 (P1) Every error response carries a request id; 4xx are logged with the user id; browser
+- [~] **O4 (P1)** *(Iteration 4: a crashed screen is reported, `WEB_CRASH`.)* **Every error response carries a request id; 4xx are logged with the user id; browser
   errors are reported to the API** (D13). *Done when* a player's screenshot of an error can be traced
   to the log line.
 - [ ] **O5 (P0) Deploy freeze from 2h before the post to 4h after** (D13).

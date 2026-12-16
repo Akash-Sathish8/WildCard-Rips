@@ -115,7 +115,51 @@ sign-in joining an existing account by email (S5); demo logins can be guessed (p
 Checks: lint 0, typecheck 0, API 251, Worker limits 2, e2e 574 passed (0 failed). Commit c8c0ae3; to
 be pushed once iteration 2's deploy is done (the deploy guard refuses if main moves while it waits).
 
+## Iteration 4: observability and alerts (2026-12-15)
+
+A fresh reviewer asked of every failure: does a person hear it, promptly, once? 10 findings plus
+4 lower; each checked against the code. Fixed (each with a test that fails without it):
+1. Fixed. The hourly cap on routine alert emails could hold back Whop's refusals (`WHOP_REFUSED`,
+   `WHOP_ERROR`, `WHOP_NO_ANSWER` were "routine" warnings), against CLAUDE.md rule 1, and money
+   and critical sends counted toward the cap, so a busy money hour silenced everything routine
+   after it. Now Whop's and the browser's pay reports always go out, and only routine sends count.
+2. Fixed. `WITHDRAWAL_REQUESTED` was texted for every withdrawal: 12 in an hour used up the texts
+   and a real critical alert got only "paused". Now emailed only.
+3. Fixed. A Whop webhook failing its signature check (a rotated secret) answered 401 silently;
+   deposits then waited for the 10-minute watch. Now ops hear it, at most hourly.
+4. Fixed. Wallet pay turned every error into "didn't go through", so an answer we can't read or
+   our own bug was silent. Whop's refusals are still told by whopClient; anything else alerts
+   (`DEPOSIT_WALLET_PAY_FAILED`). The player's message is unchanged.
+5. Fixed. Sent payouts that can't be read were only logged; bounces and late payouts would go
+   unseen. Three ticks running now alerts (`WITHDRAWAL_WATCH_FAILING`), then hourly.
+6. Fixed. The pricing part of the jobs tick (resuming paused packs) wasn't a `step`, so its
+   failures never reached `JOBS_FAILING`. (server.ts, no unit test: the tick isn't built in tests.)
+7. Fixed (S1, part). A sign-in email that can't be sent was a 503 and a log line. Now a critical
+   alert, at most every 15 minutes.
+8. Fixed (O4). A screen that crashed in a player's browser was only in its console. Now reported
+   (`WEB_CRASH`, one per kind of crash a day, within the browser reports' 6 an hour).
+
+Carried:
+- Every alert, every text and the Worker's DOWN email go through the one Resend key that also
+  sends sign-in codes. If Resend is down or the key is revoked, nobody is told (Needs Akash: a
+  second channel).
+- M6 digest: a burst of one money code (say, the webhook down: one critical per deposit) is still
+  one email each. Never dropped; a digest would be kinder to the mailbox and to Resend's quota.
+- Worker 503s (container unreachable) and 429s aren't counted or alerted; restarts aren't told.
+  For the load angle.
+- Per-route failure rates (email sign-in failing 100% in a quiet minute stays under the 5% API-wide
+  bar); Apple/Google sign-in failures don't log their cause.
+- Unsure, for the load angle: the 5-minute rebalance locks every pack before checking if it is
+  paused (`rebalance.ts:156`); under heavy rips a lock timeout alerts per pack.
+- Lower: the DOWN alarm sends no "back up"; frozen mode skips the uptime check; `/health/ready` only
+  runs `select 1`; whether the carrier's email-to-text gateway still delivers (the H4 drill shows it).
+
+Checks: lint 0, typecheck 0, API 255, web 178, core 117, e2e 574 passed (0 failed). Commit 9ed488d.
+
 ## Needs Akash
+- A second way for alerts to reach you that doesn't go through Resend, the email service that also
+  sends sign-in codes. Options: an outside uptime monitor that texts or calls (H4), or a separate
+  Resend key for alerts (H3). Then a drill: trip one alert and see it on your phone.
 - Expected peak traffic for Friday, for the load bar (3x peak).
 - Real-money checks only you can do: Robby's Plaid retry, a $10 Apple Pay deposit, a $10 Venmo
   withdrawal; then check the alert mailbox after deploys.

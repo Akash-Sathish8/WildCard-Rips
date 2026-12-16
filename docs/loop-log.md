@@ -916,6 +916,17 @@ Dropped: the Venmo fee label (Whop's exact fee shows before confirming); the 48-
 new payout account (the app already says when it's ready); the $2,500 per-deposit ceiling (a
 commitment in the underwriting packet, not a spending limit).
 
+## Deploy note: iterations 23 to 26 are live (2026-12-16, 11:06 ET)
+22f184b: API 5698a1fb, then the web. Sign-in passed on iPhone Safari, Mac Safari, Android Chrome
+and Desktop Chrome, both before the deploy (this build through the real worker) and after it.
+The site serves all 61 files and this checkout's headers, including both API preconnects. health,
+ready, packs and the site answer 200, /me 401; no withdrawals waiting; Workers logs show 0 errors
+and 0 5xx.
+
+## Loop ends (2026-12-16, 11:06 ET)
+Every angle has been covered and then re-checked (iterations 1 to 26). What's left needs Akash
+(below) or is listed under each iteration as after launch.
+
 ## Needs Akash
 - Before Friday, players outside the US (iteration 26). Today anyone abroad can add funds and open
   packs but can never withdraw. To make it US-only, run these (ops CLI, no deploy needed):

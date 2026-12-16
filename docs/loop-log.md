@@ -970,4 +970,4 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
   per 15 minutes per email and IP, 15 per email. Say yes (or other numbers) and it ships.
 - Deposits from inside Instagram (iPhone) and TikTok (Android): one real $10 card deposit each,
   then check the Whop payment and the wallet (iteration 19; not proven live).
-- Add funds starts at $100 (iteration 24). Lower it (say $25) if that feels pushy for a first visit.
+- Decided 2026-12-16: Add funds keeps starting at $100.

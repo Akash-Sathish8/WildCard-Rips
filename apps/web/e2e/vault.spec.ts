@@ -61,3 +61,28 @@ test('the Vault tab: everything in one place', async ({ page }) => {
   await expect(chips.getByRole('radio', { name: 'All', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(chips.getByRole('radio', { name: 'All', exact: true })).toBeInViewport({ ratio: 1 });
 });
+
+test('Vault, For Him, Vault again on a slow phone: the Vault is there, never a blank page', async ({ page, browserName }) => {
+  // Chromium only: the slow CPU comes from DevTools. The Vault's fade-out used to end just as it
+  // came back and take it away, leaving an empty stage (16 Dec 2026, CI).
+  test.skip(browserName !== 'chromium', 'CPU throttling is a Chromium DevTools feature');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  await page.goto('/packs?shelf=fragrances:him');
+  await expectPacks(page);
+  const chips = page.getByRole('radiogroup', { name: 'Category' });
+  for (let round = 0; round < 3; round++) {
+    await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
+    await chips.getByRole('radio', { name: 'Gold & Silver' }).click();
+    await page.getByRole('button', { name: /^Gold & Silver Deuce, / }).click();
+    await expect(page.getByRole('heading', { name: 'Deuce', level: 2 })).toBeVisible();
+    await page.goBack();
+    await expect(chips.getByRole('radio', { name: 'Gold & Silver' })).toHaveAttribute('aria-checked', 'true');
+    await shelfSwitch(page).getByRole('radio', { name: 'For Him' }).click();
+    await shelfSwitch(page).getByRole('radio', { name: 'Vault' }).click();
+    await expect(chips.getByRole('radio', { name: 'All', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('region', { name: 'Fragrances' })).toBeVisible();
+    await shelfSwitch(page).getByRole('radio', { name: 'For Him' }).click();
+    await expect(page.getByRole('radiogroup', { name: 'Category' }).getByRole('radio')).toHaveText(['Fragrances', 'Wallets']);
+  }
+});

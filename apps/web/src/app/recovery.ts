@@ -23,14 +23,27 @@ function sessionStore(): SessionStore | null {
 }
 
 /**
- * Reload the page to pick up the new build, at most once per tab session, so a chunk that is
- * really missing can't loop. Returns whether it reloaded. With no storage (private mode), never.
+ * A reload this recent means the chunk is really missing (not a new build): don't reload again,
+ * so it can't loop. Older, it was an earlier deploy: a tab left open across two deploys reloads
+ * for the second too, instead of showing an error.
  */
-export function reloadOnce(store: SessionStore | null = sessionStore(), reload: () => void = () => location.reload()): boolean {
+const RELOAD_AGAIN_AFTER_MS = 10 * 60_000;
+
+function reloadedRecently(store: SessionStore, now: number): boolean {
+  const at = Number(store.getItem(RELOADED_KEY) ?? NaN);
+  return Number.isFinite(at) ? now - at < RELOAD_AGAIN_AFTER_MS : store.getItem(RELOADED_KEY) !== null;
+}
+
+/**
+ * Reload the page to pick up the new build, at most once per 10 minutes in a tab session, so a
+ * chunk that is really missing can't loop. Returns whether it reloaded. With no storage (private
+ * mode), never.
+ */
+export function reloadOnce(store: SessionStore | null = sessionStore(), reload: () => void = () => location.reload(), now = Date.now()): boolean {
   if (!store) return false;
   try {
-    if (store.getItem(RELOADED_KEY)) return false;
-    store.setItem(RELOADED_KEY, String(Date.now()));
+    if (reloadedRecently(store, now)) return false;
+    store.setItem(RELOADED_KEY, String(now));
   } catch {
     return false;
   }
@@ -65,7 +78,7 @@ export function installPreloadRecovery(
     // before deciding. A page being left never runs this timer.
     let reloaded = false;
     try {
-      reloaded = store?.getItem(RELOADED_KEY) != null;
+      reloaded = store ? reloadedRecently(store, Date.now()) : false;
     } catch {
       reloaded = true;
     }

@@ -27,6 +27,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ItemCard, PackSummary } from '../../api/types';
 import { shelfGroups, shelfKey, shelvesFor, usePacks } from '../../lib/categories';
+import { holdBackPrefetch } from '../../lib/network';
 import { changeLook, isVanity, usePackLook } from '../../lib/look';
 import { Segmented } from './Segmented';
 import { prewarmVault, useVaultCategory, VaultView } from './VaultView';
@@ -207,7 +208,8 @@ export default function PacksView() {
   // Every shelf's first boxes with their bottles ready before they're asked for: a switch then
   // shows the box as it will be, not an empty window that fills a moment later.
   useEffect(() => {
-    if (all.length === 0) return;
+    // On Data Saver or a slow connection those bytes would hold up the pack on screen.
+    if (all.length === 0 || holdBackPrefetch()) return;
     const run = () => {
       const seen = new Set<string>();
       for (const p of all) {
@@ -343,6 +345,8 @@ type Layer = { id: string; index: number; top?: boolean; node: ReactNode };
  */
 function Stage({ id, index, top, children }: { id: string; index: number; top?: boolean; children: ReactNode }) {
   const latest = useRef<Layer>({ id, index, top, node: children });
+  /** The shelf on screen, as committed: a fade-out that ends late never takes it away. */
+  const shown = useRef(id);
   const [layers, setLayers] = useState<Layer[]>([latest.current]);
   const [active, setActive] = useState(id);
   if (id !== active) {
@@ -351,9 +355,14 @@ function Stage({ id, index, top, children }: { id: string; index: number; top?: 
     if (!next.some((l) => l.id === id)) next.push({ id, index, top, node: children });
     setLayers(next);
     setActive(id);
+  } else if (!layers.some((l) => l.id === id)) {
+    // Never an empty stage: the shelf on screen always has its layer (Vault → For Him → Vault on a
+    // slow phone: the Vault's fade-out ended as it came back and took it away, 16 Dec 2026 CI).
+    setLayers([...layers, { id, index, top, node: children }]);
   }
   useLayoutEffect(() => {
     latest.current = { id, index, top, node: children };
+    shown.current = id;
   });
   // A hidden tab or a switch before first paint may never fire transitionend.
   useEffect(() => {
@@ -378,7 +387,7 @@ function Stage({ id, index, top, children }: { id: string; index: number; top?: 
             aria-hidden={out || undefined}
             onTransitionEnd={(e) => {
               if (out && e.target === e.currentTarget && e.propertyName === 'opacity') {
-                setLayers((all) => all.filter((l) => l !== layer));
+                setLayers((all) => all.filter((l) => l !== layer || l.id === shown.current));
               }
             }}
           >

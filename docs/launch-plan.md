@@ -228,6 +228,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **Iteration 3 (security, 2026-12-15):** wallet quotes are signed with their amount and player; per-player limits on ID checks (20/15 min) and withdrawals (30/15 min); wrong-code lockouts are a warning, not a text; the sign-in email's Resend key fits 256; the Worker limits by the decoded path; a password reset emails the player.
 - [x] **Iterations 8 and 9 (phone UX, first-time player, 2026-12-15):** Apple/Google Pay deposits closed mid-payment are still credited and say "Adding your funds…"; "Send a new code"; Add funds asks state and 18+ first; "Pay $X + tax" until the quote; Try again after a declined card returns to the pack; a blocked state's pack link says "No packs in your area yet"; wallet-sheet cancel by Whop's code only (rule 1).
 - [x] **Iteration 10 (accessibility, 2026-12-16):** the reveal is read out by VoiceOver/TalkBack (it sat inside a `role="img"`); after Sell back/Keep/Ship focus lands on what happened; the balance reads "Balance $X".
+- [x] **Iteration 11 (performance, 2026-12-16):** a signed-out GET /me is answered at the edge (the shop opens while the API restarts); no warming other shelves' photos on Data Saver or 3G; a tab open across two deploys reloads again after 10 minutes; Vault → For Him → Vault on a slow phone no longer leaves a blank Packs page.
 
 ### Observability and ops
 

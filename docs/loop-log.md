@@ -409,6 +409,52 @@ Carried (not blocking a sighted or screen-reader player from finishing; after Fr
 
 Checks: lint 0, typecheck 0, web 190, e2e 588 passed (0 failed).
 
+## Deploy note: iteration 10 held by CI (2026-12-16, 01:20 ET)
+
+The web deploy for 3306596 refused to start: CI's e2e had failed (the Vault race in iteration 11,
+item 4). Nothing went out; it ships with iteration 11.
+
+## Iteration 11: performance on a phone (2026-12-16)
+
+A fresh reviewer measured what a phone visitor from the creator's link waits on: source, plus
+plain curl against the live site and API (no load). Already fine: hashed assets immutable,
+index.html revalidated, brotli over HTTP/3, the catalog an edge HIT (16 KB), WebP photos, fonts
+swap, 123 KB gzip of entry JS, no service worker, the vault's WebGL capped and idle when still.
+7 findings; each checked. Fixed (each with a test that fails without it):
+1. Fixed (the big one). Nothing showed until GET /me answered, and with no cookie that still went
+   to the API's one container: during an API deploy or overload a first-time visitor got
+   "Something went wrong" instead of the shop, and every visitor spent the container. A GET /me
+   with no session cookie and no Authorization header is now answered at the edge with the API's
+   own 401 (same body, no-store, CORS for our origins); anything that might be signed in still
+   goes to the API.
+2. Fixed. Two seconds after the shelf showed, ~28 product photos (1.2 MB) for other shelves
+   downloaded whatever the connection, competing with the pack on screen. Skipped on Data Saver
+   or 3G and slower (Chrome and Android report it; Safari doesn't, and warms as before).
+3. Fixed. A tab left open across two deploys showed the error screen on its next screen: the
+   "reload once for a new build" flag was never cleared. It may reload again after 10 minutes,
+   still never in a loop.
+
+4. Fixed (found by CI, not the reviewer). Iteration 10's deploy was refused: CI's e2e failed
+   "the Vault tab" twice on desktop Chrome, with a blank page under the Vault switch. Real, and
+   older than iteration 10: Vault → For Him → Vault quickly on a slow device (here after opening a
+   pack and coming back) let the Vault's fade-out end just as it returned and remove it, and the
+   stage was left empty: a blank Packs page until another tap. Reproduced locally at 6x CPU (4 in
+   6 runs); the on-screen shelf can no longer be removed, and an empty stage puts it back. A new
+   e2e test (Chromium, 6x CPU, three rounds) fails 3 of 3 without the fix.
+
+Dropped: "the wallet button pushes Add $X down under the thumb". The buttons are pinned to the
+sheet's bottom, so the wallet button appears above and the main one stays put (it becomes "Pay by
+card", which is what it did anyway).
+
+Carried (after Friday):
+- A shared pack link waits for the whole catalog, then the pack's details (two requests in a row,
+  both edge-cached: ~100 ms each on a hit, ~500 ms on a miss).
+- Tapping Rip starts ~770 KB of sounds alongside the purchase (the WAV is uncompressed).
+- The pack page's first load carries the rip, vault and deposit code (~47 KB gzip).
+- Each web deploy drops the old build's files; an open tab reloads once when it next needs one.
+
+Checks: lint 0, typecheck 0, API 273, web 193, core 118, db 15, e2e 590 passed (0 failed).
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

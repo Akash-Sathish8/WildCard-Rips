@@ -15,6 +15,18 @@ describe('reloadOnce', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('a tab left open across two deploys reloads for the second too (10 minutes apart or more)', () => {
+    const store = memoryStore();
+    const reload = vi.fn();
+    const t0 = Date.parse('2026-12-19T18:00:00Z');
+    expect(reloadOnce(store, reload, t0)).toBe(true);
+    // Still missing a minute later: really missing, not a new build. No loop.
+    expect(reloadOnce(store, reload, t0 + 60_000)).toBe(false);
+    // The next deploy, an hour later.
+    expect(reloadOnce(store, reload, t0 + 60 * 60_000)).toBe(true);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
   it('never reloads without storage (no way to stop a loop)', () => {
     const reload = vi.fn();
     expect(reloadOnce(null, reload)).toBe(false);

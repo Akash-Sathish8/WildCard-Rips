@@ -14,6 +14,7 @@
  *   putting EV-guard-paused packs back on sale. /internal/* is never reachable from the internet.
  */
 import { type Mode, parseMode, refusedInMode } from './modes';
+import { isSignedOutMe, signedOutMe } from './signed-out';
 import { DurableObject } from 'cloudflare:workers';
 import { EDGE_RESCUE_SECONDS, RefreshGate, STORED_AT_HEADER, edgeCopyState } from './edge-cache';
 import { HEALTH_DEADLINE_MS, JOBS_DEADLINE_MS, SITE_DEADLINE_MS, within } from './deadline';
@@ -347,6 +348,8 @@ export default {
       const { success } = await limiter.limit({ key: ip }).catch(() => ({ success: true }));
       if (!success) return tooMany(request, env);
     }
+    // A visitor with no session: the 401 from here, so the shop opens without the API (signed-out.ts).
+    if (isSignedOutMe(request, path)) return signedOutMe(request, env.WEB_ORIGINS);
     try {
       const edgeKey = edgeCatalogKey(request, url);
       if (edgeKey) return await cachedCatalog(request, env, edgeKey, ctx);

@@ -1110,6 +1110,12 @@ export function VaultOpening(props: VaultOpeningProps) {
   const highlight = rarity ? kitGlow(rarityRank(rarity), stageLight) : ([1, 1, 1] as RGB);
 
   return (
+    <>
+    {/* Said once the reveal has played (a label change alone isn't announced). Outside the
+        role="img" stage: screen readers skip everything inside an image, live regions too. */}
+    <p className="visually-hidden" aria-live="polite">
+      {announced && item && rarity ? label : ''}
+    </p>
     <div
       ref={stageRef}
       className="vault-stage"
@@ -1119,10 +1125,6 @@ export function VaultOpening(props: VaultOpeningProps) {
       aria-label={label}
     >
       <div ref={probeRef} className="vault-probe" aria-hidden="true" />
-      {/* Said once the reveal has played (a label change alone isn't announced). */}
-      <p className="visually-hidden" aria-live="polite">
-        {announced && item && rarity ? label : ''}
-      </p>
       <div className="vault-bg" aria-hidden="true">
         <div
           ref={bgGlowRef}
@@ -1172,6 +1174,7 @@ export function VaultOpening(props: VaultOpeningProps) {
       )}
       <div ref={flashRef} className="vault-flash" aria-hidden="true" />
     </div>
+    </>
   );
 }
 

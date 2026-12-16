@@ -77,7 +77,8 @@ export function BalancePill({ balance, onClick }: { balance: Cents; onClick?: ()
       {body}
     </button>
   ) : (
-    <span className="balance-pill" aria-label={`Balance ${formatMoney(balance)}`}>
+    <span className="balance-pill">
+      <span className="visually-hidden">Balance </span>
       {body}
     </span>
   );

@@ -374,6 +374,41 @@ Mac's display had gone to sleep, and headless WebKit stops drawing then (a bare 
 the same way). With the display kept awake (`caffeinate -d -i -u`) it passed. Overnight deploys
 need the same, since web.sh signs in through WebKit.
 
+## Deploy note: iterations 8 and 9 are live (2026-12-16, 00:41 ET)
+
+a30aaaa deployed (web only): 7339f4e2. All four browsers passed before and after; the deploy ran
+with the display kept awake. Health 200, `ops wd:list` empty, no errors or 5xx in the Worker logs.
+
+## Iteration 10: accessibility (2026-12-16)
+
+A fresh reviewer read the money and sign-in screens and the rip as a VoiceOver/TalkBack, keyboard,
+large-text and reduced-motion player. Already fine: zoom allowed, reduced motion honoured, sign-in
+fields labelled, Escape and focus return on every sheet, error and hint contrast over 5:1.
+9 findings; each checked. Fixed (1 to 3 each with a test that fails without it):
+1. Fixed. The reveal was never read out: "Vault open. <item>, <rarity>" was a live region inside
+   the vault's `role="img"`, and screen readers skip everything inside an image. A blind player
+   paid, heard "Opening <pack>", then silence while the 2-minute sell-back clock ran.
+2. Fixed. After Sell back, Keep or Ship the tapped button vanished and focus fell to the page:
+   nothing said whether the money moved. Focus now lands on "Sold back for $X" (or "In your
+   collection", "On its way soon"), which is read out.
+3. Fixed. "Balance" was an `aria-label` on a plain span, which screen readers ignore: the pill
+   read as a bare "$12.00". It is now hidden text, read as "Balance $12.00".
+4. Fixed (small). The Add funds amount was a live region, so typing "125" read three amounts;
+   the summary below already says it. "Processing…" after a wallet payment is now announced.
+
+Carried (not blocking a sighted or screen-reader player from finishing; after Friday):
+- Steps inside a sheet (amount → card form, Withdraw's amount → choice → form) don't move focus
+  to the new step.
+- A greyed money button doesn't say why to a screen reader ("More than you can withdraw" isn't
+  tied to the field).
+- The rip's S / K / P keys act without a modifier on desktop (WCAG 2.1.4). Selling back in the
+  window pays full price, so nothing is lost, but it is an unasked action.
+- Busy buttons use `disabled`, which can drop keyboard focus.
+- A deposit credited later isn't announced (an app-level announcer).
+- `text-size-adjust: 100%` may block text scaling on older Android Chrome: needs a device.
+
+Checks: lint 0, typecheck 0, web 190, e2e 588 passed (0 failed).
+
 ## Needs Akash
 - Resend's plan: Settings, Usage in Resend. A free plan sends about 100 emails a day (sign-in codes and
   alerts together), which would stop sign-ups on Friday. Our key can only send, so I couldn't see it.

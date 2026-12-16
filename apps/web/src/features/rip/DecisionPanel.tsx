@@ -295,13 +295,18 @@ function ActionTile(p: { icon: React.ReactNode; title: string; detail: string; s
 function Outcome(p: { pull: PullView; badge: KitBadgeName; title: string; detail: string; price: bigint; short?: boolean; onDone: () => void; onAgain: () => void }) {
   // One tap, one rip: a second tap while the next rip starts does nothing.
   const [again, setAgain] = useState(false);
+  // The tapped button is gone: move focus (and VoiceOver/TalkBack) to what happened.
+  const titleRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => titleRef.current?.focus({ preventScroll: true }), []);
   return (
     <div className="outcome">
       <div className="outcome-card">
         <SharePullButton pull={p.pull} iconOnly className="outcome-share" />
         <KitBadge name={p.badge} size={64} className="outcome-badge" />
         <span className="outcome-text">
-          <span className="outcome-title">{p.title}</span>
+          <span ref={titleRef} className="outcome-title" tabIndex={-1}>
+            {p.title}
+          </span>
           <span className="outcome-detail">{p.detail}</span>
         </span>
       </div>

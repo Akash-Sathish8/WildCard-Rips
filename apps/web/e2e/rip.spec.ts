@@ -80,16 +80,23 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   await stage.getByRole('button', { name: `Rip another · ${formatUsd(BigInt(PACK.price), true)}` }).click();
   const second = await openAndSkip(page, isPhone, purchase);
   expect(second.balance).toBe(first.balance - PACK.price);
-  const pill = stage.getByLabel(/^Balance \$/);
-  await expect(pill).toHaveAccessibleName(`Balance ${formatUsd(BigInt(second.balance))}`);
+  // What a screen reader reads: "Balance" then the amount (an aria-label on a span is skipped).
+  const pill = stage.locator('.rip-pill');
+  // The reveal is said aloud: its live region sits outside the role="img" stage (whose insides
+  // screen readers skip).
+  await expect(page.locator('p[aria-live="polite"]').filter({ hasText: /^Vault open\. / })).toHaveCount(1);
+  await expect(page.locator('[role="img"] [aria-live]')).toHaveCount(0);
+  await expect(pill).toHaveText(`Balance ${formatUsd(BigInt(second.balance))}`);
   const offer = Number(second.pull.buyback.offerCents);
   const sold = page.waitForResponse((r) => r.url().endsWith(`/pulls/${second.pull.id}/sell`));
   await stage.getByRole('button', { name: /^Sell back \$/ }).click();
   expect((await sold).status()).toBe(200);
   await expect(stage.getByText(`Sold back for ${formatUsd(BigInt(offer))}`)).toBeVisible();
   await expect(stage.getByText('Added to your balance.')).toBeVisible();
+  // The tapped button is gone; focus (and the screen reader) lands on what happened.
+  await expect(stage.getByText(`Sold back for ${formatUsd(BigInt(offer))}`)).toBeFocused();
   const afterSale = second.balance + offer;
-  await expect(pill).toHaveAccessibleName(`Balance ${formatUsd(BigInt(afterSale))}`);
+  await expect(pill).toHaveText(`Balance ${formatUsd(BigInt(afterSale))}`);
 
   // 3. Rip another → Ship it: the home address the deposit asked for, in the legal name given with
   // it (no second ask for a name, 2026-12-15), then the fee, then Ship it.
@@ -115,7 +122,7 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
   // The sheet animates away, then leaves the page (hidden from assistive tech while it goes).
   await expect(page.getByRole('dialog', { name: 'Ship to me', includeHidden: true })).toHaveCount(0);
   await expect(stage.getByText('On its way soon')).toBeVisible();
-  await expect(pill).toHaveAccessibleName(`Balance ${formatUsd(BigInt(third.balance - fee))}`);
+  await expect(pill).toHaveText(`Balance ${formatUsd(BigInt(third.balance - fee))}`);
   await stage.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(stage).toBeHidden();
 

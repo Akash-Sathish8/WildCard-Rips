@@ -446,7 +446,8 @@ function StagePill({ balance, hold, catchAt, reduced, ref }: { balance: Cents; h
     return () => a?.cancel();
   }, [catchAt, reduced]);
   return (
-    <span ref={own} className="rip-pill" aria-label={`Balance ${formatMoney(shown)}`}>
+    <span ref={own} className="rip-pill">
+      <span className="visually-hidden">Balance </span>
       <Wallet size={22} />
       <span>{formatMoney(shown)}</span>
     </span>

@@ -315,7 +315,7 @@ function DepositBody({
         }}
       >
         {/* A fixed payment is a static price (the kit's display face); a chosen amount stays system type. */}
-        <p className={`t-value deposit-amount${fixedAmount !== undefined ? ' fixed' : ''}`} aria-live="polite">
+        <p className={`t-value deposit-amount${fixedAmount !== undefined ? ' fixed' : ''}`}>
           {unreadable ? '—' : formatMoney(amount)}
         </p>
         {breakdown && (
@@ -400,7 +400,7 @@ function DepositBody({
         <div className="sheet-cta">
           {paidAwaitingCredit ? (
             <>
-              <p className="ios-sheet-note">Processing. Your balance updates in a minute or two.</p>
+              <p className="ios-sheet-note" role="status">Processing. Your balance updates in a minute or two.</p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
               </PrimaryButton>

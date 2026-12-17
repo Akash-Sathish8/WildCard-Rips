@@ -958,8 +958,6 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
   want another number.
 - Live check after the deploy: make a small card deposit and see "clears" with a date in the wallet.
 - After iteration 3's deploy: one real Apple Pay or Google Pay deposit, to see a signed quote pay.
-- Deposits and tax: `docs/gaps.md` says deposits have been tax-inclusive since 12/10 (Wildcard bears
-  the tax), but the pay sheet adds tax on top of the pack price. Which is intended?
 - On a real phone: Share from the rip result on an iPhone, and the ID check opened inside
   Instagram (camera, and the way back).
 - Legal copy (iteration 12): the Terms on Venmo, fees and the 90% window (needs a TERMS_VERSION
@@ -995,3 +993,5 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
 - Akash: the wallet says arrival as a range: "Expected in 3–7 days", counted from today, then
   "within 2 days" and "today" inside Whop's window (API sends expectedBy).
 - Robby's $12.90 arrived (Whop, recorded Dec 17 08:55 UTC), inside its window.
+- Deposits and tax: already decided by Akash on 12/11 (fc9dd6d): the player pays it on top. The
+  tax-inclusive line in gaps.md was from earlier that day and stale; fixed.

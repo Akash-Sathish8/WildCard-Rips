@@ -1000,3 +1000,6 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
   and version (apps/api/src/buy-from.ts). LEGO and Sephora refuse automated visits: click one of each.
   SHIPMENTS_WAITING emails ops when a shipment is unsent after a day, then daily. `ops ship:mark`
   emails the player the tracking. No shipment has gone through for real yet (F5).
+- Live 2026-12-17: API bcd84f25 (15:07 ET), web e865b4d9 (15:37 ET), commit 388dcab. The first web
+  deploy rolled itself back at 15:16: the Mac's screen had locked, which stalls the WebKit sign-in
+  check. The live site signed in on all four browsers once the display was on; nothing was wrong with it.

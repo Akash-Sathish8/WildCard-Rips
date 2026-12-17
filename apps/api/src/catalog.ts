@@ -54,9 +54,9 @@ export function productKeysBySku(catalogs: readonly CategoryCatalog[]): Map<stri
 /** FragranceNet's search for an item number opens that product's page. */
 export const fragranceNetLink = (sku: string) => `https://www.fragrancenet.com/search?search=${encodeURIComponent(sku)}`;
 
-/** Each product's page at its supplier, by product key: only products with a supplier SKU (FragranceNet's item number). */
-export function supplierLinks(catalogs: readonly CategoryCatalog[]): Map<string, string> {
-  const links = new Map<string, string>();
-  for (const [sku, keys] of productKeysBySku(catalogs)) for (const key of keys) links.set(key, fragranceNetLink(sku));
-  return links;
+/** Each product's supplier SKU (FragranceNet's item number), by product key. */
+export function supplierSkus(catalogs: readonly CategoryCatalog[]): Map<string, string> {
+  const skus = new Map<string, string>();
+  for (const [sku, keys] of productKeysBySku(catalogs)) for (const key of keys) skus.set(key, sku);
+  return skus;
 }

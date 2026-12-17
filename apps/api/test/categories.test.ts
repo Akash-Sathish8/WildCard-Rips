@@ -20,7 +20,8 @@ import {
   type CoreContext,
 } from '@rip/core';
 import { buildApp } from '../src/app';
-import { loadCatalogs, productKeysByTitle, supplierLinks } from '../src/catalog';
+import { STORES, buyFrom } from '../src/buy-from';
+import { loadCatalogs, productKeysByTitle, supplierSkus } from '../src/catalog';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry, INSTALLED_CATEGORIES, type InstalledCategory } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -184,13 +185,41 @@ describe('plug-and-play categories', () => {
   });
 });
 
-describe('where ops buy a bottle', () => {
+describe('where ops buy a won item', () => {
   it('links every fragrance product to its FragranceNet item number', async () => {
     const catalogs = await loadCatalogs(buildRegistry({}), INSTALLED_CATEGORIES.filter((c) => c.id === 'fragrances'));
-    const links = supplierLinks(catalogs);
+    const skus = supplierSkus(catalogs);
+    const from = (productKey: string | null, title = 'T') => buyFrom({ categoryId: 'fragrances', title, productKey, attributes: {} }, skus);
     // Item #480480 is Alien Hypersense EDP 3 oz on fragrancenet.com (checked 2026-12-13): the search opens that page.
-    expect(links.get('mugler-alien-hypersense-edp-90')).toBe('https://www.fragrancenet.com/search?search=480480');
+    expect(from('mugler-alien-hypersense-edp-90')).toEqual({ store: 'FragranceNet', itemNumber: '480480', url: 'https://www.fragrancenet.com/search?search=480480', spec: null });
+    // No item number: a search by name.
+    expect(from(null, 'Dior Sauvage EDT 100 ml')).toMatchObject({ itemNumber: null, url: 'https://www.fragrancenet.com/search?search=Dior%20Sauvage%20EDT%20100%20ml' });
     const keys = new Set(Object.values(catalogs[0]!.pools).flat().map((c) => c.key));
-    expect([...keys].filter((k) => !links.has(k))).toEqual([]);
+    expect([...keys].filter((k) => !skus.has(k))).toEqual([]);
+  });
+
+  it('every other category names its own store, item number and link, never FragranceNet', async () => {
+    const catalogs = await loadCatalogs(buildRegistry({}), INSTALLED_CATEGORIES.filter((c) => c.id !== 'fragrances'));
+    const seen = new Map<string, number>();
+    for (const c of catalogs) {
+      for (const p of Object.values(c.pools).flat()) {
+        const attributes = p.unitAttributes(0) as Record<string, unknown>;
+        const from = buyFrom({ categoryId: c.categoryId, title: p.title, productKey: p.key, attributes }, new Map());
+        expect(from, p.key).toMatchObject({ store: STORES[attributes.retailer as string]?.name, itemNumber: attributes.retailerSku });
+        expect(from!.url, p.key).toMatch(/^https:\/\/www\.(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|jmbullion)\.com\//);
+        seen.set(c.categoryId, (seen.get(c.categoryId) ?? 0) + 1);
+      }
+    }
+    expect([...seen.keys()]).toEqual(expect.arrayContaining(['lego', 'tech', 'golf', 'makeup', 'wallets']));
+  });
+
+  it('a club says which one to order; a LEGO set does not repeat its number; an unknown store still gives the number', () => {
+    const from = (attributes: Record<string, unknown>) => buyFrom({ categoryId: 'golf', title: 'T', productKey: null, attributes }, new Map());
+    expect(from({ retailer: 'pgatss', retailerSku: '2000000062265', spec: 'Right-handed · 34 in' })).toEqual({
+      store: 'PGA TOUR Superstore', itemNumber: '2000000062265', url: 'https://www.pgatoursuperstore.com/search?q=2000000062265', spec: 'Right-handed · 34 in',
+    });
+    expect(from({ retailer: 'lego', retailerSku: '42210', spec: 'Set 42210' })).toEqual({ store: 'LEGO', itemNumber: '42210', url: 'https://www.lego.com/en-us/search?q=42210', spec: null });
+    expect(from({ retailer: 'brand', retailerSku: 'X1' })).toEqual({ store: 'brand', itemNumber: 'X1', url: null, spec: null });
+    expect(from({})).toBeNull();
   });
 });

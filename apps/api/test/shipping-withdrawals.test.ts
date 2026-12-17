@@ -21,10 +21,13 @@ import {
 import { buildApp } from '../src/app';
 import { PayoutRefused, retryWithdrawalPayouts, validRoutingNumber, type BankDetails, type PayoutsProvider } from '../src/payouts';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
+import { watchShipments } from '../src/shipment-watch';
 import { dbWhopKycStore, whopKyc, type IdentityInfo, type KycProvider } from '../src/kyc';
 import { dbPayoutMethodStore, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
-import { fakePayments, headerGeoProvider, noPayments } from '../src/providers';
+import { makeOps } from '../src/ops/commands';
+import type { Env } from '../src/env';
+import { fakePayments, headerGeoProvider, noPayments, noticeEmail, type AccountNotice } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
 
@@ -254,6 +257,66 @@ describe('Shipping', () => {
     expect(shipped).toMatchObject({ status: 'shipped', carrier: 'UPS', trackingNumber: '1Z999' });
     const after = (await closed.inject({ method: 'GET', url: '/shipments', headers: auth(token) })).json().shipments;
     expect(after[0]).toMatchObject({ status: 'shipped', trackingNumber: '1Z999' });
+  });
+
+  it('a shipment nobody sent tells ops after a day, then daily, until it ships; the player is emailed the tracking', async () => {
+    const email = `${randomUUID()}@test.local`;
+    const token = await signIn(closed, email);
+    await completeProfile(closed, token);
+    await deposit(closed, token, 5000);
+    const pullId = await buy(closed, token, cheapPack);
+    const { id, item } = (await ship(closed, token, pullId)).json().shipment;
+
+    const told: { code: string; severity: string; text?: string; data?: unknown }[] = [];
+    let emailDown = false;
+    const at = (hours: number): CoreContext => ({
+      ...ctx,
+      now: () => new Date(Date.now() + hours * 3_600_000),
+      alerts: { async send(a) { if (emailDown) throw new Error('Resend 500'); told.push(a); } },
+    });
+    const watch = (hours: number) => watchShipments(at(hours), log);
+    expect(await watch(23)).toBe(0);
+    // An email that didn't go out is due again at the next check, not in a day.
+    emailDown = true;
+    await expect(watch(25)).rejects.toThrow('Resend 500');
+    emailDown = false;
+    expect(await watch(25.1)).toBe(1);
+    expect(told).toEqual([expect.objectContaining({ code: 'SHIPMENTS_WAITING', severity: 'warning', data: { shipmentIds: [id] } })]);
+    expect(told[0]!.text).toContain(`${item.title} (1 day)\n  ${id}`);
+    await watch(26);
+    expect(told).toHaveLength(1);
+    await watch(50);
+    expect(told).toHaveLength(2);
+
+    // Ops mark it shipped: the player gets the tracking once, and again only if it's corrected.
+    await handle.db.insert(schema.users).values({ email: 'admin@rip.local', role: 'admin' }).onConflictDoNothing();
+    const sentTo: { to: string; notice: AccountNotice }[] = [];
+    let noticeDown = false;
+    const out: string[] = [];
+    const ops = makeOps({ NODE_ENV: 'production' } as Env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, 'admin@rip.local', {
+      name: 'test',
+      async sendLoginCode() {},
+      async sendNotice(to, notice) {
+        if (noticeDown) throw new Error('Resend 500');
+        sentTo.push({ to, notice });
+      },
+    });
+    await ops['ship:mark']!([id, 'UPS', '1Z999']);
+    expect(sentTo).toEqual([{ to: email, notice: { kind: 'shipped', title: item.title, carrier: 'UPS', trackingNumber: '1Z999' } }]);
+    expect(noticeEmail(sentTo[0]!.notice)).toEqual({ subject: 'Your item shipped', text: `${item.title} is on its way.\n\nUPS 1Z999\nhttps://www.ups.com/track?tracknum=1Z999` });
+    await ops['ship:mark']!([id, 'UPS', '1Z999']);
+    expect(sentTo).toHaveLength(1);
+    await ops['ship:mark']!([id, 'UPS', '1Z998']);
+    expect(sentTo).toHaveLength(2);
+    // The email failing doesn't undo the shipment, and ops are told to write themselves.
+    noticeDown = true;
+    await ops['ship:mark']!([id, 'USPS', '9400']);
+    expect(out.at(-1)).toContain(`Tell them yourself: ${email}`);
+    expect((await handle.db.select().from(schema.shipments).where(eq(schema.shipments.id, id)))[0]).toMatchObject({ status: 'shipped', trackingNumber: '9400' });
+
+    // Shipped: no more reminders.
+    expect(await watch(100)).toBe(0);
+    expect(told).toHaveLength(2);
   });
 
   it('names the field it refuses, and refuses a ZIP of 00000 and a name that is not letters', async () => {

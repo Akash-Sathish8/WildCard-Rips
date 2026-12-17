@@ -1,0 +1,46 @@
+/**
+ * Where ops buy a won item, for the ship email. Every catalog but fragrances records the store and
+ * the store's own item number on the item itself (attributes.retailer, attributes.retailerSku);
+ * fragrances have FragranceNet's item number in the catalog. Until 2026-12-17 only fragrances were
+ * looked up, so a LEGO or Tech win told ops to "Buy this bottle" with a FragranceNet search.
+ */
+import type { BuyFrom, ShippableItem } from '@rip/core';
+import { fragranceNetLink } from './catalog';
+
+const q = encodeURIComponent;
+
+/** Apple's "item number" is its product page; these moved. */
+const APPLE_PAGES: Record<string, string> = { 'vision-pro': 'apple-vision-pro', 'watch-ultra': 'watch' };
+
+/**
+ * Each store's name and the page for one of its item numbers: the product's own page where the number
+ * alone opens it, else the store's search for the number. Checked 2026-12-17 for Apple, Target,
+ * PGA TOUR Superstore and Nordstrom; LEGO and Sephora refuse automated visits, so click those once.
+ */
+export const STORES: Record<string, { name: string; url: (sku: string) => string }> = {
+  apple: { name: 'Apple', url: (sku) => `https://www.apple.com/${q(APPLE_PAGES[sku] ?? sku)}/` },
+  target: { name: 'Target', url: (sku) => `https://www.target.com/p/-/A-${q(sku)}` },
+  pgatss: { name: 'PGA TOUR Superstore', url: (sku) => `https://www.pgatoursuperstore.com/search?q=${q(sku)}` },
+  lego: { name: 'LEGO', url: (sku) => `https://www.lego.com/en-us/search?q=${q(sku)}` },
+  sephora: { name: 'Sephora', url: (sku) => `https://www.sephora.com/search?keyword=${q(sku)}` },
+  ulta: { name: 'Ulta', url: (sku) => `https://www.ulta.com/search?search=${q(sku)}` },
+  nordstrom: { name: 'Nordstrom', url: (sku) => `https://www.nordstrom.com/s/${q(sku)}` },
+  jmbullion: { name: 'JM Bullion', url: (sku) => `https://www.jmbullion.com/${q(sku)}/` },
+};
+
+const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+/** The store for an item, or null when nothing says. `fragranceSkus`: FragranceNet's item number by product key. */
+export function buyFrom(item: ShippableItem, fragranceSkus: ReadonlyMap<string, string>): BuyFrom | null {
+  const retailer = text(item.attributes.retailer);
+  const sku = text(item.attributes.retailerSku);
+  if (retailer && sku) {
+    const store = STORES[retailer];
+    // The exact version to order ("Right-handed · 34 in"), which the title leaves out. LEGO's only repeats the number.
+    const spec = text(item.attributes.spec);
+    return { store: store?.name ?? retailer, itemNumber: sku, url: store?.url(sku) ?? null, spec: spec && !spec.includes(sku) ? spec : null };
+  }
+  if (item.categoryId !== 'fragrances') return null;
+  const fragrance = item.productKey ? fragranceSkus.get(item.productKey) : undefined;
+  return { store: 'FragranceNet', itemNumber: fragrance ?? null, url: fragranceNetLink(fragrance ?? item.title), spec: null };
+}

@@ -110,6 +110,8 @@ export type AccountNotice =
   | { kind: 'address_changed'; address: string }
   /** Where withdrawals go was changed; `destination` says where, on one line. */
   | { kind: 'payout_destination_changed'; destination: string; /** A replaced destination: when withdrawals can first go there. */ readyAt?: Date }
+  /** A won item left, or its tracking was corrected. */
+  | { kind: 'shipped'; title: string; carrier: string; trackingNumber: string }
   /** The password was reset with an emailed code. */
   | { kind: 'password_changed' }
   /** The ID check (KYC_PROVIDER=whop) finished after the player left the app. */
@@ -125,11 +127,26 @@ export interface EmailSender {
   sendNotice?(to: string, notice: AccountNotice): Promise<void>;
 }
 
-/** Subject and text of each notice. */
+/** The carrier's tracking page, or null for a carrier we don't know (web: ShipmentsView.tsx says the same). */
+function trackingUrl(carrier: string, number: string): string | null {
+  const n = encodeURIComponent(number);
+  switch (carrier.toLowerCase()) {
+    case 'ups':
+      return `https://www.ups.com/track?tracknum=${n}`;
+    case 'usps':
+      return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`;
+    case 'fedex':
+      return `https://www.fedex.com/fedextrack/?trknbr=${n}`;
+    default:
+      return null;
+  }
+}
+
 /** "Thu, Dec 17, 2:15 PM ET": players are across the US; ET is the one time we name. */
 const whenET = (d: Date): string =>
   `${d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET`;
 
+/** Subject and text of each notice. */
 export function noticeEmail(notice: AccountNotice): { subject: string; text: string } {
   switch (notice.kind) {
     case 'invite_only':
@@ -153,6 +170,13 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
             subject: 'Where your withdrawals go',
             text: `Withdrawals from your Wildcard account now go to:\n\n${notice.destination}\n\nIf this wasn't you, write to support@ripwildcard.com right away.`,
           };
+    case 'shipped': {
+      const url = trackingUrl(notice.carrier, notice.trackingNumber);
+      return {
+        subject: 'Your item shipped',
+        text: `${notice.title} is on its way.\n\n${notice.carrier} ${notice.trackingNumber}${url ? `\n${url}` : ''}`,
+      };
+    }
     case 'password_changed':
       return {
         subject: 'Your password was changed',

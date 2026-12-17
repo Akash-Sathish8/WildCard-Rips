@@ -15,11 +15,12 @@ describe('the ship email', () => {
   } as Parameters<typeof shipments.shipmentEmail>[0];
 
   it('says what to buy, where it goes and how to add the tracking', () => {
-    const link = 'https://www.fragrancenet.com/search?search=480480';
-    expect(shipments.shipmentEmail(row, 'Mugler Alien Hypersense EDP 90 ml', 18_500n, link).split('\n')).toEqual([
-      'Buy this bottle:',
-      'Mugler Alien Hypersense EDP 90 ml',
-      link,
+    const url = 'https://www.lego.com/en-us/search?q=42210';
+    expect(shipments.shipmentEmail(row, 'LEGO Nissan Skyline', 18_500n, { store: 'LEGO', itemNumber: '42210', url, spec: null }).split('\n')).toEqual([
+      'Buy this item:',
+      'LEGO Nissan Skyline',
+      'LEGO, item 42210',
+      url,
       'Worth $185.00. The player paid $9.99 shipping.',
       '',
       'Ship it to:',
@@ -33,11 +34,14 @@ describe('the ship email', () => {
     ]);
   });
 
-  it('falls back to a FragranceNet search by name when the item number is unknown', () => {
-    expect(shipments.shipmentEmail(row, 'Dior Sauvage EDT 100 ml', null, null).split('\n').slice(0, 3)).toEqual([
-      'Buy this bottle:',
-      'Dior Sauvage EDT 100 ml',
-      'Search FragranceNet: https://www.fragrancenet.com/search?search=Dior%20Sauvage%20EDT%20100%20ml',
+  it('says which version to order when the title does not, and never names a store it does not know', () => {
+    expect(shipments.shipmentEmail(row, 'Bettinardi BB1 Putter', null, { store: 'PGA TOUR Superstore', itemNumber: '2000000062265', url: null, spec: 'Right-handed · 34 in' }).split('\n').slice(0, 5)).toEqual([
+      'Buy this item:',
+      'Bettinardi BB1 Putter',
+      'Right-handed · 34 in',
+      'PGA TOUR Superstore, item 2000000062265',
+      '',
     ]);
+    expect(shipments.shipmentEmail(row, 'Mystery', null, null).split('\n').slice(0, 4)).toEqual(['Buy this item:', 'Mystery', 'No store on file: look it up by name.', '']);
   });
 });

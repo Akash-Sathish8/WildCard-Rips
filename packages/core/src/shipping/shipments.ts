@@ -10,7 +10,7 @@ import { schema } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
-import { inTransaction, type Actor, type CoreContext, type Tx } from '../context';
+import { inTransaction, type Actor, type BuyFrom, type CoreContext, type Tx } from '../context';
 import { DomainError } from '../errors';
 import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
@@ -189,18 +189,18 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
   if (!shipment) throw new Error(`shipment ${result.id} vanished`);
   if (!replayed) {
     const [item] = await ctx.db
-      .select({ title: schema.items.title, fmvCents: schema.items.fmvCents, productKey: schema.items.productKey })
+      .select({ title: schema.items.title, fmvCents: schema.items.fmvCents, productKey: schema.items.productKey, categoryId: schema.items.categoryId, attributes: schema.items.attributes })
       .from(schema.items)
       .where(eq(schema.items.id, shipment.itemId));
-    const title = item?.title ?? 'a bottle';
-    const link = item?.productKey && ctx.supplierLink ? await ctx.supplierLink(item.productKey).catch(() => null) : null;
+    const title = item?.title ?? 'an item';
+    const from = item && ctx.buyFrom ? await ctx.buyFrom(item).catch(() => null) : null;
     void Promise.resolve(
       ctx.alerts.send({
         severity: 'info',
         code: 'SHIPMENT_REQUESTED',
         message: `Ship ${title} to ${shipment.recipientName}, ${shipment.city}, ${shipment.region}`,
         data: { shipmentId: shipment.id, userId: input.userId, pullId: input.pullId },
-        text: shipmentEmail(shipment, title, item?.fmvCents ?? null, link),
+        text: shipmentEmail(shipment, title, item?.fmvCents ?? null, from),
       }),
     ).catch(() => {});
   }
@@ -208,11 +208,13 @@ export async function requestShipment(ctx: CoreContext, input: RequestShipmentIn
 }
 
 /** The ops email for a new shipment: what to buy, where it goes, and how to record the tracking. */
-export function shipmentEmail(s: ShipmentRow, title: string, valueCents: Cents | null, link: string | null): string {
+export function shipmentEmail(s: ShipmentRow, title: string, valueCents: Cents | null, from: BuyFrom | null): string {
   return [
-    'Buy this bottle:',
+    'Buy this item:',
     title,
-    link ?? `Search FragranceNet: https://www.fragrancenet.com/search?search=${encodeURIComponent(title)}`,
+    ...(from?.spec ? [from.spec] : []),
+    ...(from ? [`${from.store}${from.itemNumber ? `, item ${from.itemNumber}` : ''}`] : ['No store on file: look it up by name.']),
+    ...(from?.url ? [from.url] : []),
     ...(valueCents !== null ? [`Worth ${formatUsd(valueCents)}. The player paid ${formatUsd(s.feeCents)} shipping.`] : []),
     '',
     'Ship it to:',

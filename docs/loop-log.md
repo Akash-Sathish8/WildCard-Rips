@@ -995,3 +995,8 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
 - Robby's $12.90 arrived (Whop, recorded Dec 17 08:55 UTC), inside its window.
 - Deposits and tax: already decided by Akash on 12/11 (fc9dd6d): the player pays it on top. The
   tax-inclusive line in gaps.md was from earlier that day and stale; fixed.
+- Shipping (Akash: fix it). The ship email told ops to "Buy this bottle" with a FragranceNet search for
+  every LEGO, Tech, Golf, Makeup and Wallet win; it now names the item's own store, item number, link
+  and version (apps/api/src/buy-from.ts). LEGO and Sephora refuse automated visits: click one of each.
+  SHIPMENTS_WAITING emails ops when a shipment is unsent after a day, then daily. `ops ship:mark`
+  emails the player the tracking. No shipment has gone through for real yet (F5).

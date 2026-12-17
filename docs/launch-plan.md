@@ -179,12 +179,12 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 ### Shipping and ID checks
 
-- [ ] **F1 (P1) The ship email fits the item**: the retailer link and specs, not a FragranceNet
+- [x] *(2026-12-17)* **F1 (P1) The ship email fits the item**: the retailer link and specs, not a FragranceNet
   search for LEGO or Tech (D16; `shipments.ts:213-215`).
 - [ ] **F2 (P1) ID check rejections and "needs a document" alert ops, and the player gets Whop's link
   to fix it** (D16; `kyc.ts:137-148, 248-264`). Treat these as money alerts (never capped).
-- [ ] **F3 (P1) Shipments waiting over 24 hours alert ops; players get an email when theirs ships or
-  is canceled** (D16).
+- [~] *(2026-12-17: both done for shipped; no email yet when one is canceled.)* **F3 (P1) Shipments
+  waiting over 24 hours alert ops; players get an email when theirs ships or is canceled** (D16).
 - [ ] **F4 (P1) Deleting an account with pending shipments alerts ops** (D16).
 - [ ] **F5 (P0 before the first real shipment) Prove one shipment end to end**: a real order bought,
   shipped and delivered. Zero shipments so far.

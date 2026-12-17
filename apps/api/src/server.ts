@@ -18,11 +18,13 @@ import { dbPayoutMethodStore, whopConfigFromEnv, whopErrorAlerts, whopPayments, 
 import { kycProviderFor } from './kyc';
 import { buildRegistry } from './registry';
 import { runDbVerifyTick, runMaintenanceTick, runTick } from './jobs';
-import { loadCatalogs, productKeysBySku, supplierLinks } from './catalog';
+import { buyFrom } from './buy-from';
+import { loadCatalogs, productKeysBySku, supplierSkus } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
 import { declineWatch } from './decline-watch';
 import { creditMissedDeposits } from './deposit-watch';
 import { watchSentPayouts } from './payout-watch';
+import { watchShipments } from './shipment-watch';
 import { openDatabase, verifyLedger } from './database';
 import { opsRunner } from './ops/run';
 import { RequestMetrics, startMetricsLog, trafficAlerts } from './metrics';
@@ -45,12 +47,12 @@ const ctx: CoreContext = {
   now: () => new Date(),
   // A burst of shelf views (launch traffic, the refetch after every rip) costs one catalog build per 10 s.
   catalogCacheMs: 10_000,
-  // The ship email links the bottle's FragranceNet page; the catalogs load on the first shipment.
-  supplierLink: (() => {
-    let links: Promise<Map<string, string>> | null = null;
-    return async (productKey: string) => {
-      links ??= loadCatalogs(ctx.registry).then(supplierLinks);
-      return (await links).get(productKey) ?? null;
+  // The ship email says which store sells the item; the catalogs (fragrance item numbers) load on the first shipment.
+  buyFrom: (() => {
+    let skus: Promise<Map<string, string>> | null = null;
+    return async (item) => {
+      skus ??= loadCatalogs(ctx.registry).then(supplierSkus);
+      return buyFrom(item, await skus.catch(() => new Map<string, string>()));
     };
   })(),
 };
@@ -64,6 +66,8 @@ const activePayments =
   env.PAYMENTS_PROVIDER === 'fake' ? fakePayments : env.PAYMENTS_PROVIDER === 'none' ? noPayments : paymentProviders.find((p) => p.name === env.PAYMENTS_PROVIDER)!;
 const payouts =
   env.PAYOUTS_PROVIDER === 'whop' ? whopPayouts(whop!, dbPayoutMethodStore(ctx)) : env.PAYOUTS_PROVIDER === 'manual' ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL! }) : fakePayouts;
+
+const email = env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!, fetch, 1_000, resendPacer) : consoleEmailSender((m) => app.log.info(m));
 
 const metrics = new RequestMetrics();
 startMetricsLog(metrics, () => runtimeOf(db).takeStats(), 60_000, trafficAlerts(ctx.alerts));
@@ -82,7 +86,7 @@ const app = await buildApp({
   devRegionHeader: env.GEOIP_PROVIDER === 'header',
   payments: activePayments,
   paymentProviders,
-  email: env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!, fetch, 1_000, resendPacer) : consoleEmailSender((m) => app.log.info(m)),
+  email,
   identity: jwtIdentityVerifier({
     appleAudiences: [env.APPLE_BUNDLE_ID, ...(env.APPLE_WEB_CLIENT_ID ? [env.APPLE_WEB_CLIENT_ID] : [])],
     googleAudiences: googleAudiences(env),
@@ -100,7 +104,7 @@ const app = await buildApp({
   payoutLinking: env.PAYOUT_LINKING,
   payouts,
   kyc: kycProviderFor(env.KYC_PROVIDER, { alerts: ctx.alerts, whop, ctx }),
-  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, run: opsRunner(env, ctx) } : undefined,
+  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, run: opsRunner(env, ctx, email) } : undefined,
   jobs: env.JOB_SECRET
     ? {
         secret: env.JOB_SECRET,
@@ -113,6 +117,8 @@ const app = await buildApp({
           await step('withdrawal payouts', () => retryWithdrawalPayouts(ctx, payouts, app.log));
           // Sent withdrawals, followed to the bank: arrival dates, arrivals, bounces, late ones (payout-watch.ts).
           await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
+          // Shipments nobody has sent: ops hear after a day, then daily (shipment-watch.ts).
+          await step('waiting-shipment check', () => watchShipments(ctx, app.log));
           await step('ledger check', () => runDbVerifyTick(ctx, () => verifyLedger(db)));
           await step('maintenance', () => runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC));
           // Prices, pausing and resuming packs: failing quietly would leave packs off sale.

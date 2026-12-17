@@ -134,6 +134,7 @@ import { summarize } from '../jobs';
 import { addInvites, listInvites, listInviteRequests, parseEmails, revokeInvite, type InviteResult } from '../invites';
 import { setUsername } from '../community';
 import type { Env } from '../env';
+import type { EmailSender } from '../providers';
 import { verifyLedger } from '../database';
 import { kycProviderFor, recordKycResult } from '../kyc';
 import { DEMO_EMAIL_DOMAIN, DEMO_FLAG, fundDemoAccount, renameDemoAccount, upsertDemoAccount } from '../demo';
@@ -143,8 +144,11 @@ export interface OpsIO {
   err: (...parts: unknown[]) => void;
 }
 
-/** The ops commands, bound to a database. Run in the API process (see routes /ops) or locally in development. */
-export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: string): Record<string, (args: string[]) => Promise<void>> {
+/**
+ * The ops commands, bound to a database. Run in the API process (see routes /ops) or locally in
+ * development. `email`: how players are told; absent locally, where nothing is sent.
+ */
+export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: string, email?: EmailSender): Record<string, (args: string[]) => Promise<void>> {
   const db = ctx.db;
 
   const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
@@ -447,8 +451,24 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'ship:mark'(args) {
       need(args, 3, 'ship:mark <id> <carrier> <tracking>');
+      const [before] = await db
+        .select({ status: schema.shipments.status, carrier: schema.shipments.carrier, trackingNumber: schema.shipments.trackingNumber, title: schema.items.title, email: schema.users.email, deletedAt: schema.users.deletedAt })
+        .from(schema.shipments)
+        .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
+        .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
+        .where(eq(schema.shipments.id, args[0]!));
       const s = await markShipmentShipped(ctx, await adminActor(), args[0]!, args[1]!, args[2]!);
       io.out(`Shipment ${s.id} shipped (${s.carrier} ${s.trackingNumber}).`);
+      // The player hears it left, and again if the tracking is corrected; the same command twice sends nothing new.
+      if (!before || before.deletedAt || (before.status === 'shipped' && before.carrier === s.carrier && before.trackingNumber === s.trackingNumber)) return;
+      if (!email?.sendNotice) return io.out('No email sender here: the player was not told.');
+      try {
+        await email.sendNotice(before.email, { kind: 'shipped', title: before.title, carrier: s.carrier!, trackingNumber: s.trackingNumber! });
+        io.out('The player was emailed the tracking.');
+      } catch (err) {
+        // The parcel has left either way: say so, so a person tells the player.
+        io.out(`It is marked shipped, but the email to the player didn't send (${err instanceof Error ? err.message : String(err)}). Tell them yourself: ${before.email}`);
+      }
     },
 
     async 'ship:delivered'(args) {

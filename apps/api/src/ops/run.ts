@@ -7,15 +7,16 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { CoreContext } from '@rip/core';
 import type { Env } from '../env';
+import type { EmailSender } from '../providers';
 import { makeOps } from './commands';
 
 const fmt = (parts: unknown[]) => parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)))).join(' ');
 
-export function opsRunner(env: Env, ctx: CoreContext) {
+export function opsRunner(env: Env, ctx: CoreContext, email?: EmailSender) {
   return async (command: string, args: string[], files: Record<string, string>, actor?: string) => {
     const lines: string[] = [];
     const io = { out: (...p: unknown[]) => void lines.push(fmt(p)), err: (...p: unknown[]) => void lines.push(fmt(p)) };
-    const commands = makeOps(env, ctx, io, actor);
+    const commands = makeOps(env, ctx, io, actor, email);
     const run = commands[command];
     if (!run) return { ok: false, output: `Commands: ${Object.keys(commands).join(', ')}`, error: `unknown command ${command}` };
     const dir = Object.keys(files).length ? await mkdtemp(join(tmpdir(), 'ops-')) : null;

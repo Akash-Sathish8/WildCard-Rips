@@ -48,8 +48,26 @@ export interface CoreContext {
    * staleness can only mean PACK_UNAVAILABLE or ODDS_CHANGED, never a wrong charge.
    */
   catalogCacheMs?: number;
-  /** Where ops buy a product (its page at the supplier), for the ship email. Null when unknown. */
-  supplierLink?: (productKey: string) => Promise<string | null>;
+  /** Where ops buy a won item, for the ship email. Null when unknown. */
+  buyFrom?: (item: ShippableItem) => Promise<BuyFrom | null>;
+}
+
+/** What says where an item is bought. */
+export interface ShippableItem {
+  categoryId: string;
+  title: string;
+  productKey: string | null;
+  attributes: Record<string, unknown>;
+}
+
+/** The store that sells an item, for ops to buy it from. */
+export interface BuyFrom {
+  store: string;
+  /** The store's own number for exactly this item. */
+  itemNumber: string | null;
+  url: string | null;
+  /** The version to order, when the title doesn't say ("Right-handed · 34 in"). */
+  spec: string | null;
 }
 
 export type { Db, DbOrTx, Tx };

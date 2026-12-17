@@ -65,7 +65,7 @@ struct WithdrawSheet: View {
                 if let sent {
                     Text(sent.status != .paid
                         ? "Withdrawal in progress."
-                        : sent.expectedText.map { "On its way. Expected \($0)." } ?? "On its way. Banks take 1 to 5 business days.")
+                        : sent.expectedText().map { "On its way. Expected \($0)." } ?? "On its way. Banks take 1 to 5 business days.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)

@@ -98,7 +98,7 @@ function Detail({ tx, withdrawals }: { tx: WalletTransaction; withdrawals: reado
         {d.packName && <Fact label="Pack" value={d.packName} />}
         {d.itemTitle && <Fact label={capitalized(noun.one)} value={d.itemTitle} />}
         {withdrawal && <Fact label="Status" value={withdrawalStatus(withdrawal)} />}
-        {withdrawal && withdrawalExpected(withdrawal) && <Fact label="Expected" value={withdrawalExpected(withdrawal)!} />}
+        {withdrawal && withdrawalExpected(withdrawal) && <Fact label="Expected" value={capitalized(withdrawalExpected(withdrawal)!)} />}
         {shipment && <Fact label="Shipment" value={SHIPMENT_STATUS[shipment.status]} />}
         {tracking && (
           <div className="tx-fact">

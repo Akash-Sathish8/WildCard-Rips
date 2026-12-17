@@ -106,8 +106,6 @@ function ipv6Groups(addr: string): number[] | null {
 export type AccountNotice =
   /** Email sign-in for an address with no account and no invite. */
   | { kind: 'invite_only' }
-  /** Sign-in or reset asked for while codes for the address are paused (too many wrong guesses). */
-  | { kind: 'codes_paused' }
   /** A saved shipping address was replaced; `address` is the new one, on one line. */
   | { kind: 'address_changed'; address: string }
   /** Where withdrawals go was changed; `destination` says where, on one line. */
@@ -138,11 +136,6 @@ export function noticeEmail(notice: AccountNotice): { subject: string; text: str
       return {
         subject: 'Wildcard is invite-only for now',
         text: `${INVITE_ONLY_MESSAGE}\n\nIf you didn't try to sign up, you can ignore this email.`,
-      };
-    case 'codes_paused':
-      return {
-        subject: 'Wildcard sign-in codes are paused',
-        text: "Too many wrong codes were entered for this email, so sign-in and password reset codes are paused for 24 hours.\n\nIf this wasn't you, write to support@ripwildcard.com.",
       };
     case 'address_changed':
       return {

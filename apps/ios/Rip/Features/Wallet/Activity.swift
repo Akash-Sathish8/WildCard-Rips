@@ -112,7 +112,7 @@ struct TransactionDetailSheet: View {
                     if let item = tx.detail?.itemTitle { row(app.noun.one.capitalized, item) }
                     if let withdrawal {
                         row("Status", withdrawal.statusText)
-                        if let expected = withdrawal.expectedText { row("Expected", expected) }
+                        if let expected = withdrawal.expectedText() { row("Expected", expected.prefix(1).uppercased() + expected.dropFirst()) }
                     }
                     if let shipment {
                         row("Shipment", Self.status(shipment.status))

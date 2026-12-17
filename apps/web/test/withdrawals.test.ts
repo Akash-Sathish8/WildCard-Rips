@@ -11,13 +11,26 @@ describe('how a withdrawal reads', () => {
     expect(withdrawalStatus(w({ expectedAt: '2026-12-15T14:59:05.000Z', arrivedAt: '2026-12-15T15:10:00.000Z' }))).toBe('Paid');
   });
 
-  it('says the day it is expected, once there is one, and only while it is on its way', () => {
-    // Robby's payout, 2026-12-11: sent Friday 11:35 pm ET, Whop's estimate the next Tuesday.
-    expect(withdrawalExpected(w({ expectedAt: '2026-12-15T17:00:00.000Z', arrivedAt: null }))).toBe('Tue, Dec 15');
-    expect(withdrawalExpected(w({ expectedAt: null, arrivedAt: null }))).toBeNull();
-    expect(withdrawalExpected(w({ expectedAt: 'not a date', arrivedAt: null }))).toBeNull();
-    expect(withdrawalExpected(w({ expectedAt: '2026-12-15T17:00:00.000Z', arrivedAt: '2026-12-15T18:00:00.000Z' }))).toBeNull();
-    expect(withdrawalExpected(w({ status: 'requested', expectedAt: null, arrivedAt: null }))).toBeNull();
+  it('says in how many days, as a range counted from today, only while it is on its way', () => {
+    // Robby's payout: sent Friday Dec 11, Whop's window Dec 15 to Dec 19.
+    const sent = w({ expectedAt: '2026-12-15T17:00:00.000Z', expectedBy: '2026-12-19T17:00:00.000Z', arrivedAt: null });
+    const on = (day: string, of = sent) => withdrawalExpected(of, Date.parse(`${day}T18:00:00.000Z`));
+    expect(on('2026-12-12')).toBe('in 3–7 days');
+    expect(on('2026-12-14')).toBe('in 1–5 days');
+    // Inside the window it is not late: it counts down to the last day.
+    expect(on('2026-12-15')).toBe('within 4 days');
+    expect(on('2026-12-18')).toBe('within 1 day');
+    expect(on('2026-12-19')).toBe('today');
+    expect(on('2026-12-20')).toBeNull();
+    // One day, not a window (an older API, or Whop gives no end).
+    expect(on('2026-12-12', w({ expectedAt: sent.expectedAt, arrivedAt: null }))).toBe('in 3 days');
+    expect(on('2026-12-14', w({ expectedAt: sent.expectedAt, expectedBy: sent.expectedAt, arrivedAt: null }))).toBe('in 1 day');
+    // Only the end.
+    expect(on('2026-12-14', w({ expectedAt: null, expectedBy: sent.expectedBy, arrivedAt: null }))).toBe('within 5 days');
+    expect(on('2026-12-12', w({ expectedAt: null, expectedBy: null, arrivedAt: null }))).toBeNull();
+    expect(on('2026-12-12', w({ expectedAt: 'not a date', arrivedAt: null }))).toBeNull();
+    expect(on('2026-12-12', { ...sent, arrivedAt: '2026-12-15T18:00:00.000Z' })).toBeNull();
+    expect(on('2026-12-12', { ...sent, status: 'requested' })).toBeNull();
   });
 
   it('the other states, and an API that does not say whether it arrived, read as before', () => {

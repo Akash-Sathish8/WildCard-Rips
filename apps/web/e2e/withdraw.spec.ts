@@ -83,8 +83,9 @@ test('one speed: the fee and 1 to 5 days before the tap, and the withdrawal asks
     if (route.request().method() !== 'POST') return route.fallback();
     asked = route.request().postDataJSON();
     const now = new Date().toISOString();
+    const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
     return route.fulfill({
-      json: { withdrawal: { id: 'w1', amountCents: '2000', status: 'paid', payoutMethod: 'bank', createdAt: now, decidedAt: now, expectedAt: null, arrivedAt: null }, balanceCents: '3000' },
+      json: { withdrawal: { id: 'w1', amountCents: '2000', status: 'paid', payoutMethod: 'bank', createdAt: now, decidedAt: now, expectedAt: inDays(3), expectedBy: inDays(7), arrivedAt: null }, balanceCents: '3000' },
     });
   });
   await page.goto('/');
@@ -101,7 +102,7 @@ test('one speed: the fee and 1 to 5 days before the tap, and the withdrawal asks
   await expect(sheet).not.toContainText(/instant|in minutes/i);
   await sheet.screenshot({ path: test.info().outputPath('withdraw-sheet.png') });
   await sheet.getByRole('button', { name: 'Withdraw $20.00' }).click();
-  await expect(sheet.getByRole('status')).toHaveText('On its way. Banks take 1 to 5 business days.');
+  await expect(sheet.getByRole('status')).toHaveText('On its way. Expected in 3–7 days.');
   expect(asked).toEqual({ amountCents: '2000' });
   expect(quoted.every((u) => !new URL(u).searchParams.has('speed'))).toBe(true);
 });

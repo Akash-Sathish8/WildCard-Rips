@@ -3,8 +3,8 @@
  * the same.
  *
  * `paid` is sent, which is not "in your bank": a bank transfer takes days. Until the processor says
- * it arrived, a sent withdrawal is "On its way", with the day it is expected once the processor
- * gives one (minutes after sending). Until 2026-12-13 the app said "Paid" the moment it was sent,
+ * it arrived, a sent withdrawal is "On its way", with how many days it should take once the processor
+ * says (minutes after sending). Until 2026-12-13 the app said "Paid" the moment it was sent,
  * and a player waiting on a Friday-night transfer couldn't tell that from "never sent".
  */
 import type { Withdrawal } from '../api/types';
@@ -24,11 +24,28 @@ export function withdrawalStatus(w: Withdrawal): string {
   return onItsWay(w) ? 'On its way' : STATUS[w.status];
 }
 
-/** "Tue, Dec 15" while a sent withdrawal is on its way and the processor has given a day; else null. */
-export function withdrawalExpected(w: Withdrawal, locale = 'en-US'): string | null {
-  if (!onItsWay(w) || !w.expectedAt) return null;
-  const at = new Date(w.expectedAt);
-  return Number.isNaN(at.getTime()) ? null : at.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
+/** Whole calendar days from `now` to a date, on the player's clock; null without a good date. */
+function daysUntil(date: string | null | undefined, now: number): number | null {
+  const at = new Date(date ?? Number.NaN);
+  if (Number.isNaN(at.getTime())) return null;
+  const midnight = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((midnight(at) - midnight(new Date(now))) / 86_400_000);
+}
+
+/**
+ * "in 2–4 days" while a sent withdrawal is on its way: the processor's window, counted from today.
+ * Its first day alone made on-time transfers look late. Inside the window: "within 2 days", then
+ * "today". Null before there is a window, and once it has passed (ops are told it's late).
+ */
+export function withdrawalExpected(w: Withdrawal, now = Date.now()): string | null {
+  if (!onItsWay(w)) return null;
+  const first = daysUntil(w.expectedAt, now);
+  const last = daysUntil(w.expectedBy, now) ?? first;
+  if (last === null || last < 0) return null;
+  if (last === 0) return 'today';
+  const days = `${last} ${last === 1 ? 'day' : 'days'}`;
+  if (first === null || first <= 0) return `within ${days}`;
+  return first < last ? `in ${first}–${days}` : `in ${days}`;
 }
 
 /**

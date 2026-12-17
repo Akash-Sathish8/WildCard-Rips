@@ -50,7 +50,7 @@ export function WithdrawSheet(props: WithdrawSheetProps) {
   );
 }
 
-/** sent: on its way to the bank (`expected`: the day the processor gives, when it already has one). */
+/** sent: on its way to the bank (`expected`: "in 2–4 days", when the processor already says). */
 type Outcome = { kind: 'sent'; expected: string | null } | { kind: 'requested' };
 
 /** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */

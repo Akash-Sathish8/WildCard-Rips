@@ -519,10 +519,11 @@ struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
     let status: Status
     let createdAt: Date
     var decidedAt: Date? = nil
-    /// `paid` means sent, not in the bank: a bank transfer takes days. When the bank should have it
-    /// (nil until the processor gives a day, minutes after sending) and when it arrived (nil while
+    /// `paid` means sent, not in the bank: a bank transfer takes days. The first and last day the bank
+    /// should have it (nil until the processor gives them, minutes after sending) and when it arrived (nil while
     /// it is on its way).
     var expectedAt: Date? = nil
+    var expectedBy: Date? = nil
     var arrivedAt: Date? = nil
 
     /// Sent, and the processor hasn't said it arrived.
@@ -539,10 +540,19 @@ struct Withdrawal: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
-    /// "Tue, Dec 15" while it is on its way and the processor has given a day; else nil.
-    var expectedText: String? {
-        guard onItsWay, let expectedAt else { return nil }
-        return expectedAt.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().locale(Locale(identifier: "en_US")))
+    /// "in 2–4 days" while it is on its way: the processor's window, counted from today. Inside it,
+    /// "within 2 days", then "today". Nil before there is a window and once it has passed.
+    func expectedText(now: Date = .now, calendar: Calendar = .current) -> String? {
+        guard onItsWay else { return nil }
+        func days(to date: Date) -> Int {
+            calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+        }
+        let first = expectedAt.map(days)
+        guard let last = expectedBy.map(days) ?? first, last >= 0 else { return nil }
+        if last == 0 { return "today" }
+        let text = "\(last) \(last == 1 ? "day" : "days")"
+        guard let first, first > 0 else { return "within \(text)" }
+        return first < last ? "in \(first)–\(text)" : "in \(text)"
     }
 }
 struct WithdrawalResponse: Codable, Sendable { let withdrawal: Withdrawal; let balanceCents: Cents }

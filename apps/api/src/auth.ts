@@ -28,10 +28,11 @@ const MAX_CODES_PER_WINDOW = 5;
 const CODE_WINDOW_MS = 15 * 60_000;
 const MAX_ATTEMPTS = 5;
 /**
- * Wrong guesses allowed for one email across every code (sign-in and reset) in a rolling day.
- * Past it, codes for that email stop working until the old ones age out, and the team is alerted.
+ * Wrong guesses for one email across every code (sign-in and reset) in a rolling day that tell the
+ * team someone may be guessing. Nothing is locked (decided 2026-12-17): anyone who knows an email
+ * could lock its player out. What bounds guessing is five tries a code, five codes per 15 minutes.
  */
-export const MAX_CODE_FAILURES = 20;
+export const CODE_FAILURES_ALERT = 20;
 const FAILURE_WINDOW_MS = 24 * 60 * 60_000;
 /**
  * Kept in a login code's pendingPasswordHash when the password typed with it was wrong. Never an
@@ -218,20 +219,15 @@ async function recentCodeFailures(db: DbOrTx, email: string, now: Date): Promise
   return row?.failures ?? 0;
 }
 
-/** Codes for this email are refused for now (too many wrong guesses in the last day). */
-async function codesLocked(db: DbOrTx, email: string, now: Date): Promise<boolean> {
-  return (await recentCodeFailures(db, email, now)) >= MAX_CODE_FAILURES;
-}
-
 const newCode = (digits = 6) => randomInt(0, 10 ** digits).toString().padStart(digits, '0');
 /** Reset codes are longer than sign-in codes: a reset needs only the email, and it signs in. */
 const RESET_CODE_DIGITS = 8;
 
 /**
- * What the email to this address says: the code, "invite-only for now" (no account and no
- * invite), or "codes are paused" (too many wrong guesses). The API answers the same in every case.
+ * What the email to this address says: the code, or "invite-only for now" (no account and no
+ * invite). The API answers the same either way.
  */
-export type EmailLoginOutcome = 'code' | 'invite_only' | 'locked';
+export type EmailLoginOutcome = 'code' | 'invite_only';
 
 /**
  * Email sign-in, step 1. Always issues a code row and answers the same way, so the reply never
@@ -273,7 +269,6 @@ export async function startEmailLogin(
       await recordInviteRequest(db, email, 'email');
     }
   }
-  if (outcome === 'code' && (await codesLocked(db, email, now))) outcome = 'locked';
 
   const code = opts.fixedCode ?? newCode();
   const [row] = await db
@@ -303,9 +298,6 @@ type CodeRow = typeof schema.emailLoginCodes.$inferSelect;
 async function checkCode(ctx: CoreContext, secret: string, email: string, code: string, purpose: CodeRow['purpose']): Promise<CodeRow> {
   const now = ctx.now();
   const invalid = new DomainError('UNAUTHENTICATED', 'That code is invalid or expired');
-  // Too many wrong guesses for this email today: every code is refused, right or wrong, the same way.
-  const failures = await recentCodeFailures(ctx.db, email, now);
-  if (failures >= MAX_CODE_FAILURES) throw invalid;
   const live = await ctx.db
     .select()
     .from(schema.emailLoginCodes)
@@ -333,13 +325,13 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
     return a.length === b.length && timingSafeEqual(a, b);
   });
   if (!row) {
-    if (failures + 1 === MAX_CODE_FAILURES) {
+    if ((await recentCodeFailures(ctx.db, email, now)) === CODE_FAILURES_ALERT) {
       // A warning, not critical: anyone can cause it (wrong guesses for addresses they made up), and
       // critical alerts are texted, so a flood of these would use up the hour's texts that money needs.
       await ctx.alerts.send({
         severity: 'warning',
-        code: 'AUTH_CODES_LOCKED',
-        message: `${MAX_CODE_FAILURES} wrong codes for one email in a day: its sign-in and reset codes are paused for 24 hours`,
+        code: 'AUTH_CODE_GUESSING',
+        message: `${CODE_FAILURES_ALERT} wrong codes for one email in a day: someone may be guessing. Its codes still work.`,
         data: { email, purpose },
       });
     }
@@ -402,21 +394,21 @@ export async function verifyEmailLogin(
  * Forgot password, step 1: an 8-digit reset code. Only accounts that can sign in are emailed one,
  * but a code row is written either way (so the per-email budget behaves the same) and the caller
  * answers the same, so the endpoint doesn't reveal who has an account. `outcome` is null when
- * there's nobody to email, `locked` when codes for the email are paused.
+ * there's nobody to email.
  */
 export async function startPasswordReset(
   db: Db,
   secret: string,
   rawEmail: string,
   now: Date,
-): Promise<{ email: string; code: string; codeId: string; outcome: 'code' | 'locked' | null }> {
+): Promise<{ email: string; code: string; codeId: string; outcome: 'code' | null }> {
   const email = normalizeEmail(rawEmail);
   await assertCodeBudget(db, email, 'password_reset', now);
   const [user] = await db
     .select({ id: schema.users.id })
     .from(schema.users)
     .where(and(eq(schema.users.email, email), isNull(schema.users.deletedAt), isNull(schema.users.blockedAt)));
-  const outcome = !user ? null : (await codesLocked(db, email, now)) ? 'locked' : 'code';
+  const outcome = user ? 'code' : null;
   const code = newCode(RESET_CODE_DIGITS);
   const [row] = await db
     .insert(schema.emailLoginCodes)

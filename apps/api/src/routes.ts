@@ -147,10 +147,11 @@ function withdrawalDto(w: WithdrawalRow) {
     speed: w.payoutSpeed === 'instant' ? 'instant' : 'standard',
     createdAt: w.createdAt.toISOString(),
     decidedAt: w.decidedAt?.toISOString() ?? null,
-    // `paid` means sent. When the bank should have it (the provider's estimate; null until it gives
-    // one, minutes after sending) and when the provider said it arrived (null while on its way).
+    // `paid` means sent. When the bank should have it (the provider's window, first day and last;
+    // null until it gives one, minutes after sending) and when the provider said it arrived (null while on its way).
     // Paid by hand (no provider record): arrivedAt is when ops recorded it.
     expectedAt: w.status === 'paid' ? (w.payoutExpectedAt?.toISOString() ?? null) : null,
+    expectedBy: w.status === 'paid' ? (w.payoutExpectedBy?.toISOString() ?? null) : null,
     arrivedAt: w.status === 'paid' ? (((w.payoutMethod === 'whop_bank' || w.payoutMethod === 'whop_own') && w.payoutStatus !== 'untracked' ? w.payoutArrivedAt : w.decidedAt)?.toISOString() ?? null) : null,
   };
 }
@@ -390,7 +391,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // password was right is for its inbox (and the verify step) to know.
       if (!fixedCode) {
         if (outcome === 'code') await sendOrWithdrawCode(ctx.db, codeId, () => deps.email.sendLoginCode(email, code));
-        else await deps.email.sendNotice?.(email, { kind: outcome === 'invite_only' ? 'invite_only' : 'codes_paused' });
+        else await deps.email.sendNotice?.(email, { kind: 'invite_only' });
       }
       return deps.exposeDevCodes && outcome === 'code' ? { ok: true, devCode: code } : { ok: true };
     },
@@ -421,9 +422,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const send =
       reset.outcome === 'code'
         ? () => sendOrWithdrawCode(ctx.db, reset.codeId, async () => deps.email.sendPasswordResetCode?.(reset.email, reset.code))
-        : reset.outcome === 'locked'
-          ? async () => deps.email.sendNotice?.(reset.email, { kind: 'codes_paused' })
-          : null;
+        : null;
     if (send) {
       void send().catch((err: unknown) => {
         req.log.error({ err }, 'password reset email failed');

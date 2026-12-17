@@ -967,11 +967,6 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
   line in Help; the company's legal name and address, and "Payments are processed by Whop".
 - Whop: the error code for "insufficient balance" on POST /payouts (docs give none). Then the
   bank payout path can match the code instead of the words (iteration 14, rule 1).
-- Sign-in lockout by a stranger (S3, approved in D7, still open; iteration 15): anyone who knows
-  an email can pause its email sign-in for 24 hours, and inside Instagram/TikTok that is the only
-  way in. Proposal: count wrong codes per email and IP (20 a day locks only that IP), with a
-  per-email backstop of 100 a day (guessing odds stay under 1 in 10,000 a day); code requests 5
-  per 15 minutes per email and IP, 15 per email. Say yes (or other numbers) and it ships.
 - Deposits from inside Instagram (iPhone) and TikTok (Android): one real $10 card deposit each,
   then check the Whop payment and the wallet (iteration 19; not proven live).
 - Decided 2026-12-16: Add funds keeps starting at $100.
@@ -988,5 +983,15 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
 - The soak (load-test) API ran its keep-warm cron, a 2 vCPU / 8 GiB container all day (~$50 of the
   ~$105/month). Cron cleared live and in wrangler.jsonc; it now sleeps an hour after use.
 - CI pulls Postgres from public.ecr.aws (Docker Hub 429s failed two runs and blocked a deploy).
-- Needs Akash: the wallet shows Whop's first day ("expected Tue, Dec 15"). Showing the window's end
-  ("by Sat, Dec 19") would stop on-time transfers looking late to players.
+
+## 2026-12-17: no sign-in lockout, arrival as a range
+
+- Akash: no sign-in lockout. The 24-hour pause after 20 wrong codes is gone (and its email), so a
+  stranger can't lock a player out. Kept: 5 tries a code, 5 codes per 15 minutes per email, the per-IP
+  limits, and the warning at 20 wrong codes (now AUTH_CODE_GUESSING). What the lockout was for: guessing
+  now gets up to ~2,400 tries a day at one email. Behind a password, or at an 8-digit reset code, that
+  is nothing; an Apple or Google account with no password has only the 6-digit code, about 0.25% to
+  0.5% a day if someone targets it. Longer sign-in codes (8 digits) would make it 1 in 20,000.
+- Akash: the wallet says arrival as a range: "Expected in 3–7 days", counted from today, then
+  "within 2 days" and "today" inside Whop's window (API sends expectedBy).
+- Robby's $12.90 arrived (Whop, recorded Dec 17 08:55 UTC), inside its window.

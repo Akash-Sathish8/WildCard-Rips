@@ -928,7 +928,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     Object.assign(payout, { status: 'processing', status_detail: 'in_transit', estimated_arrival: day.toISOString(), estimated_arrival_end: new Date(day.getTime() + 4 * 86_400_000).toISOString() });
     expect(await watchSentPayouts(at(6), payouts, quiet)).toMatchObject({ asked: 1, arrived: 0, bounced: 0, late: 0, failed: 0 });
     expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutStatus: 'processing (in_transit)', payoutExpectedAt: day, payoutArrivedAt: null });
-    expect(await walletWithdrawal(token, id)).toMatchObject({ status: 'paid', expectedAt: day.toISOString(), arrivedAt: null });
+    expect(await walletWithdrawal(token, id)).toMatchObject({ status: 'paid', expectedAt: day.toISOString(), expectedBy: new Date(day.getTime() + 4 * 86_400_000).toISOString(), arrivedAt: null });
     // Sent within the hour: asked every tick. Later: hourly, not every five minutes.
     expect((await watchSentPayouts(at(11), payouts, quiet)).asked).toBe(1);
     expect((await watchSentPayouts(at(90), payouts, quiet)).asked).toBe(1);

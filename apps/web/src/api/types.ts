@@ -238,11 +238,12 @@ export interface Withdrawal {
   createdAt: IsoDate;
   decidedAt: IsoDate | null;
   /**
-   * `paid` means sent, not in the bank: a bank transfer takes days. When the bank should have it
-   * (null until the processor gives a date, minutes after sending) and when it arrived (null while
+   * `paid` means sent, not in the bank: a bank transfer takes days. The first and last day the bank
+   * should have it (null until the processor gives them, minutes after sending) and when it arrived (null while
    * it is on its way). Absent from an API older than 2026-12-13.
    */
   expectedAt?: IsoDate | null;
+  expectedBy?: IsoDate | null;
   arrivedAt?: IsoDate | null;
 }
 

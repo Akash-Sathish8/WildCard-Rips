@@ -220,8 +220,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 - [~] **S1 (P0) A failed sign-in email doesn't use up the code, and alerts** *(Iteration 4: it alerts, critical, at most every 15 minutes.)* (D7).
 - [ ] **S2 (P1) Turnstile on email sign-in start and password reset** (D7).
-- [ ] **S3 (P1) The lockout is keyed by email and IP**, so nobody can lock out someone else's
-  account for 24 hours (D7).
+- [x] **S3 (P1) No sign-in lockout** (Akash, 2026-12-17): the 24-hour pause after 20 wrong codes is
+  gone, so nobody can lock out someone else's account (D7). The team is still told.
 - [ ] **S4 (P2) `/ops/*` behind Cloudflare Access** as well as the shared secret.
 - [x] **S5 (P2) Apple sign-in trusts only verified emails**, like Google. *(Iteration 7: and joins an existing account only for Apple's own addresses, iCloud and Hide My Email, as Google only for Gmail and Workspace.)*
 - [ ] **S6 (P2) Sessions extend while in use.**

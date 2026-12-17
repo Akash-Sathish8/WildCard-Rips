@@ -210,12 +210,17 @@ import UIKit
     /// web: lib/withdrawals.ts. Sent is "On its way" until the processor says it arrived.
     @Test func withdrawalSaysWhereItIs() {
         let day = Date(timeIntervalSince1970: 1_797_346_800) // 2026-12-15 15:00 UTC
-        let sent = Withdrawal(id: "w", amountCents: Cents(1_290), status: .paid, createdAt: day, expectedAt: day, arrivedAt: nil)
+        let sent = Withdrawal(id: "w", amountCents: Cents(1_290), status: .paid, createdAt: day, expectedAt: day, expectedBy: day.addingTimeInterval(4 * 86_400), arrivedAt: nil)
         #expect(sent.statusText == "On its way")
-        #expect(sent.expectedText == "Tue, Dec 15")
+        func on(_ offset: Double) -> String? { sent.expectedText(now: day.addingTimeInterval(offset * 86_400)) }
+        #expect(on(-3) == "in 3–7 days")
+        #expect(on(0) == "within 4 days")
+        #expect(on(3) == "within 1 day")
+        #expect(on(4) == "today")
+        #expect(on(5) == nil)
         let arrived = Withdrawal(id: "w", amountCents: Cents(1_290), status: .paid, createdAt: day, expectedAt: day, arrivedAt: day)
         #expect(arrived.statusText == "Paid")
-        #expect(arrived.expectedText == nil)
+        #expect(arrived.expectedText(now: day) == nil)
         // No arrival recorded: on its way (the API sends both since 2026-12-13).
         let old = Withdrawal(id: "w", amountCents: Cents(1_290), status: .paid, createdAt: day)
         #expect(old.statusText == "On its way")

@@ -217,52 +217,37 @@ describe('Send a new code', () => {
   });
 });
 
-describe('Code lockout', () => {
-  it('stops every code for an email after 20 wrong guesses in a day, alerts once, and lifts after a day', async () => {
+describe('Wrong codes', () => {
+  it('never lock an email: past 20 in a day the team is told once, and its own codes still work', async () => {
     const email = await passwordAccount();
     const before = alerts.length;
-    const guessWrong = async (n: number) => {
-      const code = lastCode(email, 'login')!;
-      for (let i = 0; i < n; i++) expect((await verify(email, wrongCode(code))).statusCode).toBe(401);
-    };
-    // 19 wrong guesses across four codes.
-    for (const n of [5, 5, 5, 4]) {
+    const resetStart = () => app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { 'x-test-ip': ip() } });
+    const resetCodes = () => mail.filter((m) => m.to === email && m.kind === 'reset').length;
+    // A stranger spends every try of five codes: 25 wrong guesses.
+    for (let i = 0; i < 5; i++) {
       await start(email);
-      await guessWrong(n);
+      const code = lastCode(email, 'login')!;
+      for (let n = 0; n < 5; n++) expect((await verify(email, wrongCode(code))).statusCode).toBe(401);
+      // Five tries a code: the right one is refused once they're spent.
+      expect((await verify(email, code)).statusCode).toBe(401);
     }
-    // A reset code issued before the lockout...
-    await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { 'x-test-ip': ip() } });
-    await expect.poll(() => lastCode(email, 'reset')).toBeDefined();
-    const resetCode = lastCode(email, 'reset')!;
-    expect(resetCode).toMatch(/^\d{8}$/);
-    // ...and the 20th wrong guess.
-    await guessWrong(1);
-    expect(alerts.slice(before)).toEqual([expect.objectContaining({ severity: 'warning', code: 'AUTH_CODES_LOCKED', data: { email, purpose: 'login' } })]);
+    expect(alerts.slice(before)).toEqual([expect.objectContaining({ severity: 'warning', code: 'AUTH_CODE_GUESSING', data: { email, purpose: 'login' } })]);
 
-    // Now even the right reset code is refused, the same way as a wrong one.
+    // The player can reset their password at once...
+    const resets = resetCodes();
+    expect((await resetStart()).statusCode).toBe(200);
+    await expect.poll(resetCodes).toBe(resets + 1);
     const reset = await app.inject({
       method: 'POST',
       url: '/auth/password/reset/finish',
-      payload: { email, code: resetCode, newPassword: 'a takeover password' },
+      payload: { email, code: lastCode(email, 'reset')!, newPassword: PASSWORD },
       headers: { 'x-test-ip': ip() },
     });
-    expect(reset.statusCode).toBe(401);
-    expect(reset.json().error).toMatchObject({ code: 'UNAUTHENTICATED', message: 'That code is invalid or expired' });
-
-    // Past the 15-minute code budget: asking again answers the same, but the email says codes are paused.
+    expect(reset.statusCode, reset.body).toBe(200);
+    // ...and sign in with a code once the 15-minute budget of five is over, not a day later.
     clock.now = new Date(START.getTime() + 16 * 60_000);
-    const sentBefore = mail.length;
-    expect((await start(email)).body).toBe('{"ok":true}');
-    expect((await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { 'x-test-ip': ip() } })).body).toBe(
-      '{"ok":true}',
-    );
-    // (Forgot password's email goes after its answer.)
-    await expect.poll(() => mail.slice(sentBefore).map((m) => m.kind)).toEqual(['codes_paused', 'codes_paused']);
-    expect(alerts.length - before).toBe(1);
-
-    // A day later the old guesses have aged out.
-    clock.now = new Date(START.getTime() + 24 * 60 * 60_000 + 60_000);
     await signIn(email);
+    expect(alerts.length - before).toBe(1);
   });
 });
 

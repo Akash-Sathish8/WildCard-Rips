@@ -3,11 +3,24 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import OG_IMAGES from '../deploy/og-images.json';
-import { DEFAULT_IMAGE, PREVIEW_BOT, previewFor } from '../deploy/worker';
+import * as worker from '../deploy/worker';
+import { PREVIEW_BOT, previewFor } from '../deploy/worker';
+
+const DEFAULT_IMAGE = 'https://ripwildcard.com/og.png';
 
 const packs = [{ slug: 'minis', name: 'Deuce', shelfLabel: 'For Him', priceCents: '1500', description: 'Minis from the houses everyone knows.' }];
 const images = { minis: '/og/minis.abc123.jpg' };
 const WEB = join(__dirname, '..');
+
+describe('the worker module', () => {
+  it('exports only what the Workers runtime can start with (functions and objects)', () => {
+    // workerd treats every named export as an entrypoint and refuses to start on anything else:
+    // `export const DEFAULT_IMAGE = '...'` stopped the 2026-12-19 web deploy at its pre-deploy check.
+    for (const [name, value] of Object.entries(worker)) {
+      expect([name, typeof value === 'function' || (typeof value === 'object' && value !== null)]).toEqual([name, true]);
+    }
+  });
+});
 
 describe('a page link previews as itself', () => {
   it('a pack: its name, shelf, price and line, at its own address, with its own picture', () => {

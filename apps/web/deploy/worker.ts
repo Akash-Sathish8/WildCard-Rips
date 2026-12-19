@@ -52,7 +52,9 @@ export interface PreviewPack {
 }
 
 /** Every page's share picture unless it's a pack with its own (public/og.png, the brand card). */
-export const DEFAULT_IMAGE = 'https://ripwildcard.com/og.png';
+// Not exported: the Workers runtime takes every named export of this module as an entrypoint and
+// won't start on a string (2026-12-19; test/preview.test.ts pins it).
+const DEFAULT_IMAGE = 'https://ripwildcard.com/og.png';
 
 export interface Preview {
   title: string;

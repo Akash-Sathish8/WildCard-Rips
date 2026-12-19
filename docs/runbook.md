@@ -1,0 +1,378 @@
+# Launch-day runbook
+
+What to do when something breaks. Built from the code on `main` (7c93252) and checked against production
+on 2026-12-19. Every entry follows the same steps: **see** → **stop it now** → **fix** → **check** → **players**.
+
+When this disagrees with the code, the code wins: fix this file in the same change.
+
+---
+
+## 0. Read this first: traps that make a fix fail
+
+1. **`flag:set deposits '*' off` does NOT stop US players.** Production has `deposits US on` and `packs US on` rows
+   (US only since 2026-12-16), and the most specific row wins. To pause for everyone, use **`US off`**.
+   Undo with **`US on`**. Never `clear` the US row: `* off` would then block everyone for good.
+   `withdrawals`, `buyback` and `shipping` have no rows yet, so `'*' off` works for them.
+2. **`readonly` and `closed` also block the ops commands.** `/ops/run` is a POST and goes through the same
+   Worker. Set flags and holds **before** you switch the mode. If you need ops while the mode is on,
+   switch to `open` for a minute, or use the direct fallback (section 1.4).
+3. **`readonly` and `closed` do not stop the 5-minute jobs.** Payout retries, the deposit watch and the
+   ledger check keep running, because the cron calls the container directly. Only `frozen` stops them.
+4. **`withdrawals off` stops new requests only.** Withdrawals already queued keep getting retried. Stop
+   one person with `user:hold`. The only way to stop every payout at once is `frozen`, which also takes
+   the whole site down.
+5. **A flag that's off tells players "Not available in your state yet."** That message is wrong during
+   an outage, so post a short status note too (section 6).
+6. **Alert emails, alert texts, the DOWN alarm and sign-in codes all go through one Resend account.**
+   On the free plan (100 emails a day) they all stop together, and nothing tells you. Upgrade to Pro
+   before the post (section 7).
+7. **`npx wrangler` broke on this Mac on 2026-12-19.** A half-installed npx cache entry left
+   `sh: wrangler: command not found`. It was cleared and works again. If it comes back:
+   `rm -rf ~/.npm/_npx/*` and run the command again. Check it the day before (section 7).
+8. **Never `wrangler rollback` the API.** Roll forward (section 3.2). Rolling back the **web** is fine;
+   `web.sh` does it itself.
+
+---
+
+## 1. The stop buttons (copy-paste)
+
+Load these once per terminal. Secrets stay in `~/.config/wildcard/prod.env`; never paste them anywhere else.
+
+```sh
+cd <a clean checkout of main>
+export PATH="$HOME/.local/bin:$PATH"   # pnpm
+export OPS_URL=https://api.ripwildcard.com OPS_ACTOR_EMAIL=admin@rip.local
+export OPS_SECRET="$(grep -E '^OPS_SECRET=' ~/.config/wildcard/prod.env | cut -d= -f2-)"
+ops() { pnpm -s --filter @rip/api ops "$@"; }
+```
+
+No repo, from any laptop that has the secret (tested 2026-12-19; a 404 means the secret is wrong):
+
+```sh
+O(){ curl -sS https://api.ripwildcard.com/ops/run -H 'content-type: application/json' -H "x-ops-secret: $OPS_SECRET" -d "$1"; echo; }
+O '{"command":"flag:list","args":[],"actor":"admin@rip.local"}'
+O '{"command":"flag:set","args":["deposits","US","off"],"actor":"admin@rip.local"}'
+```
+
+Every change applies on the next request, with no deploy and no restart.
+
+### 1.1 Switches, from the smallest to the biggest
+
+- One player: `ops user:hold <email> <reason>`, which stops their withdrawals, payouts, shipments and charges. Undo: `ops user:release <email>`.
+  Worse: `ops user:block <email> <reason>`, which also ends their sessions. Undo: `ops user:unblock <email>`.
+- One pack: `ops pack:pause <slug> <reason>`. Undo: `ops pack:activate <slug>` (refused if its odds are out of band).
+- One category: `ops flag:set category:<id> '*' off`. Undo: `on`.
+- Deposits for everyone: `ops flag:set deposits US off`. Undo: `ops flag:set deposits US on`.
+- Rips for everyone: `ops flag:set packs US off`. Undo: `US on`.
+- New withdrawals: `ops flag:set withdrawals '*' off`. Undo: `ops flag:set withdrawals '*' clear`.
+- Sell-back: `ops flag:set buyback '*' off`. Undo: `clear`. Players lose the 2-minute window while it's off, so use it only if sell-back itself is broken.
+- Shipping requests: `ops flag:set shipping '*' off`. Undo: `clear`.
+- Check what's set: `ops flag:list`.
+
+### 1.2 Maintenance mode (KV, works even when the API is down)
+
+Run from `apps/api/deploy`. Each Worker re-reads the mode within 10 seconds.
+
+```sh
+npx -y wrangler@4.156.0 kv key put mode readonly --binding MODE --remote   # reads work, writes get 503
+npx -y wrangler@4.156.0 kv key put mode closed   --binding MODE --remote   # everything 503 except health, webhooks, sign-out
+npx -y wrangler@4.156.0 kv key put mode open     --binding MODE --remote   # undo
+npx -y wrangler@4.156.0 kv key get mode --binding MODE --remote            # check (open on 2026-12-19)
+```
+
+- Players see: "Wildcard is down for a few minutes of maintenance. Your balance and collection are safe."
+- Whop's webhooks still land in `readonly` and `closed`, so deposits keep getting credited.
+- `frozen` stops everything, the webhooks and the jobs too; Whop retries its webhooks later. Use it only
+  to move or restore the database.
+
+### 1.3 Which button for what
+
+- Money is going out wrong: `user:hold` the accounts, then `withdrawals '*' off`. If it's everyone, `frozen`.
+- Money is coming in wrong (crediting bug, double credit): `deposits US off`.
+- A pack pays out too much: `pack:pause`. Several packs: `packs US off`.
+- The ledger is wrong (`LEDGER_DRIFT`): `readonly` now, then look.
+- A bad deploy is corrupting data: `closed`, then roll forward.
+
+### 1.4 Direct fallback (the API is down and you need a flag or a hold)
+
+Runs the ops command on your Mac against the production database, without going through the API.
+Tested read-only (`flag:list`, `db:verify`) on 2026-12-19. **It migrates the database when it opens**, so run it only from a clean
+checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, `user:hold`,
+`pack:pause` and `db:verify`. Never for `wd:*`: payouts there are fake.
+
+```sh
+( DATABASE_URL="$(grep -E '^DATABASE_URL=' ~/.config/wildcard/prod.env | cut -d= -f2-)" \
+  SESSION_SECRET="$(grep -E '^SESSION_SECRET=' ~/.config/wildcard/prod.env | cut -d= -f2-)" \
+  SEED_ENCRYPTION_KEY="$(grep -E '^SEED_ENCRYPTION_KEY=' ~/.config/wildcard/prod.env | cut -d= -f2-)" \
+  NODE_ENV=development EMAIL_PROVIDER=console PAYMENTS_PROVIDER=none PAYOUTS_PROVIDER=fake KYC_PROVIDER=manual \
+  OPS_URL= pnpm -s --filter @rip/api ops flag:set deposits US off )
+```
+
+---
+
+## 2. Where to look
+
+- **Alert inbox:** ripswildcard@gmail.com. Subjects start `[Wildcard critical]`, `[Wildcard warning]` or `[Wildcard info]`.
+  Critical alerts and money warnings are also texted (`ALERT_SMS_EMAIL`), at most 12 an hour.
+  Support mail (support@ripwildcard.com) lands in the same inbox: filter `[Wildcard` into its own label.
+- **Health:** `curl -s -o /dev/null -w '%{http_code} %{time_total}s\n' https://api.ripwildcard.com/health/ready`
+  (200 in about 0.2 s on 2026-12-19), and `curl -sI https://ripwildcard.com/ | head -1`.
+- **Live API logs:** `cd apps/api/deploy && npx -y wrangler@4.156.0 tail wildcard-api`, or Cloudflare → Workers → wildcard-api → Logs.
+  Each minute logs a `[metrics]` line. `LOG_LEVEL` is `warn`, so failures show and routine lines don't.
+- **Money right now:** `ops wd:list` (waiting withdrawals), `ops wd:list all`, `ops deposit:check --dry-run`,
+  `ops stats 1`, `ops ship:list`.
+- **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project
+  `wildcard` → branch `production` (compute, connections).
+- **Whop:** dashboard → Payments; Balance; Payouts; Developer → Webhooks → `hook_OzLjoLrxp0hWT` (deliveries).
+- **Resend:** dashboard → Emails and Usage (is the daily quota used up?).
+- **Edge cache:** `curl -sD - -o /dev/null https://api.ripwildcard.com/packs -H 'origin: https://ripwildcard.com' | grep -i x-edge-cache`
+  `HIT` means the edge copy was fresh, `STALE` means an old copy was served while it refreshes, `RESCUE`
+  means the API is down and an old copy was served, `MISS` means it went to the API.
+
+---
+
+## 3. Site and API
+
+### 3.1 Site or API down: DOWN text or email, `API_ERRORS`, players see "Busy right now"
+- **See:** `[Wildcard critical] DOWN: …` (the 5-minute check, sent at most every 30 minutes), or `API_ERRORS`
+  (at least 5 server errors, 5% of a minute's requests, two minutes running).
+- **Stop it now:** nothing to switch off. The shop keeps opening: signed-out `/me` and the catalog are
+  answered at the edge, and the catalog falls back to its last copy (`RESCUE`).
+- **Fix:**
+  1. `/health/ready` not 200: run `wrangler tail`. A Postgres error means Neon (3.4). A stack trace from
+     a fresh deploy means 3.2.
+  2. Healthy, but the API hangs or keeps 5xx-ing (a hung container is never restarted for you): restart it
+     by deploying the same `main` again, `tools/deploy/api.sh`. CI already passed on that commit, so it
+     goes straight to the deploy (needs Docker; about 5 minutes; a few seconds of 503s).
+  3. `ripwildcard.com` is down but the API is up: section 3.3.
+- **Check:** `/health/ready` is 200, `ops wd:list` answers, and you can rip with a demo account.
+- **Players:** "We're back. Your balance and collection were safe the whole time."
+
+### 3.2 A bad API deploy
+- **See:** errors start within minutes of `api.sh`.
+- **Stop it now:** if it is writing bad data, switch to `closed` (1.2). Otherwise turn off just the feature
+  that broke (1.1).
+- **Fix (roll forward, never rollback):** `git revert <bad sha>` on `main`, push, then `tools/deploy/api.sh`.
+  If CI's 25 to 50 minutes is too long during an outage: `SKIP_CI_CHECK=1 tools/deploy/api.sh`, and say why
+  in the next commit. If the bad commit added a migration, check that the old code still runs on the new
+  schema before you deploy the revert.
+- **Check:** as in 3.1, then go through CLAUDE.md rule 6 (alerts, `wd:list`, the live pay sheet).
+
+### 3.3 A bad web deploy, or a blank site
+- `web.sh` rolls itself back if any live check fails. By hand:
+  `cd apps/web/deploy && npx -y wrangler@4.156.0 rollback -y --message "<why>"`. The web can be rolled back; the API can't.
+- **Check:** `pnpm --filter @rip/web paycheck`, and sign in on iPhone Safari.
+
+### 3.4 Database (Neon): slow, cold, out of connections, down
+- **See:** `API_SLOW` (the slowest 5% of requests took over 2.5 s for 3 minutes), 503 `BUSY` with reason
+  `queue`, `lock_timeout` or `unavailable` in the logs, and Neon's dashboard showing the compute suspended or maxed out.
+- **Stop it now:** a crowd can wait; the app retries on its own (1 to 2 s, then 2 to 4 s). If writes are
+  failing halfway, switch to `readonly`.
+- **Fix:** Neon → wake or resize the compute (pin it for launch week, section 7). Too many connections:
+  look at the `[metrics]` lines and `ops db:stats` (busy, queuedMax).
+- **Restore (data is wrong, not just slow):** set flags first, then `frozen`. In Neon, branch from the
+  minute before the problem and look; or restore `production` to that minute. Run `ops db:verify`, then
+  `open`. Check every Whop payment and payout made after that minute against the database by hand
+  (`ops deposit:check`, `ops wd:check`).
+
+### 3.5 Traffic spike, bots, abuse
+- Per-IP limits are already in the Worker: sign-in emails 30 a minute, catalog 1,500, everything else 5,000.
+  Whop's webhooks are never limited.
+- To block one IP, a range or a country: Cloudflare → ripwildcard.com → Security → WAF → custom rule on
+  `api.ripwildcard.com` **with `/webhooks/` excluded**.
+- **Never** turn on Under Attack, Bot Fight or a challenge rule for `api.ripwildcard.com`. The app and
+  Whop's webhooks can't answer a challenge.
+
+### 3.6 Cloudflare itself is down
+Nothing to switch: the site, the API, the Worker and the switches all run on Cloudflare. Watch
+cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check` credits anything missed).
+
+---
+
+## 4. Money
+
+### 4.1 A player paid and wasn't credited
+- **See:** a player writes in; `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (the 10-minute watch credited it);
+  `DEPOSIT_PAID_NOT_CREDITED` (it couldn't).
+- **Fix:** `ops deposit:check`. It credits every payment from the last 48 hours that has no credit, and
+  crediting can never happen twice. Or: Whop → Developer → Webhooks → the delivery → Resend.
+  Older than 48 hours, or still refused: **no command yet** (launch-plan M9). Check the payment in Whop, then
+  refund it there and tell the player.
+- **Check:** `ops deposit:check --dry-run` says "Every one that should be credited is."
+
+### 4.2 Deposits failing for everyone
+- **See:** `DEPOSITS_DECLINING` (several players declined in 30 minutes and nobody got through),
+  `WEB_PAY_PROBLEM`, `WEB_BLOCKED` on a Whop or Google host, `WHOP_REFUSED`/`WHOP_ERROR`/`WHOP_NO_ANSWER`.
+- **Stop it now:** `ops flag:set deposits US off`.
+- **Fix:** try a $10 deposit yourself. Check Whop's dashboard: account status, required actions, a
+  suspension notice. If headers block Apple Pay or Google Pay, fix `apps/web/public/_headers`, then
+  `pnpm --filter @rip/web paycheck` and `tools/deploy/web.sh`.
+- **Check:** a real $10 deposit is credited (the Whop payment id and its status). Then `deposits US on`.
+
+### 4.3 The Whop webhook is refused, or comes from another account
+- `WHOP_WEBHOOK_REFUSED`: the signature check failed. Deposits still get credited by the 10-minute watch.
+  Set the secret from Whop's webhook page with `npx -y wrangler@4.156.0 secret put WHOP_WEBHOOK_SECRET`
+  in `apps/api/deploy`. Commas separate several secrets, so old and new can overlap. This restarts the container.
+- `WHOP_EVENT_OTHER_ACCOUNT` (critical, naming a deposit): someone may be paying their own sub-account to get
+  credited. Nobody was credited. `ops user:hold` the player, then look in Whop.
+- **Never** turn off or re-key the Whop webhook during launch.
+
+### 4.4 Refunds, chargebacks, double payments
+- A refund or dispute through the webhook takes the money back automatically and holds the player (`DEPOSIT_REVERSED`).
+- Found by hand (Whop shows it, we don't): `ops deposit:reverse <depositId> <reason>`. The balance goes
+  down, the rest is owed, and the player is held. `ops user:collect <email>` later takes what's owed.
+- `CHARGEBACK_OPENED`: answer the dispute in Whop. Often the money was already refunded: show that.
+- `CHARGEBACK_WON`: the deposit stays reversed and the player stays held. Undoing that is **no command yet** (M9).
+  Decide whether to `user:release`.
+- `DEPOSIT_PAID_TWICE`: the second payment is refunded automatically. The alert means that refund failed:
+  refund it in Whop.
+- `DEPOSIT_PAYMENT_UNMATCHED`, `REFUND_UNMATCHED`, `DEPOSIT_AMOUNT_MISMATCH`, `DEPOSIT_PROVIDER_MISMATCH`,
+  `DEPOSIT_REFUNDED_BEFORE_CREDIT`, `DEPOSIT_SUCCEEDED_AFTER_FAILED`, `DEPOSIT_REFUND_FAILED`: nothing was credited.
+  Find the payment in Whop and refund it there, or (if it should count) credit it by hand. No command for that yet (M9).
+
+### 4.5 Withdrawals not going out
+- **See:** `WITHDRAWALS_NOT_PAID` (unpaid after 30 minutes, with the reason; repeats every 6 hours),
+  `WITHDRAWAL_PAYOUT_ERROR` (critical after 3 failures), `ops wd:list`.
+- **Whop balance too low** (the most likely one): add money to Whop's balance. Payouts retry every tick
+  by themselves. Card money takes about 2 days to settle at Whop.
+- **Account on hold:** `ops user:release <email>`, or `ops wd:reject <id> <reason>` (the money goes back to
+  their balance; it is refused if Whop already sent it).
+- **By hand, now:** `ops wd:send <id>`. It can't pay twice.
+- **Whop refused** (`WITHDRAWAL_PAYOUT_REFUSED`): the withdrawal was already rejected and the money is back in
+  the player's balance. Tell them why, from Whop's words in the alert.
+- **Stop it now:** a suspicious account gets `ops user:hold <email> <reason>`. For all new requests,
+  `ops flag:set withdrawals '*' off` (queued ones still go; section 0 item 4).
+
+### 4.6 Withdrawals sent but not arriving, bounced, stuck
+- `WITHDRAWALS_LATE`: past Whop's window. `ops wd:check --dry-run` shows Whop's status and the bank trace;
+  give the player the trace number.
+- `WITHDRAWAL_RETURNED`: the bank sent it back and the money is in the player's balance again. Ask them for
+  correct bank details.
+- `WITHDRAWAL_HELD_IN_SUB_ACCOUNT` or `WITHDRAWAL_RETURN_STUCK` (Plaid or Venmo): the money is in the player's
+  Whop sub-account. In Whop, transfer it back to our business, then
+  `ops wd:returned <id> <ctt_…>`, then `ops wd:reject <id> <reason>` or `ops wd:return <id> <reason>`.
+  **No one-step `wd:reclaim` yet** (launch-plan M11).
+- `WITHDRAWAL_PAYOUT_MISMATCH` or `WITHDRAWAL_PAYOUT_STATUS_UNKNOWN`: nothing was changed. Look at Whop before
+  you touch it. `WITHDRAWAL_WATCH_FAILING`: Whop can't be read, so bounces go unseen until it can be.
+- `ops wd:return <id> <reason>`: a paid withdrawal came back some other way.
+
+### 4.7 Stolen cards, cash-out attempts
+- Card money can be ripped at once but not withdrawn until Whop settles it (5 days if Whop gives no date, never over 14). A changed payout destination waits
+  48 hours. Every withdrawal needs Whop's ID check.
+- Signs: many accounts, one card or bank; a deposit, rip, sell-back and withdraw in minutes; a dispute soon after.
+- **Stop it now:** `ops user:block <email> <reason>` (it holds their queued withdrawals and shipments too),
+  then `ops wd:reject` / `ops ship:cancel` to close them.
+
+### 4.8 The ledger
+- `LEDGER_DRIFT` (critical): switch to `readonly` now. `ops db:verify` lists the problems. Nothing moves
+  again until it says "The ledger checks out". If it's a bad deploy, roll forward. If it's bad data, 3.4 Restore.
+- `LEDGER_CHECK_FAILED`: the check itself couldn't run. Run `ops db:verify` by hand.
+
+---
+
+## 5. Rips, packs, prizes, players
+
+### 5.1 A pack is priced wrong or pays too much
+- **Stop it now:** `ops pack:pause <slug> <reason>`.
+- **Fix:** `ops pack:price <slug> <usd> <reason>`, or `ops pack:ev <slug> <percent> <reason>` (±5 points
+  of the band). Both re-solve the odds. One product: `ops price:override <product_key> <usd> <reason>`,
+  then `ops rebalance`.
+- `pack_auto_paused`: the odds left their band, so the pack paused itself. `ops rebalance --dry-run`, then
+  `ops rebalance` (it puts the pack back on sale if the odds fit).
+- `reprice_held`, `reprice_aborted`, `daily_reprice_failed`, `rebalance_pack_failed`: prices weren't
+  changed. Read the alert. Nothing is unsafe; packs stay on their old prices.
+
+### 5.2 A prize is sold out at its store, or can't be shipped
+- Decided 2026-12-19: we find it at another store and buy it by hand.
+- If it can't be had anywhere: `ops ship:cancel <id> <reason>` refunds the $9.99 fee and puts the item back in
+  the player's collection. **No way yet to pay 100% of its value** (launch-plan E2): settle it with the player by hand.
+- `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
+  `ops ship:mark <id> <carrier> <tracking>` (that emails the player).
+
+### 5.3 Sign-in
+- **Codes not arriving** (`EMAIL_UNAVAILABLE`, players see "We couldn't send the email just now"): almost
+  always Resend's quota or limit. Upgrade the plan, or wait for the daily reset. Meanwhile, Apple and Google
+  sign-in still work: tell players to use them.
+- `WEB_SIGNIN_NOT_KEPT`: a browser dropped the session. If more follow from one browser, sign in on it and
+  look at the cookie. In Instagram or TikTok: "Open in Safari".
+- `AUTH_CODE_GUESSING`: 20 wrong codes on one email in a day. The account still works (no lockout, by
+  decision). Look for a pattern; block an IP with a WAF rule (3.5).
+- `SECURITY_NOTICE_NOT_SENT`: a player wasn't emailed about a change. Tell them some other way.
+- A VPN or iCloud Private Relay can place a player in a blocked state, or outside the US. Tell them to turn
+  it off for the site.
+
+### 5.4 ID checks
+- `KYC_ACTION_REQUIRED`: Whop needs more from the player. Find the verification (its id is in the alert) in
+  Whop's dashboard, tell the player what's missing, then `ops user:kyc-sync <email>` once they've sent it.
+- `ops user:kyc <email> verified` overrides Whop. Only after you've seen the ID yourself (`ops user:identity <email>`).
+
+### 5.5 Reported players, crashes
+- `USER_REPORTED`: `ops reports`, then `ops user:rename`, `ops user:clear-username` or `ops user:block`.
+- `WEB_CRASH`: one screen crashed in a browser. If many come in, it's a web bug: roll back the web (3.3).
+- `WEB_BLOCKED` with no pay sheet open, on a host we don't use: usually a browser extension. Ignore it.
+
+### 5.6 Whop suspends the account
+No backup payment rail. Turn off `deposits US off` and `withdrawals '*' off` so nobody gets an error halfway,
+post the status note, and contact Whop. Balances stay safe in the ledger. (Whop suspended this account once,
+2026-11-15.)
+
+### 5.7 Every other alert
+
+- `JOBS_FAILING` (critical): one step of the 5-minute jobs has failed 3 times in a row. The message names the step.
+  Deposit or payout steps: section 4. Ledger: 4.8. Pricing: 5.1. Look in `wrangler tail` for "job tick step failed".
+- `ALERTS_SUPPRESSED` (critical): over 40 routine alert emails in an hour, so the routine ones are paused for
+  the hour. Money and critical alerts still go out. Look at what flooded, in the logs.
+- `WEBHOOK_KEY_MISSING` (critical, at startup): deposits are pending but the Whop webhook secret isn't set.
+  Set it (4.3).
+- `DEPOSIT_WALLET_PAY_FAILED`: Apple Pay or Google Pay failed without a refusal from Whop. If Whop took the
+  money, the webhook or the watch credits it; check with `ops deposit:check --dry-run` after 10 minutes.
+- `KYC_REVIEW_REQUESTED`: only with `KYC_PROVIDER=manual` (production uses Whop). Follow the steps in the alert.
+- `APPLE_REVOKE_FAILED`: a deleted account's Apple token wasn't revoked. Nothing for players; retry later is fine.
+- Routine, no action: `WITHDRAWAL_REQUESTED`, `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`, `SHIPMENT_REQUESTED`
+  (buy it and `ship:mark`, 5.2), `daily_reprice`.
+- Pricing, no rush (packs keep their old prices): `prices_not_refreshed`, `live_price_failed`,
+  `maintenance_failed` (the nightly cleanup; the next tick retries).
+
+---
+
+## 6. Telling players
+
+Short, honest, no blame. Post it where the creator's audience is, and answer support from the same text.
+
+- Paused: "Adding funds is paused for a few minutes while we fix something. Your balance and collection are safe."
+- Withdrawals slow: "Withdrawals are taking longer today. Every one will arrive; nothing is lost."
+- Sign-in: "Codes are slow right now. Sign in with Apple or Google, or try again in a few minutes."
+- Back: "Fixed. Thanks for waiting."
+
+---
+
+## 7. Launch timeline (the post date isn't set yet)
+
+**T-24h**
+- [ ] Resend on Pro, then send yourself a sign-in code (the free plan stops codes and every alert at 100 emails a day).
+- [ ] Whop balance covers day-one withdrawals (suggested $1,000). Required actions are empty.
+- [ ] Neon: pin the production compute (no scale to zero) for launch week.
+- [ ] `npx -y wrangler@4.156.0 whoami` and `kv key get mode` work on this Mac (they didn't on 2026-12-19 until the npx cache was cleared).
+- [ ] Docker Desktop starts, and `gh auth status` works (the deploy scripts need both).
+- [ ] An alert text reaches the phone (trigger one, or check `ALERT_SMS_EMAIL`).
+- [ ] Practise once, with Akash there: `flag:set` and undo, `pack:pause` and undo, `readonly` and `open`.
+- [ ] `ops db:verify` checks out; `ops flag:list` shows `deposits US on`, `packs US on`.
+
+**T-2h to T+4h: no deploys** (and none 07:30 to 11:00 ET), unless it's the fix for an outage.
+
+**T0, every 15 minutes for the first 6 hours:** the alert inbox, `ops wd:list`, `ops deposit:check --dry-run`,
+`/health/ready`, Whop's payments and balance, Resend usage.
+
+**T+3 days:** count the strangers who deposited, deposited twice, shipped and withdrew (`ops stats 3`). Write the numbers down.
+
+---
+
+## 8. No instant fix yet (by hand until they're built)
+
+- Credit a payment Whop took that's older than 48 hours, or undo a wrong reversal (M9).
+- Bring a withdrawal's money back from a player's sub-account in one step (M11): today that's Whop's dashboard plus `wd:returned`.
+- Pay 100% of a prize's value when it can't be bought (E2).
+- Stop every queued payout without taking the site down: today only `frozen` does.
+- An honest "paused" message for a switched-off feature (it says "Not available in your state yet").
+- Alerts on something other than Resend, and an outside uptime check that notices the cron itself stopping (H4).
+- An automatic restart for a hung container: today you redeploy `main`.

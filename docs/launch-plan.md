@@ -249,9 +249,12 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **O1 (P0) Deploys refuse a commit whose CI is red.** Done in d68af9b. CI on main was red for about 14 hours on
   2026-12-15 (lint, from the Plaid commit 228760d) and that commit was deployed. Add a `gh run` check
   to `tools/deploy/api.sh` and `web.sh`. *Done when* deploying a red commit is refused.
-- [ ] **O2 (P0) The launch runbook** (`docs/runbook.md`): every alert code, what it means, the
+- [x] **O2 (P0) The launch runbook** (`docs/runbook.md`): every alert code, what it means, the
   command that fixes it; kill switches; who gets paged; how to roll forward. Fix the curl recipe for
-  the kill switch so it sends an actor (D13).
+  the kill switch so it sends an actor (D13). *(2026-12-19: written from the code and checked read-only
+  against production. The curl recipe works without an actor (it falls back to admin@rip.local); the
+  runbook's recipe now sends one for the audit log. Found on the way: `deposits`/`packs '*' off` no longer
+  pause US players (the US rows win), and `readonly`/`closed` also block the ops commands.)*
 - [ ] **O3 (P0) Rehearse it** (with H9).
 - [~] **O4 (P1)** *(Iteration 4: a crashed screen is reported, `WEB_CRASH`.)* **Every error response carries a request id; 4xx are logged with the user id; browser
   errors are reported to the API** (D13). *Done when* a player's screenshot of an error can be traced

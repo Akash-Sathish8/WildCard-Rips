@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandFor, catalogProblems, categoryManifest, solveVolatility, VOLATILITIES } from '@rip/core';
+import { catalogProblems, categoryManifest, solveWeights } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import catalogJson from '../data/catalog.json' with { type: 'json' };
 import { createMakeupPlugin, parseMakeupCatalog, type MakeupAttributes } from '../src/index';
@@ -58,16 +58,14 @@ describe('makeup', () => {
     expect(catalogProblems(catalog, categoryManifest(createMakeupPlugin()))).toEqual([]);
   });
 
-  it('solves every pack at its payout target on every level; the Ace pays 85%', () => {
+  it('solves every pack at its payout target; the Ace pays 85%', () => {
     for (const pack of catalog.packs) {
       const target = pack.targetEvBps ?? 9000;
       const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
       const values = catalog.pools[pack.pool]!.flatMap((c) => Array.from({ length: c.units }, () => c.valueCents));
-      for (const level of VOLATILITIES) {
-        const solved = solveVolatility(values, band, level);
-        expect(solved.ok, `${pack.slug} ${level}`).toBe(true);
-        if (solved.ok) expect(Math.abs(solved.check.ratioBps - bandFor(band, level).targetEvBps), `${pack.slug} ${level}`).toBeLessThanOrEqual(2);
-      }
+      const solved = solveWeights(values, band);
+      expect(solved.ok, pack.slug).toBe(true);
+      if (solved.ok) expect(Math.abs(solved.check.ratioBps - target), pack.slug).toBeLessThanOrEqual(2);
     }
     expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([8850, 8950, 9000, 8500]); // Deuce 88.5%, Jack 89.5%: 2026-12-13 margin floor
   });

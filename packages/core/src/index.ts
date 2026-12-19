@@ -20,7 +20,6 @@ export * from './fairness/seeds';
 
 export * from './packs/ev';
 export * from './packs/solve';
-export * from './packs/volatility';
 export * from './packs/pool';
 export * from './packs/purchase';
 

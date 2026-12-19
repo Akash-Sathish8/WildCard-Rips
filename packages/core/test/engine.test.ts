@@ -89,11 +89,11 @@ describe('purchase', () => {
     const user = await createUser(env, 5000n);
     const items = await createItems(env, [500n, 900n, 3000n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
-    const shown = (await getPackDetail(env.ctx, packId, user)).volatilities.find((v) => v.id === 'classic')!.oddsVersion!;
+    const shown = (await getPackDetail(env.ctx, packId, user)).oddsVersion!;
     expect(shown).toMatch(/^[0-9a-f]{64}$/);
 
     await setPoolWeights(env.ctx, env.admin, packId, [{ itemId: items[2]!, weight: 2 }]);
-    const now = (await getPackDetail(env.ctx, packId, user)).volatilities.find((v) => v.id === 'classic')!.oddsVersion!;
+    const now = (await getPackDetail(env.ctx, packId, user)).oddsVersion!;
     expect(now).not.toBe(shown);
 
     await expect(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC, expectedOddsVersion: shown })).rejects.toSatisfy(
@@ -185,7 +185,7 @@ describe('purchase', () => {
     expect(after.status).toBe('active');
     expect(after.poolSize).toBe(items.length);
     expect(after.evRatioBps).toBe(before.evRatioBps);
-    expect(after.volatilities.map((v) => v.oddsVersion)).toEqual(before.volatilities.map((v) => v.oddsVersion));
+    expect(after.oddsVersion).toEqual(before.oddsVersion);
     expect(await env.ctx.db.select().from(schema.pulls)).toHaveLength(500);
     for (const u of users) expect(await getUserCashBalance(env.ctx.db, u)).toBe(100_000n - 100n * 1000n);
     await expectLedgerClean();

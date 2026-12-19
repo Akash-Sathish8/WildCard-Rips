@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandFor, catalogProblems, categoryManifest, solveVolatility, VOLATILITIES } from '@rip/core';
+import { catalogProblems, categoryManifest, solveWeights } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import tech from '../data/tech.json' with { type: 'json' };
 import golf from '../data/golf.json' with { type: 'json' };
@@ -69,18 +69,16 @@ describe('retail categories', () => {
     expect(floor('golf-jack')).toBeGreaterThanOrEqual(6000n);
   });
 
-  it('solves every pack at its payout target on every level; the Aces pay 85%, some packs less after the margin floor', () => {
+  it('solves every pack at its payout target; the Aces pay 85%, some packs less after the margin floor', () => {
     for (const json of [tech, golf, lego]) {
       const catalog = parseRetailCatalog(json);
       for (const pack of catalog.packs) {
         const target = pack.targetEvBps ?? 9000;
         const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
         const values = catalog.pools[pack.pool]!.flatMap((c) => Array.from({ length: c.units }, () => c.valueCents));
-        for (const level of VOLATILITIES) {
-          const solved = solveVolatility(values, band, level);
-          expect(solved.ok, `${pack.slug} ${level}`).toBe(true);
-          if (solved.ok) expect(Math.abs(solved.check.ratioBps - bandFor(band, level).targetEvBps), `${pack.slug} ${level}`).toBeLessThanOrEqual(2);
-        }
+        const solved = solveWeights(values, band);
+        expect(solved.ok, pack.slug).toBe(true);
+        if (solved.ok) expect(Math.abs(solved.check.ratioBps - target), pack.slug).toBeLessThanOrEqual(2);
       }
     }
     // 2026-12-13 margin floor (docs/decisions.md): >=4% after fees even if every winner ships.

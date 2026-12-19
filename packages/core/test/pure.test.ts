@@ -198,7 +198,7 @@ describe('provably fair draw', () => {
 
 describe('pack showcase', () => {
   const row = (title: string, fmv: bigint) =>
-    ({ entryId: title + fmv, itemId: title + fmv, weight: 1, weightSteady: null, weightWild: null, title, categoryId: 'fragrances',
+    ({ entryId: title + fmv, itemId: title + fmv, weight: 1, title, categoryId: 'fragrances',
       itemStatus: 'available', fmvCents: fmv, fmvSource: null, costBasisCents: 0n, attributes: {}, photos: [], photoCredit: null }) as const;
 
   it('lists each product once, most valuable first', () => {

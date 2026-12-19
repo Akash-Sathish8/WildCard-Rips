@@ -166,23 +166,6 @@ describe('repriceAndRebalance', () => {
     expect((await env.ctx.db.select().from(schema.productPrices)).length).toBe(5);
   });
 
-  it('solves Steady and Wild alongside Classic, each on its own payout', async () => {
-    const { packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
-    const before = await loadActivePool(env.ctx.db, packId);
-    expect(before.every((p) => p.weightSteady === null && p.weightWild === null)).toBe(true);
-    const report = await repriceAndRebalance(env.ctx, env.admin, { feed: null });
-    const levels = report.packs[0]!.levelsBps;
-    expect(Math.abs(levels.classic! - 9000)).toBeLessThanOrEqual(1);
-    expect(Math.abs(levels.steady! - 8800)).toBeLessThanOrEqual(2);
-    expect(Math.abs(levels.wild! - 9000)).toBeLessThanOrEqual(2);
-    const after = await loadActivePool(env.ctx.db, packId);
-    expect(after.every((p) => p.weightSteady !== null && p.weightWild !== null)).toBe(true);
-    // Classic odds didn't move: they were already solved.
-    expect(after.map((p) => p.weight).sort()).toEqual(before.map((p) => p.weight).sort());
-    const again = await repriceAndRebalance(env.ctx, env.admin, { feed: null });
-    expect(again.packs[0]).toMatchObject({ weightsChanged: 0 });
-  });
-
   it('a second run with the same feed changes nothing', async () => {
     await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
     const feed = feedOf({ k0: 449n, k1: 649n, k2: 999n, k3: 1599n, k4: 3099n });

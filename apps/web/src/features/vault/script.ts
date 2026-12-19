@@ -60,12 +60,20 @@ export interface VaultInputs {
 }
 
 /**
- * Time between blinks as the charges count down. 12/13 (luxury, Akash): the whole opening is
- * about 4 s for a common and about 6 s for a legendary; every beat is still there, only quicker.
+ * Time between blinks as the charges count down. 12/13 (luxury, Akash): quicker, about 4 s to a
+ * common. 12/14 (user feedback): that blew the door before anyone felt it coming, so the
+ * countdown and the held breath are about 0.8 s longer again.
  */
-const BLINK_GAPS = [0.2, 0.17, 0.14, 0.12, 0.1, 0.085, 0.07, 0.06, 0.05];
-/** Time the light holds on each tier before it climbs to the next. */
-const CLIMB_GAPS = [0.18, 0.2, 0.22, 0.24];
+const BLINK_GAPS = [0.3, 0.26, 0.22, 0.19, 0.16, 0.135, 0.11, 0.09, 0.075, 0.06];
+/**
+ * Time the light holds on each tier before it climbs to the next. Each holds longer than the
+ * last, so the climb slows as it gets rarer (12/14: the colours went by too fast to read).
+ */
+const CLIMB_GAPS = [0.32, 0.38, 0.44, 0.52];
+/** How long the light takes to change to the next tier's colour. */
+const TINT_IN = 0.2;
+/** The held breath before the blast (the charge sound is 0.46 s). */
+const HOLD = 0.45;
 export const CHAIN_STAGGER = 0.06;
 
 /** A value that changes in steps: the last one set at or before t. */
@@ -368,12 +376,12 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     setLed(true);
     set('hot', 1);
     tl.atmosphere.set(now, true);
-    beat({ kind: 'hold', duration: T(0.28) });
+    beat({ kind: 'hold', duration: T(HOLD) });
     anim(easeOut(T(0.08)), { rattle: 0 });
-    anim(timing(0.5, 0, 0.9, 0.5, T(0.28)), { charge: 1, push: 1.15, dim: 0.62 });
+    anim(timing(0.5, 0, 0.9, 0.5, T(HOLD)), { charge: 1, push: 1.15, dim: 0.62 });
     // The tell (off unless VaultFlags.tell): only for a pull that really is epic or legendary.
-    if (input.tell && rank >= 3) anim(easeIn(T(0.28)), { tell: 1 });
-    pause(0.28);
+    if (input.tell && rank >= 3) anim(easeIn(T(HOLD)), { tell: 1 });
+    pause(HOLD);
 
     // 4. Detonation.
     beat({ kind: 'blast', count: 3, stagger: CHAIN_STAGGER });
@@ -387,39 +395,40 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     tl.ringOn.set(now, true);
     set('smoke', 1);
     pause(0.016);
-    anim(easeOut(T(0.22)), { screenFlash: 0 });
-    anim(easeOut(T(0.6)), { ring: 1 });
-    anim(quint(T(0.55)), { doorFlight: 1 });
-    anim(quint(T(0.45)), { hinges: 1 });
-    anim(spring(T(0.45), 0.75), { push: 1 });
-    anim(easeOut(T(0.3)), { heat: 0, dim: 0.2, scorch: 1, ambient: 0.2 });
+    anim(easeOut(T(0.26)), { screenFlash: 0 });
+    anim(easeOut(T(0.7)), { ring: 1 });
+    anim(quint(T(0.65)), { doorFlight: 1 });
+    anim(quint(T(0.5)), { hinges: 1 });
+    anim(spring(T(0.5), 0.75), { push: 1 });
+    anim(easeOut(T(0.35)), { heat: 0, dim: 0.2, scorch: 1, ambient: 0.2 });
     if (tracks.tell.goal > 0) anim(easeOut(T(0.25)), { tell: 0 });
-    pause(0.14);
+    pause(0.18);
 
     // 5. The vault stands open, full of smoke, and its own light comes up behind it.
     const climb = CLIMB_GAPS.slice(0, rank).reduce((a, b) => a + b, 0);
-    anim(easeOut(T(0.6)), { light: 0.62, wash: 0.45, dim: 0.1 });
-    pause(0.3);
+    anim(easeOut(T(0.7)), { light: 0.62, wash: 0.45, dim: 0.1 });
+    pause(0.36);
 
     setLit(0, null);
     set('doorOpacity', 0);
-    anim(easeOut(T(0.5)), { silhouette: 1, smoke: 0.62 });
-    anim(easeInOut(T(0.9 + climb)), { push: 1.07 });
-    pause(0.42);
+    anim(easeOut(T(0.55)), { silhouette: 1, smoke: 0.62 });
+    anim(easeInOut(T(1.1 + climb)), { push: 1.07 });
+    pause(0.5);
 
     // 6. The light climbs the tiers, one color at a time.
     for (let step = 1; step <= rank; step++) {
       pings.push({ at: now, color: vaultLight(step) });
       tl.pings.set(now, [...pings]);
       beat({ kind: 'tier', step });
-      const c = easeOut(T(0.12));
+      const c = easeOut(T(TINT_IN));
       tint(c, kitGlow(step, input.light));
       anim(c, { surge: 0.8, smoke: 0.62 - 0.07 * step });
-      pause(0.12);
-      anim(easeOut(T(0.35)), { surge: 0 });
-      pause(CLIMB_GAPS[step - 1]! - 0.12);
+      pause(TINT_IN);
+      anim(easeOut(T(0.45)), { surge: 0 });
+      pause(CLIMB_GAPS[step - 1]! - TINT_IN);
     }
-    pause(rank === 0 ? 0.22 : 0.1);
+    // A breath on the final colour before the bottle comes through it.
+    pause(rank === 0 ? 0.4 : 0.22);
 
     // 6b. Legendary only: a second vault stands in the smoke. The light has already said
     // legendary; this is the celebration, not a hint. Its dial spins, its bolts draw back one by
@@ -451,15 +460,15 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     tl.revealAt.set(now, now);
     tl.ringOn.set(now, false);
     beat({ kind: 'reveal', rank });
-    anim(quint(T(0.5)), { revealed: 1, light: glowFor(rank), wash: spillFor(rank), smoke: 0.16, dim: 0, ambient: 0 });
+    anim(quint(T(0.6)), { revealed: 1, light: glowFor(rank), wash: spillFor(rank), smoke: 0.16, dim: 0, ambient: 0 });
     if (tracks.inner.goal > 0) anim(easeOut(T(0.3)), { inner: 0 });
-    anim(spring(T(0.7), 0.78), { forward: 1 });
-    anim(spring(T(0.8), 1), { push: 0.96 });
-    anim(delay(timing(0.4, 0, 0.2, 1, T(0.8)), T(0.12)), { glint: 1 });
+    anim(spring(T(0.8), 0.78), { forward: 1 });
+    anim(spring(T(0.9), 1), { push: 0.96 });
+    anim(delay(timing(0.4, 0, 0.2, 1, T(0.9)), T(0.12)), { glint: 1 });
     anim(easeOut(T(0.12)), { surge: 0.8 });
     pause(0.12);
-    anim(easeOut(T(0.7)), { surge: 0 });
-    pause(0.3);
+    anim(easeOut(T(0.8)), { surge: 0 });
+    pause(0.36);
     tl.labelAt = now;
     tl.exploding.set(now, false);
     pause(holdFor(rank));

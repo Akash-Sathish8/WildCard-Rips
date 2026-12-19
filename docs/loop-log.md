@@ -1003,3 +1003,22 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
 - Live 2026-12-17: API bcd84f25 (15:07 ET), web e865b4d9 (15:37 ET), commit 388dcab. The first web
   deploy rolled itself back at 15:16: the Mac's screen had locked, which stalls the WebKit sign-in
   check. The live site signed in on all four browsers once the display was on; nothing was wrong with it.
+
+## 2026-12-19: pack link pictures, launch-size load test
+
+- Akash: pack link pictures and the load test now, autonomously. Every pack link now previews with its
+  own picture (W6): apps/web/scripts/og-images.mjs draws 28 cards from the live shelf (tier-coloured
+  name, category, the three top items sized by their shape), JPEGs 37-64 KB in public/og with hashed
+  names (served immutable), and the worker reads deploy/og-images.json (bundled, no API call).
+  Every picture was looked at before shipping. Test: apps/web/test/preview.test.ts.
+- Load test (R5) at 3x Akash's 2-3k first-hour estimate on the soak copy of current main: the surge held
+  (366 req/s, 0 errors, p95 under 520 ms, ledger OK); an all-at-once spike held with 0 errors but sign-up
+  and first deposit p95 3-6 s for the first seconds (argon2 on 2 vCPU). Numbers in launch-plan R5.
+  scripts/load.ts now rips every rippable category, spreads visitors over the ramp, and signs a tenth of
+  them up.
+- This Mac's npx cache held a half-installed wrangler 4.156.0 ("wrangler: command not found"), which
+  would have stopped api.sh and web.sh too; cleared and reinstalled.
+- FragranceNet shows a human check to automated browsers after one page, so the daily store check covers
+  the other seven stores; Akash's call: a sold-out win is bought elsewhere, no paid fetching service.
+  Emailed wholesale@fragrancenet.com for a reseller account and its inventory file.
+- e2e: wallet.spec "priced after the details" failed twice in the full run (Playwright "Response has been disposed": the app called off a /wallet read the test was rewriting) and passed 12/12 alone; the route now lets a called-off read go. 636 passed otherwise.

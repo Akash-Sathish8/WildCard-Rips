@@ -74,9 +74,12 @@ test('with Apple Pay / Google Pay on, the first deposit comes back priced after 
     (url) => url.port === String(API_PORT) && url.pathname === '/wallet',
     async (route) => {
       if (route.request().method() !== 'GET') return route.fallback();
-      const res = await route.fetch();
-      const body = (await res.json()) as Record<string, unknown>;
-      await route.fulfill({ response: res, json: { ...body, depositMethods: ['card', 'wallet'] } });
+      // A read the app called off (a newer one replaced it) is disposed under us: nothing to
+      // answer, and its replacement comes through here too (a flake under a loaded machine).
+      const res = await route.fetch().catch(() => null);
+      const body = res && ((await res.json().catch(() => null)) as Record<string, unknown> | null);
+      if (!res || !body) return;
+      await route.fulfill({ response: res, json: { ...body, depositMethods: ['card', 'wallet'] } }).catch(() => undefined);
     },
   );
   let addressSaved = false;

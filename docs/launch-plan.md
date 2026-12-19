@@ -209,8 +209,17 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   1s and no 5xx. 2026-12-15 on the soak copy (same build 9974d23, same container size, its own
   Neon database): 150 players ripping and 400 visitors for 10 minutes, 83,798 requests (137/s),
   7,963 rips (~13/s), 0 5xx, 0 503s, writes p95 359 ms, reads p95 under 200 ms, ledger checks out.
-  Still to do: agree the expected peak, and a read-only check on production (edge HIT for a
-  signed-in shelf) after deploy.
+  2026-12-19, current main (7c93252) on the soak copy, every rippable category, Akash's peak 2-3k
+  visitors in the first hour, so 3x = 1,500 browsing and 300 ripping at once, a tenth of visitors
+  signing up: surge (arrivals over 5 minutes, 15 minutes): 334,082 requests (366/s), 20,655 rips
+  (~23/s), 0 5xx, 0 503s, people failed 0, every endpoint p95 under 520 ms (writes p95 475 ms),
+  ledger checks out. Spike (all 1,800 at once, 5 minutes): 134,079 requests (430/s), 0 5xx, 0 503s,
+  ledger OK, reads p95 under 700 ms, but sign-up p95 2.7-5.8 s and the first deposit p95 3.0 s for
+  the first seconds: 443 argon2 password hashes at once fill the container's 2 vCPU. Accepted (no
+  real crowd arrives in one second; with a 5-minute arrival sign-up p95 is 0.5 s). If the post is far
+  bigger than planned: INSTANCE_TYPE standard-4 in apps/api/deploy/wrangler.jsonc and deploy.
+  Still open: a read-only check on production that an ordinary player's shelf is an edge HIT (every
+  live-check login is a demo account, which is not shared on purpose).
 - [ ] **R6 (P1) Pin Neon compute** for launch week so it doesn't scale to zero or cold-start (D8).
 - [ ] **R7 (P2) Cache the public collection page** at the edge with a short TTL.
 - [ ] **R8 (P3) More than one API instance.** One container behind one Durable Object means every
@@ -268,8 +277,12 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 - [ ] **W5 (P1) Pack pages say what's inside**: category, a one-line description, and "Most likely:
   $11 to $14" (76% of pulls) before the long tail (D9).
-- [ ] **W6 (P0) Per-pack link previews** (image, title, price) for iMessage and Instagram (D9). The
-  post's link preview is the first impression.
+- [x] **W6 (P0) Per-pack link previews** (image, title, price) for iMessage and Instagram (D9). The
+  post's link preview is the first impression. *(2026-12-19: every pack has its own 1200x630 picture,
+  its name in the tier's colour, its category and its three top items, no price (the title has it).
+  `pnpm --filter @rip/web og` draws them from the live shelf into public/og and deploy/og-images.json;
+  the worker sets og:image, og:image:alt and twitter:image. Re-run it after adding a pack or changing
+  its top items, then deploy the web app.)*
 - [ ] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
   sheet (D9).
 - [ ] **W8 (P1) Add funds shows the right balance** (D9).

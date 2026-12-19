@@ -6,11 +6,13 @@
  * ledger still checks out.
  *
  *   SOAK_URL=https://wildcard-api-soak.<account>.workers.dev OPS_SECRET=… \
- *     pnpm --filter @rip/api exec tsx src/scripts/load.ts [minutes=10] [rippers=100] [visitors=200] [rampSeconds=60]
+ *     pnpm --filter @rip/api exec tsx src/scripts/load.ts [minutes=10] [rippers=100] [visitors=200] [rampSeconds=60] [signUpShare=0.1]
  *
  * Pace (per person): a ripper opens a pack about every 8-12 s (the vault opening takes ~6 s), so 100
  * rippers ≈ 10 rips/s ≈ 25 writes/s; a visitor loads a page every 3-6 s. Rippers ramp up over
- * rampSeconds (0 = everyone at once: the spike).
+ * rampSeconds, and visitors arrive over it too (0 = everyone at once: the spike). Every rippable
+ * category's packs are opened (GET /categories says which). About a tenth of visitors (signUpShare)
+ * make an account partway through and keep browsing signed in.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -20,6 +22,8 @@ const minutes = Number(process.argv[2] ?? 10);
 const rippers = Number(process.argv[3] ?? 100);
 const visitors = Number(process.argv[4] ?? 200);
 const rampSeconds = Number(process.argv[5] ?? 60);
+/** Share of visitors who sign up without adding funds (launch day's browsers who make an account). */
+const signUpShare = Number(process.argv[6] ?? 0.1);
 const REGION = { 'x-dev-region': 'US-NC' };
 
 const latencies = new Map<string, number[]>();
@@ -94,19 +98,31 @@ async function signUp(i: number): Promise<string> {
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)]!;
 type Pack = { id: string; priceCents: string; status: string; categoryId: string };
 
-async function shelves(token: string | null): Promise<Pack[]> {
-  const { json } = await call(token, 'GET', '/packs');
-  // Only fragrances are rippable today; the other categories answer "Not available yet".
-  return ((json?.packs ?? []) as Pack[]).filter((p) => p.status === 'active' && p.categoryId === 'fragrances' && BigInt(p.priceCents) <= 10_000n);
+/** Categories players can open (the rest show "Not available yet"), read once. */
+let rippable: Promise<Set<string>> | null = null;
+function rippableCategories(): Promise<Set<string>> {
+  rippable ??= call(null, 'GET', '/categories').then(({ json }) => new Set(((json?.categories ?? []) as Array<{ id: string; rippable: boolean }>).filter((c) => c.rippable).map((c) => c.id)));
+  return rippable;
 }
 
-async function visitor(until: number) {
-  await sleep(between(0, 5_000));
+async function shelves(token: string | null): Promise<Pack[]> {
+  const { json } = await call(token, 'GET', '/packs');
+  const open = await rippableCategories();
+  return ((json?.packs ?? []) as Pack[]).filter((p) => p.status === 'active' && open.has(p.categoryId) && BigInt(p.priceCents) <= 10_000n);
+}
+
+async function visitor(i: number, until: number) {
+  await sleep(rampSeconds > 0 ? (i / Math.max(1, visitors)) * rampSeconds * 1000 : between(0, 5_000));
   const packs = await shelves(null);
-  while (Date.now() < until) {
-    if (Math.random() < 0.2 || !packs.length) await call(null, 'GET', '/packs');
-    else await call(null, 'GET', `/packs/${pick(packs).id}`);
+  // About one in ten signs up after a few pages and keeps browsing signed in, without adding funds.
+  const signsUpAfter = Math.random() < signUpShare ? 2 + Math.floor(Math.random() * 4) : -1;
+  let token: string | null = null;
+  for (let page = 0; Date.now() < until; page++) {
+    if (page === signsUpAfter) token = await signUp(rippers + i).catch(() => null);
+    if (Math.random() < 0.2 || !packs.length) await call(token, 'GET', '/packs');
+    else await call(token, 'GET', `/packs/${pick(packs).id}`);
     if (Math.random() < 0.05) await call(null, 'GET', '/categories');
+    if (token && Math.random() < 0.1) await call(token, 'GET', '/me');
     await sleep(between(3_000, 6_000));
   }
 }
@@ -150,7 +166,7 @@ console.log(`load: ${rippers} rippers (ramp ${rampSeconds}s) + ${visitors} visit
 const started = Date.now();
 const results = await Promise.allSettled([
   ...Array.from({ length: rippers }, (_, i) => ripper(i, until)),
-  ...Array.from({ length: visitors }, () => visitor(until)),
+  ...Array.from({ length: visitors }, (_, i) => visitor(i, until)),
 ]);
 const failed = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
 for (const r of failed.slice(0, 5)) console.log('person failed:', (r.reason as Error).message);

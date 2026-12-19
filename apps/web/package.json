@@ -11,6 +11,7 @@
     "test": "vitest run --exclude \"e2e/**\"",
     "e2e": "tsc -p e2e/tsconfig.json && playwright test",
     "tour": "tsc -p e2e/tsconfig.json && playwright test -c playwright.tour.config.ts",
+    "og": "node scripts/og-images.mjs",
     "paycheck": "vite build --config paycheck/vite.config.ts --mode production --logLevel warn && node paycheck/run.mjs"
   },
   "dependencies": {

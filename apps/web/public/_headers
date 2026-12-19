@@ -36,6 +36,10 @@
 /img/*
   Cache-Control: public, max-age=86400, stale-while-revalidate=604800
 
+# Pack link pictures (scripts/og-images.mjs): the name carries the picture's hash, so it never changes.
+/og/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # Universal links (its JSON type is set in deploy/worker.ts).
 /.well-known/apple-app-site-association
   Cache-Control: public, max-age=3600

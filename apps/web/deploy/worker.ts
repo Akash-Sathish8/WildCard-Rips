@@ -7,6 +7,8 @@
  * HTML and be cached under the script's name for a year: a blank app until the cache is cleared.
  * A miss here is a 404 that nobody caches; the page's next load gets the current files.
  */
+import OG_IMAGES from './og-images.json';
+
 /** The Workers runtime's streaming HTML rewriter (the parts used here; the app's tsconfig has no Workers types). */
 interface RewrittenElement {
   setAttribute(name: string, value: string): void;
@@ -49,19 +51,37 @@ export interface PreviewPack {
   description: string;
 }
 
-/** The page's own title and preview lines, by path (12 Dec 2026 user test, desktop-07: every link showed the home page's). */
-export function previewFor(path: string, packs: PreviewPack[] | null): { title: string; description: string | null; url: string } {
+/** Every page's share picture unless it's a pack with its own (public/og.png, the brand card). */
+export const DEFAULT_IMAGE = 'https://ripwildcard.com/og.png';
+
+export interface Preview {
+  title: string;
+  description: string | null;
+  url: string;
+  /** The share picture: a pack's own (scripts/og-images.mjs, launch plan W6), else the brand card. */
+  image: string;
+  imageAlt: string;
+}
+
+/**
+ * The page's own title, preview lines and picture, by path (12 Dec 2026 user test, desktop-07: every
+ * link showed the home page's). A pack's picture comes from `images` (deploy/og-images.json, bundled:
+ * no API call), so a pack link shows its picture even when the shelf list couldn't be had.
+ */
+export function previewFor(path: string, packs: PreviewPack[] | null, images: Record<string, string> = OG_IMAGES): Preview {
   const url = `https://ripwildcard.com${path === '/' ? '/' : path.replace(/\/$/, '')}`;
   const slug = /^\/packs\/([^/]+)\/?$/.exec(path)?.[1];
+  const own = slug && Object.hasOwn(images, slug) ? images[slug] : undefined;
   const pack = slug ? packs?.find((p) => p.slug === slug) : undefined;
+  const image = own ? `https://ripwildcard.com${own}` : DEFAULT_IMAGE;
   if (pack) {
     const dollars = Number(pack.priceCents) / 100;
     const price = Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
-    return { title: `${pack.name} · ${pack.shelfLabel} · ${price} · Wildcard`, description: pack.description, url };
+    return { title: `${pack.name} · ${pack.shelfLabel} · ${price} · Wildcard`, description: pack.description, url, image, imageAlt: own ? `${pack.name} pack on Wildcard` : 'Wildcard' };
   }
   const section = /^\/(packs|collection|wallet|profile)\b/.exec(path)?.[1];
   const title = section ? `${section[0]!.toUpperCase()}${section.slice(1)} · Wildcard` : 'Wildcard';
-  return { title, description: null, url };
+  return { title, description: null, url, image, imageAlt: own ? 'A Wildcard pack' : 'Wildcard' };
 }
 
 /** Link-preview fetchers (iMessage and WhatsApp send one of these too): the only visitors who read the tags without running the app. */
@@ -88,7 +108,10 @@ async function withPreview(res: Response, path: string, bot: boolean): Promise<R
       .on('title', { element: (el: RewrittenElement) => el.setInnerContent(p.title) })
       .on('meta[property="og:title"]', set('content', p.title))
       .on('meta[property="og:url"]', set('content', p.url))
-      .on('link[rel="canonical"]', set('href', p.url));
+      .on('link[rel="canonical"]', set('href', p.url))
+      .on('meta[property="og:image"]', set('content', p.image))
+      .on('meta[property="og:image:alt"]', set('content', p.imageAlt))
+      .on('meta[name="twitter:image"]', set('content', p.image));
     if (p.description) {
       rw = rw.on('meta[property="og:description"]', set('content', p.description)).on('meta[name="description"]', set('content', p.description));
     }

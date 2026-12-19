@@ -1048,3 +1048,9 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
   dated when it was read, and the alert names a store unread for two evenings.
 - New alert `store_check_stale` (daily job): the check hasn't run, or a store went unread, for two evenings. Runs at 6:05 PM
   from launchd (tools/stock-check/install.sh), with a daily 6 PM calendar reminder to open the Mac.
+- Deploys 2026-12-19: the first web deploy of 7d3460c stopped itself at the pre-deploy sign-in check
+  (nothing went out): `export const DEFAULT_IMAGE` in the worker made the Workers runtime refuse to
+  start (it takes every named export as an entrypoint). Fixed in 99adf06 with a test. Web 79721d6e and
+  API b1c9c576 from 99adf06; sign-in passed on all four browsers after; a golf-ace link previews its own
+  picture (200 image/jpeg, 40 KB, immutable), other pages og.png; health 200, 28 packs, no waiting
+  withdrawals. The 6:05 PM job is installed on this Mac; Target still answered 435 at 12:30 ET.

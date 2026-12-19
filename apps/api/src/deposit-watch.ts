@@ -13,9 +13,9 @@
  * can't be credited (the amount differs, the deposit was closed) is never touched: critical alert.
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { formatUsd, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { formatUsd, reopenDeposit, writeAudit, type Actor, type Cents, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment } from './deposit-credit';
 
 /** How far back Whop's payments are checked each tick. */
@@ -142,4 +142,51 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
     });
   }
   return result;
+}
+
+/**
+ * ops deposit:credit <payment id>: one payment the processor took, credited by hand whatever its
+ * age (the watch above looks back 48 hours). Through the same creditDepositPayment as the webhook
+ * and the watch (same amount check, credited once however often it runs). A deposit closed
+ * uncredited (expired, a failed try) is opened again first, unless the account was deleted or we
+ * refunded that payment ourselves. Throws, in words, whenever it won't credit.
+ */
+export async function creditPaymentByHand(
+  ctx: CoreContext,
+  payments: PaymentsProvider,
+  log: FastifyBaseLogger,
+  actor: Actor,
+  paymentId: string,
+): Promise<{ outcome: 'credited' | 'already'; depositId: string; userId: string; amountCents: Cents }> {
+  if (!payments.paidPayment) throw new Error(`${payments.name} can't look up one payment`);
+  const p = await payments.paidPayment(paymentId);
+  if (!p) throw new Error(`${payments.name} doesn't show ${paymentId} as paid on our account: nothing to credit`);
+  if (p.refunded) throw new Error(`${payments.name} shows ${paymentId} refunded (some or all of it): not credited`);
+  if (!p.depositId || !UUID_RE.test(p.depositId)) throw new Error(`${paymentId} names no deposit of ours: refund it in ${payments.name} instead`);
+  const [dep] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, p.depositId));
+  if (!dep) throw new Error(`${paymentId} is for deposit ${p.depositId}, which is not in this database`);
+  const done = { depositId: dep.id, userId: dep.userId, amountCents: dep.amountCents };
+  if (dep.status === 'succeeded') {
+    if (dep.providerRef === paymentId) return { outcome: 'already', ...done };
+    throw new Error(`Deposit ${dep.id} was credited with another payment (${dep.providerRef}): ${paymentId} is a second payment for it. Refund it in ${payments.name}.`);
+  }
+  // Checked before a closed deposit is opened again: a wrong amount is never credited, and opening it would be for nothing.
+  if (p.currency.toUpperCase() !== 'USD' || p.amountCents !== dep.amountCents) {
+    throw new Error(`${paymentId} paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${p.currency} for a ${formatUsd(dep.amountCents)} deposit: not credited. Refund it in ${payments.name}.`);
+  }
+  if (dep.status === 'failed') {
+    const [ours] = await ctx.db
+      .select({ id: schema.depositRefunds.id })
+      .from(schema.depositRefunds)
+      .where(and(eq(schema.depositRefunds.provider, payments.name), eq(schema.depositRefunds.paymentRef, paymentId)))
+      .limit(1);
+    if (ours) throw new Error(`We already refunded ${paymentId} (deposit ${dep.id} was closed${dep.failureReason ? `: ${dep.failureReason}` : ''}): not credited`);
+    await reopenDeposit(ctx, actor, dep.id, paymentId, `ops deposit:credit ${paymentId}`);
+  }
+  const settled = await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
+  if (settled?.status !== 'succeeded' || settled.providerRef !== paymentId) {
+    throw new Error(`Not credited: deposit ${dep.id} is ${settled?.status ?? 'missing'}${settled?.failureReason ? ` (${settled.failureReason})` : ''}. See the alert emails.`);
+  }
+  await writeAudit(ctx.db, { actor, action: 'deposit.credited_by_hand', entityType: 'deposit', entityId: dep.id, after: { paymentId } });
+  return { outcome: 'credited', ...done };
 }

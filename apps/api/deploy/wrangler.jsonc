@@ -46,6 +46,9 @@
   // The maintenance switch (src/index.ts currentMode): key "mode" = open | readonly | closed.
   //   npx -y wrangler@4.156.0 kv key put mode readonly --binding MODE --remote   (undo: ... put mode open)
   "kv_namespaces": [{ "binding": "MODE", "id": "ebe9f896bda34e04a832b5830aef9084" }],
+  // The DOWN alarm when Resend refuses it (src/mail.ts): Cloudflare Email Routing on ripwildcard.com,
+  // to its verified destination (the alert inbox). Sends only to that address.
+  "send_email": [{ "name": "ALERT_MAIL", "destination_address": "ripswildcard@gmail.com" }],
   "vars": {
     // Container size (containers/platform/limits): standard-3 = 2 vCPU, 8 GiB, 16 GB disk (2026-12-11
     // launch; was standard-1, ½ vCPU). Node's event loop uses one core; the second takes argon2, GC

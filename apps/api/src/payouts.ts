@@ -18,7 +18,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, writeAudit, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
+import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, resolveFlag, writeAudit, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
 import { recordPayoutSent } from './payout-watch';
 
 export interface PayoutAccount {
@@ -292,6 +292,26 @@ async function releaseClaim(ctx: CoreContext, id: string): Promise<void> {
 
 export type PayResult = 'paid' | 'rejected' | 'retry' | 'skipped';
 
+/** The stop for every payout: `flag:set payouts '*' off` (undo: `on`, or `clear`). */
+export const PAYOUTS_FLAG = 'payouts';
+/** Why a withdrawal waits while payouts are stopped (the WITHDRAWALS_NOT_PAID alert carries it). */
+const PAUSED_WHY = "payouts are stopped (flag:set payouts '*' off): nothing leaves; flag:set payouts '*' on sends it";
+
+/**
+ * Whether ops stopped every payout (flag:set payouts '*' off). Nothing leaves our Whop balance or a
+ * player's sub-account; withdrawals stay "requested" (the player sees "Payout in progress") and go
+ * out by themselves at the next tick after it's switched back on. Requests are still taken (to stop
+ * those too: flag:set withdrawals US off). Before 2026-12-19 only the "frozen" mode, the whole site
+ * down, stopped queued payouts.
+ */
+export async function payoutsStopped(ctx: CoreContext): Promise<boolean> {
+  const rows = await ctx.db
+    .select({ flag: schema.featureFlags.flag, region: schema.featureFlags.region, enabled: schema.featureFlags.enabled })
+    .from(schema.featureFlags)
+    .where(eq(schema.featureFlags.flag, PAYOUTS_FLAG));
+  return !resolveFlag(rows, PAYOUTS_FLAG, null, true);
+}
+
 /**
  * Pay a requested withdrawal through an automatic provider: paid (reference recorded), rejected
  * and refunded when the provider refuses it for good, or left requested for the next tick to retry.
@@ -300,6 +320,10 @@ export type PayResult = 'paid' | 'rejected' | 'retry' | 'skipped';
  */
 export async function payWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, withdrawalId: string, log: FastifyBaseLogger): Promise<PayResult> {
   if (!payouts.auto || inFlight.has(withdrawalId)) return 'skipped';
+  if (await payoutsStopped(ctx)) {
+    lastWhy.set(withdrawalId, PAUSED_WHY);
+    return 'retry';
+  }
   inFlight.add(withdrawalId);
   try {
     const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
@@ -447,6 +471,38 @@ async function sendClaimed(
       await alertPayoutError(ctx, payouts, w, err);
       return 'unknown';
     }
+  }
+}
+
+/**
+ * ops wd:reclaim (M11): a requested withdrawal whose money sits in the player's Whop sub-account
+ * (held, or its payout refused there) is brought back to our balance and rejected, so the money is
+ * in the player's Wildcard balance once, in one step. Before, ops moved it in Whop's dashboard and
+ * recorded it with wd:returned. Claims the withdrawal first, so no payout of it can leave meanwhile.
+ * A transfer back that is still processing (PayoutWaiting) is found again by the next run.
+ */
+export async function reclaimWithdrawal(ctx: CoreContext, payouts: PayoutsProvider, actor: Actor, id: string, reason: string): Promise<{ transferId: string; amountCents: Cents }> {
+  if (!payouts.reclaim) throw new Error(`Payouts are ${payouts.name}: there is no sub-account to bring money back from`);
+  const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id));
+  if (!w) throw new Error('No such withdrawal');
+  if (w.status !== 'requested') {
+    throw new Error(`Withdrawal is ${w.status}: ${w.status === 'paid' ? 'a payout that bounces is brought back by the 5-minute tick (or wd:check)' : 'nothing to bring back'}`);
+  }
+  await settleStartedTransfer(ctx, payouts, w);
+  if (!moneyInSubAccount(w) || !w.payoutSource) {
+    throw new Error(`Nothing in the player's sub-account: ${w.payoutTransferId ? `already back (${w.payoutReturnTransferId})` : 'no money was moved there'}. Use wd:reject.`);
+  }
+  if (!(await claimForSend(ctx, w.id))) throw new Error('A payout of this withdrawal is being sent right now: try again in 10 minutes');
+  try {
+    // Already paid out of the sub-account (recorded or not): there is nothing there to bring back.
+    const sent = await payouts.findPayout?.({ withdrawalId: w.id, createdAt: w.createdAt, source: w.payoutSource });
+    if (sent && sent.phase !== 'bounced') throw new Error(`${payouts.name} already has payout ${sent.reference} for it (${sent.status}): it was sent, nothing to bring back. The tick records it as paid.`);
+    const back = await payouts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource, amount: w.amountCents });
+    await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: back }).where(eq(schema.withdrawals.id, w.id));
+    await rejectWithdrawal(ctx, actor, w.id, reason, { duringSend: true });
+    return { transferId: back, amountCents: w.amountCents };
+  } finally {
+    await releaseClaim(ctx, w.id);
   }
 }
 

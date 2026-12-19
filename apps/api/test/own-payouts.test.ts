@@ -17,7 +17,7 @@ import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, holdUser, intakeItem, rejectWithdrawal, setKycStatus, type CoreContext } from '@rip/core';
 import { buildApp } from '../src/app';
-import { moneyInSubAccount, payWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED } from '../src/payouts';
+import { moneyInSubAccount, payWithdrawal, reclaimWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED } from '../src/payouts';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
 import { dbWhopKycStore, whopKyc } from '../src/kyc';
 import { dbPayoutMethodStore, payoutNote, payoutWithdrawalId, venmoHandle, venmoLabel, whopPayouts, type WhopConfig } from '../src/whop';
@@ -694,6 +694,60 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     await unclaim(w2);
     await rejectWithdrawal(ctx, { type: 'system', name: 'test' }, w2, 'test');
     expect(await balanceOf(other.token)).toBe(before);
+  });
+
+  it('wd:reclaim: a held withdrawal\'s money in the sub-account comes back to ours and to the player\'s balance, once, in one step (M11)', async () => {
+    const { token, userId, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const ours = bal(OURS);
+    const before = await balanceOf(token);
+    whop.transferHangsUp = true;
+    const id = (await withdraw(token, '1000')).json().withdrawal.id;
+    whop.transferHangsUp = false;
+    await holdUser(ctx, { type: 'system', name: 'test' }, userId, 'chargeback');
+    await unclaim(id);
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('skipped');
+    expect(moneyInSubAccount(await rowOf(id))).toBe(true);
+    releasePending(sub);
+    expect(bal(sub)).toBe(1000);
+
+    const admin = { type: 'system' as const, name: 'test' };
+    const r = await reclaimWithdrawal(ctx, payouts, admin, id, 'held: chargeback');
+    expect(r.transferId).toMatch(/^ctt_/);
+    expect(await rowOf(id)).toMatchObject({ status: 'rejected', payoutReturnTransferId: r.transferId, payoutClaimedUntil: null });
+    expect(transfersOf(id).map((t) => t.metadata.leg)).toEqual(['out', 'back']);
+    expect(bal(sub)).toBe(0);
+    expect(bal(OURS)).toBe(ours);
+    expect(await balanceOf(token)).toBe(before);
+    expect(payoutsOf(id)).toEqual([]);
+    // Again: nothing left to bring back, nothing moves.
+    await expect(reclaimWithdrawal(ctx, payouts, admin, id, 'again')).rejects.toThrow(/rejected/);
+    expect(transfersOf(id)).toHaveLength(2);
+    await ledgerOk();
+  });
+
+  it('payouts stopped (flag:set payouts \'*\' off): nothing leaves, the withdrawal waits, and it goes once they\'re on again', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    await ctx.db.insert(schema.featureFlags).values({ flag: 'payouts', region: '*', enabled: false });
+    try {
+      const id = (await withdraw(token, '1000')).json().withdrawal.id;
+      expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: null });
+      const later = { ...ctx, now: () => new Date(Date.now() + 40 * 60_000) };
+      alerts.length = 0;
+      expect(await retryWithdrawalPayouts(later, payouts, quiet)).toBe(0);
+      expect(transfersOf(id)).toEqual([]);
+      expect(payoutsOf(id)).toEqual([]);
+      // Never silent: the late-withdrawal alert says why.
+      expect(alerts.find((a) => a.code === 'WITHDRAWALS_NOT_PAID')?.message).toContain('payouts are stopped');
+      await ctx.db.delete(schema.featureFlags).where(eq(schema.featureFlags.flag, 'payouts'));
+      expect(await retryWithdrawalPayouts(later, payouts, quiet)).toBe(1);
+      expect(await rowOf(id)).toMatchObject({ status: 'paid' });
+    } finally {
+      await ctx.db.delete(schema.featureFlags).where(eq(schema.featureFlags.flag, 'payouts'));
+    }
   });
 
   it('a transfer Whop refused outright goes on the next try once the cause is gone (Whop repeats a 4xx for the same key for 24 hours)', async () => {

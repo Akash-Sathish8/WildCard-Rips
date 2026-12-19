@@ -7,6 +7,7 @@ import { eq, sql } from 'drizzle-orm';
 import { rawAll, schema } from '@rip/db';
 import {
   blockUser,
+  buyOutPull,
   cancelShipment,
   cheapestRip,
   checkLedgerInvariants,
@@ -27,6 +28,7 @@ import {
   releaseHold,
   requestShipment,
   requestWithdrawal,
+  restoreDeposit,
   reverseDeposit,
   reversePaidWithdrawal,
   setKycStatus,
@@ -164,6 +166,64 @@ describe('deposit reversal (#11, #15)', () => {
     await expectCode(reverseDeposit(env.ctx, env.admin, pending!.id, 'x'), 'INVALID_STATE');
     const r = await reverseDeposit(env.ctx, env.admin, depositId, 'partial refund', { amountCents: 99_999n });
     expect(r.amountCents).toBe(1_000n);
+    await expectInvariants();
+  });
+});
+
+describe('restoring a reversed deposit (M9: a dispute won)', () => {
+  it('gives back what was taken: the owed part cancelled first, the rest to the balance; once', async () => {
+    const user = await createUser(env, 2_500n);
+    const depositId = await depositOf(user);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 2_500n }).where(eq(schema.users.id, user));
+    const items = await createItems(env, [500n]);
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 2_000n });
+    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback', { eventKey: 'dp_1' });
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(2_000n);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+
+    env.alerts.length = 0;
+    const r = await restoreDeposit(env.ctx, env.admin, depositId, 'dispute won');
+    expect(r).toMatchObject({ amountCents: 2_500n, toCashCents: 500n, forgivenCents: 2_000n });
+    expect(await getUserReceivable(env.ctx.db, user)).toBe(0n);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(500n);
+    expect(await unplayed(user)).toBe(2_500n);
+    expect(env.alerts.map((a) => a.code)).toEqual(['DEPOSIT_RESTORED']);
+    // The hold stays for ops to lift.
+    const [u] = await env.ctx.db.select().from(schema.users).where(eq(schema.users.id, user));
+    expect(u!.paymentsHoldAt).not.toBeNull();
+    // Again: nothing left to restore.
+    await expectCode(restoreDeposit(env.ctx, env.admin, depositId, 'again'), 'INVALID_STATE');
+    await expectInvariants();
+
+    // The same dispute event again is still a replay; a new one (lost this time) reverses it again.
+    expect((await reverseDeposit(env.ctx, env.admin, depositId, 'chargeback', { eventKey: 'dp_1' })).replayed).toBe(true);
+    const again = await reverseDeposit(env.ctx, env.admin, depositId, 'second chargeback', { eventKey: 'dp_2' });
+    expect(again).toMatchObject({ replayed: false, amountCents: 2_500n, fromCashCents: 500n, owedCents: 2_000n });
+    await expectInvariants();
+  });
+
+  it('a deposit never reversed, or not credited, has nothing to restore', async () => {
+    const user = await createUser(env, 1_000n);
+    await expectCode(restoreDeposit(env.ctx, env.admin, await depositOf(user), 'x'), 'INVALID_STATE');
+    const [pending] = await env.ctx.db.insert(schema.deposits).values({ userId: user, provider: 'test', amountCents: 1_000n, idempotencyKey: idem() }).returning();
+    await expectCode(restoreDeposit(env.ctx, env.admin, pending!.id, 'x'), 'INVALID_STATE');
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(1_000n);
+  });
+});
+
+describe('buying out a prize nobody can buy (E2)', () => {
+  it('pays 100% of its value at the reveal, after any shipment is canceled; once', async () => {
+    const { user, pullId } = await userWithBottle();
+    const [pull] = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    const { shipment } = await requestShipment(env.ctx, { userId: user, pullId, idempotencyKey: idem(), geo: GEO_NC });
+    await expectCode(buyOutPull(env.ctx, env.admin, pullId, 'sold out everywhere'), 'INVALID_STATE');
+    await cancelShipment(env.ctx, env.admin, shipment.id, 'sold out everywhere');
+    const before = await getUserCashBalance(env.ctx.db, user);
+    const r = await buyOutPull(env.ctx, env.admin, pullId, 'sold out everywhere');
+    expect(r.paidCents).toBe(pull!.fmvAtRevealCents);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(before + pull!.fmvAtRevealCents);
+    await expectCode(buyOutPull(env.ctx, env.admin, pullId, 'again'), 'INVALID_STATE');
     await expectInvariants();
   });
 });

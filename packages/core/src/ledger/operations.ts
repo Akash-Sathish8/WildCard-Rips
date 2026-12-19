@@ -198,6 +198,28 @@ export function postDepositReversed(
   });
 }
 
+/**
+ * A reversed deposit was wrong (a dispute we won, a refund that never went through): the processor
+ * has the money again. What the reversal left owed is cancelled (`forgiven`), the rest goes back to
+ * the user's cash. `seq` makes each restore its own posting.
+ */
+export function postDepositRestored(
+  tx: Tx,
+  p: { depositId: string; userId: string; amount: Cents; forgiven: Cents; reason: string; seq: string },
+): Promise<PostedTransaction> {
+  const toCash = p.amount - p.forgiven;
+  const lines: PostingLine[] = [debit(sys('processor_clearing'), p.amount)];
+  if (toCash > 0n) lines.push(credit(userCashAccountCode(p.userId), toCash));
+  if (p.forgiven > 0n) lines.push(credit(userReceivableAccountCode(p.userId), p.forgiven));
+  return postTransaction(tx, {
+    kind: 'deposit_restored',
+    idempotencyKey: `deposit:${p.depositId}:restored:${p.seq}`,
+    description: 'Deposit restored',
+    metadata: { depositId: p.depositId, reason: p.reason, amountCents: p.amount.toString(), toCashCents: toCash.toString(), forgivenCents: p.forgiven.toString() },
+    lines,
+  });
+}
+
 /** Cash a user holds pays down what they owe us. `seq` makes each collection its own posting. */
 export function postReceivableCollected(tx: Tx, p: { userId: string; amount: Cents; seq: string }): Promise<PostedTransaction> {
   return postTransaction(tx, {

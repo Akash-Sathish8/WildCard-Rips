@@ -30,4 +30,11 @@ describe('the maintenance switch', () => {
     expect(refusedInMode('frozen', 'GET', '/health')).toBe(false);
     expect(refusedInMode('frozen', 'OPTIONS', '/me')).toBe(false);
   });
+
+  it('ops commands still go while read-only or closed (the switches are needed most then); frozen stops them', () => {
+    expect(refusedInMode('readonly', 'POST', '/ops/run')).toBe(false);
+    expect(refusedInMode('closed', 'POST', '/ops/run')).toBe(false);
+    expect(refusedInMode('frozen', 'POST', '/ops/run')).toBe(true);
+    expect(refusedInMode('closed', 'GET', '/ops/run')).toBe(true);
+  });
 });

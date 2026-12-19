@@ -16,10 +16,13 @@
 import { type Mode, parseMode, refusedInMode } from './modes';
 import { isSignedOutMe, signedOutMe } from './signed-out';
 import { DurableObject } from 'cloudflare:workers';
+import { EmailMessage } from 'cloudflare:email';
+import { plainMime } from './mail';
 import { EDGE_RESCUE_SECONDS, EDGE_RESCUE_WAIT_MS, RefreshGate, STORED_AT_HEADER, answerWithin, edgeCopyState } from './edge-cache';
 import { tick } from './tick';
 import { limitKindFor, routedPath } from './limits';
 import { PLAYER_START_WAIT_MS, Readiness } from './readiness';
+import { answersHealth, hungStep } from './hung';
 
 /** Settings passed from the Worker's vars and secrets into the container's environment. */
 const PASSTHROUGH = [
@@ -99,6 +102,8 @@ type Env = {
   GENERAL_LIMIT?: RateLimiter;
   /** The maintenance switch (key "mode"); optional, absent means open. */
   MODE?: KVNamespace;
+  /** Cloudflare's own email to ALERT_EMAIL (mail.ts): the DOWN alarm when Resend refuses it. */
+  ALERT_MAIL?: { send(message: EmailMessage): Promise<void> };
   ORIGIN_SECRET: string;
   INSTANCE_TYPE?: string;
   CF_VERSION_METADATA?: WorkerVersionMetadata;
@@ -146,6 +151,34 @@ export class ApiContainer extends DurableObject<Env> {
       this.readiness.forget();
       throw err;
     }
+  }
+
+  /**
+   * Called by the 5-minute check after it failed (hung.ts): restarts a container whose Node has
+   * stopped answering /health two checks in a row. Says what it did, for the DOWN alarm, or null.
+   */
+  async restartIfHung(): Promise<string | null> {
+    const container = this.ctx.container!;
+    if (!container.running) {
+      await this.ctx.storage.delete('hungSince');
+      return null;
+    }
+    const port = container.getTcpPort(PORT);
+    const alive = await answersHealth((signal) => port.fetch('http://container/health', { signal }), (ms) => scheduler.wait(ms));
+    const step = hungStep(alive, await this.ctx.storage.get<number>('hungSince'), Date.now());
+    if (step.action === 'clear') {
+      await this.ctx.storage.delete('hungSince');
+      return null;
+    }
+    if (step.action === 'watch') {
+      await this.ctx.storage.put('hungSince', step.since);
+      return 'the API process is not answering; it restarts itself if the next check finds the same';
+    }
+    await this.ctx.storage.delete('hungSince');
+    this.readiness.forget();
+    await container.destroy();
+    for (let i = 0; i < 150 && container.running; i++) await scheduler.wait(200);
+    return container.running ? 'the API process hung and did not stop when told to: redeploy main' : 'the API process hung twice in a row and was restarted';
   }
 
   /** Set once this object has made sure the running container belongs to the current deploy. */
@@ -381,8 +414,13 @@ export default {
         jobSecret: env.JOB_SECRET,
       });
     } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      // A hung API restarts itself (hung.ts); the alarm says so.
+      const restart = await api(env)
+        .restartIfHung()
+        .catch((e: unknown) => `the hung check failed: ${e instanceof Error ? e.message : String(e)}`);
       // The uptime alarm: the API itself can't email when it is the thing that's down.
-      await notifyDown(env, err instanceof Error ? err.message : String(err));
+      await notifyDown(env, restart ? `${reason}; ${restart}` : reason);
       throw err;
     }
   },
@@ -390,7 +428,7 @@ export default {
 
 /** Email ops that the API (or the site) is down, at most once every 30 minutes per Cloudflare location. */
 async function notifyDown(env: Env, reason: string): Promise<void> {
-  if (!env.RESEND_API_KEY || !env.ALERT_EMAIL || !env.EMAIL_FROM) return;
+  if (!env.ALERT_EMAIL) return;
   const marker = new Request('https://api.ripwildcard.com/__alerts/down-notified');
   const cache = caches.default;
   if (await cache.match(marker)) return;
@@ -402,20 +440,27 @@ async function notifyDown(env: Env, reason: string): Promise<void> {
       signal: AbortSignal.timeout(10_000),
     }).catch((err: unknown) => err);
   // A text too: the email may sit unread, and the API (which texts the rest) is what's down.
-  if (env.ALERT_SMS_EMAIL) {
+  if (env.ALERT_SMS_EMAIL && env.RESEND_API_KEY && env.EMAIL_FROM) {
     const texted = await resend(env.ALERT_SMS_EMAIL, 'Wildcard DOWN', `DOWN: ${reason}`.slice(0, 140));
     if (!(texted instanceof Response && texted.ok)) console.error(`DOWN TEXT NOT SENT: ${texted instanceof Response ? `Resend ${texted.status}` : String(texted)}`);
   }
-  const sent = await resend(
-    env.ALERT_EMAIL,
-    `[Wildcard critical] DOWN: ${reason}`.slice(0, 200),
-    `The 5-minute check failed: ${reason}\n\nCheck https://api.ripwildcard.com/health/ready and https://ripwildcard.com, then Workers Logs for wildcard-api. Never wrangler rollback the API; roll forward (TODO.md "Deploying").`,
-  );
+  const subject = `[Wildcard critical] DOWN: ${reason}`.slice(0, 200);
+  const text = `The 5-minute check failed: ${reason}\n\nCheck https://api.ripwildcard.com/health/ready and https://ripwildcard.com, then Workers Logs for wildcard-api. Never wrangler rollback the API; roll forward (TODO.md "Deploying").`;
+  const sent = env.RESEND_API_KEY && env.EMAIL_FROM ? await resend(env.ALERT_EMAIL, subject, text) : new Error('Resend is not configured');
+  const quiet = () => cache.put(marker, new Response('1', { headers: { 'cache-control': 'max-age=1800' } }));
   // Only a sent email quiets the next 30 minutes: a failed one is tried again at the next check.
-  if (sent instanceof Response && sent.ok) {
-    await cache.put(marker, new Response('1', { headers: { 'cache-control': 'max-age=1800' } }));
-    return;
-  }
+  if (sent instanceof Response && sent.ok) return quiet();
   console.error(`DOWN EMAIL NOT SENT: ${sent instanceof Response ? `Resend ${sent.status}: ${(await sent.text().catch(() => '')).slice(0, 300)}` : String(sent)}`);
+  // Resend refused it (its daily quota, an outage, a bad key): Cloudflare's own email instead (mail.ts).
+  if (!env.ALERT_MAIL) return;
+  const from = 'alerts@ripwildcard.com';
+  try {
+    await env.ALERT_MAIL.send(
+      new EmailMessage(from, env.ALERT_EMAIL, plainMime({ from, to: env.ALERT_EMAIL, subject, text: `${text}\n\n(Sent by Cloudflare: Resend refused this alarm, so sign-in codes and the API's own alerts may not be going out either.)`, date: new Date(), id: crypto.randomUUID() })),
+    );
+    await quiet();
+  } catch (err) {
+    console.error(`DOWN EMAIL NOT SENT BY CLOUDFLARE EITHER: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 

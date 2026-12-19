@@ -4,13 +4,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { schema, type Tx } from '@rip/db';
 import { placeHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { ensureUserReceivableAccount, lockUserCash, userReceivableAccountCode } from '../ledger/ledger';
-import { postDepositReversed, postReceivableCollected } from '../ledger/operations';
+import { postDepositReversed, postDepositRestored, postReceivableCollected } from '../ledger/operations';
 import type { Cents } from '../money';
 
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
@@ -61,12 +61,9 @@ export async function reverseDeposit(
       const owedCents = BigInt(m.owedCents ?? '0');
       return { depositId: dep.id, userId: dep.userId, amountCents: fromCashCents + owedCents, fromCashCents, owedCents, replayed: true };
     }
-    // Every reversal of this deposit so far (each refund and dispute): together never more than it.
-    const [prior] = await tx.execute<{ total: string }>(
-      sql`SELECT COALESCE(SUM((metadata->>'fromCashCents')::bigint + (metadata->>'owedCents')::bigint), 0)::text AS total
-          FROM ledger_transactions WHERE kind = 'deposit_reversed' AND metadata->>'depositId' = ${dep.id}`,
-    );
-    const left = dep.amountCents - BigInt(prior?.total ?? '0');
+    // Every reversal of this deposit so far (each refund and dispute), less what ops restored
+    // (restoreDeposit): together never more than it.
+    const left = dep.amountCents - (await reversedSoFar(tx, dep.id));
     if (left <= 0n) return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
 
     const asked = opts.amountCents ?? left;
@@ -108,6 +105,67 @@ export async function reverseDeposit(
       },
     });
   }
+  return result;
+}
+
+/** What is taken back off a deposit now: every reversal of it, less every restore. */
+async function reversedSoFar(tx: Tx, depositId: string): Promise<Cents> {
+  const [row] = await tx.execute<{ reversed: string; restored: string }>(
+    sql`SELECT
+          COALESCE(SUM(CASE WHEN kind = 'deposit_reversed' THEN (metadata->>'fromCashCents')::bigint + (metadata->>'owedCents')::bigint END), 0)::text AS reversed,
+          COALESCE(SUM(CASE WHEN kind = 'deposit_restored' THEN (metadata->>'amountCents')::bigint END), 0)::text AS restored
+        FROM ledger_transactions WHERE kind IN ('deposit_reversed', 'deposit_restored') AND metadata->>'depositId' = ${depositId}`,
+  );
+  return BigInt(row?.reversed ?? '0') - BigInt(row?.restored ?? '0');
+}
+
+export interface DepositRestore {
+  depositId: string;
+  userId: string;
+  /** Given back in all. */
+  amountCents: Cents;
+  /** Of it, what went back to the balance. */
+  toCashCents: Cents;
+  /** Of it, what cancelled money the user owed us (their receivable). */
+  forgivenCents: Cents;
+}
+
+/**
+ * Undo a deposit's reversal (deposit:restore): a dispute we won, a refund that never went through.
+ * Everything taken back off it and not yet restored comes back: first cancelling what the user
+ * still owes us, the rest to their balance. Unplayed deposit money goes back up by the same amount
+ * (it must be played before it can be withdrawn, like any deposit). Run again, it restores nothing.
+ * The payments hold the reversal placed stays: ops lift it (user:release) after a look.
+ */
+export async function restoreDeposit(ctx: CoreContext, actor: Actor, depositId: string, reason: string): Promise<DepositRestore> {
+  const result = await inTransaction(ctx.db, async (tx): Promise<DepositRestore> => {
+    const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
+    if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    await lockUserCash(tx, peek.userId);
+    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
+    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    if (dep.status !== 'succeeded') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}; only a credited deposit that was reversed can be restored`);
+    const amount = await reversedSoFar(tx, dep.id);
+    if (amount <= 0n) throw new DomainError('INVALID_STATE', 'Nothing to restore: this deposit is not reversed (or was restored already)');
+    const owedRows = await tx.execute<{ balance: string }>(
+      sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(dep.userId)} FOR UPDATE`,
+    );
+    const owed = BigInt(owedRows[0]?.balance ?? '0');
+    const forgiven = owed < amount ? (owed > 0n ? owed : 0n) : amount;
+    await postDepositRestored(tx, { depositId: dep.id, userId: dep.userId, amount, forgiven, reason, seq: randomUUID() });
+    await tx
+      .update(schema.users)
+      .set({ unplayedDepositCents: sql`${schema.users.unplayedDepositCents} + ${amount}` })
+      .where(eq(schema.users.id, dep.userId));
+    await writeAudit(tx, { actor, action: 'deposit.restored', entityType: 'deposit', entityId: dep.id, reason, after: { amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven } });
+    return { depositId: dep.id, userId: dep.userId, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven };
+  });
+  await ctx.alerts.send({
+    severity: 'warning',
+    code: 'DEPOSIT_RESTORED',
+    message: `Deposit restored (${reason}): ${usd(result.amountCents)} given back, ${usd(result.toCashCents)} to the balance${result.forgivenCents > 0n ? `, ${usd(result.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays until \`ops user:release\`.`,
+    data: { depositId: result.depositId, userId: result.userId, amountCents: result.amountCents.toString(), toCashCents: result.toCashCents.toString(), forgivenCents: result.forgivenCents.toString() },
+  });
   return result;
 }
 

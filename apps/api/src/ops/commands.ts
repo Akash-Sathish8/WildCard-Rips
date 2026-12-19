@@ -19,6 +19,8 @@
  *   ship:mark <id> <carrier> <tracking>       parcel left: record carrier + tracking
  *   ship:delivered <id>
  *   ship:cancel <id> <reason...>              before it leaves: refund the fee, bottle back to the collection
+ *   pull:buyout <pullId|shipmentId> <reason...>   a won item nobody can buy (sold out everywhere): pay the player 100%
+ *                                             of its value at the reveal (ship:cancel a requested shipment first)
  *   wd:list [status=requested]                withdrawal requests; a paid one shows where its payout is (Whop's word),
  *                                             when the bank should have it, and when it arrived
  *   wd:check [--dry-run]                      ask Whop about every sent withdrawal now (the 5-minute tick does this by
@@ -31,6 +33,11 @@
  *                                             Whop already has a payout for it (that would be paying twice)
  *   wd:reject <id> <reason...>                refuse: money returns to the balance. Refused when Whop already has a
  *                                             payout for it (it was sent: the tick records it; rejecting would pay twice)
+ *   wd:reclaim <id> <reason...>               a requested Plaid/Venmo withdrawal whose money sits in the player's Whop
+ *                                             sub-account (held, or refused there): transfer it back to ours and reject
+ *                                             it, in one step (the money is back in their Wildcard balance, once)
+ *   flag:set payouts '*' off                  stop every payout: nothing leaves Whop, withdrawals wait "requested" and
+ *                                             go out by themselves once it's on again (flag:set payouts '*' on)
  *   invite:add <email...>                     let these emails create an account while INVITE_ONLY is on
  *   invite:import <file>                      invite every email in a file (lines, CSV, or the waitlist's
  *                                             `wrangler kv key list` JSON)
@@ -44,6 +51,10 @@
  *                                             credits one whose webhook never came (the 5-minute tick does this too)
  *   deposit:reverse <depositId> <reason...>  take a credited deposit back (refund/chargeback found by hand):
  *                                            out of the balance, the rest owed; holds the user
+ *   deposit:credit <whop payment id>         credit one payment Whop took, whatever its age (deposit:check looks back
+ *                                            48 hours); reopens a deposit closed uncredited. Same amount check, once
+ *   deposit:restore <depositId> <reason...>  undo a reversal (a dispute won): what's owed is cancelled, the rest goes
+ *                                            back to the balance. The hold stays: user:release after a look
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
  *   catalog:restock --images <base> [--packs a,b] [--dry-run]  add catalog products packs on sale lack, sync descriptions, re-solve
  *   pool:remove --keys <file> [--packs a,b] <reason...>
@@ -123,11 +134,11 @@ import {
 } from '@rip/core';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, payWithdrawal, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
+import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, PAYOUTS_FLAG, payoutsStopped, payWithdrawal, reclaimWithdrawal, settleStartedTransfer, WHOP_PAYOUT_METHODS } from '../payouts';
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
-import { creditMissedDeposits } from '../deposit-watch';
-import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, setPriceOverride } from '@rip/core';
+import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
+import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, restoreDeposit, setPriceOverride } from '@rip/core';
 import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
 import { loadPhotos, pruneCatalogPacks, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
@@ -488,6 +499,14 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       );
     },
 
+    async 'pull:buyout'(args) {
+      need(args, 2, 'pull:buyout <pullId|shipmentId> <reason...>');
+      const [ship] = await db.select({ pullId: schema.shipments.pullId, status: schema.shipments.status }).from(schema.shipments).where(eq(schema.shipments.id, args[0]!));
+      if (ship && ship.status === 'requested') throw new Error(`Shipment ${args[0]} is still requested: ship:cancel ${args[0]} <reason> first (that refunds its fee)`);
+      const r = await buyOutPull(ctx, await adminActor(), ship?.pullId ?? args[0]!, args.slice(1).join(' '));
+      io.out(`Pull ${r.pullId} bought out: ${usd(r.paidCents)} (100% of its value) in the player's balance.`);
+    },
+
     async 'wd:list'([status = 'requested']) {
       const rows = await db
         .select({ w: schema.withdrawals, email: schema.users.email, kyc: schema.users.kycStatus, blockedAt: schema.users.blockedAt, paymentsHoldAt: schema.users.paymentsHoldAt })
@@ -534,6 +553,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       need(args, 1, 'wd:send <id>');
       const payouts = payoutsProvider();
       if (!payouts.auto) throw new Error(`Payouts are ${payouts.name}: send the transfer yourself, then wd:pay <id> <reference>`);
+      if (await payoutsStopped(ctx)) throw new Error("Every payout is stopped (flag:set payouts '*' off): switch it back on first");
       const [w] = await db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, args[0]!));
       if (!w) throw new Error('No such withdrawal');
       if (w.status !== 'requested') throw new Error(`Withdrawal is ${w.status}`);
@@ -748,6 +768,12 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`Withdrawal ${id}: the money is recorded as back in our Whop balance (${transferId}). Now wd:reject or wd:return it if it isn't going out.`);
     },
 
+    async 'wd:reclaim'(args) {
+      need(args, 2, 'wd:reclaim <id> <reason...>');
+      const r = await reclaimWithdrawal(ctx, payoutsProvider(), await adminActor(), args[0]!, args.slice(1).join(' '));
+      io.out(`Withdrawal ${args[0]} rejected: ${usd(r.amountCents)} brought back from the player's Whop sub-account (${r.transferId}) and back in their Wildcard balance.`);
+    },
+
     async 'wd:reject'(args) {
       need(args, 2, 'wd:reject <id> <reason...>');
       await assertNotSentAlready(args[0]!, 'returning the money to the balance would pay the player twice');
@@ -797,6 +823,22 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       );
       if (!r.missed.length) return io.out('Every one that should be credited is.');
       io.out(dryRun ? `Paid and NOT credited (nothing done, --dry-run): ${r.missed.join(', ')}` : `Paid and not credited: ${r.missed.join(', ')}. Credited now: ${r.credited}. Need a look: ${r.unresolved} (see the alert emails).`);
+    },
+
+    async 'deposit:credit'(args) {
+      need(args, 1, 'deposit:credit <whop payment id>');
+      const whop = whopConfigFromEnv(env);
+      if (!whop) throw new Error('Whop is not configured (WHOP_API_KEY)');
+      const r = await creditPaymentByHand(ctx, whopPayments(whop), opsLog, await adminActor(), args[0]!);
+      io.out(r.outcome === 'already' ? `Deposit ${r.depositId} was already credited with ${args[0]} (${usd(r.amountCents)}): nothing done.` : `Deposit ${r.depositId} credited: ${usd(r.amountCents)} in the player's balance.`);
+    },
+
+    async 'deposit:restore'(args) {
+      need(args, 2, 'deposit:restore <depositId> <reason...>');
+      const r = await restoreDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      io.out(
+        `Deposit ${r.depositId} restored: ${usd(r.amountCents)} given back, ${usd(r.toCashCents)} to the balance${r.forgivenCents > 0n ? `, ${usd(r.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays: user:release when it's fine.`,
+      );
     },
 
     async 'deposit:reverse'(args) {
@@ -854,6 +896,8 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (region !== '*' && !REGION_RE.test(region)) throw new Error(`Bad region "${args[1]}": use "*", a country (US) or a state (US-WA)`);
       if (!['on', 'off', 'clear'].includes(value)) throw new Error('Value must be on, off or clear');
       if (flag.startsWith('category:') && !ctx.registry.has(flag.slice('category:'.length))) throw new Error(`No installed category "${flag.slice(9)}"`);
+      // Payouts aren't per region: only the "*" row is read (payouts.ts payoutsStopped).
+      if (flag === PAYOUTS_FLAG && region !== '*') throw new Error(`${PAYOUTS_FLAG} is for every payout at once: flag:set ${PAYOUTS_FLAG} '*' off`);
       const actor = await adminActor();
       await inTransaction(db, async (tx) => {
         const where = and(eq(schema.featureFlags.flag, flag), eq(schema.featureFlags.region, region));
@@ -867,6 +911,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
         await writeAudit(tx, { actor, action: 'ops.flag_set', entityType: 'feature_flag', entityId: `${flag}@${region}`, before: before ?? null, after: value });
       });
       io.out(`${flag} for ${region}: ${value}.`);
+      if (flag === PAYOUTS_FLAG) io.out((await payoutsStopped(ctx)) ? 'Every payout is stopped: withdrawals wait, nothing leaves Whop.' : 'Payouts go out again (queued ones at the next 5-minute tick).');
     },
 
     async 'flag:user'(args) {

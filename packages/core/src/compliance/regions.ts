@@ -59,18 +59,23 @@ export interface FlagRow {
  * (`fallback` when given, else FEATURE_DEFAULTS; categories default on, unknown flags off).
  */
 export function resolveFlag(rows: readonly FlagRow[], flag: string, region: string | null, fallback?: boolean): boolean {
+  return decideFlag(rows, flag, region, fallback).enabled;
+}
+
+/** resolveFlag, and which row decided it: a region code, "*", or "default" (no row). */
+export function decideFlag(rows: readonly FlagRow[], flag: string, region: string | null, fallback?: boolean): { enabled: boolean; by: string } {
   const forFlag = rows.filter((r) => r.flag === flag);
   if (region) {
     const exact = forFlag.find((r) => r.region === region);
-    if (exact) return exact.enabled;
+    if (exact) return { enabled: exact.enabled, by: exact.region };
     const country = forFlag.find((r) => r.region === countryOf(region));
-    if (country) return country.enabled;
+    if (country) return { enabled: country.enabled, by: country.region };
   }
   const global = forFlag.find((r) => r.region === '*');
-  if (global) return global.enabled;
-  if (fallback !== undefined) return fallback;
-  if (flag in FEATURE_DEFAULTS) return FEATURE_DEFAULTS[flag]!;
-  return flag.startsWith('category:'); // categories default on; unknown flags default off
+  if (global) return { enabled: global.enabled, by: '*' };
+  if (fallback !== undefined) return { enabled: fallback, by: 'default' };
+  if (flag in FEATURE_DEFAULTS) return { enabled: FEATURE_DEFAULTS[flag]!, by: 'default' };
+  return { enabled: flag.startsWith('category:'), by: 'default' }; // categories default on; unknown flags default off
 }
 
 export interface ComplianceSnapshot {
@@ -172,9 +177,17 @@ function regionsToCheck(geo: GeoContext): string[] {
   return addr && addr !== ip ? [ip, addr] : [ip];
 }
 
-/** What a player is told when a feature is switched off where they are. */
-export function regionOffMessage(region: string): string {
-  return countryOf(region) === 'US' ? 'Not available in your state yet.' : 'Wildcard is only available in the US.';
+/** What a US player sees when ops switched a feature off for the whole country (a launch-day pause). */
+export const PAUSED_MESSAGE = 'Paused for a few minutes. Your balance is safe.';
+
+/**
+ * What a player is told when a feature is switched off where they are. `decidedBy` is the row that
+ * switched it off (decideFlag): a state's own row means that state isn't open; the US row, or "*"
+ * for a US player, is ops pausing it for everyone, and "not in your state" would be untrue.
+ */
+export function regionOffMessage(region: string, decidedBy?: string): string {
+  if (countryOf(region) !== 'US') return 'Wildcard is only available in the US.';
+  return decidedBy === 'US' || decidedBy === '*' ? PAUSED_MESSAGE : 'Not available in your state yet.';
 }
 
 /** Region-level gate for a feature (and optionally a category). Throws a DomainError when blocked. */
@@ -192,9 +205,10 @@ export async function assertRegionAllows(
     if (isRegionListed(snap.blockedRegions, region)) {
       throw new DomainError('REGION_BLOCKED', 'This service is not available in your region', { region });
     }
-    if (!resolveFlag(snap.flags, opts.feature, region)) {
-      // Shown to the player as is (the pay sheet, the rip button): say where, not the flag's name.
-      throw new DomainError('FEATURE_DISABLED', regionOffMessage(region), {
+    const decided = decideFlag(snap.flags, opts.feature, region);
+    if (!decided.enabled) {
+      // Shown to the player as is (the pay sheet, the rip button): say where or that it's paused, not the flag's name.
+      throw new DomainError('FEATURE_DISABLED', regionOffMessage(region, decided.by), {
         region,
         feature: opts.feature,
       });

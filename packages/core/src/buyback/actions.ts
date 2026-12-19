@@ -3,7 +3,8 @@ import { schema } from '@rip/db';
 import { isDemoAccount } from '../accounts/demo';
 import type { BuybackPolicy } from '../categories/plugin';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
-import { inTransaction, type CoreContext } from '../context';
+import { writeAudit } from '../audit';
+import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
@@ -94,6 +95,36 @@ export async function sellBack(ctx: CoreContext, input: SellBackInput): Promise<
     ),
   );
   return { ...result, replayed };
+}
+
+/**
+ * Ops (pull:buyout, launch-plan E2): a won item nobody can buy (sold out everywhere) is bought from
+ * the player at 100% of its value at the reveal, whatever the sell-back window says. Booked exactly
+ * like a sell-back (the item goes back to inventory at that price). For a pull still in the
+ * player's collection: a requested shipment is canceled first (ship:cancel, which refunds its fee).
+ */
+export async function buyOutPull(ctx: CoreContext, actor: Actor, pullId: string, reason: string): Promise<{ pullId: string; userId: string; paidCents: Cents }> {
+  return inTransaction(ctx.db, async (tx) => {
+    const [peek] = await tx.select({ userId: schema.pulls.userId }).from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    if (!peek) throw new DomainError('NOT_FOUND', 'Pull not found');
+    await lockUserCash(tx, peek.userId);
+    const [pull] = await tx.select().from(schema.pulls).where(eq(schema.pulls.id, pullId)).for('update');
+    if (!pull) throw new DomainError('NOT_FOUND', 'Pull not found');
+    if (pull.status !== 'revealed' && pull.status !== 'vaulted') {
+      throw new DomainError('INVALID_STATE', `This pull is ${pull.status}${pull.status === 'ship_requested' ? ': cancel the shipment first (ship:cancel)' : ''}`);
+    }
+    if (await isDemoAccount(tx, pull.userId)) throw new DomainError('INVALID_STATE', 'A demo account plays with play money: nothing to buy out');
+    const amount = pull.fmvAtRevealCents;
+    if (amount <= 0n) throw new DomainError('INVALID_STATE', 'This item has no value on record');
+    const [item] = await tx.select().from(schema.items).where(eq(schema.items.id, pull.itemId)).for('update');
+    if (!item || item.status !== 'owned' || item.ownerUserId !== pull.userId) throw new Error(`integrity: item ${pull.itemId} is not owned by the player`);
+    const now = ctx.now();
+    await postBuyback(tx, { pullId: pull.id, userId: pull.userId, itemId: item.id, amount });
+    await tx.update(schema.items).set({ status: 'available', ownerUserId: null, costBasisCents: amount, updatedAt: now }).where(eq(schema.items.id, item.id));
+    await tx.update(schema.pulls).set({ status: 'sold', soldForCents: amount, soldAt: now, decidedAt: pull.decidedAt ?? now }).where(eq(schema.pulls.id, pull.id));
+    await writeAudit(tx, { actor, action: 'pull.bought_out', entityType: 'pull', entityId: pull.id, reason, after: { paidCents: amount } });
+    return { pullId: pull.id, userId: pull.userId, paidCents: amount };
+  });
 }
 
 /** Keep a revealed item in the vault. Idempotent: vaulting a vaulted pull is a no-op. */

@@ -1,7 +1,8 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
-import { inTransaction, type CoreContext } from '../context';
+import { writeAudit } from '../audit';
+import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { withIdempotency } from '../idempotency';
 import { getUserCashBalance, lockUserCash } from '../ledger/ledger';
@@ -77,6 +78,8 @@ export interface PaymentsProvider {
    * checking that each one was credited when its webhook may never have arrived.
    */
   paidPayments?(since: Date): Promise<PaidPayment[]>;
+  /** One payment, when the processor says it collected it on our account; null when it didn't. Throws when it can't tell. */
+  paidPayment?(paymentId: string): Promise<PaidPayment | null>;
 }
 
 /** A payment the processor says it collected. */
@@ -242,6 +245,23 @@ export async function settleDeposit(ctx: CoreContext, depositId: string, opts: {
       .where(eq(schema.deposits.id, dep.id))
       .returning();
     return updated!;
+  });
+}
+
+/**
+ * Ops (deposit:credit): a deposit closed uncredited (it expired, a try failed) whose payment, it
+ * turns out, stands at the processor: open it again so that payment can be credited. Never one
+ * closed because the account was deleted, and never one holding another payment.
+ */
+export async function reopenDeposit(ctx: CoreContext, actor: Actor, depositId: string, paymentId: string, reason: string): Promise<void> {
+  await inTransaction(ctx.db, async (tx) => {
+    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
+    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+    if (dep.status !== 'failed') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}, not closed`);
+    if (dep.failureReason === ACCOUNT_DELETED_REASON) throw new DomainError('INVALID_STATE', 'The account was deleted: refund the payment instead');
+    if (dep.providerRef && dep.providerRef !== paymentId) throw new DomainError('INVALID_STATE', `Deposit belongs to payment ${dep.providerRef}`);
+    await tx.update(schema.deposits).set({ status: 'pending', failureReason: null, updatedAt: ctx.now() }).where(eq(schema.deposits.id, dep.id));
+    await writeAudit(tx, { actor, action: 'deposit.reopened', entityType: 'deposit', entityId: dep.id, reason, before: { status: dep.status, failureReason: dep.failureReason }, after: { status: 'pending', paymentId } });
   });
 }
 

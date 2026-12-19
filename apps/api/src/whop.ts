@@ -257,6 +257,28 @@ function taxAddress(payer: Payer) {
  */
 export const WHOP_CLEARING_FALLBACK_MS = 5 * 86_400_000;
 
+type PaymentRow = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
+
+/** A Whop payment as one we took, or null when it isn't paid or isn't on our account. */
+function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
+  const at = r.paid_at ?? r.created_at;
+  if (!r.id || r.status !== 'paid' || !at) return null;
+  // A payment on a player's own sub-account is never ours, whatever deposit it names (the
+  // webhook refuses these too, and alerts): a player could pay themselves and be credited.
+  if (r.account_id && r.account_id !== accountId) return null;
+  const depositId = r.metadata?.deposit_id;
+  return {
+    paymentId: r.id,
+    depositId: typeof depositId === 'string' ? depositId : null,
+    // The same reading as the webhook's (whop-webhook.ts): the subtotal is what's credited.
+    amountCents: centsFromDecimal(r.subtotal?.amount),
+    currency: r.subtotal?.currency ?? r.currency ?? '',
+    paidAt: new Date(at),
+    settlesAt: r.settlement_time_at ? new Date(r.settlement_time_at) : null,
+    refunded: (centsFromDecimal(r.refunded_amount?.amount) ?? 0n) > 0n,
+  };
+}
+
 export function whopPayments(cfg: WhopConfig): PaymentsProvider {
   const call = whopClient(cfg);
   return {
@@ -323,8 +345,11 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       const payment = await call<{ refunded_amount?: Money; status?: string }>('GET', `/payments/${encodeURIComponent(paymentId)}`);
       return payment.status === 'paid' && (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) === 0n;
     },
+    async paidPayment(paymentId) {
+      return paidFrom(await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`), cfg.accountId);
+    },
     async paidPayments(since) {
-      type Row = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
+      type Row = PaymentRow;
       const out: PaidPayment[] = [];
       let after: string | null = null;
       // Newest first, a hundred a page; 20 pages is far past two days of deposits.
@@ -333,22 +358,8 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
         if (after) query.set('after', after);
         const res: { data?: Row[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call('GET', `/payments?${query.toString()}`);
         for (const r of res.data ?? []) {
-          const at = r.paid_at ?? r.created_at;
-          if (!r.id || r.status !== 'paid' || !at) continue;
-          // A payment on a player's own sub-account is never ours, whatever deposit it names (the
-          // webhook refuses these too, and alerts): a player could pay themselves and be credited.
-          if (r.account_id && r.account_id !== cfg.accountId) continue;
-          const depositId = r.metadata?.deposit_id;
-          out.push({
-            paymentId: r.id,
-            depositId: typeof depositId === 'string' ? depositId : null,
-            // The same reading as the webhook's (whop-webhook.ts): the subtotal is what's credited.
-            amountCents: centsFromDecimal(r.subtotal?.amount),
-            currency: r.subtotal?.currency ?? r.currency ?? '',
-            paidAt: new Date(at),
-            settlesAt: r.settlement_time_at ? new Date(r.settlement_time_at) : null,
-            refunded: (centsFromDecimal(r.refunded_amount?.amount) ?? 0n) > 0n,
-          });
+          const p = paidFrom(r, cfg.accountId);
+          if (p) out.push(p);
         }
         after = res.page_info?.has_next_page ? (res.page_info.end_cursor ?? null) : null;
         if (!after) break;

@@ -9,12 +9,12 @@ import type { FastifyInstance } from 'fastify';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { schema } from '@rip/db';
 import { eq } from 'drizzle-orm';
-import { checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
+import { checkLedgerInvariants, ensureSystemAccounts, failDeposit, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { whopPayments } from '../src/whop';
-import { creditMissedDeposits } from '../src/deposit-watch';
+import { creditMissedDeposits, creditPaymentByHand } from '../src/deposit-watch';
 import { testIdentity } from './identity-keys';
 import { whopSignedHeaders } from './whop-sign';
 
@@ -436,5 +436,65 @@ describe('a paid deposit whose webhook never arrived', () => {
     // Five minutes later: not said again (it repeats after six hours).
     expect((await watch()).alerts).toEqual([]);
     paidAtWhop = [];
+  });
+});
+
+describe('ops deposit:credit: one payment, by hand, whatever its age (M9)', () => {
+  const quiet = { info() {}, error() {}, warn() {} } as never;
+  const admin = { type: 'system' as const, name: 'test' };
+  const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+  const atWhop = (id: string, depositId: string, subtotal: string, over: Record<string, unknown> = {}) =>
+    void madeAtWhop.set(id, {
+      id,
+      account_id: 'biz_ours',
+      status: 'paid',
+      currency: 'usd',
+      paid_at: daysAgo(5),
+      created_at: daysAgo(5),
+      metadata: { deposit_id: depositId },
+      subtotal: { amount: subtotal, currency: 'usd' },
+      refunded_amount: { amount: '0.00', currency: 'usd' },
+      ...over,
+    });
+  const credit = (paymentId: string) => creditPaymentByHand(ctx, whop, quiet, admin, paymentId);
+
+  it('credits a payment from five days ago (past the 48-hour watch), once', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '3000');
+    atWhop('pay_old1', id, '30.00');
+    expect(await credit('pay_old1')).toMatchObject({ outcome: 'credited', depositId: id });
+    expect(await balance(p)).toBe('3000');
+    expect(await credit('pay_old1')).toMatchObject({ outcome: 'already' });
+    expect(await balance(p)).toBe('3000');
+    expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
+  });
+
+  it('opens a deposit closed uncredited when its payment stands, and credits it', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '1500');
+    await failDeposit(ctx, id, 'checkout expired');
+    atWhop('pay_closed1', id, '15.00');
+    expect(await credit('pay_closed1')).toMatchObject({ outcome: 'credited' });
+    expect(await balance(p)).toBe('1500');
+  });
+
+  it('never credits a refunded payment, a different amount, a payment of another account, or a second payment for a credited deposit', async () => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, '2000');
+    await failDeposit(ctx, id, 'checkout expired');
+    atWhop('pay_refunded9', id, '20.00', { refunded_amount: { amount: '20.00', currency: 'usd' } });
+    await expect(credit('pay_refunded9')).rejects.toThrow(/refunded/);
+    atWhop('pay_wrong9', id, '2.00');
+    await expect(credit('pay_wrong9')).rejects.toThrow(/\$2\.00/);
+    atWhop('pay_sub9', id, '20.00', { account_id: 'biz_player_sub' });
+    await expect(credit('pay_sub9')).rejects.toThrow(/not paid on our account|doesn't show/);
+    await expect(credit('pay_nowhere9')).rejects.toThrow();
+    // None of those opened the closed deposit.
+    expect((await app.inject({ method: 'GET', url: `/wallet/deposits/${id}`, headers: p.h() })).json().deposit.status).toBe('failed');
+    atWhop('pay_first9', id, '20.00');
+    await credit('pay_first9');
+    atWhop('pay_second9', id, '20.00');
+    await expect(credit('pay_second9')).rejects.toThrow(/second payment/);
+    expect(await balance(p)).toBe('2000');
   });
 });

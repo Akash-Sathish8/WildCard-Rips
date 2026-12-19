@@ -350,6 +350,11 @@ describe('compliance', () => {
     await env.ctx.db.insert(schema.featureFlags).values({ flag: 'packs', region: 'US-TX', enabled: false });
     const offInState = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: { ipRegion: 'US-TX', addressRegion: null } }).catch((e: unknown) => e);
     expect(offInState).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Not available in your state yet.' });
+    // Ops pausing rips for the whole US (the launch-day switch) is a pause, not "your state".
+    await env.ctx.db.update(schema.featureFlags).set({ enabled: false }).where(and(eq(schema.featureFlags.flag, 'packs'), eq(schema.featureFlags.region, 'US')));
+    const paused = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }).catch((e: unknown) => e);
+    expect(paused).toMatchObject({ code: 'FEATURE_DISABLED', message: 'Paused for a few minutes. Your balance is safe.' });
+    await env.ctx.db.update(schema.featureFlags).set({ enabled: true }).where(and(eq(schema.featureFlags.flag, 'packs'), eq(schema.featureFlags.region, 'US')));
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(5000n);
     await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
     expect(await getUserCashBalance(env.ctx.db, user)).toBeLessThan(5000n);

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type Alert, type CoreContext, type PriceFeed } from '@rip/core';
@@ -80,6 +81,41 @@ describe('runTick', () => {
     ]);
     // With no feed, prices weren't refreshed: one alert per daily run, never silent.
     expect(alerts.filter((a) => a.code === 'prices_not_refreshed')).toHaveLength(2);
+  });
+
+  it('says when the store check stops, or one store stops being read, once it has run', async () => {
+    clock.now = new Date('2026-11-20T13:05:00.000Z');
+    await runTick(ctx, config, null);
+    expect(alerts.filter((a) => a.code === 'store_check_stale')).toEqual([]);
+
+    const price = { retailCents: 1000n, costCents: 1000n, inStock: true };
+    await handle.db.insert(schema.productPrices).values([
+      { productKey: 'lego-a', ...price, source: 'store-check:lego', asOf: new Date('2026-11-20T00:00:00.000Z') },
+      { productKey: 'lego-b', ...price, source: 'store-check:lego', asOf: new Date('2026-11-19T00:00:00.000Z') },
+      { productKey: 'tech-a', ...price, source: 'store-check:target', asOf: new Date('2026-11-20T00:00:00.000Z') },
+      // Another feed's fresher price says nothing about the store check.
+      { productKey: 'frag-a', ...price, source: 'fragrancenet', asOf: new Date('2026-11-24T00:00:00.000Z') },
+    ]);
+    // One evening missed: fine (readings carry over).
+    clock.now = new Date('2026-11-22T13:05:00.000Z');
+    await runTick(ctx, config, null);
+    expect(alerts.filter((a) => a.code === 'store_check_stale')).toEqual([]);
+
+    // Two: say so.
+    clock.now = new Date('2026-11-23T13:05:00.000Z');
+    await runTick(ctx, config, null);
+    let stale = alerts.filter((a) => a.code === 'store_check_stale');
+    expect(stale).toHaveLength(1);
+    expect(stale[0]).toMatchObject({ severity: 'warning', message: expect.stringMatching(/^The store check hasn't run .*lego 2026-11-20, target 2026-11-20/) });
+
+    // The check runs again but can't read Target: name Target.
+    await handle.db.update(schema.productPrices).set({ asOf: new Date('2026-11-24T00:00:00.000Z') }).where(sql`source = 'store-check:lego'`);
+    alerts.length = 0;
+    clock.now = new Date('2026-11-24T13:05:00.000Z');
+    await runTick(ctx, config, null);
+    stale = alerts.filter((a) => a.code === 'store_check_stale');
+    expect(stale).toHaveLength(1);
+    expect(stale[0]!.message).toMatch(/^The store check can't read target .*\(last read: target 2026-11-20\)/);
   });
 
   it('retries a failed run on later ticks, at most six times a day, and alerts', async () => {

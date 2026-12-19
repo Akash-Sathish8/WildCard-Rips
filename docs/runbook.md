@@ -288,6 +288,9 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   the player's collection. **No way yet to pay 100% of its value** (launch-plan E2): settle it with the player by hand.
 - `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
   `ops ship:mark <id> <carrier> <tracking>` (that emails the player).
+- Fewer of these: the evening store check (docs/stock-check.md) takes sold-out items out of their packs.
+  `store_check_stale`: it hasn't run, or couldn't read a store it names, for two evenings. Run it on the
+  Mac; for one store, read its run log (docs/stock-check.md).
 
 ### 5.3 Sign-in
 - **Codes not arriving** (`EMAIL_UNAVAILABLE`, players see "We couldn't send the email just now"): almost
@@ -330,7 +333,7 @@ post the status note, and contact Whop. Balances stay safe in the ledger. (Whop 
 - `APPLE_REVOKE_FAILED`: a deleted account's Apple token wasn't revoked. Nothing for players; retry later is fine.
 - Routine, no action: `WITHDRAWAL_REQUESTED`, `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`, `SHIPMENT_REQUESTED`
   (buy it and `ship:mark`, 5.2), `daily_reprice`.
-- Pricing, no rush (packs keep their old prices): `prices_not_refreshed`, `live_price_failed`,
+- Pricing, no rush (packs keep their old prices): `prices_not_refreshed`, `store_check_stale` (5.2), `live_price_failed`,
   `maintenance_failed` (the nightly cleanup; the next tick retries).
 
 ---

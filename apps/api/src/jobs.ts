@@ -131,6 +131,7 @@ export async function runTick(
     await finishLease(ctx, lease, report.aborted ? 'aborted' : 'succeeded', report, report.aborted);
     const summary = summarize(report);
     if (summary.changed) await ctx.alerts.send({ severity: 'warning', code: 'daily_reprice', message: summary.text });
+    await checkStoreCheck(ctx);
     return { resumed, daily: { ran: true, report } };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -138,6 +139,34 @@ export async function runTick(
     await ctx.alerts.send({ severity: 'critical', code: 'daily_reprice_failed', message: `The daily reprice failed (it retries every 5 minutes, up to ${MAX_ATTEMPTS} times a day): ${message}` });
     return { resumed, daily: { ran: true, error: message } };
   }
+}
+
+/** The store check (tools/stock-check) runs on a Mac each evening: a store whose newest reading is
+ * this old was missed two evenings running (the check stopped, or that store blocks it). */
+export const STORE_CHECK_STALE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * Once the store check has run, a gap in it is never silent: sold-out items would stay in packs and
+ * prices would drift. Each price carries the date it was read (source "store-check:<store>"); a store
+ * the check couldn't read keeps its old readings, so its date shows it.
+ */
+async function checkStoreCheck(ctx: CoreContext) {
+  const rows = await ctx.db
+    .select({ source: schema.productPrices.source, last: sql<Date | string>`max(${schema.productPrices.asOf})` })
+    .from(schema.productPrices)
+    .where(sql`${schema.productPrices.source} LIKE 'store-check:%'`)
+    .groupBy(schema.productPrices.source);
+  const stale = rows
+    .map((r) => ({ store: r.source.slice('store-check:'.length), last: new Date(r.last) }))
+    .filter((r) => ctx.now().getTime() - r.last.getTime() >= STORE_CHECK_STALE_MS)
+    .sort((a, b) => a.store.localeCompare(b.store));
+  if (!stale.length) return;
+  const all = stale.length === rows.length;
+  await ctx.alerts.send({
+    severity: 'warning',
+    code: 'store_check_stale',
+    message: `${all ? "The store check hasn't run" : "The store check can't read " + stale.map((s) => s.store).join(', ')} for two evenings or more (last read: ${stale.map((s) => `${s.store} ${s.last.toISOString().slice(0, 10)}`).join(', ')}). Their sold-out items stay in packs and prices don't move until it does. ${all ? 'Run it on the Mac' : 'Look at the run log on the Mac'}: docs/stock-check.md.`,
+  });
 }
 
 const pct = (bps: number | null) => (bps === null ? '—' : `${(bps / 100).toFixed(2)}%`);

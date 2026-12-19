@@ -1022,3 +1022,29 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
   the other seven stores; Akash's call: a sold-out win is bought elsewhere, no paid fetching service.
   Emailed wholesale@fragrancenet.com for a reseller account and its inventory file.
 - e2e: wallet.spec "priced after the details" failed twice in the full run (Playwright "Response has been disposed": the app called off a /wallet read the test was rewriting) and passed 12/12 alone; the route now lets a called-off read go. 636 passed otherwise.
+
+## 2026-12-19: the evening store check
+
+- Built tools/stock-check (docs/stock-check.md): every evening the Mac reads price and stock for the
+  tech, golf, LEGO, makeup and wallet products from Target and PGA TOUR Superstore (plain HTTPS) and
+  Ulta, Sephora, Nordstrom and LEGO (a real Chrome window, one page at a time, never past a human
+  check), then `ops reprice` pulls sold-out items and moves values to the store's regular price.
+  Unread products keep their reading 3 days; a store read under 70% keeps yesterday; one over 40%
+  "sold out" isn't believed for stock. Tests: apps/api/test/stock-check.test.ts (readers cut from real
+  pages; the feed it writes must parse in parseFeedCsv).
+- First full read (16 min) found reader bugs, all fixed with tests: LEGO and Ulta give the sale price in
+  their JSON-LD (the regular price is elsewhere on the page); LEGO marks orderable sets "BackOrder" (56 of
+  129 read as sold out); Nordstrom took another colour's price, and its sold-out pages have no JSON-LD;
+  PGA's struck price sat further down, and drivers have a price range; Sephora redirects after load.
+- Stores push back: Target answered 435 ("slow down") after 30 reads a second apart, for over an hour
+  (now 4 s apart, backs off, gives up for the day); a second Nordstrom read within the hour went to its
+  block page (now treated as a human check).
+- Applied on production from the second read (dry run first): 100% coverage, every pack's payout
+  unchanged. Pool entries, summed over packs: golf 4 pulled, 6 back, 13 prices; LEGO 5 pulled, 17 back;
+  makeup 15 pulled, 5 back (Tower Bridge, the Arccos bundle and sensors, sold-out makeup sets among the
+  pulled). Target and Nordstrom carried (not read today). All 28 packs live after.
+- Target was still refusing 85 minutes later, which showed a hole: after 3 days a blocked store's whole
+  range would have left its packs. Now a store read under 70% keeps all its readings, each feed row is
+  dated when it was read, and the alert names a store unread for two evenings.
+- New alert `store_check_stale` (daily job): the check hasn't run, or a store went unread, for two evenings. Runs at 6:05 PM
+  from launchd (tools/stock-check/install.sh), with a daily 6 PM calendar reminder to open the Mac.

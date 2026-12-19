@@ -20,8 +20,8 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser } },
   },
   {
-    // The pay check drives a browser from Node: its page callbacks use the page's globals.
-    files: ['apps/web/paycheck/**/*.mjs'],
+    // The pay check and the store check drive a browser from Node: their page callbacks use the page's globals.
+    files: ['apps/web/paycheck/**/*.mjs', 'tools/stock-check/check.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {

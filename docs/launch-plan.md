@@ -95,7 +95,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [ ] **H3 (P0) A second Resend key for alerts, and the plan's limits.** *(Iteration 5: Resend's API limit is 10 requests a second per team, all keys together, so a second key doesn't add room; the API now paces itself at 8/s. Left for Akash: the plan's daily quota. 2026-12-18: still the free plan, 100 emails a day for codes, notices and alerts together; when it runs out, the alert saying so can't send either. Akash upgrades to Pro ($20/mo, no daily cap) the day before the post.)* Sign-in and alerts share one
   key (D7). *Done when* the new key is in `prod.env` as an alert key and the plan's daily and per-second
   limits are written in the runbook.
-- [ ] **H4 (P0) An uptime monitor that texts you.** Nothing pages a person when the site is down
+- [ ] **H4 (P0) An uptime monitor that texts you.** *(2026-12-19: the DOWN alarm now also goes by Cloudflare's own email when Resend refuses it, and a hung API restarts itself. Left: an outside monitor that texts, which needs an account: Akash.)* Nothing pages a person when the site is down
   (D8). *Done when* stopping the API in a drill sends an SMS within 2 minutes.
 - [ ] **H5 (P1) Rotate the livecheck password** (printed by accident on 2026-12-15). *Done when*
   `~/.config/wildcard/livecheck.txt` has the new one and the web deploy's live sign-ins pass.
@@ -138,11 +138,11 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   on more than one account. *Done when* tested; the copy says when it will be available.
 - [x] **M8 (P0) Bump `TERMS_VERSION`** *(Iteration 2: now 2026-12-13, the date on terms.html, which already says a withdrawal can wait while recent payments settle.)* so players accept the Dec 13 terms (D11). *Done when* an old
   account is asked to accept on its next visit.
-- [ ] **M9 (P1) `ops deposit:credit` and `ops deposit:restore`** *(Iteration 6: still open; a won dispute leaves the deposit reversed and the player on hold, hand SQL until then. A refund before a late credit is now caught: `DEPOSIT_REFUNDED_BEFORE_CREDIT`.)* (D11): credit a payment Whop took
+- [~] **M9 (P1) `ops deposit:credit` and `ops deposit:restore`** *(2026-12-19: both built and tested; `deposit:credit <pay_…>` credits one payment of any age and reopens a deposit closed uncredited, `deposit:restore` undoes a reversal. In the runbook. Not proven live.)* *(Iteration 6: still open; a won dispute leaves the deposit reversed and the player on hold, hand SQL until then. A refund before a late credit is now caught: `DEPOSIT_REFUNDED_BEFORE_CREDIT`.)* (D11): credit a payment Whop took
   that we never credited, and undo a wrong reversal. *Done when* both are tested and in the runbook.
 - [x] **M10 (P1) The one-at-a-time withdrawal check runs inside the transaction** *(Iteration 2, tested with two parallel requests.)* (D11). *Done when* a
   test with two parallel requests makes exactly one withdrawal.
-- [ ] **M11 (P1) `ops wd:reclaim`** brings money back from a player's sub-account (D12). *Done when*
+- [~] **M11 (P1) `ops wd:reclaim`** *(2026-12-19: built and tested on the fake Whop, in the runbook: brings a requested withdrawal's money back from the sub-account and rejects it in one step. Not proven live.)* brings money back from a player's sub-account (D12). *Done when*
   tested and in the runbook.
 - [ ] **M12 (P1) A typed-in bank is checked against the verified name.** Today it is saved under the
   name typed at sign-up (`routes.ts:990`), and Whop's account-holder name check is skipped (we omit
@@ -170,7 +170,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   50 bp (D15; `pool.ts:400`, pricing at `pricing.ts:56-57`). *Done when* a property test over every live
   pack holds, and a price override in a test triggers a re-solve.
 - [ ] **E2 (P1) Sold-out products leave packs, and a winner whose item can't be bought gets 100% of
-  its value** (D15). A scheduled stock check; `ops ship:cancel --refund-value`. *Done when* tested and
+  its value** *(2026-12-19: the evening store check takes sold-out items out of packs; `ops pull:buyout` pays 100% of a won item's value after `ship:cancel`. Not proven live.)* (D15). A scheduled stock check; `ops ship:cancel --refund-value`. *Done when* tested and
   the stock job has run once in production.
 - [ ] **E3 (P1) Finish the one-odds-type trim** (D14): the server part is done in the original
   worktree (uncommitted); web copy, docs and tests remain. *Done when* nothing says Steady, Classic or

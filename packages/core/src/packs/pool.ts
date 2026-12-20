@@ -5,7 +5,7 @@ import { categoryManifest, defaultShelf } from '../categories/manifest';
 import { alertInBackground, inTransaction, type Actor, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { formatUsd, type Cents } from '../money';
-import { checkEvBand, type EvCheck } from './ev';
+import { MAX_EV_BPS, checkEvBand, type EvCheck } from './ev';
 import { bandFor, levelsOffered, poolAt, type Volatility } from './volatility';
 
 export type PackRow = typeof schema.packs.$inferSelect;
@@ -177,6 +177,7 @@ export async function createPack(ctx: CoreContext, actor: Actor, input: CreatePa
   if (!(0 <= input.evBandLowBps && input.evBandLowBps <= input.targetEvBps && input.targetEvBps <= input.evBandHighBps)) {
     throw new DomainError('VALIDATION', 'EV band must satisfy low <= target <= high');
   }
+  if (input.evBandHighBps >= MAX_EV_BPS) throw new DomainError('VALIDATION', 'A pack can never pay 100% or more: its band must stay under 100%');
   return inTransaction(ctx.db, async (tx) => {
     const [pack] = await tx
       .insert(schema.packs)
@@ -385,7 +386,7 @@ export async function removeProductsFromPools(
 }
 
 /**
- * Change a pack's payout target (basis points; its band is ±500 around it). Like a price change,
+ * Change a pack's payout target (basis points; its band is ±500 around it, never reaching 100%). Like a price change,
  * the odds were solved for the old target, so an active pack is paused in the same transaction and
  * must be re-solved right after (repriceAndRebalance({ feed: null, packIds: [packId] })).
  */
@@ -398,7 +399,7 @@ export async function setPackEvTarget(ctx: CoreContext, actor: Actor, packId: st
     if (pack.targetEvBps === targetEvBps) return pack;
     const now = ctx.now();
     const pause = pack.status === 'active' ? { status: 'paused' as const, pausedReason: 'Payout target changed; re-solving the odds', pausedBy: 'rebalance', pausedAt: now } : {};
-    const band = { targetEvBps, evBandLowBps: targetEvBps - 500, evBandHighBps: targetEvBps + 500 };
+    const band = { targetEvBps, evBandLowBps: targetEvBps - 500, evBandHighBps: Math.min(targetEvBps + 500, MAX_EV_BPS - 1) };
     const [updated] = await tx
       .update(schema.packs)
       .set({ ...band, ...pause, updatedAt: now })

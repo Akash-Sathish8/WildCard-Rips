@@ -34,6 +34,12 @@ export const EV_OFFSET_BPS: Record<Volatility, number> = { steady: -200, classic
  */
 export const SHAPE_KAPPA: Record<Volatility, number> = { steady: 1.5, classic: 0, wild: -0.8 };
 
+/**
+ * A solve must land this close to its level's target (bps of price), or it fails. The band (±5%) is
+ * the EV guard's alarm, not room to drift in: before 2026-12-20 a solve anywhere in the band counted.
+ */
+export const SOLVE_TOLERANCE_BPS = 10;
+
 /** Largest weight the solver hands out. pool_entries weights are int4, and a pool sums them as bigint. */
 export const MAX_WEIGHT = 1_000_000;
 
@@ -54,7 +60,8 @@ export type SolveResult =
  * below 1); α is found by bisection for the level's κ. If that κ can't reach the target, it is
  * halved, quartered, then dropped (the level still pays its own target, with less shaping).
  * Floating point is fine for weights (they aren't money); the result is re-checked exactly with
- * checkEvBand, and anything outside the band comes back as `infeasible`. Deterministic.
+ * checkEvBand, and anything outside the band or more than SOLVE_TOLERANCE_BPS off the target comes
+ * back as `infeasible`. Deterministic.
  */
 export function solveVolatility(values: readonly Cents[], packBand: EvBand, level: Volatility): SolveResult {
   if (values.length === 0) return { ok: false, reason: 'empty_pool', weights: null, alpha: null, kappa: null, check: null };
@@ -95,7 +102,7 @@ function solveShape(values: readonly Cents[], band: EvBand, kappa: number): Solv
   const alpha = (lo + hi) / 2;
   const weights = weightsFor(alpha);
   const check = checkEvBand(band, weights.map((weight, i) => ({ itemId: String(i), weight, fmvCents: values[i]! })));
-  if (!check.ok) return { ok: false, reason: 'infeasible', weights: null, alpha: null, kappa: null, check };
+  if (!check.ok || Math.abs(check.ratioBps - band.targetEvBps) > SOLVE_TOLERANCE_BPS) return { ok: false, reason: 'infeasible', weights: null, alpha: null, kappa: null, check };
   return { ok: true, weights, alpha, kappa, check };
 }
 

@@ -79,7 +79,10 @@ Eight packs are live, For Him and For Her, each priced for about 90% EV on shown
   gets a second provably-fair step picking a different bottle of about the same value. Today a player
   can pull the same bottle twice.
 - **EV band:** a pack's EV must sit between 85% and 95% when it's activated or repriced, and a margin
-  floor on real cost (cost + processor fee + expected shipping) is checked too.
+  floor on real cost (cost + processor fee + expected shipping) is checked too. The band is the alarm,
+  not room to drift: every price change (feed, store check, override) re-solves the odds to within 0.1
+  point of the target, a solve further off fails and pauses the pack, the 5-minute tick re-solves any live
+  pack 0.5 points off and alerts `pack_ev_drift`, and no pack can pay 100% or more (2026-12-20).
 - **No adaptive odds:** odds never change per user or with behaviour.
 - **Shown value** is the bottle's retail list price where known, otherwise a market guide price. Retail
   and cost live in `docs/catalog-prices.csv`. `python3 tools/catalog/prices.py apply` copies them into

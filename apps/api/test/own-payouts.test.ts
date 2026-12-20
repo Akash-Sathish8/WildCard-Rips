@@ -351,7 +351,7 @@ beforeAll(async () => {
   app = await buildApp({ ...base, payoutLinking: true });
   off = await buildApp({ ...base });
   const ids: string[] = [];
-  for (const [i, guide] of [4500, 5000, 6000, 7000].entries()) {
+  for (const [i, guide] of [2000, 2100, 2200, 2400].entries()) { // $20 to $24 at $25: no pack may pay 100% or more
     const { item } = await intakeItem(ctx, admin, {
       categoryId: 'fragrances',
       title: `own ${i}`,
@@ -360,7 +360,7 @@ beforeAll(async () => {
     });
     ids.push(item.id);
   }
-  const p = await createPack(ctx, admin, { slug: 'own', name: 'own', categoryId: 'fragrances', tier: 'starter', priceCents: 2500n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 10_000_000 });
+  const p = await createPack(ctx, admin, { slug: 'own', name: 'own', categoryId: 'fragrances', tier: 'starter', priceCents: 2500n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999 });
   await addToPool(ctx, admin, p.id, ids.map((itemId) => ({ itemId, weight: 1 })));
   await activatePack(ctx, admin, p.id);
   pack = p.id;

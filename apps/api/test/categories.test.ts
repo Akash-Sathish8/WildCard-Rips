@@ -15,6 +15,7 @@ import {
   DEFAULT_BUYBACK_POLICY,
   ensureSystemAccounts,
   intakeItem,
+  solveWeights,
   type CategoryCatalog,
   type CategoryPlugin,
   type CoreContext,
@@ -92,16 +93,18 @@ beforeAll(async () => {
 
   // Stock one watch pack straight from its catalog, the way the seed does.
   const spec = watchCatalog.packs[0]!;
-  const ids: string[] = [];
+  const units: Array<{ id: string; fmv: bigint }> = [];
   for (const c of watchCatalog.pools[spec.pool]!) {
     const { item } = await intakeItem(ctx, actor, { categoryId: 'watches', title: c.title, attributes: c.unitAttributes(0), costBasisCents: c.valueCents / 2n });
-    ids.push(item.id);
+    units.push({ id: item.id, fmv: item.fmvCents! });
   }
+  const band = { priceCents: spec.priceCents, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 };
+  const solved = solveWeights(units.map((u) => u.fmv), band);
+  if (!solved.ok) throw new Error(`watch pack ${spec.slug} can't reach 90%`);
   const pack = await createPack(ctx, actor, {
-    slug: spec.slug, name: spec.name, categoryId: 'watches', tier: spec.tier, priceCents: spec.priceCents,
-    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 1_000_000,
+    slug: spec.slug, name: spec.name, categoryId: 'watches', tier: spec.tier, ...band,
   });
-  await addToPool(ctx, actor, pack.id, ids.map((itemId) => ({ itemId, weight: 1 })));
+  await addToPool(ctx, actor, pack.id, units.map((u, i) => ({ itemId: u.id, weight: solved.weights[i]! })));
   await activatePack(ctx, actor, pack.id);
 });
 
@@ -158,14 +161,14 @@ describe('plug-and-play categories', () => {
 
   it('keeps packs on their category’s shelves', async () => {
     await expect(
-      createPack(ctx, actor, { slug: 'watch-bad', name: 'Bad', categoryId: 'watches', tier: 'starter', shelf: 'her', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 }),
+      createPack(ctx, actor, { slug: 'watch-bad', name: 'Bad', categoryId: 'watches', tier: 'starter', shelf: 'her', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999 }),
     ).rejects.toThrow(/one shelf/);
     await expect(
-      createPack(ctx, actor, { slug: 'frag-bad', name: 'Bad', categoryId: 'fragrances', tier: 'starter', shelf: 'kids', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 }),
+      createPack(ctx, actor, { slug: 'frag-bad', name: 'Bad', categoryId: 'fragrances', tier: 'starter', shelf: 'kids', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999 }),
     ).rejects.toThrow(/him, her/);
-    const her = await createPack(ctx, actor, { slug: 'frag-her', name: 'Her', categoryId: 'fragrances', tier: 'starter', shelf: 'her', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 });
+    const her = await createPack(ctx, actor, { slug: 'frag-her', name: 'Her', categoryId: 'fragrances', tier: 'starter', shelf: 'her', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999 });
     expect(her.shelf).toBe('her');
-    const him = await createPack(ctx, actor, { slug: 'frag-default', name: 'Default', categoryId: 'fragrances', tier: 'starter', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 });
+    const him = await createPack(ctx, actor, { slug: 'frag-default', name: 'Default', categoryId: 'fragrances', tier: 'starter', priceCents: 100n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999 });
     expect(him.shelf).toBe('him');
   });
 

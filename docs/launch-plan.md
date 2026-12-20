@@ -165,7 +165,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 ### Engine (packs and odds)
 
-- [ ] **E1 (P0) The house edge can't drift.** Re-solve a pack's odds after any price change. A solve
+- [x] **E1 (P0) The house edge can't drift.** *(2026-12-20: a solve more than 10 bp off its level's target fails; 100% or more is refused by the band check itself, so creating, activating and ripping all refuse it, and a payout-target change caps its band under 100%; `price:override` and a refreshed price re-solve their packs; the 5-minute tick re-solves any live pack 50 bp off and alerts `pack_ev_drift`. A property test over random pools; every catalog pack already solves within 2 bp; the 32 live production pools, read read-only, solve within 1 bp at every level, so the tighter rule pauses nothing.)* Re-solve a pack's odds after any price change. A solve
   more than 10 bp off target fails. Refuse any pack at or above 100% EV. Alert when a live pack drifts
   50 bp (D15; `pool.ts:400`, pricing at `pricing.ts:56-57`). *Done when* a property test over every live
   pack holds, and a price override in a test triggers a re-solve.

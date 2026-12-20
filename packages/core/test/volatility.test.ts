@@ -31,7 +31,7 @@ async function threeLevelPack() {
     { itemId: items[0]!, weight: 1, weightSteady: 1, weightWild: 1 },
     { itemId: items[1]!, weight: 1, weightSteady: 1_000_000, weightWild: 1 },
     { itemId: items[2]!, weight: 1, weightSteady: 1, weightWild: 1_000_000 },
-  ]);
+  ], { priceCents: 4000n });
   return { items, packId };
 }
 
@@ -75,7 +75,7 @@ describe('volatility', () => {
   it('refuses a level the pack doesn’t offer yet', async () => {
     const user = await createUser(env, 10_000n);
     const items = await createItems(env, [500n, 900n, 3000n]);
-    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })));
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 4000n });
     await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC, volatility: 'steady' }), 'VALIDATION');
     const [summary] = await listPacks(env.ctx, { region: 'US-NC' });
     expect(summary!.volatilities.map((v) => [v.id, v.available])).toEqual([['steady', false], ['classic', true], ['wild', false]]);

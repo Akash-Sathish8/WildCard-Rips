@@ -1,10 +1,19 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
+  DRIFT_ALERT_BPS,
   FeedError,
+  MAX_EV_BPS,
+  SOLVE_TOLERANCE_BPS,
+  VOLATILITIES,
+  bandFor,
   ceilToDollar,
   checkEvBand,
+  correctDrift,
+  findDriftedPacks,
+  solveVolatility,
   checkLedgerInvariants,
   getPullView,
   loadActivePool,
@@ -67,6 +76,41 @@ describe('solveWeights', () => {
     expect(solveWeights([100n, 200n], BAND)).toMatchObject({ ok: false, reason: 'infeasible' }); // every bottle below it
     expect(solveWeights([900n], BAND)).toMatchObject({ ok: true }); // one bottle, exactly 90%
     expect(solveWeights([700n, 700n], BAND)).toMatchObject({ ok: false, reason: 'infeasible' }); // equal values off target
+  });
+});
+
+describe('the solver never lets the house edge drift', () => {
+  it('a solve that succeeds lands within 10 bp of its level\'s target and under 100%, for any pool (property)', () => {
+    const value = fc.integer({ min: 100, max: 500_000 }).map(BigInt);
+    fc.assert(
+      fc.property(
+        fc.array(value, { minLength: 1, maxLength: 120 }),
+        fc.integer({ min: 500, max: 250_000 }).map(BigInt),
+        fc.integer({ min: 8000, max: 9500 }),
+        (values, priceCents, target) => {
+          const band = { priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: Math.min(target + 500, MAX_EV_BPS - 1) };
+          for (const level of VOLATILITIES) {
+            const r = solveVolatility(values, band, level);
+            if (!r.ok) continue;
+            expect(Math.abs(r.check.ratioBps - bandFor(band, level).targetEvBps)).toBeLessThanOrEqual(SOLVE_TOLERANCE_BPS);
+            expect(r.check.ratioBps).toBeLessThan(MAX_EV_BPS);
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  it('fails a solve that lands in the band but off the target, instead of selling it', () => {
+    // Two equal values at 92%: inside the 85–95% band, but no weighting can move it to 90%.
+    expect(solveWeights([920n, 920n], BAND)).toMatchObject({ ok: false, reason: 'infeasible' });
+    expect(solveWeights([920n, 920n], BAND).check).toMatchObject({ ok: true, ratioBps: 9200 });
+  });
+
+  it('a band that reaches 100% still refuses a pool paying 100%', () => {
+    const wide = { priceCents: 1000n, targetEvBps: 9900, evBandLowBps: 9400, evBandHighBps: 10_400 };
+    expect(checkEvBand(wide, [{ itemId: 'a', weight: 1, fmvCents: 1000n }])).toMatchObject({ ok: false, reason: 'above_band' });
+    expect(checkEvBand(wide, [{ itemId: 'a', weight: 1, fmvCents: 990n }])).toMatchObject({ ok: true });
   });
 });
 
@@ -354,6 +398,69 @@ describe('repriceAndRebalance', () => {
     // Prices recover: the next run resumes it.
     const r2 = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }), acceptMoves: true });
     expect(r2.packs[0]).toMatchObject({ statusAfter: 'active' });
+  });
+
+  it('a hand price re-solves the pack back onto its target at once', async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    await setPriceOverride(env.ctx, env.admin, ids[2]!, 1300n, 'Priced by hand');
+    expect((await packRow(packId)).status).toBe('active');
+    expect(Math.abs((await ratio(packId)).ratioBps! - 9000)).toBeLessThanOrEqual(SOLVE_TOLERANCE_BPS);
+    expect(await findDriftedPacks(env.ctx)).toEqual([]);
+  });
+
+  it('a payout target change never sets a band reaching 100%', async () => {
+    const { packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const pack = await setPackEvTarget(env.ctx, env.admin, packId, 9800, 'test');
+    expect(pack).toMatchObject({ targetEvBps: 9800, evBandLowBps: 9300, evBandHighBps: MAX_EV_BPS - 1 });
+  });
+
+  describe('drift', () => {
+    /** A price moved without its packs being re-solved (a hand edit, a path that forgot). */
+    const movePriceQuietly = (itemId: string, cents: bigint) => env.ctx.db.update(schema.items).set({ oracleFmvCents: cents }).where(eq(schema.items.id, itemId));
+
+    it('a live pack 0.5% or more off its target is re-solved and ops are told', async () => {
+      const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+      await movePriceQuietly(ids[3]!, 1700n); // classic now pays about 92.65%
+      const before = (await ratio(packId)).ratioBps!;
+      expect(before - 9000).toBeGreaterThanOrEqual(DRIFT_ALERT_BPS);
+      expect((await ratio(packId)).ok).toBe(true); // still inside the band: the EV guard alone wouldn't see it
+
+      const { drifted } = await correctDrift(env.ctx, { type: 'system', name: 'reprice' });
+      expect(drifted.map((d) => [d.packId, d.level])).toContainEqual([packId, 'classic']);
+      expect(drifted.find((d) => d.level === 'classic')!.ratioBps).toBe(before);
+      const alert = env.alerts.find((a) => a.code === 'pack_ev_drift')!;
+      expect(alert.message).toMatch(/re-solved/);
+      expect((await packRow(packId)).status).toBe('active');
+      expect(Math.abs((await ratio(packId)).ratioBps! - 9000)).toBeLessThanOrEqual(SOLVE_TOLERANCE_BPS);
+
+      // Fixed: the next tick finds nothing and says nothing.
+      env.alerts.length = 0;
+      expect((await correctDrift(env.ctx, { type: 'system', name: 'reprice' })).drifted).toEqual([]);
+      expect(env.alerts).toEqual([]);
+    });
+
+    it('drift under 0.5% is left alone', async () => {
+      const { ids } = await keyedPack(evenPool);
+      await movePriceQuietly(ids[0]!, evenPool[0]! + 100n); // one of 24 bottles, $1 more: about 0.1% of price
+      expect(await findDriftedPacks(env.ctx)).toEqual([]);
+      expect((await correctDrift(env.ctx, { type: 'system', name: 'reprice' })).report).toBeNull();
+    });
+
+    it('a drifted pack that can no longer be solved is paused, and both alerts go out', async () => {
+      const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+      for (const id of ids) await movePriceQuietly(id, 960n); // every bottle 96%: no weighting reaches 90%
+      await correctDrift(env.ctx, { type: 'system', name: 'reprice' });
+      expect(await packRow(packId)).toMatchObject({ status: 'paused', pausedBy: 'rebalance' });
+      expect(env.alerts.map((a) => a.code).sort()).toEqual(['pack_auto_paused', 'pack_ev_drift']);
+      expect(env.alerts.find((a) => a.code === 'pack_ev_drift')!.message).toMatch(/now paused/);
+    });
+
+    it('a paused or admin-paused pack is not measured', async () => {
+      const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+      await pausePack(env.ctx, env.admin, packId, 'stock count');
+      await movePriceQuietly(ids[3]!, 1900n);
+      expect(await findDriftedPacks(env.ctx)).toEqual([]);
+    });
   });
 
   const evenPool = Array.from({ length: 24 }, (_, i) => BigInt(600 + i * 25));

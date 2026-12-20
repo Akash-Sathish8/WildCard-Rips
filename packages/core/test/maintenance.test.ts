@@ -18,7 +18,7 @@ async function pullRow(id: string) {
 describe('pool snapshots', () => {
   it('a pull keeps its pool once in pool_snapshots, shared by every pull of the same pool', async () => {
     const user = await createUser(env, 10_000n);
-    const items = await createItems(env, [500n, 900n, 3000n]);
+    const items = await createItems(env, [500n, 900n, 1200n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
     const a = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
     const b = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
@@ -34,7 +34,7 @@ describe('pool snapshots', () => {
   it('compacting an old inline pull moves its pool and changes nothing the player or the proof sees', async () => {
     const user = await createUser(env, 10_000n);
     const items = await createItems(env, [500n, 900n, 3000n, 4000n]);
-    const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: i + 1 })), { priceCents: 1000n });
+    const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: i + 1 })), { priceCents: 3000n });
     const { pullId } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
     const before = await getPullView(env.ctx, pullId, user);
     // As a pull from before pool_snapshots: pool inline, no hash.

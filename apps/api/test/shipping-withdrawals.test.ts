@@ -45,10 +45,10 @@ const admin = { type: 'system', name: 'test' } as const;
 
 let closed: FastifyInstance; // withdrawals switched off (the default)
 let open: FastifyInstance; // withdrawals switched on
-let cheapPack: string; // every bottle under $100: $9.99 shipping
-let dearPack: string; // every bottle over $100: still $9.99 to ship
+let cheapPack: string; // $25, every bottle $15 to $30 (under $100): $9.99 shipping
+let dearPack: string; // $200, every bottle over $100: still $9.99 to ship
 
-async function makePack(slug: string, values: number[]): Promise<string> {
+async function makePack(slug: string, values: number[], priceCents = 2500n): Promise<string> {
   const ids: string[] = [];
   for (const [i, guide] of values.entries()) {
     const { item } = await intakeItem(ctx, admin, {
@@ -64,8 +64,8 @@ async function makePack(slug: string, values: number[]): Promise<string> {
     ids.push(item.id);
   }
   const pack = await createPack(ctx, admin, {
-    slug, name: slug, categoryId: 'fragrances', tier: 'starter', priceCents: 2500n,
-    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 10_000_000,
+    slug, name: slug, categoryId: 'fragrances', tier: 'starter', priceCents,
+    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999,
   });
   await addToPool(ctx, admin, pack.id, ids.map((itemId) => ({ itemId, weight: 1 })));
   await activatePack(ctx, admin, pack.id);
@@ -124,8 +124,9 @@ beforeAll(async () => {
   };
   closed = await buildApp(base);
   open = await buildApp({ ...base, withdrawalsEnabled: true, payouts: testPayouts, kyc: testKyc });
-  cheapPack = await makePack('cheap', [4500, 5000, 6000, 7000, 8000, 9000]);
-  dearPack = await makePack('dear', [12000, 15000, 18000, 20000]);
+  // No pack may pay 100% or more, so these pay 86% and 81%.
+  cheapPack = await makePack('cheap', [1500, 1800, 2000, 2200, 2400, 3000]);
+  dearPack = await makePack('dear', [12000, 15000, 18000, 20000], 20_000n);
 });
 
 afterAll(async () => {
@@ -339,7 +340,7 @@ describe('Shipping', () => {
   it('charges $9.99 to ship even a bottle worth over $100: nothing ships free', async () => {
     const token = await signIn(closed);
     await completeProfile(closed, token);
-    await deposit(closed, token, 3499);
+    await deposit(closed, token, 20_999);
     const pullId = await buy(closed, token, dearPack);
     await setAddress(closed, token, 'NC', 'Sam Doe');
     const res = await ship(closed, token, pullId);

@@ -8,6 +8,13 @@ export interface EvEntry {
   fmvCents: Cents | null;
 }
 
+/**
+ * No pack may pay this much or more (bps of price), whatever its band says: at 100% the house has no
+ * edge. checkEvBand treats it as above the band, so the solver, activation, the EV guard and the
+ * purchase pre-check all refuse it.
+ */
+export const MAX_EV_BPS = 10_000;
+
 export interface EvBand {
   priceCents: Cents;
   targetEvBps: number;
@@ -47,7 +54,7 @@ export function checkEvBand(band: EvBand, entries: readonly EvEntry[]): EvCheck 
   // ratio = (weightedSum / totalWeight) / price, computed exactly before flooring.
   const bps = ratioBps(ev.weightedSum, ev.totalWeight * band.priceCents);
   if (bps < band.evBandLowBps) return { ok: false, reason: 'below_band', ratioBps: bps, evCents: ev.evCents, totalWeight };
-  if (bps > band.evBandHighBps) return { ok: false, reason: 'above_band', ratioBps: bps, evCents: ev.evCents, totalWeight };
+  if (bps > band.evBandHighBps || bps >= MAX_EV_BPS) return { ok: false, reason: 'above_band', ratioBps: bps, evCents: ev.evCents, totalWeight };
   return { ok: true, ratioBps: bps, evCents: ev.evCents, totalWeight };
 }
 

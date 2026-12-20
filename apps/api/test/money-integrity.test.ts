@@ -469,7 +469,7 @@ describe('Deleting an account with added funds left (Akash, 2026-12-16)', () => 
       attributes: { brand: 'Test House', name: `Rip first ${priceCents}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100, family: 'woody', discontinued: false, guideValueCents: '1000' },
       costBasisCents: 500n,
     });
-    const pack = await createPack(ctx, OPS, { slug: `rip-first-${randomUUID().slice(0, 8)}`, name: 'Rip first', categoryId: 'fragrances', tier: 'starter', priceCents, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 10_000_000 });
+    const pack = await createPack(ctx, OPS, { slug: `rip-first-${randomUUID().slice(0, 8)}`, name: 'Rip first', categoryId: 'fragrances', tier: 'starter', priceCents, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999 });
     await addToPool(ctx, OPS, pack.id, [{ itemId: item.id, weight: 1 }]);
     await activatePack(ctx, OPS, pack.id);
     return pack.id;

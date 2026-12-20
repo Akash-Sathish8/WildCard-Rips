@@ -292,10 +292,14 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 ### 5.1 A pack is priced wrong or pays too much
 - **Stop it now:** `ops pack:pause <slug> <reason>`.
 - **Fix:** `ops pack:price <slug> <usd> <reason>`, or `ops pack:ev <slug> <percent> <reason>` (±5 points
-  of the band). Both re-solve the odds. One product: `ops price:override <product_key> <usd> <reason>`,
-  then `ops rebalance`.
-- `pack_auto_paused`: the odds left their band, so the pack paused itself. `ops rebalance --dry-run`, then
-  `ops rebalance` (it puts the pack back on sale if the odds fit).
+  of the band). Both re-solve the odds. One product: `ops price:override <product_key> <usd> <reason>`
+  (re-solves every pack holding it; `ops rebalance` also puts back units the price feed had taken out).
+- `pack_auto_paused`: the odds couldn't be solved to the target (within 0.1 point) or left their band, so the
+  pack paused itself. `ops rebalance --dry-run`, then `ops rebalance` (it puts the pack back on sale if the odds fit).
+- `pack_ev_drift`: a live pack paid 0.5 points or more off its target. The 5-minute tick already re-solved it
+  (or paused it: the alert says which). Every price change re-solves, so something changed a price another
+  way: find it in the audit log and `price_quotes`.
+- No pack can pay 100% or more: creating one, activating one or ripping one is refused.
 - `reprice_held`, `reprice_aborted`, `daily_reprice_failed`, `rebalance_pack_failed`: prices weren't
   changed. Read the alert. Nothing is unsafe; packs stay on their old prices.
 

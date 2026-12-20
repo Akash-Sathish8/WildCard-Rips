@@ -1,0 +1,67 @@
+import { asc, eq } from 'drizzle-orm';
+import { schema } from '@rip/db';
+import type { Actor, CoreContext } from '../context';
+import { checkLevels, loadActivePool } from '../packs/pool';
+import { bandFor, VOLATILITY_LABEL, type Volatility } from '../packs/volatility';
+import { repriceAndRebalance, type RebalanceReport } from './rebalance';
+
+/**
+ * A live pack whose payout is this far (bps of price) from its target, at any level it offers, has
+ * drifted. Every price change re-solves its packs' odds (to within 10 bp), so drift means a value
+ * moved some other way: a hand edit, a path that forgot to re-solve. The EV guard alone would only
+ * pause it at the edge of its ±5% band, after weeks of paying the wrong edge.
+ */
+export const DRIFT_ALERT_BPS = 50;
+
+export interface PackDrift {
+  packId: string;
+  slug: string;
+  name: string;
+  level: Volatility;
+  targetBps: number;
+  ratioBps: number;
+}
+
+/** Every active pack's offered levels whose payout is DRIFT_ALERT_BPS or more off target. Read-only. */
+export async function findDriftedPacks(ctx: CoreContext): Promise<PackDrift[]> {
+  const packs = await ctx.db.select().from(schema.packs).where(eq(schema.packs.status, 'active')).orderBy(asc(schema.packs.slug));
+  const out: PackDrift[] = [];
+  for (const pack of packs) {
+    const pool = await loadActivePool(ctx.db, pack.id);
+    for (const { level, check } of checkLevels(pack, pool)) {
+      // Unpriced or empty: the EV guard pauses those at the next rip; nothing to measure here.
+      if (check.ratioBps === null) continue;
+      const targetBps = bandFor(pack, level).targetEvBps;
+      if (Math.abs(check.ratioBps - targetBps) >= DRIFT_ALERT_BPS) {
+        out.push({ packId: pack.id, slug: pack.slug, name: pack.name, level, targetBps, ratioBps: check.ratioBps });
+      }
+    }
+  }
+  return out;
+}
+
+const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+
+/**
+ * Find drifted packs, alert, and re-solve them on current prices (a pack that can't be re-solved is
+ * paused by the rebalance, which alerts again). Run by the 5-minute tick.
+ */
+export async function correctDrift(ctx: CoreContext, actor: Actor): Promise<{ drifted: PackDrift[]; report: RebalanceReport | null }> {
+  const drifted = await findDriftedPacks(ctx);
+  if (!drifted.length) return { drifted, report: null };
+  const packIds = [...new Set(drifted.map((d) => d.packId))];
+  const report = await repriceAndRebalance(ctx, actor, { feed: null, packIds });
+  const after = new Map(report.packs.map((p) => [p.packId, p]));
+  const lines = drifted.map((d) => {
+    const p = after.get(d.packId);
+    const fixed = p?.statusAfter === 'active' ? 're-solved' : `now ${p?.statusAfter ?? 'unknown'}${p?.note ? ` (${p.note})` : ''}`;
+    return `"${d.name}" (${d.slug}) ${VOLATILITY_LABEL[d.level]} paid ${pct(d.ratioBps)} against a ${pct(d.targetBps)} target: ${fixed}`;
+  });
+  await ctx.alerts.send({
+    severity: 'warning',
+    code: 'pack_ev_drift',
+    message: `${packIds.length === 1 ? 'A live pack' : `${packIds.length} live packs`} drifted ${DRIFT_ALERT_BPS / 100}% or more off their payout target, so a price moved without its odds being re-solved. ${lines.join('; ')}. Find what changed the price (audit log, price_quotes).`,
+    data: { drifted },
+  });
+  return { drifted, report };
+}

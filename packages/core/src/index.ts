@@ -35,6 +35,7 @@ export * from './pricing/pricing';
 export * from './pricing/feed';
 export * from './pricing/skuFeed';
 export * from './pricing/rebalance';
+export * from './pricing/drift';
 export * from './payments/deposits';
 export * from './payments/withdrawals';
 export * from './payments/reversals';

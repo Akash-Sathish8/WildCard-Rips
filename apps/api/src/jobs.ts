@@ -4,7 +4,9 @@
  *
  *  1. Rebalances any pack the EV guard or the rebalance paused (a pull of a top bottle can push a
  *     pack out of its band; this puts it back on sale within minutes).
- *  2. Once a day, after REPRICE_HOUR_UTC, reprices every bottle from PRICE_FEED (rounded up to the
+ *  2. Re-solves any live pack whose payout drifted 0.5% or more off its target, and alerts
+ *     (pack_ev_drift): every price change re-solves, so drift means one didn't.
+ *  3. Once a day, after REPRICE_HOUR_UTC, reprices every bottle from PRICE_FEED (rounded up to the
  *     dollar) and re-solves every pack's odds. A job_runs row is the lease: one run per day, never
  *     two at once, and a failed run is retried by the next tick.
  */
@@ -12,6 +14,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import {
   compactAllPullSnapshots,
+  correctDrift,
   csvFeed,
   pruneExpired,
   formatUsd,
@@ -19,6 +22,7 @@ import {
   skuFeed,
   type Actor,
   type CoreContext,
+  type PackDrift,
   type PriceFeed,
   type RebalanceReport,
 } from '@rip/core';
@@ -106,6 +110,7 @@ async function finishLease(ctx: CoreContext, id: string, status: 'succeeded' | '
 
 export interface TickResult {
   resumed: RebalanceReport;
+  drifted: PackDrift[];
   daily: { ran: boolean; report?: RebalanceReport; error?: string };
 }
 
@@ -117,11 +122,14 @@ export async function runTick(
   // 1. Packs the EV guard paused: re-solve on current prices and put them back on sale.
   const resumed = await repriceAndRebalance(ctx, ACTOR, { feed: null, onlyAutoPaused: true });
 
-  // 2. The daily reprice.
+  // 2. Live packs whose payout drifted off target: re-solved, and ops told.
+  const { drifted } = await correctDrift(ctx, ACTOR);
+
+  // 3. The daily reprice.
   const now = ctx.now();
-  if (now.getUTCHours() < config.repriceHourUtc) return { resumed, daily: { ran: false } };
+  if (now.getUTCHours() < config.repriceHourUtc) return { resumed, drifted, daily: { ran: false } };
   const lease = await takeLease(ctx, 'reprice', now.toISOString().slice(0, 10));
-  if (!lease) return { resumed, daily: { ran: false } };
+  if (!lease) return { resumed, drifted, daily: { ran: false } };
   try {
     // Prices must move with the supplier every day: no feed is never silent.
     if (!feed) await ctx.alerts.send({ severity: 'warning', code: 'prices_not_refreshed', message: 'No PRICE_FEED is set, so bottle prices were not refreshed today (odds were re-solved on current prices). Set it to the supplier feed: docs/fragrance-prices.md.' });
@@ -132,12 +140,12 @@ export async function runTick(
     const summary = summarize(report);
     if (summary.changed) await ctx.alerts.send({ severity: 'warning', code: 'daily_reprice', message: summary.text });
     await checkStoreCheck(ctx);
-    return { resumed, daily: { ran: true, report } };
+    return { resumed, drifted, daily: { ran: true, report } };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await finishLease(ctx, lease, 'failed', null, message);
     await ctx.alerts.send({ severity: 'critical', code: 'daily_reprice_failed', message: `The daily reprice failed (it retries every 5 minutes, up to ${MAX_ATTEMPTS} times a day): ${message}` });
-    return { resumed, daily: { ran: true, error: message } };
+    return { resumed, drifted, daily: { ran: true, error: message } };
   }
 }
 

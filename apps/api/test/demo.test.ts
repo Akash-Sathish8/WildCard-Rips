@@ -69,7 +69,7 @@ beforeAll(async () => {
   }
   const pack = await createPack(ctx, actor, {
     slug: 'demo-test', name: 'Demo Test Pack', categoryId: 'fragrances', tier: 'starter', priceCents: 500_000n,
-    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 1_000_000,
+    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999,
   });
   await addToPool(ctx, actor, pack.id, ids.map((itemId) => ({ itemId, weight: 1 })));
   await activatePack(ctx, actor, pack.id);
@@ -89,8 +89,8 @@ beforeAll(async () => {
     closedIds.push(item.id);
   }
   const closed = await createPack(ctx, actor, {
-    slug: 'closed-test', name: 'Closed Test Pack', categoryId: CLOSED, tier: 'starter', priceCents: 2_000n,
-    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 1_000_000,
+    slug: 'closed-test', name: 'Closed Test Pack', categoryId: CLOSED, tier: 'starter', priceCents: 6_000n,
+    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999,
   });
   await addToPool(ctx, actor, closed.id, closedIds.map((itemId) => ({ itemId, weight: 1 })));
   await activatePack(ctx, actor, closed.id);

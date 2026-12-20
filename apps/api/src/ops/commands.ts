@@ -741,7 +741,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (units.length === 0) throw new Error(`No items with product_key ${key} (run catalog:link first?)`);
       const actor = await adminActor();
       for (const u of units) await setPriceOverride(ctx, actor, u.id, cents, why.join(' '));
-      io.out(`${units.length} units of ${key} priced at ${usd(cents)}. Run "rebalance" to put them back in their packs.`);
+      io.out(`${units.length} units of ${key} priced at ${usd(cents)}; the packs holding them were re-solved. Run "rebalance" to put back units the price feed had taken out.`);
     },
 
     // A Plaid or Venmo withdrawal's money moved back from the player's Whop sub-account to ours by

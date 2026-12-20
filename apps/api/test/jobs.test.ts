@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { ensureSystemAccounts, type Alert, type CoreContext, type PriceFeed } from '@rip/core';
+import { activatePack, addToPool, checkEvBand, createPack, ensureSystemAccounts, intakeItem, loadActivePool, solveWeights, type Alert, type CoreContext, type PriceFeed } from '@rip/core';
 import { buildApp } from '../src/app';
 import { feedFromConfig, runTick, summarize } from '../src/jobs';
 import { fakePayments, headerGeoProvider } from '../src/providers';
@@ -81,6 +81,41 @@ describe('runTick', () => {
     ]);
     // With no feed, prices weren't refreshed: one alert per daily run, never silent.
     expect(alerts.filter((a) => a.code === 'prices_not_refreshed')).toHaveLength(2);
+  });
+
+  it('re-solves a live pack whose payout drifted off target, every tick, and tells ops', async () => {
+    const actor = { type: 'system', name: 'test' } as const;
+    const units: { id: string; fmv: bigint }[] = [];
+    for (const [i, guide] of [1200, 1800, 2400, 3600, 7000].entries()) {
+      const { item } = await intakeItem(ctx, actor, {
+        categoryId: 'fragrances',
+        title: `Drift House Scent ${i} EDP 100 ml`,
+        attributes: { brand: 'Drift House', name: `Scent ${i}`, concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100, family: 'woody', discontinued: false, guideValueCents: String(guide) },
+        costBasisCents: BigInt(guide) / 2n,
+      });
+      units.push({ id: item.id, fmv: item.fmvCents! });
+    }
+    const band = { priceCents: 2500n, targetEvBps: 9000, evBandLowBps: 8500, evBandHighBps: 9500 };
+    const solved = solveWeights(units.map((u) => u.fmv), band);
+    if (!solved.ok) throw new Error('fixture pool not solvable');
+    const pack = await createPack(ctx, actor, { slug: 'drift', name: 'Drift', categoryId: 'fragrances', tier: 'starter', ...band });
+    await addToPool(ctx, actor, pack.id, units.map((u, i) => ({ itemId: u.id, weight: solved.weights[i]! })));
+    await activatePack(ctx, actor, pack.id);
+
+    // A price moved without the odds being re-solved (straight in the database).
+    await handle.db.update(schema.items).set({ oracleFmvCents: units[3]!.fmv + 400n }).where(eq(schema.items.id, units[3]!.id));
+    const payout = async () => checkEvBand(band, await loadActivePool(handle.db, pack.id)).ratioBps!;
+    expect(await payout()).toBeGreaterThanOrEqual(9050);
+
+    clock.now = new Date('2026-11-20T12:30:00.000Z'); // before the daily reprice: only the tick's own checks run
+    const tick = await runTick(ctx, config, null);
+    expect(tick.daily.ran).toBe(false);
+    expect(tick.drifted.map((d) => d.slug)).toContain('drift');
+    expect(Math.abs((await payout()) - 9000)).toBeLessThanOrEqual(10);
+    expect(alerts.filter((a) => a.code === 'pack_ev_drift')).toHaveLength(1);
+
+    expect((await runTick(ctx, config, null)).drifted).toEqual([]);
+    expect(alerts.filter((a) => a.code === 'pack_ev_drift')).toHaveLength(1);
   });
 
   it('says when the store check stops, or one store stops being read, once it has run', async () => {

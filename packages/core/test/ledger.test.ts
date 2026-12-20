@@ -120,7 +120,7 @@ describe('ledger invariants under random activity (property-based)', () => {
         await resetData(env);
         const users = [await createUser(env), await createUser(env), await createUser(env)];
         const cheap = await createItems(env, [300n, 400n, 500n, 700n, 900n, 1200n, 2500n]);
-        const pricey = await createItems(env, [2000n, 3000n, 5000n, 8000n, 15000n]);
+        const pricey = await createItems(env, [2000n, 3000n, 5000n, 8000n, 12000n]);
         const packs = [
           await createActivePack(env, cheap.map((itemId, i) => ({ itemId, weight: 10 - i })), { priceCents: 800n }),
           await createActivePack(env, pricey.map((itemId, i) => ({ itemId, weight: 6 - i })), { priceCents: 5000n }),

@@ -123,7 +123,10 @@ export async function createItems(env: TestEnv, values: bigint[], cost = (v: big
   return ids;
 }
 
-/** An active pack with the given pool. Defaults to a wide EV band so the guard only trips on an empty pool. */
+/**
+ * An active pack with the given pool. Defaults to a wide EV band (0 to just under 100%, which no pack
+ * may reach) so the guard only trips on an empty pool or a pool paying 100% or more.
+ */
 export async function createActivePack(
   env: TestEnv,
   pool: PoolEntryWeights[],
@@ -137,7 +140,7 @@ export async function createActivePack(
     priceCents: opts.priceCents ?? 1000n,
     targetEvBps: opts.target ?? 9000,
     evBandLowBps: opts.low ?? 0,
-    evBandHighBps: opts.high ?? 1_000_000,
+    evBandHighBps: opts.high ?? 9_999,
   });
   await addToPool(env.ctx, env.admin, pack.id, pool);
   await activatePack(env.ctx, env.admin, pack.id);

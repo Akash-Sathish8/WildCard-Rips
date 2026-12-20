@@ -5,7 +5,8 @@ import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { getItem, toPluginItem } from '../inventory/items';
 import { ceilToDollar, maxCents, type Cents } from '../money';
-import { enforceEvBand, packsContainingItems } from '../packs/pool';
+import { packsContainingItems } from '../packs/pool';
+import { repriceAndRebalance } from './rebalance';
 
 export interface RefreshedPrice {
   itemId: string;
@@ -18,7 +19,7 @@ export interface RefreshedPrice {
 
 /**
  * Pull a fresh quote from the category oracle, enforce the category floor,
- * store it, and re-run the EV guard on any pack holding the item.
+ * store it, and re-solve the odds of any pack holding the item (so its payout stays on target).
  */
 export async function refreshItemPrice(ctx: CoreContext, itemId: string): Promise<RefreshedPrice> {
   const row = await getItem(ctx.db, itemId);
@@ -54,11 +55,22 @@ export async function refreshItemPrice(ctx: CoreContext, itemId: string): Promis
   });
 
   const packs = await packsContainingItems(ctx.db, [itemId]);
-  for (const packId of packs) await enforceEvBand(ctx, packId, 'price_refresh');
+  await resolveOdds(ctx, { type: 'system', name: 'price_refresh' }, packs);
   return { itemId, cents: effective, source, floorCents: floor, packsChecked: packs };
 }
 
-/** Manually set (or clear, with null) an item's FMV. A reason is mandatory and audited. */
+/**
+ * A value moved: re-solve these packs' odds on current prices, so the payout lands back on target
+ * (not merely somewhere in the ±5% band). A pack whose odds can't is paused, with an alert.
+ */
+async function resolveOdds(ctx: CoreContext, actor: Actor, packIds: string[]): Promise<void> {
+  if (packIds.length) await repriceAndRebalance(ctx, actor, { feed: null, packIds });
+}
+
+/**
+ * Manually set (or clear, with null) an item's FMV. A reason is mandatory and audited. Every pack
+ * holding the item has its odds re-solved for the new value.
+ */
 export async function setPriceOverride(
   ctx: CoreContext,
   actor: Actor,
@@ -97,7 +109,5 @@ export async function setPriceOverride(
       reason,
     });
   });
-  for (const packId of await packsContainingItems(ctx.db, [itemId])) {
-    await enforceEvBand(ctx, packId, 'price_override');
-  }
+  await resolveOdds(ctx, actor, await packsContainingItems(ctx.db, [itemId]));
 }

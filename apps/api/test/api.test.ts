@@ -44,7 +44,7 @@ beforeAll(async () => {
 
   const actor = { type: 'system', name: 'test' } as const;
   const ids: string[] = [];
-  const values = [1500, 1800, 2200, 2600, 4500, 9000];
+  const values = [800, 1000, 1200, 1300, 1500, 9000]; // pays 98.7% at $25: no pack may pay 100% or more
   for (const [i, guide] of values.entries()) {
     const { item } = await intakeItem(ctx, actor, {
       categoryId: 'fragrances',
@@ -59,7 +59,7 @@ beforeAll(async () => {
   }
   const pack = await createPack(ctx, actor, {
     slug: 'api-test', name: 'API Test Pack', categoryId: 'fragrances', tier: 'starter', priceCents: 2500n,
-    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 1_000_000,
+    targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999,
   });
   await addToPool(ctx, actor, pack.id, ids.map((itemId) => ({ itemId, weight: 1 })));
   await activatePack(ctx, actor, pack.id);

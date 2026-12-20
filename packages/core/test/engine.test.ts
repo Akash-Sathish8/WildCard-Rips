@@ -2,7 +2,12 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { rawAll, schema } from '@rip/db';
 import {
+  activatePack,
+  addToPool,
   categoryManifest,
+  checkEvBand,
+  createPack,
+  SOLVE_TOLERANCE_BPS,
   checkLedgerInvariants,
   enabledCategoriesFor,
   viewerFeatures,
@@ -52,7 +57,7 @@ async function expectLedgerClean() {
 describe('purchase', () => {
   it('debits the user, hands over a copy of the drawn item, records a verifiable pull', async () => {
     const user = await createUser(env, 5000n);
-    const items = await createItems(env, [500n, 900n, 3000n]);
+    const items = await createItems(env, [500n, 900n, 1200n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
 
     const { pullId, replayed } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC, expectedPriceCents: 1000n });
@@ -87,7 +92,7 @@ describe('purchase', () => {
 
   it('refuses when the odds changed since the client showed them', async () => {
     const user = await createUser(env, 5000n);
-    const items = await createItems(env, [500n, 900n, 3000n]);
+    const items = await createItems(env, [500n, 900n, 1200n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
     const shown = (await getPackDetail(env.ctx, packId, user)).volatilities.find((v) => v.id === 'classic')!.oddsVersion!;
     expect(shown).toMatch(/^[0-9a-f]{64}$/);
@@ -147,7 +152,7 @@ describe('purchase', () => {
   });
 
   it('concurrent buyers each get their own unit and the pool never shrinks', async () => {
-    const items = await createItems(env, [300n, 400n, 500n, 600n, 700n, 800n, 900n, 1000n, 1500n, 4000n]);
+    const items = await createItems(env, [300n, 400n, 500n, 600n, 700n, 800n, 900n, 1000n, 1500n, 3000n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
     const users = await Promise.all(Array.from({ length: 40 }, () => createUser(env, 2000n)));
 
@@ -195,7 +200,7 @@ describe('purchase', () => {
 describe('fairness', () => {
   it('every past pull re-verifies once the seed is rotated', async () => {
     const user = await createUser(env, 100_000n);
-    const items = await createItems(env, Array.from({ length: 12 }, (_, i) => BigInt(300 + i * 150)));
+    const items = await createItems(env, Array.from({ length: 12 }, (_, i) => BigInt(300 + i * 100)));
     const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: 1 + (i % 4) })), { priceCents: 1000n });
     const before = await getActiveSeed(env.ctx, user);
     await setClientSeed(env.ctx, user, 'my-lucky-seed');
@@ -275,7 +280,7 @@ describe('fairness', () => {
 });
 
 describe('expected-value guard', () => {
-  it('auto-pauses when a price move pushes EV out of band, and alerts', async () => {
+  it('a price move re-solves the odds back onto the target, and the pack stays on sale', async () => {
     const items = await createItems(env, [800n, 1000n]);
     const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n, target: 9000, low: 8500, high: 9500 });
     const [item] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, items[1]!));
@@ -283,12 +288,42 @@ describe('expected-value guard', () => {
     const refreshed = await refreshItemPrice(env.ctx, items[1]!);
     expect(refreshed.packsChecked).toEqual([packId]);
     const [pack] = await env.ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
+    expect(pack!.status).toBe('active');
+    const detail = await getPackDetail(env.ctx, packId, null);
+    expect(Math.abs(detail.evRatioBps - 9000)).toBeLessThanOrEqual(SOLVE_TOLERANCE_BPS);
+
+    const user = await createUser(env, 5000n);
+    await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+  });
+
+  it('pauses and alerts when a price move leaves odds that cannot reach the target', async () => {
+    const items = await createItems(env, [800n, 1000n]);
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n, target: 9000, low: 8500, high: 9500 });
+    const [item] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, items[0]!));
+    widgetPrices.set((item!.attributes as { sku: string }).sku, 2000n); // both now above the 95% top of the band
+    await refreshItemPrice(env.ctx, items[0]!);
+    const [pack] = await env.ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
     expect(pack!.status).toBe('paused');
-    expect(pack!.pausedReason).toMatch(/above_band/);
+    expect(pack!.pausedReason).toMatch(/infeasible/);
     expect(env.alerts.some((a) => a.code === 'pack_auto_paused')).toBe(true);
 
     const user = await createUser(env, 5000n);
     await expectCode(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC }), 'PACK_UNAVAILABLE');
+  });
+
+  it('never sells a pack paying 100% or more, whatever its band says', async () => {
+    await expectCode(
+      createPack(env.ctx, env.admin, { slug: 'over', name: 'Over', categoryId: 'widgets', tier: 'core', priceCents: 1000n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 10_000 }),
+      'VALIDATION',
+    );
+    // A pool that pays exactly 100% can't be put on sale.
+    const pack = await createPack(env.ctx, env.admin, { slug: 'even', name: 'Even', categoryId: 'widgets', tier: 'core', priceCents: 1000n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999 });
+    const items = await createItems(env, [1000n]);
+    await addToPool(env.ctx, env.admin, pack.id, [{ itemId: items[0]!, weight: 1 }]);
+    await expectCode(activatePack(env.ctx, env.admin, pack.id), 'INVALID_STATE');
+    // A legacy band past 100% (rows from before the rule) still refuses at the check itself.
+    expect(checkEvBand({ priceCents: 1000n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 }, [{ itemId: 'a', weight: 1, fmvCents: 1000n }])).toMatchObject({ ok: false, reason: 'above_band' });
+    expect(checkEvBand({ priceCents: 1000n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 20_000 }, [{ itemId: 'a', weight: 1, fmvCents: 999n }])).toMatchObject({ ok: true });
   });
 
   it('a pull leaves the pool and its EV as they were (drawn with replacement)', async () => {

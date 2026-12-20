@@ -71,13 +71,20 @@ async function resolveOdds(ctx: CoreContext, actor: Actor, packIds: string[]): P
  * Manually set (or clear, with null) an item's FMV. A reason is mandatory and audited. Every pack
  * holding the item has its odds re-solved for the new value.
  */
-export async function setPriceOverride(
-  ctx: CoreContext,
-  actor: Actor,
-  itemId: string,
-  cents: Cents | null,
-  reason: string,
-): Promise<void> {
+export async function setPriceOverride(ctx: CoreContext, actor: Actor, itemId: string, cents: Cents | null, reason: string): Promise<void> {
+  await setPriceOverrides(ctx, actor, [itemId], cents, reason);
+}
+
+/**
+ * The same price for several units (every unit of a product): all are set first, then their packs are
+ * re-solved once, so no pack is ever solved on half the new prices.
+ */
+export async function setPriceOverrides(ctx: CoreContext, actor: Actor, itemIds: readonly string[], cents: Cents | null, reason: string): Promise<void> {
+  for (const itemId of itemIds) await overrideOne(ctx, actor, itemId, cents, reason);
+  await resolveOdds(ctx, actor, await packsContainingItems(ctx.db, [...itemIds]));
+}
+
+async function overrideOne(ctx: CoreContext, actor: Actor, itemId: string, cents: Cents | null, reason: string): Promise<void> {
   if (!reason.trim()) throw new DomainError('VALIDATION', 'A reason is required for a price override');
   if (cents !== null && cents < 0n) throw new DomainError('VALIDATION', 'Price cannot be negative');
   await inTransaction(ctx.db, async (tx) => {
@@ -109,5 +116,4 @@ export async function setPriceOverride(
       reason,
     });
   });
-  await resolveOdds(ctx, actor, await packsContainingItems(ctx.db, [itemId]));
 }

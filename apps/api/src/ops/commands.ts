@@ -117,7 +117,6 @@ import {
   markShipmentDelivered,
   markShipmentShipped,
   markWithdrawalPaid,
-  activatePack,
   categoryFlag,
   FEATURE_DEFAULTS,
   pausePack,
@@ -138,7 +137,7 @@ import { accountOf, fakePayouts, manualPayouts, moneyInSubAccount, PAYOUTS_FLAG,
 import { watchSentPayouts } from '../payout-watch';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopPayments, whopPayouts } from '../whop';
 import { creditMissedDeposits, creditPaymentByHand } from '../deposit-watch';
-import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, restoreDeposit, setPriceOverride } from '@rip/core';
+import { compactAllPullSnapshots, parseFeedCsv, parseSkuFeed, parseUsd, pruneExpired, repriceAndRebalance, buyOutPull, restoreDeposit, resumePack, setPriceOverrides } from '@rip/core';
 import { loadCatalogs, productKeysBySku, productKeysByTitle } from '../catalog';
 import { loadPhotos, pruneCatalogPacks, restockCatalogPacks, stockCatalogPacks } from '../stock';
 import { summarize } from '../jobs';
@@ -740,7 +739,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       const units = await db.select({ id: schema.items.id }).from(schema.items).where(eq(schema.items.productKey, key!));
       if (units.length === 0) throw new Error(`No items with product_key ${key} (run catalog:link first?)`);
       const actor = await adminActor();
-      for (const u of units) await setPriceOverride(ctx, actor, u.id, cents, why.join(' '));
+      await setPriceOverrides(ctx, actor, units.map((u) => u.id), cents, why.join(' '));
       io.out(`${units.length} units of ${key} priced at ${usd(cents)}; the packs holding them were re-solved. Run "rebalance" to put back units the price feed had taken out.`);
     },
 
@@ -1057,10 +1056,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'pack:activate'(args) {
-      need(args, 1, 'pack:activate <slug>');
+      need(args, 1, 'pack:activate <slug>  (re-solves its odds on today\'s prices first)');
       const [p] = await db.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, args[0]!));
       if (!p) throw new Error(`No pack ${args[0]}`);
-      const pack = await activatePack(ctx, await adminActor(), p.id);
+      const pack = await resumePack(ctx, await adminActor(), p.id);
       io.out(`${pack.slug} is ${pack.status}.`);
     },
   };

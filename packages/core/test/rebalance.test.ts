@@ -26,6 +26,8 @@ import {
   setPackEvTarget,
   setPackPrice,
   removeProductsFromPools,
+  resumePack,
+  setPriceOverrides,
   setPriceOverride,
   solveWeights,
   verifyPull,
@@ -412,6 +414,40 @@ describe('repriceAndRebalance', () => {
     const { packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
     const pack = await setPackEvTarget(env.ctx, env.admin, packId, 9800, 'test');
     expect(pack).toMatchObject({ targetEvBps: 9800, evBandLowBps: 9300, evBandHighBps: MAX_EV_BPS - 1 });
+  });
+
+  it('resuming an admin-paused pack re-solves its odds on today\'s prices before it goes back on sale', async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    await pausePack(env.ctx, env.admin, packId, 'stock count');
+    // The daily reprice skips an admin-paused pack: its prices move, its odds don't.
+    await env.ctx.db.update(schema.items).set({ oracleFmvCents: 1700n }).where(eq(schema.items.id, ids[3]!));
+    expect((await ratio(packId)).ratioBps! - 9000).toBeGreaterThanOrEqual(DRIFT_ALERT_BPS);
+    const pack = await resumePack(env.ctx, env.admin, packId);
+    expect(pack.status).toBe('active');
+    expect(Math.abs((await ratio(packId)).ratioBps! - 9000)).toBeLessThanOrEqual(SOLVE_TOLERANCE_BPS);
+    // Can't reach the target: refused, still paused.
+    await pausePack(env.ctx, env.admin, packId, 'again');
+    for (const id of ids) await env.ctx.db.update(schema.items).set({ oracleFmvCents: 960n }).where(eq(schema.items.id, id));
+    await expect(resumePack(env.ctx, env.admin, packId)).rejects.toThrow(/Still paused/);
+    expect((await packRow(packId)).status).toBe('paused');
+  });
+
+  it('a hand price brings back a bottle the feed left unpriced, never one the store says is sold out', async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }, { k3: { inStock: false } }) });
+    expect((await entryOf(packId, ids[3]!)).removedReason).toBe('out_of_stock');
+    await setPriceOverride(env.ctx, env.admin, ids[3]!, 1500n, 'Priced by hand');
+    expect((await entryOf(packId, ids[3]!)).status).toBe('removed');
+    await repriceAndRebalance(env.ctx, env.admin, { feed: null });
+    expect((await entryOf(packId, ids[3]!)).status).toBe('removed');
+  });
+
+  it('prices every unit of a product before re-solving their pack once', async () => {
+    const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    await setPriceOverrides(env.ctx, env.admin, [ids[2]!, ids[3]!], 1300n, 'Priced by hand');
+    const solves = await env.ctx.db.select().from(schema.auditLog).where(and(eq(schema.auditLog.action, 'pack.rebalanced'), eq(schema.auditLog.entityId, packId)));
+    expect(solves).toHaveLength(1);
+    expect(Math.abs((await ratio(packId)).ratioBps! - 9000)).toBeLessThanOrEqual(SOLVE_TOLERANCE_BPS);
   });
 
   describe('drift', () => {

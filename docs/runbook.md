@@ -63,7 +63,7 @@ Every change applies on the next request, with no deploy and no restart.
 
 - One player: `ops user:hold <email> <reason>`, which stops their withdrawals, payouts, shipments and charges. Undo: `ops user:release <email>`.
   Worse: `ops user:block <email> <reason>`, which also ends their sessions. Undo: `ops user:unblock <email>`.
-- One pack: `ops pack:pause <slug> <reason>`. Undo: `ops pack:activate <slug>` (refused if its odds are out of band).
+- One pack: `ops pack:pause <slug> <reason>`. Undo: `ops pack:activate <slug>` (re-solves its odds on today's prices first; refused, and left paused, if they can't reach the target).
 - One category: `ops flag:set category:<id> '*' off`. Undo: `on`.
 - Deposits for everyone: `ops flag:set deposits US off`. Undo: `ops flag:set deposits US on`.
 - Rips for everyone: `ops flag:set packs US off`. Undo: `US on`.

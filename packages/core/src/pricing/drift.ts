@@ -54,7 +54,9 @@ export async function correctDrift(ctx: CoreContext, actor: Actor): Promise<{ dr
   const after = new Map(report.packs.map((p) => [p.packId, p]));
   const lines = drifted.map((d) => {
     const p = after.get(d.packId);
-    const fixed = p?.statusAfter === 'active' ? 're-solved' : `now ${p?.statusAfter ?? 'unknown'}${p?.note ? ` (${p.note})` : ''}`;
+    // A Steady or Wild level that can't reach its target is withdrawn (not offered) rather than pausing the pack.
+    const fixed =
+      p?.statusAfter !== 'active' ? `now ${p?.statusAfter ?? 'unknown'}${p?.note ? ` (${p.note})` : ''}` : p.levelsBps[d.level] === null ? `${VOLATILITY_LABEL[d.level]} withdrawn (its odds can't reach the target)` : 're-solved';
     return `"${d.name}" (${d.slug}) ${VOLATILITY_LABEL[d.level]} paid ${pct(d.ratioBps)} against a ${pct(d.targetBps)} target: ${fixed}`;
   });
   await ctx.alerts.send({

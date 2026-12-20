@@ -5,7 +5,8 @@ import { writeAudit } from '../audit';
 import { inTransaction, isUniqueViolation, type Actor, type Alert, type CoreContext } from '../context';
 import { ceilToDollar, formatUsd, type Cents } from '../money';
 import { checkEvBand } from '../packs/ev';
-import { activateLocked, loadActivePool, lockPack, type PackRow } from '../packs/pool';
+import { DomainError } from '../errors';
+import { activateLocked, activatePack, loadActivePool, lockPack, type PackRow } from '../packs/pool';
 import { toPluginItem } from '../inventory/items';
 import type { CategoryPlugin } from '../categories/plugin';
 import { solveWeights } from '../packs/solve';
@@ -232,6 +233,33 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
   return finish();
 }
 
+/**
+ * Put a paused pack back on sale with its odds re-solved on today's prices, in one step: the pause is
+ * handed to the rebalance, which re-solves and reactivates under the pack lock, so nobody rips the odds
+ * it was paused with (the daily reprice skips an admin-paused pack, so its prices may have moved). A
+ * draft is activated as it is. Refused, and left paused, when the odds can't reach the target.
+ */
+export async function resumePack(ctx: CoreContext, actor: Actor, packId: string): Promise<PackRow> {
+  const pack = await inTransaction(ctx.db, async (tx) => {
+    const p = await lockPack(tx, packId);
+    if (p.status !== 'paused' || AUTO_PAUSES.has(p.pausedBy ?? '')) return p;
+    const now = ctx.now();
+    await tx.update(schema.packs).set({ pausedBy: 'rebalance', pausedReason: 'Resuming: re-solving the odds', updatedAt: now }).where(eq(schema.packs.id, packId));
+    await writeAudit(tx, { actor, action: 'pack.resume_requested', entityType: 'pack', entityId: packId, before: { status: p.status, pausedBy: p.pausedBy, pausedReason: p.pausedReason } });
+    return p;
+  });
+  if (pack.status === 'draft') return activatePack(ctx, actor, packId);
+  if (pack.status === 'active') return pack;
+  if (pack.status !== 'paused') throw new DomainError('INVALID_STATE', `Pack is ${pack.status}`);
+  const report = await repriceAndRebalance(ctx, actor, { feed: null, packIds: [packId] });
+  const [after] = await ctx.db.select().from(schema.packs).where(eq(schema.packs.id, packId));
+  if (after!.status !== 'active') {
+    const note = report.packs[0]?.note ?? after!.pausedReason ?? '';
+    throw new DomainError('INVALID_STATE', `Still paused: its odds can't reach the target${note ? ` (${note})` : ''}`, { pausedReason: after!.pausedReason });
+  }
+  return after!;
+}
+
 function emptyPackReport(pack: PackRow, outcome: PackReport['outcome'], note?: string): PackReport {
   return {
     packId: pack.id,
@@ -348,8 +376,9 @@ async function rebalancePack(
     // Where this bottle should be: in the pack, or out for a reason.
     let want: 'active' | JobRemovalReason;
     if (!feed) {
-      // No feed: keep everything as it is, except a bottle someone has priced by hand comes back.
-      want = c.entryStatus === 'active' ? 'active' : c.overrideCents !== null ? 'active' : (c.removedReason as JobRemovalReason);
+      // No feed: keep everything as it is, except a bottle someone has priced by hand comes back
+      // (one the store says is sold out stays out until a feed says it's back).
+      want = c.entryStatus === 'active' ? 'active' : c.overrideCents !== null && c.removedReason !== 'out_of_stock' ? 'active' : (c.removedReason as JobRemovalReason);
     } else if (quote?.inStock === false) want = 'out_of_stock';
     else if (c.overrideCents !== null) want = 'active';
     else if (!quote) want = 'unpriced';

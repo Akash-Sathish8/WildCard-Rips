@@ -382,9 +382,9 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 - [ ] `npx -y wrangler@4.156.0 whoami` and `kv key get mode` work on this Mac (they didn't on 2026-12-19 until the npx cache was cleared).
 - [ ] Docker Desktop starts, and `gh auth status` works (the deploy scripts need both).
 - [ ] An alert text reaches the phone (trigger one, or check `ALERT_SMS_EMAIL`).
-- [ ] An outside uptime check (H4): a free monitor (UptimeRobot, Better Stack) on
-  `https://api.ripwildcard.com/health/ready` every 5 minutes, alerting the phone. It's the only thing that
-  notices if Cloudflare's cron itself stops. Needs an account: Akash signs up.
+- [x] An outside uptime check (H4, 2026-12-20): UptimeRobot (free, ripswildcard@gmail.com) on
+  `https://api.ripwildcard.com/health/ready` every 5 minutes, alerting by email and the UptimeRobot app
+  (SMS off: the free plan has 25 credits). Drilled with a monitor on a 404 path: the alert email arrived.
 - [ ] Practise once, with Akash there: `flag:set` and undo, `payouts '*' off` and `on`, `pack:pause` and undo,
   `readonly` and `open` (and a `flag:list` while it's `readonly`).
 - [ ] `ops db:verify` checks out; `ops flag:list` shows `deposits US on`, `packs US on`.
@@ -407,6 +407,5 @@ hung-API restart, the DOWN alarm through Cloudflare. **Not proven live** until e
 Still open:
 - Alert texts and the API's own alert emails go only through Resend (the DOWN alarm alone has a second way).
   Resend is on Pro (2026-12-20), so a busy day no longer runs out of emails.
-- Nothing outside Cloudflare checks the site (H4): if the cron itself stops, nobody hears. A free uptime
-  monitor that texts the phone needs an account (section 7).
+- UptimeRobot checks from outside every 5 minutes (H4); it alerts by email and its app, not by text.
 - A hung container whose `/health` still answers isn't restarted: redeploy `main` (3.1).

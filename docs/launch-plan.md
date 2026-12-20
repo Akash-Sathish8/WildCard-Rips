@@ -99,10 +99,10 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   (D8). *Done when* stopping the API in a drill sends an SMS within 2 minutes.
 - [ ] **H5 (P1) Rotate the livecheck password** (printed by accident on 2026-12-15). *Done when*
   `~/.config/wildcard/livecheck.txt` has the new one and the web deploy's live sign-ins pass.
-- [ ] **H6 (P0) Robby retries Plaid: $10 or more.** The fix for "Metadata is not supported on this
+- [x] **H6 (P0) Robby retries Plaid: $10 or more.** *(Checked 2026-12-20: `wdrl_930wPqwfbPxu6`, $11, Whop `completed` 2026-12-16.)* The fix for "Metadata is not supported on this
   payout" is live (d98d64d) but unproven. *Done when* the Whop payout id and status are checked
   (Claude does that).
-- [ ] **H7 (P0) One real $10 Apple Pay deposit on an iPhone** (D17). Also open the pay sheet in
+- [x] **H7 (P0) One real $10 Apple Pay deposit on an iPhone** (D17). *(Checked 2026-12-20: three live Apple Pay deposits, Dec 10, 11 and 19 (`pay_3fwPlUobxMSOX6`), all paid on Whop and credited.)* Also open the pay sheet in
   Safari to settle the Dec 14 Apple Pay scare (that screenshot was Chrome). *Done when* the Whop
   payment id is checked and the deposit is credited.
 - [ ] **H8 (P0) One real $10 Venmo withdrawal** (D12). *Done when* the Whop transfer and payout ids

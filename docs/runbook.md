@@ -25,10 +25,10 @@ When this disagrees with the code, the code wins: fix this file in the same chan
    themselves once it's `on` again). One person: `user:hold`.
 5. **A switch turned off for the whole US tells players "Paused for a few minutes. Your balance is safe."**
    A state's own row still says "Not available in your state yet." Post a short status note too (section 6).
-6. **Alert emails, alert texts and sign-in codes all go through one Resend account.** On the free plan
-   (100 emails a day) they all stop together. Only the DOWN alarm has a second way out: when Resend refuses
-   it, Cloudflare's own email sends it to the alert inbox (not as a text). Upgrade to Pro before the post
-   (section 7).
+6. **Alert emails, alert texts and sign-in codes all go through one Resend account.** It's on Pro since
+   2026-12-20 (no daily cap; 50,000 a month; 10 a second for the whole team, the API paces at 8). If Resend
+   is down they all stop together. Only the DOWN alarm has a second way out: when Resend refuses it,
+   Cloudflare's own email sends it to the alert inbox (not as a text).
 7. **`npx wrangler` broke on this Mac on 2026-12-19.** A half-installed npx cache entry left
    `sh: wrangler: command not found`. It was cleared and works again. If it comes back:
    `rm -rf ~/.npm/_npx/*` and run the command again. Check it the day before (section 7).
@@ -132,7 +132,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project
   `wildcard` → branch `production` (compute, connections).
 - **Whop:** dashboard → Payments; Balance; Payouts; Developer → Webhooks → `hook_OzLjoLrxp0hWT` (deliveries).
-- **Resend:** dashboard → Emails and Usage (is the daily quota used up?).
+- **Resend:** dashboard → Emails and Usage (Pro: 50,000 a month, no daily cap).
 - **Edge cache:** `curl -sD - -o /dev/null https://api.ripwildcard.com/packs -H 'origin: https://ripwildcard.com' | grep -i x-edge-cache`
   `HIT` means the edge copy was fresh, `STALE` means an old copy was served while it refreshes, `RESCUE`
   means the API is down and an old copy was served, `MISS` means it went to the API.
@@ -316,7 +316,7 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 
 ### 5.3 Sign-in
 - **Codes not arriving** (`EMAIL_UNAVAILABLE`, players see "We couldn't send the email just now"): almost
-  always Resend's quota or limit. Upgrade the plan, or wait for the daily reset. Meanwhile, Apple and Google
+  always Resend's limit (10 a second) or an outage: dashboard → Emails, and status.resend.com. Meanwhile, Apple and Google
   sign-in still work: tell players to use them.
 - `WEB_SIGNIN_NOT_KEPT`: a browser dropped the session. If more follow from one browser, sign in on it and
   look at the cookie. In Instagram or TikTok: "Open in Safari".
@@ -376,7 +376,7 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 ## 7. Launch timeline (the post date isn't set yet)
 
 **T-24h**
-- [ ] Resend on Pro, then send yourself a sign-in code (the free plan stops codes and every alert at 100 emails a day).
+- [x] Resend on Pro (2026-12-20: no daily-quota header on a send any more). Send yourself a sign-in code.
 - [ ] Whop balance covers day-one withdrawals (suggested $1,000). Required actions are empty.
 - [ ] Neon: pin the production compute (no scale to zero) for launch week.
 - [ ] `npx -y wrangler@4.156.0 whoami` and `kv key get mode` work on this Mac (they didn't on 2026-12-19 until the npx cache was cleared).
@@ -406,7 +406,7 @@ hung-API restart, the DOWN alarm through Cloudflare. **Not proven live** until e
 
 Still open:
 - Alert texts and the API's own alert emails go only through Resend (the DOWN alarm alone has a second way).
-  Resend Pro the day before the post is the fix for the quota.
+  Resend is on Pro (2026-12-20), so a busy day no longer runs out of emails.
 - Nothing outside Cloudflare checks the site (H4): if the cron itself stops, nobody hears. A free uptime
   monitor that texts the phone needs an account (section 7).
 - A hung container whose `/health` still answers isn't restarted: redeploy `main` (3.1).

@@ -1054,3 +1054,10 @@ Every angle has been covered and then re-checked (iterations 1 to 26). What's le
   API b1c9c576 from 99adf06; sign-in passed on all four browsers after; a golf-ace link previews its own
   picture (200 image/jpeg, 40 KB, immutable), other pages og.png; health 200, 28 packs, no waiting
   withdrawals. The 6:05 PM job is installed on this Mac; Target still answered 435 at 12:30 ET.
+
+## 2026-12-20: E1 deployed
+
+- Checked first: cc83a72 (launch-day instant fixes) was already live (API 75b634b3 has the ALERT_MAIL binding).
+- E1 (the house edge can't drift) and its review fixes: API 565c5792 from ac04458, after CI passed. Health 200,
+  28 packs on sale; one tick later every live pool (32) still active, read read-only. Site and app 200
+  (app.ripwildcard.com redirects to ripwildcard.com, as since "One domain"); no errors in the live log.

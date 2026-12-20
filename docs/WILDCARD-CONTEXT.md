@@ -1,3 +1,6 @@
+> **A 2026-11-18 snapshot, kept for history. Much of it is out of date (payments, hosting, packs).**
+> **The current overview is [docs/WILDCARD.md](WILDCARD.md).**
+
 # WildCard: full context
 
 Everything known about WildCard as of **2026-11-18**: the company, product, market, money, legal risk,

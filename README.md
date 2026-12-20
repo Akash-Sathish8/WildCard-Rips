@@ -1,18 +1,28 @@
-# rip-platform (working name)
+# Wildcard (rip-platform)
 
-Digital pack rips backed by real, vaulted fragrances. Buy a pack, rip it, get
-a real bottle: vault it, sell it back at a decaying share of fair market value,
-or ship it. Colognes first; categories are plug-ins.
+Digital packs that each open to one real product: fragrances, makeup, wallets, tech, golf and LEGO.
+Rip a pack, then sell the item back at a decaying share of its value, keep it, or ship it. Live at
+https://ripwildcard.com. Money moves through Whop (deposits, payouts, ID checks); the database is
+Postgres on Neon; the API and web run on Cloudflare.
 
-- `apps/web`: the web app (Vite + React), ripwildcard.com. A screen-for-screen port of the iOS app; launches first
-- `apps/ios`: SwiftUI iOS app
+- What Wildcard is, today: [`docs/WILDCARD.md`](docs/WILDCARD.md)
+- What to do when something breaks: [`docs/runbook.md`](docs/runbook.md)
+- Rules for changing this repo (deploys, money paths): [`CLAUDE.md`](CLAUDE.md)
+
+Layout:
+
+- `apps/web`: the web app (Vite + React), ripwildcard.com. The product; iOS follows it
+- `apps/ios`: SwiftUI iOS app (TestFlight only)
 - `apps/api`: Fastify API server. The contract is [`docs/api-contract.md`](docs/api-contract.md)
 - `packages/fairness`: the provably-fair draw steps and a WebCrypto verifier (browsers and Node)
-- `packages/core`: ledger, pack engine, fairness, buyback, compliance (no category code)
-- `packages/categories/fragrances`: the fragrance (cologne) plug-in; `_template` to start a new one ([guide](packages/categories/README.md))
+- `packages/core`: ledger, pack engine, fairness, buyback, compliance, payments, shipping (no category code)
+- `packages/categories/*`: one plug-in per category (`fragrances`, `makeup`, `bags` with wallets, `retail` with tech, golf and LEGO, `gold`); `_template` to start a new one ([guide](packages/categories/README.md))
 - `packages/db`: Drizzle schema (Postgres), migrations, the SQL ledger guards, and the runtime (postgres.js, transactions with row locks and retries)
 
 ## Setup (macOS)
+
+Needs Node 22+, pnpm 10 and Postgres 16 or newer (production runs 18 on Neon). Development uses fake
+payments (`PAYMENTS_PROVIDER=fake`), so no Whop keys are needed.
 
 ```sh
 npm i -g pnpm@10 --prefix ~/.local     # corepack can't write /usr/local here; ~/.local/bin is on PATH
@@ -37,9 +47,11 @@ PACK=$(curl -s $API/packs -H "$R" | jq -r '.packs[0].id')
 curl -s -XPOST $API/packs/$PACK/purchase -H "$R" -H "authorization: Bearer $TOKEN" -H "idempotency-key: $(uuidgen)" -H 'content-type: application/json' -d '{}' | jq .pull.item
 ```
 
-The seed creates `demo@rip.local` with $1,000 and eight fragrance packs, For Him and For Her: Deuce $15,
-Jack $25, King $100 and Ace $500 ($250 For Her), at about 90% EV. Pack contents come from
-[`docs/fragrance-catalog.json`](docs/fragrance-catalog.json), shared with the iOS mock server.
+The seed creates `admin@rip.local`, `demo@rip.local` with $1,000 (fake money), and every installed
+category's catalog and packs, each solved to its payout target (85% to 90%). Fragrances are Deuce $15,
+Jack $25, King $100 and Ace $250, For Him and For Her; their contents come from
+[`docs/fragrance-catalog.json`](docs/fragrance-catalog.json), shared with the iOS mock server. The
+other catalogs are in `packages/categories/*/data`. Bags and Gold & Silver show "Not available yet".
 In development the login code comes back in the response (`devCode`), and location comes
 from the `X-Dev-Region` header (refused in production).
 
@@ -123,13 +135,15 @@ settles deposits instantly; `none` closes them; `whop` makes a Whop checkout per
 (`apps/api/src/whop.ts`): the web embeds it (`WhopCheckout.tsx`), iOS opens the hosted page in a web
 view (`HostedCheckout.swift`), and only Whop's signed `payment.succeeded` webhook
 (`POST /webhooks/whop`, `apps/api/src/whop-webhook.ts`) credits it, once, on the pre-tax subtotal.
-Refunds and disputes take the money back out. Deposits are $10 to $10,000. Needs `WHOP_API_KEY`,
+Refunds and disputes take the money back out. Deposits are $10 to $2,500. Needs `WHOP_API_KEY`,
 `WHOP_ACCOUNT_ID` and `WHOP_WEBHOOK_SECRET` (`WHOP_ENV=sandbox` against sandbox.whop.com).
 
-Withdrawals: `PAYOUTS_PROVIDER=whop` sends a Whop recipient payout to the bank the player saved in
-the app (`PUT /me/payout-account/bank`) as soon as they withdraw, after the ID check
-(`KYC_PROVIDER=manual`: ops record it with `ops user:kyc`) and the play-through rule. `manual`:
-ops pay by hand and record it with `ops wd:pay`.
+Withdrawals: `PAYOUTS_PROVIDER=whop` sends a Whop payout as soon as the player withdraws, after the ID
+check, the play-through rule and the clearing wait: to a bank typed in the app
+(`PUT /me/payout-account/bank`), or to a Plaid-linked bank or Venmo on the player's own Whop
+sub-account (`PAYOUT_LINKING`). `KYC_PROVIDER=whop` (production) runs Whop's hosted ID check;
+`manual` has ops record it with `ops user:kyc`. `PAYOUTS_PROVIDER=manual`: ops pay by hand and record
+it with `ops wd:pay`. Details: [`docs/WILDCARD.md`](docs/WILDCARD.md) section 3.
 
 ## iOS app (`apps/ios`)
 

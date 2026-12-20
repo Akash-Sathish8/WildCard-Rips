@@ -1,370 +1,353 @@
-# WildCard: everything in one place
+# Wildcard: the one-file overview
 
-As of 2026-11-16. Written from the repo (`~/rip-platform`, branch `feat/nmi-cards`), its docs, and the
-work of the last week. Where this file and an older doc disagree (README still mentions Railway, Coinflow
-as the live processor and $10,000 deposits), this file is newer.
-
----
-
-## 1. What WildCard is
-
-WildCard ("WildCard Rips") sells digital **packs** that each resolve to one real, authenticated
-**fragrance bottle**. Buy a pack, rip it open, and the bottle is yours. Then:
-
-- **Keep** it in your collection,
-- **Ship** it to a US address, or
-- **Sell it back** to WildCard for balance credit at a published, decaying rate.
-
-Colognes and perfumes first; product categories are plug-ins, so other collectibles can be added later.
-
-- **Customers:** US adults 18+. Launch is **invite-only**, **web first** (ripwildcard.com); the iOS app follows.
-- **Money:** customers add funds by card to a WildCard **balance**, spend it on packs, and can **withdraw cash**
-  to their own bank after an ID check, once deposited money has been played through.
-- **Odds:** fixed and disclosed by tier, about **90% expected value** per pull (a 10% house edge), and **provably fair**.
-- **Inventory:** bottles are **drop shipped** from suppliers. WildCard holds no stock and makes no "held in our vault" claims.
-
-### Company and people
-
-- Delaware C corporation, filed 2026-11-11 through Clerky.
-- Founders: Akash (engineering) and Robby. Anna is planned to get 3–5% equity (4-year vest, 1-year cliff).
-- Open company tasks: 83(b) elections (30-day hard deadline), EIN, NC foreign registration (~$250),
-  business bank account, D-U-N-S, Apple organization account, Delaware franchise tax every March 1
-  (use the assumed par value method).
-- Emails: `support@ripwildcard.com` (forwards to `ripswildcard@gmail.com`), alerts to `ripswildcard@gmail.com`.
-
-### Domains and surfaces
-
-| Surface | URL | Where it runs |
-|---|---|---|
-| Web app | https://ripwildcard.com | Cloudflare Worker static assets (`apps/web/deploy`) |
-| API | https://api.ripwildcard.com | Cloudflare Worker + Container (`apps/api/deploy`) |
-| Bottle photos | https://img.ripwildcard.com/bottles | Cloudflare R2 |
-| buywildcard.com | redirects to ripwildcard.com | Cloudflare redirect rule |
-| iOS app | App Store Connect "WildCard Rips" (id 6833111378), bundle `dev.akash.Rip` | TestFlight internal only |
+As of 2026-12-20. Written from the code on `main` (ac04458 plus docs commits), the live API, and
+`docs/decisions.md`, `docs/launch-plan.md`, `docs/runbook.md`, `docs/gaps.md`, `docs/loop-log.md`.
+When this file and the code disagree, the code wins: fix this file in the same change.
+`docs/WILDCARD-CONTEXT.md` is a 2026-11-18 snapshot kept for history.
 
 ---
 
-## 2. The product in detail
+## 1. What Wildcard is
 
-### Packs
+Wildcard ("Wildcard Rips") sells digital packs. Each pack opens to one real product, bought new from
+a retailer. After the reveal the player can:
 
-Eight packs are live, For Him and For Her, each priced for about 90% EV on shown bottle value.
+- **Sell it back** for balance at a published rate that only goes down over time,
+- **Keep** it in their collection, or
+- **Ship** it to a US address for $9.99.
 
-| Pack | Audience | Price | Bottles in pool | Bottle value range |
-|---|---|---|---|---|
-| Deuce | For him | $15 | 327 | $6.99 – $90.99 |
-| Jack | For him | $25 | 484 | $8.49 – $243.99 |
-| King | For him | $100 | 429 | $40.99 – $900.00 |
-| Ace | For him | $500 | 222 | $140.99 – $2,800.00 |
-| Deuce | For her | $15 | 420 | $5.99 – $90.99 |
-| Jack | For her | $25 | 420 | $8.99 – $259.99 |
-| King | For her | $100 | 360 | $40.99 – $679.99 |
-| Ace | For her | $250 | 216 | $140.99 – $868.99 |
+- **Where:** https://ripwildcard.com, a web app. The iOS app is TestFlight only (section 7).
+- **Who:** US adults 18+. Sign-up is open (`INVITE_ONLY=false`). Packs and deposits work only in
+  the US, and not in Washington.
+- **Money:** players add funds through Whop (card, Apple Pay, Google Pay) to a Wildcard balance, rip
+  packs with it, and withdraw to their own bank or Venmo after Whop's ID check.
+- **Odds:** fixed, published per pack, paying 85% to 90% of the pack price in expected value, and
+  provably fair.
+- **Stock:** nothing is held. A won item is bought from its store when the player asks to ship it.
+- **People:** founders Akash (engineering) and Robby.
 
-(From the production database, 2026-11-15.)
+**Real money to date** (all time, demo accounts excluded, 2026-12-20; `ops stats`): 4 players,
+10 deposits for $135.00, 33 packs opened for $525.00 GMV, 32 sold back for $437.90, 1 kept,
+0 shipments, 2 withdrawals paid for $23.90.
 
-- **Rarity tiers:** common, uncommon, rare, epic, legendary. Odds are shown **by tier**, not per bottle
-  (the Terms say the same).
-- **Fixed odds, drawn with replacement (built 2026-11-21):** a pull never removes a bottle from the pool.
-  The drawn pool entry stays active and the buyer gets a new unit of that bottle (its own `items` row,
-  booked in and out of inventory on the ledger), so odds and EV are the same on every pull until the
-  rebalance re-solves them. The proof names the pool's unit (`selectedItemId`). Bottles the feed marks
-  out of stock are pulled from their pack by the rebalance and put back once in stock. Pools emptied by
-  the old depleting draw are refilled with `ops pools:restore`, then `ops rebalance`.
-- **Odds version:** each level's odds carry an `oddsVersion` (sha256 of its sorted `itemId:weight`
-  lines). The apps send the one they showed; if the odds moved, the purchase is refused
-  (`409 ODDS_CHANGED`). Odds and seed are both locked before you pay. A seed rotate starts a fresh
-  client seed.
-- **No repeats (planned, not built):** the idea is that a pull landing on a bottle the user already owns
-  gets a second provably-fair step picking a different bottle of about the same value. Today a player
-  can pull the same bottle twice.
-- **EV band:** a pack's EV must sit between 85% and 95% when it's activated or repriced, and a margin
-  floor on real cost (cost + processor fee + expected shipping) is checked too. The band is the alarm,
-  not room to drift: every price change (feed, store check, override) re-solves the odds to within 0.1
-  point of the target, a solve further off fails and pauses the pack, the 5-minute tick re-solves any live
-  pack 0.5 points off and alerts `pack_ev_drift`, and no pack can pay 100% or more (2026-12-20).
-- **No adaptive odds:** odds never change per user or with behaviour.
-- **Shown value** is the bottle's retail list price where known, otherwise a market guide price. Retail
-  and cost live in `docs/catalog-prices.csv`. `python3 tools/catalog/prices.py apply` copies them into
-  the catalog and re-solves weights to 90% EV. Retail prices are still mostly unfilled (FragranceNet's
-  `retailPrice` is empty for most designer houses).
-- **Catalog:** `docs/fragrance-catalog.json`, ~1,500 bottles, shared with the iOS mock server.
+**Launch:** the site is live and taking real money. The creator launch post (planned for 2026-12-19)
+is delayed, with no new date. Open launch tasks: `docs/launch-plan.md` (Whop float H1, Venmo
+withdrawal H8, runbook rehearsal H9, Neon compute pin R6).
+
+---
+
+## 2. The product
+
+### Categories and packs
+
+Categories are plug-ins (`packages/categories/*`, registered in `apps/api/src/registry.ts`). Each
+category has four tiers: Deuce, Jack, King, Ace. Live on 2026-12-20: 28 packs in 6 categories,
+all on sale (`GET /packs`).
+
+| Category | Shelf | Deuce | Jack | King | Ace |
+|---|---|---|---|---|---|
+| Fragrances | For Him | $15 · 88.5% | $25 · 89.5% | $100 · 90% | $250 · 85% |
+| Fragrances | For Her | $15 · 88.5% | $25 · 89.5% | $100 · 90% | $250 · 85% |
+| Makeup | For Her | $15 · 88.5% | $25 · 89.5% | $50 · 90% | $100 · 85% |
+| Wallets | For Him | $75 · 90% | $150 · 90% | $300 · 87.5% | $600 · 85% |
+| Tech | Vault | $50 · 90% | $200 · 89% | $500 · 86% | $1,500 · 85% |
+| Golf | Vault | $50 · 87% | $150 · 88% | $500 · 86% | $2,000 · 85% |
+| LEGO | Vault | $25 · 89.5% | $75 · 90% | $250 · 88% | $750 · 85% |
+
+The percentage is the pack's payout target (expected value over price, Classic odds). Targets were
+cut on 2026-12-13 so each pack keeps about 4% after Whop's fees even if every win ships.
+Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
+
+- **Shelves:** For Him and For Her on the Packs tab; Tech, Golf and LEGO on the Vault tab (`vault` flag, on).
+- **Off:** Bags and Gold & Silver exist as plug-ins (`packages/categories/bags`, `gold`) but have
+  `rippable: false` and are switched off, so `/categories` does not list them.
+- **No fit items:** no product has to fit its winner. No foundations, concealers or skin-tone powders,
+  no golf gloves or iron sets (decision 2026-12-13). Makeup shows its shade; clubs are the stock spec.
+- **Value shown** is the store's regular price, rounded up to the dollar. A sale price is ignored.
+- **Tiers** are set by value against the pack price: under 0.5x common, under 1x uncommon, under 2x
+  rare, under 5x epic, 5x and up legendary (`packages/core/src/views/views.ts`).
+- Each pack shows its odds by tier and the chance of pulling at least its price
+  (`chanceAtLeastPricePpm`).
+- **Odds levels:** the API still serves three per pack (`packages/core/src/packs/volatility.ts`):
+  Steady (2 points under target, pulls near the price), Classic, and Wild (same target, more weight
+  on the top tiers). The web shows Classic only. Removing the other two is open (launch-plan E3).
+
+### Prices and stock
+
+- **Daily reprice** in the 5-minute jobs tick at 08:00 UTC (`REPRICE_HOUR_UTC`), from `PRICE_FEED`
+  when set. Products with no fresh price, sold out, or moved over 50% leave their pack and come back
+  once resolved (`pool_entries.removed_reason`). Manual pauses are never lifted by the job.
+- **Evening store check** (`tools/stock-check`, `docs/stock-check.md`): at 6:05 PM a launchd job on
+  the Mac reads price and stock for Tech, Golf, LEGO, Makeup and Wallets from Target, PGA TOUR
+  Superstore, Ulta, Sephora, Nordstrom and LEGO, then `ops reprice` applies it. A sold-out item leaves
+  its packs. The Mac must be awake. `store_check_stale` fires after two missed evenings.
+- **Fragrances** are not in the store check: FragranceNet blocks automated reads. Their prices come
+  mostly from the 2026-11-09 FragranceNet harvest (`docs/catalog-prices.csv`). No supplier feed yet.
+- **Sold out at ship time:** buy it from another store by hand. If it can't be had anywhere,
+  `ops ship:cancel` then `ops pull:buyout` pays 100% of its value at the reveal (runbook 5.2).
+
+### Odds can't drift (E1, live 2026-12-20)
+
+- Every price change re-solves the odds of every pack holding that product, to within 0.1 point of
+  the target (`SOLVE_TOLERANCE_BPS = 10`); a solve further off pauses the pack (`pack_auto_paused`).
+- No pack can pay 100% or more (`MAX_EV_BPS`, `packages/core/src/packs/ev.ts`). The 5-minute tick
+  re-solves any live pack 0.5 points off and alerts `pack_ev_drift`. Odds never change per player.
 
 ### Provable fairness
 
-- Commit–reveal: the server commits to a seed by publishing its hash. Each pull computes
-  `roll = BigInt(HMAC_SHA256(serverSeed, clientSeed:nonce)) mod totalWeight` over the pool sorted by item id.
-- The user can set their own client seed (`POST /fairness/client-seed`) and rotate the server seed
-  (`POST /fairness/rotate`), which reveals the old seed so every past pull can be re-run.
-- Verifiers: `packages/fairness` (WebCrypto, browsers and Node) and `FairnessVerifier.swift` (CryptoKit),
-  both pinned to node:crypto test vectors.
-- A pack row lock serializes pulls from a pack.
+- Commit-reveal: `roll = BigInt(HMAC_SHA256(serverSeed, clientSeed:nonce)) mod totalWeight` over the
+  pool sorted by item id (`packages/fairness/src/index.ts`). The server seed's hash is published first.
+- Players set their own client seed (`POST /fairness/client-seed`) and rotate the server seed
+  (`POST /fairness/rotate`), which reveals it so every past pull can be re-run. Verifiers:
+  `packages/fairness` (WebCrypto) and `FairnessVerifier.swift` (CryptoKit).
+- Draws are with replacement: a pull never removes a product from the pool.
+- Each level's odds carry an `oddsVersion` (sha256 of sorted `itemId:weight` lines). If the odds moved
+  since the app showed them, the purchase is refused (`409 ODDS_CHANGED`).
 
 ### Sell-back
 
-- Offer = value at pull × a decaying rate: **100% for 2 minutes, 90% until 24 hours, 80% after**
-  (`packages/core/src/buyback/policy.ts`). Offers may only decay.
-- Proceeds go to the balance. They count as played, so they can be withdrawn.
+- Offer = value at the reveal × a rate that decays: **100% for 2 minutes, 90% until 24 hours, 80%
+  after** (`packages/core/src/buyback/policy.ts`, every category). Offers may only go down.
+- Proceeds go to the balance and count as played, so they can be withdrawn.
 
 ### Shipping
 
-- US ground only. Fragrance can't fly, so Alaska, Hawaii and US territories are refused when shipping is requested.
-- **Free for bottles worth $100+, $9.99 below**, charged from the balance.
-- Ops fulfil by hand: `ops ship:list`, `ship:mark <id> <carrier> <tracking>`, `ship:delivered`,
-  `ship:cancel` (refunds the fee, bottle back to the collection).
-- **Open with counsel:** what happens when a kept bottle is out of stock or costs more at ship time
-  (substitute equal or higher value, or refund the shown value).
+- $9.99 on every shipment from the balance, whatever the item is worth (`SHIPPING_FEE_CENTS`).
+- Fragrance ships by ground only: Alaska, Hawaii and US territories are refused (`AIR_ONLY_REGIONS`).
+- Fulfilment is by hand. Each request emails ops the item, its store, item number and link
+  (`apps/api/src/buy-from.ts`). Ops buy it shipped to the player, then `ops ship:mark <id> <carrier>
+  <tracking>`, which emails the player. `SHIPMENTS_WAITING` fires after a day unsent, then daily.
+- **Not proven live:** no shipment has ever gone through (0 shipments; launch-plan F5).
 
 ### Accounts and sign-in
 
-- Email + password with a 6-digit emailed code, Google (web popup OIDC flow; iOS client), Sign in with Apple (iOS).
-- Web uses an httpOnly `__Host-rip_session` cookie (`X-Rip-Client: web`), 30 days. Cookie writes must carry an
-  allowed `Origin` (CSRF). iOS uses Bearer tokens.
-- Invite gate on the server for every client: `/auth/email/start` refuses an uninvited new email before
-  sending a code (`INVITE_REQUIRED`). Invites are managed with `ops invite:add|import|list|revoke`.
-  The waitlist from the site can be imported.
-- Forgot password: separate emailed code; a reset ends every other session.
-- Browse first (2026-11-25, Robby: "a user can't even see the boxes without signing up"): web and iOS open
-  on Packs for everyone. Shelves, pack pages, odds, volatility and Provable Odds need no account
-  (`GET /categories`, `/packs`, `/packs/:id` are public). The account gate (web
-  `features/auth/AccountGate.tsx`, iOS `App/AccountGate.swift`) asks for one only at Rip, Add funds and the
-  Collection/Wallet/Profile tabs: a sheet over the current page with account, then state + 18+ if missing,
-  then back on the same page. No tour in sign-up (How it works is in Profile). After the gate nothing is
-  bought by itself: a short balance opens Pay and rip; otherwise Rip pack is one more tap. The site's
-  CTAs open `ripwildcard.com/packs` and each pack card its own pack.
-- Sign-up: self-attested "I'm 18 or older and agree to the Terms". Legal name, DOB and home address are
-  collected at the first deposit (Akash, 2026-11-21; older accounts are asked at the ID check) and
-  confirmed by the ID check before the first withdrawal.
-- Usernames and public collections, with user reports and moderation (`ops reports`, `user:rename`,
-  `user:clear-username`, `user:block`, `user:unblock`).
-- Account deletion: `DELETE /me` needs a sign-in from the last 10 minutes. Deleting with a balance forfeits
-  it; the confirmation shows the exact balance, bottles and pending shipments, and the server answers 409
-  if those changed. Deleting revokes the Apple token. Late payments after deletion are refunded.
+- **Ways in:** email with a password and a 6-digit emailed code; Google (web popup or redirect, iOS
+  client); Sign in with Apple (iOS natively, web through Services ID `com.ripwildcard.web`).
+- **Limits:** 5 tries per code, 5 codes per 15 minutes per email. No lockout (Akash, 2026-12-17);
+  20 wrong codes on one email in a day raises `AUTH_CODE_GUESSING`. Password reset: an 8-digit code.
+- **Sessions:** web uses an httpOnly `__Host-rip_session` cookie (30 days); cookie writes must carry
+  an allowed `Origin`. iOS uses Bearer tokens.
+- **Browse first:** shelves, pack pages and odds need no account (`GET /categories`, `/packs`,
+  `/packs/:id` are public). The account gate (web `features/auth/AccountGate.tsx`, iOS
+  `App/AccountGate.swift`) asks only at Rip, Add funds and the Collection, Wallet and Profile tabs:
+  account, then state and 18+, then back to the same page.
+- **Identity details:** legal name, birthday and home address are asked at the first deposit
+  (`409 IDENTITY_DETAILS_REQUIRED`) and confirmed by the ID check before the first withdrawal.
+- **Terms:** `TERMS_VERSION = '2026-12-13'` (`apps/api/src/terms.ts`); a bump asks everyone again.
+- **Public collections:** usernames, with reports and moderation through ops.
+- **Deleting an account:** needs a sign-in from the last 10 minutes. Refused while unspent added funds
+  still buy a pack the player can open (`RIP_FIRST`) or while money is owed. $10 or more withdrawable
+  says withdraw first; under $10 is given up (Whop's payout minimum). Deleting revokes the Apple token.
+- The web worker never preloads or caches anything from the API (2026-12-13 Safari sign-out).
 
-### Compliance controls (all enforced on the server)
+### Controls enforced in code
 
-| Control | Rule |
-|---|---|
-| Invite-only | Only invited emails can sign up at launch |
-| Age | 18+, attested at sign-up; confirmed by the ID check before withdrawal |
-| Location | Device location and home address must be in an allowed state; **Washington is blocked**; states can be switched off per feature without a deploy (`blocked_regions`) |
-| Deposit limits | **$10 to $2,500** per deposit |
-| Identity before cash-out | ID check before the first withdrawal |
-| Play-through | Deposited money must be spent on packs before it can be withdrawn (`users.unplayed_deposit_cents`); sell-back proceeds can be withdrawn |
-| Withdrawal minimum | $10 |
-| Withdrawal review | A person approves every withdrawal; a rejection returns the money |
-| Payout destination | The verified customer's own account |
-| Audit | Double-entry ledger; audit log of ops actions |
+| Control | Rule | Where |
+|---|---|---|
+| Age | 18+ attested at sign-up; Whop's ID check before the first withdrawal | account gate, `apps/api/src/kyc.ts` |
+| Location | From Cloudflare's headers. `US-WA` blocked (`blocked_regions`). `packs` and `deposits` flags on for `US` only, so abroad gets "Wildcard is only available in the US." Withdrawals stay open everywhere | `packages/core/src/compliance/regions.ts` |
+| Switches | Any feature or category can be turned off per state or for everyone, without a deploy (`ops flag:set`) | `feature_flags` |
+| Per deposit | $10 to $2,500 | `MIN_DEPOSIT_CENTS`, `MAX_DEPOSIT_CENTS` in `packages/core/src/payments/deposits.ts` |
+| Play-through | Deposited money must be spent on packs before it can be withdrawn (`users.unplayed_deposit_cents`) | `packages/core/src/payments/withdrawals.ts` |
+| Clearing | Card money can be ripped at once but not withdrawn until Whop settles it (`settlement_time_at`, else 5 days, never over 14) | `apps/api/src/deposit-credit.ts`, `whop.ts` |
+| Payout destination | A replaced bank or Venmo waits 48 hours; every new destination emails the player | `PAYOUT_CHANGE_WAIT_MS` in `apps/api/src/routes.ts` |
+| Withdrawal minimum | $10 | `MIN_WITHDRAWAL_CENTS` |
+| Refunds and disputes | Reverse the deposit, hold the account; anything owed comes out of the next withdrawal first | `packages/core/src/payments/reversals.ts` |
+| Holds | `ops user:hold` stops a player's withdrawals, payouts, shipments and charges | `packages/core/src/accounts/holds.ts` |
+| Audit | Double-entry ledger with SQL guards; every ops action audited; the ledger re-checked daily (09:00 UTC) | `packages/db/migrations/0001_guards.sql`, `runDbVerifyTick` in `apps/api/src/jobs.ts` |
 
 ---
 
-## 3. Payments: the whole history
+## 3. Payments (Whop is the only rail)
 
-| Date | Processor | What happened |
-|---|---|---|
-| ≤ 2026-11-10 | Stripe | Built first. Dropped: Stripe's restricted list prohibits games of chance with a prize of value. |
-| 2026-11-12 | Coinflow | Hosted checkout + KYC + payouts built from their docs. Never ran: no merchant account (sales/underwriting stalled). |
-| 2026-11-15 | Whop | Embedded checkout + subaccount payouts built (commit `d1aa457`, branch `feat/whop-payments`). Whop **suspended** the account (`biz_nBo93Zj6DK3APi`) the same day, reclassifying it as `mystery_box_gambling_site`, right after the profile, Terms and Apple Pay domain were added. Appeal window ends 2026-12-15. |
-| 2026-11-15 | Coinflow again | Restored on `feat/coinflow-restore` (`b821249`). Underwriting packet written for their sales call. |
-| 2026-11-15 → now | **PayKings (NMI gateway)** | Launch path, so WildCard can go live before Coinflow underwrites. Card deposits through NMI; withdrawals paid by hand. Branch `feat/nmi-cards`. |
+Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/whop.ts`,
+`whop-webhook.ts`, `deposit-credit.ts`, `deposit-watch.ts`, `payouts.ts`, `payout-watch.ts`, `kyc.ts`.
 
-Mainstream processors (Stripe, Square, PayPal) restrict this category. PayKings places high-risk merchants
-with banks that accept it (~24h approval) and runs on NMI, which is known in advance.
+### Deposits
 
-### Current deposit flow (NMI)
+1. `POST /wallet/deposit` makes a deposit and a Whop checkout configuration for exactly that amount
+   (`metadata.deposit_id`). Methods: card, Apple Pay, Google Pay (`DEPOSIT_PAYMENT_METHODS`).
+2. The web embeds Whop's checkout in Add funds (`@whop/elements`). Apple Pay and Google Pay also have a
+   wallet button whose quote is signed with the amount and player (`/wallet/deposit/quote`,
+   `/wallet/deposits/:id/apple-pay`). iOS opens Whop's hosted page in a web view.
+3. Sales tax is on top: the player pays the amount plus their state's tax and is credited the amount
+   (`override_tax_type: 'exclusive'`, Akash 2026-12-11).
+4. Only Whop's signed `payment.succeeded` webhook (`POST /webhooks/whop`) credits, once.
+5. If the webhook never comes, the 5-minute tick credits it from Whop's payment list after 10 minutes
+   and alerts `DEPOSIT_CREDITED_WITHOUT_WEBHOOK` (`deposit-watch.ts`). A second payment for one deposit
+   is refunded (`DEPOSIT_PAID_TWICE`).
+6. Add funds starts at $100 preselected (decision 2026-12-16).
 
-1. `POST /wallet/deposit {amountCents}` (with `Idempotency-Key`) creates a pending deposit. The response
-   carries `cardForm` (NMI tokenization key + Collect.js URL). The first deposit answers
-   `409 IDENTITY_DETAILS_REQUIRED` (`details.missing`) until the legal name, birthday and home address are
-   saved; the Add funds sheet asks for them, then carries on with the same deposit.
-2. The web Add funds sheet loads NMI's **Collect.js** card fields (card number, expiry, CVV in NMI's iframes;
-   the card never touches our page). "Pay $X" tokenizes the card into a single-use token.
-3. `POST /wallet/deposits/:id/pay {paymentToken, cardholderName?, billingZip?}` charges it (`apps/api/src/nmi.ts`; the card form starts on the legal name and the home ZIP; a different typed name or ZIP wins, else the legal name and saved address):
-   - first asks NMI's Query API whether this deposit (order id = deposit id) already has a sale, so it never double-charges;
-   - then a `sale` on the Payment API, with payer name, address, IP, user id and deposit id;
-   - approved → the deposit is credited immediately; declined → 402 `PAYMENT_DECLINED`, deposit stays open for another card.
-4. NMI's webhook `POST /webhooks/nmi` (HMAC-signed) credits a sale whose answer was lost, refunds a second
-   sale for the same deposit (`DEPOSIT_PAID_TWICE`), and alerts on refunds of credited deposits
-   (`CREDITED_DEPOSIT_REFUNDED`) and chargebacks (`CHARGEBACK_OPENED`).
-5. A credit always equals the deposit amount exactly; a mismatch is never credited (`DEPOSIT_AMOUNT_MISMATCH`).
+**Proven live:** card deposits (10 credited); Apple Pay on the web (Dec 10, 11 and 19, latest
+`pay_3fwPlUobxMSOX6`, $15, Whop paid, credited); a Google Pay payment on 2026-12-12.
+**Not proven live:** refunds and disputes from Whop, the no-webhook credit, clearing (section 6).
 
-Refunds and chargebacks don't debit the balance automatically (the ledger forbids negative balances);
-ops block the user and debit by hand.
+### Withdrawals
 
-### Current withdrawal flow (manual)
+1. `GET /wallet/withdrawals/quote` shows Whop's fee first (about $2.50 + 1%, paid by the player).
+   `POST /wallet/withdrawals` then sends at once, after the checks: ID check, play-through, clearing,
+   the 48-hour destination wait, holds, $10 minimum.
+2. Standard transfer only, 1 to 5 business days (no Instant since 2026-12-15). The wallet shows
+   arrival as a range.
+3. Three destinations:
+   - **A bank typed in** (routing and account, `PUT /me/payout-account/bank`): a Whop recipient payout
+     from our Whop balance. The player has no Whop account.
+   - **A bank linked with Plaid** or **Venmo** (web only, `PAYOUT_LINKING=true`): saved on the player's
+     own Whop sub-account. Each withdrawal is a transfer to the sub-account, then a payout from it.
+     Whop refuses metadata on those payouts, so the withdrawal is named in the notes.
+4. Payouts are paid only from settled money in Whop's balance. With too little, the withdrawal waits
+   ("Payout in progress") and retries every tick. Keep a float in Whop.
+5. `payout-watch.ts` follows each payout to the bank: `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`,
+   `WITHDRAWAL_RETURNED` (money back in the balance), `WITHDRAWALS_LATE` (past Whop's window).
+   `WITHDRAWALS_NOT_PAID` tells ops when one is unpaid after 30 minutes, then every 6 hours.
+6. Stop switches: `ops flag:set payouts '*' off` (every payout, queued ones too),
+   `ops flag:set withdrawals '*' off` (new requests only).
 
-ID checks are their own provider (`KYC_PROVIDER`, `apps/api/src/kyc.ts`), separate from payouts
-(`PAYOUTS_PROVIDER`): `manual` (below), `coinflow` (SSN last four, then Coinflow's hosted ID + selfie
-page), `fake` (dev/test). Unset, it follows `PAYOUTS_PROVIDER`; another vendor is one more provider in
-`kyc.ts`. Production runs `manual` (no Coinflow keys yet). `GET /wallet` reports `kycMode`.
+**Proven live:** a typed-in bank payout (`wdrl_8JGiSO8ihpxWC`, $12.90, arrived; Whop recorded it
+2026-12-17); a Plaid sub-account payout (`wdrl_930wPqwfbPxu6`, $11, Whop `completed` 2026-12-16).
+**Not proven live:** a Venmo withdrawal (none has ever been made), a bounce, the launch-day ops fixes
+(section 6).
 
-1. Customer taps Withdraw → `POST /me/identity/session` → ops get a `KYC_REVIEW_REQUESTED` alert (max one per person per hour).
-2. Ops ask for a photo ID by email, compare with `ops user:identity <email>`, record `ops user:kyc <email> verified|rejected`.
-3. Customer requests a withdrawal (`POST /wallet/withdrawals`); money moves to pending withdrawals.
-4. Ops collect bank details by email, send the transfer from the company account, record
-   `ops wd:pay <id> <reference>`, or `ops wd:reject <id> <reason>` to return the money.
-5. Counsel still has to confirm paying users from the company account is fine.
+### ID checks (KYC)
 
-### Verified on staging (2026-11-16, NMI sandbox, test money only)
+`KYC_PROVIDER=whop`, live since 2026-12-10. Tapping Withdraw makes a Whop sub-account for the player
+(`external_id wildcard:<userId>`; they never sign in to Whop) and opens Whop's hosted check: ID,
+selfie, and SSN typed only on Whop's page. Whop's `identity_profile.updated` webhook, or the player
+coming back, records the result. A rejection stands. `KYC_ACTION_REQUIRED` tells ops when Whop needs
+more; `ops user:kyc-sync` re-reads it; `ops user:kyc <email> verified` overrides after a person has
+seen the ID. Robby's sub-account came from this check. A stranger's check end to end is still open
+in `docs/gaps.md`.
 
-- $25 deposit with test card 4111 1111 1111 1111: card fields loaded, charge approved, balance credited once.
-- Declined charge: reason shown, deposit stayed open.
-- NMI webhooks reached staging and passed signature checks (sale and refund).
-- Fixes found by that test: the API container never picked up deploys (the cron kept it alive; now each
-  deploy replaces it), the sandbox refuses sales carrying a customer email (left out on sandbox only), and
-  card fields were unreadable in dark mode (now white with dark text).
+### Payments history
 
-### What's left before real money
-
-- [ ] **PayKings application**, done by an owner. Handoff doc: https://claude.ai/artifact/EHWLLFfDeQFhhBHJSxsshX.
-  Disclose cash withdrawals. Get rates, reserve, release schedule and termination fee in writing.
-- [ ] Live NMI keys → production secrets `NMI_SECURITY_KEY`, `NMI_TOKENIZATION_KEY`, `NMI_WEBHOOK_SIGNING_KEY`
-  (and `NMI_GATEWAY_URL` + the CSP in `apps/web/public/_headers` if PayKings white-labels the gateway).
-- [ ] Live webhook to `https://api.ripwildcard.com/webhooks/nmi`: `transaction.sale.success`,
-  `transaction.refund.success`, `transaction.void.success`, `transaction.credit.success`, `chargeback.batch.complete`.
-- [ ] Redeploy production API and web from `feat/nmi-cards`; one small real deposit + refund to prove it.
-- [ ] Not built: Apple Pay / Google Pay through Collect.js, 3-D Secure (Gateway.js), NMI on iOS (iOS is still Coinflow).
-- [x] The legal name, birthday and home address are collected at the first deposit (2026-11-21), so NMI
-  gets the cardholder's name and address; older accounts are asked at the ID check.
+- Stripe (dropped by 2026-11-10: its rules bar games of chance), then Coinflow (never got a merchant
+  account), then Whop's first try (account suspended 2026-11-15 as `mystery_box_gambling_site`).
+- NMI through PayKings (card fields) and an Altitude USDC rail on Solana were built in November.
+- 2026-12-07: Whop approved Wildcard in writing for deposits and payouts. NMI, Coinflow and USDC were
+  deleted from the code (their tables and records stay). Real Whop deposits since 2026-12-10.
+- There is no backup rail. If Whop suspends the account: runbook 5.6.
 
 ---
 
 ## 4. Architecture
 
-pnpm + turbo monorepo, TypeScript everywhere except iOS.
+pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
 
 | Path | What |
 |---|---|
-| `apps/api` | Fastify API, drizzle ORM, Postgres. Contract: `docs/api-contract.md` |
-| `apps/api/deploy` | Cloudflare Worker that fronts the API Container; cron; passes env through |
-| `apps/web` | Vite + React SPA, a screen-for-screen port of iOS |
+| `apps/api` | Fastify 5 API, drizzle ORM, postgres.js. Routes in `src/routes.ts` and `src/auth.ts`; ops in `src/ops/` |
+| `apps/api/deploy` | Cloudflare Worker `wildcard-api` in front of one Container; cron, rate limits, edge cache, maintenance switch |
+| `apps/web` | Vite + React 19 SPA (react-router, TanStack Query, three.js for the reveal) |
+| `apps/web/deploy` | Worker `wildcard-app` (static assets, `public/_headers`, per-pack link previews from `og-images.json`); `redirect/` is `wildcard-redirect` for app. and www. |
 | `apps/ios` | SwiftUI, iOS 18+, Swift 6, XcodeGen; Metal shaders for the vault opening |
-| `packages/core` | Ledger, pack engine, fairness, buyback, compliance, payments, shipping (no category code) |
-| `packages/fairness` | Draw steps + WebCrypto verifier |
-| `packages/categories/fragrances` | The fragrance plug-in (`_template` to start another) |
-| `packages/db` | Drizzle schema + SQL migrations `0000`–`0009` (ledger guards in SQL) |
-| `tools/` | Catalog pricing, image upload, etc. |
+| `packages/core` | Ledger, packs and odds, fairness, sell-back, compliance, payments, shipping. No category code |
+| `packages/fairness` | Draw steps and the WebCrypto verifier |
+| `packages/db` | Drizzle schema, SQL migrations `0000`-`0009`, ledger guards in SQL, the runtime |
+| `packages/categories/*` | `fragrances`, `makeup`, `bags` (Bags and Wallets), `retail` (Tech, Golf, LEGO), `gold`, `_template` |
+| `tools/` | `deploy/`, `launch/`, `stock-check/`, `catalog/`, `images/`, `new-category.mjs` |
 
 ### Money rules
 
 - Integer cents as `bigint` everywhere; strings in JSON; no floats.
-- Every movement is a balanced double-entry transaction. Postgres enforces balance at commit, makes
+- Every movement is a balanced double-entry transaction. Postgres enforces balance at commit, keeps
   entries append-only, maintains cached balances, and refuses user overdrafts.
 - Every money-moving endpoint takes an `Idempotency-Key`.
 
-### Database tables
-
-users, auth identities, addresses, sessions, email login codes, invites, ledger accounts / transactions /
-entries, deposits, items, price quotes, packs, pool entries, fairness seeds, pulls, shipments, withdrawals,
-idempotency keys, audit log, blocked regions, feature flags, settings.
-
-### API routes
-
-- Auth: `/auth/email/start`, `/auth/email/verify`, `/auth/google`, `/auth/apple`, `/auth/apple/notifications`,
-  `/auth/password/reset/start|finish`, `/auth/logout`
-- Me: `GET|DELETE /me`, `/me/profile`, `/me/address`, `/me/eligibility`, `/me/username`, `/me/onboarding/complete`,
-  `/me/collection/visibility`, `/me/identity/session`, `/me/payout-account`, `/me/payout-account/link`
-- Packs and pulls: `/categories`, `/packs`, `/packs/:id`, `/packs/:id/purchase`, `/pulls`, `/pulls/:id`,
-  `/pulls/:id/sell`, `/pulls/:id/vault`, `/pulls/:id/ship-quote`, `/pulls/:id/ship`, `/vault`, `/shipments`
-- Wallet: `/wallet`, `/wallet/deposit`, `/wallet/deposits/:id`, `/wallet/deposits/:id/pay`, `/wallet/withdrawals`
-- Fairness: `/fairness/client-seed`, `/fairness/rotate`
-- Social: `/users/:username/collection`, `/users/:username/report`
-- Webhooks: `/webhooks/nmi`, `/webhooks/coinflow`
-- Health: `/health`, `/health/ready`
-
-### Ops CLI (`pnpm --filter @rip/api ops <command>`, with the env file for the target database loaded)
-
-`reports` · `user:rename|clear-username|block|unblock|identity|kyc` · `ship:list|mark|delivered|cancel` ·
-`wd:list|send|pay|reject` · `invite:add|import|list|revoke`. Ops actions need an admin user
-(`users.role = 'admin'`, `OPS_ACTOR_EMAIL`) and are audited.
-
 ### Hosting
 
-- **API:** Worker `wildcard-api` on api.ripwildcard.com in front of one Cloudflare Container (`standard-1`,
-  ½ vCPU, 4 GiB). One instance on purpose: rate limits live in memory. The Worker strips
-  client-sent IP/location headers, sets them from Cloudflare, and adds `ORIGIN_SECRET`. A 5-minute cron hits
-  `/health/ready`. Migrations run at boot under an advisory lock. Since 2026-11-16, a new deploy (or secret
-  change) replaces the running container automatically.
-- **Database:** Neon project `wildcard` (AWS us-east-1, Postgres 18), branch `production` (the
-  only one; staging was removed 2026-11-23). Session timeouts are sent in the startup `options` parameter (Neon drops plain ones).
-- **Email:** Resend, domain ripwildcard.com verified. Codes are emailed, never logged in production.
-- **Photos:** R2 at img.ripwildcard.com, content-addressed and cached a year. 1,457 of ~1,506 bottles have
-  photos, but only 2 are licensed; production skips unlicensed ones and shows drawn bottle art.
-- **Accounts:** everything lives in the **ripswildcard@gmail.com** Cloudflare account. Secrets live in
-  `~/.config/wildcard/` (prod.env, Apple key) on the build Mac and in Worker secrets, never in the repo.
-- **Code:** private GitHub repo `Akash-Sathish8/WildCard-Rips`, CI on Actions.
+- **API:** Worker `wildcard-api` on api.ripwildcard.com, in front of one Cloudflare Container
+  (`standard-3`: 2 vCPU, 8 GiB) behind a Durable Object. One instance. A 5-minute cron calls
+  `/internal/jobs/tick` (payouts, deposit and payout watches, shipments, the daily ledger check,
+  maintenance, pricing). The Worker sets IP and location from Cloudflare, adds `ORIGIN_SECRET`, limits per IP
+  (sign-in email 30/min, catalog 1,500/min, the rest 5,000/min; Whop's webhooks never), caches the
+  signed-out catalog at the edge (`x-edge-cache`), and answers a signed-out `/me` itself. A container
+  whose Node stops answering is restarted. KV `MODE` (`open`, `readonly`, `closed`, `frozen`) pauses
+  writes or the whole API without a deploy.
+- **Database:** Neon project `wildcard` (AWS us-east-1, Postgres 18), branch `production`, pooled
+  connection. READ COMMITTED with `FOR UPDATE` row locks, retried on serialization failures and
+  deadlocks. Migrations run at boot under an advisory lock. Backups are Neon's point-in-time restore
+  (7 days). Postgres since 2026-12-11; Cloudflare D1 before that (kept, untouched).
+- **Web:** Worker `wildcard-app` on ripwildcard.com. Terms, Privacy and Help are static pages of the
+  app (`/terms`, `/privacy`, `/support`). There is no separate marketing site (since 2026-12-10).
+- **Email:** Resend on Pro since 2026-12-20 (50,000 a month, no daily cap, 10/s; the API paces at
+  8/s). Sign-in codes, player emails and alerts share it. From `hello@ripwildcard.com`.
+- **Photos:** R2 at img.ripwildcard.com, content-addressed, cached a year.
+- **Code and CI:** GitHub `Akash-Sathish8/WildCard-Rips`. `main` is production; unmerged work lives in
+  `archive/*` branches. CI on GitHub Actions: lint, typecheck, tests (Postgres 16), and web e2e on
+  Chromium and WebKit. Green on main.
+- **Load test** (2026-12-19, soak copy `wildcard-api-soak`, 3x the expected peak): 366 requests/s,
+  0 errors, every endpoint p95 under 520 ms, ledger checks out (launch-plan R5).
 
-### Deploy commands
+### Deploys
 
-```sh
-# API (Docker Desktop running; its bin first on PATH)
-cd apps/api/deploy && npx -y wrangler@4.156.0 deploy
-# Web: builds with the MapKit token from ~/.config/wildcard/prod.env and deploys ripwildcard.com
-tools/deploy/web.sh
-# Payments on (NMI live keys): tools/launch/payments-on.sh
-# There is no separate site: Terms, Privacy and Help are apps/web/public/*.html (2026-12-10).
-```
+| | Last deploy | How |
+|---|---|---|
+| API | 2026-12-20 from ac04458 (E1), version 565c5792 | `tools/deploy/api.sh` |
+| Web | 2026-12-19 from 99adf06, version 79721d6e | `tools/deploy/web.sh` |
 
-### Environment state (2026-11-23)
-
-Production is the only environment (staging was removed 2026-11-23). Test with pretend money on a local
-API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI sandbox keys.
-
-- **Web:** ripwildcard.com live, browse without an account; sign-up (Apple, Google, email) at Rip or Add funds.
-- **API:** api.ripwildcard.com live. Deposits off (`PAYMENTS_PROVIDER=none`); payouts and ID checks manual.
-  Left before taking money: banking and the processor (NMI via PayKings live keys).
-- **Database:** migrated to 0013.
-- **Email:** real (Resend).
-- **Google sign-in, MapKit:** on.
-
----
-
-## 5. iOS app
-
-- SwiftUI, iOS 18+, Swift 6. Debug and the **Beta** (TestFlight) configuration run an in-memory **mock
-  server** with the same rules (real HMAC draws, cents, buyback decay). Release is live-only.
-- TestFlight: internal group "WildCard team"; latest build 1.0 (5), 2026-11-12. Robby's 1.0 feedback is
-  tracked in `TODO.md` (shipping, "Pay $X and open", haptics switch, retail prices, play-through rule).
-- Payments on iOS are still Coinflow's hosted checkout; it needs moving to NMI or whichever processor lands.
-- Blocks App Review: legal opinion (guidelines 5.3 / 3.1.1, state law), licensed photos, live payments,
-  KYC, authenticity receipt, App Store Connect privacy labels and review notes.
-- Apple: team `6LUH3937N2` (individual membership, to convert to an organization), Sign in with Apple key
-  `5T8SY7L7BF` (back up the .p8; Apple won't let you download it again).
+- Both refuse anything but a clean, pushed `main` whose CI passed (`tools/deploy/guard.sh`).
+- `api.sh` needs Docker Desktop and waits for `/health/ready`. Never `wrangler rollback` the API.
+- `web.sh` runs the pay check (Whop's and Google's real scripts in Chrome under `_headers`), signs in
+  on iPhone Safari, Mac Safari and Chrome before and after, and rolls the web back on a failed check.
+- After a money deploy, look: alert inbox, `ops wd:list`, the live pay sheet (CLAUDE.md rule 6).
 
 ---
 
-## 6. Marketing site (ripwildcard.com)
+## 5. Alerts and ops
 
-- Static pages (home, Terms, Privacy, 404) with a waitlist form backed by KV. Admin view at
-  `/admin/waitlist` (Basic Auth from the `ADMIN_PASSWORD` / `ADMIN_USERS` secrets; `?format=csv`).
-- Holo design (2026-11-17, commit a7158bd on `site/holo-landing`): card logo, Archivo wide + Inter, holo
-  gradient, separate phone (swipe packs, sticky join bar) and desktop (split hero, 4-up packs) layouts.
-  Pack tops/values come from `docs/fragrance-catalog.json`; sell-back copy from `buyback/policy.ts`.
-  Logo source: `brand/wildcard-kit-v1/01_Logo/PNG/Wildcard_Logo_Holo_2048.png`.
-- No bottle photos or example odds on the site any more (dev screenshots moved to `apps/site/img/raw/`).
-- Open: launch-day copy ("Request an invite",
-  "Sign in", drop "on iPhone"); operator name in the footer; a Refund policy page is drafted
-  (`docs/legal-drafts/refunds.html`) but not linked or deployed until counsel reviews them;
-  Terms need a withdrawals section.
+- **Alert inbox:** ripswildcard@gmail.com, subjects `[Wildcard critical]`, `[Wildcard warning]`,
+  `[Wildcard info]`. Critical alerts and money warnings are also texted (`ALERT_SMS_EMAIL`, at most
+  12 an hour). The DOWN alarm falls back to Cloudflare's own email when Resend refuses it.
+- **Outside check:** UptimeRobot on `https://api.ripwildcard.com/health/ready` every 5 minutes, by
+  email and its app (no SMS).
+- **Money:** every refused or unanswered Whop call (`whopErrorAlerts`); a Whop payment uncredited
+  after 10 minutes; `WITHDRAWALS_NOT_PAID` after 30; `DEPOSITS_DECLINING`, `DEPOSIT_REVERSED`,
+  `CHARGEBACK_OPENED`, `LEDGER_DRIFT`.
+- **Site:** `DOWN`, `API_ERRORS`, `API_SLOW`, `JOBS_FAILING`; from browsers (`POST /client/problems`)
+  `WEB_BLOCKED`, `WEB_PAY_PROBLEM`, `WEB_CRASH`, `WEB_SIGNIN_NOT_KEPT`.
+- **Pricing:** `pack_ev_drift`, `pack_auto_paused`, `reprice_held`, `store_check_stale`.
+- Every alert and the command that fixes it: `docs/runbook.md`.
+
+### Ops CLI
+
+`pnpm --filter @rip/api ops <command>` with `OPS_URL=https://api.ripwildcard.com` and `OPS_SECRET`
+from `~/.config/wildcard/prod.env`; it runs inside the API (`POST /ops/run`) and is audited.
+
+- Money: `stats`, `deposit:check|credit|restore|reverse`, `wd:list|check|send|pay|reject|return|returned|reclaim`, `user:collect`
+- Players: `user:hold|release|block|unblock|identity|kyc|kyc-sync|rename|clear-username|role`, `reports`
+- Shipping: `ship:list|mark|delivered|cancel`, `pull:buyout`
+- Packs and prices: `pack:pause|activate|price|ev`, `price:override`, `reprice`, `rebalance`,
+  `pool:remove`, `pools:restore`, `catalog:stock|restock|prune|check|link|photos|titles`
+- Switches: `flag:list|set|user` (US rows win: use `deposits US off`, not `'*' off`; runbook section 0)
+- Database: `db:verify`, `db:stats`, `db:maintain`. Invites and demo accounts: `invite:*`, `demo:*`
 
 ---
 
-## 7. Legal and risk: open questions
+## 6. Not proven live (CLAUDE.md rule 5)
 
-- **The big one:** counsel's opinion on paid random pulls with cash sell-back and cash withdrawals: state
-  gambling / sweepstakes law, which states to block, required disclosures, App Store 5.3 / 3.1.1, and whether
-  paying cash out of a deposit-funded balance is money transmission.
-- Terms and Privacy are public drafts; they need lawyer review with the company named as operator.
-- Self-attested age until the withdrawal ID check: confirm that's enough.
-- **Stolen-card loop** (stolen card → deposit → rip → sell back → withdraw): narrowed by play-through,
-  ID checks, own-account payouts and human approval, but not closed. Consider refund-to-card.
-- Visa's excessive-dispute threshold is 1.5% of transactions; a target dispute rate is undecided.
-- Trademark search for "WildCard" (the App Store name "WildCard" was taken).
-- Sales tax on bottles delivered through packs, and treatment of sell-backs: accountant question.
-- User balances are liabilities: accounting, and a cash reserve covering outstanding sell-back offers.
-- Business insurance; supplier agreements with a written authenticity guarantee; an intake check
-  (condition, fill level) before a bottle can enter a pack.
-- Lesson from Whop: high-risk processors re-review on any profile change; warn before editing a processor account.
+Each item stays here and in `docs/gaps.md` until real money has gone through it in production and
+the Whop id and status were checked.
+
+- A Venmo withdrawal (launch-plan H8), and a payout bounced by the bank.
+- A real shipment: bought, shipped, delivered (F5).
+- A refund and a dispute coming from Whop's side.
+- The deposit watch crediting a payment whose webhook never came.
+- The clearing date on a real deposit, and a withdrawal once it has cleared.
+- `ops deposit:credit`, `deposit:restore`, `wd:reclaim`, `pull:buyout`, and the payouts switch.
+- Forfeiting under $10 when an account is deleted.
+- A stranger's Whop ID check end to end.
+- Apple Pay inside the iOS app; deposits from inside Instagram and TikTok.
+
+---
+
+## 7. iOS app
+
+- SwiftUI, iOS 18+, Swift 6, XcodeGen (`apps/ios/project.yml`). Bundle `dev.akash.Rip`, App Store
+  Connect name "Wildcard Rips", Apple team `6LUH3937N2`.
+- Latest build: 1.0 (21), TestFlight internal, 2026-12-13. It has Whop (hosted page in a web view),
+  the categories and browse-first sign-up. It can't add a Plaid bank or Venmo.
+- Beta builds run live against api.ripwildcard.com; Debug runs an in-memory mock with the same rules.
+- Frozen for now, web first. Not submitted to the App Store. Needs the Xcode 27 SDK before April 2027.
 
 ---
 
@@ -372,14 +355,20 @@ API + local Postgres (`PAYMENTS_PROVIDER=fake`), or point a local API at NMI san
 
 | Thing | Where |
 |---|---|
-| Engineering decisions | `docs/decisions.md` (newest last); company log is the Google Doc "WildCard: Decisions log" |
-| To-do | `TODO.md` (launch, App Store, iOS), `TODO-payments.md` (§0 = NMI runbook) |
-| Changelog | `CHANGELOG.md` |
+| Rules for changing the repo | `CLAUDE.md` |
+| Engineering decisions (newest last) | `docs/decisions.md` |
+| Every known gap | `docs/gaps.md` |
+| Launch tasks and their order | `docs/launch-plan.md` |
+| What to do when something breaks | `docs/runbook.md` |
+| Recent work log | `docs/loop-log.md`, `CHANGELOG.md` |
 | API contract | `docs/api-contract.md` |
-| Underwriting packet | https://claude.ai/artifact/ULkiz61SqwcccDPs1eNZNd (written for Coinflow; numbers still apply) |
-| PayKings handoff | https://claude.ai/artifact/EHWLLFfDeQFhhBHJSxsshX |
-| Catalog and prices | `docs/fragrance-catalog.json`, `docs/catalog-prices.csv`, `tools/catalog/prices.py` |
-| Photo licensing | `docs/image-permissions.md`, `docs/image-credits.md`, `docs/bottle-images.json` |
-| Branches | `main`; `feat/nmi-cards` (current); `feat/coinflow-restore`; `feat/whop-payments` (Whop, archived); `fix/full-audit` |
-| Local setup | `README.md` (Postgres 16+, Redis, `pnpm db:migrate && pnpm db:seed`, API on :4000, web on :5173) |
-| Checks | `pnpm lint && pnpm typecheck && pnpm test` |
+| Evening store check | `docs/stock-check.md`, `tools/stock-check/` |
+| Catalogs | `docs/fragrance-catalog.json`, `packages/categories/*/data/`, `docs/catalog-prices.csv` |
+| Photo sources | `docs/bottle-images.json`, `docs/image-permissions.md`, `docs/image-credits.md` |
+| Adding a category | `packages/categories/README.md`, `pnpm new:category` |
+| To-do lists (partly older) | `TODO.md`, `TODO-payments.md` |
+| Local setup | `README.md` |
+| Secrets | `~/.config/wildcard/prod.env` on the build Mac and Worker secrets; never in the repo |
+| Deploy sign-in logins | `~/.config/wildcard/livecheck.txt` |
+| 2026-11-18 snapshot (history) | `docs/WILDCARD-CONTEXT.md` |
+| Checks | `pnpm lint && pnpm typecheck && pnpm test`; web e2e `pnpm --filter @rip/web e2e`; `pnpm --filter @rip/web paycheck` |

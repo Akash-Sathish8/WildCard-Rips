@@ -357,11 +357,12 @@ export const ALERT_EMAILS_PER_HOUR = 40;
 const MONEY_ALERT = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND)/;
 
 /**
- * Emails never held back by the hourly cap: money warnings, and what a provider or a browser says
- * about paying (CLAUDE.md rules 1 and 4: a refusal is never silent). Whop's are already one per
- * kind per six hours (`whopErrorAlerts`) and browsers' a few an hour (`client-problems.ts`).
+ * Emails never held back by the hourly cap: money warnings, what a provider or a browser says
+ * about paying (CLAUDE.md rules 1 and 4: a refusal is never silent), and ID checks that stop a
+ * player withdrawing (KYC_). Whop's are already one per kind per six hours (`whopErrorAlerts`),
+ * browsers' a few an hour (`client-problems.ts`), and ID checks' one per check (kyc.ts).
  */
-const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_)/;
+const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_)/;
 
 /** Money news, not trouble: emailed, never texted, so they can't use up the texts trouble needs. */
 const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);

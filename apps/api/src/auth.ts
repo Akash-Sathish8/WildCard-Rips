@@ -634,11 +634,11 @@ export interface DeletedAccount {
  */
 export async function deleteAccount(ctx: CoreContext, userId: string, expect: DeletionExpectation = {}): Promise<DeletedAccount> {
   const now = ctx.now();
-  return inTransaction(ctx.db, async (tx) => {
+  const { deleted, canceledShipments } = await inTransaction(ctx.db, async (tx) => {
     const forfeited = await forfeitHoldings(tx, userId, now, expect);
     const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
     if (!user) throw new DomainError('NOT_FOUND', 'Account not found');
-    if (user.deletedAt) return { forfeitedCents: 0n, forfeitedItems: 0, appleRefreshTokens: [] };
+    if (user.deletedAt) return { deleted: { forfeitedCents: 0n, forfeitedItems: 0, appleRefreshTokens: [] }, canceledShipments: [] };
 
     const identities = await tx
       .delete(schema.authIdentities)
@@ -674,9 +674,22 @@ export async function deleteAccount(ctx: CoreContext, userId: string, expect: De
       after: { forfeitedCents: forfeited.cents, forfeitedItems: forfeited.items },
     });
     return {
-      forfeitedCents: forfeited.cents,
-      forfeitedItems: forfeited.items,
-      appleRefreshTokens: identities.flatMap((i) => (i.provider === 'apple' && i.refreshTokenEnc ? [i.refreshTokenEnc] : [])),
+      deleted: {
+        forfeitedCents: forfeited.cents,
+        forfeitedItems: forfeited.items,
+        appleRefreshTokens: identities.flatMap((i) => (i.provider === 'apple' && i.refreshTokenEnc ? [i.refreshTokenEnc] : [])),
+      },
+      canceledShipments: forfeited.canceledShipments,
     };
   });
+  // The team may already have bought or packed the bottle: a canceled shipment is never silent.
+  for (const s of canceledShipments) {
+    await ctx.alerts.send({
+      severity: 'warning',
+      code: 'SHIPMENT_CANCELLED_BY_DELETION',
+      message: `Shipment ${s.shipmentId} (${s.itemTitle}, item ${s.itemId}) was canceled: the player deleted their account. Don't send it; if it was already bought or sent, sort it out by hand. The bottle is back in inventory.`,
+      data: { shipmentId: s.shipmentId, itemId: s.itemId, itemTitle: s.itemTitle, userId },
+    });
+  }
+  return deleted;
 }

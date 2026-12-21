@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import type { CoreContext, DbOrTx, Tx } from '../context';
@@ -14,6 +14,31 @@ export interface ForfeitedHoldings {
   items: number;
   /** Of those, bottles that were waiting to ship (their shipments are canceled, fees kept). */
   shipmentsCanceled: number;
+  /** The shipments canceled: the team may already have bought or packed the bottle, so ops hear of each. */
+  canceledShipments: Array<{ shipmentId: string; itemId: string; itemTitle: string }>;
+}
+
+/**
+ * Withdrawals whose money hasn't reached the player yet: not paid, or paid out through Whop (whose
+ * payouts payout-watch.ts follows to the bank) and not arrived. Deleting the account then would book
+ * a payout that bounces to revenue instead of back to the player. A payout Whop doesn't know as its
+ * own (`untracked`, recorded by hand) is never followed, so it doesn't wait.
+ */
+function onTheirWay(userId: string) {
+  const w = schema.withdrawals;
+  return and(
+    eq(w.userId, userId),
+    or(
+      eq(w.status, 'requested'),
+      and(
+        eq(w.status, 'paid'),
+        inArray(w.payoutMethod, ['whop_bank', 'whop_own']),
+        isNotNull(w.reference),
+        isNull(w.payoutArrivedAt),
+        or(isNull(w.payoutStatus), ne(w.payoutStatus, 'untracked')),
+      ),
+    ),
+  );
 }
 
 /** What the user confirmed in the deletion dialog. The server refuses (409) if either changed. */
@@ -77,7 +102,7 @@ export interface DeletionPreview {
   items: number;
   /** Of those, bottles waiting to ship (the shipment is canceled on deletion). */
   shippingItems: number;
-  /** Withdrawals not paid yet: deletion waits for them. */
+  /** Withdrawals not paid yet, or sent and not arrived: deletion waits for them. */
   pendingWithdrawals: Array<{ id: string; amountCents: Cents }>;
   /** Withdrawable once card money still clearing has cleared (at `clearsAt`): deletion waits for that too. */
   withdrawableLaterCents: Cents;
@@ -99,7 +124,7 @@ export async function deletionPreview(db: DbOrTx, userId: string, now: Date, che
   const pending = await db
     .select({ id: schema.withdrawals.id, amountCents: schema.withdrawals.amountCents })
     .from(schema.withdrawals)
-    .where(and(eq(schema.withdrawals.userId, userId), eq(schema.withdrawals.status, 'requested')));
+    .where(onTheirWay(userId));
   const w = await withdrawableNowAndLater(db, userId, balance, u.unplayed, now);
   return {
     balanceCents: balance,
@@ -119,7 +144,7 @@ export async function deletionPreview(db: DbOrTx, userId: string, now: Date, che
  * ones waiting to ship (that shipment is canceled; its fee stays revenue). Bottles already shipped
  * are theirs. Lock order matches sell-back: user cash row -> pull rows -> item rows -> system rows.
  *
- * Refused while a withdrawal is still to be paid, while added funds can still buy a pack the user
+ * Refused while a withdrawal is still to be paid or on its way to the bank, while added funds can still buy a pack the user
  * can open (`ripFirstCents`: they're for rips, never refunded), and (with withdrawals on) while the user could
  * withdraw $10 or more (they withdraw first; less than that is given up with the rest). With an expectation, refused with BALANCE_CHANGED when the
  * balance or bottle count differs from what the user confirmed. Checked under the locks, so what
@@ -148,10 +173,7 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
       owedCents: owed.toString(),
     });
   }
-  const pending = await tx
-    .select({ id: schema.withdrawals.id })
-    .from(schema.withdrawals)
-    .where(and(eq(schema.withdrawals.userId, userId), eq(schema.withdrawals.status, 'requested')));
+  const pending = await tx.select({ id: schema.withdrawals.id }).from(schema.withdrawals).where(onTheirWay(userId));
   if (pending.length > 0) {
     throw new DomainError('WITHDRAW_FIRST', 'Your withdrawal is still on its way. Delete your account once it arrives.', {
       pendingWithdrawals: pending.length,
@@ -193,14 +215,22 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
   if (available > 0n) await postBalanceForfeited(tx, { userId, amount: available });
 
   const shipping = pulls.filter((p) => p.status === 'ship_requested');
+  let canceledShipments: ForfeitedHoldings['canceledShipments'] = [];
   if (pulls.length > 0) {
     const itemIds = pulls.map((p) => p.itemId);
     await tx.select({ id: schema.items.id }).from(schema.items).where(inArray(schema.items.id, itemIds)).orderBy(schema.items.id).for('update');
     if (shipping.length > 0) {
-      await tx
+      const canceled = await tx
         .update(schema.shipments)
         .set({ status: 'canceled', canceledAt: now })
-        .where(and(inArray(schema.shipments.pullId, shipping.map((p) => p.id)), eq(schema.shipments.status, 'requested')));
+        .where(and(inArray(schema.shipments.pullId, shipping.map((p) => p.id)), eq(schema.shipments.status, 'requested')))
+        .returning({ shipmentId: schema.shipments.id, itemId: schema.shipments.itemId });
+      const titles = canceled.length
+        ? new Map(
+            (await tx.select({ id: schema.items.id, title: schema.items.title }).from(schema.items).where(inArray(schema.items.id, canceled.map((c) => c.itemId)))).map((i) => [i.id, i.title]),
+          )
+        : new Map<string, string>();
+      canceledShipments = canceled.map((c) => ({ ...c, itemTitle: titles.get(c.itemId) ?? c.itemId }));
     }
     await tx
       .update(schema.items)
@@ -213,5 +243,5 @@ export async function forfeitHoldings(tx: Tx, userId: string, now: Date, expect:
         .where(eq(schema.pulls.id, pull.id));
     }
   }
-  return { cents: available, items: pulls.length, shipmentsCanceled: shipping.length };
+  return { cents: available, items: pulls.length, shipmentsCanceled: shipping.length, canceledShipments };
 }

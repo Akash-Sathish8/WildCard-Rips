@@ -258,24 +258,39 @@ describe("Whop payouts to a player's bank", () => {
     expect(unsure.requests.some((r) => r.method === 'POST')).toBe(false);
   });
 
-  it("waits, never refuses, while Whop's settled balance is short", async () => {
+  it("waits, never refuses, while Whop's settled balance is short; tells it by the balance, never by Whop's words", async () => {
     const account = { token: 'potk_abc', label: 'Bank' };
-    const whopWith = (available: string, payoutAnswer: Response | null) => {
+    /** `balances`: what each read of our balance says, in order (the last one repeats). */
+    const whopWith = (balances: string[], payoutAnswer: Response | null) => {
+      let reads = 0;
       const f = fakeFetch((r) => {
         const p = path(r);
         if (r.method === 'GET' && p.startsWith('/payouts?')) return { data: [] };
-        if (r.method === 'GET' && p.startsWith('/accounts/')) return { balances: [{ symbol: 'USD', breakdown: { available } }] };
+        if (r.method === 'GET' && p.startsWith('/accounts/')) return { balances: [{ symbol: 'USD', breakdown: { available: balances[Math.min(reads++, balances.length - 1)] } }] };
         if (p.startsWith('/payouts/quotes')) return { quote_token: 'qt_1' };
         return payoutAnswer ?? { id: 'po_1', status: 'requested' };
       });
       return { payouts: whopPayouts(cfg(f.doFetch), memoryStore()), requests: f.requests };
     };
-    const short = whopWith('9.99', null);
-    await expect(short.payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutWaiting);
+    const send = (w: ReturnType<typeof whopWith>) => w.payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account }).catch((e: unknown) => e);
+    /** A wait for funds (our balance short), with what Whop said was available. */
+    const forFunds = (e: unknown, availableCents?: bigint) => {
+      expect(e).toBeInstanceOf(PayoutWaiting);
+      expect(e).toMatchObject({ waitingFor: 'funds', ...(availableCents === undefined ? {} : { availableCents }) });
+    };
+    const short = whopWith(['9.99'], null);
+    forFunds(await send(short), 999n);
     expect(short.requests.some((r) => r.method === 'POST')).toBe(false);
-    const insufficient = whopWith('50.00', new Response(JSON.stringify({ error: { message: 'Insufficient balance' } }), { status: 400 }));
-    await expect(insufficient.payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).rejects.toBeInstanceOf(PayoutWaiting);
-    expect(await whopWith('10.00', null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'po_1' });
+    // Whop documents no code for "insufficient balance": a 400 while our balance has dropped short
+    // (another payout spent it) waits for funds.
+    const noCode = () => new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
+    forFunds(await send(whopWith(['50.00', '5.00'], noCode())), 500n);
+    // Should Whop send a code for it, that is read too.
+    const coded = new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'insufficient_balance', message: 'x' } }), { status: 400 });
+    forFunds(await send(whopWith(['50.00'], coded)));
+    // The same words with our balance still covering it are a refusal like any other 400: never read as a wait.
+    expect(await send(whopWith(['50.00'], noCode()))).toBeInstanceOf(PayoutRefused);
+    expect(await whopWith(['10.00'], null).payouts.sendPayout({ withdrawalId: 'w', userId: 'u', amount: 1000n, account })).toMatchObject({ reference: 'po_1' });
   });
 
   it('looks through every page of payouts for an earlier one, and refuses to send when it cannot see them all', async () => {

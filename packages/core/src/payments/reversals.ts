@@ -10,7 +10,7 @@ import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { ensureUserReceivableAccount, lockUserCash, userReceivableAccountCode } from '../ledger/ledger';
-import { postDepositReversed, postDepositRestored, postReceivableCollected } from '../ledger/operations';
+import { depositReversalKey, postDepositReversed, postDepositRestored, postReceivableCollected } from '../ledger/operations';
 import type { Cents } from '../money';
 
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
@@ -53,7 +53,7 @@ export async function reverseDeposit(
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     if (dep.status !== 'succeeded') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}; only a credited deposit can be reversed`);
 
-    const key = opts.eventKey ? `deposit:${dep.id}:reversed:${opts.eventKey}` : `deposit:${dep.id}:reversed`;
+    const key = depositReversalKey(dep.id, opts.eventKey);
     const [done] = await tx.select({ metadata: schema.ledgerTransactions.metadata }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, key));
     if (done) {
       const m = done.metadata as { fromCashCents?: string; owedCents?: string };

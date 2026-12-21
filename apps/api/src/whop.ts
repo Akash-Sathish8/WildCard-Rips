@@ -14,7 +14,7 @@
  * account API key as a Bearer token.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentsProvider } from '@rip/core';
+import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { Env } from './env';
@@ -366,7 +366,47 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
       }
       return out;
     },
+    async reversals(since) {
+      const out: PaymentReversal[] = [];
+      // Refunds that went through (pending, failed and canceled ones moved no money).
+      for (const r of await listAll<RefundRow>(call, '/refunds', { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
+        // A refund on a player's own sub-account is never ours (the webhook refuses those too).
+        if (!r.id || !r.payment_id || r.status !== 'succeeded' || (r.account_id && r.account_id !== cfg.accountId)) continue;
+        out.push({ kind: 'refund', id: r.id, paymentId: r.payment_id, amountCents: centsFromDecimal(r.amount?.amount), createdAt: dateOrNull(r.created_at) ?? since });
+      }
+      // Chargebacks: not inquiries (Whop: they move no money unless one escalates, as a new dispute
+      // status), and not one already won (the money came back).
+      for (const d of await listAll<DisputeRow>(call, '/disputes', { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
+        if (!d.id || !d.payment?.id || d.inquiry === true || !d.status || d.status.startsWith('warning_') || d.status === 'won' || (d.account_id && d.account_id !== cfg.accountId)) continue;
+        out.push({ kind: 'dispute', id: d.id, paymentId: d.payment.id, amountCents: centsFromDecimal(d.amount), createdAt: dateOrNull(d.created_at) ?? since });
+      }
+      return out;
+    },
   };
+}
+
+/** A refund as Whop lists it (GET /refunds). Never trust the shape. */
+type RefundRow = { id?: string; account_id?: string | null; payment_id?: string | null; status?: string; amount?: Money; created_at?: string | null };
+/** A dispute as Whop lists it (GET /disputes): `amount` is a number in whole dollars here, not a money object. */
+type DisputeRow = { id?: string; account_id?: string | null; payment?: { id?: string } | null; status?: string; inquiry?: boolean; amount?: number | string | null; created_at?: string | null };
+
+/** Pages of a hundred looked through by listAll before it gives up (throws: "none" must mean none). */
+const LIST_PAGES = 20;
+
+/** Every row of one of Whop's cursor lists. Throws when it can't see them all. */
+async function listAll<T>(call: ReturnType<typeof whopClient>, path: string, params: Record<string, string>): Promise<T[]> {
+  const out: T[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < LIST_PAGES; page++) {
+    const q = new URLSearchParams({ ...params, first: '100' });
+    if (after) q.set('after', after);
+    const res: { data?: T[]; page_info?: { has_next_page?: boolean; end_cursor?: string | null } } = await call('GET', `${path}?${q.toString()}`);
+    out.push(...(res.data ?? []));
+    if (!res.page_info?.has_next_page) return out;
+    after = res.page_info.end_cursor ?? null;
+    if (!after) throw new Error(`Whop says there are more ${path.slice(1)} but gave no cursor`);
+  }
+  throw new Error(`more than ${LIST_PAGES * 100} ${path.slice(1)} to look through`);
 }
 
 // ---------------------------------------------------------------------------
@@ -624,6 +664,9 @@ export function whopPayoutState(p: WhopPayout | null | undefined): PayoutState |
   };
 }
 
+/** Whop's error codes for a balance short of a payout or transfer, should it send one (it documents none). */
+const INSUFFICIENT_CODES = new Set(['insufficient_balance', 'insufficient_funds']);
+
 /** Pages of a hundred payouts looked through for a withdrawal's earlier payout before giving up (fail closed). */
 const PAYOUT_LOOKUP_PAGES = 30;
 
@@ -638,6 +681,16 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     const a = await call<{ balances?: { currency?: string; symbol?: string; breakdown?: { available?: string } }[] }>('GET', `/accounts/${acct}`);
     const usd = a.balances?.find((b) => (b.currency ?? b.symbol ?? '').toLowerCase() === 'usd');
     return usd ? (centsFromDecimal(usd.breakdown?.available) ?? null) : null;
+  };
+  /**
+   * Our balance short of `amount`, as a PayoutWaiting('funds'); null when it isn't short or Whop
+   * won't say. Asked after Whop refuses a payout or a transfer out of our balance: Whop documents no
+   * error code for "insufficient balance" (only a 400, "for example insufficient balance"), and its
+   * words are never read (CLAUDE.md rule 1), so the balance itself tells a shortfall from a refusal.
+   */
+  const shortOf = async (amount: Cents): Promise<PayoutWaiting | null> => {
+    const available = await availableCents().catch(() => null);
+    return available !== null && available < amount ? new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`, 'funds', available) : null;
   };
   let usBank: { id: string; fields: RequiredField[] } | null = null;
   let usBanks: SupportedMethod[] | null = null;
@@ -970,16 +1023,21 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     // 2. The money into the sub-account, once.
     let out: WhopTransfer | null = p.transferId ? await call<WhopTransfer>('GET', `/transfers/${encodeURIComponent(p.transferId)}`) : await earlierTransfer('out', withdrawalId, cfg.accountId, source, createdAt);
     if (!out) {
-      const available = await availableCents().catch(() => null);
-      if (available !== null && available < amount) throw new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`);
+      const short = await shortOf(amount);
+      if (short) throw short;
       // Marked first: if the answer is lost, the withdrawal can't be refunded until it's known
       // whether Whop made the transfer (findTransfer).
       await p.onTransferStarting?.();
       try {
         out = await moveMoney('out', withdrawalId, userId, cfg.accountId, source, amount);
       } catch (err) {
-        // Refused outright (a 4xx: Whop made nothing): nothing moved, so the marker goes.
-        if (err instanceof WhopError && err.permanent) await p.onTransferFailed?.();
+        if (err instanceof WhopError && err.permanent) {
+          // Refused outright (a 4xx: Whop made nothing): nothing moved, so the marker goes.
+          await p.onTransferFailed?.();
+          // Our balance spent in between (another payout): it waits for funds, like any payout.
+          const short = await shortOf(amount);
+          if (short) throw short;
+        }
         throw err;
       }
     }
@@ -1018,9 +1076,14 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
         const code = String((err.body as { error?: { code?: string } } | null)?.error?.code ?? '');
         if (code.startsWith('idempotency_')) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
         if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
-        // Short of settled money in the sub-account (by Whop's code): wait, never bounce it back.
-        if (code === 'insufficient_balance' || code === 'insufficient_funds') throw new PayoutWaiting(err.message);
-        if (err.permanent) return refuse(err.message);
+        if (err.permanent) {
+          // Short of settled money in the sub-account (by Whop's code, or by the sub-account's own
+          // balance read again: Whop documents no code for it): wait, never bounce it back.
+          if (INSUFFICIENT_CODES.has(code)) throw new PayoutWaiting(err.message);
+          const there = await availableIn(source).catch(() => null);
+          if (there !== null && there < amount) throw new PayoutWaiting(`the player's Whop sub-account has ${there}c available, needs ${amount}c (${err.message})`);
+          return refuse(err.message);
+        }
       }
       throw err;
     }
@@ -1089,8 +1152,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       if (earlier) return settle(earlier);
       // Whop pays out of settled money only: short of it, the withdrawal waits (in progress) for the next
       // tick. A balance Whop won't show doesn't block it: Whop's own answer decides.
-      const available = await availableCents().catch(() => null);
-      if (available !== null && available < amount) throw new PayoutWaiting(`Whop balance available ${available}c, needs ${amount}c`);
+      const short = await shortOf(amount);
+      if (short) throw short;
       try {
         // The amount includes the fee: the player receives the quote's net amount. The payout body must
         // match its quote (Whop refuses a payout that adds fields such as statement_descriptor).
@@ -1113,8 +1176,6 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       } catch (err) {
         if (err instanceof WhopError) {
           const code = String((err.body as { error?: { code?: string } } | null)?.error?.code ?? '');
-          // Whop answers 400 "insufficient balance" when settled money ran short in between: wait, don't refuse.
-          if (err.permanent && /insufficient|balance/i.test(`${code} ${err.message}`)) throw new PayoutWaiting(err.message);
           // Idempotency trouble means "unclear", not "no": leave it in progress and look again next tick.
           // By Whop's documented codes (idempotency_key_mismatch, idempotency_request_in_progress), never its words.
           if (code.startsWith('idempotency_')) throw new Error(`Whop idempotency answer, retrying later: ${err.message}`);
@@ -1122,6 +1183,14 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
           // withdrawal waits while ops fix it (whopErrorAlerts already sent a critical alert), rather
           // than every withdrawal bouncing back to its player.
           if (err.status === 401 || err.status === 403) throw new Error(`Whop refused our API key (${err.status}), retrying later: ${err.message}`);
+          // Whop answers 400 "insufficient balance" when settled money ran short in between (another
+          // payout spent it): wait for funds, don't refuse. Told by Whop's code should it send one, else
+          // by our balance read again (Whop documents no code for it), never by its words.
+          if (err.permanent && INSUFFICIENT_CODES.has(code)) throw new PayoutWaiting(err.message, 'funds');
+          if (err.permanent) {
+            const short = await shortOf(amount);
+            if (short) throw short;
+          }
           if (err.permanent) throw new PayoutRefused(err.message);
         }
         throw err;

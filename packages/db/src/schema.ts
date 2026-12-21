@@ -922,6 +922,11 @@ export const withdrawals = pgTable(
     payoutExpectedBy: ts('payout_expected_by'),
     payoutArrivedAt: ts('payout_arrived_at'),
     payoutCheckedAt: ts('payout_checked_at'),
+    /**
+     * Why a requested withdrawal hasn't gone out, when the player should know: `funds` while our
+     * Whop balance is short of it (or of an older withdrawal ahead of it). Null: nothing to wait for.
+     */
+    payoutWaitingFor: text('payout_waiting_for'),
     decidedAt: ts('decided_at'),
     createdAt: ts('created_at').notNull().default(NOW_MS),
   },

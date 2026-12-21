@@ -273,6 +273,9 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 
 ### 4.4 Refunds, chargebacks, double payments
 - A refund or dispute through the webhook takes the money back automatically and holds the player (`DEPOSIT_REVERSED`).
+- `DEPOSIT_REVERSED_WITHOUT_WEBHOOK`: the 5-minute tick found a refund or chargeback in Whop's own lists
+  (last 7 days) whose webhook never came, and took it back (once). Fix the webhook (4.3).
+  `DEPOSIT_REVERSAL_NOT_APPLIED`: it couldn't: hold the player (`ops user:hold`) and look.
 - Found by hand (Whop shows it, we don't): `ops deposit:reverse <depositId> <reason>`. The balance goes
   down, the rest is owed, and the player is held. `ops user:collect <email>` later takes what's owed.
 - `CHARGEBACK_OPENED`: answer the dispute in Whop. Often the money was already refunded: show that.
@@ -290,9 +293,10 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 
 ### 4.5 Withdrawals not going out
 - **See:** `WITHDRAWALS_NOT_PAID` (unpaid after 30 minutes, with the reason; repeats every 6 hours),
-  `WITHDRAWAL_PAYOUT_ERROR` (critical after 3 failures), `ops wd:list`.
-- **Whop balance too low** (the most likely one): add money to Whop's balance. Payouts retry every tick
-  by themselves. Card money takes about 2 days to settle at Whop.
+  `WITHDRAWAL_PAYOUT_ERROR` (critical after 20 minutes of failures), `ops wd:list`.
+- **Whop balance too low** (the most likely one; `PAYOUTS_SHORT_OF_FUNDS`, once per shortfall, then daily):
+  add money to Whop's balance. Payouts retry every tick by themselves, oldest first; players see
+  "Payout in progress" meanwhile. Card money takes about 2 days to settle at Whop.
 - **Account on hold:** `ops user:release <email>`, or `ops wd:reject <id> <reason>` (the money goes back to
   their balance; it is refused if Whop already sent it).
 - **By hand, now:** `ops wd:send <id>`. It can't pay twice.

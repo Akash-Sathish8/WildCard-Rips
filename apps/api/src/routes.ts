@@ -147,6 +147,9 @@ function withdrawalDto(w: WithdrawalRow) {
     speed: w.payoutSpeed === 'instant' ? 'instant' : 'standard',
     createdAt: w.createdAt.toISOString(),
     decidedAt: w.decidedAt?.toISOString() ?? null,
+    // `requested` and not out yet because of something on our side the player should know:
+    // 'funds' while our payout balance is short (it goes out by itself, oldest first). Null otherwise.
+    waitingFor: w.status === 'requested' && w.payoutWaitingFor === 'funds' ? 'funds' : null,
     // `paid` means sent. When the bank should have it (the provider's window, first day and last;
     // null until it gives one, minutes after sending) and when the provider said it arrived (null while on its way).
     // Paid by hand (no provider record): arrivedAt is when ops recorded it.

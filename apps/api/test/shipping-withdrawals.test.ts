@@ -21,6 +21,7 @@ import {
 import { buildApp } from '../src/app';
 import { PayoutRefused, retryWithdrawalPayouts, validRoutingNumber, type BankDetails, type PayoutsProvider } from '../src/payouts';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
+import { forgetReminders } from '../src/reminders';
 import { watchShipments } from '../src/shipment-watch';
 import { dbWhopKycStore, whopKyc, type IdentityInfo, type KycProvider } from '../src/kyc';
 import { dbPayoutMethodStore, whopPayouts, type WhopConfig } from '../src/whop';
@@ -558,9 +559,10 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   let app: FastifyInstance;
   let nextCheck = 0;
   let nextBank = 0;
-  /** Our settled Whop balance, and whether Whop answers a payout "insufficient balance" anyway. */
+  /** Our settled Whop balance. Whop pays out of it only: a payout over it is a 400. */
   let available = '1000.00';
-  let insufficientOnPayout = false;
+  /** Another payout spends the balance between our reading it and our payout (as the quote is made). */
+  let spentBeforePayout = false;
   /** Whop's `instant_payout` capability for our business: inactive until Whop turns it on (as on 2026-12-13). */
   let instantCapability = 'inactive';
   /** Saved methods made under the instant bank method (they take instant payouts only). */
@@ -634,6 +636,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     if (method === 'POST' && p === '/payouts/quotes') {
       const refused = speedRefused(body);
       if (refused) return refused;
+      if (spentBeforePayout) available = '0.00';
       // Instant: 4% + $2.50 (Whop's listed fee); standard: $2.50 here.
       const fee = body.speed === 'instant' ? Math.round((body.amount * 0.04 + 2.5) * 100) / 100 : 2.5;
       return json({ quote_token: QUOTE_TOKEN, fee: { amount: fee.toFixed(2), currency: 'usd' }, net_amount: { amount: (body.amount - fee).toFixed(2), currency: 'usd' } });
@@ -651,7 +654,11 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
         capabilities: { standard_payout: 'active', instant_payout: instantCapability },
       });
     }
-    if (method === 'POST' && p === '/payouts' && insufficientOnPayout) return new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
+    // Whop pays from settled money only. Its answer when that is short is a 400 with no code (its
+    // docs: "for example insufficient balance"; none seen live): only the words say why.
+    if (method === 'POST' && p === '/payouts' && Math.round(body.amount * 100) > Math.round(Number(available) * 100)) {
+      return new Response(JSON.stringify({ error: { type: 'invalid_request', message: 'Insufficient balance' } }), { status: 400 });
+    }
     if (method === 'POST' && p === '/payouts' && payoutsDown) return new Response(JSON.stringify({ error: { type: 'api_error', message: 'Something went wrong' } }), { status: 500 });
     if (method === 'POST' && p === '/payouts' && speedRefused(body)) return speedRefused(body)!;
     if (method === 'POST' && p === '/payouts' && body.quote_token !== QUOTE_TOKEN) return new Response(JSON.stringify({ error: { type: 'invalid_request', code: 'invalid_payout_quote', message: 'Invalid payout quote' } }), { status: 400 });
@@ -674,6 +681,8 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
         metadata: body.metadata,
       };
       whopPayoutsById.set(created.id, created);
+      // Paid out of the balance.
+      available = ((Math.round(Number(available) * 100) - Math.round(body.amount * 100)) / 100).toFixed(2);
       if (onPayoutAccepted) await onPayoutAccepted();
       return json(created);
     }
@@ -864,20 +873,24 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
     const quiet = { info() {}, error() {}, warn() {} } as never;
 
-    // Nothing settled yet: in progress, no payout asked of Whop, not refused.
+    // Nothing settled yet: in progress, no payout asked of Whop, not refused. The player is told
+    // why it waits; ops are told once, not on every try.
     available = '0.0';
     whopCalls.length = 0;
     const res = await withdraw('1000');
     expect(res.statusCode, res.body).toBe(200);
     const first = res.json().withdrawal;
-    expect(first.status).toBe('requested');
+    expect(first).toMatchObject({ status: 'requested', waitingFor: 'funds' });
     expect(whopCalls).not.toContain('POST /payouts');
 
-    // Settled enough by our reading, but Whop says "insufficient balance": still in progress, not refused.
+    // Settled enough by our reading, but another payout spends it before ours: Whop's 400 (no code)
+    // is a wait, told by our balance read again, never by Whop's words. Still in progress, not refused.
     available = '1000.00';
-    insufficientOnPayout = true;
+    spentBeforePayout = true;
     expect(await retryWithdrawalPayouts(later(2), payouts, quiet)).toBe(0);
+    expect(whopCalls.filter((c) => c === 'POST /payouts')).toHaveLength(1);
     expect(await statusOf(first.id)).toBe('requested');
+    expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals.find((w: { id: string }) => w.id === first.id)).toMatchObject({ waitingFor: 'funds' });
     // A few minutes of waiting says nothing. Half an hour unpaid: ops hear once, with why (not again
     // on the next ticks), and again six hours on while it still hasn't gone out.
     await retryWithdrawalPayouts(later(20), payouts, quiet);
@@ -894,9 +907,68 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(alerts).toEqual(['WITHDRAWALS_NOT_PAID', 'WITHDRAWALS_NOT_PAID']);
 
     // The money settles: the next tick pays it.
-    insufficientOnPayout = false;
+    spentBeforePayout = false;
+    available = '1000.00';
     expect(await retryWithdrawalPayouts(later(25 * 60 + 10), payouts, quiet)).toBe(1);
     expect(await statusOf(first.id)).toBe('paid');
+    expect((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals.find((w: { id: string }) => w.id === first.id)).toMatchObject({ status: 'paid', waitingFor: null });
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('while our Whop balance is short: the player sees it, ops hear once per shortfall, and withdrawals go out oldest first', async () => {
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const alerts: { code: string; severity: string; message: string }[] = [];
+    const later = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string; message: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    // Earlier tests' withdrawals out of the way first (paid, or waiting on something else).
+    available = '100000.00';
+    await retryWithdrawalPayouts(later(0), payouts, quiet);
+    const verified = async () => {
+      const { token } = await playerWithWinnings();
+      await app.inject({ method: 'POST', url: '/me/identity/session', headers: auth(token), payload: {} });
+      const ref = (await userRow(token)).kycReference!;
+      checks.set(ref, 'approved');
+      await identityWebhook(ref);
+      await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: BANK });
+      await destinationSettled(app, token);
+      return token;
+    };
+    const a = await verified();
+    const b = await verified();
+    const withdraw = (token: string, cents: string) => app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } }).then((r) => r.json().withdrawal);
+    const view = async (token: string, id: string) => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals.find((w: { id: string }) => w.id === id);
+
+    // $15 in the balance. A asks for $20 (can't go), then B for $10 (could, but A was first).
+    available = '15.00';
+    whopCalls.length = 0;
+    const first = await withdraw(a, '2000');
+    const second = await withdraw(b, '1000');
+    expect(first).toMatchObject({ status: 'requested', waitingFor: 'funds' });
+    expect(second).toMatchObject({ status: 'requested', waitingFor: 'funds' });
+    expect(whopCalls).not.toContain('POST /payouts');
+    // The app told ops already (its alerts go nowhere in this test): told again to this test's.
+    await forgetReminders(handle.db, ['payouts_short_of_funds']);
+    // Ticks while it lasts: one alert for the shortfall, not one per withdrawal or try.
+    for (const m of [2, 7, 12, 40]) expect(await retryWithdrawalPayouts(later(m), payouts, quiet)).toBe(0);
+    expect(whopCalls).not.toContain('POST /payouts');
+    const short = alerts.filter((x) => x.code === 'PAYOUTS_SHORT_OF_FUNDS');
+    expect(short.map((x) => x.severity)).toEqual(['critical']);
+    expect(short[0]!.message).toContain('$15.00 available');
+    expect(alerts.filter((x) => x.code === 'WITHDRAWAL_PAYOUT_ERROR')).toEqual([]);
+    expect(await view(b, second.id)).toMatchObject({ status: 'requested', waitingFor: 'funds' });
+
+    // Topped up to $25: A goes first, then B finds $5 left and keeps waiting.
+    available = '25.00';
+    expect(await retryWithdrawalPayouts(later(45), payouts, quiet)).toBe(1);
+    expect(await view(a, first.id)).toMatchObject({ status: 'paid', waitingFor: null });
+    expect(await view(b, second.id)).toMatchObject({ status: 'requested', waitingFor: 'funds' });
+    expect(alerts.filter((x) => x.code === 'PAYOUTS_SHORT_OF_FUNDS')).toHaveLength(1);
+    // Topped up again: B goes. The shortfall is over: the next one is told at once.
+    available = '20.00';
+    expect(await retryWithdrawalPayouts(later(50), payouts, quiet)).toBe(1);
+    expect(await view(b, second.id)).toMatchObject({ status: 'paid', waitingFor: null });
+    expect(await handle.db.select().from(schema.alertReminders).where(eq(schema.alertReminders.key, 'payouts_short_of_funds'))).toEqual([]);
+    available = '1000.00';
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 
@@ -961,7 +1033,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   }
   /** Earlier tests' sent withdrawals, out of the way: arrived long ago, so the watch leaves them be. */
   const settleEarlierPayouts = async () => {
-    resetPayoutWatch();
+    await resetPayoutWatch(handle.db);
     await handle.db.update(schema.withdrawals).set({ payoutArrivedAt: new Date(0) }).where(and(eq(schema.withdrawals.status, 'paid'), isNull(schema.withdrawals.payoutArrivedAt)));
   };
   const rowOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!;
@@ -1019,7 +1091,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(alerts[1]!.message).toContain(id);
     expect(alerts[1]!.message).toContain(payout.id);
     expect(alerts[1]!.message).toContain(' to ');
-    resetPayoutWatch();
+    await resetPayoutWatch(handle.db);
     await watchSentPayouts(at(past(2.1)), payouts, quiet);
     expect(alerts.map((a) => a.code)).toEqual(['WITHDRAWAL_SENT', 'WITHDRAWALS_LATE']);
     await watchSentPayouts(at(past(25.2)), payouts, quiet);

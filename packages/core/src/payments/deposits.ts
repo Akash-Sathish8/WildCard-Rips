@@ -80,6 +80,23 @@ export interface PaymentsProvider {
   paidPayments?(since: Date): Promise<PaidPayment[]>;
   /** One payment, when the processor says it collected it on our account; null when it didn't. Throws when it can't tell. */
   paidPayment?(paymentId: string): Promise<PaidPayment | null>;
+  /**
+   * Every refund that went through and every chargeback opened on our payments since `since`, by
+   * the processor's own records. For checking that each one was taken back off its deposit when its
+   * webhook may never have arrived (reversal-watch.ts). Throws when it can't read them all.
+   */
+  reversals?(since: Date): Promise<PaymentReversal[]>;
+}
+
+/** A refund or a chargeback the processor made on one of our payments. */
+export interface PaymentReversal {
+  kind: 'refund' | 'dispute';
+  /** The processor's id for the refund or dispute: what the webhook reverses the deposit under. */
+  id: string;
+  paymentId: string;
+  /** How much came back (null: the processor didn't say; then all that's left of the deposit). */
+  amountCents: Cents | null;
+  createdAt: Date;
 }
 
 /** A payment the processor says it collected. */

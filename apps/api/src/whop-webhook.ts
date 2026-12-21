@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { reverseDeposit, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { reverseDeposit, type CoreContext, type DepositReversal, type DepositRow, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment, isOwnRefund } from './deposit-credit';
 import { centsFromDecimal, payoutWithdrawalId, whopPayoutState, type WhopEvent, type WhopPayout } from './whop';
 import { applyPayoutState } from './payout-watch';
@@ -125,38 +125,7 @@ export async function handleWhopEvent(
   if (type === 'refund.created' || type === 'refund.updated') {
     if (d.status && d.status !== 'succeeded') return;
     // Newer API versions send payment_id; webhooks made in the dashboard (older shape) nest it as payment.id.
-    const paymentId = d.payment_id ?? d.payment?.id ?? null;
-    const dep = await depositByPayment(ctx, paymentId);
-    if (!dep || dep.status !== 'succeeded') {
-      if (!(await isOwnRefund(ctx, 'whop', [d.id, paymentId]))) {
-        await ctx.alerts.send({
-          severity: 'warning',
-          code: 'REFUND_UNMATCHED',
-          message: 'Whop: a refund went through that matches no credited deposit. Check it in the Whop dashboard.',
-          data: { refundId: d.id ?? null, paymentId, depositId: dep?.id ?? null, depositStatus: dep?.status ?? null },
-        });
-      }
-      return;
-    }
-    // Our own refunds (a second payment for one deposit, a deleted account) never touch the credited payment.
-    if (await isOwnRefund(ctx, 'whop', [d.id, paymentId])) {
-      log.info({ type, depositId: dep.id }, 'whop refund we sent ourselves');
-      return;
-    }
-    // Each refund is its own reversal (a partial refund, then another, then a chargeback of the rest).
-    const refunded = centsOf(d.amount);
-    const r = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop refund', { amountCents: refunded ?? undefined, eventKey: d.id ?? undefined });
-    // A refund on money a chargeback already took back: the player may get it twice.
-    const overlap = (refunded ?? 0n) - r.amountCents;
-    const sameEventAgain = r.replayed && r.amountCents > 0n;
-    if (!sameEventAgain && (r.amountCents === 0n || overlap > 0n)) {
-      await ctx.alerts.send({
-        severity: 'critical',
-        code: 'CHARGEBACK_OPENED',
-        message: `Whop: a ${refunded === null ? '' : `${usd(refunded)} `}refund on a payment for a ${usd(dep.amountCents)} deposit that was already taken back${r.amountCents === 0n ? ' in full' : ` except ${usd(r.amountCents)}`} (a dispute?). The money may go out twice: check the dispute and the refund in the Whop dashboard.`,
-        data: { refundId: d.id ?? null, paymentId, depositId: dep.id, refundedCents: refunded?.toString() ?? null, reversedCents: r.amountCents.toString() },
-      });
-    }
+    await applyWhopRefund(ctx, log, { refundId: d.id ?? null, paymentId: d.payment_id ?? d.payment?.id ?? null, amountCents: centsOf(d.amount) });
     return;
   }
 
@@ -164,33 +133,7 @@ export async function handleWhopEvent(
   const disputedPayment = d.payment?.id ?? d.payment_id ?? null;
 
   if (type === 'dispute.created') {
-    const dep = await depositByPayment(ctx, disputedPayment);
-    if (dep?.status === 'succeeded') {
-      const disputed = centsOf(d.amount) ?? dep.amountCents;
-      const r = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: centsOf(d.amount) ?? undefined, eventKey: d.id ?? undefined });
-      // Part or all of it refunded already: the player owes nothing more for that part, but the bank
-      // may take it a second time. Ops answer the dispute with the refund. A re-delivered dispute
-      // reads back what it took (replayed, not nothing): quiet.
-      const alreadyBack = disputed - r.amountCents;
-      const sameEventAgain = r.replayed && r.amountCents > 0n;
-      if (alreadyBack > 0n && !sameEventAgain) {
-        await ctx.alerts.send({
-          severity: 'critical',
-          code: 'CHARGEBACK_OPENED',
-          message: `Whop: a ${usd(disputed)} dispute on a payment for a ${usd(dep.amountCents)} deposit of which ${usd(alreadyBack)} was already refunded. Answer it in the Whop dashboard with the refund, or that money goes out twice.`,
-          data: { disputeId: d.id ?? null, paymentId: disputedPayment, depositId: dep.id, disputedCents: disputed.toString(), alreadyBackCents: alreadyBack.toString() },
-        });
-      }
-      return;
-    }
-    await ctx.alerts.send({
-      severity: 'critical',
-      code: 'CHARGEBACK_OPENED',
-      message: dep
-        ? `Whop: dispute on a payment for a ${usd(dep.amountCents)} deposit that was not credited with it. Check it in the Whop dashboard.`
-        : 'Whop: dispute on a payment that matches no deposit. Check it in the Whop dashboard.',
-      data: { disputeId: d.id ?? null, paymentId: disputedPayment, depositId: dep?.id ?? null },
-    });
+    await applyWhopDispute(ctx, { disputeId: d.id ?? null, paymentId: disputedPayment, amountCents: centsOf(d.amount) });
     return;
   }
 
@@ -228,4 +171,91 @@ export async function handleWhopEvent(
   }
 
   log.info({ type }, 'whop webhook ignored');
+}
+
+/**
+ * What a refund or a dispute did to its deposit:
+ *  - reversed: taken back off it now (`reversal` says how);
+ *  - replayed: taken back before, under the same refund or dispute (the webhook again, or the watch);
+ *  - nothing_left: the deposit was already taken back in full by others (ops were told: CHARGEBACK_OPENED);
+ *  - own: a refund we sent ourselves, never of the credited payment;
+ *  - unmatched: no credited deposit was paid with that payment (ops were told).
+ */
+export type ReversalOutcome = { outcome: 'reversed' | 'replayed' | 'nothing_left' | 'own' | 'unmatched'; depositId: string | null; reversal: DepositReversal | null };
+
+/**
+ * A refund Whop made on a payment, applied to its deposit, from the `refund.*` webhook or, when that
+ * never came, the jobs tick (reversal-watch.ts). Each refund is its own reversal (a partial refund,
+ * then another, then a chargeback of the rest), keyed by the refund's id: applying it twice from
+ * either place takes nothing twice.
+ */
+export async function applyWhopRefund(ctx: CoreContext, log: FastifyBaseLogger, r: { refundId: string | null; paymentId: string | null; amountCents: bigint | null }): Promise<ReversalOutcome> {
+  const { refundId, paymentId, amountCents: refunded } = r;
+  const dep = await depositByPayment(ctx, paymentId);
+  if (!dep || dep.status !== 'succeeded') {
+    if (!(await isOwnRefund(ctx, 'whop', [refundId, paymentId]))) {
+      await ctx.alerts.send({
+        severity: 'warning',
+        code: 'REFUND_UNMATCHED',
+        message: 'Whop: a refund went through that matches no credited deposit. Check it in the Whop dashboard.',
+        data: { refundId, paymentId, depositId: dep?.id ?? null, depositStatus: dep?.status ?? null },
+      });
+      return { outcome: 'unmatched', depositId: dep?.id ?? null, reversal: null };
+    }
+    return { outcome: 'own', depositId: dep?.id ?? null, reversal: null };
+  }
+  // Our own refunds (a second payment for one deposit, a deleted account) never touch the credited payment.
+  if (await isOwnRefund(ctx, 'whop', [refundId, paymentId])) {
+    log.info({ refundId, depositId: dep.id }, 'whop refund we sent ourselves');
+    return { outcome: 'own', depositId: dep.id, reversal: null };
+  }
+  const rev = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop refund', { amountCents: refunded ?? undefined, eventKey: refundId ?? undefined });
+  // A refund on money a chargeback already took back: the player may get it twice.
+  const overlap = (refunded ?? 0n) - rev.amountCents;
+  const sameEventAgain = rev.replayed && rev.amountCents > 0n;
+  if (!sameEventAgain && (rev.amountCents === 0n || overlap > 0n)) {
+    await ctx.alerts.send({
+      severity: 'critical',
+      code: 'CHARGEBACK_OPENED',
+      message: `Whop: a ${refunded === null ? '' : `${usd(refunded)} `}refund on a payment for a ${usd(dep.amountCents)} deposit that was already taken back${rev.amountCents === 0n ? ' in full' : ` except ${usd(rev.amountCents)}`} (a dispute?). The money may go out twice: check the dispute and the refund in the Whop dashboard.`,
+      data: { refundId, paymentId, depositId: dep.id, refundedCents: refunded?.toString() ?? null, reversedCents: rev.amountCents.toString() },
+    });
+  }
+  return { outcome: sameEventAgain ? 'replayed' : rev.amountCents === 0n ? 'nothing_left' : 'reversed', depositId: dep.id, reversal: rev };
+}
+
+/**
+ * A chargeback opened on a payment, applied to its deposit, from the `dispute.created` webhook or,
+ * when that never came, the jobs tick (reversal-watch.ts). Keyed by the dispute's id, as refunds are.
+ */
+export async function applyWhopDispute(ctx: CoreContext, r: { disputeId: string | null; paymentId: string | null; amountCents: bigint | null }): Promise<ReversalOutcome> {
+  const { disputeId, paymentId } = r;
+  const dep = await depositByPayment(ctx, paymentId);
+  if (dep?.status === 'succeeded') {
+    const disputed = r.amountCents ?? dep.amountCents;
+    const rev = await reverseDeposit(ctx, WHOP_ACTOR, dep.id, 'Whop dispute (chargeback)', { amountCents: r.amountCents ?? undefined, eventKey: disputeId ?? undefined });
+    // Part or all of it refunded already: the player owes nothing more for that part, but the bank
+    // may take it a second time. Ops answer the dispute with the refund. A re-delivered dispute
+    // reads back what it took (replayed, not nothing): quiet.
+    const alreadyBack = disputed - rev.amountCents;
+    const sameEventAgain = rev.replayed && rev.amountCents > 0n;
+    if (alreadyBack > 0n && !sameEventAgain) {
+      await ctx.alerts.send({
+        severity: 'critical',
+        code: 'CHARGEBACK_OPENED',
+        message: `Whop: a ${usd(disputed)} dispute on a payment for a ${usd(dep.amountCents)} deposit of which ${usd(alreadyBack)} was already refunded. Answer it in the Whop dashboard with the refund, or that money goes out twice.`,
+        data: { disputeId, paymentId, depositId: dep.id, disputedCents: disputed.toString(), alreadyBackCents: alreadyBack.toString() },
+      });
+    }
+    return { outcome: sameEventAgain ? 'replayed' : rev.amountCents === 0n ? 'nothing_left' : 'reversed', depositId: dep.id, reversal: rev };
+  }
+  await ctx.alerts.send({
+    severity: 'critical',
+    code: 'CHARGEBACK_OPENED',
+    message: dep
+      ? `Whop: dispute on a payment for a ${usd(dep.amountCents)} deposit that was not credited with it. Check it in the Whop dashboard.`
+      : 'Whop: dispute on a payment that matches no deposit. Check it in the Whop dashboard.',
+    data: { disputeId, paymentId, depositId: dep?.id ?? null },
+  });
+  return { outcome: 'unmatched', depositId: dep?.id ?? null, reversal: null };
 }

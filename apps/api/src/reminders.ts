@@ -32,3 +32,22 @@ export async function forgetReminders(db: DbOrTx, keys: string[], at?: Date): Pr
     .delete(schema.alertReminders)
     .where(at ? and(inArray(schema.alertReminders.key, keys), eq(schema.alertReminders.toldAt, at)) : inArray(schema.alertReminders.key, keys));
 }
+
+/**
+ * When `key` was first marked (now, the first time it's asked): "failing since", "waiting since".
+ * Kept in Postgres like the reminders, so a restart doesn't start the clock again. Forget it with
+ * forgetReminders when the thing is over. If the database can't say, it is now (and reported).
+ */
+export async function firstSeenAt(db: DbOrTx, key: string, now: Date, onError: (err: unknown) => void): Promise<Date> {
+  try {
+    await db.insert(schema.alertReminders).values({ key, toldAt: now }).onConflictDoNothing({ target: schema.alertReminders.key });
+    const [row] = await db.select({ toldAt: schema.alertReminders.toldAt }).from(schema.alertReminders).where(eq(schema.alertReminders.key, key));
+    return row?.toldAt ?? now;
+  } catch (err) {
+    onError(err);
+    return now;
+  }
+}
+
+/** Told once, never again (until forgotten): long enough to outlive anything it is about. */
+export const ONCE_MS = 365 * 24 * 60 * 60_000;

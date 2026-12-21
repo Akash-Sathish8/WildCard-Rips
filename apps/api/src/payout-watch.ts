@@ -26,7 +26,7 @@ import { schema } from '@rip/db';
 import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
 import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
-import { forgetReminders, reminderDue } from './reminders';
+import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue } from './reminders';
 
 /** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
 const UNTRACKED = 'untracked';
@@ -51,19 +51,31 @@ const LATE_UNDATED_MS = 7 * 24 * 60 * 60_000;
 /** Told again daily while it stays late; which were told is kept in Postgres (reminders.ts), so a restart doesn't repeat it. */
 const LATE_REMIND_EVERY_MS = 24 * 60 * 60_000;
 const lateKey = (withdrawalId: string) => `withdrawal_late:${withdrawalId}`;
-const unknownTold = new Set<string>();
+/**
+ * Everything else ops were told is kept in Postgres too (before 2026-12-20 it was in memory, so a
+ * restart or a second container repeated it, or forgot it was waiting):
+ *  - a payout naming the wrong withdrawal, and a status nobody knows: once each;
+ *  - a bounced payout whose money isn't back from the sub-account: when it was first seen on its
+ *    way back (quiet RETURN_WAIT_QUIET_MS), then every RETURN_STUCK_EVERY_MS;
+ *  - payouts that can't be read: since when (ops hear after WATCH_FAILING_AFTER_MS), then hourly.
+ */
+const mismatchKey = (withdrawalId: string, reference: string) => `withdrawal_payout_mismatch:${withdrawalId}:${reference}`;
+const unknownStatusKey = (withdrawalId: string, status: string) => `withdrawal_payout_status_unknown:${withdrawalId}:${status}`;
 /** A bounced payout whose money isn't back from the sub-account yet tells ops again this often. */
 const RETURN_STUCK_EVERY_MS = 6 * 60 * 60_000;
-const returnStuckTold = new Map<string, number>();
+const returnStuckKey = (withdrawalId: string) => `withdrawal_return_stuck:${withdrawalId}`;
 /** When a bounced payout's money was first seen still on its way back (a transfer back processing): quiet this long. */
-const returnWaitingSince = new Map<string, number>();
-/**
- * Ticks in a row with a payout that couldn't be read. A read failing for good (an answer we can't
- * parse) would otherwise only be logged, and bounces and late payouts would go unseen: after three
- * ticks (15 minutes) ops hear it, then hourly while it lasts.
- */
-let failingTicks = 0;
 const RETURN_WAIT_QUIET_MS = 2 * 60 * 60_000;
+const returnWaitingKey = (withdrawalId: string) => `withdrawal_return_waiting:${withdrawalId}`;
+/**
+ * A read failing for good (an answer we can't parse) would otherwise only be logged, and bounces
+ * and late payouts would go unseen: failing ten minutes running (three ticks) ops hear it, then
+ * hourly while it lasts. A tick that reads them all starts the clock again.
+ */
+const WATCH_FAILING_AFTER_MS = 10 * 60_000;
+const WATCH_FAILING_EVERY_MS = 60 * 60_000;
+const WATCH_FAILING_SINCE_KEY = 'payout_watch_failing_since';
+const WATCH_FAILING_TOLD_KEY = 'payout_watch_failing';
 
 const day = (d: Date): string => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' });
 
@@ -92,8 +104,7 @@ export async function applyPayoutState(
     log.warn({ withdrawalId: w.id, reference: w.reference, payout: state.reference, payoutWithdrawalId: state.withdrawalId }, 'payout does not belong to this withdrawal; ignored');
     // Two payouts for one withdrawal (one paid by hand, one by the provider) is the player paid
     // twice; a payout naming a withdrawal it isn't recorded for is worth a look either way.
-    if (!unknownTold.has(`${w.id} ${state.reference}`)) {
-      unknownTold.add(`${w.id} ${state.reference}`);
+    if (await reminderDue(ctx.db, mismatchKey(w.id, state.reference), ctx.now(), ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway'))) {
       await ctx.alerts.send({
         severity: 'warning',
         code: 'WITHDRAWAL_PAYOUT_MISMATCH',
@@ -127,24 +138,21 @@ export async function applyPayoutState(
         const back = await opts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource!, amount: w.amountCents });
         await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: back }).where(eq(schema.withdrawals.id, w.id));
         w = { ...w, payoutReturnTransferId: back };
-        returnStuckTold.delete(w.id);
-        returnWaitingSince.delete(w.id);
+        await forgetReminders(ctx.db, [returnStuckKey(w.id), returnWaitingKey(w.id)]).catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not forget the return reminders'));
       } catch (err) {
         await record();
+        const onDbError = (e: unknown) => log.error({ err: e, withdrawalId: w.id }, 'could not read the return reminder');
         // On its way back (a transfer back still processing): quiet for a while, then it's stuck.
         if (err instanceof PayoutWaiting) {
-          const since = returnWaitingSince.get(w.id) ?? ctx.now().getTime();
-          returnWaitingSince.set(w.id, since);
-          if (ctx.now().getTime() - since < RETURN_WAIT_QUIET_MS) {
+          const since = await firstSeenAt(ctx.db, returnWaitingKey(w.id), ctx.now(), onDbError);
+          if (ctx.now().getTime() - since.getTime() < RETURN_WAIT_QUIET_MS) {
             log.info({ withdrawalId: w.id, reason: err.message }, 'bounced payout: the money is on its way back from the sub-account');
             return 'ignored';
           }
         }
         const why = (err instanceof Error ? err.message : String(err)).slice(0, 300);
         log.error({ err, withdrawalId: w.id }, 'bounced payout: could not bring the money back from the sub-account; not refunded');
-        const t = ctx.now().getTime();
-        if (t - (returnStuckTold.get(w.id) ?? Number.NEGATIVE_INFINITY) >= RETURN_STUCK_EVERY_MS) {
-          returnStuckTold.set(w.id, t);
+        if (await reminderDue(ctx.db, returnStuckKey(w.id), ctx.now(), RETURN_STUCK_EVERY_MS, onDbError)) {
           await ctx.alerts.send({
             severity: 'critical',
             code: 'WITHDRAWAL_RETURN_STUCK',
@@ -197,8 +205,7 @@ export async function applyPayoutState(
   }
 
   await record();
-  if (state.phase === 'unknown' && !unknownTold.has(`${w.id} ${state.status}`)) {
-    unknownTold.add(`${w.id} ${state.status}`);
+  if (state.phase === 'unknown' && (await reminderDue(ctx.db, unknownStatusKey(w.id, state.status), ctx.now(), ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) {
     await ctx.alerts.send({
       severity: 'warning',
       code: 'WITHDRAWAL_PAYOUT_STATUS_UNKNOWN',
@@ -301,19 +308,34 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
     }
   }
   report.late = late.length;
-  failingTicks = report.failed > 0 ? failingTicks + 1 : 0;
-  if (failingTicks === 3 || (failingTicks > 3 && (failingTicks - 3) % 12 === 0)) {
-    await Promise.resolve(
-      ctx.alerts.send({
-        severity: 'warning',
-        code: 'WITHDRAWAL_WATCH_FAILING',
-        message: `${report.failed} sent payout(s) couldn't be read from ${payouts.name}, ${failingTicks} ticks running: bounces and late payouts go unseen until this is fixed. See the API log ("could not read the payout").`,
-        data: { failed: report.failed, asked: report.asked, ticks: failingTicks },
-      }),
-    ).catch((err: unknown) => log.error({ err }, 'could not tell ops the payout watch is failing'));
-  }
+  await tellOpsWatchFailing(ctx, payouts.name, report, log).catch((err: unknown) => log.error({ err }, 'could not tell ops the payout watch is failing'));
   await tellOpsAboutLatePayouts(ctx, payouts.name, late, log).catch((err: unknown) => log.error({ err }, 'could not tell ops about late payouts'));
   return report;
+}
+
+async function tellOpsWatchFailing(ctx: CoreContext, provider: string, report: PayoutWatchReport, log: FastifyBaseLogger): Promise<void> {
+  if (report.failed === 0) {
+    await forgetReminders(ctx.db, [WATCH_FAILING_SINCE_KEY, WATCH_FAILING_TOLD_KEY]);
+    return;
+  }
+  const now = ctx.now();
+  const onDbError = (err: unknown) => log.error({ err }, 'could not read the payout-watch reminder');
+  const since = await firstSeenAt(ctx.db, WATCH_FAILING_SINCE_KEY, now, onDbError);
+  const forMs = now.getTime() - since.getTime();
+  if (forMs < WATCH_FAILING_AFTER_MS) return;
+  if (!(await reminderDue(ctx.db, WATCH_FAILING_TOLD_KEY, now, WATCH_FAILING_EVERY_MS, onDbError))) return;
+  const minutes = Math.round(forMs / 60_000);
+  await Promise.resolve(
+    ctx.alerts.send({
+      severity: 'warning',
+      code: 'WITHDRAWAL_WATCH_FAILING',
+      message: `${report.failed} sent payout(s) couldn't be read from ${provider}, for ${minutes} minutes: bounces and late payouts go unseen until this is fixed. See the API log ("could not read the payout").`,
+      data: { failed: report.failed, asked: report.asked, failingForMinutes: minutes },
+    }),
+  ).catch(async (err: unknown) => {
+    await forgetReminders(ctx.db, [WATCH_FAILING_TOLD_KEY], now).catch(() => undefined);
+    throw err;
+  });
 }
 
 /** One email for every sent payout past its day: when a new one joins the list, and daily while any is on it. */
@@ -348,10 +370,7 @@ async function tellOpsAboutLatePayouts(
   });
 }
 
-/** Tests: forget what ops were told. */
-export function resetPayoutWatch(): void {
-  failingTicks = 0;
-  unknownTold.clear();
-  returnStuckTold.clear();
-  returnWaitingSince.clear();
+/** Tests: forget what ops were told about the watch itself (per-withdrawal reminders are per withdrawal). */
+export async function resetPayoutWatch(db: CoreContext['db']): Promise<void> {
+  await forgetReminders(db, [WATCH_FAILING_SINCE_KEY, WATCH_FAILING_TOLD_KEY]);
 }

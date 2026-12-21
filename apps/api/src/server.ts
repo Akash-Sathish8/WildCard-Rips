@@ -23,6 +23,7 @@ import { loadCatalogs, productKeysBySku, supplierSkus } from './catalog';
 import { checkWebhookCoverage } from './deposit-credit';
 import { declineWatch } from './decline-watch';
 import { creditMissedDeposits } from './deposit-watch';
+import { applyMissedReversals } from './reversal-watch';
 import { watchSentPayouts } from './payout-watch';
 import { watchShipments } from './shipment-watch';
 import { openDatabase, verifyLedger } from './database';
@@ -112,6 +113,8 @@ const app = await buildApp({
           // A payment Whop took whose webhook never came: credited here, and ops told (deposit-watch.ts).
           // First: a slow payout retry (Whop struggling) must not hold up crediting money already taken.
           for (const provider of paymentProviders) await step(`paid-deposit check (${provider.name})`, () => creditMissedDeposits(ctx, provider, app.log));
+          // A refund or chargeback Whop made whose webhook never came: taken back here, and ops told (reversal-watch.ts).
+          for (const provider of paymentProviders) await step(`refund and dispute check (${provider.name})`, () => applyMissedReversals(ctx, provider, app.log));
           // Many players' cards declined and nobody's paid: the money never arrives (decline-watch.ts).
           await step('declined-deposit check', () => watchDeclines(ctx));
           await step('withdrawal payouts', () => retryWithdrawalPayouts(ctx, payouts, app.log));

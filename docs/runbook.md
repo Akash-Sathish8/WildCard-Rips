@@ -147,7 +147,7 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Money right now:** `ops wd:list` (waiting withdrawals), `ops wd:list all`, `ops deposit:check --dry-run`,
   `ops stats 1`, `ops ship:list`.
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project
-  `wildcard` → branch `production` (compute, connections).
+  `wildcard-prod` → branch `production` (compute, connections).
 - **Whop:** dashboard → Payments; Balance; Payouts; Developer → Webhooks → `hook_OzLjoLrxp0hWT` (deliveries).
 - **Resend:** dashboard → Emails and Usage (Pro: 50,000 a month, no daily cap).
 - **Edge cache:** `curl -sD - -o /dev/null https://api.ripwildcard.com/packs -H 'origin: https://ripwildcard.com' | grep -i x-edge-cache`
@@ -316,7 +316,7 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   the money was booked to revenue. Find the player (the email is in the alert) and pay them by hand.
 - `WITHDRAWAL_RETURNED`: the bank sent it back and the money is in the player's balance again. Ask them for
   correct bank details.
-- `WITHDRAWAL_HELD_IN_SUB_ACCOUNT` or `WITHDRAWAL_RETURN_STUCK` (Plaid or Venmo): the money is in the player's
+- `WITHDRAWAL_HELD_IN_SUB_ACCOUNT` or `WITHDRAWAL_RETURN_STUCK` (Plaid): the money is in the player's
   Whop sub-account. A requested one: `ops wd:reclaim <id> <reason>` transfers it back to ours and rejects the
   withdrawal in one step (the money is in their Wildcard balance once). If it says the transfer back is
   processing, run it again in a few minutes. A paid one that bounced: the 5-minute tick brings it back by
@@ -450,13 +450,11 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 **T-24h**
 - [x] Resend on Pro (2026-12-20: no daily-quota header on a send any more). Send yourself a sign-in code.
 - [ ] Whop balance covers day-one withdrawals (suggested $1,000). Required actions are empty.
-- [ ] Neon: pin the production compute (no scale to zero) for launch week.
+- [x] Neon `wildcard-prod`: scale to zero off, 1 to 8 CU, 7 days of history (2026-12-20). After launch week, lower the minimum again.
 - [ ] `npx -y wrangler@4.156.0 whoami` and `kv key get mode` work on this Mac (they didn't on 2026-12-19 until the npx cache was cleared).
 - [ ] Docker Desktop starts, and `gh auth status` works (the deploy scripts need both).
 - [ ] An alert text reaches the phone: `npx -y wrangler@4.156.0 secret list` in `apps/api/deploy` shows
   `ALERT_SMS_EMAIL` is set; send a short email to that address from the alert inbox and see it arrive.
-- [ ] Whop: Payouts → the payout account's verification isn't "expired" (it was on 2026-12-20), and there's
-  no open report or notice on the business.
 - [ ] The evening store check (`ops reprice` at 18:05) skips itself while deploys are frozen (below); its log
   says `skipped:`.
 - [x] An outside uptime check (H4, 2026-12-20): UptimeRobot (free, ripswildcard@gmail.com) on

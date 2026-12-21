@@ -38,7 +38,7 @@ export interface AppDeps {
   whopAccountId?: string;
   /** Cash withdrawals switched on (WITHDRAWALS_ENABLED). Default off. */
   withdrawalsEnabled?: boolean;
-  /** Players can link a bank with Plaid or add Venmo (PAYOUT_LINKING). Default off. */
+  /** Players can link a bank with Plaid (PAYOUT_LINKING). Default off. */
   payoutLinking?: boolean;
   /** Payout accounts and payouts for withdrawals. Defaults to the fake provider. */
   payouts?: PayoutsProvider;

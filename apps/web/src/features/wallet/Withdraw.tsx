@@ -5,7 +5,7 @@
  * With Whop payouts (`payoutMode` 'whop') every withdrawal is sent at once, and Whop's payout fee
  * comes out of the amount, shown before the player confirms. Where it goes is chosen once (and
  * changed with Change), best first as the API lists them (`options`): a bank linked by signing in
- * to it (Plaid), Venmo, or the account and routing number typed in (sent straight to the API, never
+ * to it (Plaid) or the account and routing number typed in (sent straight to the API, never
  * kept in the page). With manual payouts we confirm the bank by email and send the transfer by hand.
  */
 import { useEffect, useState } from 'react';
@@ -14,11 +14,11 @@ import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '..
 import { ChevronRight } from '../../design/icons';
 import { useApp } from '../../app/model';
 import { MIN_WITHDRAWAL, cents, formatMoney, parseMoney, type Cents } from '../../lib/money';
-import { BankIcon, VenmoIcon } from './icons';
+import { BankIcon } from './icons';
 import { linkWithPlaid } from './plaid';
 import { openHosted } from './ui';
 import type { BankDetails, PayoutAccount, PayoutOption, WithdrawalQuote } from '../../api/types';
-import { destinationWait, validRoutingNumber, venmoHint, withdrawalExpected } from '../../lib/withdrawals';
+import { destinationWait, validRoutingNumber, withdrawalExpected } from '../../lib/withdrawals';
 import './wallet.css';
 
 
@@ -56,14 +56,14 @@ type Outcome = { kind: 'sent'; expected: string | null } | { kind: 'requested' }
 /** The fee for the amount as typed. Bank payouts take 1 to 5 business days. */
 type Quotes = { status: 'none' } | { status: 'loading' } | { status: 'failed' } | { status: 'ready'; quote: WithdrawalQuote | null };
 
-/** amount: how much. choose: where it goes (Plaid, Venmo, or typed in). venmo / bank: those forms. */
-type Step = 'amount' | 'choose' | 'venmo' | 'bank';
+/** amount: how much. choose: where it goes (Plaid or typed in). bank: the typed-in form. */
+type Step = 'amount' | 'choose' | 'bank';
 
 function WithdrawBody({ onClose, withdrawable, account: initialAccount, options = ['bank'], payoutMode, signInFirst = false }: WithdrawSheetProps) {
   const app = useApp();
   const automatic = payoutMode === 'whop';
-  // Plaid and Venmo are offered: a choice first. Otherwise straight to the bank form.
-  const choosing = options.includes('plaid') || options.includes('venmo');
+  // Plaid is offered: a choice first. Otherwise straight to the bank form.
+  const choosing = options.includes('plaid');
   const addStep: Step = choosing ? 'choose' : 'bank';
   const [account, setAccount] = useState(initialAccount);
   const [step, setStep] = useState<Step>(automatic && !initialAccount ? addStep : 'amount');
@@ -134,11 +134,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
-        setError(
-          account?.kind === 'venmo'
-            ? 'Venmo turned it down, so the money is back in your balance. Check your Venmo.'
-            : 'Your bank turned the transfer down, so the money is back in your balance. Check your bank details.',
-        );
+        setError('Your bank turned the transfer down, so the money is back in your balance. Check your bank details.');
       } else {
         setOutcome(res.withdrawal.status === 'paid' ? { kind: 'sent', expected: withdrawalExpected(res.withdrawal) } : { kind: 'requested' });
       }
@@ -188,14 +184,6 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
     );
   }
 
-  if (step === 'venmo') {
-    return (
-      <div className="sheet-step" key="venmo">
-        <VenmoForm onCancel={back} onSignIn={() => setNeedsSignIn(true)} onSaved={saved} />
-      </div>
-    );
-  }
-
   if (step === 'bank') {
     return (
       <div className="sheet-step" key="bank">
@@ -238,7 +226,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
           }}
         />
         <div className="wd-destination">
-          {account?.kind === 'venmo' ? <VenmoIcon size={18} className="wd-venmo-mark" /> : <BankIcon size={18} />}
+          <BankIcon size={18} />
           <span className="t-body" style={{ flex: 1, minWidth: 0 }} data-testid="withdraw-destination">
             {account?.label ?? (choosing ? 'Nowhere added yet' : 'No bank added')}
           </span>
@@ -288,7 +276,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
                 <dd>{formatMoney(cents(quote.receiveCents))}</dd>
               </div>
             </dl>
-            <p className="ios-sheet-note wd-arrives">{account?.kind === 'venmo' ? 'Arrival time depends on Venmo.' : 'Arrives in 1 to 5 business days.'}</p>
+            <p className="ios-sheet-note wd-arrives">Arrives in 1 to 5 business days.</p>
           </div>
         ) : null}
         </div>
@@ -300,9 +288,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
                   ? 'Withdrawal in progress.'
                   : outcome.expected
                     ? `On its way. Expected ${outcome.expected}.`
-                    : account?.kind === 'venmo'
-                      ? 'On its way to your Venmo.'
-                      : 'On its way. Banks take 1 to 5 business days.'}
+                    : 'On its way. Banks take 1 to 5 business days.'}
               </p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
@@ -360,7 +346,7 @@ function SignInFirst({ replacing, choosing, onCancel }: { replacing: boolean; ch
 }
 
 /**
- * Where withdrawals go, best first: the bank (sign in to it with Plaid), Venmo, and, as a plain link
+ * Where withdrawals go, best first: the bank (sign in to it with Plaid) and, as a plain link
  * under them, the account and routing number typed in. Fees as Whop charges them (2026-12-15); the
  * exact fee for the amount shows before every withdrawal.
  */
@@ -375,7 +361,7 @@ function ChooseDestination({
   replacing: boolean;
   options: PayoutOption[];
   onCancel: () => void;
-  onPick: (step: 'venmo' | 'bank') => void;
+  onPick: (step: 'bank') => void;
   onSignIn: () => void;
   onSaved: (a: PayoutAccount) => void;
 }) {
@@ -419,18 +405,6 @@ function ChooseDestination({
               {linking ? <span className="spinner wd-option-end" role="status" aria-label="Opening your bank" /> : <ChevronRight size={16} className="wd-option-end" />}
             </button>
           )}
-          {options.includes('venmo') && (
-            <button type="button" className="wd-option" disabled={linking} onClick={() => onPick('venmo')}>
-              <span className="wd-option-icon wd-option-icon--venmo">
-                <VenmoIcon size={20} />
-              </span>
-              <span className="wd-option-text">
-                <span className="wd-option-title">Venmo</span>
-                <span className="wd-option-sub">5% + $2.50 fee</span>
-              </span>
-              <ChevronRight size={16} className="wd-option-end" />
-            </button>
-          )}
         </div>
         {error && (
           <p className="ios-sheet-error" role="alert">
@@ -443,79 +417,6 @@ function ChooseDestination({
           </button>
         )}
       </div>
-    </>
-  );
-}
-
-/** The phone number or email on the player's Venmo: what Whop sends the money to. */
-export function venmoHandleOk(v: string): boolean {
-  const t = v.trim();
-  if (t.includes('@')) return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(t);
-  const digits = t.replace(/\D/g, '');
-  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
-  return /^[0-9\s\-().+]{7,20}$/.test(t) && /^[2-9]\d{2}[2-9]\d{6}$/.test(ten);
-}
-
-function VenmoForm({ onCancel, onSignIn, onSaved }: { onCancel: () => void; onSignIn: () => void; onSaved: (a: PayoutAccount) => void }) {
-  const [handle, setHandle] = useState('');
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const ok = venmoHandleOk(handle);
-
-  const save = async () => {
-    setWorking(true);
-    setError(null);
-    try {
-      onSaved(await api.saveVenmo(handle.trim()));
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'REAUTH_REQUIRED') onSignIn();
-      else setError(message(e));
-    } finally {
-      setWorking(false);
-    }
-  };
-
-  return (
-    <>
-      <SheetBar className="wallet-bar" title="Venmo" leading={<GlassButton onClick={onCancel}>Back</GlassButton>} />
-      <form
-        className="ios-sheet-body"
-        autoComplete="off"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (ok && !working) void save();
-        }}
-      >
-        <input
-          className="input"
-          type="text"
-          inputMode="email"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="Phone number or email"
-          aria-label="Phone number or email on your Venmo"
-          maxLength={254}
-          value={handle}
-          disabled={working}
-          onChange={(e) => {
-            setHandle(e.target.value);
-            setError(null);
-          }}
-        />
-        {error || venmoHint(handle) ? (
-          <p className="ios-sheet-error" role="alert">
-            {error ?? venmoHint(handle)}
-          </p>
-        ) : (
-          <p className="ios-sheet-note">The one on your Venmo account. Fee 5% + $2.50.</p>
-        )}
-        <div className="sheet-cta">
-          <PrimaryButton type="submit" loading={working} disabled={!ok}>
-            Save Venmo
-          </PrimaryButton>
-        </div>
-      </form>
     </>
   );
 }

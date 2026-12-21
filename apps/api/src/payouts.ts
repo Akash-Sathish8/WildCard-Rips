@@ -4,8 +4,8 @@
  * - `whop` (whop.ts), two kinds of destination:
  *   - a bank typed in (routing + account number), saved as a recipient payout method of ours
  *     (`whop_bank`): paid out from Wildcard's Whop balance;
- *   - a bank linked by signing in (Plaid) or a Venmo, saved on the player's own Whop sub-account
- *     (`whop_own`, since 2026-12-15): Whop takes neither as a recipient of ours, so the amount is
+ *   - a bank linked by signing in (Plaid), saved on the player's own Whop sub-account
+ *     (`whop_own`, since 2026-12-15): Whop doesn't take it as a recipient of ours, so the amount is
  *     transferred to the sub-account first, then paid out from it. A payout refused or sent back
  *     leaves the money there: it is transferred back before the player's balance is refunded.
  *   A withdrawal is paid as soon as it's requested (`payWithdrawal`), and the jobs tick retries one
@@ -27,8 +27,8 @@ export interface PayoutAccount {
   token: string;
   /** e.g. "Chase ••1234" */
   label: string;
-  /** bank (default) or venmo. */
-  kind?: 'bank' | 'venmo';
+  /** Always a bank (Venmo was taken out on 2026-12-20). */
+  kind?: 'bank';
   /**
    * Whop: the player's own sub-account (`biz_…`) the method is saved on, which the payout is sent
    * from (the money is transferred there first). Absent: a recipient of ours, paid from our balance.
@@ -38,7 +38,7 @@ export interface PayoutAccount {
   supportedId?: string;
 }
 
-/** Banks linked by signing in (Plaid) and Venmo, saved on the player's own sub-account. */
+/** Banks linked by signing in (Plaid), saved on the player's own sub-account. */
 export interface OwnPayoutMethods {
   /**
    * Whether the provider lets us move money to and from players' own accounts right now (Whop: our
@@ -49,8 +49,6 @@ export interface OwnPayoutMethods {
   plaidLinkToken(p: { userId: string; source: string }): Promise<string>;
   /** Save the bank the player linked in Plaid (Plaid's one-time public token). */
   savePlaid(p: { userId: string; source: string; publicToken: string }): Promise<PayoutAccount>;
-  /** Save the player's Venmo (the phone number or email on it). */
-  saveVenmo(p: { userId: string; source: string; handle: string }): Promise<PayoutAccount>;
 }
 
 /** A US bank account typed into the app. Sent straight to the provider; never stored or logged. */
@@ -171,7 +169,7 @@ export interface PayoutsProvider {
   saveBank?(p: { userId: string; bank: BankDetails; recipient: PayoutRecipient }): Promise<PayoutAccount>;
   /** The fee and what arrives, for `amount` to `account` (a standard bank payout, 1 to 5 business days). */
   quote?(p: { amount: Cents; account: PayoutAccount }): Promise<PayoutQuote>;
-  /** Present when players can link a bank by signing in or add Venmo (their own sub-account). */
+  /** Present when players can link a bank by signing in (their own sub-account). */
   ownMethods?: OwnPayoutMethods;
   /**
    * Send `amount` to the account. Idempotent per withdrawal. Throws PayoutRefused when the provider

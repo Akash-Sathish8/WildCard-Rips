@@ -142,7 +142,7 @@ function withdrawalDto(w: WithdrawalRow) {
     amountCents: w.amountCents.toString(),
     status: w.status,
     payoutMethod: 'bank',
-    // Where it went, e.g. "Chase ••1234" or "Venmo ••4567" (null on withdrawals from before 2026-12-15).
+    // Where it went, e.g. "Chase ••1234" (null on withdrawals from before 2026-12-15).
     destination: w.payoutLabel ?? null,
     speed: w.payoutSpeed === 'instant' ? 'instant' : 'standard',
     createdAt: w.createdAt.toISOString(),
@@ -205,7 +205,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     'PUT /me/payout-account/bank',
     'POST /me/payout-account/plaid/token',
     'PUT /me/payout-account/plaid',
-    'PUT /me/payout-account/venmo',
     'POST /me/payout-account/link',
     'GET /wallet/withdrawals/quote',
     'POST /wallet/deposit',
@@ -219,11 +218,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // What rate limits count against: the IP, with IPv6 cut to its /64.
   const limitIp = (req: FastifyRequest) => rateLimitIp(clientIp(req));
   const payouts = deps.payouts ?? fakePayouts;
-  // Plaid and Venmo need the player's own Whop sub-account, verified by Whop's ID check (an ID
+  // Plaid needs the player's own Whop sub-account, verified by Whop's ID check (an ID
   // checked by hand leaves it unverified, and Whop won't pay out of it).
-  const payoutOptionsFor = async (user: UserRow): Promise<('plaid' | 'venmo' | 'bank')[]> =>
+  const payoutOptionsFor = async (user: UserRow): Promise<('plaid' | 'bank')[]> =>
     deps.payoutLinking && payouts.ownMethods && user.kycStatus === 'verified' && user.whopAccountId && user.kycReference && (await payouts.ownMethods.available(user.whopAccountId))
-      ? ['plaid', 'venmo', 'bank']
+      ? ['plaid', 'bank']
       : ['bank'];
   /** A replaced destination can be used 48 hours after the change (users.payoutChangedAt). */
   const PAYOUT_CHANGE_WAIT_MS = 48 * 60 * 60_000;
@@ -868,7 +867,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       payoutMode: payouts.name,
       // Where withdrawals go once the ID check passed, e.g. "Chase ••1234". Null: none saved yet.
       payoutAccount: account ? accountDto(account, user.payoutChangedAt) : null,
-      // The ways to add one, best first: 'plaid' (sign in to the bank), 'venmo', 'bank' (typed in).
+      // The ways to add one, best first: 'plaid' (sign in to the bank), 'bank' (typed in). No Venmo since 2026-12-20.
       payoutOptions: await payoutOptionsFor(user),
       // Who checks IDs: 'manual' means ops check it by email.
       kycMode: kyc.name,
@@ -901,9 +900,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const [changed] = await ctx.db.select({ at: schema.users.payoutChangedAt }).from(schema.users).where(eq(schema.users.id, user.id));
     const readyAt = account ? payoutReadyAt(changed?.at ?? null) : null;
     if (readyAt) {
-      throw new DomainError('INVALID_STATE', `A new ${account?.kind === 'venmo' ? 'Venmo' : 'bank'} can be used 48 hours after it's added.`, { readyAt: readyAt.toISOString() });
+      throw new DomainError('INVALID_STATE', "A new bank can be used 48 hours after it's added.", { readyAt: readyAt.toISOString() });
     }
-    // Venmo and linked banks have Whop's minimum (Venmo: $10): refused here, before any money moves,
+    // Linked banks have Whop's minimum: refused here, before any money moves,
     // never as a payout Whop turns down after the money reached the player's sub-account.
     if (payouts.auto && account?.source && payouts.quote) {
       // One at a time to the player's own account: the sub-account's balance is one pool, and each
@@ -991,7 +990,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     return { account: account ? accountDto(account, user.payoutChangedAt) : null, options: await payoutOptionsFor(user), ...fresh };
   });
 
-  // A bank linked by signing in (Plaid), or Venmo: saved on the player's own Whop sub-account (made
+  // A bank linked by signing in (Plaid): saved on the player's own Whop sub-account (made
   // by Whop's ID check). Same rules as a typed-in bank: verified, a recent sign-in, rate limited,
   // audited, and the player is emailed when it replaces another.
   const ownMethodsFor = async (req: FastifyRequest) => {
@@ -1059,14 +1058,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     const { user, own, source } = await ownMethodsFor(req);
     const before = await payouts.payoutAccount(user.id);
     const { account, changedAt } = await changeDestination(user, before, () => own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken }));
-    await recordNewDestination(req, user, before, account, changedAt);
-    return { account: accountDto(account, changedAt) };
-  });
-
-  app.put('/me/payout-account/venmo', { schema: { body: z.object({ handle: z.string().trim().min(3).max(254) }) } }, async (req) => {
-    const { user, own, source } = await ownMethodsFor(req);
-    const before = await payouts.payoutAccount(user.id);
-    const { account, changedAt } = await changeDestination(user, before, () => own.saveVenmo({ userId: user.id, source, handle: req.body.handle }));
     await recordNewDestination(req, user, before, account, changedAt);
     return { account: accountDto(account, changedAt) };
   });

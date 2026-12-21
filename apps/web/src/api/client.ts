@@ -347,8 +347,6 @@ export const api = {
   plaidLinkToken: async () => (await send<{ linkToken: string }>('POST', '/me/payout-account/plaid/token', { body: {} })).linkToken,
   /** Save the bank the player just linked in Plaid (Plaid's one-time public token). */
   savePlaid: async (publicToken: string) => (await send<{ account: PayoutAccount }>('PUT', '/me/payout-account/plaid', { body: { publicToken } })).account,
-  /** Save the phone number or email on the player's Venmo. */
-  saveVenmo: async (handle: string) => (await send<{ account: PayoutAccount }>('PUT', '/me/payout-account/venmo', { body: { handle } })).account,
   /** Manual payouts: where to send bank details (a mailto: link). */
   payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 

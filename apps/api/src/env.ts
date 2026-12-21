@@ -120,7 +120,7 @@ const EnvSchema = z.object({
    */
   WITHDRAWALS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   /**
-   * Withdrawals to a bank linked by signing in (Plaid) or to Venmo, saved on the player's own Whop
+   * Withdrawals to a bank linked by signing in (Plaid), saved on the player's own Whop
    * sub-account (PAYOUTS_PROVIDER whop only). Needs the Whop key's payout:transfer_funds and
    * payout:transfer:read. Off: the typed-in bank only.
    */

@@ -261,15 +261,15 @@ export interface BankDetails {
   accountType: 'checking' | 'savings';
 }
 
-/** Where withdrawals go: e.g. "Chase ••1234" (kind bank) or "Venmo ••0100" (kind venmo). */
+/** Where withdrawals go: e.g. "Chase ••1234". */
 export interface PayoutAccount {
   label: string;
-  kind?: 'bank' | 'venmo';
+  kind?: 'bank';
   /** It replaced another less than 48 hours ago: withdrawals can use it from then. */
   readyAt?: string;
 }
-/** plaid: sign in to the bank. venmo. bank: account and routing number typed in. */
-export type PayoutOption = 'plaid' | 'venmo' | 'bank';
+/** plaid: sign in to the bank. bank: account and routing number typed in. */
+export type PayoutOption = 'plaid' | 'bank';
 
 export interface Wallet {
   balanceCents: CentsString;

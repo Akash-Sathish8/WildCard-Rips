@@ -1,12 +1,13 @@
 /**
- * Withdrawals to a bank linked with Plaid, or to Venmo, against a fake Whop that keeps balances.
+ * Withdrawals to a bank linked with Plaid, against a fake Whop that keeps balances. Venmo was
+ * taken out on 2026-12-20; the fake still lists it, as Whop does, and it is never picked.
  *
- * Whop takes neither as a recipient of ours (2026-12-15: "Recipient payout methods must use a
- * supported bank deposit method"), so they are saved on the player's own Whop sub-account (made by
+ * Whop doesn't take a Plaid bank as a recipient of ours (2026-12-15: "Recipient payout methods must use a
+ * supported bank deposit method"), so it is saved on the player's own Whop sub-account (made by
  * Whop's ID check), and each withdrawal moves the money there (a transfer) before paying it out
  * from there. The fake holds Whop's real rules: per-account balances, a payout needs the money in
  * the account it is sent from, Idempotency-Key at most 255 bytes, real quote tokens (634
- * characters), the Venmo field's own pattern and $10 minimum, idempotence keys on transfers, and
+ * characters), the Venmo field's own pattern, idempotence keys on transfers, and
  * the 403 our key got before payout:transfer_funds was added.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -21,7 +22,7 @@ import { moneyInSubAccount, payWithdrawal, reclaimWithdrawal, retryWithdrawalPay
 import { forgetReminders } from '../src/reminders';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
 import { dbWhopKycStore, whopKyc } from '../src/kyc';
-import { dbPayoutMethodStore, payoutNote, payoutWithdrawalId, venmoHandle, venmoLabel, whopPayouts, type WhopConfig } from '../src/whop';
+import { dbPayoutMethodStore, payoutNote, payoutWithdrawalId, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
 import { fakePayments, headerGeoProvider, noticeEmail } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -432,11 +433,9 @@ async function linkPlaid(token: string, sub: string) {
   expect(saved.statusCode, saved.body).toBe(200);
   return saved.json();
 }
-async function addVenmo(token: string, handle: string) {
-  return app.inject({ method: 'PUT', url: '/me/payout-account/venmo', headers: auth(token), payload: { handle } });
-}
 /** Lets a sender that crashed mid-send be retried now (its claim would expire in ten minutes). */
 const unclaim = (id: string) => handle.db.update(schema.withdrawals).set({ payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
+const transfersOfSub = (sub: string) => [...whop.transfers.values()].filter((t) => t.destination.id === sub);
 const transfersOf = (withdrawalId: string) => [...whop.transfers.values()].filter((t) => t.metadata.withdrawal_id === withdrawalId);
 // Whop echoes notes on every read: what a payout from a sub-account is known by (it refuses metadata there).
 const payoutsOf = (withdrawalId: string) => [...whop.payouts.values()].filter((p) => p.metadata.withdrawal_id === withdrawalId || p.notes === `Wildcard withdrawal ${withdrawalId}`);
@@ -444,28 +443,11 @@ const ledgerOk = async () => expect(await checkLedgerInvariants(handle.db)).toMa
 
 // ---------------------------------------------------------------------------
 
-describe('Venmo handles', () => {
-  it('takes an email or a US phone number, in the shape Whop checks', () => {
-    expect(venmoHandle(' Ann.Bee@Gmail.com ')).toBe('ann.bee@gmail.com');
-    expect(venmoHandle('(919) 555-0100')).toBe('+19195550100');
-    expect(venmoHandle('+1 919 555 0100')).toBe('+19195550100');
-    expect(venmoHandle('19195550100')).toBe('+19195550100');
-    expect(venmoHandle('@ann-bee')).toBeNull(); // a Venmo username: Whop takes only the email or phone
-    expect(venmoHandle('ann-bee')).toBeNull();
-    expect(venmoHandle('555-0100')).toBeNull();
-    expect(venmoHandle('(119) 555-0100')).toBeNull();
-    expect(venmoHandle('ann@bee')).toBeNull();
-    for (const ok of ['ann.bee@gmail.com', '+19195550100']) expect(new RegExp(VENMO_FIELDS[0]!.validation).test(ok)).toBe(true);
-    expect(venmoLabel('+19195550100')).toBe('Venmo ••0100');
-    expect(venmoLabel('ann.bee@gmail.com')).toBe('Venmo a•••@gmail.com');
-  });
-});
-
-describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
-  it('offers Plaid first, then Venmo, then the typed-in bank, only with the switch on and a sub-account Whop verified', async () => {
+describe('Withdrawals to a bank linked with Plaid', () => {
+  it('offers Plaid first, then the typed-in bank, never Venmo, only with the switch on and a sub-account Whop verified', async () => {
     const { token } = await verifiedPlayer();
-    expect((await wallet(token)).payoutOptions).toEqual(['plaid', 'venmo', 'bank']);
-    expect((await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toMatchObject({ account: null, options: ['plaid', 'venmo', 'bank'] });
+    expect((await wallet(token)).payoutOptions).toEqual(['plaid', 'bank']);
+    expect((await app.inject({ method: 'GET', url: '/me/payout-account', headers: auth(token) })).json()).toMatchObject({ account: null, options: ['plaid', 'bank'] });
     // Switched off: the typed-in bank only, and the new routes refuse before anything reaches Whop.
     expect((await off.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().payoutOptions).toEqual(['bank']);
     whop.calls.length = 0;
@@ -478,7 +460,7 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     const noTransfers = await buildApp({ ...base, payoutLinking: true, payouts: whopPayouts(cfg, dbPayoutMethodStore(ctx)) });
     try {
       expect((await noTransfers.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().payoutOptions).toEqual(['bank']);
-      expect((await noTransfers.inject({ method: 'PUT', url: '/me/payout-account/venmo', headers: auth(token), payload: { handle: '9195550100' } })).json().error.code).toBe('FEATURE_DISABLED');
+      expect((await noTransfers.inject({ method: 'POST', url: '/me/payout-account/plaid/token', headers: auth(token), payload: {} })).json().error.code).toBe('FEATURE_DISABLED');
     } finally {
       whop.transferPermission = true;
       await noTransfers.close();
@@ -489,7 +471,7 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     const u = await rowOfUser(manual);
     await setKycStatus(ctx, u.id, 'verified', 'test', { manual: true });
     expect((await wallet(manual)).payoutOptions).toEqual(['bank']);
-    expect((await app.inject({ method: 'PUT', url: '/me/payout-account/venmo', headers: auth(manual), payload: { handle: '9195550100' } })).json().error.code).toBe('FEATURE_DISABLED');
+    expect((await app.inject({ method: 'POST', url: '/me/payout-account/plaid/token', headers: auth(manual), payload: {} })).json().error.code).toBe('FEATURE_DISABLED');
   });
 
   it('links a bank with Plaid and pays it from the sub-account: our balance → the sub-account → the bank, the fee on the player', async () => {
@@ -522,32 +504,27 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     await ledgerOk();
   });
 
-  it('adds Venmo (checked against Whop\'s own pattern), keeps Whop\'s $10 minimum before any money moves, and pays it', async () => {
+  it('has no Venmo: it cannot be added, and one saved before 2026-12-20 is no destination', async () => {
     const { token, sub } = await verifiedPlayer();
     whop.calls.length = 0;
-    expect((await addVenmo(token, '@annbee')).json().error).toMatchObject({ code: 'VALIDATION', message: 'Enter the phone number or email on your Venmo' });
-    expect(whop.calls.filter((c) => c === 'POST /payouts/methods')).toEqual([]);
-    const saved = await addVenmo(token, '(919) 555-0100');
-    expect(saved.statusCode, saved.body).toBe(200);
-    expect(saved.json()).toEqual({ account: { label: 'Venmo ••0100', kind: 'venmo' } });
-    const user = await rowOfUser(token);
-    expect(whop.methods.get(user.payoutOwnMethodId!)).toMatchObject({ account: sub, supported: 'podst_venmo', recipient: false });
-
-    // Venmo's fee is 5% + $2.50.
-    expect((await app.inject({ method: 'GET', url: '/wallet/withdrawals/quote?amountCents=2000', headers: auth(token) })).json().quote).toEqual({ amountCents: '2000', feeCents: '350', receiveCents: '1650' });
-    // Under $10: refused before a withdrawal exists or a cent moves.
+    const add = await app.inject({ method: 'PUT', url: '/me/payout-account/venmo', headers: auth(token), payload: { handle: '9195550100' } });
+    expect(add.statusCode).toBe(404);
+    expect(whop.calls).toEqual([]);
+    // A Venmo saved before it was taken out: not shown, and nothing is sent to it.
+    const id = (await rowOfUser(token)).id;
+    await handle.db
+      .update(schema.users)
+      .set({ payoutOwnMethodId: 'potk_vold', payoutOwnKind: 'venmo', payoutOwnLabel: 'Venmo ••0100', payoutOwnSupportedId: 'podst_venmo' })
+      .where(eq(schema.users.id, id));
+    expect((await wallet(token)).payoutAccount).toBeNull();
     const before = await balanceOf(token);
-    const transfers = whop.transfers.size;
-    const small = await withdraw(token, '500');
-    expect(small.json().error).toMatchObject({ code: 'VALIDATION', message: 'Venmo withdrawals start at $10.00' });
-    expect(await balanceOf(token)).toBe(before);
-    expect(whop.transfers.size).toBe(transfers);
-
     const res = await withdraw(token, '2000');
-    expect(res.json().withdrawal).toMatchObject({ status: 'paid', destination: 'Venmo ••0100' });
-    expect(payoutsOf(res.json().withdrawal.id)).toEqual([expect.objectContaining({ account: sub, amount: 20, net_amount: 16.5 })]);
-    expect(bal(sub)).toBe(0);
-    await ledgerOk();
+    expect(res.json().error.code).toBe('PAYOUT_ACCOUNT_REQUIRED');
+    expect(await balanceOf(token)).toBe(before);
+    expect(transfersOfSub(sub)).toEqual([]);
+    // Linking a bank replaces it.
+    await linkPlaid(token, sub);
+    expect(await rowOfUser(token)).toMatchObject({ payoutOwnKind: 'bank', payoutOwnLabel: 'Chase ••1234' });
   });
 
   it('one destination at a time: each replaces the other, and a change emails the player', async () => {
@@ -560,10 +537,9 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     expect(changed().map((n) => n.destination)).toEqual(['Wells Fargo ••4321']);
     await linkPlaid(token, sub);
     expect(await rowOfUser(token)).toMatchObject({ payoutProviderAccountId: null, payoutOwnKind: 'bank' });
-    expect((await addVenmo(token, 'Ann.Bee@gmail.com')).json().account).toMatchObject({ label: 'Venmo a•••@gmail.com', kind: 'venmo', readyAt: expect.any(String) });
     await app.inject({ method: 'PUT', url: '/me/payout-account/bank', headers: auth(token), payload: { routingNumber: '021000021', accountNumber: '000123454321', accountType: 'checking' } });
     expect(await rowOfUser(token)).toMatchObject({ payoutOwnMethodId: null, payoutOwnKind: null, payoutProviderAccountId: expect.stringMatching(/^potk_r/) });
-    expect(changed().map((n) => n.destination)).toEqual(['Wells Fargo ••4321', 'Chase ••1234', 'Venmo a•••@gmail.com', 'Wells Fargo ••4321']);
+    expect(changed().map((n) => n.destination)).toEqual(['Wells Fargo ••4321', 'Chase ••1234', 'Wells Fargo ••4321']);
     // The email says when a replaced one can be used (48 hours on); the first one, at once.
     const readies = changed().map((n) => n.readyAt);
     expect(readies[0]).toBeUndefined();

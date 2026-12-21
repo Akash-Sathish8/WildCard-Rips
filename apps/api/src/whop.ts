@@ -417,8 +417,9 @@ async function listAll<T>(call: ReturnType<typeof whopClient>, path: string, par
  * Where the player's withdrawals go. Two kinds, one at a time (saving one clears the other):
  *  - a bank typed in, saved as a recipient of ours: users.payout_provider_account_id `potk_…|Label`
  *    (the label, e.g. "Chase ••1234", so showing it needs no call to Whop);
- *  - a bank linked with Plaid or a Venmo, saved on the player's own Whop sub-account
+ *  - a bank linked with Plaid, saved on the player's own Whop sub-account
  *    (users.whop_account_id): users.payout_own_*.
+ * A Venmo saved before 2026-12-20 (payout_own_kind 'venmo') is no destination: Venmo was taken out.
  */
 export interface PayoutMethodStore {
   get(userId: string): Promise<PayoutAccount | null>;
@@ -442,11 +443,11 @@ export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
         .from(schema.users)
         .where(eq(schema.users.id, userId));
       if (!u) return null;
-      if (u.ownId && u.source) {
+      if (u.ownId && u.source && u.ownKind !== 'venmo') {
         return {
           token: u.ownId,
-          label: u.ownLabel ?? (u.ownKind === 'venmo' ? 'Venmo' : 'Bank'),
-          kind: u.ownKind === 'venmo' ? 'venmo' : 'bank',
+          label: u.ownLabel ?? 'Bank',
+          kind: 'bank',
           source: u.source,
           ...(u.ownSupported ? { supportedId: u.ownSupported } : {}),
         };
@@ -485,42 +486,8 @@ export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
   };
 }
 
-/**
- * A Venmo as Whop takes it (its "Venmo Email or Phone" field): an email, lowercased, or a US phone
- * number as +1 and ten digits. Null when it is neither.
- */
-export function venmoHandle(input: string): string | null {
-  const v = input.trim();
-  if (v.includes('@')) {
-    const email = v.toLowerCase();
-    return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email) && email.length <= 254 ? email : null;
-  }
-  if (!/^[0-9\s\-().+]{7,20}$/.test(v)) return null;
-  const digits = v.replace(/\D/g, '');
-  const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
-  // NANP: area code and exchange never start with 0 or 1.
-  return /^[2-9]\d{2}[2-9]\d{6}$/.test(ten) ? `+1${ten}` : null;
-}
-
-/** "Venmo ••4567" for a phone, "Venmo j•••@gmail.com" for an email. */
-export function venmoLabel(handle: string): string {
-  if (handle.includes('@')) {
-    const [name, domain] = handle.split('@');
-    return `Venmo ${name!.slice(0, 1)}•••@${domain!.slice(0, 30)}`;
-  }
-  return `Venmo ••${handle.slice(-4)}`;
-}
-
 type RequiredField = { id?: string; type?: string; required?: boolean; options?: string[] | null; input_type?: string; validation?: string | null };
 
-/** Whop's validation pattern against a value; a pattern that doesn't compile here checks nothing (Whop still does). */
-function safeTest(pattern: string, value: string): boolean {
-  try {
-    return new RegExp(pattern).test(value);
-  } catch {
-    return true;
-  }
-}
 type SupportedMethod = {
   id?: string;
   name?: string | null;
@@ -776,7 +743,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     throw new Error(`more than ${PAYOUT_LOOKUP_PAGES * 100} payouts since this withdrawal was asked for: cannot rule out an earlier one (ops: check Whop)`);
   };
 
-  // --- The player's own sub-account (Plaid banks and Venmo) ---------------------------------------
+  // --- The player's own sub-account (Plaid banks) --------------------------------------------------
 
   /** Settled USD in an account's Whop balance, in cents (null when Whop doesn't say). */
   const availableIn = async (accountId: string): Promise<Cents | null> => {
@@ -880,50 +847,43 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     const quote = data?.[0]?.quotes?.find((x) => (x.currency ?? 'usd').toLowerCase() === 'usd');
     if (!quote) throw new Error(`Whop gave no fee for ${account.supportedId} on ${account.source}`);
     const min = centsFromDecimal(quote.min_limit);
-    const what = account.kind === 'venmo' ? 'Venmo' : 'Bank';
-    if (min !== null && amount < min) throw new DomainError('VALIDATION', `${what} withdrawals start at $${(Number(min) / 100).toFixed(2)}`);
+    if (min !== null && amount < min) throw new DomainError('VALIDATION', `Bank withdrawals start at $${(Number(min) / 100).toFixed(2)}`);
     const max = centsFromDecimal(quote.max_limit);
-    if (max !== null && amount > max) throw new DomainError('VALIDATION', `${what} withdrawals go up to $${(Number(max) / 100).toFixed(2)} at a time`);
+    if (max !== null && amount > max) throw new DomainError('VALIDATION', `Bank withdrawals go up to $${(Number(max) / 100).toFixed(2)} at a time`);
     const fee = centsFromDecimal(quote.standard?.fee);
     if (fee === null) throw new DomainError('VALIDATION', "That's less than the fee. Withdraw a bit more.");
     return { amountCents: amount, feeCents: fee, receiveCents: amount - fee };
   };
 
   /**
-   * The method Whop lists for this kind on the player's sub-account. As listed on 2026-12-15: "Venmo"
-   * (mobile_wallet), and the banks Plaid can link: "Bank Transfer - Standard" (ACH, 1 to 5 business
-   * days, $2.50), "- Next Day", "- Instant" and "Bank Wire" ($23), none with a rail or category.
-   * Standard only: the same speed and fee as a typed-in bank, never a wire or instant.
+   * The standard Plaid bank method Whop lists on the player's sub-account. As listed on 2026-12-15:
+   * "Bank Transfer - Standard" (ACH, 1 to 5 business days, $2.50), "- Next Day", "- Instant" and
+   * "Bank Wire" ($23), none with a rail or category. Standard only: the same speed and fee as a
+   * typed-in bank, never a wire or instant.
    */
-  const ownSupported = async (source: string, kind: 'bank' | 'venmo'): Promise<SupportedMethod> => {
+  const ownSupported = async (source: string): Promise<SupportedMethod> => {
     const { data } = await call<{ data?: SupportedMethod[] }>('GET', `/payouts/supported_methods?account_id=${encodeURIComponent(source)}&country=US&first=50`);
-    const all = (data ?? []).filter((m) => m.id);
     const named = (m: SupportedMethod, re: RegExp) => re.test(m.name ?? '');
-    const pick =
-      kind === 'venmo'
-        ? all.find((m) => named(m, /^\s*venmo\s*$/i) && m.supports_standard_delivery !== false)
-        : all.find(
-            (m) =>
-              (m.delivery_type === 'bank_deposit' || m.category === 'bank_deposit') &&
-              m.supports_plaid === true &&
-              m.supports_standard_delivery === true &&
-              m.supports_instant_delivery !== true &&
-              named(m, /\bstandard\b/i) &&
-              !named(m, /wire|instant|next day/i),
-          );
-    if (!pick?.id) throw new Error(`Whop lists no ${kind === 'venmo' ? 'Venmo' : 'standard Plaid bank'} payout method for ${source}`);
-    if (kind === 'bank') return pick;
-    // The fields it asks for are listed only when asked about the one method.
-    const one = await call<{ data?: SupportedMethod[] }>('GET', `/payouts/supported_methods?account_id=${encodeURIComponent(source)}&supported_payout_method_id=${encodeURIComponent(pick.id)}&country=US`);
-    return { ...pick, required_fields: one.data?.[0]?.required_fields ?? pick.required_fields ?? null };
+    const pick = (data ?? []).find(
+      (m) =>
+        m.id &&
+        (m.delivery_type === 'bank_deposit' || m.category === 'bank_deposit') &&
+        m.supports_plaid === true &&
+        m.supports_standard_delivery === true &&
+        m.supports_instant_delivery !== true &&
+        named(m, /\bstandard\b/i) &&
+        !named(m, /wire|instant|next day/i),
+    );
+    if (!pick?.id) throw new Error(`Whop lists no standard Plaid bank payout method for ${source}`);
+    return pick;
   };
 
-  const saveOwn = async (userId: string, source: string, kind: 'bank' | 'venmo', supportedId: string, body: Record<string, unknown>, label: (m: SavedMethod) => string): Promise<PayoutAccount> => {
+  const saveOwn = async (userId: string, source: string, supportedId: string, body: Record<string, unknown>, label: (m: SavedMethod) => string): Promise<PayoutAccount> => {
     const saved = await call<SavedMethod>('POST', '/payouts/methods', {
       body: { account_id: source, supported_payout_method_id: supportedId, destination_currency: 'usd', is_default: false, ...body },
     });
     if (!saved.id) throw new Error('Whop returned no payout method');
-    const account: PayoutAccount = { token: saved.id, label: label(saved), kind, source, supportedId };
+    const account: PayoutAccount = { token: saved.id, label: label(saved), kind: 'bank', source, supportedId };
     await store.setOwn(userId, account);
     return account;
   };
@@ -957,29 +917,12 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return res.link_token;
     },
     async savePlaid({ userId, source, publicToken }) {
-      const method = await ownSupported(source, 'bank');
+      const method = await ownSupported(source);
       try {
-        return await saveOwn(userId, source, 'bank', method.id!, { plaid_public_token: publicToken }, (m) => labelOf(m, ''));
+        return await saveOwn(userId, source, method.id!, { plaid_public_token: publicToken }, (m) => labelOf(m, ''));
       } catch (err) {
         if (err instanceof WhopError && (err.status === 400 || err.status === 422)) {
           throw new DomainError('VALIDATION', "That bank couldn't be linked. Try again, or enter your account and routing number.");
-        }
-        throw err;
-      }
-    },
-    async saveVenmo({ userId, source, handle }) {
-      const v = venmoHandle(handle);
-      if (!v) throw new DomainError('VALIDATION', 'Enter the phone number or email on your Venmo');
-      const method = await ownSupported(source, 'venmo');
-      // "Venmo Email or Phone" (fld_bank_account_number, 2026-12-15); checked against Whop's own pattern first.
-      const f = method.required_fields?.find((x) => x.id && x.required === true);
-      const field = f?.id ?? 'fld_bank_account_number';
-      if (f?.validation && !safeTest(f.validation, v)) throw new DomainError('VALIDATION', 'Enter the phone number or email on your Venmo');
-      try {
-        return await saveOwn(userId, source, 'venmo', method.id!, { fields: { [field]: v }, nickname: 'Venmo' }, () => venmoLabel(v));
-      } catch (err) {
-        if (err instanceof WhopError && (err.status === 400 || err.status === 422)) {
-          throw new DomainError('VALIDATION', "Venmo didn't take that. Check the phone number or email.");
         }
         throw err;
       }

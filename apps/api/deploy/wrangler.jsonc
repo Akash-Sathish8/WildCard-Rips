@@ -80,7 +80,7 @@
     // check; tools/launch/kyc-on.sh checks the key's permissions and switches it on).
     "KYC_PROVIDER": "whop",
     "WITHDRAWALS_ENABLED": "true",
-    // Withdrawals to a bank linked with Plaid, or to Venmo (2026-12-15), from the player's own Whop
+    // Withdrawals to a bank linked with Plaid (2026-12-15; Venmo taken out 2026-12-20), from the player's own Whop
     // sub-account. Offered only while Whop says our key has payout:transfer_funds and
     // payout:transfer:read (asked by the API itself): "true" here does nothing until then.
     "PAYOUT_LINKING": "true",

@@ -139,7 +139,7 @@ Refunds and disputes take the money back out. Deposits are $10 to $2,500. Needs 
 
 Withdrawals: `PAYOUTS_PROVIDER=whop` sends a Whop payout as soon as the player withdraws, after the ID
 check, the play-through rule and the clearing wait: to a bank typed in the app
-(`PUT /me/payout-account/bank`), or to a Plaid-linked bank or Venmo on the player's own Whop
+(`PUT /me/payout-account/bank`), or to a Plaid-linked bank on the player's own Whop
 sub-account (`PAYOUT_LINKING`). `KYC_PROVIDER=whop` (production) runs Whop's hosted ID check;
 `manual` has ops record it with `ops user:kyc`. `PAYOUTS_PROVIDER=manual`: ops pay by hand and record
 it with `ops wd:pay`. Details: [`docs/WILDCARD.md`](docs/WILDCARD.md) section 3.

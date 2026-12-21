@@ -106,16 +106,16 @@ export const users = pgTable('users', {
   /**
    * KYC_PROVIDER=whop: the Whop sub-account (`biz_…`) our server made for this player to run Whop's
    * ID check on. The player never signs in to it. Since 2026-12-15 a bank linked by signing in
-   * (Plaid) or a Venmo is saved on it (payoutOwn* below), and a withdrawal to one moves the money
+   * (Plaid) is saved on it (payoutOwn* below), and a withdrawal to one moves the money
    * here first and pays it out from here; otherwise no money moves through it.
    */
   whopAccountId: text('whop_account_id').unique(),
   /**
-   * Where withdrawals go when the player linked their bank by signing in (Plaid) or added Venmo: a
+   * Where withdrawals go when the player linked their bank by signing in (Plaid): a
    * payout method saved on their own Whop sub-account (whop_account_id), `potk_…`. When set it is
    * used instead of payout_provider_account_id (a bank typed in), and saving either clears the other.
-   *  - payout_own_kind: bank | venmo.
-   *  - payout_own_label: what the app shows, e.g. "Chase ••1234" or "Venmo ••0100".
+   *  - payout_own_kind: bank (a 'venmo' saved before 2026-12-20 is ignored: Venmo was taken out).
+   *  - payout_own_label: what the app shows, e.g. "Chase ••1234".
    *  - payout_own_supported_id: Whop's supported payout method (`podst_…`) it was saved under; the
    *    fee is quoted from it.
    */

@@ -33,7 +33,7 @@
  *                                             Whop already has a payout for it (that would be paying twice)
  *   wd:reject <id> <reason...>                refuse: money returns to the balance. Refused when Whop already has a
  *                                             payout for it (it was sent: the tick records it; rejecting would pay twice)
- *   wd:reclaim <id> <reason...>               a requested Plaid/Venmo withdrawal whose money sits in the player's Whop
+ *   wd:reclaim <id> <reason...>               a requested Plaid withdrawal whose money sits   in the player's Whop
  *                                             sub-account (held, or refused there): transfer it back to ours and reject
  *                                             it, in one step (the money is back in their Wildcard balance, once)
  *   flag:set payouts '*' off                  stop every payout: nothing leaves Whop, withdrawals wait "requested" and
@@ -222,7 +222,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
   };
 
   /**
-   * A Plaid or Venmo withdrawal's money moved to the player's own Whop sub-account and not back: the
+   * A Plaid withdrawal's money moved to the player's own Whop sub-account and not back: the
    * player can reach it there, so refunding it too would pay twice. Move it back in Whop first
    * (from the sub-account to ours), record that with wd:returned, then settle.
    */
@@ -743,7 +743,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       io.out(`${units.length} units of ${key} priced at ${usd(cents)}; the packs holding them were re-solved. Run "rebalance" to put back units the price feed had taken out.`);
     },
 
-    // A Plaid or Venmo withdrawal's money moved back from the player's Whop sub-account to ours by
+    // A Plaid withdrawal's money moved back from the player's Whop sub-account to ours by
     // hand (in Whop's dashboard): recorded, so the withdrawal can be refunded (wd:reject, wd:return).
     async 'wd:returned'(args) {
       need(args, 2, 'wd:returned <id> <ctt_… transfer back>');

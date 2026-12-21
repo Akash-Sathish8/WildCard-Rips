@@ -105,8 +105,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **H7 (P0) One real $10 Apple Pay deposit on an iPhone** (D17). *(Checked 2026-12-20: three live Apple Pay deposits, Dec 10, 11 and 19 (`pay_3fwPlUobxMSOX6`), all paid on Whop and credited.)* Also open the pay sheet in
   Safari to settle the Dec 14 Apple Pay scare (that screenshot was Chrome). *Done when* the Whop
   payment id is checked and the deposit is credited.
-- [ ] **H8 (P0) One real $10 Venmo withdrawal** (D12). *Done when* the Whop transfer and payout ids
-  and statuses are checked.
+- [x] **H8 (P0) One real $10 Venmo withdrawal** (D12). *Dropped 2026-12-20: Venmo was taken out of
+  withdrawals.*
 - [ ] **H9 (P0) Rehearse the launch-day runbook** with Claude (O3): flip a category off and on, the
   kill switch, pausing a pack. *Done when* each was done once against production and undone.
 - [ ] **H10 (P1) The creator brief.** The creator uses a real, funded account on camera, never a demo
@@ -220,7 +220,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   bigger than planned: INSTANCE_TYPE standard-4 in apps/api/deploy/wrangler.jsonc and deploy.
   Still open: a read-only check on production that an ordinary player's shelf is an edge HIT (every
   live-check login is a demo account, which is not shared on purpose).
-- [ ] **R6 (P1) Pin Neon compute** for launch week so it doesn't scale to zero or cold-start (D8).
+- [x] **R6 (P1) Pin Neon compute** for launch week so it doesn't scale to zero or cold-start (D8). *(2026-12-20: `wildcard-prod`, scale to zero off, 1 to 8 CU, 7 days of history.)*
 - [ ] **R7 (P2) Cache the public collection page** at the edge with a short TTL.
 - [ ] **R8 (P3) More than one API instance.** One container behind one Durable Object means every
   deploy is a short outage and one bad request can stall everyone.
@@ -295,7 +295,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 - [ ] **L1 (P1) The Privacy Policy matches reality** (counsel): the database is Neon, Cloudflare
   Analytics runs, shipment addresses are kept after deletion.
-- [ ] **L2 (P1) The Terms say "your bank or Venmo"**, not "a US bank account in your name" (counsel).
+- [x] **L2 (P1) The Terms say "your bank or Venmo"**: dropped 2026-12-20 (no Venmo; Help and Privacy say bank only).
 - [ ] **L3 (P1) `docs/gaps.md` and `WILDCARD.md` match the code** after each deploy above.
 
 ---

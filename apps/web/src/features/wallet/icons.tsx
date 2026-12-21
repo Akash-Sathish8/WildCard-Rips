@@ -26,13 +26,6 @@ function Svg({ size = 20, children, strokeWidth = 1.8, ...rest }: IconProps) {
   );
 }
 
-/** Venmo's mark (a V), white on its blue tile (.wd-option-icon--venmo). */
-export const VenmoIcon = ({ size = 20, ...rest }: IconProps) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false" {...rest}>
-    <path fill="currentColor" d="M18.6 4.2c.6 1 .9 2 .9 3.3 0 4.1-3.5 9.4-6.3 13.1H6.7L4.1 5.1l5.6-.5 1.4 10.9c1.3-2.1 2.8-5.4 2.8-7.7 0-1.2-.2-2.1-.6-2.8z" />
-  </svg>
-);
-
 /** arrow.down */
 export const ArrowDownIcon = (p: IconProps) => (
   <Svg {...p}>

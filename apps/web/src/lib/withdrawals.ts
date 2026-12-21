@@ -59,15 +59,15 @@ export function validRoutingNumber(routing: string): boolean {
 }
 
 /**
- * A destination that replaced another waits 48 hours (the API's readyAt): "New Venmo: ready Thu,
+ * A destination that replaced another waits 48 hours (the API's readyAt): "New bank: ready Thu,
  * Dec 17, 9:14 PM", or null when it can be used now.
  */
-export function destinationWait(account: { kind?: 'bank' | 'venmo'; readyAt?: string } | null | undefined, now = Date.now(), locale = 'en-US'): string | null {
+export function destinationWait(account: { readyAt?: string } | null | undefined, now = Date.now(), locale = 'en-US'): string | null {
   if (!account?.readyAt) return null;
   const at = new Date(account.readyAt);
   if (Number.isNaN(at.getTime()) || at.getTime() <= now) return null;
   const when = at.toLocaleString(locale, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  return `New ${account.kind === 'venmo' ? 'Venmo' : 'bank'}: ready ${when}`;
+  return `New bank: ready ${when}`;
 }
 
 /** A demo account's balance: what it is, and what Withdraw answers. */
@@ -127,12 +127,4 @@ export function nothingToWithdraw(withdrawable: Cents, unplayed: Cents, clearing
   const clears = clearingLine(clearing, clearsAt);
   if (clears) return `Card money clears before it can be withdrawn: ${clears}.`;
   return `The minimum withdrawal is ${formatMoney(MIN_WITHDRAWAL)}.`;
-}
-
-/** Venmo: what's wrong with what was typed, when it's clearly not a handle Whop can pay (null: nothing to say yet). */
-export function venmoHint(v: string): string | null {
-  const t = v.trim();
-  // "@name" with no domain: a Venmo username, which Whop can't pay to.
-  if (/^@[^\s@.]+$/.test(t)) return 'Use the phone number or email on your Venmo, not your @username.';
-  return null;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Withdrawal } from '../src/api/types';
-import { destinationWait, nothingToWithdraw, validRoutingNumber, venmoHint, withdrawNote, withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
+import { destinationWait, nothingToWithdraw, validRoutingNumber, withdrawNote, withdrawalExpected, withdrawalStatus } from '../src/lib/withdrawals';
 
 const w = (over: Partial<Withdrawal>): Withdrawal => ({ id: 'w1', amountCents: '1290', status: 'paid', createdAt: '2026-12-12T00:02:35.000Z', decidedAt: '2026-12-12T04:35:09.000Z', ...over });
 
@@ -96,22 +96,9 @@ describe('a destination that replaced another', () => {
   it('says when it can be used, and nothing once it can', () => {
     const now = Date.parse('2026-12-15T20:00:00.000Z');
     const readyAt = '2026-12-17T20:00:00.000Z';
-    expect(destinationWait({ kind: 'venmo', readyAt }, now)).toMatch(/^New Venmo: ready Thu, Dec 17, /);
-    expect(destinationWait({ kind: 'bank', readyAt }, now)).toMatch(/^New bank: ready /);
+    expect(destinationWait({ readyAt }, now)).toMatch(/^New bank: ready Thu, Dec 17, /);
     expect(destinationWait({ readyAt }, Date.parse(readyAt) + 1)).toBeNull();
-    expect(destinationWait({ kind: 'bank' }, now)).toBeNull();
+    expect(destinationWait({}, now)).toBeNull();
     expect(destinationWait(null, now)).toBeNull();
-  });
-});
-
-describe('the Venmo field', () => {
-  it('says why an @username is refused, and stays quiet otherwise', () => {
-    expect(venmoHint('@akash')).toBe('Use the phone number or email on your Venmo, not your @username.');
-    expect(venmoHint(' @Akash-Sathish ')).toBe('Use the phone number or email on your Venmo, not your @username.');
-    // Typing a phone number or an email (even half-way): nothing to say.
-    expect(venmoHint('')).toBeNull();
-    expect(venmoHint('415 555')).toBeNull();
-    expect(venmoHint('akash@')).toBeNull();
-    expect(venmoHint('akash@gmail.com')).toBeNull();
   });
 });

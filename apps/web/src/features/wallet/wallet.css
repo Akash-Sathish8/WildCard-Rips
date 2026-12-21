@@ -786,7 +786,7 @@ button.ig-row:active:not(:disabled) {
 
 /*
  * Withdraw to (2026-12-15): the ways to get paid as one grouped card, best first (the bank by
- * signing in, then Venmo), each a 64px row: a tile, a name and one line under it, a chevron. Typing
+ * signing in), each a 64px row: a tile, a name and one line under it, a chevron. Typing
  * the account and routing number is a plain link under the card: there, not pushed.
  */
 .wd-options {
@@ -853,11 +853,6 @@ button.ig-row:active:not(:disabled) {
   background: var(--accent-soft);
   color: var(--text-primary);
 }
-/* Venmo's own blue, with its V in white. */
-.wd-option-icon--venmo {
-  background: #008cff;
-  color: #fff;
-}
 .wd-option-text {
   flex: 1;
   min-width: 0;
@@ -904,10 +899,6 @@ button.ig-row:active:not(:disabled) {
 }
 .wd-manual:disabled {
   opacity: 0.4;
-}
-/* Venmo on the amount screen: its blue, so it reads as Venmo at a glance. */
-.wd-destination > svg.wd-venmo-mark {
-  color: #008cff;
 }
 
 /* The details sheet's first line: why it asks. */

@@ -20,7 +20,7 @@ a retailer. After the reveal the player can:
 - **Who:** US adults 18+. Sign-up is open (`INVITE_ONLY=false`). Packs and deposits work only in
   the US, and not in Washington.
 - **Money:** players add funds through Whop (card, Apple Pay, Google Pay) to a Wildcard balance, rip
-  packs with it, and withdraw to their own bank or Venmo after Whop's ID check.
+  packs with it, and withdraw to their own bank after Whop's ID check (no Venmo, since 2026-12-20).
 - **Odds:** fixed, published per pack, paying 85% to 90% of the pack price in expected value, and
   provably fair.
 - **Stock:** nothing is held. A won item is bought from its store when the player asks to ship it.
@@ -31,8 +31,7 @@ a retailer. After the reveal the player can:
 0 shipments, 2 withdrawals paid for $23.90.
 
 **Launch:** the site is live and taking real money. The creator launch post (planned for 2026-12-19)
-is delayed, with no new date. Open launch tasks: `docs/launch-plan.md` (Whop float H1, Venmo
-withdrawal H8, runbook rehearsal H9, Neon compute pin R6).
+is now Tue 2026-12-22. Open launch tasks: `docs/launch-plan.md` (Whop float H1, runbook rehearsal H9).
 
 ---
 
@@ -150,7 +149,7 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
 | Per deposit | $10 to $2,500 | `MIN_DEPOSIT_CENTS`, `MAX_DEPOSIT_CENTS` in `packages/core/src/payments/deposits.ts` |
 | Play-through | Deposited money must be spent on packs before it can be withdrawn (`users.unplayed_deposit_cents`) | `packages/core/src/payments/withdrawals.ts` |
 | Clearing | Card money can be ripped at once but not withdrawn until Whop settles it (`settlement_time_at`, else 5 days, never over 14) | `apps/api/src/deposit-credit.ts`, `whop.ts` |
-| Payout destination | A replaced bank or Venmo waits 48 hours; every new destination emails the player | `PAYOUT_CHANGE_WAIT_MS` in `apps/api/src/routes.ts` |
+| Payout destination | A replaced bank waits 48 hours; every new destination emails the player | `PAYOUT_CHANGE_WAIT_MS` in `apps/api/src/routes.ts` |
 | Withdrawal minimum | $10 | `MIN_WITHDRAWAL_CENTS` |
 | Refunds and disputes | Reverse the deposit, hold the account; anything owed comes out of the next withdrawal first | `packages/core/src/payments/reversals.ts` |
 | Holds | `ops user:hold` stops a player's withdrawals, payouts, shipments and charges | `packages/core/src/accounts/holds.ts` |
@@ -192,7 +191,7 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
 3. Three destinations:
    - **A bank typed in** (routing and account, `PUT /me/payout-account/bank`): a Whop recipient payout
      from our Whop balance. The player has no Whop account.
-   - **A bank linked with Plaid** or **Venmo** (web only, `PAYOUT_LINKING=true`): saved on the player's
+   - **A bank linked with Plaid** (web only, `PAYOUT_LINKING=true`): saved on the player's
      own Whop sub-account. Each withdrawal is a transfer to the sub-account, then a payout from it.
      Whop refuses metadata on those payouts, so the withdrawal is named in the notes.
 4. Payouts are paid only from settled money in Whop's balance. With too little, the withdrawal waits
@@ -205,7 +204,7 @@ Whop business `biz_nBo93Zj6DK3APi`, `WHOP_ENV=production`. Code: `apps/api/src/w
 
 **Proven live:** a typed-in bank payout (`wdrl_8JGiSO8ihpxWC`, $12.90, arrived; Whop recorded it
 2026-12-17); a Plaid sub-account payout (`wdrl_930wPqwfbPxu6`, $11, Whop `completed` 2026-12-16).
-**Not proven live:** a Venmo withdrawal (none has ever been made), a bounce, the launch-day ops fixes
+**Not proven live:** a bounce, the launch-day ops fixes
 (section 6).
 
 ### ID checks (KYC)
@@ -263,10 +262,11 @@ pnpm 10 + turbo monorepo, Node 22+, TypeScript everywhere except iOS.
   signed-out catalog at the edge (`x-edge-cache`), and answers a signed-out `/me` itself. A container
   whose Node stops answering is restarted. KV `MODE` (`open`, `readonly`, `closed`, `frozen`) pauses
   writes or the whole API without a deploy.
-- **Database:** Neon project `wildcard` (AWS us-east-1, Postgres 18), branch `production`, pooled
+- **Database:** Neon project `wildcard-prod` (AWS us-east-1, Postgres 18), branch `production`, pooled
   connection. READ COMMITTED with `FOR UPDATE` row locks, retried on serialization failures and
   deadlocks. Migrations run at boot under an advisory lock. Backups are Neon's point-in-time restore
-  (7 days). Postgres since 2026-12-11; Cloudflare D1 before that (kept, untouched).
+  (7 days of history). Compute: never scales to zero, 1 to 8 CU (set 2026-12-20 for launch week).
+  The old Neon project `wildcard` is archived and unused. Postgres since 2026-12-11; Cloudflare D1 before that (kept, untouched).
 - **Web:** Worker `wildcard-app` on ripwildcard.com. Terms, Privacy and Help are static pages of the
   app (`/terms`, `/privacy`, `/support`). There is no separate marketing site (since 2026-12-10).
 - **Email:** Resend on Pro since 2026-12-20 (50,000 a month, no daily cap, 10/s; the API paces at
@@ -328,7 +328,7 @@ from `~/.config/wildcard/prod.env`; it runs inside the API (`POST /ops/run`) and
 Each item stays here and in `docs/gaps.md` until real money has gone through it in production and
 the Whop id and status were checked.
 
-- A Venmo withdrawal (launch-plan H8), and a payout bounced by the bank.
+- A payout bounced by the bank.
 - A real shipment: bought, shipped, delivered (F5).
 - A refund and a dispute coming from Whop's side.
 - The deposit watch crediting a payment whose webhook never came.
@@ -345,7 +345,7 @@ the Whop id and status were checked.
 - SwiftUI, iOS 18+, Swift 6, XcodeGen (`apps/ios/project.yml`). Bundle `dev.akash.Rip`, App Store
   Connect name "Wildcard Rips", Apple team `6LUH3937N2`.
 - Latest build: 1.0 (21), TestFlight internal, 2026-12-13. It has Whop (hosted page in a web view),
-  the categories and browse-first sign-up. It can't add a Plaid bank or Venmo.
+  the categories and browse-first sign-up. It can't add a Plaid bank.
 - Beta builds run live against api.ripwildcard.com; Debug runs an in-memory mock with the same rules.
 - Frozen for now, web first. Not submitted to the App Store. Needs the Xcode 27 SDK before April 2027.
 

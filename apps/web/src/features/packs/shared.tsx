@@ -1,5 +1,5 @@
 /** Small pieces shared by the shelf and the pack page. */
-import { useEffect, useRef, useState, type CSSProperties, type RefObject, type SVGProps } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Link } from 'react-router';
 import type { ItemCard } from '../../api/types';
 import { ItemVisual } from '../../art/ItemVisual';
@@ -128,18 +128,6 @@ export function ErrorState({ message, retry }: { message: string; retry: () => v
     </div>
   );
 }
-
-/** info.circle */
-export function InfoIcon({ size = 14, ...rest }: SVGProps<SVGSVGElement> & { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false" {...rest}>
-      <circle cx="10" cy="10" r="8.6" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="10" cy="6.1" r="1.15" fill="currentColor" />
-      <path d="M8.3 8.9h2.1v5.4M8.2 14.4h4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 
 /** A plain-language message for a failed load (error.localizedDescription on iOS). */
 export function loadMessage(err: unknown): string {

@@ -37,40 +37,6 @@ export const UpDownChevron = (p: IconProps) => (
   </Svg>
 );
 
-/** rectangle.portrait.and.arrow.right */
-export const SignOutIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M13.5 5V4.6A1.6 1.6 0 0 0 11.9 3H5.6A1.6 1.6 0 0 0 4 4.6v14.8A1.6 1.6 0 0 0 5.6 21h6.3a1.6 1.6 0 0 0 1.6-1.6V19" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-    <path d="M9.5 12h11m-3.5-3.5L20.5 12 17 15.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-);
-
-/** trash */
-export const TrashIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M4 6.5h16M9.5 6.5V4.8c0-.7.6-1.3 1.3-1.3h2.4c.7 0 1.3.6 1.3 1.3v1.7M6 6.5l.9 12.6c.1 1 .9 1.9 2 1.9h6.2c1 0 1.9-.8 2-1.9L18 6.5M10 10.5v6.5M14 10.5v6.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-  </Svg>
-);
-
-/** checkmark.seal.fill */
-export function CheckSealFill(p: IconProps) {
-  const id = useId();
-  const points = Array.from({ length: 24 }, (_, i) => {
-    const a = (i / 24) * Math.PI * 2;
-    const r = i % 2 === 0 ? 10.6 : 9.1;
-    return `${(12 + Math.cos(a) * r).toFixed(2)},${(12 + Math.sin(a) * r).toFixed(2)}`;
-  }).join(' ');
-  return (
-    <Svg {...p}>
-      <mask id={id}>
-        <rect width="24" height="24" fill="#fff" />
-        <path d="m7.8 12.3 2.8 2.8 5.6-6" stroke="#000" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      </mask>
-      <polygon points={points} fill="currentColor" strokeLinejoin="round" stroke="currentColor" strokeWidth="1.4" mask={`url(#${id})`} />
-    </Svg>
-  );
-}
-
 const SHIELD = 'M12 2.6 4.6 5.4v5.8c0 4.7 3.1 8.6 7.4 10.2 4.3-1.6 7.4-5.5 7.4-10.2V5.4Z';
 
 /** checkmark.shield.fill */

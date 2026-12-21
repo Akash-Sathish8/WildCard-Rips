@@ -24,8 +24,7 @@ function files(dir: string): string[] {
 describe('no SQLite-only SQL in the source', () => {
   it.each(dirs)('%s', (dir) => {
     const hits: string[] = [];
-    // The D1 importer reads the old SQLite copy: SQLite SQL on purpose.
-    for (const f of files(join(root, dir)).filter((f) => !/import-d1|scripts\/sqlite/.test(f))) {
+    for (const f of files(join(root, dir))) {
       readFileSync(f, 'utf8')
         .split('\n')
         .forEach((line, i) => {

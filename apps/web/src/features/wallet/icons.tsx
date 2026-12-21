@@ -47,13 +47,6 @@ export const ArrowUpIcon = (p: IconProps) => (
   </Svg>
 );
 
-/** arrow.up.forward */
-export const ArrowUpForwardIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M6.5 17.5 17.5 6.5M8.5 6.5h9v9" />
-  </Svg>
-);
-
 /** arrow.uturn.left */
 export const ArrowUturnLeftIcon = (p: IconProps) => (
   <Svg {...p}>

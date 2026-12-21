@@ -109,7 +109,3 @@ export function relativeTime(iso: string, now: Date = new Date()): string {
   if (abs < 365 * 86400) return rtf.format(inUnit(30 * 86400), 'month');
   return rtf.format(inUnit(365 * 86400), 'year');
 }
-
-/** "Nov 12, 2026": SwiftUI `.abbreviated` date style. */
-export const shortDate = (iso: string): string =>
-  new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });

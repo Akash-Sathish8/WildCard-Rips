@@ -1090,9 +1090,3 @@ export function drawTell(ctx: Ctx, d: number, amount: number, color: RGB) {
   }
   ctx.restore();
 }
-
-/** SwiftUI's blur radius → CSS blur() (the Gaussian's standard deviation). */
-export let BLUR_TO_CSS = 1;
-export function setBlurScale(k: number) {
-  BLUR_TO_CSS = k;
-}

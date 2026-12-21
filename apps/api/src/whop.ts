@@ -1225,14 +1225,6 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
   };
 }
 
-/** The account a quote or payout draws from, for ops checks: our Whop balance in USD. */
-export async function whopBalance(cfg: WhopConfig): Promise<{ availableCents: Cents | null }> {
-  const call = whopClient(cfg);
-  const a = await call<{ balances?: { currency?: string; symbol?: string; breakdown?: { available?: string } }[] }>('GET', `/accounts/${encodeURIComponent(cfg.accountId)}`);
-  const usd = a.balances?.find((b) => (b.currency ?? b.symbol ?? '').toLowerCase() === 'usd');
-  return { availableCents: centsFromDecimal(usd?.breakdown?.available) };
-}
-
 // ---------------------------------------------------------------------------
 // Webhooks (Standard Webhooks)
 // ---------------------------------------------------------------------------

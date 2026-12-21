@@ -64,8 +64,7 @@ export const GOLD_STOPS: [RGBA, number][] = [
 /** Which look a shelf's palette asks for: "rose" (For Her) is vanity; everything else the brand's dark. */
 export const isVanity = (palette: PackPalette | null | undefined): boolean => palette === 'rose';
 
-/** The kit's colours: Signal Green, and the holo foil's stops (mint, green, volt, ice, deep green). */
-export const BRAND_GREEN = hex(0x39ff7a);
+/** The holo foil's stops (mint, green, volt, ice, deep green). */
 export const HOLO_STOPS: [RGBA, number][] = [
   [hex(0x7cffc4), 0],
   [hex(0x39ff7a), 0.28],

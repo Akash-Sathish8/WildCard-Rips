@@ -44,16 +44,6 @@ export function packColors(tier: string, palette: PackPalette): PackColors {
   return table[tier.toLowerCase()] ?? table.starter!;
 }
 
-/** The tier's card mark: 2, J, K, A (an unknown tier is Jack). */
-export function tierNumeral(tier: string): string {
-  return { minis: '2', starter: 'J', core: 'K', elite: 'A' }[tier.toLowerCase()] ?? 'J';
-}
-
-/** The tier's name: Deuce, Jack, King, Ace (an unknown tier is Jack). */
-export function tierName(tier: string): string {
-  return { minis: 'Deuce', starter: 'Jack', core: 'King', elite: 'Ace' }[tier.toLowerCase()] ?? 'Jack';
-}
-
 /** The class that sets a pack's name in its tier's colour (design/base.css .tier-*): Ace is holo. */
 export function tierClass(tier: string): string {
   switch (tier.toLowerCase()) {

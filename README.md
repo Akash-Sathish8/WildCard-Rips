@@ -98,8 +98,7 @@ first on `PATH`) and the Workers Paid plan on the account. The API refuses to st
 | `REVIEW_ACCOUNT_EMAIL`, `REVIEW_ACCOUNT_CODE` | Optional; App Review's account signs in with a fixed code. `REVIEW_ACCOUNT_PASSWORD` is read by `pnpm db:seed`, which creates the account. |
 
 Also set `DATABASE_URL`, `OPS_SECRET`, `SESSION_SECRET` and `SEED_ENCRYPTION_KEY`. The D1 data
-moved over once with `apps/api/src/scripts/import-d1.ts` (one transaction; counts, money sums and
-balances checked). Ops in production: `OPS_URL=https://api.ripwildcard.com OPS_SECRET=… pnpm
+moved over once on 2026-12-11 (the importer is in git history before 2026-12-21). Ops in production: `OPS_URL=https://api.ripwildcard.com OPS_SECRET=… pnpm
 --filter @rip/api ops <command>` (the command runs inside the API). `ops db:verify` recomputes the
 ledger's invariants (also daily); `ops db:stats` shows transaction counters. Bottle photos are
 uploaded with `tools/images/upload.sh`.

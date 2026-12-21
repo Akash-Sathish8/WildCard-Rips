@@ -9,7 +9,6 @@ import { hex, type RGBA } from './color';
 export type Silhouette = 'tower' | 'block' | 'flask' | 'orb' | 'faceted' | 'travel';
 export type Cap = 'metal' | 'gold' | 'resin' | 'wood' | 'stone';
 
-export const SILHOUETTES: readonly Silhouette[] = ['tower', 'block', 'flask', 'orb', 'faceted', 'travel'];
 export const CAPS: readonly Cap[] = ['metal', 'gold', 'resin', 'wood', 'stone'];
 
 export interface BottleSpec {

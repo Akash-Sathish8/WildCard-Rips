@@ -1,50 +1,13 @@
 /**
- * Steady / Classic / Wild: the odds a player picks on a pack's page before ripping. Same pack and
- * price; only the spread changes. The choice is remembered
- * for every pack, like @AppStorage("packs.volatility") on iOS.
+ * Steady / Classic / Wild: the odds a pack can offer. Same pack and price; only the spread changes.
  */
-import { useCallback, useState } from 'react';
-import { useSearchParams } from 'react-router';
 import type { PackDetail, PackSummary, Volatility, VolatilityOption } from '../api/types';
 
 export const VOLATILITIES: readonly Volatility[] = ['steady', 'classic', 'wild'];
 
 export const VOLATILITY_LABEL: Record<Volatility, string> = { steady: 'Steady', classic: 'Classic', wild: 'Wild' };
 
-/** One line under the picker. */
-export const VOLATILITY_CAPTION: Record<Volatility, string> = {
-  steady: 'Most pulls land near the price.',
-  classic: 'The standard odds.',
-  wild: 'More weight on the top tiers.',
-};
-
-const KEY = 'packs.volatility';
 export const isVolatility = (v: unknown): v is Volatility => v === 'steady' || v === 'classic' || v === 'wild';
-
-/** The remembered choice, with `?volatility=wild` as a deep link for this visit (never saved). */
-export function useVolatility(): [Volatility, (v: Volatility) => void] {
-  const [params] = useSearchParams();
-  const [level, setLevel] = useState<Volatility>(() => {
-    const linked = params.get('volatility');
-    // Not with ?resume=open: a link that may open a box never picks its odds.
-    if (isVolatility(linked) && !params.has('resume')) return linked;
-    try {
-      const saved = localStorage.getItem(KEY);
-      return isVolatility(saved) ? saved : 'classic';
-    } catch {
-      return 'classic';
-    }
-  });
-  const set = useCallback((v: Volatility) => {
-    setLevel(v);
-    try {
-      localStorage.setItem(KEY, v);
-    } catch {
-      // Private mode: the choice just isn't remembered.
-    }
-  }, []);
-  return [level, set];
-}
 
 /** The pack's three levels (Classic only, from a server before volatility). */
 export function optionsOf(pack: Pick<PackSummary, 'volatilities' | 'evRatioBps' | 'chanceAtLeastPricePpm'>): VolatilityOption[] {

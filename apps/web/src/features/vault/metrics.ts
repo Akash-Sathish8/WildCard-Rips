@@ -68,9 +68,6 @@ export function revealBox(aspect: number | null | undefined): { width: number; h
   return aspect * maxH <= maxW ? { width: aspect * maxH, height: maxH } : { width: maxW, height: maxW / aspect };
 }
 
-/** How far out from the door's center the vault's air is drawn, in door diameters. */
-export const ATMOSPHERE_SPAN = 3.4;
-
 /** The light inside the vault: a cold white at tier 0, then each rarity's color. */
 export function vaultLight(tier: number): RGB {
   if (tier <= 0) {

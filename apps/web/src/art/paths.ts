@@ -250,12 +250,3 @@ export function composite(ctx: CanvasRenderingContext2D, l: CanvasRenderingConte
   ctx.drawImage(l.canvas, 0, 0, w, h);
   ctx.restore();
 }
-
-/** Stroke drawn inside the shape's edge (SwiftUI `strokeBorder`) for a path inset by lw/2. */
-export function strokeInside(ctx: CanvasRenderingContext2D, inset: (by: number) => Path2D, lw: number, style: string | CanvasGradient) {
-  ctx.save();
-  ctx.lineWidth = lw;
-  ctx.strokeStyle = style;
-  ctx.stroke(inset(lw / 2));
-  ctx.restore();
-}

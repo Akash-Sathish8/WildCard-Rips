@@ -153,7 +153,12 @@ describe('provably fair draw', () => {
   });
 
   it('matches published odds over many draws (chi-square, 3 bins)', () => {
-    const seed = generateServerSeed();
+    // A fixed seed: with a random one this fails by chance once in 1,000 runs (p = 0.001), and a
+    // chance CI failure blocks a deploy. Each of these seeds' 30,000 draws must still fit the odds.
+    for (const seed of ['00'.repeat(32), 'a5'.repeat(32), '3c'.repeat(32)]) expect(chiSquare(seed)).toBeLessThan(13.82);
+  });
+
+  function chiSquare(seed: string): number {
     const n = 30_000;
     const counts = new Map<string, number>();
     for (let nonce = 0; nonce < n; nonce++) {
@@ -167,8 +172,8 @@ describe('provably fair draw', () => {
       chi2 += ((counts.get(id) ?? 0) - e) ** 2 / e;
     }
     // df = 2; p = 0.001 critical value is 13.82
-    expect(chi2).toBeLessThan(13.82);
-  });
+    return chi2;
+  }
 
   it('verifies honest pulls and catches tampering', () => {
     const seed = generateServerSeed();

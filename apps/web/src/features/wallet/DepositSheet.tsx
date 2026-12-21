@@ -49,6 +49,13 @@ export interface PayBreakdown {
 /** One of each pack price: Deuce, Jack, King, Ace. */
 const PRESETS: Cents[] = [1_500n, 2_500n, 10_000n, 25_000n];
 const FAILED = 'That payment didn’t go through. Try again.';
+/** Paid and waiting for the credit; maybe paid (no answer); or Whop's status isn't final yet. */
+type InFlight = 'paid' | 'unconfirmed' | 'processing';
+const AWAITING_NOTE: Record<InFlight, string> = {
+  paid: 'Processing. Your balance updates in a minute or two.',
+  unconfirmed: 'We couldn’t confirm that payment yet. If it went through, it’s added within 10 minutes.',
+  processing: 'Payment processing. Your balance updates when it goes through.',
+};
 /** Added money has to go on rips before it can be withdrawn; what's sold back can go. */
 export const DEPOSIT_RULE = 'Added funds are for rips. Sell-backs can be withdrawn.';
 
@@ -136,8 +143,12 @@ function DepositBody({
   const [custom, setCustom] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Paid (or maybe paid: Whop didn't confirm), not credited yet: the sheet says so and waits. */
-  const [awaiting, setAwaiting] = useState<'paid' | 'unconfirmed' | null>(null);
+  /**
+   * Paid (or maybe paid: Whop didn't confirm, or its status isn't final yet), not credited: the
+   * sheet says so and waits. `waiting` is the same while the sheet itself still checks.
+   */
+  const [awaiting, setAwaiting] = useState<InFlight | null>(null);
+  const [waiting, setWaiting] = useState<InFlight | null>(null);
   const paidAwaitingCredit = awaiting !== null;
   // Whop's checkout for this deposit, once the server has made it.
   const [checkout, setCheckout] = useState<{ id: string; depositId: string } | null>(null);
@@ -205,11 +216,17 @@ function DepositBody({
     onClose();
   };
 
-  /** Nothing left to pay on this deposit (wallet authorized, or an earlier try paid it): wait up to ~20 s for the credit. */
-  const waitForCredit = async (id: string, unconfirmed = false) => {
+  /**
+   * Nothing left to pay on this deposit (wallet authorized, or an earlier try paid it): wait up to
+   * ~20 s for the credit. The app watches it from the start (kept across a reload), so closing the
+   * sheet or reloading never forgets it, and Add funds says it's processing until it lands.
+   */
+  const waitForCredit = async (id: string, how: InFlight = 'paid') => {
     // Whatever happens next, this deposit is spoken for: another try makes a new one.
-    if (unconfirmed) key.current = newIdempotencyKey('deposit');
+    if (how !== 'paid') key.current = newIdempotencyKey('deposit');
+    app.watchDeposit(id);
     setWorking(true);
+    setWaiting(how);
     const out = await waitForDepositCredit({
       here: () => alive.current,
       status: async () => {
@@ -218,16 +235,20 @@ function DepositBody({
       },
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     });
-    if (out.kind === 'succeeded') return finish(cents(out.balanceCents));
+    if (out.kind === 'left') return;
+    setWaiting(null);
+    if (out.kind === 'succeeded') {
+      app.depositSettled(id);
+      return finish(cents(out.balanceCents));
+    }
     if (out.kind === 'failed') {
+      app.depositSettled(id);
       key.current = newIdempotencyKey('deposit');
       return fail(FAILED);
     }
-    // Closed mid-wait, or slow: the app keeps watching, so the balance updates without a reload.
-    app.watchDeposit(id);
-    if (out.kind === 'left') return;
+    // Slow: the app keeps watching, so the balance updates without a reload.
     setWorking(false);
-    setAwaiting(unconfirmed ? 'unconfirmed' : 'paid');
+    setAwaiting(how);
   };
 
   const submit = async () => {
@@ -288,6 +309,30 @@ function DepositBody({
   };
 
   const locked = working || paidAwaitingCredit;
+
+  // A payment from before (this sheet closed, or the page reloaded) is still going through: say so,
+  // rather than offering a second payment while Whop may still take the first.
+  if (app.depositInFlight && !working && !paidAwaitingCredit && !checkout) {
+    return (
+      <div className="sheet-step" key="in-flight">
+        <SheetBar className="wallet-bar" title={title} leading={<GlassButton onClick={onClose}>Close</GlassButton>} />
+        <div className="ios-sheet-body deposits-closed" data-testid="deposit-in-flight">
+          <div className="deposits-closed-mark" aria-hidden="true">
+            <span className="spinner" />
+          </div>
+          <p className="deposits-closed-title">Payment processing</p>
+          <p className="ios-sheet-note" role="status">
+            Your balance updates when it goes through.
+          </p>
+          <div className="sheet-cta">
+            <PrimaryButton type="button" onClick={onClose}>
+              Done
+            </PrimaryButton>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (checkout) {
     return (
@@ -427,7 +472,7 @@ function DepositBody({
           {paidAwaitingCredit ? (
             <>
               <p className="ios-sheet-note" role="status">
-                {awaiting === 'unconfirmed' ? 'We couldn’t confirm that payment yet. If it went through, it’s added within 10 minutes.' : 'Processing. Your balance updates in a minute or two.'}
+                {awaiting ? AWAITING_NOTE[awaiting] : null}
               </p>
               <PrimaryButton type="button" onClick={onClose}>
                 Done
@@ -436,9 +481,9 @@ function DepositBody({
           ) : (
             <>
               {/* Apple Pay / Google Pay authorized: its button is greyed out while the payment goes through. */}
-              {working && walletShown && (
+              {working && (walletShown || waiting === 'processing') && (
                 <p className="ios-sheet-note" role="status">
-                  Adding your funds…
+                  {waiting === 'processing' ? 'Payment processing…' : 'Adding your funds…'}
                 </p>
               )}
               {amountAllowed && walletPay && (
@@ -454,7 +499,7 @@ function DepositBody({
                       setError(null);
                     }}
                     createDeposit={createWalletDeposit}
-                    onPaid={(id, unconfirmed) => void waitForCredit(id, unconfirmed)}
+                    onPaid={(id, how) => void waitForCredit(id, how)}
                     onFail={(msg) => (msg ? fail(msg) : setWorking(false))}
                   />
                 </Suspense>

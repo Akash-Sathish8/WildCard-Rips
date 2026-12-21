@@ -11,9 +11,14 @@ Already in docs/launch-plan.md and still open: R5, R6, R8. Built 2026-12-20, not
 
 - [ ] Apple Pay / Google Pay: a wallet status from Whop that isn't final is shown to the player as a
   failure, though Whop may still take the money (the 10-minute watch credits it). A player may pay twice.
+  *Fixed in the web app (2026-12-20, `lib/walletPayStatus.ts`): any status not final, and a charge
+  request with no clear answer, is "Payment processing" and watched. Not proven live.*
 - [ ] A deposit still processing isn't remembered across a reload: the app invites a second payment and
-  doesn't resume watching the first.
+  doesn't resume watching the first. *Fixed in the web app (2026-12-20): kept in localStorage for 15
+  minutes and watched again on start; Add funds says "Payment processing" meanwhile. Not proven live.*
 - [ ] Whop's checkout can spin with no time limit and no problem report if its page never loads.
+  *Fixed in the web app (2026-12-20): after 20 s it says so with Try again and reports `whop_load`.
+  Not proven live.*
 - [x] The edge's `RESCUE` and `MISS` paths aren't gated by `refreshGate`, so with a database slower than a
   minute every visitor's catalog request reaches the container at once. *(Fixed: one request per page per
   isolate asks the API, the rest share its answer, `serveCatalog` in edge-cache.ts. Not proven live.)*

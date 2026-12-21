@@ -161,3 +161,84 @@ test("Add funds from a pack's balance pill comes back to that pack after a hoste
   // Only "Pay and rip" may open the box on return; plain Add funds only comes back.
   expect(stored.resume).toBeNull();
 });
+
+test('a payment still going through survives a reload: Add funds says so instead of offering a second payment', async ({ page, context }) => {
+  const user = createUser({ tag: 'deposit-in-flight' });
+  await signIn(context, user);
+  // Whop hasn't settled it yet; then it does.
+  let settled = false;
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet/deposits/dep-flight',
+    (route) =>
+      route.fulfill({
+        json: { deposit: { id: 'dep-flight', status: settled ? 'succeeded' : 'pending', amountCents: '10000' }, balanceCents: settled ? '10000' : '0' },
+      }),
+  );
+  // The wallet the server would show once it's credited.
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet',
+    async (route) => {
+      if (route.request().method() !== 'GET' || !settled) return route.fallback();
+      const res = await route.fetch().catch(() => null);
+      const body = res && ((await res.json().catch(() => null)) as Record<string, unknown> | null);
+      if (!res || !body) return;
+      await route.fulfill({ response: res, json: { ...body, balanceCents: '10000' } }).catch(() => undefined);
+    },
+  );
+  await page.goto('/wallet');
+  // As the app keeps it once Apple Pay / Google Pay (or the checkout) says it's processing.
+  await page.evaluate((userId) => localStorage.setItem('wallet.depositInFlight', JSON.stringify({ depositId: 'dep-flight', userId, since: Date.now() })), user.id);
+  await page.reload();
+
+  const balance = page.getByRole('region', { name: 'Balance' });
+  await balance.getByRole('button', { name: 'Add funds' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await expect(sheet.getByTestId('deposit-in-flight')).toContainText('Payment processing');
+  await expect(sheet.getByRole('button', { name: 'Add $100.00' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(sheet).toBeHidden();
+
+  // Another reload: still remembered, still no second payment offered.
+  await page.reload();
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Add funds' }).click();
+  await expect(sheet.getByTestId('deposit-in-flight')).toBeVisible();
+
+  // Credited: the balance shows it, and Add funds is back to normal.
+  settled = true;
+  await expect(page.getByRole('region', { name: 'Balance' })).toContainText('$100.00');
+  await expect(sheet.getByTestId('deposit-in-flight')).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Add $100.00' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('wallet.depositInFlight'))).toBeNull();
+});
+
+test("Whop's checkout that never loads stops spinning after 20 s, says so with Try again, and ops hear", async ({ page, context }) => {
+  // 20 s on the clock, after Whop's code loads (slow on a loaded machine's dev server).
+  test.setTimeout(180_000);
+  await signIn(context, createUser({ tag: 'checkout-stuck' }));
+  // A processor with Whop's embedded checkout, and Whop's script that never arrives.
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet/deposit',
+    (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ json: { deposit: { id: 'dep-stuck', status: 'pending', amountCents: '10000' }, balanceCents: '0', checkoutId: 'ch_stuck' } })
+        : route.fallback(),
+  );
+  await page.route('https://cdn.whop.com/**', () => new Promise<void>(() => {}));
+  const reported = page.waitForRequest((r) => r.url().endsWith('/client/problems') && r.method() === 'POST', { timeout: 120_000 });
+
+  await page.goto('/wallet');
+  await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Add funds' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add funds' });
+  await sheet.getByRole('button', { name: 'Add $100.00' }).click();
+  await expect(sheet.locator('.deposit-checkout-loading')).toBeVisible();
+
+  const alert = sheet.getByRole('alert');
+  await expect(alert).toContainText('The checkout didn’t load.', { timeout: 90_000 });
+  await expect(sheet.locator('.deposit-checkout-loading')).toHaveCount(0);
+  expect((await reported).postDataJSON()).toMatchObject({ kind: 'pay', step: 'whop_load' });
+
+  // Try again: a fresh checkout, spinning again while it loads.
+  await alert.getByRole('button', { name: 'Try again' }).click();
+  await expect(sheet.getByRole('alert')).toHaveCount(0);
+  await expect(sheet.locator('.deposit-checkout-loading')).toBeVisible();
+});

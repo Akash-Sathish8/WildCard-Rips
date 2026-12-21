@@ -9,7 +9,8 @@ import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenti
 import { confirmSignOut } from '../lib/signOut';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
-import { watchCredit } from '../lib/creditWait';
+import { WATCH_DELAYS_MS, watchCredit } from '../lib/creditWait';
+import { IN_FLIGHT_MS, clearDepositInFlight, readDepositInFlight, saveDepositInFlight } from '../features/wallet/pendingDeposit';
 import { reportSignInNotKept } from './problems';
 
 /** `onboarding`: signed in, but eligibility or the explainer is still to do. `unreachable`: /me failed for a reason other than 401. */
@@ -41,7 +42,15 @@ export interface AppModel {
   applyBalance(balance: Cents): void;
   holdingsChanged(): void;
   applyFairness(f: FairnessState): void;
+  /**
+   * A deposit paid (or maybe paid) and not credited yet: kept on this device and watched until it's
+   * credited or failed, across reloads. Add funds says it's processing meanwhile.
+   */
   watchDeposit(id: string): void;
+  /** That deposit was seen credited or failed elsewhere (the sheet's own wait, /wallet/return). */
+  depositSettled(id: string): void;
+  /** The deposit in flight, if any (cleared after IN_FLIGHT_MS even if nothing was heard). */
+  depositInFlight: string | null;
 }
 
 const Ctx = createContext<AppModel | null>(null);
@@ -64,6 +73,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [fairness, setFairness] = useState<FairnessState | null>(null);
   const [holdingsVersion, setHoldingsVersion] = useState(0);
   const depositWatch = useRef<AbortController | null>(null);
+  const [inFlight, setInFlight] = useState<{ id: string; since: number } | null>(null);
+  // Read by callbacks a sheet holds on to across a payment (its `app` from before the payment).
+  const inFlightRef = useRef(inFlight);
+  inFlightRef.current = inFlight;
+  const userRef = useRef(user);
+  userRef.current = user;
   const qc = useQueryClient();
 
   // Signing in or out changes what the catalog shows: an admin or a flagged tester sees more
@@ -133,6 +148,59 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
+  /** Watch a deposit in flight until it's credited or failed (resumed: ask at once, it may have landed). */
+  const watch = useCallback((id: string, since: number, resumed: boolean) => {
+    depositWatch.current?.abort();
+    const ctl = new AbortController();
+    depositWatch.current = ctl;
+    inFlightRef.current = { id, since };
+    setInFlight({ id, since });
+    void watchCredit({
+      stopped: () => ctl.signal.aborted,
+      status: async () => {
+        const res = await api.depositStatus(id).catch(() => null);
+        return res ? { status: res.deposit.status, balanceCents: res.balanceCents } : null;
+      },
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      delays: resumed ? [0, ...WATCH_DELAYS_MS] : WATCH_DELAYS_MS,
+      onCredited: (b) => {
+        setBalanceState(cents(b));
+        setHoldingsVersion((v) => v + 1);
+      },
+    }).then((out) => {
+      if (out !== 'credited' && out !== 'failed') return;
+      clearDepositInFlight(id);
+      setInFlight((f) => (f?.id === id ? null : f));
+    });
+  }, []);
+
+  // Signed in (again, or after a reload): carry on watching a deposit this device paid and hasn't
+  // seen credited. Signed out: stop, and say nothing about another account's deposit.
+  const userId = user?.id ?? null;
+  useEffect(() => {
+    if (!userId) {
+      depositWatch.current?.abort();
+      setInFlight(null);
+      return;
+    }
+    const saved = readDepositInFlight(userId);
+    if (saved) watch(saved.depositId, saved.since, true);
+  }, [userId, watch]);
+
+  // Nothing heard for IN_FLIGHT_MS: Add funds offers paying again (the server's own check has
+  // credited it or told ops by then). The watch, if still running, still updates the balance.
+  useEffect(() => {
+    if (!inFlight) return;
+    const t = setTimeout(
+      () => {
+        if (userId) readDepositInFlight(userId);
+        setInFlight((f) => (f?.id === inFlight.id ? null : f));
+      },
+      Math.max(0, inFlight.since + IN_FLIGHT_MS - Date.now()),
+    );
+    return () => clearTimeout(t);
+  }, [inFlight, userId]);
+
   const model = useMemo<AppModel>(
     () => ({
       phase,
@@ -183,26 +251,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       holdingsChanged: () => setHoldingsVersion((v) => v + 1),
       applyFairness: setFairness,
-      /** A payment went through but wasn't credited yet: keep checking, past the server's own 10-minute check. */
+      /** A payment went through (or may have) but wasn't credited yet: keep checking, past the server's own 10-minute check. */
       watchDeposit(id) {
-        depositWatch.current?.abort();
-        const ctl = new AbortController();
-        depositWatch.current = ctl;
-        void watchCredit({
-          stopped: () => ctl.signal.aborted,
-          status: async () => {
-            const res = await api.depositStatus(id).catch(() => null);
-            return res ? { status: res.deposit.status, balanceCents: res.balanceCents } : null;
-          },
-          sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-          onCredited: (b) => {
-            setBalanceState(cents(b));
-            setHoldingsVersion((v) => v + 1);
-          },
-        });
+        const current = inFlightRef.current;
+        const since = current?.id === id ? current.since : Date.now();
+        const u = userRef.current;
+        if (u) saveDepositInFlight({ depositId: id, userId: u.id, since });
+        watch(id, since, false);
       },
+      depositSettled(id) {
+        clearDepositInFlight(id);
+        if (inFlightRef.current?.id !== id) return;
+        depositWatch.current?.abort();
+        inFlightRef.current = null;
+        setInFlight(null);
+      },
+      depositInFlight: inFlight?.id ?? null,
     }),
-    [phase, user, balance, fairness, holdingsVersion, refresh, clearSession, applyMe],
+    [phase, user, balance, fairness, holdingsVersion, refresh, clearSession, applyMe, inFlight?.id, watch],
   );
 
   return <Ctx.Provider value={model}>{children}</Ctx.Provider>;

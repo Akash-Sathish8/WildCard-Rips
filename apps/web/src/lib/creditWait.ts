@@ -38,18 +38,28 @@ export async function waitForCredit(opts: {
  */
 export const WATCH_DELAYS_MS: readonly number[] = [...Array<number>(40).fill(3_000), ...Array<number>(30).fill(20_000)];
 
+/** How the watch ended: credited, failed, stopped (another took over, or signed out), or still pending when it ran out. */
+export type WatchOutcome = 'credited' | 'failed' | 'stopped' | 'slow';
+
 export async function watchCredit(opts: {
   stopped: () => boolean;
   status: () => Promise<{ status: string; balanceCents: string } | null>;
   sleep: (ms: number) => Promise<void>;
   onCredited: (balanceCents: string) => void;
-}): Promise<void> {
-  for (const ms of WATCH_DELAYS_MS) {
+  /** Default WATCH_DELAYS_MS. Resuming after a reload asks at once first. */
+  delays?: readonly number[];
+}): Promise<WatchOutcome> {
+  for (const ms of opts.delays ?? WATCH_DELAYS_MS) {
     await opts.sleep(ms);
-    if (opts.stopped()) return;
+    if (opts.stopped()) return 'stopped';
     const res = await opts.status();
+    if (opts.stopped()) return 'stopped';
     if (!res) continue;
-    if (res.status === 'succeeded') return opts.onCredited(res.balanceCents);
-    if (res.status === 'failed') return;
+    if (res.status === 'succeeded') {
+      opts.onCredited(res.balanceCents);
+      return 'credited';
+    }
+    if (res.status === 'failed') return 'failed';
   }
+  return 'slow';
 }

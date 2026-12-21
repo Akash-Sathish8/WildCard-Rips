@@ -17,6 +17,7 @@ import type { Whop } from '@whop/elements';
 import { ApiError, api } from '../../api/client';
 import { reportPayProblem } from '../../app/problems';
 import type { Cents } from '../../lib/money';
+import { chargeMayHaveGoneThrough, isUnknownWalletStatus, mayNeedStep, walletPayState } from '../../lib/walletPayStatus';
 import { WHOP_ENVIRONMENT, whop } from './whopLoader';
 
 type Wallet = 'apple_pay' | 'google_pay';
@@ -34,9 +35,12 @@ export interface WalletPayProps {
   onStart: () => void;
   /** Make (or reuse) the pending deposit for this amount; resolves with its id. */
   createDeposit: () => Promise<string>;
-  /** Charged: wait for the webhook to credit this deposit. */
-  /** `unconfirmed`: Whop didn't say yes or no (timed out); the charge may have gone through. */
-  onPaid: (depositId: string, unconfirmed?: boolean) => void;
+  /**
+   * Charged, or maybe charged: wait for the webhook to credit this deposit, and never invite a
+   * second payment meanwhile. `unconfirmed`: no clear answer (timed out, our server failed); the
+   * charge may have gone through. `processing`: Whop's status isn't final yet.
+   */
+  onPaid: (depositId: string, how?: 'unconfirmed' | 'processing') => void;
   /** Not charged. null: the player closed the sheet, so nothing to say. */
   onFail: (message: string | null) => void;
 }
@@ -120,6 +124,29 @@ function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, on
   }, [shown, onAvailable]);
   if (!shown || !ready) return null;
 
+  /** Whop's answer to the charge: paid, declined, or not final yet (in flight: watched, never paid twice). */
+  const settle = async (depositId: string, res: { status: string; clientSecret: string | null }) => {
+    let status = res.status;
+    if (isUnknownWalletStatus(status)) reportPayProblem('wallet_sheet', `${ready.type}: unknown payment status ${String(status).slice(0, 40)}`);
+    // A step left for the bank (3-D Secure): in a dialog here, or a page that returns to /wallet/return.
+    if (mayNeedStep(status) && res.clientSecret && w) {
+      try {
+        const next = await w.payments.handleNextAction({ clientSecret: res.clientSecret, returnUrl: `${window.location.origin}/wallet/return` });
+        if (next.redirected) return;
+        status = next.status;
+        if (isUnknownWalletStatus(status)) reportPayProblem('wallet_sheet', `${ready.type}: unknown payment status ${String(status).slice(0, 40)}`);
+      } catch (e) {
+        // The payment exists and may still go through (Whop: "the payment stays pending").
+        reportPayProblem('wallet_sheet', `${ready.type}: next action: ${describe(e)}`);
+        return onPaid(depositId, 'processing');
+      }
+    }
+    const state = walletPayState(status);
+    if (state === 'paid') return onPaid(depositId);
+    if (state === 'declined') return onFail(DECLINED);
+    return onPaid(depositId, 'processing');
+  };
+
   const tap = () => {
     if (disabled || stale) return;
     // First thing in the tap, before any await: the browser refuses a sheet opened later.
@@ -137,23 +164,26 @@ function WalletButton({ amount, priceRound = 0, email, disabled, onAvailable, on
         // The quote is spent (or the sheet closed): price again for the next tap.
         setRound((r) => r + 1);
       }
-      let depositId: string | null = null;
+      let depositId: string;
       try {
         depositId = await createDeposit();
-        const res = await api.payDepositWithWallet(depositId, ready.quoteId, ctok);
-        if (['paid', 'pending', 'processing', 'succeeded'].includes(res.status)) return onPaid(depositId);
-        // A step left for the bank (3-D Secure): in a dialog here, or a page that returns to /wallet/return.
-        if (res.clientSecret && w) {
-          const next = await w.payments.handleNextAction({ clientSecret: res.clientSecret, returnUrl: `${window.location.origin}/wallet/return` });
-          if (next.redirected) return;
-          if (next.status === 'succeeded' || next.status === 'processing') return onPaid(depositId);
-        }
-        onFail(DECLINED);
       } catch (e) {
-        // Maybe charged: watch for the credit, never invite a second payment on this deposit.
-        if (depositId && e instanceof ApiError && e.code === 'PAYMENT_UNCONFIRMED') return onPaid(depositId, true);
-        onFail(e instanceof Error ? e.message : DECLINED);
+        // Nothing charged yet: the deposit wasn't made.
+        return onFail(e instanceof Error ? e.message : DECLINED);
       }
+      let res: { status: string; clientSecret: string | null };
+      try {
+        res = await api.payDepositWithWallet(depositId, ready.quoteId, ctok);
+      } catch (e) {
+        // A clear refusal (declined, a quote that lapsed, busy): nothing was charged.
+        if (!chargeMayHaveGoneThrough(e instanceof ApiError ? e.status : null, e instanceof ApiError ? e.code : null)) return onFail(e instanceof Error ? e.message : DECLINED);
+        // No answer, or our side failed after the charge went out: maybe charged. Watch for the
+        // credit, never invite a second payment. The server tells ops of its own failures; a reply
+        // lost on the way here only this browser sees.
+        if (!(e instanceof ApiError && e.code === 'PAYMENT_UNCONFIRMED')) reportPayProblem('wallet_sheet', `${ready.type}: charge unanswered: ${describe(e)}`);
+        return onPaid(depositId, 'unconfirmed');
+      }
+      await settle(depositId, res);
     })();
   };
 

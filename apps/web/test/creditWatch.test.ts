@@ -34,4 +34,32 @@ describe("the app's watch on a paid deposit", () => {
     await watchCredit({ stopped: () => true, status: async () => (asked++, null), sleep: async () => {}, onCredited: () => {} });
     expect(asked).toBe(0);
   });
+
+  it('says how it ended, so a credited or failed deposit stops holding Add funds', async () => {
+    const run = (status: string | null, stopped = false) =>
+      watchCredit({
+        stopped: () => stopped,
+        status: async () => (status === null ? null : { status, balanceCents: '500' }),
+        sleep: async () => {},
+        onCredited: () => {},
+        delays: [0, 0],
+      });
+    expect(await run('succeeded')).toBe('credited');
+    expect(await run('failed')).toBe('failed');
+    expect(await run('pending')).toBe('slow');
+    expect(await run(null)).toBe('slow');
+    expect(await run('pending', true)).toBe('stopped');
+  });
+
+  it('asks at once when resumed after a reload', async () => {
+    const slept: number[] = [];
+    await watchCredit({
+      stopped: () => false,
+      status: async () => ({ status: 'succeeded', balanceCents: '1' }),
+      sleep: async (ms) => void slept.push(ms),
+      onCredited: () => {},
+      delays: [0, ...WATCH_DELAYS_MS],
+    });
+    expect(slept).toEqual([0]);
+  });
 });

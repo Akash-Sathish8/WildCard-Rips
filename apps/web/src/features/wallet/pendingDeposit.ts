@@ -118,3 +118,62 @@ export function checkoutOutcome(search: string): 'succeeded' | 'failed' | 'cance
   const status = new URLSearchParams(search).get('status');
   return status === 'succeeded' || status === 'failed' || status === 'canceled' ? status : null;
 }
+
+/**
+ * A deposit the player paid (or may have paid) that isn't credited yet, kept on this device across
+ * reloads (localStorage, not this tab's sessionStorage): the app watches it again on start, and Add
+ * funds says it's processing instead of offering a second payment. Ids only: nothing secret.
+ * Dropped once it's credited or failed, or after IN_FLIGHT_MS: by then the server's own check
+ * (apps/api deposit-watch, 10 minutes) has credited it or told ops, and paying again is allowed.
+ */
+export interface DepositInFlight {
+  depositId: string;
+  /** Whose: another account signed in on this device never sees it. */
+  userId: string;
+  /** When it went in flight (ms since the epoch). */
+  since: number;
+}
+
+const FLIGHT_KEY = 'wallet.depositInFlight';
+export const IN_FLIGHT_MS = 15 * 60_000;
+
+export function saveDepositInFlight(d: DepositInFlight): void {
+  try {
+    localStorage.setItem(FLIGHT_KEY, JSON.stringify(d));
+  } catch {
+    // No storage: the watch still runs for this page.
+  }
+}
+
+/** This user's deposit in flight, unless it's older than IN_FLIGHT_MS (then it's forgotten). */
+export function readDepositInFlight(userId: string, now: number = Date.now()): DepositInFlight | null {
+  try {
+    const raw = localStorage.getItem(FLIGHT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<DepositInFlight>;
+    if (typeof d.depositId !== 'string' || !d.depositId || typeof d.userId !== 'string' || typeof d.since !== 'number') {
+      localStorage.removeItem(FLIGHT_KEY);
+      return null;
+    }
+    // A clock set back (or a planted value) never holds Add funds for longer than IN_FLIGHT_MS.
+    if (now - d.since >= IN_FLIGHT_MS || d.since > now + 60_000) {
+      localStorage.removeItem(FLIGHT_KEY);
+      return null;
+    }
+    return d.userId === userId ? { depositId: d.depositId, userId: d.userId, since: d.since } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Credited or failed: forget it (only that deposit, so a newer one stays). */
+export function clearDepositInFlight(depositId: string): void {
+  try {
+    const raw = localStorage.getItem(FLIGHT_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw) as Partial<DepositInFlight>;
+    if (d.depositId === depositId) localStorage.removeItem(FLIGHT_KEY);
+  } catch {
+    // Nothing to clear.
+  }
+}

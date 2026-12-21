@@ -16,6 +16,9 @@ import {
   type PostingLine,
 } from './ledger';
 
+/** The ledger's idempotency key for one reversal of a deposit: by the processor's refund or dispute id, else once per deposit. */
+export const depositReversalKey = (depositId: string, eventKey?: string): string => (eventKey ? `deposit:${depositId}:reversed:${eventKey}` : `deposit:${depositId}:reversed`);
+
 /** Card deposit settled by the processor: the processor owes us; we owe the user. */
 export function postDepositSettled(
   tx: Tx,
@@ -191,7 +194,7 @@ export function postDepositReversed(
   return postTransaction(tx, {
     kind: 'deposit_reversed',
     // One per refund or dispute (`eventKey`, the processor's id for it); without one, once per deposit.
-    idempotencyKey: p.eventKey ? `deposit:${p.depositId}:reversed:${p.eventKey}` : `deposit:${p.depositId}:reversed`,
+    idempotencyKey: depositReversalKey(p.depositId, p.eventKey),
     description: 'Deposit reversed',
     metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString() },
     lines,

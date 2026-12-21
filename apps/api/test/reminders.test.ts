@@ -1,7 +1,7 @@
 /** Alert reminders kept in Postgres (src/reminders.ts): a restart or a second container never repeats one early. */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import { forgetReminders, reminderDue } from '../src/reminders';
+import { firstSeenAt, forgetReminders, reminderDue } from '../src/reminders';
 
 const handle = createTestDb();
 afterAll(() => handle.close());
@@ -40,5 +40,16 @@ describe('reminderDue', () => {
     const broken = { insert: () => { throw new Error('db down'); } } as unknown as typeof handle.db;
     expect(await due(0, broken)).toBe(true);
     expect(errors).toHaveLength(1);
+  });
+});
+
+describe('firstSeenAt', () => {
+  it('keeps when something was first seen across restarts, until forgotten', async () => {
+    const since = (hours: number) => firstSeenAt(handle.db, 'withdrawal_payout_failing_since:w1', at(hours), (e) => errors.push(e));
+    expect(await since(0)).toEqual(at(0));
+    // Asked again later (another container, or after a restart): still when it started.
+    expect(await since(2)).toEqual(at(0));
+    await forgetReminders(handle.db, ['withdrawal_payout_failing_since:w1']);
+    expect(await since(3)).toEqual(at(3));
   });
 });

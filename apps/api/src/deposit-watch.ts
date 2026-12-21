@@ -17,6 +17,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Cents, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { creditDepositPayment } from './deposit-credit';
+import { reminderDue } from './reminders';
 
 /** How far back Whop's payments are checked each tick. */
 const LOOKBACK_MS = 48 * 60 * 60_000;
@@ -26,7 +27,8 @@ export const WEBHOOK_GRACE_MS = 10 * 60_000;
 const AGAIN_MS = 6 * 60 * 60_000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const handledAt = new Map<string, number>();
+/** Which missed payments were acted on, kept in Postgres (reminders.ts): a restart neither repeats nor forgets them. */
+const missedKey = (paymentId: string) => `deposit_missed:${paymentId}`;
 
 export interface DepositWatchResult {
   /** Payments the processor took for a deposit in the window (not refunded). */
@@ -50,7 +52,6 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
   const result: DepositWatchResult = { seen: 0, waiting: 0, alreadyCredited: 0, unknown: 0, credited: 0, unresolved: 0, missed: [] };
   if (!payments.paidPayments) return result;
   const now = ctx.now().getTime();
-  for (const [id, at] of handledAt) if (now - at > LOOKBACK_MS) handledAt.delete(id);
 
   const forDeposits = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId) && !p.refunded);
   result.seen = forDeposits.length;
@@ -78,11 +79,10 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       result.unresolved++;
       continue;
     }
-    if (now - (handledAt.get(p.paymentId) ?? Number.NEGATIVE_INFINITY) < AGAIN_MS) {
+    if (!(await reminderDue(ctx.db, missedKey(p.paymentId), ctx.now(), AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the missed-payment reminder; acting on it anyway')))) {
       result.unresolved++;
       continue;
     }
-    handledAt.set(p.paymentId, now);
     const data = { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, depositCents: dep.amountCents.toString(), paidCents: p.amountCents?.toString() ?? null, paidAt: p.paidAt.toISOString() };
     const minutes = Math.round((now - p.paidAt.getTime()) / 60_000);
 

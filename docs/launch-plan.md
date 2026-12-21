@@ -123,12 +123,12 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   withdrawals, `apps/api/src/routes.ts`, `features/wallet`. *Done when* tests cover deposit, then
   withdraw before and after settlement, a refund while clearing, and a dispute while clearing; paycheck
   passes; a real deposit shows clearing on the live site.
-- [ ] **M3 (P0) A short float waits quietly and tells the player** (D3). Today each retry can alert.
+- [x] **M3 (P0) A short float waits quietly and tells the player** *(2026-12-20, not proven live: the withdrawal says `waitingFor: 'funds'`, ops get one `PAYOUTS_SHORT_OF_FUNDS` per shortfall, paid oldest first; the Plaid/Venmo transfer waits the same way. The app doesn't show `waitingFor` yet.)* (D3). Today each retry can alert.
   *Done when* a test with the fake out of money shows one alert and the player message.
-- [~] **M4 (P0) Classify Whop errors by their code, never by message words** *(Iteration 2: idempotency answers by Whop's documented codes. Left: the typed-in bank payout still reads "insufficient"/"balance" in the message, because Whop doesn't document that error's code and no real one has been seen; both readings are safe (wait, or refund the player and alert).)* (D11, CLAUDE.md rule 1;
+- [x] **M4 (P0) Classify Whop errors by their code, never by message words** *(Iteration 2: idempotency answers by Whop's documented codes. 2026-12-20: a payout or transfer Whop refuses is a wait for funds when our balance, read again, is short of it (or Whop sends an `insufficient_*` code); no regex runs on Whop's words.)* (D11, CLAUDE.md rule 1;
   `whop.ts:1031/1033`). *Done when* no regex runs on an error message, and tests cover each code we
   act on.
-- [~] **M5 (P0) Watch refunds and disputes the webhook never told us about** *(Iteration 2: disputes read both payment id shapes. Left: the watch for refunds made only on Whop's side.)* (D11;
+- [x] **M5 (P0) Watch refunds and disputes the webhook never told us about** *(Iteration 2: disputes read both payment id shapes. 2026-12-20, not proven live: the 5-minute tick reads Whop's refunds and disputes of the last 7 days (reversal-watch.ts) and takes back any the webhook missed, `DEPOSIT_REVERSED_WITHOUT_WEBHOOK`.)* (D11;
   `deposit-watch.ts:55`). Read both the nested and top-level payment id on disputes. *Done when* a
   refund made only on Whop's side is reversed and alerted within 15 minutes, in a test.
 - [~] **M6 (P0)** *(Iteration 4: Whop refusals and browser pay reports are never capped, only routine sends count toward the cap, `WITHDRAWAL_REQUESTED` no longer texts. Left: the digest.)* **Alerts: a digest for the noisy ones; Whop refusals and money alerts are never

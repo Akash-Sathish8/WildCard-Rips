@@ -18,6 +18,7 @@ import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, holdUser, intakeItem, rejectWithdrawal, setKycStatus, type CoreContext } from '@rip/core';
 import { buildApp } from '../src/app';
 import { moneyInSubAccount, payWithdrawal, reclaimWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED } from '../src/payouts';
+import { forgetReminders } from '../src/reminders';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
 import { dbWhopKycStore, whopKyc } from '../src/kyc';
 import { dbPayoutMethodStore, payoutNote, payoutWithdrawalId, venmoHandle, venmoLabel, whopPayouts, type WhopConfig } from '../src/whop';
@@ -77,8 +78,10 @@ const whop = {
   calls: [] as string[],
   /** Before 2026-12-15 our key had no payout:transfer_funds: every transfer was a 403. */
   transfersAllowed: true,
-  /** Whop refuses transfers into sub-accounts outright (a 4xx, nothing made): our balance spent by another transfer in between, say. */
+  /** Whop refuses transfers into sub-accounts outright (a 4xx, nothing made), whatever our balance. */
   refuseTransfersOut: false,
+  /** Our balance is spent (another payout) between our reading it and the next transfer out of it. */
+  spendBeforeTransfer: false,
   /** What GET /permissions says about payout:transfer_funds and payout:transfer:read. */
   transferPermission: true,
   /** How the next transfers settle: at once, still processing, or failed (Whop: final, nothing moved). */
@@ -227,10 +230,16 @@ const answerWhop = (async (url: string, init: RequestInit) => {
     if (body.type !== 'balance' || body.currency !== 'usd' || typeof body.idempotence_key !== 'string') return err(400, 'bad_request', 'Invalid transfer');
     const existing = [...whop.transfers.values()].find((t) => t.idem === body.idempotence_key);
     if (existing) return json(existing);
-    if (whop.refuseTransfersOut && body.destination_id !== OURS) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
+    // Whop documents no error code for a balance short of a transfer or payout (a 400, "for example
+    // insufficient balance"), so this fake sends none: only the words say why.
+    if (whop.refuseTransfersOut && body.destination_id !== OURS) return err(400, 'invalid_request', 'Insufficient balance');
+    if (whop.spendBeforeTransfer && body.origin_id === OURS) {
+      whop.spendBeforeTransfer = false;
+      whop.balances.set(OURS, 0);
+    }
     const c = cents(body.amount);
     if (!whop.balances.has(body.origin_id) || !whop.balances.has(body.destination_id)) return err(404, 'not_found', 'Account not found');
-    if (bal(body.origin_id) < c) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
+    if (bal(body.origin_id) < c) return err(400, 'invalid_request', 'Insufficient balance');
     const t: Transfer = {
       id: `ctt_${randomBytes(6).toString('hex')}`,
       status: whop.returnsProcessing && body.destination_id === OURS ? 'processing' : whop.transferOutcome,
@@ -287,7 +296,7 @@ const answerWhop = (async (url: string, init: RequestInit) => {
       whop.refusePayout = false;
       return err(400, 'invalid_request', 'This payout method is no longer valid', 'payout_method_invalid');
     }
-    if (bal(body.account_id) < c) return err(400, 'invalid_request', 'Insufficient balance', 'insufficient_balance');
+    if (bal(body.account_id) < c) return err(400, 'invalid_request', 'Insufficient balance');
     whop.balances.set(body.account_id, bal(body.account_id) - c);
     const fee = SUB_METHODS.find((s) => s.id === m.supported)?.fee?.(c / 100) ?? 2.5;
     const po: Payout = { id: `wdrl_${randomBytes(7).toString('hex')}`, account: body.account_id, status: 'requested', status_detail: 'awaiting_provider_acceptance', amount: c / 100, net_amount: Math.round((c / 100 - fee) * 100) / 100, metadata: body.metadata ?? {}, notes: body.notes ?? null, source: 'api', created_at: new Date().toISOString(), estimated_arrival: null, failure: null };
@@ -372,11 +381,11 @@ afterAll(async () => {
   await handle.close();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   whop.balances.set(OURS, 1_000_000);
-  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
+  Object.assign(whop, { holdArrivals: false, refuseTransfersOut: false, spendBeforeTransfer: false, transfersAllowed: true, transferOutcome: 'succeeded', returnsDown: false, returnsProcessing: false, refusePayout: false, payoutHangsUp: false, transferHangsUp: false });
   alerts.length = 0;
-  resetPayoutWatch();
+  await resetPayoutWatch(handle.db);
 });
 
 async function signIn(email = `${randomUUID()}@test.local`): Promise<string> {
@@ -765,6 +774,36 @@ describe('Withdrawals to a bank linked with Plaid, or to Venmo', () => {
     // And again later: still the one transfer.
     await unclaim(id);
     expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('skipped');
+    expect(transfersOf(id)).toHaveLength(1);
+    await ledgerOk();
+  });
+
+  it('our balance spent before the transfer to the player\'s account: it waits for funds (the player sees it), never an error', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    await forgetReminders(handle.db, ['payouts_short_of_funds']);
+    whop.spendBeforeTransfer = true;
+    const res = await withdraw(token, '1000');
+    expect(res.json().withdrawal).toMatchObject({ status: 'requested', waitingFor: 'funds' });
+    const id = res.json().withdrawal.id;
+    // Nothing moved, so nothing is in the sub-account: the marker is gone.
+    expect(await rowOf(id)).toMatchObject({ status: 'requested', payoutTransferId: null, payoutWaitingFor: 'funds' });
+    expect(transfersOf(id)).toEqual([]);
+    const told = () => alerts.filter((a) => a.code !== 'WITHDRAWAL_REQUESTED').map((a) => `${a.severity} ${a.code}`);
+    try {
+      expect(told()).toEqual(['critical PAYOUTS_SHORT_OF_FUNDS']);
+      // Still short on the next try: no second alert, no error.
+      await unclaim(id);
+      expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('retry');
+      expect(told()).toEqual(['critical PAYOUTS_SHORT_OF_FUNDS']);
+    } finally {
+      // Topped up: it goes (and never holds up the withdrawals of the tests after this one).
+      whop.balances.set(OURS, 1_000_000);
+      await unclaim(id);
+    }
+    expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutWaitingFor: null });
     expect(transfersOf(id)).toHaveLength(1);
     await ledgerOk();
   });

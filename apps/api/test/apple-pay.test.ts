@@ -13,7 +13,8 @@ import { checkLedgerInvariants, ensureSystemAccounts, failDeposit, type Alert, t
 import { buildApp } from '../src/app';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
-import { whopPayments } from '../src/whop';
+import { whopErrorAlerts, whopPayments } from '../src/whop';
+import { applyMissedReversals } from '../src/reversal-watch';
 import { creditMissedDeposits, creditPaymentByHand } from '../src/deposit-watch';
 import { testIdentity } from './identity-keys';
 import { whopSignedHeaders } from './whop-sign';
@@ -41,6 +42,11 @@ let answerWithoutPayment = false;
 let chargeTrouble: 'limited' | 'down' | 'slow' | null = null;
 /** What Whop's own payment list says was paid (GET /payments), newest first. */
 let paidAtWhop: Record<string, unknown>[] = [];
+/** Whop's own lists of refunds (GET /refunds) and disputes (GET /disputes), newest first, as Whop shapes them. */
+let refundsAtWhop: Record<string, unknown>[] = [];
+let disputesAtWhop: Record<string, unknown>[] = [];
+/** Whop's refund list is down (a 500). */
+let refundsDown = false;
 /** Every other payment Whop has (GET /payments/:id answers 404 for any it doesn't). */
 const madeAtWhop = new Map<string, Record<string, unknown>>();
 /** Whop has this payment, paid and not refunded: what a payment.succeeded webhook says. */
@@ -67,6 +73,16 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     const q = new URL(`https://x${c.path}`).searchParams;
     if (q.get('account_id') !== 'biz_ours' || q.get('statuses[]') !== 'paid' || q.get('order') !== 'paid_at' || Number.isNaN(Date.parse(q.get('created_after') ?? ''))) return json({ error: { message: 'bad list query' } }, 400);
     return json({ data: paidAtWhop, page_info: { has_next_page: false, end_cursor: null } });
+  }
+  const list = /^\/(refunds|disputes)\?/.exec(c.path);
+  if (c.method === 'GET' && list) {
+    // Whop's list filters: our account, since a time, by creation, a hundred at most a page.
+    const q = new URL(`https://x${c.path}`).searchParams;
+    const since = Date.parse(q.get('created_after') ?? '');
+    if (q.get('account_id') !== 'biz_ours' || Number.isNaN(since) || q.get('order') !== 'created_at' || Number(q.get('first') ?? 20) > 100) return json({ error: { type: 'bad_request', message: 'bad list query' } }, 400);
+    if (list[1] === 'refunds' && refundsDown) return json({ error: { type: 'api_error', message: 'Something went wrong' } }, 500);
+    const rows = (list[1] === 'refunds' ? refundsAtWhop : disputesAtWhop).filter((r) => Date.parse(String(r.created_at)) >= since);
+    return json({ data: rows, page_info: { has_next_page: false, has_previous_page: false, end_cursor: null, start_cursor: null } });
   }
   // One payment, and refunding one (Whop answers a refund with the payment, refunded).
   const one = /^\/payments\/(pay_[A-Za-z0-9_]+)(\/refund)?$/.exec(c.path);
@@ -496,5 +512,173 @@ describe('ops deposit:credit: one payment, by hand, whatever its age (M9)', () =
     atWhop('pay_second9', id, '20.00');
     await expect(credit('pay_second9')).rejects.toThrow(/second payment/);
     expect(await balance(p)).toBe('2000');
+  });
+});
+
+describe('a refund or chargeback made at Whop whose webhook never arrived (M5)', () => {
+  const quiet = { info() {}, error() {}, warn() {} } as never;
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const money = (amount: string) => ({ amount, currency: 'usd', decimals: 2, display_decimals: 2 });
+  /** A refund as Whop lists it (GET /refunds, API version 2026-12-04). */
+  const refund = (id: string, paymentId: string, amount: string, minutes: number, over: Record<string, unknown> = {}) => ({
+    id,
+    account_id: 'biz_ours',
+    payment_id: paymentId,
+    amount: money(amount),
+    original_amount: money(amount),
+    status: 'succeeded',
+    provider: 'stripe',
+    reason: 'requested_by_customer',
+    failure_reason: null,
+    failure_message: null,
+    metadata: null,
+    reference_status: 'pending',
+    reference_type: null,
+    reference_value: null,
+    visa_rdr: false,
+    created_at: minutesAgo(minutes),
+    provider_created_at: minutesAgo(minutes),
+    updated_at: minutesAgo(minutes),
+    ...over,
+  });
+  /** A dispute as Whop lists it (GET /disputes): its amount is a number of dollars, the payment nested. */
+  const dispute = (id: string, paymentId: string, amount: number, minutes: number, over: Record<string, unknown> = {}) => ({
+    id,
+    account_id: 'biz_ours',
+    amount,
+    currency: 'usd',
+    status: 'needs_response',
+    inquiry: false,
+    reason: 'fraudulent',
+    acceptable: true,
+    fee_charged: true,
+    payment: { id: paymentId, amount: amount * 1.0725, currency: 'usd', created_at: minutesAgo(minutes + 60) },
+    created_at: minutesAgo(minutes),
+    ...over,
+  });
+  /** A player with a deposit credited by its webhook, and the payment's id. */
+  const credited = async (cents: string) => {
+    const p = await newPlayer();
+    const id = await openDeposit(p, cents);
+    const paymentId = `pay_${randomBytes(6).toString('hex')}`;
+    knownAtWhop(paymentId);
+    const subtotal = (Number(cents) / 100).toFixed(2);
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: paymentId, account_id: 'biz_ours', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: subtotal, currency: 'usd' } } });
+    expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body })).statusCode).toBe(200);
+    expect(await balance(p)).toBe(cents);
+    return { p, depositId: id, paymentId };
+  };
+  const webhook = (type: string, data: Record<string, unknown>) => {
+    const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, account_id: 'biz_ours', data });
+    return app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body });
+  };
+  const watch = async (provider: PaymentsProvider = whop) => {
+    const alerts: Alert[] = [];
+    const out = await applyMissedReversals({ ...ctx, alerts: { send: (a) => void alerts.push(a) } }, provider, quiet);
+    return { out, alerts };
+  };
+  const onHold = async (depositId: string) => {
+    const [dep] = await handle.db.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
+    const [u] = await handle.db.select({ at: schema.users.paymentsHoldAt }).from(schema.users).where(eq(schema.users.id, dep!.userId));
+    return u!.at !== null;
+  };
+  const ledgerOk = async () => expect(await checkLedgerInvariants(handle.db)).toEqual({ cacheMismatches: [], overdrawnUsers: [], totalSum: 0n, unbalancedTransactions: [] });
+
+  it('a refund the webhook missed is taken back once, ops are told, and nothing more happens however often it is seen', async () => {
+    const { p, depositId, paymentId } = await credited('2000');
+    // Made in Whop's dashboard; its webhook never came. A few minutes in it may still be on its way.
+    refundsAtWhop = [refund('rf_missed1', paymentId, '20.00', 4)];
+    expect((await watch()).out).toMatchObject({ seen: 1, waiting: 1, applied: 0 });
+    expect(await balance(p)).toBe('2000');
+    refundsAtWhop = [refund('rf_missed1', paymentId, '20.00', 11)];
+    const first = await watch();
+    expect(first.out).toMatchObject({ seen: 1, applied: 1, unresolved: 0, missed: ['rf_missed1'] });
+    expect(await balance(p)).toBe('0');
+    expect(first.alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical DEPOSIT_REVERSED', 'critical DEPOSIT_REVERSED_WITHOUT_WEBHOOK']);
+    expect(first.alerts[1]!.message).toContain('$20.00');
+    expect(first.alerts[1]!.message).toContain('rf_missed1');
+    expect(await onHold(depositId)).toBe(true);
+    // The next tick: nothing. The webhook turning up late: nothing either.
+    const again = await watch();
+    expect(again.out).toMatchObject({ alreadyApplied: 1, applied: 0, missed: [] });
+    expect(again.alerts).toEqual([]);
+    sentAlerts.length = 0;
+    expect((await webhook('refund.created', { id: 'rf_missed1', payment_id: paymentId, status: 'succeeded', amount: money('20.00') })).statusCode).toBe(200);
+    expect(sentAlerts).toEqual([]);
+    expect(await balance(p)).toBe('0');
+    refundsAtWhop = [];
+    await ledgerOk();
+  });
+
+  it('one the webhook already took back is left alone, and so are refunds that moved no money, on no deposit of ours, or on a sub-account', async () => {
+    const { p, paymentId } = await credited('2000');
+    expect((await webhook('refund.created', { id: 'rf_hooked1', payment_id: paymentId, status: 'succeeded', amount: money('5.00') })).statusCode).toBe(200);
+    expect(await balance(p)).toBe('1500');
+    refundsAtWhop = [
+      refund('rf_hooked1', paymentId, '5.00', 30),
+      refund('rf_failed1', paymentId, '5.00', 30, { status: 'failed', failure_reason: 'charge_disputed' }),
+      refund('rf_pending1', paymentId, '5.00', 30, { status: 'pending' }),
+      refund('rf_nodeposit1', 'pay_notadeposit1', '5.00', 30),
+      refund('rf_sub1', paymentId, '5.00', 30, { account_id: 'biz_player_sub' }),
+    ];
+    const { out, alerts } = await watch();
+    expect(out).toMatchObject({ seen: 2, alreadyApplied: 1, notOurs: 1, applied: 0, missed: [] });
+    expect(alerts).toEqual([]);
+    expect(await balance(p)).toBe('1500');
+    refundsAtWhop = [];
+    await ledgerOk();
+  });
+
+  it('a chargeback the webhook missed is taken back once; inquiries and disputes already won move nothing', async () => {
+    const a = await credited('2500');
+    const b = await credited('1000');
+    const c = await credited('1000');
+    disputesAtWhop = [
+      dispute('dspt_missed1', a.paymentId, 25, 30),
+      dispute('dspt_inquiry1', b.paymentId, 10, 30, { inquiry: true, status: 'warning_needs_response' }),
+      dispute('dspt_won1', c.paymentId, 10, 30, { status: 'won' }),
+    ];
+    const first = await watch();
+    expect(first.out).toMatchObject({ seen: 1, applied: 1, missed: ['dspt_missed1'] });
+    expect(first.alerts.map((x) => x.code)).toEqual(['DEPOSIT_REVERSED', 'DEPOSIT_REVERSED_WITHOUT_WEBHOOK']);
+    expect(first.alerts[1]!.message).toContain('chargeback');
+    expect(await balance(a.p)).toBe('0');
+    expect(await balance(b.p)).toBe('1000');
+    expect(await balance(c.p)).toBe('1000');
+    // Seen again, and its webhook arriving after all: taken once.
+    expect((await watch()).alerts).toEqual([]);
+    sentAlerts.length = 0;
+    expect((await webhook('dispute.created', { id: 'dspt_missed1', account_id: 'biz_ours', payment: { id: a.paymentId }, amount: 25, status: 'needs_response' })).statusCode).toBe(200);
+    expect(sentAlerts).toEqual([]);
+    expect(await balance(a.p)).toBe('0');
+    disputesAtWhop = [];
+    await ledgerOk();
+  });
+
+  it('a refund on a deposit a chargeback already took back in full: ops are told once, nothing is taken twice', async () => {
+    const { p, paymentId } = await credited('1000');
+    expect((await webhook('dispute.created', { id: 'dspt_full2', account_id: 'biz_ours', payment: { id: paymentId }, amount: 10, status: 'needs_response' })).statusCode).toBe(200);
+    expect(await balance(p)).toBe('0');
+    refundsAtWhop = [refund('rf_overlap2', paymentId, '10.00', 30)];
+    const first = await watch();
+    expect(first.out).toMatchObject({ applied: 0, unresolved: 1, missed: ['rf_overlap2'] });
+    expect(first.alerts.map((x) => `${x.severity} ${x.code}`)).toEqual(['critical CHARGEBACK_OPENED']);
+    expect((await watch()).alerts).toEqual([]);
+    expect(await balance(p)).toBe('0');
+    refundsAtWhop = [];
+    await ledgerOk();
+  });
+
+  it("Whop's list failing is never silent: whopClient tells ops what Whop said, and the tick's step fails", async () => {
+    const told: Alert[] = [];
+    const watched = whopPayments({ env: 'sandbox', apiKey: 'whop_test', accountId: 'biz_ours', returnUrls: { app: 'wildcardrips://wallet/return', web: 'https://app.test/wallet/return' }, fetch: fakeWhop, onError: whopErrorAlerts({ send: (a) => void told.push(a) }) });
+    refundsDown = true;
+    try {
+      await expect(watch(watched)).rejects.toThrow(/Whop error 500/);
+    } finally {
+      refundsDown = false;
+    }
+    await new Promise((r) => setTimeout(r, 0));
+    expect(told).toEqual([expect.objectContaining({ code: 'WHOP_ERROR', data: expect.objectContaining({ method: 'GET', path: '/refunds', status: 500 }) })]);
   });
 });

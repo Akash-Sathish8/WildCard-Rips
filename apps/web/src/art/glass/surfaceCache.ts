@@ -2,6 +2,7 @@
  * OWNER: art. One set of surface maps per bottle photo, built once in a worker and shared.
  * Falls back to building on the main thread when workers aren't available (tests, old browsers).
  */
+import { drawPhoto } from '../images';
 import { buildSurfaceMaps, type SurfaceMaps } from './maps';
 
 /** Maps are built at this many pixels on the photo's long side: enough for smooth normals. */
@@ -36,7 +37,7 @@ function pixels(image: HTMLImageElement): { rgba: Uint8ClampedArray; w: number; 
   const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(image, 0, 0, w, h);
+  drawPhoto(() => ctx.drawImage(image, 0, 0, w, h));
   try {
     return { rgba: ctx.getImageData(0, 0, w, h).data, w, h };
   } catch {
@@ -51,8 +52,8 @@ function readable(image: HTMLImageElement): boolean {
   c.height = 1;
   const ctx = c.getContext('2d');
   if (!ctx) return false;
-  ctx.drawImage(image, 0, 0, 1, 1);
   try {
+    ctx.drawImage(image, 0, 0, 1, 1);
     ctx.getImageData(0, 0, 1, 1);
     return true;
   } catch {

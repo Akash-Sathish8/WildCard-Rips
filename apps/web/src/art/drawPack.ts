@@ -7,6 +7,7 @@
  */
 import { alpha, BLACK, css, hex, mix, WHITE, type RGBA } from './color';
 import { guillocheRosette } from './Guilloche';
+import { drawPhoto } from './images';
 import { even, linear, polygon, radial, rectPath, roundedRect, type PathSink, type Rect } from './paths';
 import { GOLD_STOPS, HOLO, HOLO_STOPS, type PackTheme } from './packTheme';
 import { strokeWildMark } from './wildMark';
@@ -407,8 +408,7 @@ function drawLidMark(ctx: CanvasRenderingContext2D, t: PackTheme, f: Rect, cy: n
   const tx = x0 + markW + gap;
   if (image) {
     const i = WORDMARK_INK;
-    ctx.drawImage(image, i.x, i.y, i.w, i.h, tx, cy - capH / 2, textW, capH);
-    return;
+    if (drawPhoto(() => ctx.drawImage(image, i.x, i.y, i.w, i.h, tx, cy - capH / 2, textW, capH))) return;
   }
   ctx.fillStyle = css(t.vanity ? t.ink : BONE);
   centredText(ctx, 'WILD', tx + wildW / 2, cy, DISPLAY, size, tracking);
@@ -425,7 +425,7 @@ function roseWordmark(img: HTMLImageElement): CanvasImageSource {
   c.height = img.naturalHeight;
   const g = c.getContext('2d');
   if (!g) return img;
-  g.drawImage(img, 0, 0);
+  if (!drawPhoto(() => g.drawImage(img, 0, 0))) return img;
   g.globalCompositeOperation = 'source-in';
   const i = WORDMARK_INK;
   g.fillStyle = linear(g, i.x, 0, i.x + i.w, 0, GOLD_STOPS);
@@ -483,10 +483,10 @@ function drawHeroPlate(ctx: CanvasRenderingContext2D, t: PackTheme, image: Canva
       ctx.shadowColor = rim.color;
       // A canvas shadow is measured in the canvas's own pixels, whatever the scale.
       ctx.shadowBlur = rim.blur * ctx.getTransform().a;
-      ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h);
+      drawPhoto(() => ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h));
       ctx.restore();
     }
-    ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h);
+    drawPhoto(() => ctx.drawImage(image, ir.x, ir.y, ir.w, ir.h));
   }
 }
 

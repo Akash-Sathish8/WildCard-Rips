@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import type { PullView, User } from '../../api/types';
 import { useApp } from '../../app/model';
+import { drawPhoto } from '../../art/images';
 import { formatMoney } from '../../lib/money';
 import { itemLabel } from '../../lib/itemLabel';
 import { RARITY_HEX, RARITY_LABEL } from '../../lib/rarity';
@@ -59,7 +60,7 @@ export async function drawShareCard(pull: PullView, link: string): Promise<Blob 
 
   if (mark) {
     const h = 22;
-    ctx.drawImage(mark, 24, 24, (mark.naturalWidth / mark.naturalHeight) * h, h);
+    drawPhoto(() => ctx.drawImage(mark, 24, 24, (mark.naturalWidth / mark.naturalHeight) * h, h));
   }
   // Rarity pill, top right.
   const label = RARITY_LABEL[pull.rarity].toUpperCase();
@@ -84,7 +85,7 @@ export async function drawShareCard(pull: PullView, link: string): Promise<Blob 
     ctx.save();
     ctx.shadowColor = `${tint}80`;
     ctx.shadowBlur = 24;
-    ctx.drawImage(photo, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h);
+    drawPhoto(() => ctx.drawImage(photo, box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h));
     ctx.restore();
   }
 

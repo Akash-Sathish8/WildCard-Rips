@@ -15,7 +15,7 @@ import { ProductArt } from './products/ProductArt';
 import { isProductKind } from './products/productSpec';
 import { alpha, WHITE } from './color';
 import type { Tilt } from './drawBottle';
-import { cx, useImage, useReducedMotion, useSize } from './images';
+import { cx, drawPhoto, useImage, useReducedMotion, useSize } from './images';
 import { fitPhoto } from './fit';
 import { useGlass, type GlassStyle } from './glass/useGlass';
 import { IS_WEBKIT } from '../lib/webkit';
@@ -148,7 +148,7 @@ function PhotoBottle({
     if (!el || w <= 0 || h <= 0) return;
     const ctx = prepare(el, w, h);
     if (!ctx) return;
-    ctx.drawImage(image, 0, 0, w, h);
+    drawPhoto(() => ctx.drawImage(image, 0, 0, w, h));
     // Light on the glass only: drawn on its own layer, cut to the photo's alpha.
     const light = layer(ctx, w, h);
     if (!light) return;
@@ -164,7 +164,7 @@ function PhotoBottle({
     light.restore();
     light.save();
     light.globalCompositeOperation = 'destination-in';
-    light.drawImage(image, 0, 0, w, h);
+    drawPhoto(() => light.drawImage(image, 0, 0, w, h));
     light.restore();
     // On the photo these land as plain white over it, not added (.plusLighter inside the
     // overlay's own layer): measured against the iOS card, additive is twice as far off.
@@ -187,7 +187,7 @@ function PhotoBottle({
     if (!mc) return null;
     mc.imageSmoothingEnabled = true;
     mc.imageSmoothingQuality = 'high';
-    mc.drawImage(image, 0, 0, pw, ph);
+    drawPhoto(() => mc.drawImage(image, 0, 0, pw, ph));
     mask.current = { image, w: pw, h: ph, canvas: c };
     return c;
   };
@@ -269,7 +269,7 @@ function PhotoBottle({
     ctx.save();
     ctx.translate(0, h);
     ctx.scale(1, -1);
-    ctx.drawImage(image, 0, 0, w, h);
+    drawPhoto(() => ctx.drawImage(image, 0, 0, w, h));
     ctx.restore();
     ctx.globalCompositeOperation = 'destination-in';
     ctx.fillStyle = linear(ctx, 0, 0, 0, h / 2, [

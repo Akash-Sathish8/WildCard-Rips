@@ -5,6 +5,21 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+/**
+ * Draws a photo onto a canvas, or nothing when the browser calls it broken (it failed to load or
+ * decode). Chrome then draws nothing; Safari throws InvalidStateError, which would break the whole
+ * picture (the shop's pack art, on 2026-12-20's sign-in check). Any other error still throws.
+ */
+export function drawPhoto(draw: () => void): boolean {
+  try {
+    draw();
+    return true;
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'InvalidStateError') return false;
+    throw err;
+  }
+}
+
 const memory = new Map<string, HTMLImageElement>();
 const inFlight = new Map<string, Promise<HTMLImageElement | null>>();
 const LIMIT = 120;

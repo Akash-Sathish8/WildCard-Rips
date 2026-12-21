@@ -334,11 +334,38 @@ describe('account deletion forfeits exactly what was shown (#26, #38)', () => {
     // Unplayed money only (nothing withdrawable): the confirmed amounts are forfeited, the shipment canceled.
     await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 1_000_000n }).where(eq(schema.users.id, user));
     const done = await del({ expectedBalanceCents: preview.balanceCents, expectedItems: 1, withdrawalsEnabled: true });
-    expect(done).toEqual({ cents: preview.balanceCents, items: 1, shipmentsCanceled: 1 });
     const [s] = await env.ctx.db.select().from(schema.shipments).where(eq(schema.shipments.pullId, pullId));
+    const [title] = await env.ctx.db.select({ t: schema.items.title }).from(schema.items).where(eq(schema.items.id, s!.itemId));
+    // Each canceled shipment, named, so the caller can tell ops (the team may have bought the bottle).
+    expect(done).toEqual({ cents: preview.balanceCents, items: 1, shipmentsCanceled: 1, canceledShipments: [{ shipmentId: s!.id, itemId: s!.itemId, itemTitle: title!.t }] });
     expect(s!.status).toBe('canceled');
     const [count] = await rawAll<{ n: number }>(env.ctx.db, sql`SELECT count(*)::int AS n FROM items WHERE owner_user_id = ${user}`);
     expect(count!.n).toBe(0);
+    await expectInvariants();
+  });
+
+  it('waits for a Whop payout still on its way to the bank (a bounce would be booked to revenue), not one that arrived', async () => {
+    const user = await createUser(env, 5_000n);
+    await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 0n }).where(eq(schema.users.id, user));
+    await setKycStatus(env.ctx, user, 'verified', 'test');
+    const { withdrawal } = await requestWithdrawal(env.ctx, { userId: user, amountCents: 1_000n, idempotencyKey: idem(), geo: GEO_NC });
+    await markWithdrawalPaid(env.ctx, env.admin, withdrawal.id, 'wdrl_onitsway', { afterSend: true });
+    const sent = (set: Partial<typeof schema.withdrawals.$inferInsert>) => env.ctx.db.update(schema.withdrawals).set(set).where(eq(schema.withdrawals.id, withdrawal.id));
+    await sent({ payoutMethod: 'whop_bank', payoutStatus: 'processing (in_transit)' });
+    const del = () => inTransaction(env.ctx.db, (tx) => forfeitHoldings(tx, user, env.ctx.now(), { expectedBalanceCents: 4_000n, expectedItems: 0 }));
+
+    expect((await deletionPreview(env.ctx.db, user, env.ctx.now())).pendingWithdrawals).toEqual([{ id: withdrawal.id, amountCents: 1_000n }]);
+    expect(await del().catch((e: unknown) => e)).toMatchObject({ code: 'WITHDRAW_FIRST', message: 'Your withdrawal is still on its way. Delete your account once it arrives.' });
+    // Through the player's own sub-account: the same.
+    await sent({ payoutMethod: 'whop_own' });
+    await expectCode(del(), 'WITHDRAW_FIRST');
+    // A transfer recorded by hand (Whop doesn't know it, so nobody follows it) never holds deletion up.
+    await sent({ payoutStatus: 'untracked' });
+    expect((await deletionPreview(env.ctx.db, user, env.ctx.now())).pendingWithdrawals).toEqual([]);
+    // Arrived: deleting goes ahead.
+    await sent({ payoutStatus: 'completed', payoutArrivedAt: env.ctx.now() });
+    expect((await deletionPreview(env.ctx.db, user, env.ctx.now())).pendingWithdrawals).toEqual([]);
+    expect(await del()).toMatchObject({ cents: 4_000n, items: 0 });
     await expectInvariants();
   });
 
@@ -390,7 +417,7 @@ describe('added funds go on rips before an account can be deleted (Akash, 2026-1
     // Unplayed counts only up to the balance.
     await env.ctx.db.update(schema.users).set({ unplayedDepositCents: 9_000n }).where(eq(schema.users.id, user));
     expect(await del(5_000n).catch((e: unknown) => e)).toMatchObject({ code: 'RIP_FIRST', details: { ripFirstCents: '5000' } });
-    expect(await del(5_001n)).toEqual({ cents: 5_000n, items: 0, shipmentsCanceled: 0 });
+    expect(await del(5_001n)).toEqual({ cents: 5_000n, items: 0, shipmentsCanceled: 0, canceledShipments: [] });
     expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
     await expectInvariants();
   });

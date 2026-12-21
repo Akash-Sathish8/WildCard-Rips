@@ -163,6 +163,18 @@ export async function applyPayoutState(
       return 'ignored';
     }
     await record();
+    // A deleted account's money isn't credited back (nobody can use it): it was booked to revenue.
+    // Deletion waits for payouts on their way, so this is one that came back after arriving.
+    const [owner] = await ctx.db.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, w.userId));
+    if (owner?.deletedAt) {
+      await ctx.alerts.send({
+        severity: 'critical',
+        code: 'WITHDRAWAL_RETURNED_TO_REVENUE',
+        message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} came back (${provider} payout ${state.reference}, ${state.status}${state.failure ? `: ${state.failure}` : ''}), but the player deleted their account: the money was booked to revenue. It is still theirs: find them through the payout at ${provider} and pay it back by hand.`,
+        data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, failure: state.failure },
+      });
+      return 'bounced';
+    }
     await ctx.alerts.send({
       severity: 'warning',
       code: 'WITHDRAWAL_RETURNED',

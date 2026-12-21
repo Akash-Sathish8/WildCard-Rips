@@ -18,9 +18,10 @@ import { isSignedOutMe, signedOutMe } from './signed-out';
 import { DurableObject } from 'cloudflare:workers';
 import { EmailMessage } from 'cloudflare:email';
 import { plainMime } from './mail';
-import { EDGE_RESCUE_SECONDS, EDGE_RESCUE_WAIT_MS, RefreshGate, STORED_AT_HEADER, answerWithin, edgeCopyState } from './edge-cache';
+import { type EdgeAnswer, InFlight, RefreshGate, serveCatalog } from './edge-cache';
+import { EdgeCounts } from './edge-counts';
 import { tick } from './tick';
-import { limitKindFor, routedPath } from './limits';
+import { type LimitKind, limitKindFor, routedPath } from './limits';
 import { PLAYER_START_WAIT_MS, Readiness } from './readiness';
 import { answersHealth, hungStep } from './hung';
 
@@ -264,8 +265,7 @@ const api = (env: Env) => env.API.get(env.API.idFromName('api'), { locationHint:
  * Which per-IP cap a request counts against: the public catalog, the routes that send email to any
  * address, or everything else. Whop's webhooks come from Whop's shared IPs and are never capped.
  */
-function limiterFor(path: string, method: string, env: Env): RateLimiter | undefined {
-  const kind = limitKindFor(path, method);
+function limiterFor(kind: LimitKind | null, env: Env): RateLimiter | undefined {
   return kind === 'email' ? env.EMAIL_LIMIT : kind === 'catalog' ? env.CATALOG_LIMIT : kind === 'general' ? env.GENERAL_LIMIT : undefined;
 }
 
@@ -281,7 +281,11 @@ function errorHeaders(request: Request, env: Env, retryAfterSeconds: number): He
   return headers;
 }
 
-function tooMany(request: Request, env: Env): Response {
+/** The Worker's own 429s and BUSY 503s, one [edge] line a minute (edge-counts.ts). */
+const edgeCounts = new EdgeCounts();
+
+function tooMany(request: Request, env: Env, kind: LimitKind): Response {
+  edgeCounts.rateLimited(kind, Date.now());
   return Response.json({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in a moment.', details: {} } }, { status: 429, headers: errorHeaders(request, env, 30) });
 }
 
@@ -307,70 +311,35 @@ function edgeCatalogKey(request: Request, url: URL): Request | null {
 }
 
 const refreshGate = new RefreshGate();
+const catalogAsks = new InFlight<EdgeAnswer>();
 
-async function cachedCatalog(request: Request, env: Env, key: Request, ctx: ExecutionContext): Promise<Response> {
+/** The Worker's own BUSY: the API can't be reached, or a crowd is waiting on its first answer. */
+function busy(request: Request, env: Env): Response {
+  edgeCounts.busy(Date.now());
+  return Response.json({ error: { code: 'BUSY', message: 'Busy right now. Try again in a moment.', details: { reason: 'edge' } } }, { status: 503, headers: errorHeaders(request, env, 2) });
+}
+
+function cachedCatalog(request: Request, env: Env, key: Request, ctx: ExecutionContext): Promise<Response> {
   const cache = caches.default;
-  /** Ask the API, and keep the answer for the next visitors. */
-  const refresh = async (): Promise<Response> => {
-    const res = await api(env).fetch(forApi(request, env));
-    if (res.status !== 200) return res;
-    const stored = new Response(res.clone().body, res);
-    stored.headers.set('cache-control', `public, max-age=${EDGE_RESCUE_SECONDS}`);
-    stored.headers.set(STORED_AT_HEADER, String(Date.now()));
-    stored.headers.delete('set-cookie');
-    ctx.waitUntil(cache.put(key, stored).catch(() => undefined));
-    return res;
-  };
-  const serve = (copy: Response, label: string): Response => {
-    const res = new Response(copy.body, copy);
-    res.headers.set('cache-control', 'no-store');
-    res.headers.delete(STORED_AT_HEADER);
-    res.headers.set('x-edge-cache', label);
-    return res;
-  };
-  const hit = await cache.match(key).catch(() => undefined);
-  const state = hit ? edgeCopyState(hit.headers.get(STORED_AT_HEADER), Date.now()) : null;
-  if (hit && state !== 'rescue') {
-    // Past fresh: this visitor still gets the copy now; one refresh (not one per visitor) runs behind it.
-    if (state === 'stale' && refreshGate.claim(key.url, Date.now())) {
-      ctx.waitUntil(
-        refresh()
-          .then((r) => r.body?.cancel())
-          .catch(() => undefined)
-          .finally(() => refreshGate.done(key.url)),
-      );
-    }
-    return serve(hit, state === 'fresh' ? 'HIT' : 'STALE');
-  }
-  let res: Response | null;
-  const asked = refresh();
-  try {
-    res = hit ? await answerWithin(asked, EDGE_RESCUE_WAIT_MS) : await asked;
-  } catch (err) {
-    // The API can't be reached at all: an old copy beats an error page.
-    if (hit) return serve(hit, 'RESCUE');
-    throw err;
-  }
-  if (res === null && hit) {
-    // The API is slow (starting after a deploy, or busy): the old copy now, the new one when it comes.
-    ctx.waitUntil(asked.then((r) => r.body?.cancel()).catch(() => undefined));
-    return serve(hit, 'RESCUE');
-  }
-  if (!res) throw new Error('no answer from the API');
-  if (res.status !== 200) {
-    if (hit && res.status >= 500) {
-      await res.body?.cancel();
-      return serve(hit, 'RESCUE');
-    }
-    return res;
-  }
-  const out = new Response(res.body, res);
-  out.headers.set('x-edge-cache', 'MISS');
-  return out;
+  return serveCatalog(
+    {
+      key: key.url,
+      match: () => cache.match(key),
+      put: (copy) => cache.put(key, copy),
+      ask: () => api(env).fetch(forApi(request, env)),
+      waitUntil: (p) => ctx.waitUntil(p),
+      busy: () => busy(request, env),
+      now: () => Date.now(),
+    },
+    refreshGate,
+    catalogAsks,
+  );
 }
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    // Writes the last minute's [edge] line, if it had any refusals (edge-counts.ts).
+    edgeCounts.roll(Date.now());
     const url = new URL(request.url);
     // Plain http never reaches the API (cookies, tokens and card flows are https only).
     if (url.protocol === 'http:') {
@@ -384,12 +353,13 @@ export default {
     }
     if (refusedInMode(await currentMode(env), request.method, path)) return maintenance(request, env);
     // The decoded path, as the API routes it (/auth/email/%73tart is /auth/email/start).
-    const limiter = limiterFor(path, request.method, env);
+    const kind = limitKindFor(path, request.method);
+    const limiter = limiterFor(kind, env);
     const ip = request.headers.get('cf-connecting-ip');
-    if (limiter && ip) {
+    if (limiter && kind && ip) {
       // A failing limiter never blocks players.
       const { success } = await limiter.limit({ key: ip }).catch(() => ({ success: true }));
-      if (!success) return tooMany(request, env);
+      if (!success) return tooMany(request, env, kind);
     }
     // A visitor with no session: the 401 from here, so the shop opens without the API (signed-out.ts).
     if (isSignedOutMe(request, path)) return signedOutMe(request, env.WEB_ORIGINS);
@@ -399,11 +369,12 @@ export default {
       return await api(env).fetch(forApi(request, env));
     } catch (err) {
       console.error('api unavailable', err);
-      return Response.json({ error: { code: 'BUSY', message: 'Busy right now. Try again in a moment.', details: { reason: 'edge' } } }, { status: 503, headers: errorHeaders(request, env, 2) });
+      return busy(request, env);
     }
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    edgeCounts.roll(Date.now());
     // Frozen: the database is being moved; no job may write to the old one.
     if ((await currentMode(env)) === 'frozen') return;
     try {

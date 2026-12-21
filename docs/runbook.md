@@ -312,6 +312,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 ### 4.6 Withdrawals sent but not arriving, bounced, stuck
 - `WITHDRAWALS_LATE`: past Whop's window. `ops wd:check --dry-run` shows Whop's status and the bank trace;
   give the player the trace number.
+- `WITHDRAWAL_RETURNED_TO_REVENUE` (critical): a payout came back after the player deleted their account, so
+  the money was booked to revenue. Find the player (the email is in the alert) and pay them by hand.
 - `WITHDRAWAL_RETURNED`: the bank sent it back and the money is in the player's balance again. Ask them for
   correct bank details.
 - `WITHDRAWAL_HELD_IN_SUB_ACCOUNT` or `WITHDRAWAL_RETURN_STUCK` (Plaid or Venmo): the money is in the player's
@@ -360,6 +362,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - If it can't be had anywhere: `ops ship:cancel <id> <reason>` (refunds the $9.99 fee, item back in their
   collection), then `ops pull:buyout <shipment id> <reason>`: 100% of its value at the reveal goes to their
   balance, booked like a sell-back. Tell the player first.
+- `SHIPMENT_CANCELLED_BY_DELETION`: a player deleted their account with a shipment waiting. If you already
+  bought the item, keep it for stock; nothing goes to the player.
 - `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
   `ops ship:mark <id> <carrier> <tracking>` (that emails the player).
 - Fewer of these: the evening store check (docs/stock-check.md) takes sold-out items out of their packs.
@@ -380,6 +384,9 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   it off for the site.
 
 ### 5.4 ID checks
+- `KYC_REJECTED`: Whop rejected the player's ID check, so they can't withdraw. A rejection is final at Whop
+  (the app tells them to contact support). Look at it in Whop's dashboard (the `idpf_` id is in the alert)
+  and answer the player; their balance stays theirs.
 - `KYC_ACTION_REQUIRED`: Whop needs more from the player. Find the verification (its id is in the alert) in
   Whop's dashboard, tell the player what's missing, then `ops user:kyc-sync <email>` once they've sent it.
 - `ops user:kyc <email> verified` overrides Whop. Only after you've seen the ID yourself (`ops user:identity <email>`).
@@ -486,15 +493,11 @@ totals only (not distinct or repeat depositors): count those in Neon's SQL edito
 
 ## 8. No instant fix yet
 
-Found in the 2026-12-20 review, not built yet (until they are, handle them by hand as above):
-- A refund or dispute done only in Whop's dashboard, with the webhook missing it, isn't noticed: look at
-  Whop → Payments → Refunds and Disputes once a day (M5).
-- A Whop balance too low to pay a withdrawal repeats its alert and doesn't tell the player why.
-- An ID check that Whop rejects sends no alert. A player who says they can't withdraw: `ops user:identity
-  <email>`, and their verification in Whop's dashboard (5.4).
-- Apple Pay or Google Pay ending in a status that isn't final can show the player a failure while Whop
-  still takes the money; the watch credits it within 10 minutes. Tell a player who says they were charged
-  to wait 10 minutes before paying again.
+Built on 2026-12-20 (were here): the refund and dispute watch (M5), the short-float wait (M3, oldest
+first, but a withdrawal the balance covers never waits behind a larger one), `KYC_REJECTED` (F2), deletion
+refused while a payout is on its way, `WITHDRAWAL_RETURNED_TO_REVENUE`, `SHIPMENT_CANCELLED_BY_DELETION`
+(F4), the wallet's "Payment processing" and the 20-second checkout timeout, one API call per catalog page
+under a crowd, the `[edge]` counts, the deploy freeze. **Not proven live.**
 
 Built on 2026-12-19 (were here): `deposit:credit` and `deposit:restore` (M9), `wd:reclaim` (M11),
 `pull:buyout` (E2's payout), the payouts switch, the "paused" message, ops in `readonly`/`closed`, the

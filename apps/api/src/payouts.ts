@@ -16,7 +16,7 @@
  * The ID check before the first withdrawal is separate (KYC_PROVIDER, kyc.ts).
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, holdStateOf, markWithdrawalPaid, rejectWithdrawal, resolveFlag, writeAudit, type Actor, type Cents, type ClientKind, type CoreContext } from '@rip/core';
 import { recordPayoutSent } from './payout-watch';
@@ -138,8 +138,9 @@ async function refusedBefore(ctx: CoreContext, withdrawalId: string): Promise<st
 /**
  * What a payout that can't go out yet waits for:
  *  - funds: our Whop balance (the float every payout is paid from) is short of it. The player sees
- *    it (the withdrawal's `waitingFor`), ops are told once per shortfall, and it goes out by itself,
- *    oldest first, once the balance is topped up or settles.
+ *    it (the withdrawal's `waitingFor`), ops are told once per shortfall, and it goes out by itself
+ *    once the balance covers it. Tries go oldest first, and any withdrawal the balance covers goes,
+ *    so one large withdrawal waiting doesn't hold up the small ones behind it.
  *  - settling: money already on its way between balances (a transfer into or back from the
  *    player's sub-account). It goes by itself.
  */
@@ -413,17 +414,6 @@ async function sendClaimed(
       await setWaitingFor(ctx, w, null);
       return 'skipped';
     }
-    // Oldest first: while an older withdrawal waits for our balance, this one doesn't take the money
-    // out from under it (it waits for funds too). Money already in the player's sub-account doesn't
-    // draw on our balance again.
-    if (drawsOnOurBalance(w)) {
-      const ahead = await olderWaitingForFunds(ctx, w);
-      if (ahead) {
-        lastWhy.set(w.id, `waiting behind older withdrawal ${ahead} for ${payouts.name}'s balance (oldest go first): top it up to send them`);
-        await setWaitingFor(ctx, w, 'funds');
-        return 'retry';
-      }
-    }
     const actor: Actor = { type: 'system', name: payouts.name };
     try {
       const { reference, state } = await payouts.sendPayout({
@@ -589,34 +579,12 @@ async function setWaitingFor(ctx: CoreContext, w: { id: string; payoutWaitingFor
   w.payoutWaitingFor = waitingFor;
 }
 
-/** Paid from our Whop balance: a bank of ours, or the player's own account before its transfer there. */
-const drawsOnOurBalance = (w: { payoutMethod: string | null; payoutTransferId: string | null }): boolean => w.payoutMethod === 'whop_bank' || (w.payoutMethod === 'whop_own' && !w.payoutTransferId);
-
-/** An older withdrawal still waiting for our balance, if any: it goes first. */
-async function olderWaitingForFunds(ctx: CoreContext, w: { id: string; createdAt: Date }): Promise<string | null> {
-  const [row] = await ctx.db
-    .select({ id: schema.withdrawals.id })
-    .from(schema.withdrawals)
-    .where(
-      and(
-        eq(schema.withdrawals.status, 'requested'),
-        inArray(schema.withdrawals.payoutMethod, [...WHOP_PAYOUT_METHODS]),
-        eq(schema.withdrawals.payoutWaitingFor, 'funds'),
-        ne(schema.withdrawals.id, w.id),
-        or(lt(schema.withdrawals.createdAt, w.createdAt), and(eq(schema.withdrawals.createdAt, w.createdAt), lt(schema.withdrawals.id, w.id))),
-      ),
-    )
-    .orderBy(asc(schema.withdrawals.createdAt))
-    .limit(1);
-  return row?.id ?? null;
-}
-
 /** One alert per shortfall of our Whop balance (not per withdrawal or retry), and daily while it lasts. */
 const SHORT_OF_FUNDS_KEY = 'payouts_short_of_funds';
 const SHORT_OF_FUNDS_AGAIN_MS = 24 * 60 * 60_000;
 
 /**
- * Our Whop balance can't pay a withdrawal: every withdrawal waits (oldest first) until it can. Ops
+ * Our Whop balance can't pay a withdrawal: it waits until the balance covers it. Ops
  * hear once when it starts (and daily while it lasts, with what all the waiting ones need), not on
  * every try; the shortfall is over when no withdrawal waits for funds (retryWithdrawalPayouts).
  */
@@ -633,7 +601,7 @@ async function tellOpsShortOfFunds(ctx: CoreContext, payouts: PayoutsProvider, w
     ctx.alerts.send({
       severity: 'critical',
       code: 'PAYOUTS_SHORT_OF_FUNDS',
-      message: `${payouts.name}'s balance can't pay withdrawals: ${err.availableCents === null ? 'too little' : formatUsd(err.availableCents)} available, and ${count === 1 ? `withdrawal ${w.id} needs ${formatUsd(w.amountCents)}` : `${count} waiting withdrawals need ${formatUsd(needed)}`}. They wait (players see "Payout in progress") and go out by themselves, oldest first, once the balance covers them: top up the ${payouts.name} balance.`,
+      message: `${payouts.name}'s balance can't pay withdrawals: ${err.availableCents === null ? 'too little' : formatUsd(err.availableCents)} available, and ${count === 1 ? `withdrawal ${w.id} needs ${formatUsd(w.amountCents)}` : `${count} waiting withdrawals need ${formatUsd(needed)}`}. They wait (players see "Payout in progress") and go out by themselves once the balance covers them: top up the ${payouts.name} balance.`,
       data: { withdrawalId: w.id, amountCents: w.amountCents.toString(), availableCents: err.availableCents?.toString() ?? null, waiting: count, neededCents: needed.toString() },
     }),
   ).catch(async (e: unknown) => {

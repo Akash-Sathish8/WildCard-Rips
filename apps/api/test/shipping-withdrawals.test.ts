@@ -915,7 +915,7 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
   });
 
-  it('while our Whop balance is short: the player sees it, ops hear once per shortfall, and withdrawals go out oldest first', async () => {
+  it('while our Whop balance is short: the player sees it, ops hear once per shortfall, and a small withdrawal is not held up behind a large one', async () => {
     const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
     const quiet = { info() {}, error() {}, warn() {} } as never;
     const alerts: { code: string; severity: string; message: string }[] = [];
@@ -938,14 +938,27 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     const withdraw = (token: string, cents: string) => app.inject({ method: 'POST', url: '/wallet/withdrawals', headers: auth(token, { 'idempotency-key': key() }), payload: { amountCents: cents } }).then((r) => r.json().withdrawal);
     const view = async (token: string, id: string) => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals.find((w: { id: string }) => w.id === id);
 
-    // $15 in the balance. A asks for $20 (can't go), then B for $10 (could, but A was first).
-    available = '15.00';
+    // Winnings come from a random pull: A plays until it has more than $10.01 to withdraw.
+    const withdrawable = async (token: string) => BigInt((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawableCents);
+    for (let i = 0; i < 10 && (await withdrawable(a)) <= 1001n; i++) {
+      await deposit(app, a, 2500);
+      const pullId = await buy(app, a, cheapPack);
+      expect((await app.inject({ method: 'POST', url: `/pulls/${pullId}/sell`, headers: auth(a, { 'idempotency-key': key() }), payload: {} })).statusCode).toBe(200);
+    }
+    const large = await withdrawable(a);
+    expect(large).toBeGreaterThan(1001n);
+
+    // $10.01 in the balance. A asks for all of theirs (can't go), then B for $10: B fits, so it goes now.
+    available = '10.01';
     whopCalls.length = 0;
-    const first = await withdraw(a, '2000');
-    const second = await withdraw(b, '1000');
+    const first = await withdraw(a, large.toString());
     expect(first).toMatchObject({ status: 'requested', waitingFor: 'funds' });
-    expect(second).toMatchObject({ status: 'requested', waitingFor: 'funds' });
     expect(whopCalls).not.toContain('POST /payouts');
+    const second = await withdraw(b, '1000');
+    expect(second).toMatchObject({ status: 'paid', waitingFor: null });
+    expect(whopCalls.filter((c) => c === 'POST /payouts')).toHaveLength(1);
+    expect(available).toBe('0.01');
+    whopCalls.length = 0;
     // The app told ops already (its alerts go nowhere in this test): told again to this test's.
     await forgetReminders(handle.db, ['payouts_short_of_funds']);
     // Ticks while it lasts: one alert for the shortfall, not one per withdrawal or try.
@@ -953,20 +966,15 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(whopCalls).not.toContain('POST /payouts');
     const short = alerts.filter((x) => x.code === 'PAYOUTS_SHORT_OF_FUNDS');
     expect(short.map((x) => x.severity)).toEqual(['critical']);
-    expect(short[0]!.message).toContain('$15.00 available');
+    expect(short[0]!.message).toContain('$0.01 available');
     expect(alerts.filter((x) => x.code === 'WITHDRAWAL_PAYOUT_ERROR')).toEqual([]);
-    expect(await view(b, second.id)).toMatchObject({ status: 'requested', waitingFor: 'funds' });
-
-    // Topped up to $25: A goes first, then B finds $5 left and keeps waiting.
-    available = '25.00';
-    expect(await retryWithdrawalPayouts(later(45), payouts, quiet)).toBe(1);
-    expect(await view(a, first.id)).toMatchObject({ status: 'paid', waitingFor: null });
-    expect(await view(b, second.id)).toMatchObject({ status: 'requested', waitingFor: 'funds' });
+    expect(await view(a, first.id)).toMatchObject({ status: 'requested', waitingFor: 'funds' });
     expect(alerts.filter((x) => x.code === 'PAYOUTS_SHORT_OF_FUNDS')).toHaveLength(1);
-    // Topped up again: B goes. The shortfall is over: the next one is told at once.
-    available = '20.00';
+
+    // Topped up: A goes. The shortfall is over: the next one is told at once.
+    available = '1000.00';
     expect(await retryWithdrawalPayouts(later(50), payouts, quiet)).toBe(1);
-    expect(await view(b, second.id)).toMatchObject({ status: 'paid', waitingFor: null });
+    expect(await view(a, first.id)).toMatchObject({ status: 'paid', waitingFor: null });
     expect(await handle.db.select().from(schema.alertReminders).where(eq(schema.alertReminders.key, 'payouts_short_of_funds'))).toEqual([]);
     available = '1000.00';
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });

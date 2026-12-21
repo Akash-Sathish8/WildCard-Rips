@@ -5,33 +5,30 @@ Top: why Wildcard will struggle to grow as built today. Then every gap by area. 
 here (or delete them) as they're fixed; keep it current. Source of each item: checked in the code
 on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
-## Found in the 2026-12-20 launch review (not built)
+## Found in the 2026-12-20 launch review
 
-Already in docs/launch-plan.md and still open: R5, R6, R8. Built 2026-12-20, not proven live: M3, M5, F2, F4, O5. New:
+Built and deployed 2026-12-20, **not proven live** (each is proven when it has happened once in production
+and the Whop payment, refund, dispute or payout id and its status were checked):
+- [ ] M5: a refund or dispute the webhook missed is found by the 5-minute tick and taken back once
+  (`DEPOSIT_REVERSED_WITHOUT_WEBHOOK`).
+- [ ] M3: a withdrawal our Whop balance can't cover waits (`waitingFor: 'funds'`), ops hear once per shortfall
+  (`PAYOUTS_SHORT_OF_FUNDS`), and any withdrawal the balance covers still goes. The apps don't show
+  `waitingFor` yet ("Payout in progress" either way).
+- [ ] F2: a rejected ID check alerts (`KYC_REJECTED`); a player can't redo one (Whop's rejection is final).
+- [ ] Deletion is refused while a payout is on its way; one that bounces after a deletion alerts
+  (`WITHDRAWAL_RETURNED_TO_REVENUE`). F4: `SHIPMENT_CANCELLED_BY_DELETION`.
+- [ ] Web: a wallet status that isn't final shows "Payment processing" and is watched, across reloads (15
+  minutes); Whop's checkout gives up after 20 s with Try again and a report.
+- [ ] Edge: one API call per catalog page per isolate under a crowd; the Worker's own 429s and 503s are
+  logged as `[edge]` lines. The 5-minute rebalance locks only packs with work to do.
+- [ ] Alerts already told (payouts, payout and deposit watches) are remembered in Postgres. Still in memory:
+  Whop's error alerts, the jobs' step failures, `KYC_REVIEW_REQUESTED`.
+- [x] O5: `tools/deploy/freeze.sh <hours>|off|status`; the evening store check skips while it lasts.
 
-- [ ] Apple Pay / Google Pay: a wallet status from Whop that isn't final is shown to the player as a
-  failure, though Whop may still take the money (the 10-minute watch credits it). A player may pay twice.
-  *Fixed in the web app (2026-12-20, `lib/walletPayStatus.ts`): any status not final, and a charge
-  request with no clear answer, is "Payment processing" and watched. Not proven live.*
-- [ ] A deposit still processing isn't remembered across a reload: the app invites a second payment and
-  doesn't resume watching the first. *Fixed in the web app (2026-12-20): kept in localStorage for 15
-  minutes and watched again on start; Add funds says "Payment processing" meanwhile. Not proven live.*
-- [ ] Whop's checkout can spin with no time limit and no problem report if its page never loads.
-  *Fixed in the web app (2026-12-20): after 20 s it says so with Try again and reports `whop_load`.
-  Not proven live.*
-- [x] The edge's `RESCUE` and `MISS` paths aren't gated by `refreshGate`, so with a database slower than a
-  minute every visitor's catalog request reaches the container at once. *(Fixed: one request per page per
-  isolate asks the API, the rest share its answer, `serveCatalog` in edge-cache.ts. Not proven live.)*
-- [ ] The 5-minute rebalance takes a lock on every pack, not only the ones that need work.
-- [ ] The Worker's own 429 and 503 answers aren't counted anywhere (`API_ERRORS` leaves them out).
-- [ ] Which alerts were already sent (texts, the payout and deposit watches) lives in memory: a restart
-  sends some again.
-- [ ] Deleting an account while one of its payouts is sent but hasn't arrived: if it bounces, the money
-  goes to revenue with no alert saying why. A returned withdrawal doesn't show the player the reason.
-- [ ] The evening store check (18:05) runs `ops reprice` on launch evening unless it's removed by hand
-  (runbook section 7).
-- [ ] Players outside the US learn it's US-only only after signing up. A creator's link loses its creator
-  after sign-in, and a sign-in that redirects loses what the player was about to do.
+Still open: R5, R6, R8. A card decline answered as HTTP 200 with status `failed` isn't recorded as a
+decline (so `DEPOSITS_DECLINING` may miss it). A returned withdrawal doesn't show the player why. Players
+outside the US learn it's US-only only after signing up; a creator's link loses its creator after sign-in,
+and a sign-in that redirects loses what the player was about to do.
 
 ## Why Wildcard will struggle to grow (fix before pushing for users)
 

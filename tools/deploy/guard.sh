@@ -4,8 +4,10 @@
 # (pre-apex CORS, old payment settings), so deploying from them would break the live site.
 # It must also have passed CI (ci_guard below).
 # Sourced by tools/deploy/*.sh. Emergency override: DEPLOY_ANY_BRANCH=1 (say why in the commit after).
+# First of all, no deploy during a deploy freeze (freeze_guard below).
 deploy_guard() {
   local root="$1"
+  freeze_guard "$root"
   [ "${DEPLOY_ANY_BRANCH:-}" = 1 ] && { echo "deploy guard skipped (DEPLOY_ANY_BRANCH=1)" >&2; return 0; }
   local branch; branch="$(git -C "$root" rev-parse --abbrev-ref HEAD)"
   [ "$branch" = main ] || { echo "Refusing to deploy: on '$branch', production deploys come from main." >&2; exit 1; }
@@ -57,4 +59,20 @@ ci_guard() {
     [ "$said" = "$status" ] || { echo "Waiting for CI on ${sha:0:7} ($status) before deploying: $url"; said="$status"; }
     sleep "$poll"; waited=$(( waited + poll ))
   done
+}
+
+# The deploy freeze (O5, tools/deploy/freeze.sh: launch day, 2h before the post to 4h after). While
+# it lasts, nothing deploys; an expired freeze does nothing. A freeze file that can't be read refuses
+# too (fails closed), and so does a missing freeze.sh. DEPLOY_ANY_BRANCH and SKIP_CI_CHECK don't lift it.
+# Only the fix for an outage: FREEZE_OVERRIDE=1, and say why in the handoff.
+freeze_guard() {
+  local root="$1" said code=0
+  said="$("$root/tools/deploy/freeze.sh" status 2>&1)" || code=$?
+  [ "$code" = 1 ] && return 0
+  if [ "${FREEZE_OVERRIDE:-}" = 1 ]; then
+    echo "!!!!!!!! DEPLOY FREEZE OVERRIDDEN (FREEZE_OVERRIDE=1): $said Deploying anyway. Say why in the handoff. !!!!!!!!" >&2
+    return 0
+  fi
+  echo "Refusing to deploy: $said Only the fix for an outage deploys now: FREEZE_OVERRIDE=1 (lift it early: tools/deploy/freeze.sh off)." >&2
+  exit 1
 }

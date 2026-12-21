@@ -84,3 +84,128 @@ export class RefreshGate {
     this.startedAt.delete(key);
   }
 }
+
+/**
+ * A crowd on a catalog page with no copy to serve on its own (none yet, or only a rescue copy) used
+ * to send one API call per visitor at once, the moment the API could least take it: a launch, a
+ * deploy, a restart. Now one visitor per key (in this isolate) asks the API and the others share its
+ * answer. A follower with a rescue copy gets it after EDGE_RESCUE_WAIT_MS as before; one with
+ * nothing waits up to EDGE_FOLLOW_WAIT_MS, then gets the Worker's own BUSY (the app asks again).
+ * An ask that never settles is let go after EDGE_ASK_LET_GO_MS: the next visitor asks again.
+ */
+export const EDGE_FOLLOW_WAIT_MS = 10_000;
+export const EDGE_ASK_LET_GO_MS = 35_000;
+
+/** The API's answer, read once and shared: a body can only be read by one visitor. */
+export interface EdgeAnswer {
+  status: number;
+  statusText: string;
+  headers: Array<[string, string]>;
+  body: ArrayBuffer;
+}
+
+const NULL_BODY = new Set([101, 204, 205, 304]);
+
+/** A new response from a shared answer. A follower never gets the asker's cookies. */
+export function answerResponse(a: EdgeAnswer, follower: boolean): Response {
+  const headers = new Headers(a.headers);
+  if (follower) headers.delete('set-cookie');
+  return new Response(NULL_BODY.has(a.status) ? null : a.body.slice(0), { status: a.status, statusText: a.statusText, headers });
+}
+
+export class InFlight<T> {
+  private readonly asks = new Map<string, { answer: Promise<T>; at: number }>();
+
+  /** `ask()` for this key, unless one is already running: then its answer, shared. */
+  join(key: string, now: number, ask: () => Promise<T>): { answer: Promise<T>; leader: boolean } {
+    const running = this.asks.get(key);
+    if (running && now - running.at < EDGE_ASK_LET_GO_MS) return { answer: running.answer, leader: false };
+    const entry = { answer: Promise.resolve().then(ask), at: now };
+    const clear = () => {
+      if (this.asks.get(key) === entry) this.asks.delete(key);
+    };
+    entry.answer.then(clear, clear);
+    this.asks.set(key, entry);
+    if (this.asks.size > KEYS_REMEMBERED) this.asks.delete(this.asks.keys().next().value!);
+    return { answer: entry.answer, leader: true };
+  }
+}
+
+export type EdgeLabel = 'HIT' | 'STALE' | 'RESCUE' | 'MISS';
+
+/** What serveCatalog needs from the Worker (the cache, the API, the request's lifetime). */
+export interface CatalogIo {
+  /** The cache key (a URL). */
+  key: string;
+  match(): Promise<Response | undefined>;
+  put(copy: Response): Promise<unknown>;
+  /** Ask the API. */
+  ask(): Promise<Response>;
+  waitUntil(p: Promise<unknown>): void;
+  /** The Worker's own 503 BUSY (reason edge), counted. */
+  busy(): Response;
+  now(): number;
+}
+
+/**
+ * A signed-out catalog read through the edge cache (states above): HIT and STALE from the copy (one
+ * background refresh per copy, RefreshGate); otherwise one ask of the API per key (InFlight), with
+ * the rescue copy, the shared answer or BUSY for everyone else. Throws only for the visitor who
+ * asked, with no copy, when the API failed (the Worker answers BUSY and logs it once).
+ */
+export async function serveCatalog(io: CatalogIo, gate: RefreshGate, inFlight: InFlight<EdgeAnswer>): Promise<Response> {
+  /** Ask the API once, read the answer, and keep a 200 for the next visitors. */
+  const askAndStore = async (): Promise<EdgeAnswer> => {
+    const res = await io.ask();
+    const answer: EdgeAnswer = { status: res.status, statusText: res.statusText, headers: [...res.headers], body: await res.arrayBuffer() };
+    if (res.status === 200) {
+      const stored = answerResponse(answer, true);
+      stored.headers.set('cache-control', `public, max-age=${EDGE_RESCUE_SECONDS}`);
+      stored.headers.set(STORED_AT_HEADER, String(io.now()));
+      io.waitUntil(io.put(stored).catch(() => undefined));
+    }
+    return answer;
+  };
+  const serve = (copy: Response, label: EdgeLabel): Response => {
+    const res = new Response(copy.body, copy);
+    res.headers.set('cache-control', 'no-store');
+    res.headers.delete(STORED_AT_HEADER);
+    res.headers.set('x-edge-cache', label);
+    return res;
+  };
+  const hit = await io.match().catch(() => undefined);
+  const state = hit ? edgeCopyState(hit.headers.get(STORED_AT_HEADER), io.now()) : null;
+  if (hit && state !== 'rescue') {
+    // Past fresh: this visitor still gets the copy now; one refresh (not one per visitor) runs behind it.
+    if (state === 'stale' && gate.claim(io.key, io.now())) {
+      io.waitUntil(
+        askAndStore()
+          .catch(() => undefined)
+          .finally(() => gate.done(io.key)),
+      );
+    }
+    return serve(hit, state === 'fresh' ? 'HIT' : 'STALE');
+  }
+  // No copy to serve on its own: one visitor asks the API, the others share its answer.
+  const { answer, leader } = inFlight.join(io.key, io.now(), askAndStore);
+  // The asker's API call finishes (and is stored) even if the asker goes away: others are waiting on it.
+  if (leader) io.waitUntil(answer.catch(() => undefined));
+  let got: EdgeAnswer | null;
+  try {
+    got = hit ? await answerWithin(answer, EDGE_RESCUE_WAIT_MS) : leader ? await answer : await answerWithin(answer, EDGE_FOLLOW_WAIT_MS);
+  } catch (err) {
+    // The API can't be reached at all: an old copy beats an error page.
+    if (hit) return serve(hit, 'RESCUE');
+    if (leader) throw err;
+    return io.busy();
+  }
+  // The API is slow (starting after a deploy, or busy): the old copy now, the new one when it comes.
+  if (got === null) return hit ? serve(hit, 'RESCUE') : io.busy();
+  if (got.status !== 200) {
+    if (hit && got.status >= 500) return serve(hit, 'RESCUE');
+    return answerResponse(got, !leader);
+  }
+  const out = answerResponse(got, !leader);
+  out.headers.set('x-edge-cache', 'MISS');
+  return out;
+}

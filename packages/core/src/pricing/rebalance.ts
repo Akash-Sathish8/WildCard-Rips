@@ -153,7 +153,13 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
     return report;
   };
 
-  const packFilter = opts.packIds?.length ? inArray(schema.packs.id, [...opts.packIds]) : undefined;
+  // The frequent tick only touches packs the EV guard or this job paused: a live pack is never
+  // locked (it would hold up every purchase of it) just to be skipped. Drifted live packs are found
+  // without a lock and re-solved by name (correctDrift).
+  const packFilter = and(
+    opts.packIds?.length ? inArray(schema.packs.id, [...opts.packIds]) : undefined,
+    opts.onlyAutoPaused ? and(eq(schema.packs.status, 'paused'), inArray(schema.packs.pausedBy, [...AUTO_PAUSES])) : undefined,
+  );
   const packs = await ctx.db.select().from(schema.packs).where(packFilter).orderBy(asc(schema.packs.slug));
 
   // Which packs the feed prices: all of them, or only its categories' (the others re-solve on current prices).
@@ -200,6 +206,13 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
 
   const heldKeys = new Map<string, { productKey: string; fromCents: string; toCents: string }>();
   for (const pack of packs) {
+    // Nothing to do for this pack (archived, a draft, paused by an admin): reported without taking its
+    // lock. A pack that changes after this read is checked again under the lock.
+    const skip = skipReason(pack, opts);
+    if (skip) {
+      report.packs.push(emptyPackReport(pack, 'skipped', skip));
+      continue;
+    }
     try {
       const { packReport, packAlerts } = await inTransaction(ctx.db, async (tx) => {
         const out = await rebalancePack(tx, ctx.now(), actor, pack.id, priced(pack) ? feed : null, opts, heldKeys);
@@ -303,6 +316,17 @@ async function upsertProductPrices(ctx: CoreContext, rows: readonly FeedRow[]): 
   }
 }
 
+const isAutoPaused = (pack: PackRow) => pack.status === 'paused' && AUTO_PAUSES.has(pack.pausedBy ?? '');
+
+/** Why the rebalance leaves this pack alone, or null if it has work to do. */
+function skipReason(pack: PackRow, opts: RebalanceOptions): string | null {
+  if (pack.status === 'archived' || pack.status === 'draft') return `pack is ${pack.status}`;
+  const autoPaused = isAutoPaused(pack);
+  if (pack.status === 'paused' && !autoPaused) return `paused by ${pack.pausedBy ?? 'an admin'}: ${pack.pausedReason ?? ''}`.trim();
+  if (opts.onlyAutoPaused && !autoPaused) return 'not paused by the EV guard';
+  return null;
+}
+
 interface Candidate {
   entryId: string;
   itemId: string;
@@ -325,10 +349,9 @@ async function rebalancePack(
 ): Promise<{ packReport: PackReport; packAlerts: Alert[] }> {
   const pack = await lockPack(tx, packId);
   const packAlerts: Alert[] = [];
-  const autoPaused = pack.status === 'paused' && AUTO_PAUSES.has(pack.pausedBy ?? '');
-  if (pack.status === 'archived' || pack.status === 'draft') return { packReport: emptyPackReport(pack, 'skipped', `pack is ${pack.status}`), packAlerts };
-  if (pack.status === 'paused' && !autoPaused) return { packReport: emptyPackReport(pack, 'skipped', `paused by ${pack.pausedBy ?? 'an admin'}: ${pack.pausedReason ?? ''}`.trim()), packAlerts };
-  if (opts.onlyAutoPaused && !autoPaused) return { packReport: emptyPackReport(pack, 'skipped', 'not paused by the EV guard'), packAlerts };
+  const autoPaused = isAutoPaused(pack);
+  const skip = skipReason(pack, opts);
+  if (skip) return { packReport: emptyPackReport(pack, 'skipped', skip), packAlerts };
 
   const before = await loadActivePool(tx, packId);
   const beforeCheck = checkEvBand(pack, before);

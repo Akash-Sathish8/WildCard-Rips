@@ -9,15 +9,16 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 Already in docs/launch-plan.md and still open: M3 (a short float alerts every retry and doesn't tell the
 player), M5 (a refund or dispute made only in Whop's dashboard isn't noticed), F2 (a rejected ID check
-alerts no one), F4, O5 (no deploy freeze in the scripts), R5, R6, R8. New:
+alerts no one), F4, R5, R6, R8. O5 is built (`tools/deploy/freeze.sh`). New:
 
 - [ ] Apple Pay / Google Pay: a wallet status from Whop that isn't final is shown to the player as a
   failure, though Whop may still take the money (the 10-minute watch credits it). A player may pay twice.
 - [ ] A deposit still processing isn't remembered across a reload: the app invites a second payment and
   doesn't resume watching the first.
 - [ ] Whop's checkout can spin with no time limit and no problem report if its page never loads.
-- [ ] The edge's `RESCUE` and `MISS` paths aren't gated by `refreshGate`, so with a database slower than a
-  minute every visitor's catalog request reaches the container at once.
+- [x] The edge's `RESCUE` and `MISS` paths aren't gated by `refreshGate`, so with a database slower than a
+  minute every visitor's catalog request reaches the container at once. *(Fixed: one request per page per
+  isolate asks the API, the rest share its answer, `serveCatalog` in edge-cache.ts. Not proven live.)*
 - [ ] The 5-minute rebalance takes a lock on every pack, not only the ones that need work.
 - [ ] The Worker's own 429 and 503 answers aren't counted anywhere (`API_ERRORS` leaves them out).
 - [ ] Which alerts were already sent (texts, the payout and deposit watches) lives in memory: a restart

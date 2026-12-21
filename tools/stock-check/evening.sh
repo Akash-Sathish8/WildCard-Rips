@@ -13,6 +13,12 @@ echo "=== $(date)"
 STAMP="$HOME/.config/wildcard/stock-check/last-run"
 if [ "$(cat "$STAMP" 2>/dev/null)" = "$(date +%F)" ]; then echo "already ran today"; exit 0; fi
 
+# No price changes during a deploy freeze (tools/deploy/freeze.sh): skipped, without the day's stamp,
+# so a later launchd run today (after a wake) still does it once the freeze is over.
+freeze=0
+said="$("${0:A:h}/../deploy/freeze.sh" status 2>&1)" || freeze=$?
+if [ $freeze -eq 0 ] || [ $freeze -eq 2 ]; then echo "skipped: $said"; exit 0; fi
+
 cd "$DIR"
 git fetch -q origin main
 before=$(git rev-parse HEAD)

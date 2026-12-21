@@ -142,6 +142,8 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Live API logs:** Cloudflare → Workers → wildcard-api → Logs first (it has the container's output);
   `cd apps/api/deploy && npx -y wrangler@4.156.0 tail wildcard-api` shows the Worker and may miss the container's lines.
   Each minute logs a `[metrics]` line. `LOG_LEVEL` is `warn`, so failures show and routine lines don't.
+  The Worker's own refusals never reach the API: an `[edge]` line per isolate per minute counts its 429s
+  (by limit: email, catalog, general) and its `BUSY` 503s (reason `edge`). Add them up across isolates.
 - **Money right now:** `ops wd:list` (waiting withdrawals), `ops wd:list all`, `ops deposit:check --dry-run`,
   `ops stats 1`, `ops ship:list`.
 - **Database:** `ops db:verify` (the ledger), `ops db:stats` (transaction counters). Neon console → project
@@ -150,7 +152,9 @@ checkout of exactly the commit that's deployed. Use it **only** for `flag:set`, 
 - **Resend:** dashboard → Emails and Usage (Pro: 50,000 a month, no daily cap).
 - **Edge cache:** `curl -sD - -o /dev/null https://api.ripwildcard.com/packs -H 'origin: https://ripwildcard.com' | grep -i x-edge-cache`
   `HIT` means the edge copy was fresh, `STALE` means an old copy was served while it refreshes, `RESCUE`
-  means the API is down and an old copy was served, `MISS` means it went to the API.
+  means the API is down and an old copy was served, `MISS` means it went to the API. With no copy (or only a
+  rescue copy) one request per page goes to the API and the crowd shares its answer; with nothing to show
+  after 10 s the rest get `BUSY` (reason `edge`) and the app asks again.
 
 ---
 
@@ -442,8 +446,8 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
   `ALERT_SMS_EMAIL` is set; send a short email to that address from the alert inbox and see it arrive.
 - [ ] Whop: Payouts → the payout account's verification isn't "expired" (it was on 2026-12-20), and there's
   no open report or notice on the business.
-- [ ] The evening store check won't run during the launch: `tools/stock-check/install.sh remove` (put it back
-  after with `tools/stock-check/install.sh`). It runs `ops reprice` at 18:05.
+- [ ] The evening store check (`ops reprice` at 18:05) skips itself while deploys are frozen (below); its log
+  says `skipped:`.
 - [x] An outside uptime check (H4, 2026-12-20): UptimeRobot (free, ripswildcard@gmail.com) on
   `https://api.ripwildcard.com/health/ready` every 5 minutes, alerting by email and the UptimeRobot app
   (SMS off: the free plan has 25 credits). Drilled with a monitor on a 404 path: the alert email arrived.
@@ -451,8 +455,10 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
   a `category:<id> '*' off` and `clear`, `readonly` and `open` (and a `flag:list` while it's `readonly`).
 - [ ] `ops db:verify` checks out; `ops flag:list` shows `deposits US on`, `packs US on`.
 
-**T-2h to T+4h: no deploys** (and none 07:30 to 11:00 ET), unless it's the fix for an outage. Nothing
-enforces this yet: tell everyone who can deploy, and don't merge to `main` in that window.
+**T-2h to T+4h: no deploys** (and none 07:30 to 11:00 ET), unless it's the fix for an outage. At T-2h,
+on the deploy Mac: `tools/deploy/freeze.sh 6` (`status` says until when, `off` lifts it). `api.sh` and
+`web.sh` refuse while it lasts; only the fix for an outage runs with `FREEZE_OVERRIDE=1` (say why after).
+The freeze is per Mac (`~/.config/wildcard/deploy-freeze`): don't merge to `main` in that window either.
 
 **The first hour, in order:**
 1. `/health/ready` is 200 and the alert inbox is quiet.
@@ -485,7 +491,6 @@ Found in the 2026-12-20 review, not built yet (until they are, handle them by ha
 - Apple Pay or Google Pay ending in a status that isn't final can show the player a failure while Whop
   still takes the money; the watch credits it within 10 minutes. Tell a player who says they were charged
   to wait 10 minutes before paying again.
-- No deploy freeze in the scripts; the evening store check has to be removed by hand (section 7).
 
 Built on 2026-12-19 (were here): `deposit:credit` and `deposit:restore` (M9), `wd:reclaim` (M11),
 `pull:buyout` (E2's payout), the payouts switch, the "paused" message, ops in `readonly`/`closed`, the

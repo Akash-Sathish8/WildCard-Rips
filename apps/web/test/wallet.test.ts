@@ -1,7 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { User } from '../src/api/types';
 import { birthdayDigits, birthdayIso, formatBirthday, isAdultBirthday, latestAdultBirthday, missingDetails } from '../src/features/wallet/identityDetails';
-import { checkoutOutcome, clearResumeToken, markResumeCredited, resumeAllowed, retryPath, saveResumeToken } from '../src/features/wallet/pendingDeposit';
+import {
+  IN_FLIGHT_MS,
+  checkoutOutcome,
+  clearDepositInFlight,
+  clearResumeToken,
+  markResumeCredited,
+  readDepositInFlight,
+  resumeAllowed,
+  retryPath,
+  saveDepositInFlight,
+  saveResumeToken,
+} from '../src/features/wallet/pendingDeposit';
 
 describe('ID check details', () => {
   const user = (over: Partial<User>): User =>
@@ -90,5 +101,53 @@ describe('Try again after a declined checkout', () => {
   it('reopens Add funds otherwise', () => {
     expect(retryPath('/wallet')).toBe('/wallet?sheet=deposit');
     expect(retryPath('/collection')).toBe('/wallet?sheet=deposit');
+  });
+});
+
+describe('a deposit in flight across a reload', () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    store.clear();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    };
+  });
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+  const now = 1_800_000_000_000;
+
+  it('is kept for the player who paid, and only them', () => {
+    saveDepositInFlight({ depositId: 'dep-1', userId: 'u1', since: now });
+    expect(readDepositInFlight('u1', now + 60_000)).toEqual({ depositId: 'dep-1', userId: 'u1', since: now });
+    expect(readDepositInFlight('u2', now + 60_000)).toBeNull();
+    // Still there for its owner.
+    expect(readDepositInFlight('u1', now + 60_000)?.depositId).toBe('dep-1');
+  });
+
+  it('is forgotten after the time limit, so paying again is offered', () => {
+    saveDepositInFlight({ depositId: 'dep-1', userId: 'u1', since: now });
+    expect(readDepositInFlight('u1', now + IN_FLIGHT_MS - 1)).not.toBeNull();
+    expect(readDepositInFlight('u1', now + IN_FLIGHT_MS)).toBeNull();
+    expect(store.size).toBe(0);
+  });
+
+  it('never holds Add funds for a time from the future or a malformed record', () => {
+    saveDepositInFlight({ depositId: 'dep-1', userId: 'u1', since: now + 10 * 60 * 60_000 });
+    expect(readDepositInFlight('u1', now)).toBeNull();
+    store.set('wallet.depositInFlight', '{"depositId":"dep-1"}');
+    expect(readDepositInFlight('u1', now)).toBeNull();
+    store.set('wallet.depositInFlight', 'not json');
+    expect(readDepositInFlight('u1', now)).toBeNull();
+  });
+
+  it('clearing one deposit leaves a newer one alone', () => {
+    saveDepositInFlight({ depositId: 'dep-2', userId: 'u1', since: now });
+    clearDepositInFlight('dep-1');
+    expect(readDepositInFlight('u1', now)?.depositId).toBe('dep-2');
+    clearDepositInFlight('dep-2');
+    expect(readDepositInFlight('u1', now)).toBeNull();
   });
 });

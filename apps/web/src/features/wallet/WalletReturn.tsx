@@ -29,6 +29,7 @@ export default function WalletReturn() {
     const outcome = checkoutOutcome(window.location.search);
     if (!pending || outcome === 'canceled') {
       // Nothing paid here (or this tab has no deposit): back, and the wallet reloads itself.
+      if (pending) appRef.current.depositSettled(pending.depositId);
       clearPendingDeposit();
       void appRef.current.refresh();
       navigate(pending?.resumeTo ?? '/wallet', { replace: true });
@@ -36,12 +37,16 @@ export default function WalletReturn() {
     }
     if (outcome === 'failed') {
       // The checkout reopens for another card: start again from the sheet.
+      appRef.current.depositSettled(pending.depositId);
       clearPendingDeposit();
       setPhase({ kind: 'declined' });
       return;
     }
     if (started.current) return;
     started.current = true;
+    // Paid, or still on its way (`processing`): kept on this device and watched from now, so a
+    // reload or a closed tab never forgets it, and Add funds says it's processing until it lands.
+    appRef.current.watchDeposit(pending.depositId);
     let cancelled = false;
     void (async () => {
       for (let attempt = 0; attempt < 20; attempt++) {
@@ -50,6 +55,7 @@ export default function WalletReturn() {
         const res = await api.depositStatus(pending.depositId).catch(() => null);
         if (!res || cancelled) continue;
         if (res.deposit.status === 'succeeded') {
+          appRef.current.depositSettled(pending.depositId);
           clearPendingDeposit();
           // Only a credited "Pay and rip" may open the box without another tap.
           markResumeCredited(pending.depositId);
@@ -58,15 +64,15 @@ export default function WalletReturn() {
           return;
         }
         if (res.deposit.status === 'failed') {
+          appRef.current.depositSettled(pending.depositId);
           clearPendingDeposit();
           setPhase({ kind: 'declined' });
           return;
         }
       }
       if (cancelled) return;
-      // Paid (or still on its way): the session keeps checking and the balance updates on its own.
+      // Paid (or still on its way): the app keeps checking and the balance updates on its own.
       clearPendingDeposit();
-      appRef.current.watchDeposit(pending.depositId);
       setPhase({ kind: 'waiting' });
     })();
     return () => {

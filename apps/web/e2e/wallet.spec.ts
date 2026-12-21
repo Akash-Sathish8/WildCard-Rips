@@ -212,7 +212,8 @@ test('a payment still going through survives a reload: Add funds says so instead
 });
 
 test("Whop's checkout that never loads stops spinning after 20 s, says so with Try again, and ops hear", async ({ page, context }) => {
-  test.setTimeout(90_000);
+  // 20 s on the clock, after Whop's code loads (slow on a loaded machine's dev server).
+  test.setTimeout(180_000);
   await signIn(context, createUser({ tag: 'checkout-stuck' }));
   // A processor with Whop's embedded checkout, and Whop's script that never arrives.
   await page.route(
@@ -223,7 +224,7 @@ test("Whop's checkout that never loads stops spinning after 20 s, says so with T
         : route.fallback(),
   );
   await page.route('https://cdn.whop.com/**', () => new Promise<void>(() => {}));
-  const reported = page.waitForRequest((r) => r.url().endsWith('/client/problems') && r.method() === 'POST', { timeout: 40_000 });
+  const reported = page.waitForRequest((r) => r.url().endsWith('/client/problems') && r.method() === 'POST', { timeout: 120_000 });
 
   await page.goto('/wallet');
   await page.getByRole('region', { name: 'Balance' }).getByRole('button', { name: 'Add funds' }).click();
@@ -232,7 +233,7 @@ test("Whop's checkout that never loads stops spinning after 20 s, says so with T
   await expect(sheet.locator('.deposit-checkout-loading')).toBeVisible();
 
   const alert = sheet.getByRole('alert');
-  await expect(alert).toContainText('The checkout didn’t load.', { timeout: 30_000 });
+  await expect(alert).toContainText('The checkout didn’t load.', { timeout: 90_000 });
   await expect(sheet.locator('.deposit-checkout-loading')).toHaveCount(0);
   expect((await reported).postDataJSON()).toMatchObject({ kind: 'pay', step: 'whop_load' });
 

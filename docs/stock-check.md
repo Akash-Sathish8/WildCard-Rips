@@ -18,6 +18,7 @@ It runs by itself at 6:05 PM (`tools/stock-check/install.sh` set that up: a laun
 `evening.sh` from its own checkout, `~/Code/wildcard/rip-platform-stockcheck`). The Mac only has to
 be open, plugged in and awake for about 20 minutes; if it's asleep at 6, the check runs when it wakes.
 A calendar reminder says so every day at 6 PM. To stop it: `tools/stock-check/install.sh remove`.
+While deploys are frozen (`tools/deploy/freeze.sh`) it skips its run and logs `skipped:`.
 
 By hand:
 

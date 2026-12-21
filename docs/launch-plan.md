@@ -268,7 +268,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [~] **O4 (P1)** *(Iteration 4: a crashed screen is reported, `WEB_CRASH`.)* **Every error response carries a request id; 4xx are logged with the user id; browser
   errors are reported to the API** (D13). *Done when* a player's screenshot of an error can be traced
   to the log line.
-- [ ] **O5 (P0) Deploy freeze from 2h before the post to 4h after** (D13).
+- [x] **O5 (P0) Deploy freeze from 2h before the post to 4h after** (D13). *(`tools/deploy/freeze.sh <hours>|off|status`;
+  `api.sh`/`web.sh` refuse while it lasts unless `FREEZE_OVERRIDE=1`; the evening store check skips. Runbook section 7.)*
 - [ ] **O6 (P1) A launch dashboard**: deposits, first-time depositors, withdrawals waiting, 5xx, p95,
   alerts today. Also the memo's two kill numbers (strangers who deposited; strangers who deposited
   twice), counted daily.

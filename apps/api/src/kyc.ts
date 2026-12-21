@@ -17,6 +17,7 @@ import { schema } from '@rip/db';
 import { setKycStatus, type AlertSink, type ClientKind, type CoreContext } from '@rip/core';
 import type { KycProviderName } from './env';
 import type { EmailSender } from './providers';
+import { reminderDue } from './reminders';
 import { WhopError, whopClient, type WhopConfig } from './whop';
 
 export type { KycProviderName } from './env';
@@ -101,18 +102,21 @@ export function manualKyc(opts: { alerts: AlertSink; now?: () => number }): KycP
 
 /** Where a player's Whop sub-account and check are recorded (the users row). */
 export interface WhopKycStore {
-  get(userId: string): Promise<{ accountId: string | null; reference: string | null }>;
+  /** `email`: who the player is, for ops' alerts. */
+  get(userId: string): Promise<{ accountId: string | null; reference: string | null; email?: string | null }>;
   setAccount(userId: string, accountId: string): Promise<void>;
   setReference(userId: string, reference: string): Promise<void>;
   userForReference(reference: string): Promise<string | null>;
+  /** Whether an alert under `key` is due (never sent, or sent `everyMs` ago): reminders.ts, kept in Postgres. */
+  remind(key: string, everyMs: number): Promise<boolean>;
 }
 
 export function dbWhopKycStore(ctx: CoreContext): WhopKycStore {
   const u = schema.users;
   return {
     async get(userId) {
-      const [r] = await ctx.db.select({ accountId: u.whopAccountId, reference: u.kycReference }).from(u).where(eq(u.id, userId));
-      return { accountId: r?.accountId ?? null, reference: r?.reference ?? null };
+      const [r] = await ctx.db.select({ accountId: u.whopAccountId, reference: u.kycReference, email: u.email }).from(u).where(eq(u.id, userId));
+      return { accountId: r?.accountId ?? null, reference: r?.reference ?? null, email: r?.email ?? null };
     },
     async setAccount(userId, accountId) {
       await ctx.db.update(u).set({ whopAccountId: accountId }).where(eq(u.id, userId));
@@ -124,6 +128,9 @@ export function dbWhopKycStore(ctx: CoreContext): WhopKycStore {
       const [r] = await ctx.db.select({ id: u.id }).from(u).where(eq(u.kycReference, reference));
       return r?.id ?? null;
     },
+    remind(key, everyMs) {
+      return reminderDue(ctx.db, key, ctx.now(), everyMs, (err) => console.error(`could not read the ID check reminder ${key}; telling ops anyway`, err));
+    },
   };
 }
 
@@ -131,10 +138,17 @@ export function dbWhopKycStore(ctx: CoreContext): WhopKycStore {
 interface WhopVerification {
   id: string;
   status?: string;
+  /** Whop's hosted page for the player: to start, finish, or (action_required) send what Whop asks for. */
   session_url?: string | null;
+  /** What Whop still wants (action_required): a document, a detail. */
+  requested_information?: { requirement?: string | null }[] | null;
 }
 
-/** Whop's status as ours. `action_required`: Whop wants more (a document); ops look, the player waits. */
+/**
+ * Whop's status as ours. `action_required`: Whop wants more (a document): the player gets Whop's
+ * page when Whop gives one, and ops hear. `rejected`: Whop gives no page then (its docs: the URL is
+ * gone); the player is told to contact support, and ops hear.
+ */
 export function whopKycResult(v: WhopVerification): KycResult {
   switch (v.status) {
     case 'approved':
@@ -142,27 +156,40 @@ export function whopKycResult(v: WhopVerification): KycResult {
     case 'rejected':
       return { status: 'rejected', url: null };
     default:
-      // pending, not_started, action_required and anything new: still under way.
-      return { status: 'pending', url: v.status === 'pending' || v.status === 'not_started' ? (v.session_url ?? null) : null };
+      // pending, not_started, processing, manual_review, action_required and anything new: under way.
+      return { status: 'pending', url: v.status === 'pending' || v.status === 'not_started' || v.status === 'action_required' ? (v.session_url ?? null) : null };
   }
 }
 
-export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: AlertSink; now?: () => number }): KycProvider {
-  const call = whopClient(cfg);
-  const now = opts.now ?? Date.now;
-  const lastAlert = new Map<string, number>();
+/** A check Whop wants more for is told again daily while it lasts; a rejection once. */
+const ACTION_REQUIRED_EVERY_MS = 24 * 60 * 60_000;
+const REJECTED_EVERY_MS = 365 * 24 * 60 * 60_000;
 
-  async function alertActionRequired(userId: string, v: WhopVerification) {
-    if (v.status !== 'action_required') return;
-    const last = lastAlert.get(userId) ?? 0;
-    if (now() - last < 3_600_000) return;
-    lastAlert.set(userId, now());
-    await opts.alerts.send({
-      severity: 'warning',
-      code: 'KYC_ACTION_REQUIRED',
-      message: `Whop needs more from a player to finish their ID check (verification ${v.id}). See it in the Whop dashboard.`,
-      data: { userId, verificationId: v.id },
-    });
+export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: AlertSink }): KycProvider {
+  const call = whopClient(cfg);
+
+  /** A check that stops the player withdrawing until a person looks: ops hear, by Whop's status alone. */
+  async function tellOps(userId: string, v: WhopVerification) {
+    if (v.status !== 'action_required' && v.status !== 'rejected') return;
+    const rejected = v.status === 'rejected';
+    if (!(await store.remind(`${rejected ? 'kyc_rejected' : 'kyc_action_required'}:${v.id}`, rejected ? REJECTED_EVERY_MS : ACTION_REQUIRED_EVERY_MS))) return;
+    const who = (await store.get(userId)).email ?? userId;
+    const wanted = (v.requested_information ?? []).map((r) => r.requirement).filter((r): r is string => !!r);
+    await opts.alerts.send(
+      rejected
+        ? {
+            severity: 'warning',
+            code: 'KYC_REJECTED',
+            message: `Whop rejected ${who}'s ID check (verification ${v.id}). They can't withdraw; the app tells them to contact support. See it in the Whop dashboard.`,
+            data: { userId, email: who, verificationId: v.id },
+          }
+        : {
+            severity: 'warning',
+            code: 'KYC_ACTION_REQUIRED',
+            message: `Whop needs more from ${who} to finish their ID check (verification ${v.id})${wanted.length ? `: ${wanted.join(', ')}` : ''}. ${v.session_url ? "The app sends them to Whop's page for it." : 'Whop gave no page for it: see it in the Whop dashboard.'}`,
+            data: { userId, email: who, verificationId: v.id, requested: wanted, hasPage: !!v.session_url },
+          },
+    );
   }
 
   /** The player's sub-account: made once, found again by our id if it already exists at Whop. */
@@ -202,7 +229,7 @@ export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: Al
       if (reference) {
         const v = await read(reference);
         if (v.status === 'approved' || v.status === 'rejected' || v.status === 'action_required') {
-          await alertActionRequired(info.userId, v);
+          await tellOps(info.userId, v);
           return whopKycResult(v);
         }
       }
@@ -225,14 +252,14 @@ export function whopKyc(cfg: WhopConfig, store: WhopKycStore, opts: { alerts: Al
         },
       });
       if (v.id !== reference) await store.setReference(info.userId, v.id);
-      await alertActionRequired(info.userId, v);
+      await tellOps(info.userId, v);
       return whopKycResult(v);
     },
     async refresh(userId) {
       const { reference } = await store.get(userId);
       if (!reference) return null;
       const v = await read(reference);
-      await alertActionRequired(userId, v);
+      await tellOps(userId, v);
       return whopKycResult(v);
     },
     userForReference: (reference) => store.userForReference(reference),

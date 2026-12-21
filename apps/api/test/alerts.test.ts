@@ -55,6 +55,11 @@ describe('Alert emails', () => {
       expect(subjects.at(-1)).toContain('WHOP_REFUSED');
       await sink.send({ severity: 'warning', code: 'WEB_PAY_PROBLEM', message: 'wallet art' });
       expect(subjects.at(-1)).toContain('WEB_PAY_PROBLEM');
+      // Nor an ID check that leaves a player unable to withdraw.
+      await sink.send({ severity: 'warning', code: 'KYC_REJECTED', message: 'Whop rejected an ID check' });
+      expect(subjects.at(-1)).toContain('KYC_REJECTED');
+      await sink.send({ severity: 'warning', code: 'KYC_ACTION_REQUIRED', message: 'Whop needs a document' });
+      expect(subjects.at(-1)).toContain('KYC_ACTION_REQUIRED');
     } finally {
       console.log = log;
     }

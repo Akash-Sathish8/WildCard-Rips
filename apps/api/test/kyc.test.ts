@@ -7,7 +7,7 @@ import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type Alert, type CoreContext } from '@rip/core';
 import { buildApp, type AppDeps } from '../src/app';
 import { loadEnv } from '../src/env';
-import { fakeKyc, kycProviderFor, manualKyc, type IdentityInfo, type KycProvider } from '../src/kyc';
+import { dbWhopKycStore, fakeKyc, kycProviderFor, manualKyc, whopKyc, type IdentityInfo, type KycProvider } from '../src/kyc';
 import { manualPayouts } from '../src/payouts';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -194,6 +194,54 @@ describe('ID check session per KYC provider', () => {
     await handle.db.update(schema.users).set({ kycStatus: 'rejected' }).where(eq(schema.users.id, userId));
     expect((await manualApp.inject({ method: 'POST', url: '/me/identity/session', headers, payload: {} })).json()).toEqual({ status: 'rejected', verificationUrl: null });
     expect(await kycOf(userId)).toBe('rejected');
+  });
+
+  it("whop: Whop wanting a document gives the player Whop's page and tells ops; a rejection tells ops once", async () => {
+    // Whop's verification as its docs shape it: session_url while the player has something to do
+    // on Whop's page (pending, action_required), none once rejected (the URL is gone).
+    const check: { status: string; session_url?: string; requested_information?: { id: string; requirement: string }[] } = { status: 'pending' };
+    const doFetch = (async (url: string, init: RequestInit) => {
+      const path = `${init.method ?? 'GET'} ${url.replace(/^https:\/\/sandbox-api\.whop\.com\/api\/v1/, '')}`;
+      const json = (o: unknown) => new Response(JSON.stringify(o), { status: 200 });
+      if (path === 'POST /accounts') return json({ id: `biz_${randomUUID().slice(0, 8)}` });
+      if (path.startsWith('POST /verifications?account_id=') || path.startsWith('GET /verifications/idpf_k')) {
+        return json({ id: 'idpf_k1', ...check, ...(check.status === 'rejected' ? { session_url: null } : {}) });
+      }
+      return new Response(JSON.stringify({ error: { message: `no ${path}` } }), { status: 404 });
+    }) as unknown as typeof fetch;
+    const whop = { env: 'sandbox' as const, apiKey: 'k', accountId: 'biz_ours', returnUrls: { app: 'a://r', web: 'https://w/r' }, fetch: doFetch };
+    const kyc = whopKyc(whop, dbWhopKycStore(ctx), { alerts: ctx.alerts });
+    const whopApp = await appWith(kyc);
+    const { headers, userId } = await signUp(whopApp);
+    await addDetails(whopApp, headers);
+    const email = (await handle.db.select({ e: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)))[0]!.e;
+    const session = () => whopApp.inject({ method: 'POST', url: '/me/identity/session', headers, payload: {} }).then((r) => r.json());
+
+    check.session_url = 'https://verify.whop.com/session/idpf_k1';
+    alerts.length = 0;
+    expect(await session()).toEqual({ status: 'pending', verificationUrl: 'https://verify.whop.com/session/idpf_k1' });
+
+    // Whop wants a document: the player gets Whop's page to send it; ops hear who and which check.
+    Object.assign(check, { status: 'action_required', requested_information: [{ id: 'inrqi_1', requirement: 'proof_of_address' }] });
+    expect(await session()).toEqual({ status: 'pending', verificationUrl: 'https://verify.whop.com/session/idpf_k1' });
+    expect(await kycOf(userId)).toBe('pending');
+    expect(alerts).toEqual([expect.objectContaining({ severity: 'warning', code: 'KYC_ACTION_REQUIRED', data: expect.objectContaining({ userId, email, verificationId: 'idpf_k1', requested: ['proof_of_address'] }) })]);
+    expect(alerts[0]!.message).toContain(email);
+    expect(alerts[0]!.message).toContain('idpf_k1');
+    // Asked again (the player taps again, a webhook, another container): not told twice that day.
+    await session();
+    await kyc.refresh!(userId);
+    expect(alerts).toHaveLength(1);
+
+    // Rejected: the player is told to contact support, and ops hear once, whoever reads it first.
+    Object.assign(check, { status: 'rejected', requested_information: [] });
+    expect((await whopApp.inject({ method: 'GET', url: '/wallet', headers })).json().kycStatus).toBe('rejected');
+    await kyc.refresh!(userId);
+    expect(await session()).toEqual({ status: 'rejected', verificationUrl: null });
+    expect(alerts.map((a) => a.code)).toEqual(['KYC_ACTION_REQUIRED', 'KYC_REJECTED']);
+    expect(alerts[1]).toMatchObject({ severity: 'warning', data: { userId, email, verificationId: 'idpf_k1' } });
+    expect(alerts[1]!.message).toContain(email);
+    expect(alerts[1]!.message).toContain('idpf_k1');
   });
 
 });

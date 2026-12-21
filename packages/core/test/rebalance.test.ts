@@ -16,6 +16,8 @@ import {
   solveVolatility,
   checkLedgerInvariants,
   getPullView,
+  inTransaction,
+  lockPack,
   loadActivePool,
   parseFeedCsv,
   pausePack,
@@ -342,6 +344,48 @@ describe('repriceAndRebalance', () => {
     const r2 = await repriceAndRebalance(env.ctx, env.admin, { feed: null });
     expect(r2.packs[0]).toMatchObject({ outcome: 'skipped' });
     expect((await packRow(a.packId)).status).toBe('paused');
+  });
+
+  it('the 5-minute tick never takes the lock of a pack with nothing to do (a purchase holding it is not waited on)', async () => {
+    const live = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const paused = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    const admin = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
+    await env.ctx.db.update(schema.packs).set({ status: 'paused', pausedBy: 'ev_guard', pausedReason: 'ev_guard:below_band' }).where(eq(schema.packs.id, paused.packId));
+    await pausePack(env.ctx, env.admin, admin.packId, 'stock count');
+    // Another transaction (a purchase, say) holds the live and admin-paused packs' locks for the whole tick.
+    let release!: () => void;
+    let holding!: () => void;
+    const held = new Promise<void>((r) => (holding = r));
+    const holder = inTransaction(env.ctx.db, async (tx) => {
+      await lockPack(tx, live.packId);
+      await lockPack(tx, admin.packId);
+      holding();
+      await new Promise<void>((r) => (release = r));
+    });
+    await held;
+    try {
+      const blocked = new Promise<'blocked'>((r) => setTimeout(() => r('blocked'), 5_000));
+      const tick = await Promise.race([
+        (async () => {
+          const r = await repriceAndRebalance(env.ctx, env.admin, { feed: null, onlyAutoPaused: true });
+          const drift = await correctDrift(env.ctx, { type: 'system', name: 'reprice' });
+          return { r, drift };
+        })(),
+        blocked,
+      ]);
+      expect(tick).not.toBe('blocked');
+      if (tick === 'blocked') return;
+      // Only the auto-paused pack was worked on (and put back on sale); the others weren't touched.
+      expect(tick.r.packs.map((p) => p.packId)).toEqual([paused.packId]);
+      expect(tick.r.packs[0]).toMatchObject({ statusBefore: 'paused', statusAfter: 'active' });
+      expect(tick.drift).toEqual({ drifted: [], report: null });
+    } finally {
+      release();
+      await holder;
+    }
+    // A full run still reports the admin-paused pack, skipped, as before.
+    const full = await repriceAndRebalance(env.ctx, env.admin, { feed: null });
+    expect(full.packs.find((p) => p.packId === admin.packId)).toMatchObject({ outcome: 'skipped', note: 'paused by admin: stock count' });
   });
 
   it('a price change pauses the pack until its odds are re-solved for the new price', async () => {

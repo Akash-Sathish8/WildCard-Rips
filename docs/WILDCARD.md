@@ -31,7 +31,7 @@ a retailer. After the reveal the player can:
 0 shipments, 2 withdrawals paid for $23.90.
 
 **Launch:** the site is live and taking real money. The creator launch post (planned for 2026-12-19)
-was set for Tue 2026-12-22, then delayed again on 2026-12-21 with no new date. Open launch tasks: `docs/launch-plan.md` (Whop float H1, runbook rehearsal H9).
+was set for Tue 2026-12-22, then delayed again on 2026-12-21 with no new date. Open launch tasks: `docs/launch-plan.md` (runbook rehearsal H9; the Whop float is in, $2,098.53 on 2026-12-23).
 
 ---
 

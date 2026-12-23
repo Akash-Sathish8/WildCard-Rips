@@ -449,7 +449,7 @@ Short, honest, no blame. Post it where the creator's audience is, and answer sup
 
 **T-24h**
 - [x] Resend on Pro (2026-12-20: no daily-quota header on a send any more). Send yourself a sign-in code.
-- [ ] Whop balance covers day-one withdrawals (suggested $1,000). Required actions are empty.
+- [ ] Whop balance covers day-one withdrawals (suggested $1,000; $2,098.53 on 2026-12-23). Required actions are empty.
 - [x] Neon `wildcard-prod`: scale to zero off, 1 to 8 CU, 7 days of history (2026-12-20). After launch week, lower the minimum again.
 - [ ] `npx -y wrangler@4.156.0 whoami` and `kv key get mode` work on this Mac (they didn't on 2026-12-19 until the npx cache was cleared).
 - [ ] Docker Desktop starts, and `gh auth status` works (the deploy scripts need both).

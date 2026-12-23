@@ -88,7 +88,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 
 ### Founder tasks (only a person can do these)
 
-- [ ] **H1 (P0) Pre-fund the Whop balance** (Akash: more money is going in). $48.92 was available on
+- [x] **H1 (P0) Pre-fund the Whop balance** *(2026-12-23: $2,098.53 available, nothing pending; Whop status active, no required actions.)* $48.92 was available on
   2026-12-15. Payouts fail when it runs short (D3). *Done when* the available balance covers day-one withdrawals (suggest $1,000).
 - [x] **H2 (P0) Turn on Whop 2FA.** Done 2026-12-15 (authenticator app, Require 2FA on the team); Whop's required actions are empty and the API key still has payout and transfer rights on our account and Robby's sub-account. A real payout under it is proven by H6. Whop marks it required for payouts and transfers, on our account
   and on sub-accounts (D13). *Done when* `required_actions` is empty on `biz_nBo93Zj6DK3APi`.

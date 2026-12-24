@@ -209,11 +209,17 @@ describe('where ops buy a won item', () => {
         const attributes = p.unitAttributes(0) as Record<string, unknown>;
         const from = buyFrom({ categoryId: c.categoryId, title: p.title, productKey: p.key, attributes }, new Map());
         expect(from, p.key).toMatchObject({ store: STORES[attributes.retailer as string]?.name, itemNumber: attributes.retailerSku });
-        expect(from!.url, p.key).toMatch(/^https:\/\/www\.(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|jmbullion)\.com\//);
+        expect(from!.url, p.key).toMatch(/^https:\/\/www\.(apple|target|pgatoursuperstore|lego|sephora|ulta|nordstrom|ekster|jmbullion)\.com\//);
         seen.set(c.categoryId, (seen.get(c.categoryId) ?? 0) + 1);
       }
     }
     expect([...seen.keys()]).toEqual(expect.arrayContaining(['lego', 'tech', 'golf', 'makeup', 'wallets']));
+  });
+
+  it('links directly to exact Apple part numbers and Ekster colours', () => {
+    expect(STORES.apple!.url('MFHP4LL/A')).toBe('https://www.apple.com/shop/product/mfhp4ll/a');
+    expect(STORES.apple!.url('vision-pro')).toBe('https://www.apple.com/apple-vision-pro/');
+    expect(STORES.ekster!.url('ekster-wallet:41568912441407')).toBe('https://www.ekster.com/products/ekster-wallet?variant=41568912441407');
   });
 
   it('a club says which one to order; a LEGO set does not repeat its number; an unknown store still gives the number', () => {

@@ -10,7 +10,8 @@
    "price": 50,
    "pool": "golf-deuce",
    "description": "Tour balls, GPS and speakers, with drivers to chase.",
-   "ev": 87
+   "ev": 85.8,
+   "classicShape": "centered"
   },
   {
    "slug": "golf-jack",
@@ -20,7 +21,8 @@
    "price": 150,
    "pool": "golf-jack",
    "description": "Bags, GPS and rangefinders, with Scotty Camerons at the top.",
-   "ev": 88
+   "ev": 88.7,
+   "classicShape": "centered"
   },
   {
    "slug": "golf-king",
@@ -30,7 +32,8 @@
    "price": 500,
    "pool": "golf-king",
    "description": "Drivers, Scotty Cameron putters and launch monitors.",
-   "ev": 86
+   "ev": 86.2,
+   "classicShape": "centered"
   },
   {
    "slug": "golf-ace",
@@ -40,10 +43,24 @@
    "price": 2000,
    "pool": "golf-ace",
    "description": "Drivers, putters and launch monitors, up to a Trackman.",
-   "ev": 85
+   "ev": 85,
+   "classicShape": "centered"
   }
  ],
  "products": {
+  "golf-arccos-air-smart-sensors-bundle": {
+   "brand": "Arccos",
+   "retailer": "pgatss",
+   "retailerSku": "2000000066252",
+   "valueCents": 32000,
+   "costCents": 32000,
+   "units": 1,
+   "aspectMilli": 1006,
+   "tint": "#383839",
+   "product": "Air + Smart Sensors Bundle",
+   "type": "Golf sensors",
+   "spec": null
+  },
   "golf-arccos-smart-laser-air-bundle": {
    "brand": "Arccos",
    "retailer": "pgatss",
@@ -460,6 +477,19 @@
    "type": "GPS",
    "spec": null
   },
+  "golf-bushnell-wingman-hd-gps-golf-speaker": {
+   "brand": "Bushnell",
+   "retailer": "pgatss",
+   "retailerSku": "2000000057301",
+   "valueCents": 22000,
+   "costCents": 22000,
+   "units": 1,
+   "aspectMilli": 394,
+   "tint": "#090908",
+   "product": "Wingman HD GPS Golf Speaker",
+   "type": "Speaker",
+   "spec": null
+  },
   "golf-bushnell-wingman-mini-golf-gps-speaker": {
    "brand": "Bushnell",
    "retailer": "pgatss",
@@ -484,6 +514,32 @@
    "tint": "#1e1e1e",
    "product": "Wingman View Golf GPS Speaker",
    "type": "GPS",
+   "spec": null
+  },
+  "golf-callaway-chase-14-golf-cart-bag-2025": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "2000000046100",
+   "valueCents": 19000,
+   "costCents": 19000,
+   "units": 1,
+   "aspectMilli": 509,
+   "tint": "#070707",
+   "product": "Chase 14 Golf Cart Bag 2025",
+   "type": "Golf bag",
+   "spec": null
+  },
+  "golf-callaway-chase-golf-stand-bag-2025": {
+   "brand": "Callaway",
+   "retailer": "pgatss",
+   "retailerSku": "2000000046118",
+   "valueCents": 18000,
+   "costCents": 18000,
+   "units": 1,
+   "aspectMilli": 908,
+   "tint": "#0b0b0b",
+   "product": "Chase Golf Stand Bag 2025",
+   "type": "Golf bag",
    "spec": null
   },
   "golf-callaway-chrome-soft-360-triple-track-2026-golf-balls": {
@@ -993,6 +1049,19 @@
    "type": "GPS",
    "spec": null
   },
+  "golf-garmin-approach-z10-rangefinder": {
+   "brand": "Garmin",
+   "retailer": "pgatss",
+   "retailerSku": "2000000063804",
+   "valueCents": 30000,
+   "costCents": 30000,
+   "units": 1,
+   "aspectMilli": 1151,
+   "tint": "#050706",
+   "product": "Approach Z10 Rangefinder",
+   "type": "Rangefinder",
+   "spec": null
+  },
   "golf-garmin-approach-z30-rangefinder": {
    "brand": "Garmin",
    "retailer": "pgatss",
@@ -1019,6 +1088,19 @@
    "type": "GPS",
    "spec": null
   },
+  "golf-golf-gifts-gallery-500-series-golf-cart-bag": {
+   "brand": "Golf Gifts & Gallery",
+   "retailer": "pgatss",
+   "retailerSku": "2000000054582",
+   "valueCents": 15000,
+   "costCents": 15000,
+   "units": 1,
+   "aspectMilli": 494,
+   "tint": "#20263d",
+   "product": "500 Series Golf Cart Bag",
+   "type": "Golf bag",
+   "spec": null
+  },
   "golf-golf-gifts-gallery-on-point-red-white-blue-3d-ball-marker": {
    "brand": "Golf Gifts & Gallery",
    "retailer": "pgatss",
@@ -1030,6 +1112,19 @@
    "tint": "#c9ccd1",
    "product": "On Point Red/White/Blue 3D Ball Marker",
    "type": "Accessory",
+   "spec": null
+  },
+  "golf-golf-gifts-gallery-traditions-golf-stand-bag": {
+   "brand": "Golf Gifts & Gallery",
+   "retailer": "pgatss",
+   "retailerSku": "2000000047699",
+   "valueCents": 18000,
+   "costCents": 18000,
+   "units": 1,
+   "aspectMilli": 477,
+   "tint": "#3c3a3f",
+   "product": "Traditions Golf Stand Bag",
+   "type": "Golf bag",
    "spec": null
   },
   "golf-golfjoy-spica-3-launch-monitor": {
@@ -1109,6 +1204,45 @@
    "product": "VZN.1i Putter",
    "type": "Putter",
    "spec": "Right-handed · 34 in"
+  },
+  "golf-mileseey-golf-genepro-g1-laser-rangefinder-touchscreen-gps": {
+   "brand": "Mileseey Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000063432",
+   "valueCents": 40000,
+   "costCents": 40000,
+   "units": 1,
+   "aspectMilli": 1199,
+   "tint": "#090909",
+   "product": "GenePro G1 Laser Rangefinder + Touchscreen GPS",
+   "type": "Rangefinder",
+   "spec": null
+  },
+  "golf-mileseey-golf-genepro-s1-ai-powered-golf-laser-rangefinder": {
+   "brand": "Mileseey Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000063433",
+   "valueCents": 65000,
+   "costCents": 65000,
+   "units": 1,
+   "aspectMilli": 1425,
+   "tint": "#232525",
+   "product": "GenePro S1 AI-Powered Golf Laser Rangefinder",
+   "type": "Rangefinder",
+   "spec": null
+  },
+  "golf-mileseey-golf-genesonic-go-handheld-golf-gps": {
+   "brand": "Mileseey Golf",
+   "retailer": "pgatss",
+   "retailerSku": "2000000063434",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 380,
+   "tint": "#070808",
+   "product": "GeneSonic Go Handheld Golf GPS",
+   "type": "GPS",
+   "spec": null
   },
   "golf-mizuno-pro-t-1-blue-ion-wedge": {
    "brand": "Mizuno",
@@ -1212,6 +1346,19 @@
    "tint": "#66a13b",
    "product": "Roll-A-Putt Putting Mat",
    "type": "Training aid",
+   "spec": null
+  },
+  "golf-ping-dlx-2025-golf-cart-bag": {
+   "brand": "PING",
+   "retailer": "pgatss",
+   "retailerSku": "2000000045290",
+   "valueCents": 37500,
+   "costCents": 37500,
+   "units": 1,
+   "aspectMilli": 525,
+   "tint": "#0b0b0b",
+   "product": "DLX 2025 Golf Cart Bag",
+   "type": "Golf bag",
    "spec": null
   },
   "golf-ping-g440-k-driver": {
@@ -1552,6 +1699,19 @@
    "type": "GPS",
    "spec": null
   },
+  "golf-skytrak-st-max-launch-monitor": {
+   "brand": "SkyTrak",
+   "retailer": "pgatss",
+   "retailerSku": "2000000057540",
+   "valueCents": 169500,
+   "costCents": 169500,
+   "units": 1,
+   "aspectMilli": 1021,
+   "tint": "#252327",
+   "product": "ST MAX Launch Monitor",
+   "type": "Launch monitor",
+   "spec": null
+  },
   "golf-skytrak-st-pro-launch-monitor": {
    "brand": "SkyTrak",
    "retailer": "pgatss",
@@ -1563,6 +1723,19 @@
    "tint": "#545568",
    "product": "ST Pro Launch Monitor",
    "type": "Launch monitor",
+   "spec": null
+  },
+  "golf-srixon-q-star-tour-6-divide-golf-balls": {
+   "brand": "Srixon",
+   "retailer": "pgatss",
+   "retailerSku": "2000000059562",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 1027,
+   "tint": "#032856",
+   "product": "Q-Star Tour 6 Divide Golf Balls",
+   "type": "Golf balls",
    "spec": null
   },
   "golf-srixon-q-star-tour-6-golf-balls": {
@@ -1799,6 +1972,19 @@
    "type": "Golf balls",
    "spec": null
   },
+  "golf-taylormade-tour-response-stripe-2026-golf-balls": {
+   "brand": "TaylorMade",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058166",
+   "valueCents": 4600,
+   "costCents": 4600,
+   "units": 1,
+   "aspectMilli": 1429,
+   "tint": "#c6c5c4",
+   "product": "Tour Response Stripe 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
   "golf-taylormade-tp5-2026-golf-balls": {
    "brand": "TaylorMade",
    "retailer": "pgatss",
@@ -1809,6 +1995,19 @@
    "aspectMilli": 1224,
    "tint": "#01264d",
    "product": "TP5 2026 Golf Balls",
+   "type": "Golf balls",
+   "spec": null
+  },
+  "golf-taylormade-tp5-stripe-golf-balls": {
+   "brand": "TaylorMade",
+   "retailer": "pgatss",
+   "retailerSku": "2000000058257",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 1222,
+   "tint": "#3a4256",
+   "product": "TP5 Stripe Golf Balls",
    "type": "Golf balls",
    "spec": null
   },
@@ -1942,6 +2141,19 @@
    "type": "Golf bag",
    "spec": null
   },
+  "golf-titleist-linkslegend-members-golf-stand-bag": {
+   "brand": "Titleist",
+   "retailer": "pgatss",
+   "retailerSku": "2000000033827",
+   "valueCents": 43500,
+   "costCents": 43500,
+   "units": 1,
+   "aspectMilli": 1117,
+   "tint": "#3e3b3f",
+   "product": "LINKSLEGEND Members Golf Stand Bag",
+   "type": "Golf bag",
+   "spec": null
+  },
   "golf-titleist-players-s4-staydry-golf-stand-bag": {
    "brand": "Titleist",
    "retailer": "pgatss",
@@ -1966,6 +2178,19 @@
    "tint": "#38383a",
    "product": "Premium 2023 Golf Carry Bag",
    "type": "Golf bag",
+   "spec": null
+  },
+  "golf-titleist-pro-v1-2025-enhanced-alignment-golf-balls": {
+   "brand": "Titleist",
+   "retailer": "pgatss",
+   "retailerSku": "2000000050260",
+   "valueCents": 5300,
+   "costCents": 5300,
+   "units": 1,
+   "aspectMilli": 1325,
+   "tint": "#0b0b0b",
+   "product": "Pro V1 2025 Enhanced Alignment Golf Balls",
+   "type": "Golf balls",
    "spec": null
   },
   "golf-titleist-pro-v1-2025-golf-balls": {
@@ -2332,6 +2557,19 @@
    "type": "Golf balls",
    "spec": null
   },
+  "golf-voice-caddie-laser-fit-laser-rangefinder": {
+   "brand": "Voice Caddie",
+   "retailer": "pgatss",
+   "retailerSku": "2000000046077",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 1328,
+   "tint": "#cdcbc6",
+   "product": "Laser FIT Laser Rangefinder",
+   "type": "Rangefinder",
+   "spec": null
+  },
   "golf-voice-caddie-sc200-plus-portable-launch-monitor": {
    "brand": "Voice Caddie",
    "retailer": "pgatss",
@@ -2342,6 +2580,19 @@
    "aspectMilli": 541,
    "tint": "#292a2c",
    "product": "SC200 Plus Portable Launch Monitor",
+   "type": "Launch monitor",
+   "spec": null
+  },
+  "golf-voice-caddie-sc4-pro-launch-monitor-3d-driving-range-simulator": {
+   "brand": "Voice Caddie",
+   "retailer": "pgatss",
+   "retailerSku": "2000000049144",
+   "valueCents": 60000,
+   "costCents": 60000,
+   "units": 1,
+   "aspectMilli": 1416,
+   "tint": "#232322",
+   "product": "SC4 PRO Launch Monitor & 3D Driving Range Simulator",
    "type": "Launch monitor",
    "spec": null
   },
@@ -2356,6 +2607,19 @@
    "tint": "#b6b7b2",
    "product": "VC4 Voice Golf GPS",
    "type": "GPS",
+   "spec": null
+  },
+  "golf-vortex-anarch-image-stabilized-rangefinder": {
+   "brand": "Vortex",
+   "retailer": "pgatss",
+   "retailerSku": "2000000063805",
+   "valueCents": 40000,
+   "costCents": 40000,
+   "units": 1,
+   "aspectMilli": 1058,
+   "tint": "#545352",
+   "product": "Anarch+ Image Stabilized Rangefinder",
+   "type": "Rangefinder",
    "spec": null
   },
   "golf-vortex-blade-slope-golf-laser-rangefinder": {
@@ -2512,10 +2776,34 @@
    "golf-divot-board-golf-training-aid",
    "golf-izzo-titan-hitting-net",
    "golf-ping-moonlite-2025-golf-carry-bag",
-   "golf-datrek-ranger-golf-sunday-bag"
+   "golf-datrek-ranger-golf-sunday-bag",
+   "golf-bridgestone-tour-b-rx-2026-golf-balls",
+   "golf-bridgestone-tour-b-rxs-2026-golf-balls",
+   "golf-bridgestone-tour-b-x-2026-golf-balls",
+   "golf-bridgestone-tour-b-x-tiger-woods-2026-golf-balls",
+   "golf-bridgestone-tour-b-xs-2026-golf-balls",
+   "golf-callaway-chrome-soft-360-triple-track-2026-golf-balls",
+   "golf-callaway-chrome-soft-white-2026-golf-balls",
+   "golf-callaway-chrome-tour-2026-white-golf-balls",
+   "golf-callaway-chrome-tour-x-360-triple-track-2026-white-golf-balls",
+   "golf-prg-golf-usa-vintage-driver-headcover",
+   "golf-srixon-q-star-tour-6-divide-golf-balls",
+   "golf-srixon-z-star-9-2025-golf-balls",
+   "golf-srixon-z-star-diamond-3-2025-golf-balls",
+   "golf-srixon-z-star-xv9-2025-golf-balls",
+   "golf-taylormade-tour-response-stripe-2026-golf-balls",
+   "golf-taylormade-tp5-2026-golf-balls",
+   "golf-taylormade-tp5-stripe-golf-balls",
+   "golf-taylormade-tp5x-2026-golf-balls",
+   "golf-titleist-pro-v1-2025-enhanced-alignment-golf-balls",
+   "golf-titleist-pro-v1-2025-golf-balls",
+   "golf-titleist-pro-v1x-2025-golf-balls",
+   "golf-titleist-pro-v1x-left-dash-2026-golf-balls",
+   "golf-pinned-golf-the-dart-2-0-magnetic-speaker",
+   "golf-skullcandy-terrain-2-golf-speaker",
+   "golf-titleist-pro-v1-rct-2025-golf-balls"
   ],
   "golf-jack": [
-   "golf-titleist-pro-v1-rct-2025-golf-balls",
    "golf-taylormade-milled-grind-2025-wedge",
    "golf-bushnell-phantom-3-slope-golf-gps",
    "golf-cleveland-cbz-tour-satin-wedge",
@@ -2548,8 +2836,6 @@
    "golf-voice-caddie-vc4-voice-golf-gps",
    "golf-skyhawke-skycaddie-lx2-golf-gps-watch",
    "golf-blue-tees-player-pro-golf-speaker",
-   "golf-pinned-golf-the-dart-2-0-magnetic-speaker",
-   "golf-skullcandy-terrain-2-golf-speaker",
    "golf-callaway-csi-pro-laser-rangefinder",
    "golf-pinned-golf-sound-stick-speaker",
    "golf-puttout-medium-putting-mat",
@@ -2567,22 +2853,22 @@
    "golf-sun-mountain-eclipse-2-5-lite-golf-stand-bag",
    "golf-bag-boy-superlite-ii-hybrid-golf-bag",
    "golf-datrek-ranger-golf-sunday-bag",
-   "golf-prg-golf-usa-vintage-driver-headcover"
+   "golf-bushnell-wingman-2-golf-gps-speaker",
+   "golf-bushnell-wingman-hd-gps-golf-speaker",
+   "golf-callaway-chase-14-golf-cart-bag-2025",
+   "golf-callaway-chase-golf-stand-bag-2025",
+   "golf-cleveland-rtx-6-zipcore-tour-satin-wedge",
+   "golf-cleveland-rtz-black-satin-wedge",
+   "golf-cleveland-smart-sole-full-face-wedge",
+   "golf-garmin-approach-z10-rangefinder",
+   "golf-golf-gifts-gallery-500-series-golf-cart-bag",
+   "golf-golf-gifts-gallery-traditions-golf-stand-bag",
+   "golf-mileseey-golf-genesonic-go-handheld-golf-gps",
+   "golf-shot-scope-pro-l2-laser-rangefinder",
+   "golf-voice-caddie-laser-fit-laser-rangefinder",
+   "golf-titleist-vokey-sm10-tour-chrome-wedge"
   ],
   "golf-king": [
-   "golf-taylormade-milled-grind-2025-wedge",
-   "golf-cleveland-smart-sole-full-face-wedge",
-   "golf-shot-scope-pro-l2-laser-rangefinder",
-   "golf-cleveland-cbz-tour-satin-wedge",
-   "golf-cleveland-rtz-black-satin-wedge",
-   "golf-mizuno-pro-t-1-blue-ion-wedge",
-   "golf-titleist-vokey-sm10-tour-chrome-wedge",
-   "golf-bushnell-wingman-view-golf-gps-speaker",
-   "golf-garmin-approach-s12-golf-gps-watch",
-   "golf-ping-s259-chrome-wedge",
-   "golf-rapsodo-mobile-launch-monitor",
-   "golf-shot-scope-h50-gps-handheld",
-   "golf-titleist-vokey-sm11-tour-chrome-wedge",
    "golf-taylormade-pro-2023-golf-stand-bag",
    "golf-blue-tees-captain-air-rangefinder",
    "golf-skyhawke-skycaddie-lx5-golf-gps-watch",
@@ -2638,48 +2924,37 @@
    "golf-golfjoy-spica-3-launch-monitor",
    "golf-full-swing-kit-launch-monitor-full-swing-software",
    "golf-garmin-approach-r50-launch-monitor",
-   "golf-foresight-gc3-launch-monitor-with-bushnell-pro-x3-link"
-  ],
-  "golf-ace": [
-   "golf-bushnell-tour-v7-shift-rangefinder",
-   "golf-callaway-square-2-square-trtl-max-putter",
-   "golf-ping-scottsdale-tec-ally-blue-onset-putter",
-   "golf-ping-g440-lst-driver",
-   "golf-ping-g440-max-driver",
-   "golf-garmin-approach-z30-rangefinder",
-   "golf-l-a-b-golf-df3-putter",
-   "golf-taylormade-r7-quad-mini-driver",
+   "golf-foresight-gc3-launch-monitor-with-bushnell-pro-x3-link",
+   "golf-arccos-air-smart-sensors-bundle",
+   "golf-bettinardi-queen-b-8-center-shaft-2025-putter",
+   "golf-bushnell-tour-v6-shift-rangefinder",
+   "golf-bushnell-wingman-hd-gps-golf-speaker",
+   "golf-callaway-elyte-x-driver",
    "golf-flightscope-i4-laser-rangefinder",
-   "golf-bushnell-tour-hybrid-laser-rangefinder",
-   "golf-l-a-b-golf-mezz-2i-putter",
-   "golf-l-a-b-golf-vzn-1i-putter",
-   "golf-titleist-scotty-cameron-studio-style-newport-2-putter",
-   "golf-bettinardi-bb1-fitz-flow-blade-putter",
-   "golf-srixon-zxi-max-driver",
-   "golf-titleist-scotty-cameron-2026-phantom-12-putter",
-   "golf-titleist-scotty-cameron-2026-phantom-3-2-putter",
-   "golf-titleist-scotty-cameron-2026-phantom-5-oc-putter",
-   "golf-titleist-scotty-cameron-2026-phantom-9-5r-putter",
-   "golf-titleist-scotty-cameron-phantom-11r-oc-putter",
-   "golf-arccos-smart-laser-air-bundle",
-   "golf-blue-tees-rainmaker-launch-monitor",
-   "golf-bushnell-pro-x3-laser-rangefinder",
-   "golf-callaway-paradym-ai-smoke-max-driver",
    "golf-garmin-approach-g82-golf-gps-handheld",
    "golf-garmin-approach-r10-portable-launch-monitor",
+   "golf-garmin-approach-z10-rangefinder",
+   "golf-l-a-b-golf-df3-putter",
+   "golf-l-a-b-golf-vzn-1i-putter",
+   "golf-mileseey-golf-genepro-g1-laser-rangefinder-touchscreen-gps",
+   "golf-mileseey-golf-genepro-s1-ai-powered-golf-laser-rangefinder",
+   "golf-odyssey-ai-dual-square-2-square-7-os-putter",
+   "golf-ping-dlx-2025-golf-cart-bag",
+   "golf-ping-g440-lst-driver",
    "golf-taylormade-qi35-driver",
-   "golf-callaway-quantum-max-driver",
-   "golf-ping-g440-k-driver",
-   "golf-taylormade-qi4d-driver",
-   "golf-taylormade-qi4d-max-driver",
-   "golf-titleist-gt2-driver",
+   "golf-taylormade-r7-quad-mini-driver",
+   "golf-titleist-linkslegend-members-golf-stand-bag",
+   "golf-titleist-scotty-cameron-2026-phantom-3-2-putter",
+   "golf-titleist-scotty-cameron-phantom-11r-oc-putter",
+   "golf-voice-caddie-sc4-pro-launch-monitor-3d-driving-range-simulator",
+   "golf-vortex-anarch-image-stabilized-rangefinder",
    "golf-callaway-quantum-triple-diamond-driver",
-   "golf-callaway-quantum-triple-diamond-max-driver",
-   "golf-garmin-approach-s70-47mm-golf-gps-watch",
    "golf-rapsodo-mlm2pro-launch-monitor-pro-v1-rpt-balls-bundle",
-   "golf-titleist-gts2-driver",
-   "golf-titleist-gts3-driver",
-   "golf-titleist-gts4-driver",
+   "golf-skyhawke-skycaddie-pro-4x-golf-gps",
+   "golf-taylormade-qi4d-max-driver",
+   "golf-titleist-gts3-driver"
+  ],
+  "golf-ace": [
    "golf-titleist-scotty-cameron-phantom-11r-oc-spec-iii-putter",
    "golf-titleist-scotty-cameron-phantom-5-oc-spec-iii-putter",
    "golf-rapsodo-mlm2x-pro-launch-monitor-with-titleist-rpt",
@@ -2696,7 +2971,8 @@
    "golf-uneekor-eye-xo-launch-monitor",
    "golf-foresight-gc3-launch-monitor-essentials-plus-bundle",
    "golf-foresight-gc3-launch-monitor-with-bushnell-pro-x3-link",
-   "golf-trackman-io-home-golf-launch-monitor"
+   "golf-trackman-io-home-golf-launch-monitor",
+   "golf-skytrak-st-max-launch-monitor"
   ]
  }
 }

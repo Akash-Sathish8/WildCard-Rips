@@ -3,7 +3,7 @@
  * pool; only the shape of the odds changes, and each level has its own payout target:
  *
  *   steady   most pulls land near the pack price; the top items are rarer      (pack target − 2%)
- *   classic  the pack's own odds (the default, unchanged)                      (pack target)
+ *   classic  the pack's own odds (the default)                                 (pack target)
  *   wild     mostly smaller pulls, a much better shot at the top items         (pack target)
  *
  * Every level's weights are stored on the pool entry (classic in `weight`, the others in
@@ -14,6 +14,7 @@ import type { Cents } from '../money';
 import { checkEvBand, type EvBand, type EvCheck } from './ev';
 
 export const VOLATILITIES = ['steady', 'classic', 'wild'] as const;
+export type ClassicShape = 'standard' | 'centered';
 export type Volatility = (typeof VOLATILITIES)[number];
 
 export const VOLATILITY_LABEL: Record<Volatility, string> = { steady: 'Steady', classic: 'Classic', wild: 'Wild' };
@@ -29,8 +30,8 @@ export const EV_OFFSET_BPS: Record<Volatility, number> = { steady: -200, classic
 
 /**
  * Shape of each level: κ in w ∝ (min/v)^α · exp(−κ · ln(v/price)²). κ > 0 pulls the odds toward
- * items worth about the pack price; κ < 0 pushes them out to both tails. Classic is κ = 0, which is
- * exactly the original solver, so classic odds never moved when volatility arrived.
+ * items worth about the pack price; κ < 0 pushes them out to both tails. Classic defaults to κ = 0.
+ * Centered packs also boost near-price items on Classic and Steady, with κ = 6 for Steady.
  */
 export const SHAPE_KAPPA: Record<Volatility, number> = { steady: 1.5, classic: 0, wild: -0.8 };
 
@@ -56,17 +57,23 @@ export type SolveResult =
 /**
  * Weights for one level, so its expected value lands on the level's target (bandFor(band, level)).
  *
- * w_i ∝ (min/v_i)^α · exp(−κ · ln(v_i/price)²), scaled so the largest weight is MAX_WEIGHT (never
- * below 1); α is found by bisection for the level's κ. If that κ can't reach the target, it is
+ * Standard w_i ∝ (min/v_i)^α · exp(−κ · ln(v_i/price)²). Centered Classic and Steady multiply this
+ * by the bounded factor in solveShape. Scale so the largest weight is MAX_WEIGHT (never
+ * below 1); α is found by bisection for the level's κ. For standard packs, if that κ can't reach the target, it is
  * halved, quartered, then dropped (the level still pays its own target, with less shaping).
  * Floating point is fine for weights (they aren't money); the result is re-checked exactly with
  * checkEvBand, and anything outside the band or more than SOLVE_TOLERANCE_BPS off the target comes
  * back as `infeasible`. Deterministic.
  */
-export function solveVolatility(values: readonly Cents[], packBand: EvBand, level: Volatility): SolveResult {
+export function solveVolatility(values: readonly Cents[], packBand: EvBand, level: Volatility, classicShape: ClassicShape = 'standard'): SolveResult {
   if (values.length === 0) return { ok: false, reason: 'empty_pool', weights: null, alpha: null, kappa: null, check: null };
   if (values.some((v) => v <= 0n)) return { ok: false, reason: 'invalid_value', weights: null, alpha: null, kappa: null, check: null };
   const band = bandFor(packBand, level);
+  // Stocking and repricing both use the same public pack configuration. Do not silently
+  // substitute the standard distribution when a centered pack cannot reach its target.
+  if (classicShape === 'centered' && level !== 'wild') {
+    return solveShape(values, band, level === 'steady' ? 6 : 0, true);
+  }
   const base = SHAPE_KAPPA[level];
   const kappas = base === 0 ? [0] : [base, base / 2, base / 4, 0];
   let last: SolveResult | null = null;
@@ -77,10 +84,18 @@ export function solveVolatility(values: readonly Cents[], packBand: EvBand, leve
   return last!;
 }
 
-function solveShape(values: readonly Cents[], band: EvBand, kappa: number): SolveResult {
+function solveShape(values: readonly Cents[], band: EvBand, kappa: number, centered = false): SolveResult {
   const min = Number(values.reduce((m, v) => (v < m ? v : m)));
   const price = Number(band.priceCents);
-  const shape = kappa === 0 ? null : values.map((v) => Math.exp(-kappa * Math.log(Number(v) / price) ** 2));
+  // A bounded bump (1–8× before normalization) brings ordinary pulls closer to the ticket.
+  // Returning to 1 in the tails leaves the power law in charge of high-value items.
+  const shape = centered
+    ? values.map((v) => {
+        const relative = Number(v) / price;
+        const boost = 1 + 7 * Math.exp(-0.5 * ((relative - 1) / 0.16) ** 2);
+        return boost * Math.exp(-kappa * Math.log(relative) ** 2);
+      })
+    : kappa === 0 ? null : values.map((v) => Math.exp(-kappa * Math.log(Number(v) / price) ** 2));
   const weightsFor = (alpha: number) => {
     const raw = values.map((v, i) => (min / Number(v)) ** alpha * (shape ? shape[i]! : 1));
     const top = Math.max(...raw);
@@ -92,11 +107,16 @@ function solveShape(values: readonly Cents[], band: EvBand, kappa: number): Solv
       w.map((weight, i) => ({ itemId: String(i), weight, fmvCents: values[i]! })),
     ).ratioBps ?? 0;
 
-  let lo = -8;
-  let hi = 8;
+  let hi = centered ? 24 : 8;
+  let lo = -hi;
   for (let i = 0; i < 60; i++) {
     const mid = (lo + hi) / 2;
-    if (ratio(weightsFor(mid)) > band.targetEvBps) lo = mid;
+    const weights = weightsFor(mid);
+    // Aim for the actual target, not the top of a rounded bps bucket. Preserve legacy rounding.
+    const aboveTarget = centered
+      ? weights.reduce((sum, w, j) => sum + BigInt(w) * (values[j]! * 10_000n - band.priceCents * BigInt(band.targetEvBps)), 0n) > 0n
+      : ratio(weights) > band.targetEvBps;
+    if (aboveTarget) lo = mid;
     else hi = mid;
   }
   const alpha = (lo + hi) / 2;

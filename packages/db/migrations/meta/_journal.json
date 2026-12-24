@@ -78,6 +78,13 @@
       "when": 1797821324378,
       "tag": "0010_payout_waiting_for",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798075425122,
+      "tag": "0011_classic_shape",
+      "breakpoints": true
     }
   ]
 }

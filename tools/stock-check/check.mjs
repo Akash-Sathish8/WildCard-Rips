@@ -22,7 +22,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildFeed, failed, feedCsv, notFound, readLd, readNordstrom, readPga, readSephora, readTarget, readUlta } from './lib.mjs';
+import { buildFeed, failed, feedCsv, notFound, readEkster, readLd, readNordstrom, readPga, readSephora, readTarget, readUlta } from './lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HOME = join(homedir(), '.config', 'wildcard', 'stock-check');
@@ -114,6 +114,12 @@ async function readPgaStore(list, reads) {
 
 // ---- Stores read in Chrome -------------------------------------------------------------------
 const BROWSER = {
+  ekster: {
+    url: (p) => `https://www.ekster.com/products/${encodeURIComponent(p.sku.split(':')[0])}`,
+    landed: (url, p) => new URL(url).pathname === `/products/${p.sku.split(':')[0]}`,
+    ready: () => document.querySelector('script[type="application/ld+json"]'),
+    read: (page, p) => readEkster(page.ld, p.sku),
+  },
   ulta: {
     url: (p) => `https://www.ulta.com/search?search=${p.sku}`,
     landed: (url) => url.includes('/p/'),

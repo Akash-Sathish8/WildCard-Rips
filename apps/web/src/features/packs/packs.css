@@ -1230,3 +1230,82 @@
 .pk-how:active {
   color: var(--text-primary);
 }
+
+/* The full pool stays available alongside the browsable selection. */
+.pk-economics, .pk-filters {
+  display: flex;
+  gap: 6px;
+  border-radius: var(--radius-large);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.pk-economics > div {
+  flex: 1;
+  padding: 14px 12px;
+  color: var(--text-secondary);
+  font-size: var(--text-footnote);
+}
+.pk-economics strong {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--text-subheadline);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.pk-search {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
+}
+.pk-search::placeholder, .pk-match, .pk-product .t-footnote { color: var(--text-secondary); }
+.pk-filters { padding: 4px; }
+.pk-filters button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.pk-filters [aria-pressed="true"] {
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+.pk-row {
+  text-align: left;
+  width: 100%;
+  color: var(--text-primary);
+}
+.pk-row-value small {
+  display: block;
+  font-size: var(--text-footnote);
+  font-weight: 400;
+  text-align: right;
+  color: var(--text-secondary);
+}
+.pk-product {
+  display: grid;
+  justify-items: center;
+  padding: 6px 16px 18px;
+  gap: 12px;
+  text-align: center;
+}
+.pk-product dl { margin: 0; width: 100%; }
+.pk-product dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding-block: 5px;
+  font-size: var(--text-footnote);
+  border-bottom: 1px solid var(--hairline);
+}
+.pk-product dt { color: var(--text-secondary); }
+.pk-product dd { margin: 0; text-align: right; overflow-wrap: anywhere; }

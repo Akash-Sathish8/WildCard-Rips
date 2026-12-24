@@ -6,7 +6,7 @@ import { alertInBackground, inTransaction, type Actor, type Alert, type CoreCont
 import { DomainError } from '../errors';
 import { formatUsd, type Cents } from '../money';
 import { MAX_EV_BPS, checkEvBand, type EvCheck } from './ev';
-import { bandFor, levelsOffered, poolAt, type Volatility } from './volatility';
+import { bandFor, levelsOffered, poolAt, type ClassicShape, type Volatility } from './volatility';
 
 export type PackRow = typeof schema.packs.$inferSelect;
 
@@ -160,6 +160,7 @@ export interface CreatePackInput {
   /** The Packs-screen tab (a shelf id from the category's manifest). Defaults to its first shelf. */
   shelf?: string;
   priceCents: Cents;
+  classicShape?: ClassicShape;
   targetEvBps: number;
   evBandLowBps: number;
   evBandHighBps: number;
@@ -390,16 +391,17 @@ export async function removeProductsFromPools(
  * the odds were solved for the old target, so an active pack is paused in the same transaction and
  * must be re-solved right after (repriceAndRebalance({ feed: null, packIds: [packId] })).
  */
-export async function setPackEvTarget(ctx: CoreContext, actor: Actor, packId: string, targetEvBps: number, reason: string): Promise<PackRow> {
+export async function setPackEvTarget(ctx: CoreContext, actor: Actor, packId: string, targetEvBps: number, reason: string, classicShape?: ClassicShape): Promise<PackRow> {
   if (!reason.trim()) throw new DomainError('VALIDATION', 'A reason is required');
   if (!Number.isInteger(targetEvBps) || targetEvBps < 5_000 || targetEvBps > 9_900) throw new DomainError('VALIDATION', 'The payout target must be 50% to 99%');
   return inTransaction(ctx.db, async (tx) => {
     const pack = await lockPack(tx, packId);
     if (pack.status === 'archived') throw new DomainError('INVALID_STATE', 'Pack is archived');
-    if (pack.targetEvBps === targetEvBps) return pack;
+    const shape = classicShape ?? pack.classicShape;
+    if (pack.targetEvBps === targetEvBps && shape === pack.classicShape) return pack;
     const now = ctx.now();
     const pause = pack.status === 'active' ? { status: 'paused' as const, pausedReason: 'Payout target changed; re-solving the odds', pausedBy: 'rebalance', pausedAt: now } : {};
-    const band = { targetEvBps, evBandLowBps: targetEvBps - 500, evBandHighBps: Math.min(targetEvBps + 500, MAX_EV_BPS - 1) };
+    const band = { classicShape: shape, targetEvBps, evBandLowBps: targetEvBps - 500, evBandHighBps: Math.min(targetEvBps + 500, MAX_EV_BPS - 1) };
     const [updated] = await tx
       .update(schema.packs)
       .set({ ...band, ...pause, updatedAt: now })
@@ -410,7 +412,7 @@ export async function setPackEvTarget(ctx: CoreContext, actor: Actor, packId: st
       action: 'pack.ev_target_changed',
       entityType: 'pack',
       entityId: packId,
-      before: { targetEvBps: pack.targetEvBps, evBandLowBps: pack.evBandLowBps, evBandHighBps: pack.evBandHighBps, status: pack.status },
+      before: { classicShape: pack.classicShape, targetEvBps: pack.targetEvBps, evBandLowBps: pack.evBandLowBps, evBandHighBps: pack.evBandHighBps, status: pack.status },
       after: { ...band, status: updated!.status },
       reason,
     });

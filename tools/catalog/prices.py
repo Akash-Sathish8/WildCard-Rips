@@ -87,7 +87,7 @@ def apply():
     # Keep every pack on its payout target (90% unless the pack says) on the value the app shows.
     for pack in catalog["packs"]:
         pool = catalog["pools"][pack["pool"]]
-        weights, ev = solve([shown_cents(i) for i in pool], pack["price"] * 100, pack.get("ev", 90) / 100)
+        weights, ev = solve([shown_cents(i) for i in pool], pack["price"] * 100, pack.get("ev", 90) / 100, pack.get("classicShape") == "centered")
         for i, w in zip(pool, weights):
             i["mockWeight"] = w
         pool.sort(key=lambda i: -shown_cents(i))

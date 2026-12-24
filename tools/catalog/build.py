@@ -8,9 +8,9 @@ retail "our price", used here as an illustrative market value).
 
 Curated items (the original 40, including niche and vintage bottles) always win a key
 collision. Packs are split by audience (For Him / For Her). Each pack's pool is filled by gender and price band, most-reviewed first, and its
-mockWeights are solved so the pool sits at 90% EV (the API seed re-solves its own weights).
+mockWeights are solved at the configured pack target (the API seed re-solves its own weights).
 """
-import json, re, sys, unicodedata
+import json, math, re, sys, unicodedata
 
 # FragranceNet designer names -> the name people use on a label.
 BRAND = {
@@ -69,16 +69,17 @@ def split_name(designer, line):
     name = re.sub(r"\b(Ii|Iii|Iv|Vi|Vii|Viii|Ix|Xi|Xii)\b", lambda m: m.group(1).upper(), name)
     return brand, name or line
 
-def solve(fmvs, price, target=0.90):
+def solve(fmvs, price, target=0.90, centered=False):
     """Weights proportional to (min/fmv)^alpha, alpha by bisection; alpha may go negative."""
     mn = min(fmvs)
+    shape = [1 + 7 * math.exp(-0.5 * ((v / price - 1) / 0.16) ** 2) if centered else 1 for v in fmvs]
     def weights(a):
-        raw = [(mn / v) ** a for v in fmvs]
+        raw = [(mn / v) ** a * factor for v, factor in zip(fmvs, shape)]
         top = max(raw)
-        return [max(1, round(10_000 * r / top)) for r in raw]
+        return [max(1, math.floor(1_000_000 * (r / top) + 0.5)) for r in raw]
     def ev(w):
         return sum(wi * v for wi, v in zip(w, fmvs)) / sum(w) / price
-    lo, hi = -4.0, 8.0
+    lo, hi = (-24.0, 24.0) if centered else (-8.0, 8.0)
     for _ in range(80):
         mid = (lo + hi) / 2
         if ev(weights(mid)) > target:
@@ -160,7 +161,13 @@ def main(harvest_path, catalog_path):
             harvested[k] = item
 
     pools = {}
+    # Preserve reviewed targets and profiles on re-harvest.
+    settings = {p["slug"]: p for p in old.get("packs", [])}
     for pack in PACKS:
+        previous = settings.get(pack["slug"], {})
+        for field in ("ev", "classicShape"):
+            if field in previous:
+                pack[field] = previous[field]
         p = pack["pool"]
         genders, lo, hi, ml_ok, cap = BANDS[p]
         chosen = [dict(curated[k]) for k in membership.get(p, [])]
@@ -169,7 +176,7 @@ def main(harvest_path, catalog_path):
         cands.sort(key=lambda i: -i["reviews"])
         chosen += [dict(i) for i in cands[:cap]]
         fmvs = [i.get("guideCents") or i["guide"] * 100 for i in chosen]
-        weights, ev = solve(fmvs, pack["price"] * 100)
+        weights, ev = solve(fmvs, pack["price"] * 100, pack.get("ev", 90) / 100, pack.get("classicShape") == "centered")
         for i, w in zip(chosen, weights):
             i["mockWeight"] = w
         chosen.sort(key=lambda i: -(i.get("guideCents") or i["guide"] * 100))

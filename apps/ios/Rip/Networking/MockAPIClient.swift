@@ -712,7 +712,7 @@ final class MockAPIClient: APIClient {
     private func weights(_ pack: MockCatalog.Pack, _ level: Volatility) -> [Int]? {
         if level == .classic { return pack.pool.map(\.weight) }
         if let cached = levelWeights[pack.id]?[level] { return cached }
-        let solved = VolatilitySolver.weights(values: pack.pool.map(\.item.fmv), price: pack.price, targetBps: 9_000, level: level)
+        let solved = VolatilitySolver.weights(values: pack.pool.map(\.item.fmv), price: pack.price, targetBps: pack.targetBps, level: level, centered: pack.centered)
         levelWeights[pack.id, default: [:]][level] = .some(solved)
         return solved
     }
@@ -786,7 +786,7 @@ final class MockAPIClient: APIClient {
             shelf: pack.audience, shelfLabel: pack.audience == "her" ? "For Her" : "For Him", palette: pack.audience == "her" ? "rose" : "standard",
             priceCents: price, imageUrl: nil, status: .active, evCents: ev, evRatioBps: evBps, poolSize: pack.pool.count,
             chanceAtLeastPricePpm: atLeast * 1_000_000 / total, topItems: showcase(pack: pack, odds: odds),
-            totalWeight: String(total), evBand: EvBand(targetBps: 9_000, lowBps: 8_500, highBps: 9_500),
+            totalWeight: String(total), evBand: EvBand(targetBps: pack.targetBps, lowBps: pack.targetBps - 500, highBps: pack.targetBps + 500),
             odds: leveledOdds, rarityOdds: rarityOdds, fairness: signedIn ? fairness : nil,
             volatilities: options, rarityOddsBy: rarityBy
         )

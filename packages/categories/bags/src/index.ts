@@ -13,7 +13,7 @@ export const BAG_SIZES = ['mini', 'small', 'medium', 'large'] as const;
 export type BagSize = (typeof BAG_SIZES)[number];
 
 /** Where a unit was (or will be) bought new. Only these count as authorized. */
-export const BAG_RETAILERS = ['nordstrom', 'saks', 'neiman', 'brand'] as const;
+export const BAG_RETAILERS = ['nordstrom', 'ekster', 'saks', 'neiman', 'brand'] as const;
 
 export const bagAttributesSchema = z.object({
   brand: z.string().min(1).max(80),
@@ -191,8 +191,9 @@ const catalogFileSchema = z.object({
       price: z.number().int().positive(),
       pool: z.string(),
       description: z.string().default(''),
-      /** Payout target in percent, half points allowed; 90 when absent (Aces pay 85; 2026-12-13 margin floor below 90 on some). */
-      ev: z.number().multipleOf(0.5).min(50).max(99).optional(),
+      /** Payout target in percent, tenths allowed; 90 when absent (Aces pay 85; 2026-12-13 margin floor below 90 on some). */
+      classicShape: z.enum(['standard', 'centered']).optional(),
+      ev: z.number().multipleOf(0.1).min(50).max(99).optional(),
     }),
   ),
   /** Product key -> product. Pools list keys, so a product sits in several pools once here. */

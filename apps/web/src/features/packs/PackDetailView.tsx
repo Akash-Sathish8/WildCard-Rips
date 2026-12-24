@@ -8,32 +8,30 @@
  * opens the pack once the balance covers it, but only for a "Pay and rip" this tab paid for
  * (see pendingDeposit.ts); otherwise it is dropped and Rip pack takes a tap.
  */
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
-import type { FairnessState, OddsRow, PackDetail } from '../../api/types';
+import type { FairnessState, PackDetail } from '../../api/types';
 import { useApp } from '../../app/model';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
-import { Hairline, PrimaryButton, SecondaryButton, SectionHeader, usePresence } from '../../design/components';
+import { Hairline, PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
-import { holdBackPrefetch } from '../../lib/network';
+import { PackExplorer } from './PackExplorer';
 import { OddsPanel } from './VolatilityBoard';
-import { rarityColor } from '../../lib/rarity';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
 import { DepositSheet, type PayBreakdown } from '../wallet/DepositSheet';
 import { clearResumeToken, resumeAllowed } from '../wallet/pendingDeposit';
-import { BackChevron, BottleThumb, ErrorState, loadMessage, NoPacks, NotFound, rememberPackFocus } from './shared';
+import { BackChevron, ErrorState, loadMessage, NoPacks, NotFound, rememberPackFocus } from './shared';
 import { ChevronRight, ClockIcon } from '../../design/icons';
 import { alpha, packColors, tierClass } from './theme';
 import { useTilt } from './useTilt';
 import { navTransition } from '../../lib/navTransition';
-import { itemLabel, keepUnits } from '../../lib/itemLabel';
-import { loadImage } from '../../art/images';
+import { itemLabel } from '../../lib/itemLabel';
 import { usePageTitle } from '../../lib/title';
 import './packs.css';
 
@@ -296,24 +294,6 @@ function PackContent({
   /** Whether the big pack-name heading is on screen (under the top bar counts as off). */
   onHeadOnScreen: (on: boolean) => void;
 }) {
-  // Kept with this history entry, so Back to the page finds the list as it was left (desktop-13).
-  const { key: entry } = useLocation();
-  const [showAll, setShowAllState] = useState(() => {
-    try {
-      return sessionStorage.getItem(`pack.showAll.${entry}`) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const setShowAll = (on: boolean) => {
-    setShowAllState(on);
-    try {
-      if (on) sessionStorage.setItem(`pack.showAll.${entry}`, '1');
-      else sessionStorage.removeItem(`pack.showAll.${entry}`);
-    } catch {
-      // Private mode: not kept.
-    }
-  };
   const headRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const el = headRef.current;
@@ -324,21 +304,6 @@ function PackContent({
     io.observe(el);
     return () => io.disconnect();
   }, [onHeadOnScreen]);
-  const groups = useMemo(() => groupOdds(detail.odds), [detail.odds]);
-  const rows = showAll ? groups : groups.slice(0, POOL_PREVIEW);
-  // "Show all" opens on photos, not empty tiles: its first two screens of rows are fetched
-  // ahead, once the rows on screen have theirs (12 Dec 2026 user test, speed-14).
-  useEffect(() => {
-    let live = true;
-    const urls = (from: number, to: number) => groups.slice(from, to).flatMap((g) => g.row.item.imageUrl ?? []);
-    void Promise.all(urls(0, POOL_PREVIEW).map(loadImage)).then(() => {
-      // On Data Saver or a slow connection, only the rows on screen: the rest when asked for.
-      if (live && !holdBackPrefetch()) for (const url of urls(POOL_PREVIEW, POOL_PREVIEW + POOL_AHEAD)) void loadImage(url);
-    });
-    return () => {
-      live = false;
-    };
-  }, [groups]);
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
@@ -352,27 +317,7 @@ function PackContent({
       <div className="pk-col pk-col-pool">
         <OddsPanel detail={detail} />
 
-        {/* Every bottle in the pack */}
-        <section className="pk-pool" aria-label="Every item">
-          <SectionHeader title="Every item" trailing={`${detail.poolSize} in pool`} />
-          <ul className="card pk-pool-list">
-            {rows.map(({ row, count }, i) => (
-              <li key={row.item.id}>
-                <OddsRowView row={row} count={count} />
-                {i < rows.length - 1 && (
-                  <div className="pk-pool-rule">
-                    <Hairline />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {groups.length > POOL_PREVIEW && (
-            <SecondaryButton compact className="pk-show-all" onClick={() => startTransition(() => setShowAll(!showAll))}>
-              {showAll ? 'Show less' : 'Show all'}
-            </SecondaryButton>
-          )}
-        </section>
+        <PackExplorer key={detail.id} detail={detail} />
 
         {/* How the odds on the board are locked and checked. */}
         <button type="button" className="pk-odds-link" onClick={onFairness} aria-description="How pulls are verified">
@@ -449,10 +394,6 @@ function GuillocheWaves({ lines = 22, waves = 2 }: { lines?: number; waves?: num
   );
 }
 
-/**
- * A pool holds several of the same bottle (same item, condition and value): one row each, with
- * the count, instead of the same row four times. Order is kept (most valuable first).
- */
 /** How recent an undecided bottle must be for the pack page to point to it. */
 const WAITING_WINDOW_MS = 60 * 60 * 1000;
 
@@ -476,48 +417,6 @@ function WaitingPull() {
       <SecondaryButton compact onClick={() => navigate(`/collection?pull=${encodeURIComponent(pull.id)}`)}>
         Open
       </SecondaryButton>
-    </div>
-  );
-}
-
-/** Rows of the pool shown before "Show all", and how many more have their photos fetched ahead (its first screen). */
-const POOL_PREVIEW = 6;
-const POOL_AHEAD = 12;
-
-function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number }[] {
-  const out: { row: OddsRow; count: number }[] = [];
-  const at = new Map<string, number>();
-  for (const row of odds) {
-    const key = [row.item.title, row.item.subtitle, row.item.fmvCents, row.item.badges.join(',')].join('|');
-    const i = at.get(key);
-    if (i === undefined) {
-      at.set(key, out.length);
-      out.push({ row, count: 1 });
-    } else {
-      out[i]!.count += 1;
-    }
-  }
-  return out;
-}
-
-/** OddsRowView: the bottle, its house and name, the details (and how many), and its value. */
-function OddsRowView({ row, count }: { row: OddsRow; count: number }) {
-  const d = row.item.display;
-  const title = itemLabel(row.item);
-  const sub = keepUnits([d.detail ?? row.item.subtitle, d.highlight, count > 1 ? `${count} in pool` : null].filter(Boolean).join(' · '));
-  return (
-    <div className="pk-row">
-      <BottleThumb item={row.item} />
-      <div className="pk-row-main">
-        <div className="pk-row-text">
-          <span className="pk-row-title">{title}</span>
-          <span className="pk-row-sub">
-            <span className="pk-dot" style={{ background: rarityColor(row.rarity) }} aria-hidden="true" />
-            {sub}
-          </span>
-        </div>
-        <span className="pk-row-value">{formatMoney(cents(row.item.fmvCents))}</span>
-      </div>
     </div>
   );
 }

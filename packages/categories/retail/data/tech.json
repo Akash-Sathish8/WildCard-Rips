@@ -9,7 +9,9 @@
    "shelf": "vault",
    "price": 50,
    "pool": "tech-deuce",
-   "description": "Controllers, speakers and smart home, with headphones to chase."
+   "description": "Controllers, speakers and smart home, with headphones to chase.",
+   "classicShape": "centered",
+   "ev": 90
   },
   {
    "slug": "tech-jack",
@@ -19,7 +21,8 @@
    "price": 200,
    "pool": "tech-jack",
    "description": "Headphones, wearables and tablets, with an iPhone at the top.",
-   "ev": 89
+   "ev": 89,
+   "classicShape": "centered"
   },
   {
    "slug": "tech-king",
@@ -29,7 +32,8 @@
    "price": 500,
    "pool": "tech-king",
    "description": "iPads, phones and Macs.",
-   "ev": 86
+   "ev": 86.2,
+   "classicShape": "centered"
   },
   {
    "slug": "tech-ace",
@@ -39,7 +43,8 @@
    "price": 1500,
    "pool": "tech-ace",
    "description": "MacBook Pro, Mac Studio and Vision Pro.",
-   "ev": 85
+   "ev": 85,
+   "classicShape": "centered"
   }
  ],
  "products": {
@@ -134,6 +139,19 @@
    "type": "Charger",
    "spec": null
   },
+  "tech-apple-airpods-5": {
+   "brand": "Apple",
+   "retailer": "apple",
+   "retailerSku": "MKFW4LL/A",
+   "valueCents": 12900,
+   "costCents": 12900,
+   "units": 1,
+   "aspectMilli": 942,
+   "tint": "#e4e6e9",
+   "product": "AirPods 5",
+   "type": "Earbuds",
+   "spec": null
+  },
   "tech-apple-airpods-max-2": {
    "brand": "Apple",
    "retailer": "target",
@@ -145,6 +163,19 @@
    "tint": "#4c5158",
    "product": "AirPods Max 2",
    "type": "Headphones",
+   "spec": null
+  },
+  "tech-apple-airpods-pro-3": {
+   "brand": "Apple",
+   "retailer": "apple",
+   "retailerSku": "MFHP4LL/A",
+   "valueCents": 24900,
+   "costCents": 24900,
+   "units": 1,
+   "aspectMilli": 911,
+   "tint": "#e4e6e9",
+   "product": "AirPods Pro 3",
+   "type": "Earbuds",
    "spec": null
   },
   "tech-apple-airtag-2nd-generation": {
@@ -184,6 +215,32 @@
    "tint": "#080909",
    "product": "Apple Watch Ultra 4",
    "type": "Wearable",
+   "spec": null
+  },
+  "tech-apple-homepod-midnight": {
+   "brand": "Apple",
+   "retailer": "apple",
+   "retailerSku": "MDEW4LL/A",
+   "valueCents": 34900,
+   "costCents": 34900,
+   "units": 1,
+   "aspectMilli": 731,
+   "tint": "#1f2123",
+   "product": "HomePod - Midnight",
+   "type": "Speaker",
+   "spec": null
+  },
+  "tech-apple-homepod-mini-2-red-red": {
+   "brand": "Apple",
+   "retailer": "apple",
+   "retailerSku": "ML5M4AM/A",
+   "valueCents": 14900,
+   "costCents": 14900,
+   "units": 1,
+   "aspectMilli": 1061,
+   "tint": "#b20f20",
+   "product": "HomePod mini 2 (RED) - Red",
+   "type": "Speaker",
    "spec": null
   },
   "tech-apple-imac": {
@@ -316,6 +373,71 @@
    "type": "Laptop",
    "spec": null
   },
+  "tech-apple-magic-keyboard-usbc-us-english": {
+   "brand": "Apple",
+   "retailer": "apple",
+   "retailerSku": "MJLX4LL/A",
+   "valueCents": 9900,
+   "costCents": 9900,
+   "units": 1,
+   "aspectMilli": 2424,
+   "tint": "#c7c9cb",
+   "product": "Magic Keyboard (USB–C) - US English",
+   "type": "Keyboard",
+   "spec": null
+  },
+  "tech-apple-magic-mouse-usbc-white-multi-touch-surface": {
+   "brand": "Apple",
+   "retailer": "apple",
+   "retailerSku": "MXK53AM/A",
+   "valueCents": 7900,
+   "costCents": 7900,
+   "units": 1,
+   "aspectMilli": 3556,
+   "tint": "#b2b4b6",
+   "product": "Magic Mouse (USB‑C) - White Multi-Touch Surface",
+   "type": "Mouse",
+   "spec": null
+  },
+  "tech-apple-magic-trackpad-usbc-white-multi-touch-surface": {
+   "brand": "Apple",
+   "retailer": "apple",
+   "retailerSku": "MXK93AM/A",
+   "valueCents": 12900,
+   "costCents": 12900,
+   "units": 1,
+   "aspectMilli": 4000,
+   "tint": "#e1e3e5",
+   "product": "Magic Trackpad (USB‑C) - White Multi-Touch Surface",
+   "type": "Trackpad",
+   "spec": null
+  },
+  "tech-aqara-g100-indoor-camera": {
+   "brand": "Aqara",
+   "retailer": "apple",
+   "retailerSku": "HSBH2ZM/A",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 619,
+   "tint": "#070707",
+   "product": "G100 Indoor Camera",
+   "type": "Smart home",
+   "spec": null
+  },
+  "tech-backbone-one-mobile-gaming-controller-usb-c-2nd-generation": {
+   "brand": "Backbone",
+   "retailer": "apple",
+   "retailerSku": "HRDG2ZM/A",
+   "valueCents": 10000,
+   "costCents": 10000,
+   "units": 1,
+   "aspectMilli": 2540,
+   "tint": "#3a3c3f",
+   "product": "One Mobile Gaming Controller (USB-C) - 2nd Generation",
+   "type": "Controller",
+   "spec": null
+  },
   "tech-beats-360-over-ear-headphones": {
    "brand": "Beats",
    "retailer": "target",
@@ -381,6 +503,58 @@
    "type": "Headphones",
    "spec": null
   },
+  "tech-corsair-k65-plus-wireless-mechanical-gaming-keyboard-for-mac": {
+   "brand": "Corsair",
+   "retailer": "apple",
+   "retailerSku": "HRYZ2ZM/A",
+   "valueCents": 18000,
+   "costCents": 18000,
+   "units": 1,
+   "aspectMilli": 2254,
+   "tint": "#e2e3e6",
+   "product": "K65 Plus Wireless Mechanical Gaming Keyboard for Mac",
+   "type": "Keyboard",
+   "spec": null
+  },
+  "tech-corsair-m75-wireless-lightweight-rgb-gaming-mouse": {
+   "brand": "Corsair",
+   "retailer": "apple",
+   "retailerSku": "HRYT2ZM/A",
+   "valueCents": 13000,
+   "costCents": 13000,
+   "units": 1,
+   "aspectMilli": 498,
+   "tint": "#e3e3e1",
+   "product": "M75 Wireless Lightweight RGB Gaming Mouse",
+   "type": "Mouse",
+   "spec": null
+  },
+  "tech-elgato-stream-deck": {
+   "brand": "Elgato",
+   "retailer": "apple",
+   "retailerSku": "HSBM2ZM/A",
+   "valueCents": 15000,
+   "costCents": 15000,
+   "units": 1,
+   "aspectMilli": 1465,
+   "tint": "#242424",
+   "product": "Stream Deck",
+   "type": "Stream Deck",
+   "spec": null
+  },
+  "tech-elgato-stream-deck-pedal": {
+   "brand": "Elgato",
+   "retailer": "apple",
+   "retailerSku": "HSBL2ZM/A",
+   "valueCents": 9000,
+   "costCents": 9000,
+   "units": 1,
+   "aspectMilli": 2490,
+   "tint": "#4d4d4d",
+   "product": "Stream Deck Pedal",
+   "type": "Stream Deck",
+   "spec": null
+  },
   "tech-fitbit-fitbit-air-pokemon-sleep-edition": {
    "brand": "Fitbit",
    "retailer": "target",
@@ -418,6 +592,32 @@
    "tint": "#202320",
    "product": "Inspire 3 Activity Tracker",
    "type": "Wearable",
+   "spec": null
+  },
+  "tech-gamr-active-game-controller": {
+   "brand": "GAMR",
+   "retailer": "apple",
+   "retailerSku": "HSPK2ZM/A",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 947,
+   "tint": "#565656",
+   "product": "Active Game Controller",
+   "type": "Controller",
+   "spec": null
+  },
+  "tech-ge-cync-reveal-smart-a19-lights-4-pack": {
+   "brand": "GE",
+   "retailer": "apple",
+   "retailerSku": "HS8X2ZM/A",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 2302,
+   "tint": "#e5e7e8",
+   "product": "Cync Reveal Smart A19 Lights (4 Pack)",
+   "type": "Smart home",
    "spec": null
   },
   "tech-jbl-clip-5-portable-speaker": {
@@ -496,6 +696,45 @@
    "tint": "#3a3b3a",
    "product": "JBuds Mini Wireless Earbuds",
    "type": "Earbuds",
+   "spec": null
+  },
+  "tech-lg-indoor-cam-plugin": {
+   "brand": "LG",
+   "retailer": "apple",
+   "retailerSku": "HSN72ZM/A",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 791,
+   "tint": "#e7e5e6",
+   "product": "Indoor Cam Plug‑in",
+   "type": "Smart home",
+   "spec": null
+  },
+  "tech-logitech-mx-keys-mini-wireless-keyboard-us-english": {
+   "brand": "Logitech",
+   "retailer": "apple",
+   "retailerSku": "HSLU2ZM/A",
+   "valueCents": 10000,
+   "costCents": 10000,
+   "units": 1,
+   "aspectMilli": 2199,
+   "tint": "#3b3b3b",
+   "product": "MX Keys Mini Wireless Keyboard - US English",
+   "type": "Keyboard",
+   "spec": null
+  },
+  "tech-logitech-wave-keys-wireless-ergonomic-keyboard": {
+   "brand": "Logitech",
+   "retailer": "apple",
+   "retailerSku": "HS9B2ZM/A",
+   "valueCents": 7000,
+   "costCents": 7000,
+   "units": 1,
+   "aspectMilli": 1675,
+   "tint": "#c8caca",
+   "product": "Wave Keys Wireless Ergonomic Keyboard",
+   "type": "Keyboard",
    "spec": null
   },
   "tech-meta-adventurer-smart-glasses": {
@@ -679,6 +918,19 @@
    "product": "WH-CH530 Wireless Headphones",
    "type": "Headphones",
    "spec": null
+  },
+  "tech-twelve-south-airfly-pro-2-bluetooth-transmitter": {
+   "brand": "Twelve South",
+   "retailer": "apple",
+   "retailerSku": "HS4J2ZM/A",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 273,
+   "tint": "#e3e5e6",
+   "product": "Airfly Pro 2 Bluetooth Transmitter",
+   "type": "Audio",
+   "spec": null
   }
  },
  "pools": {
@@ -718,42 +970,18 @@
    "tech-meta-adventurer-smart-glasses",
    "tech-ray-ban-meta-wayfarer-smart-glasses-gen-2",
    "tech-ray-ban-meta-wayfarer-smart-glasses-gen-3",
-   "tech-sony-wh-1000xm6-noise-canceling-headphones"
+   "tech-sony-wh-1000xm6-noise-canceling-headphones",
+   "tech-apple-magic-keyboard-usbc-us-english",
+   "tech-apple-magic-mouse-usbc-white-multi-touch-surface",
+   "tech-aqara-g100-indoor-camera",
+   "tech-backbone-one-mobile-gaming-controller-usb-c-2nd-generation",
+   "tech-elgato-stream-deck-pedal",
+   "tech-ge-cync-reveal-smart-a19-lights-4-pack",
+   "tech-logitech-mx-keys-mini-wireless-keyboard-us-english",
+   "tech-logitech-wave-keys-wireless-ergonomic-keyboard",
+   "tech-twelve-south-airfly-pro-2-bluetooth-transmitter"
   ],
   "tech-jack": [
-   "tech-microsoft-xbox-wireless-controller",
-   "tech-ring-indoor-cam-2nd-gen",
-   "tech-blink-video-doorbell-system",
-   "tech-playstation-dualsense-wireless-controller-for-ps5",
-   "tech-amazon-echo-dot-5th-gen",
-   "tech-fitbit-inspire-3-activity-tracker",
-   "tech-amazon-echo-show-5-3rd-gen",
-   "tech-amazon-echo-spot-2024",
-   "tech-fitbit-fitbit-air-pokemon-sleep-edition",
-   "tech-beats-pill-wireless-speaker",
-   "tech-jbl-flip-7-portable-speaker",
-   "tech-fitbit-fitbit-edge-fitness-tracker",
-   "tech-amazon-kindle-paperwhite-2024",
-   "tech-playstation-dualsense-edge-wireless-controller",
-   "tech-nintendo-nintendo-switch-lite",
-   "tech-playstation-portal-remote-player",
-   "tech-beats-360-over-ear-headphones",
-   "tech-bose-quietcomfort-noise-cancelling-headphones",
-   "tech-ray-ban-meta-wayfarer-smart-glasses-gen-2",
-   "tech-meta-adventurer-smart-glasses",
-   "tech-ray-ban-meta-wayfarer-smart-glasses-gen-3",
-   "tech-sony-wh-1000xm6-noise-canceling-headphones",
-   "tech-apple-airpods-max-2",
-   "tech-apple-ipad-mini-a20-pro",
-   "tech-apple-ipad-air-m4",
-   "tech-apple-apple-watch-ultra-4",
-   "tech-apple-macbook-neo-512gb",
-   "tech-apple-iphone-17",
-   "tech-apple-mac-mini",
-   "tech-apple-iphone-air",
-   "tech-apple-macbook-air"
-  ],
-  "tech-king": [
    "tech-fitbit-inspire-3-activity-tracker",
    "tech-amazon-echo-show-5-3rd-gen",
    "tech-amazon-echo-spot-2024",
@@ -780,11 +1008,22 @@
    "tech-apple-mac-mini",
    "tech-apple-iphone-air",
    "tech-apple-macbook-air",
-   "tech-apple-imac",
-   "tech-apple-macbook-pro",
-   "tech-apple-mac-studio"
+   "tech-apple-airpods-5",
+   "tech-apple-airpods-pro-3",
+   "tech-apple-homepod-midnight",
+   "tech-apple-homepod-mini-2-red-red",
+   "tech-apple-magic-trackpad-usbc-white-multi-touch-surface",
+   "tech-backbone-one-mobile-gaming-controller-usb-c-2nd-generation",
+   "tech-corsair-k65-plus-wireless-mechanical-gaming-keyboard-for-mac",
+   "tech-corsair-m75-wireless-lightweight-rgb-gaming-mouse",
+   "tech-elgato-stream-deck",
+   "tech-gamr-active-game-controller",
+   "tech-lg-indoor-cam-plugin",
+   "tech-logitech-mx-keys-mini-wireless-keyboard-us-english"
   ],
-  "tech-ace": [
+  "tech-king": [
+   "tech-nintendo-nintendo-switch-lite",
+   "tech-playstation-portal-remote-player",
    "tech-beats-360-over-ear-headphones",
    "tech-bose-quietcomfort-noise-cancelling-headphones",
    "tech-ray-ban-meta-wayfarer-smart-glasses-gen-2",
@@ -792,6 +1031,21 @@
    "tech-ray-ban-meta-wayfarer-smart-glasses-gen-3",
    "tech-sony-wh-1000xm6-noise-canceling-headphones",
    "tech-apple-airpods-max-2",
+   "tech-apple-ipad-mini-a20-pro",
+   "tech-apple-ipad-air-m4",
+   "tech-apple-apple-watch-ultra-4",
+   "tech-apple-macbook-neo-512gb",
+   "tech-apple-iphone-17",
+   "tech-apple-mac-mini",
+   "tech-apple-iphone-air",
+   "tech-apple-macbook-air",
+   "tech-apple-imac",
+   "tech-apple-macbook-pro",
+   "tech-apple-mac-studio",
+   "tech-apple-airpods-pro-3",
+   "tech-apple-homepod-midnight"
+  ],
+  "tech-ace": [
    "tech-apple-ipad-mini-a20-pro",
    "tech-apple-ipad-air-m4",
    "tech-apple-apple-watch-ultra-4",

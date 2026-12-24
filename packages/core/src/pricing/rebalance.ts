@@ -446,7 +446,7 @@ async function rebalancePack(
   // Re-solve the odds on what's in the pack now.
   const pool = await loadActivePool(tx, packId);
   const priced = pool.every((p) => p.fmvCents !== null && p.fmvCents > 0n);
-  const solved = priced ? solveWeights(pool.map((p) => p.fmvCents!), pack) : null;
+  const solved = priced ? solveWeights(pool.map((p) => p.fmvCents!), pack, pack.classicShape) : null;
   let weightsChanged = 0;
   let statusAfter = pack.status;
   let afterRatio: number | null = beforeCheck.ratioBps;
@@ -456,7 +456,7 @@ async function rebalancePack(
     // Steady and Wild ride along with Classic. A level that can't reach its own target is
     // withdrawn (null weights: not offered) rather than pausing the whole pack.
     const values = pool.map((p) => p.fmvCents!);
-    const steady = solveVolatility(values, pack, 'steady');
+    const steady = solveVolatility(values, pack, 'steady', pack.classicShape);
     const wild = solveVolatility(values, pack, 'wild');
     const next = pool.map((p, i) => ({
       entryId: p.entryId,

@@ -79,15 +79,15 @@ describe("men's wallets", () => {
     expect(catalogProblems(catalog, categoryManifest(plugin))).toEqual([]);
   });
 
-  it('solves every pack at its payout target on every level; the Ace pays 85%', () => {
+  it('solves every pack at its payout target on every level', () => {
     const catalog = parseBagsCatalog(walletsJson);
-    expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 8750, 8500]); // King 87.5%: 2026-12-13 margin floor
+    expect(catalog.packs.map((p) => p.targetEvBps ?? 9000)).toEqual([9000, 9000, 8750, 8600]);
     for (const pack of catalog.packs) {
       const target = pack.targetEvBps ?? 9000;
       const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
       const values = catalog.pools[pack.pool]!.flatMap((c) => Array.from({ length: c.units }, () => c.valueCents));
       for (const level of VOLATILITIES) {
-        const solved = solveVolatility(values, band, level);
+        const solved = solveVolatility(values, band, level, pack.classicShape);
         expect(solved.ok, `${pack.slug} ${level}`).toBe(true);
         if (solved.ok) expect(Math.abs(solved.check.ratioBps - bandFor(band, level).targetEvBps), `${pack.slug} ${level}`).toBeLessThanOrEqual(2);
       }

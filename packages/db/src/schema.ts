@@ -652,6 +652,7 @@ export const packs = pgTable(
     priceCents: money('price_cents').notNull(),
     /** Expected value as a ratio of price, in basis points (9000 = 90%). */
     targetEvBps: integer('target_ev_bps').notNull(),
+    classicShape: text('classic_shape', { enum: ['standard', 'centered'] }).notNull().default('standard'),
     evBandLowBps: integer('ev_band_low_bps').notNull(),
     evBandHighBps: integer('ev_band_high_bps').notNull(),
     status: packStatus('status').notNull().default('draft'),
@@ -664,6 +665,7 @@ export const packs = pgTable(
     updatedAt: ts('updated_at').notNull().default(NOW_MS),
   },
   (t) => [
+    check('packs_classic_shape', sql`${t.classicShape} IN ('standard', 'centered')`),
     check('packs_price_positive', sql`${t.priceCents} > 0`),
     check(
       'packs_ev_band_valid',

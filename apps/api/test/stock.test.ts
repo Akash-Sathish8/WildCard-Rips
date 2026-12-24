@@ -47,6 +47,30 @@ describe('ops catalog:stock', () => {
     expect(out.at(-1)).toMatch(/^Stocked 0 pack\(s\); 4 already there\./);
   });
 
+  it('keeps the same Classic weights when a newly stocked pack is rebalanced', async () => {
+    const weights = async () => handle.db
+      .select({ id: schema.poolEntries.id, weight: schema.poolEntries.weight })
+      .from(schema.poolEntries)
+      .innerJoin(schema.packs, eq(schema.poolEntries.packId, schema.packs.id))
+      .where(inArray(schema.packs.slug, ['lego-deuce', 'lego-jack']))
+      .orderBy(schema.poolEntries.id);
+    const before = await weights();
+    expect(before.length).toBeGreaterThan(200);
+    await ops['rebalance']!([]);
+    expect(await weights()).toEqual(before);
+  });
+
+  it('changes shape independently of target, preserving it through a later EV edit', async () => {
+    const pack = async () => (await handle.db.select().from(schema.packs).where(eq(schema.packs.slug, 'lego-deuce')))[0]!;
+    expect((await pack()).classicShape).toBe('centered');
+    await ops['pack:ev']!(['lego-deuce', '89.4', '--shape=standard', 'Check rollback']);
+    expect(await pack()).toMatchObject({ classicShape: 'standard', status: 'active', targetEvBps: 8940 });
+    await ops['pack:ev']!(['lego-deuce', '89', 'Test target']);
+    expect(await pack()).toMatchObject({ classicShape: 'standard', status: 'active', targetEvBps: 8900 });
+    await ops['pack:ev']!(['lego-deuce', '89.4', '--shape=centered', 'Restore profile']);
+    expect(await pack()).toMatchObject({ classicShape: 'centered', status: 'active', targetEvBps: 8940 });
+  });
+
   it('catalog:photos moves items to a re-cut photo and leaves current ones alone', async () => {
     const [item] = await handle.db.select().from(schema.items).where(eq(schema.items.categoryId, 'lego')).limit(1);
     const old = 'https://img.example.com/bottles/dev/old.0000000000.webp';
@@ -129,8 +153,11 @@ describe('ops catalog:stock', () => {
     const dir = await mkdtemp((await import('node:os')).tmpdir() + '/keys-');
     await writeFile(`${dir}/keys.txt`, `# removed\n${b}\tnot what the supplier sells\n`);
     out.length = 0;
+    const matches = await handle.db.select({ packId: schema.poolEntries.packId }).from(schema.poolEntries)
+      .innerJoin(schema.items, eq(schema.items.id, schema.poolEntries.itemId))
+      .where(and(eq(schema.items.productKey, b!), eq(schema.poolEntries.status, 'active')));
     await ops['pool:remove']!(['--keys', `${dir}/keys.txt`, 'Not what the supplier sells']);
-    expect(out[0]).toMatch(/^1 products: \d+ pool entries removed from 1 packs\.$/);
+    expect(out[0]).toBe(`1 products: ${matches.length} pool entries removed from ${new Set(matches.map((r) => r.packId)).size} packs.`);
     expect(await active(b!)).toBe(0);
 
     out.length = 0;

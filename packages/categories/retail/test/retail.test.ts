@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bandFor, catalogProblems, categoryManifest, solveVolatility, VOLATILITIES } from '@rip/core';
+import { bandFor, catalogProblems, categoryManifest, SHIPPING_FEE_CENTS, solveVolatility, solveWeights, VOLATILITIES } from '@rip/core';
 import { runCategoryPluginContract } from '@rip/core/testing';
 import tech from '../data/tech.json' with { type: 'json' };
 import golf from '../data/golf.json' with { type: 'json' };
@@ -69,22 +69,63 @@ describe('retail categories', () => {
     expect(floor('golf-jack')).toBeGreaterThanOrEqual(6000n);
   });
 
-  it('solves every pack at its payout target on every level; the Aces pay 85%, some packs less after the margin floor', () => {
+  it('offers varied builds around the ticket price and covers the modeled fees at every level', () => {
+    const catalog = parseRetailCatalog(lego);
+    const products = Object.values(lego.products);
+    expect(new Set(products.map((p) => p.retailerSku)).size).toBe(products.length);
+    for (const pack of catalog.packs.slice(0, 2)) {
+      const rows = catalog.pools[pack.pool]!;
+      const price = Number(pack.priceCents);
+      const target = pack.targetEvBps!;
+      const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
+      const values = rows.map((r) => r.valueCents);
+      expect(rows.every((r) => r.units === 1 && !/key chain|baseplate/i.test(r.title))).toBe(true);
+      expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+      expect(Math.min(...values.map(Number))).toBeGreaterThanOrEqual(price / 2);
+      const shape = pack.classicShape;
+      for (const level of VOLATILITIES) {
+        const solved = solveVolatility(values, band, level, shape);
+        if (!solved.ok) throw new Error(pack.slug + ' ' + level);
+        const probs = solved.weights.map((w) => w / Number(solved.check.totalWeight));
+        if (level === 'classic') {
+          expect(solveWeights(values, band, shape)).toEqual(solved);
+          const chance = (matches: (value: number) => boolean) =>
+            probs.reduce((sum, p, i) => sum + (matches(Number(values[i])) ? p : 0), 0);
+          expect(chance((v) => v >= price * 0.8 && v <= price * 1.2)).toBeGreaterThan(0.60);
+          expect(chance((v) => v >= price * 2)).toBeGreaterThan(0.005);
+          expect(chance((v) => v >= price * 5)).toBeGreaterThan(0);
+          expect(Math.max(...probs)).toBeLessThan(0.05);
+          expect(probs.reduce((sum, p) => sum + p * p, 0)).toBeLessThan(0.03);
+        }
+        // One deposit per pack. Full retail, 7.5% supplier tax, LEGO US $6.95 through $34.99 (rounds to $35).
+        const net = price - 0.047 * 1.07 * price - 37;
+        const shipped = rows.reduce((sum, r, i) => {
+          const cost = Number(r.costCents ?? r.valueCents);
+          return sum + probs[i]! * (cost * 1.075 + (cost <= 3500 ? 695 : 0) - Number(SHIPPING_FEE_CENTS));
+        }, 0);
+        const sold = probs.reduce((sum, p, i) => sum + p * Number(values[i]), 0);
+        expect((net - Math.max(shipped, sold)) / price, pack.slug + ' ' + level).toBeGreaterThanOrEqual(0.04);
+      }
+    }
+  });
+
+  it('solves every pack at its payout target on every level; including the high-priced packs', () => {
     for (const json of [tech, golf, lego]) {
       const catalog = parseRetailCatalog(json);
       for (const pack of catalog.packs) {
         const target = pack.targetEvBps ?? 9000;
         const band = { priceCents: pack.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
         const values = catalog.pools[pack.pool]!.flatMap((c) => Array.from({ length: c.units }, () => c.valueCents));
+        const shape = pack.classicShape;
         for (const level of VOLATILITIES) {
-          const solved = solveVolatility(values, band, level);
+          const solved = solveVolatility(values, band, level, shape);
           expect(solved.ok, `${pack.slug} ${level}`).toBe(true);
           if (solved.ok) expect(Math.abs(solved.check.ratioBps - bandFor(band, level).targetEvBps), `${pack.slug} ${level}`).toBeLessThanOrEqual(2);
         }
       }
     }
     // 2026-12-13 margin floor (docs/decisions.md): >=4% after fees even if every winner ships.
-    const targets = { tech: [9000, 8900, 8600, 8500], golf: [8700, 8800, 8600, 8500], lego: [8950, 9000, 8800, 8500] };
+    const targets = { tech: [9000, 8900, 8620, 8500], golf: [8580, 8870, 8620, 8500], lego: [8940, 9030, 8800, 8560] };
     for (const [name, json] of Object.entries({ tech, golf, lego })) {
       expect(parseRetailCatalog(json).packs.map((p) => p.targetEvBps ?? 9000), name).toEqual(targets[name as keyof typeof targets]);
     }

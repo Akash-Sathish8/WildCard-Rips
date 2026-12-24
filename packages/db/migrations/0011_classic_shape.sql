@@ -1,0 +1,2 @@
+ALTER TABLE "packs" ADD COLUMN "classic_shape" text DEFAULT 'standard' NOT NULL;--> statement-breakpoint
+ALTER TABLE "packs" ADD CONSTRAINT "packs_classic_shape" CHECK ("packs"."classic_shape" IN ('standard', 'centered'));

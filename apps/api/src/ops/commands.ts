@@ -94,7 +94,7 @@
  *   pack:pause <slug> <reason...>             stop sales of one pack (never lifted automatically)
  *   pack:activate <slug>                      put a paused or draft pack on sale (its odds must be in band)
  *   pack:price <slug> <usd> <reason...>       change a pack's price, re-solve its odds
- *   pack:ev <slug> <percent> <reason...>      change a pack's payout target (band ±5 points), re-solve its odds
+ *   pack:ev <slug> <percent> [--shape=standard|centered] <reason...>      change a pack's payout target (band ±5 points), re-solve its odds
  *
  *   db:verify                                 recompute the ledger's invariants from every entry
  *
@@ -1009,12 +1009,14 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'pack:ev'(args) {
-      need(args, 3, 'pack:ev <slug> <percent> <reason...>  (payout target, band ±5 points; then re-solves its odds)');
+      need(args, 3, 'pack:ev <slug> <percent> [--shape=standard|centered] <reason...>  (payout target, band ±5 points; then re-solves its odds)');
       const [p] = await db.select({ id: schema.packs.id }).from(schema.packs).where(eq(schema.packs.slug, args[0]!));
       if (!p) throw new Error(`No pack ${args[0]}`);
       const pct = Number(args[1]);
       if (!Number.isFinite(pct)) throw new Error(`"${args[1]}" is not a percent`);
-      const pack = await setPackEvTarget(ctx, await adminActor(), p.id, Math.round(pct * 100), args.slice(2).join(' '));
+      const shape = args[2]?.startsWith('--shape=') ? args[2].slice(8) : undefined;
+      if (shape !== undefined && shape !== 'standard' && shape !== 'centered') throw new Error('Use --shape=standard or --shape=centered');
+      const pack = await setPackEvTarget(ctx, await adminActor(), p.id, Math.round(pct * 100), args.slice(shape ? 3 : 2).join(' '), shape);
       const report = await repriceAndRebalance(ctx, await adminActor(), { feed: null, packIds: [p.id] });
       io.out(summarize(report).text);
       const [after] = await db.select({ status: schema.packs.status, pausedReason: schema.packs.pausedReason }).from(schema.packs).where(eq(schema.packs.id, p.id));

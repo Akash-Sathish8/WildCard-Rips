@@ -1,7 +1,7 @@
 /**
  * Stock every installed category's catalog packs that the database doesn't have yet: intake each
  * pool's units (cost from docs/catalog-prices.csv, photos from docs/bottle-images.json), solve the
- * odds to 90% EV inside an 85-95% band, create the pack and put it on sale. A pack whose slug
+ * odds to the configured target inside its band, create the pack and put it on sale. A pack whose slug
  * already exists is skipped, so it is safe to run again after adding a category or a pack.
  *
  * Used by the seed (`pnpm db:seed`) and, in production, by `ops catalog:stock`. Run one at a time:
@@ -135,11 +135,11 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
       const target = spec.targetEvBps ?? 9000;
       const band = { priceCents: spec.priceCents, targetEvBps: target, evBandLowBps: target - 500, evBandHighBps: target + 500 };
       const values = units.map((u) => u.fmv);
-      const solved = solveWeights(values, band);
+      const solved = solveWeights(values, band, spec.classicShape);
       if (!solved.ok) throw new Error(`pack ${spec.slug}: its pool can't reach ${target / 100}% EV (${solved.reason})`);
       const weights = solved.weights;
       // Steady and Wild odds; a level that can't reach its target is left unsolved (not offered).
-      const steady = solveVolatility(values, band, 'steady');
+      const steady = solveVolatility(values, band, 'steady', spec.classicShape);
       const wild = solveVolatility(values, band, 'wild');
       const pack = await createPack(ctx, actor, {
         slug: spec.slug,
@@ -150,6 +150,7 @@ export async function stockCatalogPacks(ctx: CoreContext, actor: Actor, opts: St
         shelf: spec.shelf,
         priceCents: spec.priceCents,
         targetEvBps: band.targetEvBps,
+        classicShape: spec.classicShape ?? 'standard',
         evBandLowBps: band.evBandLowBps,
         evBandHighBps: band.evBandHighBps,
       });

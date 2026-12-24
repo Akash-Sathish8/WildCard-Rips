@@ -1,3 +1,4 @@
+import type { ClassicShape } from '../packs/volatility';
 import type { Cents } from '../money';
 import { SHELF_ID_RE } from './manifest';
 import type { CategoryManifest } from './plugin';
@@ -22,6 +23,7 @@ export interface CatalogPackSpec {
   /** One of the category manifest's shelf ids, or '' for a one-shelf category. */
   shelf: string;
   priceCents: Cents;
+  classicShape?: ClassicShape;
   /** Key into `pools`. */
   pool: string;
   description: string;

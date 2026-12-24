@@ -1,6 +1,6 @@
 # Packs people want to keep: all 28 packs
 
-**2026-12-23. On branch `feat/collector-packs`. Nothing here is live.** The goal is more pulls worth
+**2026-12-23. Approved by Akash on 2026-12-24**, including the 90% Aces and rarer big hits. The goal is more pulls worth
 keeping: ordinary pulls near the pack price, fewer repeats, and real (rarer) chase items.
 
 ## What changes
@@ -14,7 +14,7 @@ keeping: ordinary pulls near the pack price, fewer repeats, and real (rarer) cha
   hits its payout target. Wild keeps its old formula. It is a setting on the pack
   (`packs.classic_shape`), so a pack already on sale keeps its odds until ops change it.
 - **Payout targets** move with the costs. The three Aces that rise from 85% to 90% (both fragrance
-  Aces, makeup) reverse the 2026-12-11 "Aces pay 85%" decision and need Akash's yes.
+  Aces, makeup) reverse the 2026-12-11 "Aces pay 85%" decision (approved 2026-12-24).
 - **The pack page** lets players search, filter near price, open an item, see its exact odds and
   save it (in the browser only).
 
@@ -110,12 +110,14 @@ All sold back and all shipped both stay above 4% on every pack and level, which 
 floor. The worst mix does not: it drops to about 2.5% on the fragrance Aces. Support, disputes and
 returns are not counted.
 
-## Before any of it goes live
+## Going live
 
-1. Akash approves the odds, and the 90% Aces.
-2. License or replace the photos. Every added photo is a development placeholder.
-3. Recheck stock and checkout price for the 184 additions.
-4. Rehearse restock, prune and `pack:ev <slug> <pct> --shape=centered` on a copy of the database.
+1. Done 2026-12-24: Akash approved the odds and the 90% Aces.
+2. Photos: all 1,783 products have one served. They are unlicensed placeholders; Akash's plan is to replace
+   every one with our own 3D render before launch.
+3. Recheck stock and price for the 184 additions (the evening store check reads them once this is on main).
+4. Done 2026-12-24: restock, prune and `pack:ev <slug> <pct> --shape=centered` rehearsed on a copy of the
+   production database for all 28 packs, and undone and redone on lego-deuce. Odds matched the table above.
 5. Deploy, then change one pack at a time, lego-deuce first. Check its published odds and a proof
    replay, then `ops db:verify`. To undo: `--shape=standard` with the old target.
 6. Judge it on items kept or shipped, complaints, refunds and margin, not on packs opened per

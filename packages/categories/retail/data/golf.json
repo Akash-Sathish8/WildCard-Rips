@@ -1706,8 +1706,8 @@
    "valueCents": 169500,
    "costCents": 169500,
    "units": 1,
-   "aspectMilli": 1031,
-   "tint": "#3d3a3f",
+   "aspectMilli": 1021,
+   "tint": "#252327",
    "product": "ST MAX Launch Monitor",
    "type": "Launch monitor",
    "spec": null

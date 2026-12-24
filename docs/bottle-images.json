@@ -3468,7 +3468,7 @@
   },
   "golf-skytrak-st-max-launch-monitor": {
    "source": "apps/ios/Rip/Resources/BottlesDev/golf-skytrak-st-max-launch-monitor.webp",
-   "path": "dev/golf-skytrak-st-max-launch-monitor.0e4180e9f2.webp",
+   "path": "dev/golf-skytrak-st-max-launch-monitor.05ce9ce539.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "golf-skytrak-st-pro-launch-monitor": {
@@ -8258,7 +8258,7 @@
   },
   "tech-apple-airpods-5": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-airpods-5.webp",
-   "path": "dev/tech-apple-airpods-5.2cc368283e.webp",
+   "path": "dev/tech-apple-airpods-5.3de364903c.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-apple-airpods-max-2": {
@@ -8268,7 +8268,7 @@
   },
   "tech-apple-airpods-pro-3": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-airpods-pro-3.webp",
-   "path": "dev/tech-apple-airpods-pro-3.6809999a11.webp",
+   "path": "dev/tech-apple-airpods-pro-3.604c0810a2.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-apple-airtag-2nd-generation": {
@@ -8288,12 +8288,12 @@
   },
   "tech-apple-homepod-midnight": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-homepod-midnight.webp",
-   "path": "dev/tech-apple-homepod-midnight.ea423969d2.webp",
+   "path": "dev/tech-apple-homepod-midnight.54cb4e4650.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-apple-homepod-mini-2-red-red": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-homepod-mini-2-red-red.webp",
-   "path": "dev/tech-apple-homepod-mini-2-red-red.323cfd818d.webp",
+   "path": "dev/tech-apple-homepod-mini-2-red-red.547ea885ff.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-apple-imac": {
@@ -8346,24 +8346,29 @@
    "path": "dev/tech-apple-macbook-pro.ccbc596e2b.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
+  "tech-apple-magic-keyboard-usbc-us-english": {
+   "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-magic-keyboard-usbc-us-english.webp",
+   "path": "dev/tech-apple-magic-keyboard-usbc-us-english.1dba75e86e.webp",
+   "credit": "Placeholder image, not licensed. Replace before launch."
+  },
   "tech-apple-magic-mouse-usbc-white-multi-touch-surface": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-magic-mouse-usbc-white-multi-touch-surface.webp",
-   "path": "dev/tech-apple-magic-mouse-usbc-white-multi-touch-surface.bfbed26160.webp",
+   "path": "dev/tech-apple-magic-mouse-usbc-white-multi-touch-surface.8d55eb5e98.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-apple-magic-trackpad-usbc-white-multi-touch-surface": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-apple-magic-trackpad-usbc-white-multi-touch-surface.webp",
-   "path": "dev/tech-apple-magic-trackpad-usbc-white-multi-touch-surface.654839e19d.webp",
+   "path": "dev/tech-apple-magic-trackpad-usbc-white-multi-touch-surface.e579d84aac.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-aqara-g100-indoor-camera": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-aqara-g100-indoor-camera.webp",
-   "path": "dev/tech-aqara-g100-indoor-camera.9094fdb343.webp",
+   "path": "dev/tech-aqara-g100-indoor-camera.9c120aa5f8.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-backbone-one-mobile-gaming-controller-usb-c-2nd-generation": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-backbone-one-mobile-gaming-controller-usb-c-2nd-generation.webp",
-   "path": "dev/tech-backbone-one-mobile-gaming-controller-usb-c-2nd-generation.ec1fc0fd36.webp",
+   "path": "dev/tech-backbone-one-mobile-gaming-controller-usb-c-2nd-generation.ce42878ada.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-beats-360-over-ear-headphones": {
@@ -8393,22 +8398,22 @@
   },
   "tech-corsair-k65-plus-wireless-mechanical-gaming-keyboard-for-mac": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-corsair-k65-plus-wireless-mechanical-gaming-keyboard-for-mac.webp",
-   "path": "dev/tech-corsair-k65-plus-wireless-mechanical-gaming-keyboard-for-mac.38fb3c828d.webp",
+   "path": "dev/tech-corsair-k65-plus-wireless-mechanical-gaming-keyboard-for-mac.a05d85932c.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-corsair-m75-wireless-lightweight-rgb-gaming-mouse": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-corsair-m75-wireless-lightweight-rgb-gaming-mouse.webp",
-   "path": "dev/tech-corsair-m75-wireless-lightweight-rgb-gaming-mouse.26ed71003b.webp",
+   "path": "dev/tech-corsair-m75-wireless-lightweight-rgb-gaming-mouse.c4c0658694.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-elgato-stream-deck": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-elgato-stream-deck.webp",
-   "path": "dev/tech-elgato-stream-deck.91f37d5888.webp",
+   "path": "dev/tech-elgato-stream-deck.6c9ec8ab93.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-elgato-stream-deck-pedal": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-elgato-stream-deck-pedal.webp",
-   "path": "dev/tech-elgato-stream-deck-pedal.28aaac40f1.webp",
+   "path": "dev/tech-elgato-stream-deck-pedal.f177684db3.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-fitbit-fitbit-air-pokemon-sleep-edition": {
@@ -8428,12 +8433,12 @@
   },
   "tech-gamr-active-game-controller": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-gamr-active-game-controller.webp",
-   "path": "dev/tech-gamr-active-game-controller.11f262e162.webp",
+   "path": "dev/tech-gamr-active-game-controller.56c3b23ed8.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-ge-cync-reveal-smart-a19-lights-4-pack": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-ge-cync-reveal-smart-a19-lights-4-pack.webp",
-   "path": "dev/tech-ge-cync-reveal-smart-a19-lights-4-pack.b18595fcd2.webp",
+   "path": "dev/tech-ge-cync-reveal-smart-a19-lights-4-pack.cd47a2d5b1.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-jbl-clip-5-portable-speaker": {
@@ -8468,17 +8473,17 @@
   },
   "tech-lg-indoor-cam-plugin": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-lg-indoor-cam-plugin.webp",
-   "path": "dev/tech-lg-indoor-cam-plugin.333f2f13f1.webp",
+   "path": "dev/tech-lg-indoor-cam-plugin.fcf1f6d376.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-logitech-mx-keys-mini-wireless-keyboard-us-english": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-logitech-mx-keys-mini-wireless-keyboard-us-english.webp",
-   "path": "dev/tech-logitech-mx-keys-mini-wireless-keyboard-us-english.9c2eb763ab.webp",
+   "path": "dev/tech-logitech-mx-keys-mini-wireless-keyboard-us-english.9642e99f7a.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-logitech-wave-keys-wireless-ergonomic-keyboard": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-logitech-wave-keys-wireless-ergonomic-keyboard.webp",
-   "path": "dev/tech-logitech-wave-keys-wireless-ergonomic-keyboard.d655a7bc52.webp",
+   "path": "dev/tech-logitech-wave-keys-wireless-ergonomic-keyboard.d33be429d1.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "tech-meta-adventurer-smart-glasses": {
@@ -8553,7 +8558,7 @@
   },
   "tech-twelve-south-airfly-pro-2-bluetooth-transmitter": {
    "source": "apps/ios/Rip/Resources/BottlesDev/tech-twelve-south-airfly-pro-2-bluetooth-transmitter.webp",
-   "path": "dev/tech-twelve-south-airfly-pro-2-bluetooth-transmitter.e6191f406a.webp",
+   "path": "dev/tech-twelve-south-airfly-pro-2-bluetooth-transmitter.8d7a65f287.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "thomas-kosmala-no-4-apres-l-amour-edp-240": {
@@ -9093,7 +9098,7 @@
   },
   "wallets-ekster-cardholder-pro-midnight-blue": {
    "source": "apps/ios/Rip/Resources/BottlesDev/wallets-ekster-cardholder-pro-midnight-blue.webp",
-   "path": "dev/wallets-ekster-cardholder-pro-midnight-blue.9d4a437cd4.webp",
+   "path": "dev/wallets-ekster-cardholder-pro-midnight-blue.9ab525a83a.webp",
    "credit": "Placeholder image, not licensed. Replace before launch."
   },
   "wallets-ekster-wallet-pro-black": {

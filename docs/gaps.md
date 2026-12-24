@@ -7,8 +7,10 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Centered pack odds, 2026-12-23
 
-- [ ] [All 28 packs](designs/pack-quality.md): on `feat/collector-packs`, **not live**. Needs Akash's yes on
-  the odds (and 90% Aces), photo licences, a stock and price recheck, and a rehearsal on a database copy.
+- [ ] [All 28 packs](designs/pack-quality.md): approved by Akash and rehearsed on a database copy, 2026-12-24.
+  Being rolled out pack by pack.
+- [ ] Replace every product photo with our own 3D render before launch (Akash, 2026-12-24). Today's 1,783 are
+  unlicensed placeholders.
 - [ ] Thin pools: the $15 fragrance packs (one item is about a third of pulls), makeup-ace, tech-ace,
   golf-ace, lego-ace and tech-king need more products. Repricing enforces payout only, not this mix.
 - [ ] The iPhone app doesn't build in Xcode 27 as is: Swift 6 isolation errors in its `Shape` types, and

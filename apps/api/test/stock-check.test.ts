@@ -5,6 +5,7 @@ import { parseFeedCsv } from '@rip/core';
 import {
   buildFeed,
   feedCsv,
+  readEkster,
   readLd,
   readNordstrom,
   readPga,
@@ -20,6 +21,16 @@ import {
 const ld = (offers: unknown, sku?: string) => JSON.stringify({ '@context': 'https://schema.org', '@type': 'Product', name: 'x', sku, offers });
 
 describe('page readers', () => {
+  it('requires the selected Ekster colour and a USD offer', () => {
+    const variant = (id: string, priceCurrency = 'USD') => ({
+      offers: { url: `https://www.ekster.com/products/wallet?variant=${id}`, priceCurrency, price: '69.00', availability: 'https://schema.org/OutOfStock' },
+    });
+    const page = [JSON.stringify({ hasVariant: [variant('1', 'CAD'), variant('2')] })];
+    expect(readEkster(page, 'wallet:2')).toEqual({ status: 'ok', regularCents: 6900, currentCents: 6900, inStock: false });
+    expect(readEkster(page, 'wallet:1').status).toBe('error');
+    expect(readEkster(page, 'wallet:3').status).toBe('error');
+  });
+
   it('reads a JSON-LD offer (Ulta, LEGO) and its stock', () => {
     const ulta = ld({ '@type': 'Offer', availability: 'https://schema.org/InStock', price: '22.00', priceCurrency: 'USD' }, '2551413');
     expect(readLd([ulta], '2551413')).toEqual({ status: 'ok', regularCents: 2200, currentCents: 2200, inStock: true });

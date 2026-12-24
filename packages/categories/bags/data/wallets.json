@@ -9,7 +9,9 @@
    "shelf": "him",
    "price": 75,
    "pool": "wallets-deuce",
-   "description": "Bellroy, Coach and Tumi, with luxury card cases to chase."
+   "description": "Bellroy, Coach and Tumi, with luxury card cases to chase.",
+   "classicShape": "centered",
+   "ev": 90
   },
   {
    "slug": "wallets-jack",
@@ -18,7 +20,9 @@
    "shelf": "him",
    "price": 150,
    "pool": "wallets-jack",
-   "description": "Coach, Tumi and Montblanc."
+   "description": "Coach, Tumi and Montblanc.",
+   "classicShape": "centered",
+   "ev": 90
   },
   {
    "slug": "wallets-king",
@@ -28,7 +32,8 @@
    "price": 300,
    "pool": "wallets-king",
    "description": "Burberry, Ferragamo and Montblanc.",
-   "ev": 87.5
+   "ev": 87.5,
+   "classicShape": "centered"
   },
   {
    "slug": "wallets-ace",
@@ -38,7 +43,8 @@
    "price": 600,
    "pool": "wallets-ace",
    "description": "Bottega, Tom Ford and Brunello Cucinelli.",
-   "ev": 85
+   "ev": 86,
+   "classicShape": "centered"
   }
  ],
  "products": {
@@ -546,6 +552,62 @@
    "size": null,
    "color": "BLACK OVER BROWN"
   },
+  "wallets-ekster-cardholder-classic-black": {
+   "brand": "Ekster",
+   "retailer": "ekster",
+   "retailerSku": "ekster-cardholder:40782461501503",
+   "valueCents": 5900,
+   "costCents": 5900,
+   "units": 1,
+   "aspectMilli": 419,
+   "tint": "#353536",
+   "model": "Cardholder",
+   "style": "wallet",
+   "size": null,
+   "color": "Classic Black"
+  },
+  "wallets-ekster-cardholder-pro-for-magsafe-transformative-teal": {
+   "brand": "Ekster",
+   "retailer": "ekster",
+   "retailerSku": "cardholder-pro-magsafe:43002055131199",
+   "valueCents": 8900,
+   "costCents": 8900,
+   "units": 1,
+   "aspectMilli": 416,
+   "tint": "#1d2526",
+   "model": "Cardholder Pro for MagSafe",
+   "style": "wallet",
+   "size": null,
+   "color": "Transformative Teal"
+  },
+  "wallets-ekster-cardholder-pro-midnight-blue": {
+   "brand": "Ekster",
+   "retailer": "ekster",
+   "retailerSku": "ekster-cardholder-pro:41066485874751",
+   "valueCents": 7900,
+   "costCents": 7900,
+   "units": 1,
+   "aspectMilli": 709,
+   "tint": "#232427",
+   "model": "Cardholder Pro",
+   "style": "wallet",
+   "size": null,
+   "color": "Midnight Blue"
+  },
+  "wallets-ekster-wallet-pro-black": {
+   "brand": "Ekster",
+   "retailer": "ekster",
+   "retailerSku": "ekster-wallet-pro:43783309131839",
+   "valueCents": 8900,
+   "costCents": 8900,
+   "units": 1,
+   "aspectMilli": 472,
+   "tint": "#222222",
+   "model": "Wallet Pro",
+   "style": "wallet",
+   "size": null,
+   "color": "Black"
+  },
   "wallets-ekster-wallet-pro-slim-smart-wallet-green": {
    "brand": "Ekster",
    "retailer": "nordstrom",
@@ -559,6 +621,20 @@
    "style": "wallet",
    "size": null,
    "color": "Green"
+  },
+  "wallets-ekster-wallet-tan": {
+   "brand": "Ekster",
+   "retailer": "ekster",
+   "retailerSku": "ekster-wallet:41568912441407",
+   "valueCents": 6900,
+   "costCents": 6900,
+   "units": 1,
+   "aspectMilli": 428,
+   "tint": "#703a10",
+   "model": "Wallet",
+   "style": "wallet",
+   "size": null,
+   "color": "Tan"
   },
   "wallets-ezra-arthur-no-6-classic-bifold-wallet-black": {
    "brand": "Ezra Arthur",
@@ -784,20 +860,6 @@
    "size": null,
    "color": "Tan"
   },
-  "wallets-m-clip-tightwad-money-clip-silver-steel": {
-   "brand": "M-Clip",
-   "retailer": "nordstrom",
-   "retailerSku": "4292379",
-   "valueCents": 3500,
-   "costCents": 3500,
-   "units": 1,
-   "aspectMilli": 1416,
-   "tint": "#c7cacb",
-   "model": "Tightwad Money Clip",
-   "style": "card-case",
-   "size": null,
-   "color": "SILVER STEEL"
-  },
   "wallets-magnanni-leather-card-case-cuero": {
    "brand": "Magnanni",
    "retailer": "nordstrom",
@@ -965,20 +1027,6 @@
    "style": "wallet",
    "size": null,
    "color": "Cognac"
-  },
-  "wallets-theodore-leather-men-s-leather-wallet-black": {
-   "brand": "Theodore Leather",
-   "retailer": "nordstrom",
-   "retailerSku": "9214512",
-   "valueCents": 3500,
-   "costCents": 3500,
-   "units": 1,
-   "aspectMilli": 691,
-   "tint": "#282528",
-   "model": "Men's Leather Wallet",
-   "style": "wallet",
-   "size": null,
-   "color": "Black"
   },
   "wallets-thom-browne-leather-card-holder-black": {
    "brand": "Thom Browne",
@@ -1207,8 +1255,6 @@
  },
  "pools": {
   "wallets-deuce": [
-   "wallets-theodore-leather-men-s-leather-wallet-black",
-   "wallets-m-clip-tightwad-money-clip-silver-steel",
    "wallets-johnston-murphy-rhodes-weekend-leather-card-case-tan",
    "wallets-cos-leather-cardholder-espresso",
    "wallets-bugatti-murray-leather-wallet-black-and-tan",
@@ -1256,16 +1302,21 @@
    "wallets-montblanc-meisterstuck-leather-wallet-6cc-black",
    "wallets-christian-louboutin-coolcard-leather-wallet-red-black",
    "wallets-tom-ford-t-line-classic-croc-embossed-card-holder-caramel",
-   "wallets-ferragamo-revival-leather-billfold-black"
+   "wallets-ferragamo-revival-leather-billfold-black",
+   "wallets-bellroy-leather-rfid-card-case-black",
+   "wallets-bosca-leather-money-clip-black",
+   "wallets-boss-northon-leather-card-case-dark-brown",
+   "wallets-ekster-cardholder-classic-black",
+   "wallets-ekster-cardholder-pro-for-magsafe-transformative-teal",
+   "wallets-ekster-cardholder-pro-midnight-blue",
+   "wallets-ekster-wallet-pro-black",
+   "wallets-ekster-wallet-tan",
+   "wallets-bosca-old-leather-front-pocket-wallet-amber",
+   "wallets-boss-northon-bifold-wallet-dark-brown",
+   "wallets-herschel-supply-co-hank-rfid-bifold-wallet-black-tonal",
+   "wallets-tusk-amsterdam-compact-billfold-wallet-black"
   ],
   "wallets-jack": [
-   "wallets-cos-leather-cardholder-espresso",
-   "wallets-herschel-supply-co-hank-rfid-bifold-wallet-black-tonal",
-   "wallets-bosca-leather-money-clip-black",
-   "wallets-johnston-murphy-rhodes-leather-wallet-tan",
-   "wallets-bed-stu-chuck-wallet-naked-leather",
-   "wallets-bellroy-leather-rfid-card-case-black",
-   "wallets-barbour-small-colwell-rfid-leather-bifold-wallet-brown",
    "wallets-korchmar-knox-slim-leather-wallet-tan",
    "wallets-barbour-colwell-leather-bifold-wallet-brown",
    "wallets-bosca-leather-card-case-black",
@@ -1276,7 +1327,6 @@
    "wallets-vince-nappa-card-holder-black",
    "wallets-secrid-slimwallet-original-black-brown",
    "wallets-secrid-slimwallet-vintage-cognac",
-   "wallets-ekster-wallet-pro-slim-smart-wallet-green",
    "wallets-porsche-design-classic-wallet-6-cc-coin-black",
    "wallets-magnanni-leather-card-case-cuero",
    "wallets-bosca-id-flap-leather-wallet-black",
@@ -1308,24 +1358,15 @@
    "wallets-tom-ford-t-line-soft-grain-leather-money-clip-wallet-black",
    "wallets-amiri-python-embossed-bifold-wallet-brown",
    "wallets-tom-ford-lizard-embossed-t-line-classic-bifold-wallet-ruby-red",
-   "wallets-bottega-veneta-intrecciato-leather-bifold-wallet-black-silver"
+   "wallets-bottega-veneta-intrecciato-leather-bifold-wallet-black-silver",
+   "wallets-allen-edmonds-slim-pebbled-leather-bifold-wallet-black",
+   "wallets-double-rl-logo-debossed-leather-card-case-black-over-brown",
+   "wallets-frye-logan-leather-billfold-wallet-cognac",
+   "wallets-hugo-new-crosstown-leather-bifold-wallet-black",
+   "wallets-troubadour-everything-wallet-black",
+   "wallets-tumi-delta-id-lock-l-fold-id-wallet-black"
   ],
   "wallets-king": [
-   "wallets-bosca-old-leather-front-pocket-wallet-amber",
-   "wallets-barbour-colwell-leather-bifold-wallet-brown",
-   "wallets-bosca-leather-card-case-black",
-   "wallets-bellroy-slim-sleeve-wallet-java",
-   "wallets-boss-icon-leather-card-case-black",
-   "wallets-bellroy-hide-seek-wallet-sienna",
-   "wallets-coach-signature-embossed-leather-card-case-black",
-   "wallets-porsche-design-classic-wallet-billfold-3-cc-black",
-   "wallets-vince-nappa-card-holder-black",
-   "wallets-tusk-amsterdam-compact-billfold-wallet-black",
-   "wallets-secrid-slimwallet-vintage-cognac",
-   "wallets-boss-northon-bifold-wallet-dark-brown",
-   "wallets-troubadour-everything-wallet-black",
-   "wallets-porsche-design-classic-wallet-6-cc-coin-black",
-   "wallets-magnanni-leather-card-case-cuero",
    "wallets-bosca-id-flap-leather-wallet-black",
    "wallets-tumi-delta-id-lock-l-fold-id-wallet-black",
    "wallets-frye-logan-leather-billfold-wallet-cognac",
@@ -1357,7 +1398,13 @@
    "wallets-amiri-python-embossed-bifold-wallet-brown",
    "wallets-tom-ford-lizard-embossed-t-line-classic-bifold-wallet-ruby-red",
    "wallets-bottega-veneta-intrecciato-leather-bifold-wallet-black-silver",
-   "wallets-bottega-veneta-intrecciato-piccolo-leather-bifold-wallet-deep-sea"
+   "wallets-bottega-veneta-intrecciato-piccolo-leather-bifold-wallet-deep-sea",
+   "wallets-balenciaga-cash-leather-card-holder-light-grey",
+   "wallets-burberry-city-check-card-case-iron-grey-red",
+   "wallets-ferragamo-gancini-leather-card-case-nero",
+   "wallets-givenchy-leather-card-case-black",
+   "wallets-thom-browne-leather-card-holder-black",
+   "wallets-versace-croc-embossed-leather-card-case-black-gold"
   ],
   "wallets-ace": [
    "wallets-givenchy-antigona-stamped-padded-card-holder-black",

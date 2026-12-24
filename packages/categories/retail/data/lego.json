@@ -9,8 +9,9 @@
    "shelf": "vault",
    "price": 25,
    "pool": "lego-deuce",
-   "description": "Key chains and small sets, with Icons to chase.",
-   "ev": 89.5
+   "description": "Botanicals, cars and mini builds, up to Icons.",
+   "ev": 89.4,
+   "classicShape": "centered"
   },
   {
    "slug": "lego-jack",
@@ -19,7 +20,9 @@
    "shelf": "vault",
    "price": 75,
    "pool": "lego-jack",
-   "description": "Ideas, Technic and Star Wars sets."
+   "description": "Star Wars, Technic, Botanicals and racing helmets.",
+   "ev": 90.3,
+   "classicShape": "centered"
   },
   {
    "slug": "lego-king",
@@ -29,7 +32,8 @@
    "price": 250,
    "pool": "lego-king",
    "description": "Big Icons and Technic cars, up to the Death Star.",
-   "ev": 88
+   "ev": 88,
+   "classicShape": "centered"
   },
   {
    "slug": "lego-ace",
@@ -39,10 +43,24 @@
    "price": 750,
    "pool": "lego-ace",
    "description": "Rivendell, Titanic, the Falcon and the Death Star.",
-   "ev": 85
+   "ev": 85.6,
+   "classicShape": "centered"
   }
  ],
  "products": {
+  "lego-lego-1966-ford-gt40-mkii-race-car": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "42223",
+   "valueCents": 7500,
+   "costCents": 7500,
+   "units": 1,
+   "aspectMilli": 2270,
+   "tint": "#202225",
+   "product": "1966 Ford GT40 MKII Race Car",
+   "type": "Technic",
+   "spec": "Set 42223"
+  },
   "lego-lego-2-fast-2-furious-nissan-skyline-gt-r-r34-car": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -55,6 +73,19 @@
    "product": "2 Fast 2 Furious Nissan Skyline GT-R (R34) Car",
    "type": "Technic",
    "spec": "Set 42210"
+  },
+  "lego-lego-alien-with-pizza-planet-rocket-ride": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "43307",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 775,
+   "tint": "#e3e2df",
+   "product": "Alien with Pizza Planet Rocket Ride",
+   "type": "Disney",
+   "spec": "Set 43307"
   },
   "lego-lego-anzellan-starship": {
    "brand": "LEGO",
@@ -82,18 +113,57 @@
    "type": "Technic",
    "spec": "Set 42240"
   },
-  "lego-lego-batman-key-chain": {
+  "lego-lego-at-at": {
    "brand": "LEGO",
    "retailer": "lego",
-   "retailerSku": "854235",
-   "valueCents": 600,
-   "costCents": 600,
+   "retailerSku": "75440",
+   "valueCents": 6500,
+   "costCents": 6500,
    "units": 1,
-   "aspectMilli": 447,
-   "tint": "#090a0b",
-   "product": "Batman Key Chain",
-   "type": "DC",
-   "spec": "Set 854235"
+   "aspectMilli": 916,
+   "tint": "#838383",
+   "product": "AT-AT",
+   "type": "Star Wars",
+   "spec": "Set 75440"
+  },
+  "lego-lego-at-st-walker": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75417",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 936,
+   "tint": "#525354",
+   "product": "AT-ST Walker",
+   "type": "Star Wars",
+   "spec": "Set 75417"
+  },
+  "lego-lego-ayrton-senna-helmet": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "43024",
+   "valueCents": 9000,
+   "costCents": 9000,
+   "units": 1,
+   "aspectMilli": 683,
+   "tint": "#05090c",
+   "product": "Ayrton Senna Helmet",
+   "type": "LEGO Editions",
+   "spec": "Set 43024"
+  },
+  "lego-lego-back-to-the-future-time-machine": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "10300",
+   "valueCents": 20000,
+   "costCents": 20000,
+   "units": 1,
+   "aspectMilli": 1092,
+   "tint": "#242126",
+   "product": "Back to the Future Time Machine",
+   "type": "Creator Expert",
+   "spec": "Set 10300"
   },
   "lego-lego-batman-returns-batmobile": {
    "brand": "LEGO",
@@ -134,6 +204,45 @@
    "type": "Star Wars",
    "spec": "Set 75428"
   },
+  "lego-lego-bb-8-astromech-droid": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75452",
+   "valueCents": 9000,
+   "costCents": 9000,
+   "units": 1,
+   "aspectMilli": 1164,
+   "tint": "#3a3a39",
+   "product": "BB-8 Astromech Droid",
+   "type": "Star Wars",
+   "spec": "Set 75452"
+  },
+  "lego-lego-beach-fun-with-lilo-stitch": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "43280",
+   "valueCents": 2000,
+   "costCents": 2000,
+   "units": 1,
+   "aspectMilli": 1592,
+   "tint": "#07b5ce",
+   "product": "Beach Fun with Lilo & Stitch",
+   "type": "Disney",
+   "spec": "Set 43280"
+  },
+  "lego-lego-bmw-m3-e30": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "77263",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 2612,
+   "tint": "#202325",
+   "product": "BMW M3 (E30)",
+   "type": "Speed Champions",
+   "spec": "Set 77263"
+  },
   "lego-lego-boba-fett": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -146,6 +255,45 @@
    "product": "Boba Fett",
    "type": "Star Wars",
    "spec": "Set 75455"
+  },
+  "lego-lego-bonsai-tree": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "10281",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 1413,
+   "tint": "#67280f",
+   "product": "Bonsai Tree",
+   "type": "LEGO Icons",
+   "spec": "Set 10281"
+  },
+  "lego-lego-bookstore-book-nook": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "11379",
+   "valueCents": 15000,
+   "costCents": 15000,
+   "units": 1,
+   "aspectMilli": 1557,
+   "tint": "#252221",
+   "product": "Bookstore: Book Nook",
+   "type": "LEGO Icons",
+   "spec": "Set 11379"
+  },
+  "lego-lego-bouquet-of-roses": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "10328",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 994,
+   "tint": "#830906",
+   "product": "Bouquet of Roses",
+   "type": "Botanicals",
+   "spec": "Set 10328"
   },
   "lego-lego-buddy-the-elf": {
    "brand": "LEGO",
@@ -186,6 +334,32 @@
    "type": "City",
    "spec": "Set 60506"
   },
+  "lego-lego-colorful-lantern": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40873",
+   "valueCents": 2000,
+   "costCents": 2000,
+   "units": 1,
+   "aspectMilli": 466,
+   "tint": "#fa8406",
+   "product": "Colorful Lantern",
+   "type": "LEGO",
+   "spec": "Set 40873"
+  },
+  "lego-lego-cosmos-flowers": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "11514",
+   "valueCents": 1500,
+   "costCents": 1500,
+   "units": 1,
+   "aspectMilli": 697,
+   "tint": "#eceae6",
+   "product": "Cosmos Flowers",
+   "type": "Botanicals",
+   "spec": "Set 11514"
+  },
   "lego-lego-cozy-plants": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -199,6 +373,19 @@
    "type": "Botanicals",
    "spec": "Set 10371"
   },
+  "lego-lego-cristiano-ronaldo-soccer-legend": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "43016",
+   "valueCents": 8000,
+   "costCents": 8000,
+   "units": 1,
+   "aspectMilli": 866,
+   "tint": "#080907",
+   "product": "Cristiano Ronaldo – Soccer Legend",
+   "type": "LEGO Editions",
+   "spec": "Set 43016"
+  },
   "lego-lego-custom-garage-ford-mustang-gt-car": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -211,6 +398,32 @@
    "product": "Custom Garage Ford Mustang GT Car",
    "type": "Technic",
    "spec": "Set 42236"
+  },
+  "lego-lego-daisies": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "11508",
+   "valueCents": 1500,
+   "costCents": 1500,
+   "units": 1,
+   "aspectMilli": 1975,
+   "tint": "#e5e4e2",
+   "product": "Daisies",
+   "type": "Botanicals",
+   "spec": "Set 11508"
+  },
+  "lego-lego-darth-maul-mech": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75411",
+   "valueCents": 1800,
+   "costCents": 1800,
+   "units": 1,
+   "aspectMilli": 1111,
+   "tint": "#242323",
+   "product": "Darth Maul Mech",
+   "type": "Star Wars",
+   "spec": "Set 75411"
   },
   "lego-lego-death-star": {
    "brand": "LEGO",
@@ -264,6 +477,19 @@
    "type": "Ideas",
    "spec": "Set 21357"
   },
+  "lego-lego-dorry-vs-brogy-giants-of-little-garden": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75644",
+   "valueCents": 8000,
+   "costCents": 8000,
+   "units": 1,
+   "aspectMilli": 1319,
+   "tint": "#6b3b27",
+   "product": "Dorry vs. Brogy – Giants of Little Garden",
+   "type": "One Piece",
+   "spec": "Set 75644"
+  },
   "lego-lego-douglas-dc-3-pan-am-airliner": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -303,6 +529,19 @@
    "type": "Icons",
    "spec": "Set 11390"
   },
+  "lego-lego-ducati-desmo450-mx-factory-motorcycle": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "42238",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 1475,
+   "tint": "#232223",
+   "product": "Ducati Desmo450 MX Factory Motorcycle",
+   "type": "Technic",
+   "spec": "Set 42238"
+  },
   "lego-lego-e-t-the-extra-terrestrial": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -341,6 +580,19 @@
    "product": "Erlang's Celestial Mech",
    "type": "Monkie Kid",
    "spec": "Set 80065"
+  },
+  "lego-lego-eve-walle": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40619",
+   "valueCents": 2000,
+   "costCents": 2000,
+   "units": 1,
+   "aspectMilli": 1279,
+   "tint": "#e5e5e5",
+   "product": "EVE & WALL•E",
+   "type": "BrickHeadz",
+   "spec": "Set 40619"
   },
   "lego-lego-evoker-village-attack": {
    "brand": "LEGO",
@@ -394,6 +646,19 @@
    "type": "Technic",
    "spec": "Set 42231"
   },
+  "lego-lego-ferrari-499p": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "77261",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 2723,
+   "tint": "#232323",
+   "product": "Ferrari 499P",
+   "type": "Speed Champions",
+   "spec": "Set 77261"
+  },
   "lego-lego-ferrari-sf-24-f1-car": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -419,6 +684,19 @@
    "product": "Festive Gingerbread House",
    "type": "Other",
    "spec": "Set 40809"
+  },
+  "lego-lego-fierce-shark-with-a-treasure-chest": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "31381",
+   "valueCents": 3500,
+   "costCents": 3500,
+   "units": 1,
+   "aspectMilli": 1067,
+   "tint": "#6c6e6f",
+   "product": "Fierce Shark with a Treasure Chest",
+   "type": "Creator 3-in-1",
+   "spec": "Set 31381"
   },
   "lego-lego-fifa-world-cup-official-trophy": {
    "brand": "LEGO",
@@ -459,6 +737,19 @@
    "type": "Ninjago",
    "spec": "Set 71858"
   },
+  "lego-lego-fries-food-truck": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "60488",
+   "valueCents": 2000,
+   "costCents": 2000,
+   "units": 1,
+   "aspectMilli": 1379,
+   "tint": "#0b0b0c",
+   "product": "Fries Food Truck",
+   "type": "City",
+   "spec": "Set 60488"
+  },
   "lego-lego-garp-s-marine-battleship": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -498,31 +789,57 @@
    "type": "Icons",
    "spec": "Set 11384"
   },
-  "lego-lego-green-baseplate": {
+  "lego-lego-green-bugatti-chiron-pur-sport-hypercar": {
    "brand": "LEGO",
    "retailer": "lego",
-   "retailerSku": "11023",
-   "valueCents": 800,
-   "costCents": 800,
+   "retailerSku": "42241",
+   "valueCents": 6500,
+   "costCents": 6500,
    "units": 1,
-   "aspectMilli": 1899,
-   "tint": "#0b9429",
-   "product": "Green Baseplate",
-   "type": "Classic",
-   "spec": "Set 11023"
+   "aspectMilli": 2510,
+   "tint": "#080a08",
+   "product": "Green Bugatti Chiron Pur Sport Hypercar",
+   "type": "Technic",
+   "spec": "Set 42241"
   },
-  "lego-lego-grogu-key-chain": {
+  "lego-lego-gremlins-gizmo-and-stripe-figures": {
    "brand": "LEGO",
    "retailer": "lego",
-   "retailerSku": "854187",
-   "valueCents": 600,
-   "costCents": 600,
+   "retailerSku": "40919",
+   "valueCents": 2500,
+   "costCents": 2500,
    "units": 1,
-   "aspectMilli": 353,
-   "tint": "#272929",
-   "product": "Grogu Key Chain",
+   "aspectMilli": 1808,
+   "tint": "#063e1f",
+   "product": "Gremlins Gizmo and Stripe Figures",
+   "type": "BrickHeadz",
+   "spec": "Set 40919"
+  },
+  "lego-lego-grogu-s-homestead": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75443",
+   "valueCents": 2000,
+   "costCents": 2000,
+   "units": 1,
+   "aspectMilli": 2602,
+   "tint": "#6d9473",
+   "product": "Grogu's Homestead",
    "type": "Star Wars",
-   "spec": "Set 854187"
+   "spec": "Set 75443"
+  },
+  "lego-lego-grogu-with-hover-pram": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75403",
+   "valueCents": 10000,
+   "costCents": 10000,
+   "units": 1,
+   "aspectMilli": 1221,
+   "tint": "#e2e2e1",
+   "product": "Grogu with Hover Pram",
+   "type": "Star Wars",
+   "spec": "Set 75403"
   },
   "lego-lego-gustav-klimt-the-kiss": {
    "brand": "LEGO",
@@ -537,18 +854,44 @@
    "type": "Art",
    "spec": "Set 31221"
   },
-  "lego-lego-harry-potter-key-chain": {
+  "lego-lego-happy-plants": {
    "brand": "LEGO",
    "retailer": "lego",
-   "retailerSku": "854114",
-   "valueCents": 600,
-   "costCents": 600,
+   "retailerSku": "10349",
+   "valueCents": 2300,
+   "costCents": 2300,
    "units": 1,
-   "aspectMilli": 305,
-   "tint": "#263f52",
-   "product": "Harry Potter Key Chain",
-   "type": "Harry Potter",
-   "spec": "Set 854114"
+   "aspectMilli": 1260,
+   "tint": "#fee66d",
+   "product": "Happy Plants",
+   "type": "Botanicals",
+   "spec": "Set 10349"
+  },
+  "lego-lego-heart-ornament": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40638",
+   "valueCents": 1300,
+   "costCents": 1300,
+   "units": 1,
+   "aspectMilli": 1017,
+   "tint": "#e5549a",
+   "product": "Heart Ornament",
+   "type": "Other",
+   "spec": "Set 40638"
+  },
+  "lego-lego-hibiscus": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "10372",
+   "valueCents": 7000,
+   "costCents": 7000,
+   "units": 1,
+   "aspectMilli": 702,
+   "tint": "#043458",
+   "product": "Hibiscus",
+   "type": "Botanicals",
+   "spec": "Set 10372"
   },
   "lego-lego-hogwarts-castle": {
    "brand": "LEGO",
@@ -706,6 +1049,19 @@
    "type": "Art",
    "spec": "Set 31218"
   },
+  "lego-lego-joy-sadness-anxiety": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40749",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 1899,
+   "tint": "#222224",
+   "product": "Joy, Sadness & Anxiety",
+   "type": "BrickHeadz",
+   "spec": "Set 40749"
+  },
   "lego-lego-jurassic-park-jeep-wrangler": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -718,6 +1074,32 @@
    "product": "Jurassic Park Jeep Wrangler",
    "type": "Jurassic World",
    "spec": "Set 77984"
+  },
+  "lego-lego-k-2so-security-droid": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75434",
+   "valueCents": 9000,
+   "costCents": 9000,
+   "units": 1,
+   "aspectMilli": 792,
+   "tint": "#242525",
+   "product": "K-2SO Security Droid",
+   "type": "Star Wars",
+   "spec": "Set 75434"
+  },
+  "lego-lego-ken-block-s-65-ford-mustang-hoonicorn-v1": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "77262",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 2645,
+   "tint": "#232323",
+   "product": "Ken Block's '65 Ford Mustang Hoonicorn V1",
+   "type": "Speed Champions",
+   "spec": "Set 77262"
   },
   "lego-lego-knockturn-alley-wizarding-shops": {
    "brand": "LEGO",
@@ -745,44 +1127,70 @@
    "type": "Technic",
    "spec": "Set 42232"
   },
-  "lego-lego-lego-gold-2x4-stud-key-chain": {
+  "lego-lego-lilo-stitch-angel": {
    "brand": "LEGO",
    "retailer": "lego",
-   "retailerSku": "850808",
-   "valueCents": 600,
-   "costCents": 600,
+   "retailerSku": "40922",
+   "valueCents": 1300,
+   "costCents": 1300,
    "units": 1,
-   "aspectMilli": 284,
-   "tint": "#9c9a9a",
-   "product": "LEGO Gold 2x4 Stud Key Chain",
-   "type": "Other",
-   "spec": "Set 850808"
+   "aspectMilli": 631,
+   "tint": "#fd9fdf",
+   "product": "Lilo & Stitch: Angel",
+   "type": "BrickHeadz",
+   "spec": "Set 40922"
   },
-  "lego-lego-lego-gold-minifigure-key-chain": {
+  "lego-lego-lionel-messi-soccer-highlights": {
    "brand": "LEGO",
    "retailer": "lego",
-   "retailerSku": "850807",
-   "valueCents": 600,
-   "costCents": 600,
+   "retailerSku": "43011",
+   "valueCents": 3000,
+   "costCents": 3000,
    "units": 1,
-   "aspectMilli": 262,
-   "tint": "#9c9b9e",
-   "product": "LEGO Gold Minifigure Key Chain",
-   "type": "Other",
-   "spec": "Set 850807"
+   "aspectMilli": 1481,
+   "tint": "#f3ece6",
+   "product": "Lionel Messi – Soccer Highlights",
+   "type": "LEGO Editions",
+   "spec": "Set 43011"
   },
-  "lego-lego-lego-red-brick-key-chain": {
+  "lego-lego-lionel-messi-soccer-legend": {
    "brand": "LEGO",
    "retailer": "lego",
-   "retailerSku": "850154",
-   "valueCents": 600,
-   "costCents": 600,
+   "retailerSku": "43015",
+   "valueCents": 8000,
+   "costCents": 8000,
    "units": 1,
-   "aspectMilli": 309,
-   "tint": "#db5951",
-   "product": "LEGO Red Brick Key Chain",
+   "aspectMilli": 749,
+   "tint": "#232423",
+   "product": "Lionel Messi – Soccer Legend",
+   "type": "LEGO Editions",
+   "spec": "Set 43015"
+  },
+  "lego-lego-lucky-cat": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40813",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 992,
+   "tint": "#e9e4e0",
+   "product": "Lucky Cat",
    "type": "Other",
-   "spec": "Set 850154"
+   "spec": "Set 40813"
+  },
+  "lego-lego-luna-lovegood-thestral-figures": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40802",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 1823,
+   "tint": "#202122",
+   "product": "Luna Lovegood & Thestral Figures",
+   "type": "Harry Potter",
+   "spec": "Set 40802"
   },
   "lego-lego-main-street-u-s-a": {
    "brand": "LEGO",
@@ -810,6 +1218,19 @@
    "type": "Super Mario",
    "spec": "Set 72050"
   },
+  "lego-lego-mars-mission-science-kit": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "45202",
+   "valueCents": 10000,
+   "costCents": 10000,
+   "units": 1,
+   "aspectMilli": 2192,
+   "tint": "#06274c",
+   "product": "Mars Mission Science Kit",
+   "type": "LEGO Education",
+   "spec": "Set 45202"
+  },
   "lego-lego-mayor-manor": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -822,6 +1243,19 @@
    "product": "Mayor Manor",
    "type": "Icons",
    "spec": "Set 11383"
+  },
+  "lego-lego-mclaren-mastercard-f1-team-oscar-piastri-helmet": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "43017",
+   "valueCents": 9000,
+   "costCents": 9000,
+   "units": 1,
+   "aspectMilli": 632,
+   "tint": "#080808",
+   "product": "McLaren Mastercard F1 Team Oscar Piastri Helmet",
+   "type": "LEGO Editions",
+   "spec": "Set 43017"
   },
   "lego-lego-mclaren-mcl39-f1-car": {
    "brand": "LEGO",
@@ -849,18 +1283,18 @@
    "type": "Technic",
    "spec": "Set 42172"
   },
-  "lego-lego-miles-morales-key-chain": {
+  "lego-lego-mclaren-w1": {
    "brand": "LEGO",
    "retailer": "lego",
-   "retailerSku": "854153",
-   "valueCents": 600,
-   "costCents": 600,
+   "retailerSku": "77257",
+   "valueCents": 2800,
+   "costCents": 2800,
    "units": 1,
-   "aspectMilli": 277,
-   "tint": "#242526",
-   "product": "Miles Morales Key Chain",
-   "type": "Spider-Man",
-   "spec": "Set 854153"
+   "aspectMilli": 2795,
+   "tint": "#222223",
+   "product": "McLaren W1",
+   "type": "Speed Champions",
+   "spec": "Set 77257"
   },
   "lego-lego-millennium-falcon": {
    "brand": "LEGO",
@@ -875,6 +1309,32 @@
    "type": "Star Wars",
    "spec": "Set 75192"
   },
+  "lego-lego-mineral-collection": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "21362",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 1445,
+   "tint": "#6c250a",
+   "product": "Mineral Collection",
+   "type": "Ideas",
+   "spec": "Set 21362"
+  },
+  "lego-lego-mini-disney-castle": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40478",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 783,
+   "tint": "#212224",
+   "product": "Mini Disney Castle",
+   "type": "Disney",
+   "spec": "Set 40478"
+  },
   "lego-lego-mosasaurus-dinosaur-boat-attack": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -888,6 +1348,19 @@
    "type": "Jurassic World",
    "spec": "Set 77983"
   },
+  "lego-lego-mountain-bike-adventure-van": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "60512",
+   "valueCents": 2000,
+   "costCents": 2000,
+   "units": 1,
+   "aspectMilli": 2294,
+   "tint": "#212122",
+   "product": "Mountain Bike Adventure Van",
+   "type": "City",
+   "spec": "Set 60512"
+  },
   "lego-lego-munchlax": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -900,6 +1373,32 @@
    "product": "Munchlax",
    "type": "Pokémon",
    "spec": "Set 72150"
+  },
+  "lego-lego-music-decor-piano-with-cat": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "31392",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 1067,
+   "tint": "#b3cfc6",
+   "product": "Music Decor Piano with Cat",
+   "type": "Creator 3-in-1",
+   "spec": "Set 31392"
+  },
+  "lego-lego-nasa-artemis-space-launch-system-rocket": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "42221",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 287,
+   "tint": "#242324",
+   "product": "NASA Artemis Space Launch System Rocket",
+   "type": "Technic",
+   "spec": "Set 42221"
   },
   "lego-lego-nevermore-academy": {
    "brand": "LEGO",
@@ -926,6 +1425,19 @@
    "product": "New York City – The Big Apple",
    "type": "Architecture",
    "spec": "Set 21066"
+  },
+  "lego-lego-new-york-postcard": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40519",
+   "valueCents": 1500,
+   "costCents": 1500,
+   "units": 1,
+   "aspectMilli": 1226,
+   "tint": "#e8cc9d",
+   "product": "New York Postcard",
+   "type": "Other",
+   "spec": "Set 40519"
   },
   "lego-lego-nike-air-force-1-x-lego-set": {
    "brand": "LEGO",
@@ -1018,6 +1530,19 @@
    "type": "Editions",
    "spec": "Set 43031"
   },
+  "lego-lego-olivia-rodrigo-s-flower-bouquet": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "11507",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 839,
+   "tint": "#836ab5",
+   "product": "Olivia Rodrigo's Flower Bouquet",
+   "type": "Botanicals",
+   "spec": "Set 11507"
+  },
   "lego-lego-orange-cat": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1083,6 +1608,19 @@
    "type": "Other",
    "spec": "Set 72306"
   },
+  "lego-lego-police-car-and-muscle-car-chase": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "60415",
+   "valueCents": 2000,
+   "costCents": 2000,
+   "units": 1,
+   "aspectMilli": 3153,
+   "tint": "#393c3b",
+   "product": "Police Car and Muscle Car Chase",
+   "type": "City",
+   "spec": "Set 60415"
+  },
   "lego-lego-porsche-911-gt3-r-rexy-ao-racing-car": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1095,6 +1633,19 @@
    "product": "Porsche 911 GT3 R REXY AO Racing Car",
    "type": "Technic",
    "spec": "Set 42224"
+  },
+  "lego-lego-pretty-pink-flower-bouquet": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "10342",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 984,
+   "tint": "#b20754",
+   "product": "Pretty Pink Flower Bouquet",
+   "type": "Botanicals",
+   "spec": "Set 10342"
   },
   "lego-lego-r2-d2": {
    "brand": "LEGO",
@@ -1122,6 +1673,19 @@
    "type": "Fortnite",
    "spec": "Set 77082"
   },
+  "lego-lego-retro-gaming-console": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "31380",
+   "valueCents": 2000,
+   "costCents": 2000,
+   "units": 1,
+   "aspectMilli": 1250,
+   "tint": "#012a51",
+   "product": "Retro Gaming Console",
+   "type": "Creator 3-in-1",
+   "spec": "Set 31380"
+  },
   "lego-lego-s-h-i-e-l-d-helicarrier": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1134,19 +1698,6 @@
    "product": "S.H.I.E.L.D. Helicarrier",
    "type": "Marvel",
    "spec": "Set 76354"
-  },
-  "lego-lego-salt-and-pepper-set": {
-   "brand": "LEGO",
-   "retailer": "lego",
-   "retailerSku": "850705",
-   "valueCents": 700,
-   "costCents": 700,
-   "units": 1,
-   "aspectMilli": 767,
-   "tint": "#282628",
-   "product": "Salt and Pepper Set",
-   "type": "Other",
-   "spec": "Set 850705"
   },
   "lego-lego-santa-s-holiday-countdown": {
    "brand": "LEGO",
@@ -1174,6 +1725,32 @@
    "type": "Other",
    "spec": "Set 40866"
   },
+  "lego-lego-scuderia-ferrari-hp-charles-leclerc-helmet": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "43014",
+   "valueCents": 9000,
+   "costCents": 9000,
+   "units": 1,
+   "aspectMilli": 625,
+   "tint": "#090a0a",
+   "product": "Scuderia Ferrari HP Charles Leclerc Helmet",
+   "type": "LEGO Editions",
+   "spec": "Set 43014"
+  },
+  "lego-lego-scuderia-ferrari-hp-lewis-hamilton-helmet": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "43022",
+   "valueCents": 9000,
+   "costCents": 9000,
+   "units": 1,
+   "aspectMilli": 629,
+   "tint": "#fccd04",
+   "product": "Scuderia Ferrari HP Lewis Hamilton Helmet",
+   "type": "LEGO Editions",
+   "spec": "Set 43022"
+  },
   "lego-lego-shelby-cobra-427-s-c": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1186,6 +1763,45 @@
    "product": "Shelby Cobra 427 S/C",
    "type": "Icons",
    "spec": "Set 10357"
+  },
+  "lego-lego-shopping-street": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "11371",
+   "valueCents": 25000,
+   "costCents": 25000,
+   "units": 1,
+   "aspectMilli": 683,
+   "tint": "#545653",
+   "product": "Shopping Street",
+   "type": "LEGO Icons",
+   "spec": "Set 11371"
+  },
+  "lego-lego-shrek-donkey-gingy-figures": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40923",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 1939,
+   "tint": "#202123",
+   "product": "Shrek, Donkey & Gingy Figures",
+   "type": "BrickHeadz",
+   "spec": "Set 40923"
+  },
+  "lego-lego-siege-of-mandalore-battle-pack": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75449",
+   "valueCents": 2300,
+   "costCents": 2300,
+   "units": 1,
+   "aspectMilli": 1899,
+   "tint": "#212120",
+   "product": "Siege of Mandalore Battle Pack",
+   "type": "Star Wars",
+   "spec": "Set 75449"
   },
   "lego-lego-smart-play-charizard-vs-jolteon-ultimate-battle": {
    "brand": "LEGO",
@@ -1225,19 +1841,6 @@
    "product": "SMART Play: Luke's Red Five X-Wing",
    "type": "Star Wars",
    "spec": "Set 75423"
-  },
-  "lego-lego-sonic-the-hedgehog-key-chain": {
-   "brand": "LEGO",
-   "retailer": "lego",
-   "retailerSku": "854239",
-   "valueCents": 600,
-   "costCents": 600,
-   "units": 1,
-   "aspectMilli": 267,
-   "tint": "#242426",
-   "product": "Sonic the Hedgehog Key Chain",
-   "type": "Sonic the Hedgehog",
-   "spec": "Set 854239"
   },
   "lego-lego-sorcerer-s-stone-collectors-edition": {
    "brand": "LEGO",
@@ -1304,6 +1907,19 @@
    "type": "Icons",
    "spec": "Set 11386"
   },
+  "lego-lego-spongebob-squarepants-figure": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40858",
+   "valueCents": 1300,
+   "costCents": 1300,
+   "units": 1,
+   "aspectMilli": 825,
+   "tint": "#fbe56b",
+   "product": "SpongeBob SquarePants Figure",
+   "type": "BrickHeadz",
+   "spec": "Set 40858"
+  },
   "lego-lego-star-trek-u-s-s-enterprise-ncc-1701-bridge": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1330,19 +1946,6 @@
    "type": "Icons",
    "spec": "Set 10356"
   },
-  "lego-lego-stormtrooper-key-chain": {
-   "brand": "LEGO",
-   "retailer": "lego",
-   "retailerSku": "853946",
-   "valueCents": 600,
-   "costCents": 600,
-   "units": 1,
-   "aspectMilli": 266,
-   "tint": "#9e9d9c",
-   "product": "Stormtrooper Key Chain",
-   "type": "Star Wars",
-   "spec": "Set 853946"
-  },
   "lego-lego-stranger-things-the-creel-house": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1355,6 +1958,45 @@
    "product": "Stranger Things: The Creel House",
    "type": "Icons",
    "spec": "Set 11370"
+  },
+  "lego-lego-sulley-mike-and-boo-figures": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40861",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 1834,
+   "tint": "#0d0f0f",
+   "product": "Sulley, Mike and Boo Figures",
+   "type": "BrickHeadz",
+   "spec": "Set 40861"
+  },
+  "lego-lego-sunflowers": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40524",
+   "valueCents": 1500,
+   "costCents": 1500,
+   "units": 1,
+   "aspectMilli": 749,
+   "tint": "#fbb205",
+   "product": "Sunflowers",
+   "type": "Other",
+   "spec": "Set 40524"
+  },
+  "lego-lego-teenage-mutant-ninja-turtles-figures": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40878",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 2238,
+   "tint": "#232423",
+   "product": "Teenage Mutant Ninja Turtles Figures",
+   "type": "BrickHeadz",
+   "spec": "Set 40878"
   },
   "lego-lego-the-baratie-floating-restaurant": {
    "brand": "LEGO",
@@ -1381,6 +2023,19 @@
    "product": "The Fantastic Four H.E.R.B.I.E.",
    "type": "Marvel",
    "spec": "Set 76339"
+  },
+  "lego-lego-the-fast-and-the-furious-toyota-supra-mk4": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "77260",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 2530,
+   "tint": "#e46d03",
+   "product": "The Fast and The Furious Toyota Supra MK4",
+   "type": "Speed Champions",
+   "spec": "Set 77260"
   },
   "lego-lego-the-going-merry-pirate-ship": {
    "brand": "LEGO",
@@ -1512,6 +2167,19 @@
    "type": "Ninjago",
    "spec": "Set 71861"
   },
+  "lego-lego-the-razor-crest": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75447",
+   "valueCents": 15000,
+   "costCents": 15000,
+   "units": 1,
+   "aspectMilli": 1675,
+   "tint": "#9a9b9c",
+   "product": "The Razor Crest",
+   "type": "Star Wars",
+   "spec": "Set 75447"
+  },
   "lego-lego-the-simpsons-krusty-burger": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1538,6 +2206,19 @@
    "type": "Ideas",
    "spec": "Set 21369"
   },
+  "lego-lego-time-machine-from-back-to-the-future": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "77256",
+   "valueCents": 2800,
+   "costCents": 2800,
+   "units": 1,
+   "aspectMilli": 1391,
+   "tint": "#515252",
+   "product": "Time Machine from Back to the Future",
+   "type": "Speed Champions",
+   "spec": "Set 77256"
+  },
   "lego-lego-tintin-moon-rocket": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1551,6 +2232,19 @@
    "type": "Ideas",
    "spec": "Set 21367"
   },
+  "lego-lego-tiny-plants": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "10329",
+   "valueCents": 5000,
+   "costCents": 5000,
+   "units": 1,
+   "aspectMilli": 1465,
+   "tint": "#af4e11",
+   "product": "Tiny Plants",
+   "type": "Botanicals",
+   "spec": "Set 10329"
+  },
   "lego-lego-titanic": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1563,6 +2257,19 @@
    "product": "Titanic",
    "type": "Icons",
    "spec": "Set 10294"
+  },
+  "lego-lego-tomatohead": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "77079",
+   "valueCents": 1800,
+   "costCents": 1800,
+   "units": 1,
+   "aspectMilli": 971,
+   "tint": "#e4020d",
+   "product": "Tomatohead",
+   "type": "LEGO Fortnite",
+   "spec": "Set 77079"
   },
   "lego-lego-tony-tony-chopper": {
    "brand": "LEGO",
@@ -1590,6 +2297,19 @@
    "type": "Architecture",
    "spec": "Set 21067"
   },
+  "lego-lego-toy-story": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40860",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 2783,
+   "tint": "#1f1f1f",
+   "product": "Toy Story",
+   "type": "BrickHeadz",
+   "spec": "Set 40860"
+  },
   "lego-lego-toy-story-slinky-dog-bookends": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1615,6 +2335,19 @@
    "product": "Traditional Chess Set",
    "type": "Other",
    "spec": "Set 40719"
+  },
+  "lego-lego-tropical-aquarium": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "10366",
+   "valueCents": 48000,
+   "costCents": 48000,
+   "units": 1,
+   "aspectMilli": 1385,
+   "tint": "#212022",
+   "product": "Tropical Aquarium",
+   "type": "LEGO Icons",
+   "spec": "Set 10366"
   },
   "lego-lego-tuxedo-cat": {
    "brand": "LEGO",
@@ -1707,6 +2440,71 @@
    "type": "Ideas",
    "spec": "Set 21333"
   },
+  "lego-lego-water-lilies": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "11511",
+   "valueCents": 3000,
+   "costCents": 3000,
+   "units": 1,
+   "aspectMilli": 885,
+   "tint": "#e3e6e5",
+   "product": "Water Lilies",
+   "type": "Botanicals",
+   "spec": "Set 11511"
+  },
+  "lego-lego-wild-animals-panda-family": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "31165",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 1022,
+   "tint": "#212024",
+   "product": "Wild Animals: Panda Family",
+   "type": "Creator 3-in-1",
+   "spec": "Set 31165"
+  },
+  "lego-lego-wild-animals-pink-flamingo": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "31170",
+   "valueCents": 2500,
+   "costCents": 2500,
+   "units": 1,
+   "aspectMilli": 592,
+   "tint": "#f96870",
+   "product": "Wild Animals: Pink Flamingo",
+   "type": "Creator 3-in-1",
+   "spec": "Set 31170"
+  },
+  "lego-lego-wild-animals-tropical-toucan": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "31173",
+   "valueCents": 1800,
+   "costCents": 1800,
+   "units": 1,
+   "aspectMilli": 1368,
+   "tint": "#252425",
+   "product": "Wild Animals: Tropical Toucan",
+   "type": "Creator 3-in-1",
+   "spec": "Set 31173"
+  },
+  "lego-lego-wildflower-bouquet": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "10313",
+   "valueCents": 6000,
+   "costCents": 6000,
+   "units": 1,
+   "aspectMilli": 1021,
+   "tint": "#04250b",
+   "product": "Wildflower Bouquet",
+   "type": "Botanicals",
+   "spec": "Set 10313"
+  },
   "lego-lego-winnie-the-pooh": {
    "brand": "LEGO",
    "retailer": "lego",
@@ -1719,21 +2517,62 @@
    "product": "Winnie the Pooh",
    "type": "Disney",
    "spec": "Set 43300"
+  },
+  "lego-lego-x-1-ninja-charger-15th-anniversary": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "71867",
+   "valueCents": 9000,
+   "costCents": 9000,
+   "units": 1,
+   "aspectMilli": 1628,
+   "tint": "#232324",
+   "product": "X-1 Ninja Charger 15th Anniversary",
+   "type": "NINJAGO",
+   "spec": "Set 71867"
+  },
+  "lego-lego-yellow-taxi": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "60487",
+   "valueCents": 1500,
+   "costCents": 1500,
+   "units": 1,
+   "aspectMilli": 2058,
+   "tint": "#222322",
+   "product": "Yellow Taxi",
+   "type": "City",
+   "spec": "Set 60487"
+  },
+  "lego-lego-yellow-travel-suitcase": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "40817",
+   "valueCents": 1500,
+   "costCents": 1500,
+   "units": 1,
+   "aspectMilli": 924,
+   "tint": "#fdc802",
+   "product": "Yellow Travel Suitcase",
+   "type": "Other",
+   "spec": "Set 40817"
+  },
+  "lego-lego-yoda-bust": {
+   "brand": "LEGO",
+   "retailer": "lego",
+   "retailerSku": "75438",
+   "valueCents": 4000,
+   "costCents": 4000,
+   "units": 1,
+   "aspectMilli": 445,
+   "tint": "#090807",
+   "product": "Yoda Bust",
+   "type": "Star Wars",
+   "spec": "Set 75438"
   }
  },
  "pools": {
   "lego-deuce": [
-   "lego-lego-lego-red-brick-key-chain",
-   "lego-lego-lego-gold-minifigure-key-chain",
-   "lego-lego-lego-gold-2x4-stud-key-chain",
-   "lego-lego-stormtrooper-key-chain",
-   "lego-lego-grogu-key-chain",
-   "lego-lego-batman-key-chain",
-   "lego-lego-sonic-the-hedgehog-key-chain",
-   "lego-lego-miles-morales-key-chain",
-   "lego-lego-harry-potter-key-chain",
-   "lego-lego-salt-and-pepper-set",
-   "lego-lego-green-baseplate",
    "lego-lego-cozy-plants",
    "lego-lego-santa-s-holiday-sleigh-adventure",
    "lego-lego-festive-gingerbread-house",
@@ -1802,11 +2641,57 @@
    "lego-lego-pikachu-and-poke-ball",
    "lego-lego-offworld-sandcrawler-and-mudhorn",
    "lego-lego-diagon-alley-wizarding-shops",
-   "lego-lego-jurassic-park-jeep-wrangler"
+   "lego-lego-jurassic-park-jeep-wrangler",
+   "lego-lego-lilo-stitch-angel",
+   "lego-lego-spongebob-squarepants-figure",
+   "lego-lego-heart-ornament",
+   "lego-lego-yellow-taxi",
+   "lego-lego-new-york-postcard",
+   "lego-lego-cosmos-flowers",
+   "lego-lego-daisies",
+   "lego-lego-sunflowers",
+   "lego-lego-yellow-travel-suitcase",
+   "lego-lego-darth-maul-mech",
+   "lego-lego-tomatohead",
+   "lego-lego-wild-animals-tropical-toucan",
+   "lego-lego-fries-food-truck",
+   "lego-lego-police-car-and-muscle-car-chase",
+   "lego-lego-beach-fun-with-lilo-stitch",
+   "lego-lego-colorful-lantern",
+   "lego-lego-grogu-s-homestead",
+   "lego-lego-retro-gaming-console",
+   "lego-lego-eve-walle",
+   "lego-lego-mountain-bike-adventure-van",
+   "lego-lego-siege-of-mandalore-battle-pack",
+   "lego-lego-happy-plants",
+   "lego-lego-wild-animals-pink-flamingo",
+   "lego-lego-joy-sadness-anxiety",
+   "lego-lego-luna-lovegood-thestral-figures",
+   "lego-lego-shrek-donkey-gingy-figures",
+   "lego-lego-gremlins-gizmo-and-stripe-figures",
+   "lego-lego-sulley-mike-and-boo-figures",
+   "lego-lego-time-machine-from-back-to-the-future",
+   "lego-lego-mclaren-w1",
+   "lego-lego-the-fast-and-the-furious-toyota-supra-mk4",
+   "lego-lego-water-lilies",
+   "lego-lego-ferrari-499p",
+   "lego-lego-ken-block-s-65-ford-mustang-hoonicorn-v1",
+   "lego-lego-bmw-m3-e30",
+   "lego-lego-lucky-cat",
+   "lego-lego-lionel-messi-soccer-highlights",
+   "lego-lego-fierce-shark-with-a-treasure-chest",
+   "lego-lego-mini-disney-castle",
+   "lego-lego-yoda-bust",
+   "lego-lego-teenage-mutant-ninja-turtles-figures",
+   "lego-lego-toy-story",
+   "lego-lego-wild-animals-panda-family",
+   "lego-lego-bonsai-tree",
+   "lego-lego-tiny-plants",
+   "lego-lego-olivia-rodrigo-s-flower-bouquet",
+   "lego-lego-ducati-desmo450-mx-factory-motorcycle",
+   "lego-lego-music-decor-piano-with-cat"
   ],
   "lego-jack": [
-   "lego-lego-cozy-plants",
-   "lego-lego-santa-s-holiday-sleigh-adventure",
    "lego-lego-festive-gingerbread-house",
    "lego-lego-gingerbread-at-at-walker",
    "lego-lego-santa-s-holiday-countdown",
@@ -1884,37 +2769,49 @@
    "lego-lego-the-ministry-of-magic-collectors-edition",
    "lego-lego-the-lord-of-the-rings-barad-dur",
    "lego-lego-hogwarts-castle",
-   "lego-lego-the-lord-of-the-rings-rivendell"
+   "lego-lego-the-lord-of-the-rings-rivendell",
+   "lego-lego-mini-disney-castle",
+   "lego-lego-yoda-bust",
+   "lego-lego-teenage-mutant-ninja-turtles-figures",
+   "lego-lego-toy-story",
+   "lego-lego-wild-animals-panda-family",
+   "lego-lego-bonsai-tree",
+   "lego-lego-tiny-plants",
+   "lego-lego-olivia-rodrigo-s-flower-bouquet",
+   "lego-lego-ducati-desmo450-mx-factory-motorcycle",
+   "lego-lego-music-decor-piano-with-cat",
+   "lego-lego-pretty-pink-flower-bouquet",
+   "lego-lego-wildflower-bouquet",
+   "lego-lego-bouquet-of-roses",
+   "lego-lego-mineral-collection",
+   "lego-lego-nasa-artemis-space-launch-system-rocket",
+   "lego-lego-alien-with-pizza-planet-rocket-ride",
+   "lego-lego-at-at",
+   "lego-lego-green-bugatti-chiron-pur-sport-hypercar",
+   "lego-lego-hibiscus",
+   "lego-lego-1966-ford-gt40-mkii-race-car",
+   "lego-lego-lionel-messi-soccer-legend",
+   "lego-lego-cristiano-ronaldo-soccer-legend",
+   "lego-lego-dorry-vs-brogy-giants-of-little-garden",
+   "lego-lego-bb-8-astromech-droid",
+   "lego-lego-ayrton-senna-helmet",
+   "lego-lego-scuderia-ferrari-hp-lewis-hamilton-helmet",
+   "lego-lego-mclaren-mastercard-f1-team-oscar-piastri-helmet",
+   "lego-lego-scuderia-ferrari-hp-charles-leclerc-helmet",
+   "lego-lego-k-2so-security-droid",
+   "lego-lego-x-1-ninja-charger-15th-anniversary",
+   "lego-lego-grogu-with-hover-pram",
+   "lego-lego-mars-mission-science-kit",
+   "lego-lego-bookstore-book-nook",
+   "lego-lego-imperial-remnant-at-rt-driver-helmet",
+   "lego-lego-nike-slam-dunk",
+   "lego-lego-smart-play-cubone-and-gengar-s-spooky-showdown",
+   "lego-lego-spinosaurus-dinosaur-escape",
+   "lego-lego-the-razor-crest",
+   "lego-lego-traditional-chess-set",
+   "lego-lego-up-scaled-mrs-claus-minifigure"
   ],
   "lego-king": [
-   "lego-lego-gingerbread-at-at-walker",
-   "lego-lego-santa-s-holiday-countdown",
-   "lego-lego-the-lord-of-the-rings-sauron-s-helmet",
-   "lego-lego-disney-pixar-luxo-jr",
-   "lego-lego-munchlax",
-   "lego-lego-jango-fett-helmet",
-   "lego-lego-tony-tony-chopper",
-   "lego-lego-nevermore-academy",
-   "lego-lego-classic-beach-streetcar",
-   "lego-lego-anzellan-starship",
-   "lego-lego-spinosaurus-dinosaur-escape",
-   "lego-lego-peanuts-snoopy-s-doghouse",
-   "lego-lego-smart-play-cubone-and-gengar-s-spooky-showdown",
-   "lego-lego-smart-play-luke-s-red-five-x-wing",
-   "lego-lego-tuxedo-cat",
-   "lego-lego-orange-cat",
-   "lego-lego-custom-garage-ford-mustang-gt-car",
-   "lego-lego-nike-dunk-x-lego-set",
-   "lego-lego-nike-air-force-1-x-lego-set",
-   "lego-lego-f1-truck-with-rb20-amr24-f1-cars",
-   "lego-lego-r2-d2",
-   "lego-lego-up-scaled-darth-vader-minifigure",
-   "lego-lego-hogwarts-herbology-plants",
-   "lego-lego-mosasaurus-dinosaur-boat-attack",
-   "lego-lego-holiday-house",
-   "lego-lego-floating-sea-otters",
-   "lego-lego-passenger-airplane",
-   "lego-lego-smart-play-charizard-vs-jolteon-ultimate-battle",
    "lego-lego-hubble-space-telescope",
    "lego-lego-golden-retriever-puppy",
    "lego-lego-e-t-the-extra-terrestrial",
@@ -1966,45 +2863,25 @@
    "lego-lego-titanic",
    "lego-lego-executor-super-star-destroyer",
    "lego-lego-millennium-falcon",
-   "lego-lego-death-star"
+   "lego-lego-death-star",
+   "lego-lego-aston-martin-aramco-amr25-f1-car",
+   "lego-lego-at-st-walker",
+   "lego-lego-back-to-the-future-time-machine",
+   "lego-lego-batmobile-tumbler",
+   "lego-lego-bookstore-book-nook",
+   "lego-lego-dinosaur-fossils-tyrannosaurus-rex",
+   "lego-lego-gustav-klimt-the-kiss",
+   "lego-lego-jango-fett-s-firespray-class-starship",
+   "lego-lego-mario-kart-luigi-mach-8",
+   "lego-lego-offworld-sandcrawler-and-mudhorn",
+   "lego-lego-shopping-street",
+   "lego-lego-the-milky-way-galaxy",
+   "lego-lego-the-razor-crest",
+   "lego-lego-the-simpsons-krusty-burger",
+   "lego-lego-tropical-aquarium",
+   "lego-lego-twilight-the-cullen-house"
   ],
   "lego-ace": [
-   "lego-lego-porsche-911-gt3-r-rexy-ao-racing-car",
-   "lego-lego-winnie-the-pooh",
-   "lego-lego-toy-story-slinky-dog-bookends",
-   "lego-lego-shelby-cobra-427-s-c",
-   "lego-lego-tintin-moon-rocket",
-   "lego-lego-fast-and-furious-dodge-charger-r-t-car",
-   "lego-lego-imperial-star-destroyer",
-   "lego-lego-spinosaurus-quetzalcoatlus-air-mission",
-   "lego-lego-vincent-van-gogh-the-starry-night",
-   "lego-lego-boba-fett",
-   "lego-lego-sorcerer-s-stone-collectors-edition",
-   "lego-lego-dragon-ball-shenron-goku",
-   "lego-lego-mario-kart-luigi-mach-8",
-   "lego-lego-playstation",
-   "lego-lego-garp-s-marine-battleship",
-   "lego-lego-batmobile-tumbler",
-   "lego-lego-the-x-files",
-   "lego-lego-the-milky-way-galaxy",
-   "lego-lego-fifa-world-cup-official-trophy",
-   "lego-lego-pikachu-and-poke-ball",
-   "lego-lego-offworld-sandcrawler-and-mudhorn",
-   "lego-lego-diagon-alley-wizarding-shops",
-   "lego-lego-jurassic-park-jeep-wrangler",
-   "lego-lego-the-simpsons-krusty-burger",
-   "lego-lego-douglas-dc-3-pan-am-airliner",
-   "lego-lego-spongebob-squarepants-bikini-bottom",
-   "lego-lego-twilight-the-cullen-house",
-   "lego-lego-ferrari-sf-24-f1-car",
-   "lego-lego-mclaren-mcl39-f1-car",
-   "lego-lego-aston-martin-aramco-amr25-f1-car",
-   "lego-lego-batman-returns-batmobile",
-   "lego-lego-rave-cave",
-   "lego-lego-ninjago-city-workshops",
-   "lego-lego-the-mandalorian-s-n-1-starfighter",
-   "lego-lego-dinosaur-fossils-tyrannosaurus-rex",
-   "lego-lego-the-lord-of-the-rings-the-shire",
    "lego-lego-stranger-things-the-creel-house",
    "lego-lego-gustav-klimt-the-kiss",
    "lego-lego-the-old-town-15th-anniversary",
@@ -2028,7 +2905,8 @@
    "lego-lego-titanic",
    "lego-lego-executor-super-star-destroyer",
    "lego-lego-millennium-falcon",
-   "lego-lego-death-star"
+   "lego-lego-death-star",
+   "lego-lego-tropical-aquarium"
   ]
  }
 }

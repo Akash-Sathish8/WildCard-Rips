@@ -18,12 +18,19 @@ const APPLE_PAGES: Record<string, string> = { 'vision-pro': 'apple-vision-pro', 
  * PGA TOUR Superstore and Nordstrom; LEGO and Sephora refuse automated visits, so click those once.
  */
 export const STORES: Record<string, { name: string; url: (sku: string) => string }> = {
-  apple: { name: 'Apple', url: (sku) => `https://www.apple.com/${q(APPLE_PAGES[sku] ?? sku)}/` },
+  apple: { name: 'Apple', url: (sku) => /^[A-Z0-9]+\/A$/.test(sku) ? `https://www.apple.com/shop/product/${sku.toLowerCase()}` : `https://www.apple.com/${q(APPLE_PAGES[sku] ?? sku)}/` },
   target: { name: 'Target', url: (sku) => `https://www.target.com/p/-/A-${q(sku)}` },
   pgatss: { name: 'PGA TOUR Superstore', url: (sku) => `https://www.pgatoursuperstore.com/search?q=${q(sku)}` },
   lego: { name: 'LEGO', url: (sku) => `https://www.lego.com/en-us/search?q=${q(sku)}` },
   sephora: { name: 'Sephora', url: (sku) => `https://www.sephora.com/search?keyword=${q(sku)}` },
   ulta: { name: 'Ulta', url: (sku) => `https://www.ulta.com/search?search=${q(sku)}` },
+  ekster: {
+    name: 'Ekster',
+    url: (sku) => {
+      const [model, variant] = sku.split(':');
+      return `https://www.ekster.com/products/${q(model!)}?variant=${q(variant ?? '')}`;
+    },
+  },
   nordstrom: { name: 'Nordstrom', url: (sku) => `https://www.nordstrom.com/s/${q(sku)}` },
   jmbullion: { name: 'JM Bullion', url: (sku) => `https://www.jmbullion.com/${q(sku)}/` },
 };

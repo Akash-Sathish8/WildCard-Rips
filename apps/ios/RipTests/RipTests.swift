@@ -263,10 +263,10 @@ import UIKit
             let detail = try await api.pack(id: summary.id)
             let levels = Dictionary(uniqueKeysWithValues: detail.volatilityOptions.map { ($0.id, $0) })
             #expect(levels.count == 3 && levels.values.allSatisfy(\.available), "\(detail.slug)")
-            #expect(abs(levels[.steady]!.evRatioBps - 8_800) <= 60, "\(detail.slug) steady \(levels[.steady]!.evRatioBps)")
-            #expect(abs(levels[.wild]!.evRatioBps - 9_000) <= 60, "\(detail.slug) wild \(levels[.wild]!.evRatioBps)")
+            #expect(abs(levels[.steady]!.evRatioBps - (detail.evBand.targetBps - 200)) <= 10, "\(detail.slug) steady \(levels[.steady]!.evRatioBps)")
+            #expect(abs(levels[.wild]!.evRatioBps - detail.evBand.targetBps) <= 10, "\(detail.slug) wild \(levels[.wild]!.evRatioBps)")
             let legendary = { (l: Volatility) in detail.rarityOdds(at: l).first { $0.rarity == .legendary }!.probabilityPpm }
-            // Wild and Classic now share a 90% target, so their legendary odds can land either way; Steady stays the calmest.
+            // Wild and Classic share the pack target, so their legendary odds can land either way; Steady stays the calmest.
             #expect(legendary(.steady) <= legendary(.classic) && legendary(.steady) <= legendary(.wild), "\(detail.slug)")
         }
     }

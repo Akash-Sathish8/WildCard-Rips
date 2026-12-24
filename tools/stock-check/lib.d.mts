@@ -11,6 +11,7 @@ export function dollarsToCents(v: unknown): number | null;
 export function schemaInStock(availability: unknown): boolean | null;
 export function ldOffers(blocks: string[]): Array<Record<string, unknown>>;
 export function readLd(blocks: string[], sku?: string): Read;
+export function readEkster(blocks: string[], sku: string): Read;
 export function readUlta(blocks: string[], html: string, sku: string): Read;
 export function readPga(blocks: string[], html: string): Read;
 export function readNordstrom(blocks: string[], html: string): Read;

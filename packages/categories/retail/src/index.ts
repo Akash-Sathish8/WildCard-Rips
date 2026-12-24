@@ -130,8 +130,9 @@ const catalogFileSchema = z.object({
       price: z.number().int().positive(),
       pool: z.string(),
       description: z.string().default(''),
-      /** Payout target in percent, half points allowed; 90 when absent (Aces pay 85; 2026-12-13 margin floor below 90 on some). */
-      ev: z.number().multipleOf(0.5).min(50).max(99).optional(),
+      /** Payout target in percent, in tenths of a point. Defaults to 90. */
+      classicShape: z.enum(['standard', 'centered']).optional(),
+      ev: z.number().multipleOf(0.1).min(50).max(99).optional(),
     }),
   ),
   products: z.record(z.string(), productSchema),

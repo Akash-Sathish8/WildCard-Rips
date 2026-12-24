@@ -5,6 +5,15 @@ Top: why Wildcard will struggle to grow as built today. Then every gap by area. 
 here (or delete them) as they're fixed; keep it current. Source of each item: checked in the code
 on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
+## Centered pack odds, 2026-12-23
+
+- [ ] [All 28 packs](designs/pack-quality.md): on `feat/collector-packs`, **not live**. Needs Akash's yes on
+  the odds (and 90% Aces), photo licences, a stock and price recheck, and a rehearsal on a database copy.
+- [ ] Thin pools: the $15 fragrance packs (one item is about a third of pulls), makeup-ace, tech-ace,
+  golf-ace, lego-ace and tech-king need more products. Repricing enforces payout only, not this mix.
+- [ ] The iPhone app doesn't build in Xcode 27 as is: Swift 6 isolation errors in its `Shape` types, and
+  this Mac has no Metal toolchain or iOS 26 simulator. Unit tests run with `SWIFT_VERSION=5` and no shaders.
+
 ## Found in the 2026-12-20 launch review
 
 Built and deployed 2026-12-20, **not proven live** (each is proven when it has happened once in production

@@ -75,6 +75,8 @@ enum MockCatalog {
         let audience: String
         let description: String
         let price: Int64
+        let targetBps: Int
+        let centered: Bool
         let pool: [(item: Fragrance, weight: Int)]
     }
 
@@ -85,6 +87,8 @@ enum MockCatalog {
             let slug, name, tier, pool, description: String
             let audience: String
             let price: Int64 // whole dollars
+            let ev: Double?
+            let classicShape: String?
         }
         struct ItemSpec: Decodable {
             let key: String
@@ -124,7 +128,8 @@ enum MockCatalog {
                     ), weight: i.mockWeight)
                 }
                 return Pack(id: uuid(for: spec.slug), slug: spec.slug, name: spec.name, tier: spec.tier.capitalized, audience: spec.audience,
-                            description: spec.description, price: spec.price * 100, pool: items)
+                            description: spec.description, price: spec.price * 100,
+                            targetBps: Int(((spec.ev ?? 90) * 100).rounded()), centered: spec.classicShape == "centered", pool: items)
             }
         } catch {
             assertionFailure("fragrance-catalog.json failed to decode: \(error)")

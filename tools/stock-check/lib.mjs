@@ -64,6 +64,28 @@ export function readLd(blocks, sku) {
   return ok(regular && regular > cents ? regular : cents, cents, schemaInStock(offer.availability));
 }
 
+// Ekster publishes one ProductGroup for every colour. Never substitute another variant.
+export function readEkster(blocks, sku) {
+  const [slug, id] = sku.split(':');
+  if (!/^[a-z0-9-]+$/.test(slug) || !/^\d+$/.test(id)) return failed('invalid Ekster SKU');
+  const url = `https://www.ekster.com/products/${slug}?variant=${id}`;
+  for (const text of blocks) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(data?.hasVariant)) continue;
+    const offer = data.hasVariant.find((v) => v?.offers?.url === url)?.offers;
+    if (!offer) continue;
+    const cents = dollarsToCents(offer.price);
+    if (!cents || offer.priceCurrency !== 'USD') return failed('missing USD variant price');
+    return ok(cents, cents, schemaInStock(offer.availability));
+  }
+  return failed('no matching Ekster variant');
+}
+
 /** Ulta: the JSON-LD has today's price; our sku's own entry in the page data has its list price. */
 export function readUlta(blocks, html, sku) {
   const base = readLd(blocks, sku);

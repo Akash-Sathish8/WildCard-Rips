@@ -23,10 +23,12 @@ Its aspect (width/height) and main colour go into the catalog, so frames fit the
 the stage light matches it. Then: python3 tools/images/manifest.py && tools/images/upload-r2.sh.
 
 Packs: the four rank tiers, each pool = the products whose value sits in the pack's band,
-capped and spread across the band, and checked to reach its payout target (Classic: 90%, Aces 85%)
+capped and spread across the band, and checked to reach its configured payout target
 like the seed does.
 A feed CSV in the reprice format is written next to the catalog's harvest for ops reprice.
 """
+from build import solve
+
 import argparse
 import concurrent.futures as cf
 import glob
@@ -436,11 +438,11 @@ PACKS = {
              description="Drivers, putters and launch monitors, up to a Trackman."),
     ],
     "lego": [
-        dict(slug="lego-deuce", name="Deuce", tier="minis", price=25, lo=5, hi=200, cap=80, shelf="vault",
-             description="Key chains and small sets, with Icons to chase."),
-        dict(slug="lego-jack", name="Jack", tier="starter", price=75, lo=20, hi=500, cap=80, shelf="vault",
-             description="Ideas, Technic and Star Wars sets."),
-        dict(slug="lego-king", name="King", tier="core", price=250, lo=60, hi=1000, cap=80, shelf="vault",
+        dict(slug="lego-deuce", name="Deuce", tier="minis", price=25, lo=13, hi=200, cap=120, shelf="vault", ev=89.4,
+             description="Botanicals, cars and mini builds, up to Icons."),
+        dict(slug="lego-jack", name="Jack", tier="starter", price=75, lo=40, hi=500, cap=115, shelf="vault", ev=90.3,
+             description="Star Wars, Technic, Botanicals and racing helmets."),
+        dict(slug="lego-king", name="King", tier="core", price=250, lo=60, hi=1000, cap=80, shelf="vault", ev=88,
              description="Big Icons and Technic cars, up to the Death Star."),
         dict(slug="lego-ace", name="Ace", tier="elite", price=750, lo=150, hi=1000, cap=60, shelf="vault",
              description="Rivendell, Titanic, the Falcon and the Death Star."),
@@ -466,26 +468,6 @@ PACKS = {
              description="Bottega, Tom Ford and Brunello Cucinelli."),
     ],
 }
-
-
-def solve(values, price, target=0.90):
-    """Classic weights (min/v)^alpha (same family as packages/core solveWeights). Returns EV ratio reached."""
-    mn = min(values)
-
-    def ev(a):
-        raw = [(mn / v) ** a for v in values]
-        top = max(raw)
-        w = [max(1e-6, r / top) for r in raw]
-        return sum(wi * v for wi, v in zip(w, values)) / sum(w) / price
-
-    lo, hi = -8.0, 8.0
-    for _ in range(100):
-        mid = (lo + hi) / 2
-        if ev(mid) > target:
-            lo = mid
-        else:
-            hi = mid
-    return ev((lo + hi) / 2)
 
 
 def pick_pool(products, spec):
@@ -529,12 +511,17 @@ def main():
         for p in products:
             p["aspectMilli"], p["tint"] = None, None
 
+    target = ROOT / {"tech": "packages/categories/retail/data/tech.json", "golf": "packages/categories/retail/data/golf.json",
+                     "lego": "packages/categories/retail/data/lego.json", "wallets": "packages/categories/bags/data/wallets.json"}.get(cat, f"packages/categories/{cat}/data/catalog.json")
+    settings = {p["slug"]: p for p in json.loads(target.read_text())["packs"]} if target.exists() else {}
     packs, pools, used = [], {}, {}
     for spec in PACKS[cat]:
         pool = pick_pool(products, spec)
         values = [p["value"] for p in pool]
-        ev = 85 if spec["tier"] == "elite" else 90  # Aces pay 85% (docs/decisions.md, 2026-12-11)
-        ratio = solve(values, spec["price"], ev / 100)
+        current = settings.get(spec["slug"], {})
+        ev = current.get("ev", spec.get("ev", 85 if spec["tier"] == "elite" else 90))
+        profile = current.get("classicShape", "standard")
+        _, ratio = solve(values, spec["price"], ev / 100, profile == "centered")
         ok = min(values) < ev / 100 * spec["price"] < max(values) and abs(ratio - ev / 100) < 0.001
         print(f"  {spec['name']:<6} ${spec['price']:>5}  {len(pool):>3} items  ${min(values)}–${max(values)}  classic EV {ratio * 100:.2f}%{'' if ok else f'  <-- CANNOT REACH {ev}%'}")
         if not ok:
@@ -543,7 +530,7 @@ def main():
         for p in pool:
             used[p["key"]] = p
         packs.append(dict(slug=spec["slug"], name=spec["name"], tier=spec["tier"], shelf=spec.get("shelf", "her"), price=spec["price"], pool=spec["slug"], description=spec["description"],
-                          **({"ev": ev} if ev != 90 else {})))
+                          **({"classicShape": profile} if profile != "standard" else {}), **({"ev": ev} if ev != 90 else {})))
 
     def product_json(p):
         base = dict(brand=p["brand"], retailer=p["retailer"], retailerSku=p["sku"], valueCents=p["value"] * 100, costCents=p["value"] * 100, units=1,
@@ -557,8 +544,6 @@ def main():
         return dict(base, model=p["name"], style=p["style"], size=p["size"], color=p["color"])
 
     out = dict(version=1, category=cat, packs=packs, products={k: product_json(p) for k, p in sorted(used.items())}, pools=pools)
-    target = ROOT / {"tech": "packages/categories/retail/data/tech.json", "golf": "packages/categories/retail/data/golf.json",
-                     "lego": "packages/categories/retail/data/lego.json", "wallets": "packages/categories/bags/data/wallets.json"}.get(cat, f"packages/categories/{cat}/data/catalog.json")
     target.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
     print(f"  wrote {target.relative_to(ROOT)}: {len(packs)} packs, {len(used)} products")
 

@@ -1,6 +1,6 @@
 /**
  * The pack's odds by tier (VolatilityBoard.swift): each tier's value range and its chance, as bars.
- * No expected value anywhere: tiers, ranges and chances are what the draw really uses.
+ * Average retail and downside describe all published Classic odds, independent of browsing filters.
  *
  * Steady / Classic / Wild is gone from the web (Akash, 13 Dec 2026: the three were too alike to
  * explain): every web rip uses the standard odds. The API still offers the levels for the iPhone app.
@@ -8,7 +8,8 @@
 import type { CSSProperties } from 'react';
 import type { PackDetail, Rarity } from '../../api/types';
 import { aNoun, useCategoryNoun } from '../../lib/categories';
-import { cents, formatMoneyCompact, type Cents } from '../../lib/money';
+import { SHIPPING_FEE_CENTS } from '../../lib/rules';
+import { cents, formatMoney, formatMoneyCompact, percentFromBps, type Cents } from '../../lib/money';
 import { RARITIES, RARITY_LABEL, rarityColor, rarityRank } from '../../lib/rarity';
 import { rarityOddsAt } from '../../lib/volatility';
 import './volatility.css';
@@ -92,6 +93,11 @@ export function OddsPanel({ detail }: { detail: PackDetail }) {
           Odds
         </h2>
       </div>
+      <div className="pk-economics">
+        <div>Average retail<strong>{formatMoney(cents(detail.evCents))} · {percentFromBps(detail.evRatioBps)}</strong></div>
+        <div>Below pack price<strong>{boardPercent(1_000_000 - detail.chanceAtLeastPricePpm)}</strong></div>
+      </div>
+      <p className="vb-caption">Each draw is independent. The average includes rare items. Shipping costs {formatMoney(SHIPPING_FEE_CENTS)} extra.</p>
       <OddsBoard detail={detail} />
       <p className="vb-caption">Tiers compare {aNoun(noun)}’s value to the pack price.</p>
     </section>

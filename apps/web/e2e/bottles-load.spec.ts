@@ -94,6 +94,9 @@ async function holdPhotos(page: Page, opts: { fail?: boolean } = {}): Promise<{ 
   };
 }
 
+// The app prefetches packs in the background: one still being answered when a test ends is not a failure.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('a pack box is one box while its bottle loads: the window empty, then the bottle in it', async ({ page }) => {
   await givePhotos(page);
   const photos = await holdPhotos(page);

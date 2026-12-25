@@ -7,8 +7,8 @@ on 2026-11-25 unless marked *(from TODO.md, not re-checked)*.
 
 ## Centered pack odds, 2026-12-23
 
-- [ ] [All 28 packs](designs/pack-quality.md): approved by Akash and rehearsed on a database copy, 2026-12-24.
-  Being rolled out pack by pack.
+- [x] [All 28 packs](designs/pack-quality.md): live 2026-12-24, approved by Akash.
+- [ ] Replay the proof of the first real pull on the centered odds.
 - [ ] Replace every product photo with our own 3D render before launch (Akash, 2026-12-24). Today's 1,783 are
   unlicensed placeholders.
 - [ ] Thin pools: the $15 fragrance packs (one item is about a third of pulls), makeup-ace, tech-ace,

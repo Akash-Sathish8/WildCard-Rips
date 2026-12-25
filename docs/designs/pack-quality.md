@@ -115,11 +115,11 @@ returns are not counted.
 1. Done 2026-12-24: Akash approved the odds and the 90% Aces.
 2. Photos: all 1,783 products have one served. They are unlicensed placeholders; Akash's plan is to replace
    every one with our own 3D render before launch.
-3. Recheck stock and price for the 184 additions (the evening store check reads them once this is on main).
+3. Done 2026-12-24: the evening store check read the additions; its prices and stock were applied during the rollout.
 4. Done 2026-12-24: restock, prune and `pack:ev <slug> <pct> --shape=centered` rehearsed on a copy of the
    production database for all 28 packs, and undone and redone on lego-deuce. Odds matched the table above.
-5. Deploy, then change one pack at a time, lego-deuce first. Check its published odds and a proof
-   replay, then `ops db:verify`. To undo: `--shape=standard` with the old target.
+5. Done 2026-12-24, about 11:45 PM: live on all 28 packs. Live odds match the table within the day's stock; `db:verify`
+   and `catalog:check` pass. Not done: a proof replay of a real pull on the new odds. To undo: `--shape=standard` with the old target.
 6. Judge it on items kept or shipped, complaints, refunds and margin, not on packs opened per
    person. On 2026-12-20, 32 of 33 pulls had been sold back by four players: too few to read into.
 

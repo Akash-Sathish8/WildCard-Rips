@@ -515,3 +515,19 @@ describe('Database timeouts', () => {
   });
 });
 
+describe('ops', () => {
+  it('takes a price feed over the 64 KB the other routes allow', async () => {
+    const secret = 's'.repeat(32);
+    let got = 0;
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, run: async (_c, _a, files) => ((got = files['feed.csv']!.length), { ok: true, output: '' }) } });
+    try {
+      const payload = { command: 'reprice', args: ['--feed', 'feed.csv'], files: { 'feed.csv': 'x'.repeat(200_000) } };
+      const res = await opsApp.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload });
+      expect(res.statusCode).toBe(200);
+      expect(got).toBe(200_000);
+      expect((await opsApp.inject({ method: 'POST', url: '/auth/email/start', payload, headers: REGION })).statusCode).toBe(413);
+    } finally {
+      await opsApp.close();
+    }
+  });
+});

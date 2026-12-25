@@ -262,7 +262,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // the container from the Worker, so one shared bucket let anyone sending 30 bad requests a
     // minute lock ops out, kill switches included.
     const opsCaller = deps.clientIp ?? ((req: FastifyRequest) => req.ip);
-    app.post('/ops/run', { config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: (req: FastifyRequest) => `ops|${rateLimitIp(opsCaller(req))}` } } }, async (req, reply) => {
+    // Files come in the body: the store check's price feed passed the app's 64 KB on 2026-12-24 and was refused.
+    app.post('/ops/run', { bodyLimit: 1024 * 1024, config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: (req: FastifyRequest) => `ops|${rateLimitIp(opsCaller(req))}` } } }, async (req, reply) => {
       const given = Buffer.from(String(req.headers['x-ops-secret'] ?? ''));
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
         return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));

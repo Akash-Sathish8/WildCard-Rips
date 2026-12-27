@@ -3,10 +3,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import type { Alert, CoreContext } from '@rip/core';
+import type { Alert, CoreContext, PaymentsProvider } from '@rip/core';
 import { creditMissedDeposits } from '../src/deposit-watch';
 import { firstSeenAt, forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from '../src/reminders';
-import type { DeliverableAlertSink, PaymentsProvider } from '../src/providers';
+import type { DeliverableAlertSink } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 
 const handle = createTestDb();
@@ -112,7 +112,6 @@ describe('sendReminderAlert & sendAlertSafely', () => {
       status: 'succeeded',
       idempotencyKey: randomUUID(),
       createdAt: at(0),
-      settledAt: at(0),
     });
 
     let canDeliver = false;
@@ -127,13 +126,14 @@ describe('sendReminderAlert & sendAlertSafely', () => {
     };
     const payments: PaymentsProvider = {
       name: 'whop',
-      createCheckout: async () => { throw new Error('unused'); },
+      createPayment: async () => { throw new Error('unused'); },
       paidPayments: async () => [{
         paymentId: 'pay_dup_2',
         depositId,
         amountCents: 2500n,
         currency: 'USD',
         paidAt: at(0),
+        refunded: false,
         refundedCents: 0n,
       }],
       refundPayment: async () => { throw new Error('whop refused refund'); },

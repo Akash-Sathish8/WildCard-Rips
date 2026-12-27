@@ -540,7 +540,7 @@ async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log:
       ctx,
       provider,
       w,
-      { reference: w.reference ?? 'unknown', status: w.payoutStatus ?? w.status, failure: w.failureReason ?? null },
+      { reference: w.reference ?? 'unknown', status: w.payoutStatus ?? w.status, failure: null },
       log,
     );
   }

@@ -110,7 +110,7 @@ final class AppModel {
     func sessionExpired() {
         guard phase == .signedIn || phase == .onboarding || phase == .unreachable else { return }
         user = nil
-        restoreDepositInFlight()
+        restoreDepositsInFlight()
         balance = .zero
         categories = []
         phase = .signedOut
@@ -120,7 +120,7 @@ final class AppModel {
     func didBecomeActive() async {
         guard phase == .signedIn || phase == .onboarding else { return }
         await refresh()
-        await checkDepositInFlight()
+        await checkDepositsInFlight()
     }
 
     /// True when the in-memory API is in use (Debug QA); sign-in providers return canned credentials.
@@ -144,7 +144,7 @@ final class AppModel {
             user = me.user
             balance = me.balanceCents
             fairness = me.fairness
-            restoreDepositInFlight()
+            restoreDepositsInFlight()
             phase = Self.phase(for: me.user)
         } catch APIError.unauthenticated {
             phase = .signedOut
@@ -155,7 +155,7 @@ final class AppModel {
 
     func didSignIn(_ user: User) async {
         self.user = user
-        restoreDepositInFlight()
+        restoreDepositsInFlight()
         // Categories are per person now (a hidden category is on for testers and admins).
         async let manifests: Void = loadCategories(force: true)
         await refresh()
@@ -180,7 +180,7 @@ final class AppModel {
             AppleAccount.forget()
         }
         user = nil
-        restoreDepositInFlight()
+        restoreDepositsInFlight()
         balance = .zero
         phase = .signedOut
     }
@@ -195,7 +195,7 @@ final class AppModel {
         }
         if let user { flights.clear(user.id) }
         user = nil
-        restoreDepositInFlight()
+        restoreDepositsInFlight()
         balance = .zero
         phase = .signedOut
     }
@@ -214,41 +214,48 @@ final class AppModel {
         self.balance = balance
     }
 
-    /// The deposit that's paid, or may be, and not credited yet. While there is one, no other payment starts.
-    private(set) var depositInFlight: DepositInFlight?
+    /// Deposits that are paid, or may be, and not credited yet. While there is one, no other payment starts.
+    /// More than one only when a checkout already open was paid while another deposit was held.
+    private(set) var depositsInFlight: [DepositInFlight] = []
+    var depositInFlight: DepositInFlight? { depositsInFlight.first }
 
     /// Hold a deposit as in flight, saved before anything else happens: from here on it may be charged,
     /// whatever becomes of the app. Watched until the server says how it ended. False: another deposit is
-    /// held, and stays held, so this one must not be charged.
-    func holdDeposit(_ id: String) -> Bool {
-        if let depositInFlight { return depositInFlight.depositId == id }
-        let held = DepositInFlight(depositId: id, since: now())
-        if let user { flights.write(held, for: user.id) }
-        depositInFlight = held
-        watchDepositInFlight()
+    /// held, so this one must not be charged. One that's `paid` already is held as well.
+    @discardableResult
+    func holdDeposit(_ id: String, paid: Bool = false) -> Bool {
+        if depositsInFlight.contains(where: { $0.depositId == id }) { return true }
+        guard paid || depositsInFlight.isEmpty else { return false }
+        depositsInFlight.append(DepositInFlight(depositId: id, since: now()))
+        saveDepositsInFlight()
+        watchDepositsInFlight()
         return true
     }
 
-    /// It's credited, or it was certainly never charged: paying is open again.
+    /// It's credited, or it was certainly never charged.
     func releaseDeposit(_ id: String) {
-        guard depositInFlight?.depositId == id else { return }
-        if let user { flights.clear(user.id) }
-        depositInFlight = nil
-        flightWatch?.cancel()
+        guard depositsInFlight.contains(where: { $0.depositId == id }) else { return }
+        depositsInFlight.removeAll { $0.depositId == id }
+        saveDepositsInFlight()
+        if depositsInFlight.isEmpty { flightWatch?.cancel() }
     }
 
-    /// The signed-in account's deposit in flight, as saved on this phone. Signed out: none.
-    private func restoreDepositInFlight() {
-        var saved = user.flatMap { flights.read($0.id) }
-        // A clock set back since must not hold it any longer.
-        if let since = saved?.since { saved?.since = min(since, now()) }
-        guard saved?.depositId != depositInFlight?.depositId else { return }
-        depositInFlight = saved
-        flightWatch?.cancel()
-        if saved != nil { watchDepositInFlight() }
+    private func saveDepositsInFlight() {
+        if let user { flights.write(depositsInFlight, for: user.id) }
     }
 
-    private func watchDepositInFlight() {
+    /// The signed-in account's deposits in flight, as saved on this phone. Signed out: none.
+    private func restoreDepositsInFlight() {
+        var saved = user.map { flights.read($0.id) } ?? []
+        // A clock set back since must not hold them any longer.
+        for i in saved.indices { saved[i].since = min(saved[i].since, now()) }
+        guard saved.map(\.depositId) != depositsInFlight.map(\.depositId) else { return }
+        depositsInFlight = saved
+        flightWatch?.cancel()
+        if !saved.isEmpty { watchDepositsInFlight() }
+    }
+
+    private func watchDepositsInFlight() {
         flightWatch?.cancel()
         flightWatch = Task { [weak self] in
             var checks = 0
@@ -256,15 +263,18 @@ final class AppModel {
                 // Every 3 s for a couple of minutes, then every 15 s.
                 await self?.pause(.seconds(checks < 40 ? 3 : 15))
                 guard let self, !Task.isCancelled else { return }
-                await self.checkDepositInFlight()
+                await self.checkDepositsInFlight()
                 checks += 1
             }
         }
     }
 
-    /// Ask the server how the deposit in flight ended. No answer (offline) changes nothing.
-    func checkDepositInFlight() async {
-        guard let id = depositInFlight?.depositId else { return }
+    /// Ask the server how the deposits in flight ended. No answer (offline) changes nothing.
+    func checkDepositsInFlight() async {
+        for deposit in depositsInFlight { await check(deposit.depositId) }
+    }
+
+    private func check(_ id: String) async {
         var res: DepositStatusResponse?
         do {
             res = try await api.depositStatus(id: id)
@@ -273,7 +283,7 @@ final class AppModel {
         } catch {
             return
         }
-        guard let held = depositInFlight, held.depositId == id else { return }
+        guard let held = depositsInFlight.first(where: { $0.depositId == id }) else { return }
         switch res?.deposit.status {
         case "succeeded":
             releaseDeposit(id)

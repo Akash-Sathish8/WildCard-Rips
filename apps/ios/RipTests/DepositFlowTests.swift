@@ -210,6 +210,32 @@ import Foundation
         await phone.expectNoSecondPayment(app, first)
     }
 
+    @Test func aCheckoutPaidDuringAnotherHoldIsHeldToo() async {
+        let phone = Phone(.error(Self.unconfirmed))
+        let app = await phone.launch()
+        let before = app.balance
+        // A checkout is open when another sheet's charge goes unconfirmed, and then it's paid.
+        let card = phone.openSheet()
+        await card.payByCard(amount: Cents(2_500), app: app)
+        let paid = card.checkout!.depositId
+        card.checkout = nil
+        await phone.applePay(phone.openSheet(), app)
+        let charged = phone.api.applePayCharges[0]
+        await card.checkoutFinished(.paid, depositId: paid, app: app)
+
+        // Each one holds until it's settled itself, here and after a relaunch.
+        phone.api.whopSettles(charged)
+        await app.didBecomeActive()
+        await phone.expectNoSecondPayment(app, phone.openSheet())
+        let relaunched = await phone.launch()
+        await phone.expectNoSecondPayment(relaunched, phone.openSheet())
+        phone.api.whopSettles(paid)
+        await relaunched.didBecomeActive()
+        #expect(!phone.openSheet().locked(relaunched))
+        #expect(relaunched.balance == before + Cents(5_000))
+        #expect(!phone.openSheet().locked(await phone.launch()))
+    }
+
     // MARK: Not charged
 
     @Test(arguments: [

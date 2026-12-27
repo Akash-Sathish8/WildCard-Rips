@@ -17,12 +17,12 @@ import Foundation
         // Offline for an hour: time alone never releases it, here or on the next launch.
         phone.api.depositStatusError = .network("offline")
         phone.time += 60 * 60
-        await app.checkDepositInFlight()
+        await app.checkDepositsInFlight()
         #expect(phone.openSheet().locked(app))
         #expect(phone.openSheet().locked(await phone.launch()))
         // Back online, well past the server's own check, and still pending there: Whop never took it.
         phone.api.depositStatusError = nil
-        await app.checkDepositInFlight()
+        await app.checkDepositsInFlight()
         #expect(!phone.openSheet().locked(app))
         #expect(!phone.openSheet().locked(await phone.launch()))
     }
@@ -30,10 +30,10 @@ import Foundation
     @Test func aPendingAnswerHoldsItThroughTheServersOwnCheck() async {
         let (phone, app) = await heldPhone()
         phone.time += DepositInFlight.releaseAfter - 1
-        await app.checkDepositInFlight()
+        await app.checkDepositsInFlight()
         #expect(phone.openSheet().locked(app))
         phone.time += 1
-        await app.checkDepositInFlight()
+        await app.checkDepositsInFlight()
         #expect(!phone.openSheet().locked(app))
     }
 
@@ -51,12 +51,12 @@ import Foundation
         let store = DepositInFlightStore(defaults: UserDefaults(suiteName: "DepositInFlightTests.\(UUID().uuidString)")!)
         let a = DepositInFlight(depositId: "a", since: Date(timeIntervalSince1970: 1))
         let b = DepositInFlight(depositId: "b", since: Date(timeIntervalSince1970: 2))
-        store.write(a, for: "ann")
-        #expect(store.read("bob") == nil)
-        store.write(b, for: "bob")
-        #expect(store.read("ann") == a)
+        store.write([a], for: "ann")
+        #expect(store.read("bob").isEmpty)
+        store.write([b], for: "bob")
+        #expect(store.read("ann") == [a])
         store.clear("bob")
-        #expect(store.read("ann") == a && store.read("bob") == nil)
+        #expect(store.read("ann") == [a] && store.read("bob").isEmpty)
     }
 
     // MARK: Over HTTP

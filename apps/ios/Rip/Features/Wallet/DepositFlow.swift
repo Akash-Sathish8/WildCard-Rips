@@ -219,7 +219,7 @@ final class DepositFlow {
     /// Whop tells the server a moment after the checkout finishes. Check for up to ~20 s; the app keeps
     /// watching after that, and across launches.
     private func waitForCredit(_ id: String, app: AppModel, note: String = processing) async {
-        if !app.holdDeposit(id) { app.watchDeposit(id) }
+        app.holdDeposit(id, paid: true)
         working = true
         for attempt in 0..<20 {
             if Task.isCancelled { return }

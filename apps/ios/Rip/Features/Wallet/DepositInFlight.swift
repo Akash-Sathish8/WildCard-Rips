@@ -13,17 +13,18 @@ struct DepositInFlight: Codable, Equatable {
     static let releaseAfter: TimeInterval = 20 * 60
 }
 
-/// One deposit in flight per account: another account on this phone never sees it, or loses it.
+/// The deposits in flight, per account: another account on this phone never sees them, or loses them.
 struct DepositInFlightStore {
     let defaults: UserDefaults
-    private func key(_ userId: String) -> String { "wallet.depositInFlight.\(userId)" }
+    private func key(_ userId: String) -> String { "wallet.depositsInFlight.\(userId)" }
 
-    func read(_ userId: String) -> DepositInFlight? {
-        defaults.data(forKey: key(userId)).flatMap { try? JSONDecoder().decode(DepositInFlight.self, from: $0) }
+    func read(_ userId: String) -> [DepositInFlight] {
+        defaults.data(forKey: key(userId)).flatMap { try? JSONDecoder().decode([DepositInFlight].self, from: $0) } ?? []
     }
 
-    func write(_ deposit: DepositInFlight, for userId: String) {
-        defaults.set(try? JSONEncoder().encode(deposit), forKey: key(userId))
+    func write(_ deposits: [DepositInFlight], for userId: String) {
+        if deposits.isEmpty { return clear(userId) }
+        defaults.set(try? JSONEncoder().encode(deposits), forKey: key(userId))
     }
 
     func clear(_ userId: String) { defaults.removeObject(forKey: key(userId)) }

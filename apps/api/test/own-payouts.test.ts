@@ -18,9 +18,12 @@ import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, holdUser, intakeItem, rejectWithdrawal, setKycStatus, type CoreContext } from '@rip/core';
 import { buildApp } from '../src/app';
-import { moneyInSubAccount, payWithdrawal, reclaimWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED } from '../src/payouts';
+import { moneyInSubAccount, payWithdrawal, reclaimWithdrawal, retryWithdrawalPayouts, TRANSFER_STARTED, type PayoutsProvider } from '../src/payouts';
 import { forgetReminders } from '../src/reminders';
 import { resetPayoutWatch, watchSentPayouts } from '../src/payout-watch';
+import { creditMissedDeposits } from '../src/deposit-watch';
+import { applyMissedReversals } from '../src/reversal-watch';
+import { runDbVerifyTick } from '../src/jobs';
 import { dbWhopKycStore, whopKyc } from '../src/kyc';
 import { dbPayoutMethodStore, payoutNote, payoutWithdrawalId, whopPayouts, type WhopConfig } from '../src/whop';
 import { whopSignedHeaders } from './whop-sign';
@@ -1247,6 +1250,244 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(await payWithdrawal(ctx, payouts, id, quiet)).toBe('paid');
     expect(payoutsOf(id)).toHaveLength(1);
     expect(bal(sub)).toBe(0);
+    await ledgerOk();
+  });
+});
+
+// Fix plan #5: a slow or stuck payout provider, or a long backlog, must not hold the jobs tick.
+describe('Payout retries are bounded per tick', () => {
+  const MIN = 60_000;
+  const real = () => whopPayouts(cfg, dbPayoutMethodStore(ctx));
+  /** The jobs tick's clock: five minutes on, so withdrawals just made are old enough to retry. */
+  const at = (minutes: number): CoreContext => ({ ...ctx, now: () => new Date(Date.now() + minutes * MIN) });
+  const claimedUntil = async (id: string) => (await rowOf(id)).payoutClaimedUntil;
+  // What the tests above left for a later retry goes out first: each test here starts with no backlog.
+  beforeEach(async () => {
+    await retryWithdrawalPayouts(at(16), real(), quiet);
+    expect(await retryWithdrawalPayouts(at(16), real(), quiet)).toBe(0);
+  });
+
+  /** `n` withdrawals of $10 by `n` players, oldest first, each left unpaid by `unpaidBy`. */
+  async function backlog(n: number, unpaidBy: () => void): Promise<string[]> {
+    const players = [];
+    for (let i = 0; i < n; i++) {
+      const p = await verifiedPlayer();
+      await linkPlaid(p.token, p.sub);
+      players.push(p);
+    }
+    unpaidBy();
+    const ids: string[] = [];
+    for (const [i, p] of players.entries()) {
+      const res = await withdraw(p.token, '1000');
+      expect(res.statusCode, res.body).toBe(200);
+      const id: string = res.json().withdrawal.id;
+      // A minute apart, so the order they were asked in is not left to the clock's resolution.
+      await handle.db.update(schema.withdrawals).set({ createdAt: new Date(Date.now() - (n - i) * MIN), payoutClaimedUntil: null }).where(eq(schema.withdrawals.id, id));
+      expect(await rowOf(id)).toMatchObject({ status: 'requested' });
+      ids.push(id);
+    }
+    return ids;
+  }
+
+  /** Whop answering slowly: every send of one of `ids` takes `minutes` on the run's clock. */
+  function slow(ids: string[], minutes: number) {
+    const sends: string[] = [];
+    const time = { ms: 0 };
+    const inner = real();
+    const provider: PayoutsProvider = {
+      ...inner,
+      async sendPayout(p) {
+        if (!ids.includes(p.withdrawalId)) return inner.sendPayout(p);
+        sends.push(p.withdrawalId);
+        time.ms += minutes * MIN;
+        return inner.sendPayout(p);
+      },
+    };
+    return { provider, sends, limits: { budgetMs: 4 * MIN, clock: () => time.ms } };
+  }
+
+  it('a backlog against a slow Whop drains over several ticks, oldest first, each paid once', async () => {
+    const ids = await backlog(5, () => (whop.transfersAllowed = false));
+    whop.transfersAllowed = true;
+    const { provider, sends, limits } = slow(ids, 3);
+    const ours = bal(OURS);
+
+    // 3 minutes a send, 4 minutes a tick: two go, and the run ends there instead of taking all 15.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(2);
+    expect(sends).toEqual(ids.slice(0, 2));
+    expect((await Promise.all(ids.map(rowOf))).map((w) => w.status)).toEqual(['paid', 'paid', 'requested', 'requested', 'requested']);
+    // The ones not reached were not claimed, sent or changed.
+    for (const id of ids.slice(2)) {
+      expect(await claimedUntil(id)).toBeNull();
+      expect(transfersOf(id)).toEqual([]);
+    }
+
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(2);
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+    expect(sends).toEqual(ids);
+    // Drained: nothing left to do, and nothing done twice.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(0);
+    expect(sends).toEqual(ids);
+    for (const id of ids) {
+      expect(await rowOf(id)).toMatchObject({ status: 'paid' });
+      expect(transfersOf(id)).toHaveLength(1);
+      expect(payoutsOf(id)).toHaveLength(1);
+    }
+    expect(bal(OURS)).toBe(ours - 5000);
+    await ledgerOk();
+  });
+
+  it('our balance short and Whop slow: money that comes in still pays the oldest first', async () => {
+    await forgetReminders(handle.db, ['payouts_short_of_funds']);
+    const ids = await backlog(3, () => whop.balances.set(OURS, 0));
+    for (const id of ids) expect(await rowOf(id)).toMatchObject({ payoutWaitingFor: 'funds' });
+    const { provider, sends, limits } = slow(ids, 3);
+    try {
+      // Cut after two: the youngest is first in line among those not tried.
+      expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(0);
+      expect(sends).toEqual([ids[0], ids[1]]);
+
+      // $10 comes in. The next tick offers it to the oldest, not to the one whose turn was cut.
+      whop.balances.set(OURS, 1000);
+      for (const id of ids) await unclaim(id);
+      sends.length = 0;
+      expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+      expect(sends).toEqual([ids[0], ids[1]]);
+      expect((await Promise.all(ids.map(rowOf))).map((w) => w.status)).toEqual(['paid', 'requested', 'requested']);
+
+      // Another $10: the second oldest.
+      whop.balances.set(OURS, 1000);
+      for (const id of ids) await unclaim(id);
+      sends.length = 0;
+      expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+      expect(sends).toEqual([ids[1], ids[2]]);
+      expect((await Promise.all(ids.map(rowOf))).map((w) => w.status)).toEqual(['paid', 'paid', 'requested']);
+    } finally {
+      whop.balances.set(OURS, 1_000_000);
+      for (const id of ids) await unclaim(id);
+      await retryWithdrawalPayouts(at(5), real(), quiet);
+    }
+    for (const id of ids) {
+      expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutWaitingFor: null });
+      expect(transfersOf(id)).toHaveLength(1);
+      expect(payoutsOf(id)).toHaveLength(1);
+    }
+    await ledgerOk();
+  });
+
+  it('a send that never ends: the run stops waiting, the rest go next tick, and the takeover after the claim expires pays nothing twice', async () => {
+    const ids = await backlog(2, () => (whop.transfersAllowed = false));
+    whop.transfersAllowed = true;
+    const [stuck, next] = ids as [string, string];
+    const sends: string[] = [];
+    let drop!: () => void;
+    const dropped = new Promise<void>((r) => (drop = r));
+    const inner = real();
+    // Whop takes the transfer and the payout, and the answer never comes back.
+    const provider: PayoutsProvider = {
+      ...inner,
+      async sendPayout(p) {
+        sends.push(p.withdrawalId);
+        const answer = await inner.sendPayout(p);
+        if (p.withdrawalId !== stuck) return answer;
+        await dropped;
+        throw new Error('connection lost');
+      },
+    };
+    const limits = { sendDeadlineMs: 100 };
+    // Ops heard of the hiccup that left it unpaid; that is not what keeps this one quiet for an hour.
+    await forgetReminders(handle.db, [`withdrawal_payout_error:${stuck}`]);
+    alerts.length = 0;
+
+    // The run gives up waiting and ends; before, it (and the whole jobs tick) waited for ever.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(0);
+    expect(sends).toEqual([stuck]);
+    expect(alerts.map((a) => a.code)).toContain('WITHDRAWAL_PAYOUT_ERROR');
+    expect(await rowOf(stuck)).toMatchObject({ status: 'requested' });
+    expect(await rowOf(next)).toMatchObject({ status: 'requested' });
+
+    // Next tick, the first still out: it is not sent again, and the one behind it is paid.
+    expect(await retryWithdrawalPayouts(at(5), provider, quiet, limits)).toBe(1);
+    expect(sends).toEqual([stuck, next]);
+    expect(await rowOf(next)).toMatchObject({ status: 'paid' });
+
+    // The stuck send dies. Its claim stands (nobody knows what Whop did), so nothing resends it yet.
+    drop();
+    await new Promise((r) => setTimeout(r, 50));
+    const claim = await claimedUntil(stuck);
+    expect(claim!.getTime()).toBeGreaterThan(Date.now() + 5 * MIN);
+    expect(await retryWithdrawalPayouts(at(5), inner, quiet)).toBe(0);
+    expect(await rowOf(stuck)).toMatchObject({ status: 'requested' });
+
+    // Claim expired: the takeover finds what Whop already did and records it. One transfer, one payout.
+    expect(await retryWithdrawalPayouts(at(16), inner, quiet)).toBe(1);
+    expect(await rowOf(stuck)).toMatchObject({ status: 'paid', reference: payoutsOf(stuck)[0]!.id });
+    for (const id of ids) {
+      expect(transfersOf(id)).toHaveLength(1);
+      expect(payoutsOf(id)).toHaveLength(1);
+    }
+    await ledgerOk();
+  });
+
+  it('two runs at once (a tick that overlaps the last): the second does nothing', async () => {
+    const [id] = (await backlog(1, () => (whop.transfersAllowed = false))) as [string];
+    whop.transfersAllowed = true;
+    const results = await Promise.all([retryWithdrawalPayouts(at(5), real(), quiet), retryWithdrawalPayouts(at(5), real(), quiet)]);
+    expect(results.sort()).toEqual([0, 1]);
+    expect(transfersOf(id)).toHaveLength(1);
+    expect(payoutsOf(id)).toHaveLength(1);
+    await ledgerOk();
+  });
+
+  it('the jobs tick: Whop payouts stuck, and the deposit watch, the reversal watch and the ledger check still run every tick', async () => {
+    const [id] = (await backlog(1, () => (whop.transfersAllowed = false))) as [string];
+    whop.transfersAllowed = true;
+    const ran = { deposits: 0, reversals: 0, ledger: 0, payouts: 0 };
+    let drop!: () => void;
+    const dropped = new Promise<void>((r) => (drop = r));
+    const inner = real();
+    const stuckWhop: PayoutsProvider = { ...inner, sendPayout: () => dropped.then(() => { throw new Error('connection lost'); }) };
+    const watched = {
+      ...fakePayments,
+      name: 'whop',
+      paidPayments: async () => (ran.deposits++, []),
+      reversals: async () => (ran.reversals++, []),
+    };
+    const day = { n: 0 };
+    const SECRET_JOBS = 'j'.repeat(40);
+    const jobsApp = await buildApp({
+      ...base,
+      jobs: {
+        secret: SECRET_JOBS,
+        // As server.ts wires it: the money watches and the ledger check in the tick, payouts beside it.
+        tick: async () => {
+          await creditMissedDeposits(ctx, watched, quiet);
+          await applyMissedReversals(ctx, watched, quiet);
+          // A new day each tick, so the once-a-day check is due every time here.
+          const noon = new Date(Date.UTC(2031, 0, ++day.n, 12));
+          await runDbVerifyTick({ ...ctx, now: () => noon }, async () => (ran.ledger++, { ok: true, problems: [], ms: 1 }));
+        },
+        lanes: { payouts: async () => void (ran.payouts++, await retryWithdrawalPayouts(at(5), stuckWhop, quiet)) },
+      },
+    });
+    const cron = () => jobsApp.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET_JOBS } });
+    const settle = () => new Promise((r) => setTimeout(r, 300));
+    try {
+      for (let n = 1; n <= 3; n++) {
+        const res = await cron();
+        expect(res.statusCode).toBe(202);
+        await settle();
+        expect(ran).toEqual({ deposits: n, reversals: n, ledger: n, payouts: 1 });
+      }
+    } finally {
+      drop();
+      await settle();
+      await jobsApp.close();
+    }
+    // The payout that was stuck is taken over once its claim expires, and paid once.
+    expect(await retryWithdrawalPayouts(at(16), inner, quiet)).toBe(1);
+    expect(transfersOf(id)).toHaveLength(1);
+    expect(payoutsOf(id)).toHaveLength(1);
     await ledgerOk();
   });
 });

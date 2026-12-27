@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
@@ -49,7 +49,7 @@ beforeEach(async () => {
 });
 
 const SECRET = 's'.repeat(40);
-async function appWith(jobs?: { secret: string; tick: () => Promise<unknown> }) {
+async function appWith(jobs?: { secret: string; tick: () => Promise<unknown>; lanes?: Record<string, () => Promise<unknown>> }) {
   return buildApp({
     ctx,
     geo: headerGeoProvider,
@@ -78,6 +78,65 @@ describe('POST /internal/jobs/tick', () => {
     const ok = await app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
     expect(ok.statusCode).toBe(202);
     await new Promise((r) => setTimeout(r, 10));
+    expect(ticks).toBe(1);
+  });
+
+  // Fix plan #5: payout retries against a stuck provider used to hold the one tick, so every cron
+  // call after it was answered "already running" and no deposit, refund or ledger check ran.
+  it('a lane that is stuck never keeps the tick, or another lane, from running on the next calls', async () => {
+    const ran = { tick: 0, payouts: 0, other: 0 };
+    const app = await appWith({
+      secret: SECRET,
+      tick: async () => void ran.tick++,
+      lanes: { payouts: () => new Promise(() => void ran.payouts++), other: async () => void ran.other++ },
+    });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    const first = await cron();
+    expect(first.statusCode).toBe(202);
+    expect(first.json()).toEqual({ started: true, lanes: ['tick', 'payouts', 'other'] });
+    await new Promise((r) => setTimeout(r, 10));
+    for (let n = 2; n <= 3; n++) {
+      const res = await cron();
+      expect(res.statusCode).toBe(202);
+      // The stuck lane is not started a second time.
+      expect(res.json()).toEqual({ started: true, lanes: ['tick', 'other'] });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(ran).toEqual({ tick: n, payouts: 1, other: n });
+    }
+  });
+
+  it('a lane stuck for 15 minutes answers 503 so ops hear, and the tick is still started', async () => {
+    const ran = { tick: 0 };
+    const app = await appWith({ secret: SECRET, tick: async () => void ran.tick++, lanes: { payouts: () => new Promise(() => {}) } });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    expect((await cron()).statusCode).toBe(202);
+    await new Promise((r) => setTimeout(r, 10));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16 * 60_000);
+    try {
+      const res = await cron();
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error.message).toBe("The jobs tick's payouts has been running for 16 minutes");
+    } finally {
+      now.mockRestore();
+    }
+    await new Promise((r) => setTimeout(r, 10));
+    expect(ran.tick).toBe(2);
+  });
+
+  it('a tick still running is not started again; one stuck for 15 minutes answers 503', async () => {
+    let ticks = 0;
+    const app = await appWith({ secret: SECRET, tick: () => new Promise(() => void ticks++) });
+    const cron = () => app.inject({ method: 'POST', url: '/internal/jobs/tick', headers: { 'x-job-secret': SECRET } });
+    expect((await cron()).json()).toEqual({ started: true, lanes: ['tick'] });
+    expect((await cron()).json()).toEqual({ started: false, reason: 'a tick is already running' });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000);
+    try {
+      const res = await cron();
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error.message).toBe('The jobs tick has been running for 15 minutes');
+    } finally {
+      now.mockRestore();
+    }
     expect(ticks).toBe(1);
   });
 });

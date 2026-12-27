@@ -64,7 +64,11 @@ export interface AppDeps {
   /** Per-request counters for the once-a-minute metrics line. */
   metrics?: { record(status: number, ms: number): void };
   /** Scheduled jobs (POST /internal/jobs/tick with X-Job-Secret). Absent: the route doesn't exist. */
-  jobs?: { secret: string; tick: () => Promise<unknown> };
+  /**
+   * `tick`: the jobs nothing may hold up (the money watches, the ledger check). `lanes`: jobs that
+   * can be slow (payout retries), each run beside the tick and never in its way.
+   */
+  jobs?: { secret: string; tick: () => Promise<unknown>; lanes?: Record<string, () => Promise<unknown>> };
   /**
    * The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. `actor` is the
    * admin the secret acts as, the only one `run` audits its changes under.
@@ -233,8 +237,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.jobs) {
     const jobs = deps.jobs;
     const expected = Buffer.from(jobs.secret);
-    let running: Promise<unknown> | null = null;
-    let startedAt = 0;
+    // The tick, and each lane beside it, run one at a time each and apart from each other: a lane
+    // that is slow or stuck (payout retries against a struggling provider) never makes the cron's
+    // next call skip the others. Before, one serial tick held every job behind its slowest part.
+    const lanes = Object.entries({ tick: jobs.tick, ...jobs.lanes }).map(([name, run]) => ({ name, run, running: false, startedAt: 0 }));
     // The API Worker's cron calls this; the Worker refuses /internal/* from the internet, and the
     // secret proves the caller. It answers at once and runs the tick in the background.
     app.post('/internal/jobs/tick', async (req, reply) => {
@@ -242,16 +248,27 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
         return reply.status(404).send(errorBody('NOT_FOUND', `No route for ${req.method} ${req.url}`));
       }
-      if (running) {
-        // A tick that never ends would stop every job (payout retries, the paid-deposit check) while
-        // each cron call got "already running". Past 15 minutes, say so: the Worker emails ops.
-        const minutes = Math.floor((Date.now() - startedAt) / 60_000);
-        if (minutes >= 15) return reply.status(503).send(errorBody('BUSY', `The jobs tick has been running for ${minutes} minutes`));
-        return reply.status(202).send({ started: false, reason: 'a tick is already running' });
+      const started: string[] = [];
+      const stuck: string[] = [];
+      for (const lane of lanes) {
+        if (lane.running) {
+          // A lane that never ends would stop its jobs while each cron call got "already running".
+          // Past 15 minutes, say so: the Worker emails ops. The other lanes are still started.
+          const minutes = Math.floor((Date.now() - lane.startedAt) / 60_000);
+          if (minutes >= 15) stuck.push(lane.name === 'tick' ? `The jobs tick has been running for ${minutes} minutes` : `The jobs tick's ${lane.name} has been running for ${minutes} minutes`);
+          continue;
+        }
+        lane.running = true;
+        lane.startedAt = Date.now();
+        started.push(lane.name);
+        void Promise.resolve()
+          .then(() => lane.run())
+          .catch((err: unknown) => req.log.error({ err, lane: lane.name }, 'job tick failed'))
+          .finally(() => (lane.running = false));
       }
-      startedAt = Date.now();
-      running = jobs.tick().catch((err: unknown) => req.log.error({ err }, 'job tick failed')).finally(() => (running = null));
-      return reply.status(202).send({ started: true });
+      if (stuck.length > 0) return reply.status(503).send(errorBody('BUSY', stuck.join('; ')));
+      if (started.length === 0) return reply.status(202).send({ started: false, reason: 'a tick is already running' });
+      return reply.status(202).send({ started: true, lanes: started });
     });
   }
 

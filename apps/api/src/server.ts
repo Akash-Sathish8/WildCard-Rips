@@ -114,21 +114,26 @@ const app = await buildApp({
         secret: env.JOB_SECRET,
         tick: async () => {
           // A payment Whop took whose webhook never came: credited here, and ops told (deposit-watch.ts).
-          // First: a slow payout retry (Whop struggling) must not hold up crediting money already taken.
           for (const provider of paymentProviders) await step(`paid-deposit check (${provider.name})`, () => creditMissedDeposits(ctx, provider, app.log));
           // A refund or chargeback Whop made whose webhook never came: taken back here, and ops told (reversal-watch.ts).
           for (const provider of paymentProviders) await step(`refund and dispute check (${provider.name})`, () => applyMissedReversals(ctx, provider, app.log));
           // Many players' cards declined and nobody's paid: the money never arrives (decline-watch.ts).
           await step('declined-deposit check', () => watchDeclines(ctx));
-          await step('withdrawal payouts', () => retryWithdrawalPayouts(ctx, payouts, app.log));
-          // Sent withdrawals, followed to the bank: arrival dates, arrivals, bounces, late ones (payout-watch.ts).
-          await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
           // Shipments nobody has sent: ops hear after a day, then daily (shipment-watch.ts).
           await step('waiting-shipment check', () => watchShipments(ctx, app.log));
           await step('ledger check', () => runDbVerifyTick(ctx, () => verifyLedger(db)));
           await step('maintenance', () => runMaintenanceTick(ctx, env.REPRICE_HOUR_UTC));
           // Prices, pausing and resuming packs: failing quietly would leave packs off sale.
           await step('pricing', () => runTick(ctx, { priceFeed: env.PRICE_FEED, repriceHourUtc: env.REPRICE_HOUR_UTC, keysBySku: async () => productKeysBySku(await loadCatalogs(ctx.registry)) }));
+        },
+        lanes: {
+          // Beside the tick, never in it: a slow or stuck payout provider, or a long backlog, used to
+          // hold the ledger check behind it and make the next ticks skip the money watches too.
+          payouts: async () => {
+            await step('withdrawal payouts', () => retryWithdrawalPayouts(ctx, payouts, app.log));
+            // Sent withdrawals, followed to the bank: arrival dates, arrivals, bounces, late ones (payout-watch.ts).
+            await step('sent-payout check', () => watchSentPayouts(ctx, payouts, app.log));
+          },
         },
       }
     : undefined,

@@ -959,6 +959,21 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     await ledgerOk();
   });
 
+  it('a deleted account whose paid webhook never came: the watch says $30 was refunded and the rest was not', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('30.00', [['rf_d3', '30.00']]);
+    paidAtWhop = [payment(paymentId, depositId, '100.00', '30.00', 30, { total: money('107.25') })];
+    expect((await app.inject({ method: 'DELETE', url: '/me', headers: p.h(), payload: { expectedBalanceCents: '0', expectedItems: 0 } })).statusCode).toBe(200);
+    const alerts: Alert[] = [];
+    const out = await creditMissedDeposits({ ...ctx, alerts: { send: (a) => void alerts.push(a) } }, whop, quiet);
+    expect(out).toMatchObject({ credited: 0, unresolved: 1 });
+    const mine = alerts.filter((a) => a.data?.paymentId === paymentId);
+    expect(mine.map((a) => a.code)).toEqual(['DEPOSIT_PAID_NOT_CREDITED']);
+    expect(mine[0]!.message).toContain('only $30.00 of the payment has been refunded');
+    expect(mine[0]!.message).not.toContain('has not been refunded');
+    expect(await postings(depositId)).toEqual([]);
+    await ledgerOk();
+  });
+
   it('a second payment for a credited deposit, $30 of it already refunded: the rest is refunded, and "refunded" is only said when it is', async () => {
     const p = await newPlayer();
     const depositId = await openDeposit(p, '10000');

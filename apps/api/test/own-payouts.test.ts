@@ -1107,6 +1107,12 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     expect(await balanceOf(token)).toBe(before);
     expect(backs().length).toBeLessThanOrEqual(1);
     expect(report).not.toMatchObject({ bounced: 1 });
+    // It waits its turn (15 minutes) like one Whop couldn't answer for, so it can't hold up the ones behind it.
+    const asked: string[] = [];
+    const listening = { ...payouts, name: payouts.name, payoutState: (ref: string) => (asked.push(ref), payouts.payoutState!(ref)) };
+    await watchSentPayouts(at(25), listening as typeof payouts, quiet);
+    expect(asked).not.toContain(mid.reference);
+    expect((await rowOf(id)).status).toBe('paid');
 
     // Next ticks, two at once: the same transfer back is found (not made again), and the refund is booked once.
     const both = await Promise.all([watchSentPayouts(at(40), payouts, quiet), watchSentPayouts(at(40), payouts, quiet)]);

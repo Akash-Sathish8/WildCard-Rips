@@ -135,6 +135,8 @@ export async function applyPayoutState(
         data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, recorded: w.reference, status: state.status },
       });
     }
+    // Asked and answered, though the answer is no use: it takes its turn again like any other.
+    await ctx.db.update(schema.withdrawals).set({ payoutCheckedAt: ctx.now() }).where(eq(schema.withdrawals.id, w.id));
     return 'ignored';
   }
   const now = ctx.now();
@@ -359,9 +361,9 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
     try {
       const state = await payouts.payoutState(w.reference!);
       report.asked++;
-      read.push(unreadKey(w.id));
       if (!state) {
         await ctx.db.update(schema.withdrawals).set({ payoutStatus: UNTRACKED, payoutCheckedAt: now }).where(eq(schema.withdrawals.id, w.id));
+        read.push(unreadKey(w.id));
         continue;
       }
       const outcome = await applyPayoutState(ctx, payouts.name, w, state, log, { reclaim: payouts.reclaim?.bind(payouts) });
@@ -373,6 +375,8 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
         const lateAt = expectedBy ? expectedBy.getTime() : expectedAt ? expectedAt.getTime() + LATE_AFTER_EXPECTED_MS : (w.decidedAt ?? w.createdAt).getTime() + LATE_UNDATED_MS;
         if (state.delayed || now.getTime() > lateAt) late.push({ w, state });
       }
+      // Read and brought in step (not one whose settlement threw: that one waits like an unread one).
+      read.push(unreadKey(w.id));
     } catch (err) {
       report.failed++;
       log.error({ err, withdrawalId: w.id, reference: w.reference }, 'could not read the payout from the provider; asked again soon, after the others waiting');

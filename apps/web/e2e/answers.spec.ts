@@ -33,6 +33,10 @@ for (const [width, height] of [
     await expect(page.getByText('Rip Anything. Win Something Real.')).toHaveCount(0);
     const view = page.getByRole('button', { name: /^View pack/ });
     await expect(view).toBeInViewport({ ratio: 1 });
+    // The one white button: Sign in waits in the corner.
+    const bg = (l: typeof view) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await bg(view)).toBe('rgb(255, 255, 255)');
+    expect(await bg(page.getByRole('button', { name: 'Sign in' }))).not.toBe('rgb(255, 255, 255)');
     const bar = await page.locator('.tabbar').boundingBox();
     const box = await view.boundingBox();
     expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);

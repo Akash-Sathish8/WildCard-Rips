@@ -203,7 +203,7 @@ export function VaultView({ packs, categories, category, onCategoryChange }: {
           <h2 className="vv-heading">Coming soon</h2>
           <div className="vv-soon-grid">
             {soon.map(({ category: c, packs: all }) => (
-              <button key={c.id} type="button" className="vv-soon-tile" onClick={() => onCategoryChange(c.id)} aria-label={`${c.displayName}, Coming soon`}>
+              <button key={c.id} type="button" className="vv-soon-tile" onClick={() => onCategoryChange(c.id)}>
                 <span className="vv-soon-thumbs" aria-hidden="true">
                   {previews(all).map((i) => (
                     <img key={i.id} src={i.url} alt="" loading="lazy" decoding="async" onError={(e) => (e.currentTarget.hidden = true)} />

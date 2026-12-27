@@ -51,10 +51,11 @@ export interface PreviewPack {
   description: string;
 }
 
-/** Every page's share picture unless it's a pack with its own (public/og.png, the brand card). */
+/** Every page's share picture unless it's a pack with its own (public/og-home.jpg, scripts/og-home.mjs). */
 // Not exported: the Workers runtime takes every named export of this module as an entrypoint and
 // won't start on a string (2026-12-19; test/preview.test.ts pins it).
-const DEFAULT_IMAGE = 'https://ripwildcard.com/og.png';
+const DEFAULT_IMAGE = 'https://ripwildcard.com/og-home.jpg';
+const DEFAULT_ALT = 'Wildcard: one random item per pack';
 
 export interface Preview {
   title: string;
@@ -79,11 +80,11 @@ export function previewFor(path: string, packs: PreviewPack[] | null, images: Re
   if (pack) {
     const dollars = Number(pack.priceCents) / 100;
     const price = Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
-    return { title: `${pack.name} · ${pack.shelfLabel} · ${price} · Wildcard`, description: pack.description, url, image, imageAlt: own ? `${pack.name} pack on Wildcard` : 'Wildcard' };
+    return { title: `${pack.name} · ${pack.shelfLabel} · ${price} · Wildcard`, description: pack.description, url, image, imageAlt: own ? `${pack.name} pack on Wildcard` : DEFAULT_ALT };
   }
   const section = /^\/(packs|collection|wallet|profile)\b/.exec(path)?.[1];
   const title = section ? `${section[0]!.toUpperCase()}${section.slice(1)} · Wildcard` : 'Wildcard';
-  return { title, description: null, url, image, imageAlt: own ? 'A Wildcard pack' : 'Wildcard' };
+  return { title, description: null, url, image, imageAlt: own ? 'A Wildcard pack' : DEFAULT_ALT };
 }
 
 /** Link-preview fetchers (iMessage and WhatsApp send one of these too): the only visitors who read the tags without running the app. */

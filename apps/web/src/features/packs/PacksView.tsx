@@ -34,7 +34,7 @@ import { Segmented } from './Segmented';
 import { prewarmVault, useVaultCategory, VaultView } from './VaultView';
 import { DeskCarousel } from './DeskCarousel';
 import { PackBox } from '../../art/PackBox';
-import { SecondaryButton } from '../../design/components';
+import { PrimaryButton, SecondaryButton } from '../../design/components';
 import { AccountPill } from '../auth/AccountGate';
 import { HowItWorksSheet, preloadHowItWorks } from '../onboarding/HowItWorksSheet';
 import { EarlyPage } from '../../app/EarlyPage';
@@ -463,7 +463,7 @@ function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
 /** A phone box's width over its shelf's height: 0.54 W wide in a shelf W / 1.3 tall. */
 const BOX_PER_SHELF = 0.54 * 1.3;
 /** Clear space kept between View pack and the tab bar. */
-const SHELF_GAP = 12;
+const SHELF_GAP = 16;
 
 /**
  * The height left for the phone shelf on the first screen: the screen with the browser's bars
@@ -756,6 +756,8 @@ const ShelfBox = memo(function ShelfBox({ pack, rotates }: { pack: PackSummary; 
 /** Under the shelf: the middle pack's name and price, where it sits on the shelf, and its best bottles. */
 function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; index: number; count: number; onOpen: () => void }) {
   const price = cents(pack.priceCents);
+  // Someone new (a creator's link): opening a pack's page is the one thing to do here.
+  const View = useApp().phase === 'signedOut' ? PrimaryButton : SecondaryButton;
   return (
     <div className="pk-info">
       <Crossfade id={pack.id} className="pk-xfade-head">
@@ -772,9 +774,9 @@ function PackShelfInfo({ pack, index, count, onOpen }: { pack: PackSummary; inde
           <span className="pk-info-price">{formatMoney(price)}</span>
         </button>
         {/* The visible way in, besides tapping the box or its name. */}
-        <SecondaryButton compact type="button" className="pk-view-pack" data-href={`/packs/${pack.slug}`} onClick={onOpen} aria-label={`View pack, ${pack.name}`}>
+        <View type="button" className="btn-compact pk-view-pack" data-href={`/packs/${pack.slug}`} onClick={onOpen} aria-label={`View pack, ${pack.name}`}>
           View pack
-        </SecondaryButton>
+        </View>
       </Crossfade>
       <PageDots count={count} index={index} />
       <Crossfade id={pack.id} className="pk-xfade-top">

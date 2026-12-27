@@ -290,6 +290,9 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
 - [x] **W9 (P1) Fewer steps to the first rip**. *(27 Dec 2026, email sign-up from a pack link with $0:
   9 taps and 11 fields became 7 and 10. The state starts on where they are, and the payment opens on
   the details it needs. Not proven live. Left: the API could drop the password for new accounts.)*
+- [x] **First screen and home link (2026-12-27):** signed out, View pack is the one white button and Sign in is
+  quiet; the home page's link picture says what a pack is (`public/og-home.jpg`, `scripts/og-home.mjs`). The
+  words on the first screen are unchanged (Part 4).
 - [ ] **W10 (P2) Tech, Golf and LEGO visible outside "Vault"** (needs a design decision).
 
 ### Legal and docs

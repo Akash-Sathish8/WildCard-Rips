@@ -23,7 +23,8 @@ a retailer. After the reveal the player can:
   packs with it, and withdraw to their own bank after Whop's ID check (no Venmo, since 2026-12-20).
 - **Odds:** fixed, published per pack, paying 85% to 90% of the pack price in expected value, and
   provably fair.
-- **Stock:** nothing is held. A won item is bought from its store when the player asks to ship it.
+- **Stock:** nothing is held. A won item is bought from its store when the player asks to ship it,
+  or from another site when its store is sold out (sold-out items stay winnable).
 - **People:** founders Akash (engineering) and Robby.
 
 **Real money to date** (all time, demo accounts excluded, 2026-12-20; `ops stats`): 4 players,
@@ -74,15 +75,16 @@ Pool sizes run from 18 products (Tech Ace) to 246 (Fragrances For Her King).
 ### Prices and stock
 
 - **Daily reprice** in the 5-minute jobs tick at 08:00 UTC (`REPRICE_HOUR_UTC`), from `PRICE_FEED`
-  when set. Products with no fresh price, sold out, or moved over 50% leave their pack and come back
-  once resolved (`pool_entries.removed_reason`). Manual pauses are never lifted by the job.
+  when set. Products with no fresh price or moved over 50% leave their pack and come back once
+  resolved (`pool_entries.removed_reason`). A sold-out product stays in at its last good price
+  (decision 2026-12-27). Manual pauses are never lifted by the job.
 - **Evening store check** (`tools/stock-check`, `docs/stock-check.md`): at 6:05 PM a launchd job on
   the Mac reads price and stock for Tech, Golf, LEGO, Makeup and Wallets from Target, PGA TOUR
-  Superstore, Ulta, Sephora, Nordstrom and LEGO, then `ops reprice` applies it. A sold-out item leaves
-  its packs. The Mac must be awake. `store_check_stale` fires after two missed evenings.
+  Superstore, Ulta, Sephora, Nordstrom and LEGO, then `ops reprice` applies it. A sold-out item stays
+  in its packs; a win of it sends `SOLD_OUT_WIN`. The Mac must be awake. `store_check_stale` fires after two missed evenings.
 - **Fragrances** are not in the store check: FragranceNet blocks automated reads. Their prices come
   mostly from the 2026-11-09 FragranceNet harvest (`docs/catalog-prices.csv`). No supplier feed yet.
-- **Sold out at ship time:** buy it from another store by hand. If it can't be had anywhere,
+- **Sold out when won or at ship time:** buy it from another store by hand (`SOLD_OUT_WIN`). If it can't be had anywhere,
   `ops ship:cancel` then `ops pull:buyout` pays 100% of its value at the reveal (runbook 5.2).
 
 ### Odds can't drift (E1, live 2026-12-20)

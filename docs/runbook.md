@@ -377,8 +377,11 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 
 ### 5.2 A prize is sold out at its store, or can't be shipped
 - Decided 2026-12-19, reaffirmed 2026-12-27: when a won product is out of stock or has stale/unverified
-  stock (e.g., won between stock checks), we find it at another site and ship it — no wallet credit
-  and no substitute.
+  stock, we find it at another site and ship it — no wallet credit and no substitute.
+- Since 2026-12-27 a sold-out item stays in its packs at its last good price and can be won on
+  purpose, so expect `SOLD_OUT_WIN` every time one is won, not only between stock checks. It still
+  leaves its packs with no price, a move over 50%, a reading over 3 days old, or when the product is
+  gone for good.
 - `SOLD_OUT_WIN`: a player won (or requested shipping for) a product whose latest stock reading is
   out of stock, stale (3+ days), or unverified. Source the exact item from another site and ship it:
   `ops ship:list` for the address, then `ops ship:mark <id> <carrier> <tracking>` (that emails the
@@ -390,8 +393,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   bought the item, keep it for stock; nothing goes to the player.
 - `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
   `ops ship:mark <id> <carrier> <tracking>` (that emails the player).
-- Fewer of these: the evening store check (`docs/stock-check.md`) takes sold-out items out of their
-  packs. `store_check_stale` means it hasn't run, or couldn't read a store it names, for two evenings;
+- The evening store check (`docs/stock-check.md`) is what knows an item is sold out; it no longer
+  takes it out of its packs. `store_check_stale` means it hasn't run, or couldn't read a store it names, for two evenings;
   `store_check_stale_products` names individual products unread for 3+ days. Run the check on the Mac
   or inspect its run log (`docs/stock-check.md`).
 

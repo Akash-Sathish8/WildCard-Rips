@@ -15,7 +15,7 @@ Regular price = the retailer's full price today; a sale price is ignored (docs/d
 - value and cost become that price rounded up to the dollar;
 - `gone` products (sold out for good, or the page was removed) leave the catalog and every pool;
 - writes tools/catalog/data/<category>-feed.csv for `ops reprice --feed ... --category <id>`
-  (`out` rows carry in_stock=false: the pack drops them until a later check finds them back),
+  (`out` rows carry in_stock=false: they stay in their packs, and a win is bought elsewhere),
   and <category>-gone.txt, the keys for `ops pool:remove --keys`.
 
 A product without a row keeps its price and is listed. Then run the category's tests: they

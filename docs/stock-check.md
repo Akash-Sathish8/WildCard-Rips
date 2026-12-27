@@ -3,13 +3,21 @@
 Every evening at 6 PM, the Mac reads today's price and stock for every tech, golf, LEGO, makeup and
 wallet product from the store that sells it, and the site follows:
 
-- **Sold out** at the store: the item leaves its packs on the next reprice and comes back on its own
-  when the store has it. Any win that happened before it left (or while stock was stale/unverified)
-  triggers a `SOLD_OUT_WIN` alert so ops can source it from another site and ship it (no wallet
-  credit or substitute).
+- **Sold out** at the store: the item stays in its packs at its last good price and can still be
+  won (decided 2026-12-27). A win of it, or of an item whose stock reading is stale or unverified,
+  triggers a `SOLD_OUT_WIN` alert so ops can buy it from another site and ship it (no wallet credit
+  or substitute). An item an earlier run took out as sold out comes back on the next reprice if it
+  still has a price.
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
   A move over 50% is held for a person (`reprice_held`), not applied.
 - Odds are re-solved so every pack keeps its numbers.
+
+Being sold out is the only one of these that keeps an item in. It still leaves its packs when it has
+no price in the feed (`unpriced`), when its price moved over 50% (`held`), when its reading is over 3
+days old (it drops out of the feed), and when the product is gone for good or its page was removed
+(`tools/catalog/apply_check.py`, `ops pool:remove`: never put back). A sold-out page that shows no
+price is unreadable: the item keeps its last reading, and a feed row without a positive price is
+ignored, so a value is never set to zero.
 
 Fragrances aren't in it (FragranceNet asks every visitor to prove they're human; we asked them for
 a reseller file instead, 2026-12-19). Apple's 9 products aren't read: their prices only change with
@@ -54,7 +62,7 @@ uploaded).
   leaves Target for the day. (On 2026-12-19, 30 reads a second apart got us refused for over an hour.)
 - Nordstrom sends a second read within the hour to its block page (`siteclosed.nordstrom.com`). Once
   a day is fine; don't rerun it by hand the same evening.
-- "Sold out" means we can't order it today. A LEGO back-order counts as in stock (LEGO takes the
+- "Sold out" means we can't order it from that store today (we buy a win elsewhere). A LEGO back-order counts as in stock (LEGO takes the
   order and ships when it's back); a pre-order or in-store-only item doesn't.
 
 If the check doesn't run for two evenings, or one store goes unread that long, the API emails

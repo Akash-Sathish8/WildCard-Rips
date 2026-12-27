@@ -17,7 +17,10 @@ import type { FeedRow } from './feed';
 export const MAX_MOVE_BPS = 5_000;
 /** A feed must quote at least this share of the products in the packs, or the run aborts. */
 export const MIN_FEED_COVERAGE_BPS = 8_000;
-/** Pool entries the job took out and may put back. A null reason is a manual removal. */
+/**
+ * Pool entries the job took out and may put back. A null reason is a manual removal. 'out_of_stock'
+ * is no longer written (sold-out items stay winnable); entries removed with it before come back.
+ */
 export const JOB_REMOVAL_REASONS = ['unpriced', 'out_of_stock', 'held'] as const;
 export type JobRemovalReason = (typeof JOB_REMOVAL_REASONS)[number];
 /** Pauses this job may lift once a pack is back in band. */
@@ -127,14 +130,17 @@ const valuesSql = (rows: SQL[]) => sql.join(rows, sql`, `);
 /**
  * Reprice every bottle from the feed (rounded up to the dollar) and re-solve every pack's odds back
  * to its target EV, one pack at a time, each in one transaction holding the pack lock (the same lock
- * a purchase takes, so a draw never sees half-updated odds). Bottles without a fresh price, out of
- * stock, or whose price moved over ±50% are taken out of their pack (and put back on a later run
- * once that's resolved). Packs paused by the EV guard or by this job are resumed when back in band;
+ * a purchase takes, so a draw never sees half-updated odds). Bottles without a fresh price or whose price moved over
+ * ±50% are taken out of their pack (and put back on a later run once that's resolved). A bottle
+ * its store says is sold out stays in at its last good price: a win is bought elsewhere and shipped. Packs paused by the EV guard or by this job are resumed when back in band;
  * packs paused by an admin are left alone.
  */
 export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: RebalanceOptions): Promise<RebalanceReport> {
   const startedAt = ctx.now();
-  const feed = opts.feed ? new Map(opts.feed.rows.map((r) => [r.productKey, r])) : null;
+  // A row without a positive price is no quote at all (a sold-out page that shows no price): it is
+  // dropped here, so it can never set a value of $0 anywhere below.
+  const feedRows = opts.feed ? opts.feed.rows.filter((r) => r.retailCents > 0n) : [];
+  const feed = opts.feed ? new Map(feedRows.map((r) => [r.productKey, r])) : null;
   const report: RebalanceReport = {
     feed: opts.feed?.name ?? null,
     dryRun: !!opts.dryRun,
@@ -194,7 +200,7 @@ export async function repriceAndRebalance(ctx: CoreContext, actor: Actor, opts: 
       return finish();
     }
   }
-  if (feed && !opts.dryRun) await upsertProductPrices(ctx, opts.feed!.rows);
+  if (feed && !opts.dryRun) await upsertProductPrices(ctx, feedRows);
 
   // Live-priced categories (bullion) follow their oracle: every unit in stock or owned is requoted
   // first, so the odds below are solved on today's prices.
@@ -396,14 +402,18 @@ async function rebalancePack(
     }
     if (held && c.productKey) heldKeys.set(c.productKey, { productKey: c.productKey, fromCents: c.oracleCents!.toString(), toCents: target!.toString() });
 
-    // Where this bottle should be: in the pack, or out for a reason.
+    // Where this bottle should be: in the pack, or out for a reason. Sold out at its store is not a
+    // reason (decision 2026-12-27): it stays winnable at its last good price, and a win is bought
+    // from another site and shipped (SOLD_OUT_WIN).
+    const usablePrice = c.overrideCents !== null || (c.oracleCents !== null && c.oracleCents > 0n);
     let want: 'active' | JobRemovalReason;
     if (!feed) {
-      // No feed: keep everything as it is, except a bottle someone has priced by hand comes back
-      // (one the store says is sold out stays out until a feed says it's back).
-      want = c.entryStatus === 'active' ? 'active' : c.overrideCents !== null && c.removedReason !== 'out_of_stock' ? 'active' : (c.removedReason as JobRemovalReason);
-    } else if (quote?.inStock === false) want = 'out_of_stock';
-    else if (c.overrideCents !== null) want = 'active';
+      // No feed: keep everything as it is, except that a bottle someone has priced by hand comes
+      // back, and so does one an earlier run took out as sold out while it still has a price.
+      if (c.entryStatus === 'active') want = 'active';
+      else if (c.overrideCents !== null || (c.removedReason === 'out_of_stock' && usablePrice)) want = 'active';
+      else want = c.removedReason as JobRemovalReason;
+    } else if (c.overrideCents !== null) want = 'active';
     else if (!quote) want = 'unpriced';
     else if (held) want = 'held';
     else want = 'active';

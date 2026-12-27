@@ -102,9 +102,9 @@ describe('odds revisions', () => {
     expect(revA.status).toBe('active');
     const pullA = await buy(user, packId);
 
-    // Offer B: a reprice that also takes one item out of stock. Nobody buys it.
+    // Offer B: a reprice that also takes out one item the feed no longer prices. Nobody buys it.
     env.clock.advance(60_000);
-    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 449n, k1: 649n, k2: 999n, k3: 1599n, k4: 2999n }, { k0: { inStock: false } }), acceptMoves: true });
+    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k1: 649n, k2: 999n, k3: 1599n, k4: 2999n }), acceptMoves: true });
     const shownB = await live(packId);
     const revB = await latest(packId);
     expect(revB.revision).toBeGreaterThan(revA.revision);

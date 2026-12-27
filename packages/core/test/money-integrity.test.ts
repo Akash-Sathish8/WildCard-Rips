@@ -19,6 +19,7 @@ import {
   holdUser,
   inTransaction,
   isDomainError,
+  lockUserCash,
   markShipmentShipped,
   markWithdrawalPaid,
   pausePack,
@@ -425,6 +426,18 @@ describe('added funds go on rips before an account can be deleted (Akash, 2026-1
   });
 });
 
+
+describe('a user\'s first money movements arriving together', () => {
+  it('each finds or makes the one cash account: none fails on the other unique index', async () => {
+    for (let round = 0; round < 60; round++) {
+      const user = await createUser(env);
+      await env.ctx.db.delete(schema.ledgerAccounts).where(eq(schema.ledgerAccounts.userId, user));
+      const results = await Promise.allSettled(Array.from({ length: 16 }, () => inTransaction(env.ctx.db, (tx) => lockUserCash(tx, user))));
+      expect(results.filter((r) => r.status === 'rejected').map((r) => String((r as PromiseRejectedResult).reason))).toEqual([]);
+      expect(await env.ctx.db.select({ kind: schema.ledgerAccounts.kind }).from(schema.ledgerAccounts).where(eq(schema.ledgerAccounts.userId, user))).toEqual([{ kind: 'user_cash' }]);
+    }
+  });
+});
 
 describe('a payment refunded in part before its deposit was credited (fix plan #2)', () => {
   /** A deposit the player paid for that nothing has credited yet. */

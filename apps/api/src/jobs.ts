@@ -418,27 +418,50 @@ export function summarize(report: RebalanceReport): { changed: boolean; text: st
   return { changed, text: lines.join('\n') };
 }
 
+const ledgerDriftToldKey = (runDate: string) => `ledger_drift_told:${runDate}`;
+
+async function sendLedgerDriftAlert(ctx: CoreContext, runDate: string, now: Date, problems: string[]): Promise<void> {
+  const key = ledgerDriftToldKey(runDate);
+  if (!(await reminderDue(ctx.db, key, now, ONCE_MS, () => undefined))) return;
+  await sendReminderAlert(
+    ctx.db,
+    ctx.alerts,
+    [key],
+    now,
+    { severity: 'critical', code: 'LEDGER_DRIFT', message: `The ledger check failed: ${problems.join('; ')}. Look before anything else.`, data: { problems } },
+    () => undefined,
+  );
+}
+
 /**
  * Once a day, after `hourUtc`: recompute the ledger's invariants from every entry (balances equal
  * their entries, every transaction balances, nobody overdrawn). A failure means money moved wrongly
- * somewhere: ops must look before anything else.
+ * somewhere: ops must look before anything else. Failed LEDGER_DRIFT alert deliveries retry on
+ * subsequent ticks via `alert_reminders` without re-running `verify()` or hitting `MAX_ATTEMPTS`.
  */
 export async function runDbVerifyTick(ctx: CoreContext, verify: () => Promise<{ ok: boolean; problems: string[]; ms: number }>, hourUtc = 9): Promise<{ ran: boolean; ok?: boolean }> {
   const now = ctx.now();
   if (now.getUTCHours() < hourUtc) return { ran: false };
-  const lease = await takeLease(ctx, 'db_verify', now.toISOString().slice(0, 10));
-  if (!lease) return { ran: false };
+  const runDate = now.toISOString().slice(0, 10);
+  const lease = await takeLease(ctx, 'db_verify', runDate);
+  if (!lease) {
+    // If today's audit already finished with drift but LEDGER_DRIFT failed to deliver, retry alerting.
+    const [existing] = await ctx.db
+      .select({ status: schema.jobRuns.status, error: schema.jobRuns.error, report: schema.jobRuns.report })
+      .from(schema.jobRuns)
+      .where(and(eq(schema.jobRuns.job, 'db_verify'), sql`${schema.jobRuns.runDate} = ${runDate}::date`))
+      .limit(1);
+    if (existing?.status === 'succeeded' && existing.error) {
+      const stored = (existing.report as { problems?: unknown } | null)?.problems;
+      const problems = Array.isArray(stored) && stored.every((p): p is string => typeof p === 'string') ? stored : [existing.error];
+      await sendLedgerDriftAlert(ctx, runDate, now, problems);
+    }
+    return { ran: false };
+  }
   try {
     const r = await verify();
-    let alertOk = true;
-    if (!r.ok) {
-      alertOk = await sendAlertSafely(
-        ctx.alerts,
-        { severity: 'critical', code: 'LEDGER_DRIFT', message: `The ledger check failed: ${r.problems.join('; ')}. Look before anything else.`, data: { problems: r.problems } },
-        () => undefined,
-      );
-    }
-    await finishLease(ctx, lease, alertOk ? 'succeeded' : 'failed', r as unknown as RebalanceReport, r.ok ? null : r.problems.join('; ').slice(0, 1000));
+    await finishLease(ctx, lease, 'succeeded', r as unknown as RebalanceReport, r.ok ? null : r.problems.join('; ').slice(0, 1000));
+    if (!r.ok) await sendLedgerDriftAlert(ctx, runDate, now, r.problems);
     return { ran: true, ok: r.ok };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

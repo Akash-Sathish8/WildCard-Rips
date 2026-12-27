@@ -557,8 +557,9 @@ describe('createJobStepRunner & LEDGER_DRIFT retry on failed alert delivery', ()
     expect(delivered).toHaveLength(2);
   });
 
-  it('runDbVerifyTick retries LEDGER_DRIFT on the next tick when alert delivery fails', async () => {
+  it('runDbVerifyTick retries LEDGER_DRIFT across >6 failed deliveries without re-running verify()', async () => {
     let canDeliver = false;
+    let verifyCalls = 0;
     const delivered: Alert[] = [];
     const sink: DeliverableAlertSink = {
       send: async () => undefined,
@@ -568,18 +569,25 @@ describe('createJobStepRunner & LEDGER_DRIFT retry on failed alert delivery', ()
         return true;
       },
     };
-    const drift = async () => ({ ok: false, problems: ['unbalanced tx'], ms: 1 });
+    const drift = async () => {
+      verifyCalls++;
+      return { ok: false, problems: ['unbalanced tx'], ms: 1 };
+    };
     const at = new Date('2026-11-20T10:00:00.000Z');
     const c: CoreContext = { ...ctx, alerts: sink, now: () => at };
 
-    // Tick 1: alert delivery returns false -> lease recorded as failed so next tick retries.
+    // Tick 1 runs verify() and fails delivery; ticks 2..10 retry alerting without re-running verify() or hitting MAX_ATTEMPTS=6.
     expect(await runDbVerifyTick(c, drift)).toEqual({ ran: true, ok: false });
+    for (let i = 0; i < 9; i++) expect(await runDbVerifyTick(c, drift)).toEqual({ ran: false });
+    expect(verifyCalls).toBe(1);
     expect(delivered).toHaveLength(0);
 
-    // Tick 2: delivery succeeds -> LEDGER_DRIFT delivered and lease succeeds; tick 3 does not re-run.
+    // Tick 11: delivery recovers -> LEDGER_DRIFT delivered once; tick 12 does not duplicate.
     canDeliver = true;
-    expect(await runDbVerifyTick(c, drift)).toEqual({ ran: true, ok: false });
+    expect(await runDbVerifyTick(c, drift)).toEqual({ ran: false });
     expect(delivered.filter((a) => a.code === 'LEDGER_DRIFT')).toHaveLength(1);
     expect(await runDbVerifyTick(c, drift)).toEqual({ ran: false });
+    expect(delivered.filter((a) => a.code === 'LEDGER_DRIFT')).toHaveLength(1);
+    expect(verifyCalls).toBe(1);
   });
 });

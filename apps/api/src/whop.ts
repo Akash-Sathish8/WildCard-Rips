@@ -1190,8 +1190,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return whopPayoutState(await earlierPayout(withdrawalId, createdAt, source ?? cfg.accountId));
     },
 
-    async reclaim({ withdrawalId, userId, source, amount }) {
-      return bringBack(withdrawalId, userId, source, amount);
+    async reclaim({ withdrawalId, userId, source, amount, createdAt }) {
+      return bringBack(withdrawalId, userId, source, amount, createdAt);
     },
 
     async findTransfer({ withdrawalId, source, createdAt }) {

@@ -1068,6 +1068,95 @@ describe('Withdrawals to a bank linked with Plaid', () => {
     await ledgerOk();
   });
 
+  it('sent back more than 7 days after it arrived and no webhook came: the tick still finds it, brings the money back, then refunds, once', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const id = (await withdraw(token, '2000')).json().withdrawal.id;
+    const payout = payoutsOf(id)[0]!;
+    const before = await balanceOf(token);
+    const DAY = 24 * 60 * 60_000;
+    await ctx.db.update(schema.withdrawals).set({ payoutStatus: 'completed', payoutArrivedAt: new Date(Date.now() - 12 * DAY), payoutCheckedAt: new Date(Date.now() - 5 * DAY) }).where(eq(schema.withdrawals.id, id));
+    const at = (minutes: number) => ({ ...ctx, now: () => new Date(Date.now() + minutes * 60_000) });
+    const backs = () => transfersOf(id).filter((t) => t.metadata.leg === 'back');
+
+    // The bank sends it back; Whop tells nobody. The money isn't in the sub-account yet.
+    Object.assign(payout, { status: 'reversed', failure: { code: 'account_closed', message: 'Account closed' } });
+    alerts.length = 0;
+    expect(await watchSentPayouts(at(1), payouts, quiet)).toMatchObject({ bounced: 0, failed: 0 });
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutStatus: expect.stringMatching(/^reversed/), payoutReturnTransferId: null });
+    expect(await balanceOf(token)).toBe(before);
+    expect(alerts.map((a) => `${a.severity} ${a.code}`)).toEqual(['critical WITHDRAWAL_RETURN_STUCK']);
+
+    // It's there now. The transfer back succeeds, then the database fails before the refund is booked.
+    whop.balances.set(sub, bal(sub) + 2000);
+    const ours = bal(OURS);
+    let failing = true;
+    const brokenDb = new Proxy(ctx.db, {
+      get(target, prop, receiver) {
+        if (failing && prop === 'transaction') return () => Promise.reject(new Error('connection lost'));
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+    const report = await watchSentPayouts({ ...at(20), db: brokenDb }, payouts, quiet).catch((err: unknown) => err);
+    failing = false;
+    const mid = await rowOf(id);
+    // Whichever step the database failed at, the player has not been credited and at most one transfer came back.
+    expect(mid.status).toBe('paid');
+    expect(await balanceOf(token)).toBe(before);
+    expect(backs().length).toBeLessThanOrEqual(1);
+    expect(report).not.toMatchObject({ bounced: 1 });
+    // It waits its turn (15 minutes) like one Whop couldn't answer for, so it can't hold up the ones behind it.
+    const asked: string[] = [];
+    const listening = { ...payouts, name: payouts.name, payoutState: (ref: string) => (asked.push(ref), payouts.payoutState!(ref)) };
+    await watchSentPayouts(at(25), listening as typeof payouts, quiet);
+    expect(asked).not.toContain(mid.reference);
+    expect((await rowOf(id)).status).toBe('paid');
+
+    // Next ticks, two at once: the same transfer back is found (not made again), and the refund is booked once.
+    const both = await Promise.all([watchSentPayouts(at(40), payouts, quiet), watchSentPayouts(at(40), payouts, quiet)]);
+    expect(both[0].failed + both[1].failed).toBe(0);
+    await watchSentPayouts(at(60), payouts, quiet, { all: true });
+    expect(await rowOf(id)).toMatchObject({ status: 'returned', payoutReturnTransferId: expect.stringMatching(/^ctt_/) });
+    expect(backs()).toHaveLength(1);
+    expect(await balanceOf(token)).toBe(before + 2000n);
+    expect(bal(sub)).toBe(0);
+    expect(bal(OURS)).toBe(ours + 2000);
+    expect(alerts.filter((a) => a.code === 'WITHDRAWAL_RETURNED')).toHaveLength(1);
+    await ledgerOk();
+  });
+
+  it('a late return whose transfer back fails or hangs: no refund while Whop can\'t say where the money is', async () => {
+    const { token, sub } = await verifiedPlayer();
+    await linkPlaid(token, sub);
+    const payouts = whopPayouts(cfg, dbPayoutMethodStore(ctx));
+    const id = (await withdraw(token, '2000')).json().withdrawal.id;
+    const payout = payoutsOf(id)[0]!;
+    const before = await balanceOf(token);
+    const DAY = 24 * 60 * 60_000;
+    await ctx.db.update(schema.withdrawals).set({ payoutStatus: 'completed', payoutArrivedAt: new Date(Date.now() - 40 * DAY), payoutCheckedAt: new Date(Date.now() - 2 * DAY) }).where(eq(schema.withdrawals.id, id));
+    const at = (minutes: number) => ({ ...ctx, now: () => new Date(Date.now() + minutes * 60_000) });
+    Object.assign(payout, { status: 'reversed', failure: { code: 'account_closed', message: 'Account closed' } });
+    whop.balances.set(sub, bal(sub) + 2000);
+
+    // The transfer back is asked for and the answer is lost: it may or may not have moved.
+    whop.transferHangsUp = true;
+    await watchSentPayouts(at(1), payouts, quiet);
+    whop.transferHangsUp = false;
+    expect(await rowOf(id)).toMatchObject({ status: 'paid', payoutReturnTransferId: null });
+    expect(await balanceOf(token)).toBe(before);
+
+    // Whop answers again: the transfer it made is found, never a second one, and the refund follows.
+    await watchSentPayouts(at(30), payouts, quiet);
+    await watchSentPayouts(at(60), payouts, quiet, { all: true });
+    expect(await rowOf(id)).toMatchObject({ status: 'returned' });
+    expect(transfersOf(id).filter((t) => t.metadata.leg === 'back')).toHaveLength(1);
+    expect(await balanceOf(token)).toBe(before + 2000n);
+    expect(bal(sub)).toBe(0);
+    await ledgerOk();
+  });
+
   it('the jobs tick pays one a hiccup left behind, from the sub-account', async () => {
     const { token, sub } = await verifiedPlayer();
     await linkPlaid(token, sub);

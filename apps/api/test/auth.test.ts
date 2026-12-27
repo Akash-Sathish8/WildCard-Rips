@@ -499,3 +499,160 @@ describe('A password reset ends every earlier sign-in', () => {
     expect(res.statusCode, res.body).toBe(200);
   });
 });
+
+describe('An Apple or Google ID token signs in once', () => {
+  const me = (token: string) => app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${token}`, ...REGION } });
+  const post = (url: '/auth/apple' | '/auth/google', payload: object) => app.inject({ method: 'POST', url, payload, headers: { ...REGION, 'x-test-ip': ip() } });
+  const REFUSED = { code: 'UNAUTHENTICATED', message: 'Couldn’t verify that sign-in. Try again.' };
+  const sessionsOf = async (email: string) => {
+    const [row] = await handle.runtime.sql<Array<{ n: number }>>`SELECT count(*)::int AS n FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ${email}`;
+    return row!.n;
+  };
+  const claims = (provider: 'apple' | 'google') => {
+    const email = `${randomUUID()}@gmail.com`;
+    return { email, claims: { sub: `${provider}-${randomUUID()}`, email, email_verified: true } };
+  };
+
+  beforeAll(() => {
+    signup.inviteOnly = false;
+  });
+  afterAll(() => {
+    signup.inviteOnly = true;
+  });
+
+  for (const provider of ['apple', 'google'] as const) {
+    const url = `/auth/${provider}` as const;
+
+    it(`${provider}: the same token sent again is refused and opens no second session`, async () => {
+      const { email, claims: c } = claims(provider);
+      const body = await ids[provider](c);
+      const first = await post(url, body);
+      expect(first.statusCode, first.body).toBe(200);
+
+      const replay = await post(url, body);
+      expect(replay.statusCode).toBe(401);
+      expect(replay.json().error).toMatchObject(REFUSED);
+      expect(replay.json().token).toBeUndefined();
+      expect(replay.headers['set-cookie']).toBeUndefined();
+      expect(await sessionsOf(email)).toBe(1);
+      // The session the first use opened is untouched.
+      expect((await me(first.json().token)).statusCode).toBe(200);
+    });
+
+    it(`${provider}: the same token sent ten times at once opens exactly one session`, async () => {
+      const { email, claims: c } = claims(provider);
+      const body = await ids[provider](c);
+      const all = await Promise.all(Array.from({ length: 10 }, () => post(url, body)));
+      expect(all.filter((r) => r.statusCode === 200)).toHaveLength(1);
+      const refused = all.filter((r) => r.statusCode !== 200);
+      expect(refused).toHaveLength(9);
+      for (const r of refused) {
+        expect(r.statusCode).toBe(401);
+        expect(r.json().error).toMatchObject(REFUSED);
+      }
+      expect(await sessionsOf(email)).toBe(1);
+    });
+
+    it(`${provider}: after logout the token can't sign back in, and a fresh one can`, async () => {
+      const { claims: c } = claims(provider);
+      const body = await ids[provider](c);
+      const session = (await post(url, body)).json().token as string;
+      const out = await app.inject({ method: 'POST', url: '/auth/logout', headers: { authorization: `Bearer ${session}`, ...REGION } });
+      expect(out.statusCode).toBe(200);
+      expect((await me(session)).statusCode).toBe(401);
+
+      const replay = await post(url, body);
+      expect(replay.statusCode).toBe(401);
+      expect(replay.json().error).toMatchObject(REFUSED);
+
+      const fresh = await post(url, await ids[provider](c));
+      expect(fresh.statusCode, fresh.body).toBe(200);
+      expect((await me(fresh.json().token)).statusCode).toBe(200);
+    });
+  }
+
+  it('a token re-encoded with a different signature tail is still the same token', async () => {
+    const { email, claims: c } = claims('google');
+    const body = await ids.google(c);
+    expect((await post('/auth/google', body)).statusCode).toBe(200);
+    // base64url leaves spare bits in the last character: other characters decode to the same signature bytes.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const last = body.idToken.at(-1)!;
+    const twin = alphabet[alphabet.indexOf(last) ^ 1]!;
+    const replay = await post('/auth/google', { ...body, idToken: body.idToken.slice(0, -1) + twin });
+    expect(replay.statusCode).toBe(401);
+    expect(await sessionsOf(email)).toBe(1);
+  });
+
+  it('a token used with one provider is not accepted by the other', async () => {
+    const { claims: c } = claims('apple');
+    const { identityToken, rawNonce } = await ids.apple(c);
+    const wrong = await post('/auth/google', { idToken: identityToken, rawNonce });
+    expect(wrong.statusCode).toBe(401);
+    // Refused before it was used: Apple still takes it, once.
+    expect((await post('/auth/apple', { identityToken, rawNonce })).statusCode).toBe(200);
+    expect((await post('/auth/apple', { identityToken, rawNonce })).statusCode).toBe(401);
+  });
+
+  it('an expired token is refused, used before or not', async () => {
+    const { claims: c } = claims('apple');
+    const expired = await post('/auth/apple', await ids.apple(c, { expiresIn: Math.floor(Date.now() / 1000) - 3600 }));
+    expect(expired.statusCode).toBe(401);
+    expect(expired.json().error).toMatchObject(REFUSED);
+  });
+
+  it("a sign-in that fails partway doesn't use the token up, and opens nothing", async () => {
+    const { email, claims: c } = claims('google');
+    expect((await post('/auth/google', await ids.google(c))).statusCode).toBe(200);
+    // A blocked account can't open a session, so the whole sign-in rolls back.
+    await handle.runtime.sql`UPDATE users SET blocked_at = now() WHERE email = ${email}`;
+    const body = await ids.google(c);
+    expect((await post('/auth/google', body)).json().error.code).toBe('ACCOUNT_BLOCKED');
+    expect(await sessionsOf(email)).toBe(1);
+    await handle.runtime.sql`UPDATE users SET blocked_at = NULL WHERE email = ${email}`;
+
+    expect((await post('/auth/google', body)).statusCode).toBe(200);
+    expect((await post('/auth/google', body)).statusCode).toBe(401);
+    expect(await sessionsOf(email)).toBe(2);
+  });
+
+  it('an uninvited sign-up is refused the same way every time, and only the invite makes the token count', async () => {
+    signup.inviteOnly = true;
+    try {
+      const { email, claims: c } = claims('google');
+      const body = await ids.google(c);
+      expect((await post('/auth/google', body)).json().error.code).toBe('INVITE_REQUIRED');
+      expect((await post('/auth/google', body)).json().error.code).toBe('INVITE_REQUIRED');
+      await handle.db.insert(schema.invites).values({ email, invitedBy: 'test' });
+      expect((await post('/auth/google', body)).statusCode).toBe(200);
+      expect((await post('/auth/google', body)).statusCode).toBe(401);
+      expect(await sessionsOf(email)).toBe(1);
+    } finally {
+      signup.inviteOnly = false;
+    }
+  });
+
+  it('only the hash of a used token is kept, with its expiry', async () => {
+    const { claims: c } = claims('apple');
+    const body = await ids.apple(c);
+    await handle.runtime.sql`DELETE FROM used_identity_tokens`;
+    expect((await post('/auth/apple', body)).statusCode).toBe(200);
+    const rows = await handle.runtime.sql<Array<{ provider: string; token_hash: string; expires_at: string | Date }>>`SELECT provider, token_hash, expires_at FROM used_identity_tokens`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.provider).toBe('apple');
+    expect(rows[0]!.token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(body.identityToken).not.toContain(rows[0]!.token_hash);
+    expect(Math.abs(new Date(rows[0]!.expires_at).getTime() - (Date.now() + 10 * 60_000))).toBeLessThan(60_000);
+  });
+
+  it('used tokens are forgotten only well after they expire', async () => {
+    const { claims: c } = claims('google');
+    const live = await ids.google(c);
+    expect((await post('/auth/google', live)).statusCode).toBe(200);
+    await handle.runtime.sql`INSERT INTO used_identity_tokens (provider, token_hash, expires_at) VALUES ('google', 'long-gone', now() - interval '2 days'), ('google', 'just-expired', now() - interval '1 minute')`;
+    expect((await post('/auth/google', await ids.google(c))).statusCode).toBe(200);
+    const left = (await handle.runtime.sql<Array<{ token_hash: string }>>`SELECT token_hash FROM used_identity_tokens WHERE token_hash IN ('long-gone', 'just-expired')`).map((r) => r.token_hash);
+    expect(left).toEqual(['just-expired']);
+    expect((await post('/auth/google', live)).statusCode).toBe(401);
+  });
+});

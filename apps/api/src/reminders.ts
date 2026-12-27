@@ -14,16 +14,25 @@ import type { DeliverableAlertSink } from './providers';
  * an alert sent twice beats one never sent.
  */
 export async function reminderDue(db: DbOrTx, key: string, now: Date, everyMs: number, onError: (err: unknown) => void): Promise<boolean> {
+  return (await remindersDue(db, [key], now, everyMs, onError)).length > 0;
+}
+
+/**
+ * Atomic multi-key version of `reminderDue`: claims every due key in `keys` in one statement so
+ * concurrent ticks cannot split a batch of keys and double-send the summary alert.
+ */
+export async function remindersDue(db: DbOrTx, keys: string[], now: Date, everyMs: number, onError: (err: unknown) => void): Promise<string[]> {
+  if (!keys.length) return [];
   try {
     const rows = await db
       .insert(schema.alertReminders)
-      .values({ key, toldAt: now })
+      .values(keys.map((key) => ({ key, toldAt: now })))
       .onConflictDoUpdate({ target: schema.alertReminders.key, set: { toldAt: now }, setWhere: lte(schema.alertReminders.toldAt, new Date(now.getTime() - everyMs)) })
       .returning({ key: schema.alertReminders.key });
-    return rows.length > 0;
+    return rows.map((r) => r.key);
   } catch (err) {
     onError(err);
-    return true;
+    return [...keys];
   }
 }
 

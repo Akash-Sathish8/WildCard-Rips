@@ -1538,6 +1538,48 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
       expect(delivered.filter((s) => s.includes('WITHDRAWAL_RETURNED'))).toHaveLength(1);
       await watchSentPayouts(payoutCtx(46), payouts, quiet, { all: true });
       expect(delivered.filter((s) => s.includes('WITHDRAWAL_RETURNED'))).toHaveLength(1);
+
+      // 4. payouts.ts: PAYOUTS_SHORT_OF_FUNDS, WITHDRAWAL_PAYOUT_ERROR, and WITHDRAWALS_NOT_PAID retry after Resend 500 until delivered.
+      delivered.length = 0;
+      resendFail = true;
+      const wShort = await waitingWithdrawal();
+      available = '0.0';
+      const shortSink = makeSink();
+      const shortCtx = (min: number): CoreContext => ({ ...ctx, alerts: shortSink, now: () => new Date(Date.now() + min * 60_000) });
+      // Tick 1 (25h later, past waitingWithdrawal()'s own initial alert): Resend 500 must NOT mark either reminder sent.
+      await retryWithdrawalPayouts(shortCtx(25 * 60), payouts, quiet);
+      expect(delivered).toEqual([]);
+      // Tick 2 (5 min later): Resend recovers -> BOTH PAYOUTS_SHORT_OF_FUNDS and WITHDRAWALS_NOT_PAID are delivered once.
+      resendFail = false;
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 5), payouts, quiet);
+      expect(delivered.filter((s) => s.includes('PAYOUTS_SHORT_OF_FUNDS'))).toHaveLength(1);
+      expect(delivered.filter((s) => s.includes('WITHDRAWALS_NOT_PAID'))).toHaveLength(1);
+      // Tick 3 (5 min later): reminders stay set, neither duplicates.
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 10), payouts, quiet);
+      expect(delivered.filter((s) => s.includes('PAYOUTS_SHORT_OF_FUNDS'))).toHaveLength(1);
+      expect(delivered.filter((s) => s.includes('WITHDRAWALS_NOT_PAID'))).toHaveLength(1);
+
+      // WITHDRAWAL_PAYOUT_ERROR also retries after Resend 500 until delivered, then deduplicates.
+      delivered.length = 0;
+      available = '1000.00';
+      resendFail = true;
+      const failingPayouts: PayoutsProvider = Object.assign(Object.create(payouts), {
+        sendPayout: async () => { throw new Error('whop 503'); },
+      });
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 12), failingPayouts, quiet);
+      expect(delivered).toEqual([]);
+      resendFail = false;
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 23), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(1);
+      // 22 min after first failure it escalates to critical once, then deduplicates on the next tick.
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 34), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(2);
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 45), failingPayouts, quiet);
+      expect(delivered.filter((s) => s.includes('WITHDRAWAL_PAYOUT_ERROR'))).toHaveLength(2);
+      // Clean up wShort so later tests see a clean state.
+      available = '1000.00';
+      await retryWithdrawalPayouts(shortCtx(25 * 60 + 56), payouts, quiet);
+      expect((await rowOf(wShort.id)).status).toBe('paid');
     } finally {
       console.error = origErr;
       console.warn = origWarn;

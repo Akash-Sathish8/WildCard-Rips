@@ -6,7 +6,7 @@
 import { and, asc, eq, lte } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { CoreContext } from '@rip/core';
-import { reminderDue, sendReminderAlert } from './reminders';
+import { remindersDue, sendReminderAlert } from './reminders';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** Listed in one email; the rest are counted (ops ship:list has them all). */
@@ -23,11 +23,13 @@ export async function watchShipments(ctx: CoreContext, log: { error: (obj: objec
     .innerJoin(schema.users, eq(schema.users.id, schema.shipments.userId))
     .where(and(eq(schema.shipments.status, 'requested'), lte(schema.shipments.createdAt, new Date(now.getTime() - DAY_MS))))
     .orderBy(asc(schema.shipments.createdAt));
-  const told: string[] = [];
-  for (const s of waiting) {
-    const key = keyFor(s.id);
-    if (await reminderDue(ctx.db, key, now, DAY_MS, (err) => log.error({ err, shipmentId: s.id }, 'could not read the shipment reminder; telling ops anyway'))) told.push(key);
-  }
+  const told = await remindersDue(
+    ctx.db,
+    waiting.map((s) => keyFor(s.id)),
+    now,
+    DAY_MS,
+    (err) => log.error({ err }, 'could not read the shipment reminders; telling ops anyway'),
+  );
   if (!told.length) return waiting.length;
   const lines = waiting.slice(0, LISTED).map((s) => {
     const days = Math.floor((now.getTime() - s.createdAt.getTime()) / DAY_MS);

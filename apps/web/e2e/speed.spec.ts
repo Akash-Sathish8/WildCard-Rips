@@ -35,6 +35,25 @@ test('a pack opened from the shelf draws at once, with no spinner', async ({ pag
   expect(asked.size).toBeLessThanOrEqual(6);
 });
 
+test("a link straight to a pack asks for its page before the screen's script is in, and only once", async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.port === String(API_PORT) && /^\/packs\/[^/]+$/.test(u.pathname)) asked.push(u.pathname);
+  });
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/\/PackDetailView[^/]*\.(tsx|js)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/packs/niche-reserve', { waitUntil: 'commit' });
+  await expect.poll(() => asked.length, { timeout: 10_000 }).toBe(1);
+  release();
+  await expect(page.locator('.pk-pool-list')).toBeVisible();
+  expect(asked).toHaveLength(1);
+});
+
 for (const signedIn of [false, true]) {
   test(`${signedIn ? 'Signed-in' : 'Signed-out'} Profile loads the tour only when opened`, async ({ page, context }) => {
     if (signedIn) await signIn(context, createUser({ tag: 'tour' }));

@@ -404,8 +404,11 @@ describe('API errors and guards', () => {
     const wrong = await app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code: '000000' } });
     expect(wrong.statusCode).toBe(401);
     for (let i = 0; i < 4; i++) await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD } });
+    // A sixth in the window is answered like the rest (so it says nothing about the email) and issues no code.
     const limited = await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD } });
-    expect(limited.statusCode).toBe(429);
+    expect(limited.statusCode).toBe(200);
+    expect(limited.json().devCode).toBeUndefined();
+    expect(await handle.db.select().from(schema.emailLoginCodes).where(eq(schema.emailLoginCodes.email, email))).toHaveLength(5);
   });
 
   it('logout revokes the token', async () => {

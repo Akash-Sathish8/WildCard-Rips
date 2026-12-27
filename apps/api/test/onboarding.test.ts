@@ -127,11 +127,12 @@ describe('Email and password', () => {
   it('limits password guesses per address', async () => {
     const email = `${randomUUID()}@test.local`;
     await emailSignIn(email);
-    // Every start issues a code (right password or not), so the per-email code budget caps guesses.
-    for (let i = 0; i < 4; i++) expect((await start(email, `guess-${i}-wrong`)).statusCode).toBe(200);
-    const limited = await start(email);
-    expect(limited.statusCode).toBe(429);
-    expect(limited.json().error.code).toBe('RATE_LIMITED');
+    // A wrong password gets five codes per window. Past that a guess is answered the same and
+    // issues nothing; the owner's right password has its own five, so guesses can't lock them out.
+    for (let i = 0; i < 5; i++) expect((await start(email, `guess-${i}-wrong`)).json().devCode).toMatch(/^\d{6}$/);
+    const dropped = await start(email, 'guess-5-wrong');
+    expect([dropped.statusCode, dropped.json()]).toEqual([200, { ok: true }]);
+    expect((await startAndVerify(email)).statusCode).toBe(200);
   });
 });
 

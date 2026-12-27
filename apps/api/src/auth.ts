@@ -25,6 +25,8 @@ export type AddressRow = typeof schema.addresses.$inferSelect;
 
 const CODE_TTL_MS = 10 * 60_000;
 const MAX_CODES_PER_WINDOW = 5;
+/** The most codes of one kind an email is ever sent per window, counting the ones past five (see `budgetSpent`). */
+const MAX_CODES_HARD = 2 * MAX_CODES_PER_WINDOW;
 const CODE_WINDOW_MS = 15 * 60_000;
 const MAX_ATTEMPTS = 5;
 /**
@@ -186,12 +188,20 @@ export async function openSession(tx: DbOrTx, userId: string, now: Date, meta: S
   return token;
 }
 
-/** Codes issued per email per 15 minutes. Every start issues one, whatever the email, so this can't tell accounts apart. */
-async function assertCodeBudget(db: Db, email: string, purpose: 'login' | 'password_reset', now: Date): Promise<void> {
-  // Each purpose has its own five: a wrong password spends a sign-in code (it is judged after the
-  // code), and five of those must not also refuse "Forgot password?", the way out.
-  const recent = await db
-    .select({ id: schema.emailLoginCodes.id })
+/** One email's codes are counted and written one request at a time, so a burst can't overshoot a budget. */
+async function lockCodeBudget(tx: DbOrTx, email: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`auth-code:${email}`}, 0))`);
+}
+
+/** This email's codes of one purpose written in the last 15 minutes. */
+function recentCodes(tx: DbOrTx, email: string, purpose: 'login' | 'password_reset', now: Date) {
+  return tx
+    .select({
+      pendingPasswordHash: schema.emailLoginCodes.pendingPasswordHash,
+      attempts: schema.emailLoginCodes.attempts,
+      consumedAt: schema.emailLoginCodes.consumedAt,
+      expiresAt: schema.emailLoginCodes.expiresAt,
+    })
     .from(schema.emailLoginCodes)
     .where(
       and(
@@ -199,10 +209,21 @@ async function assertCodeBudget(db: Db, email: string, purpose: 'login' | 'passw
         eq(schema.emailLoginCodes.purpose, purpose),
         gt(schema.emailLoginCodes.createdAt, new Date(now.getTime() - CODE_WINDOW_MS)),
       ),
-    );
-  if (recent.length >= MAX_CODES_PER_WINDOW) {
-    throw new DomainError('RATE_LIMITED', 'Too many codes requested. Try again in a few minutes.');
-  }
+    )
+    .orderBy(desc(schema.emailLoginCodes.createdAt));
+}
+
+/**
+ * Whether one kind of code (newest first) has used up its window. Five, and then a new one only
+ * when none of them can be entered any more (used, expired, or the newest out of tries: anyone
+ * can guess wrong at an email's code), up to ten. So wrong guesses or extra asks by a stranger
+ * never leave the owner without a code that works, and the email still gets at most ten.
+ */
+function budgetSpent(kind: Array<{ attempts: number; consumedAt: Date | null; expiresAt: Date }>, now: Date): boolean {
+  if (kind.length < MAX_CODES_PER_WINDOW) return false;
+  if (kind.length >= MAX_CODES_HARD) return true;
+  const newest = kind.find((r) => r.consumedAt === null && r.expiresAt.getTime() > now.getTime());
+  return newest !== undefined && newest.attempts < MAX_ATTEMPTS;
 }
 
 /**
@@ -229,12 +250,31 @@ const RESET_CODE_DIGITS = 8;
  */
 export type EmailLoginOutcome = 'code' | 'invite_only';
 
+export interface EmailLoginStart {
+  email: string;
+  /** Null when the email's budget for this kind of code is spent: nothing was written, nothing is sent. */
+  issued: { code: string; codeId: string; outcome: EmailLoginOutcome } | null;
+  /**
+   * The email already had five codes in the window, of either kind. From here on the answer must
+   * not wait on (or fail with) the email, or its timing would tell a sent code from a dropped one,
+   * and so a right password from a wrong one. Depends only on how many were asked for.
+   */
+  quiet: boolean;
+}
+
 /**
- * Email sign-in, step 1. Always issues a code row and answers the same way, so the reply never
+ * Email sign-in, step 1. Answers the same way whatever the email and password, so the reply never
  * says whether the email has an account, needs an invite, or the password was right. The
  * password is checked here (argon2 runs in every case) but a wrong one is reported only at
  * verify, after the code proves the inbox. A new account (or one that only used Apple or
  * Google) chooses its password here; it's saved only once the code is right.
+ *
+ * An email gets five codes per 15 minutes for starts with the right password and, separately,
+ * five for starts with a wrong one. Anyone can spend the wrong-password five knowing only the
+ * address; only someone with the password can spend the others, so a stranger can't use up the
+ * owner's (`budgetSpent`). (An address without a password has just the one budget: nothing tells
+ * its owner from a stranger before the code.) Past a budget the start is dropped without a word:
+ * refusing it would say which kind it was.
  */
 export async function startEmailLogin(
   db: Db,
@@ -247,14 +287,12 @@ export async function startEmailLogin(
     fixedCode?: string;
     policy?: SignupPolicy;
   } = {},
-): Promise<{ email: string; code: string; codeId: string; outcome: EmailLoginOutcome }> {
+): Promise<EmailLoginStart> {
   const email = normalizeEmail(rawEmail);
   // Every account's password has at least this many characters, so this says nothing about the email.
   if (password.length < PASSWORD_MIN) {
     throw new DomainError('VALIDATION', `Password needs at least ${PASSWORD_MIN} characters.`, { field: 'password' });
   }
-  await assertCodeBudget(db, email, 'login', now);
-
   const [user] = await db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email));
   let outcome: EmailLoginOutcome = 'code';
   let pendingPasswordHash: string | null;
@@ -264,37 +302,45 @@ export async function startEmailLogin(
     pendingPasswordHash = await hashPassword(password);
     // No account and no invite: the email says how to get one. The code row is still written
     // (and never sent), so the per-email budget counts this email like any other.
-    if (!user && (opts.policy ?? OPEN_SIGNUP).inviteOnly && !(await hasInvite(db, email))) {
-      outcome = 'invite_only';
-      await recordInviteRequest(db, email, 'email');
-    }
+    if (!user && (opts.policy ?? OPEN_SIGNUP).inviteOnly && !(await hasInvite(db, email))) outcome = 'invite_only';
   }
 
   const code = opts.fixedCode ?? newCode();
   const judgedHash = user?.passwordHash ?? null;
-  const row = await inTransaction(db, async (tx) => {
+  const { row, quiet } = await inTransaction(db, async (tx) => {
+    await lockCodeBudget(tx, email);
     // The password was judged against the hash read above. Hold the account's row while the code
     // is written: a reset that landed in between makes this a wrong password, and one that lands
     // after sees this code and ends it (`finishPasswordReset`).
     const [current] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email)).for('share');
-    const stale = (current?.passwordHash ?? null) !== judgedHash;
+    const pending = (current?.passwordHash ?? null) !== judgedHash ? WRONG_PASSWORD : pendingPasswordHash;
+    const recent = await recentCodes(tx, email, 'login', now);
+    const wrong = pending === WRONG_PASSWORD;
+    const sameKind = recent.filter((r) => (r.pendingPasswordHash === WRONG_PASSWORD) === wrong);
+    const quiet = recent.length >= MAX_CODES_PER_WINDOW;
+    // A wrong password gets a flat five: more would only be more mail a stranger can cause.
+    if (wrong ? sameKind.length >= MAX_CODES_PER_WINDOW : budgetSpent(sameKind, now)) return { row: null, quiet };
     const [inserted] = await tx
       .insert(schema.emailLoginCodes)
       .values({
         email,
         codeHash: hashCode(secret, email, code),
-        pendingPasswordHash: stale ? WRONG_PASSWORD : pendingPasswordHash,
+        pendingPasswordHash: pending,
         purpose: 'login',
         expiresAt: new Date(now.getTime() + CODE_TTL_MS),
         createdAt: now,
       })
       .returning({ id: schema.emailLoginCodes.id });
-    return inserted!;
+    return { row: inserted!, quiet };
   });
-  return { email, code, codeId: row.id, outcome };
+  if (!row) return { email, issued: null, quiet };
+  if (outcome === 'invite_only') await recordInviteRequest(db, email, 'email');
+  return { email, issued: { code, codeId: row.id, outcome }, quiet };
 }
 
 type CodeRow = typeof schema.emailLoginCodes.$inferSelect;
+
+const isWrongPasswordCode = (r: Pick<CodeRow, 'pendingPasswordHash'>) => r.pendingPasswordHash === WRONG_PASSWORD;
 
 /**
  * Check a code against the newest two live codes of this purpose for the email: after "Send a new
@@ -303,6 +349,10 @@ type CodeRow = typeof schema.emailLoginCodes.$inferSelect;
  * Each guess spends one attempt of the newest code (atomically, so parallel guesses can't share
  * one): the budget is the same as with one code. Returns the matching row; consume it in the
  * transaction that acts on it with `consumeCode`, which uses up the other live codes too.
+ *
+ * Sign-in codes asked for with a wrong password are their own pair with their own tries: anyone
+ * can have those sent, and they must neither push the owner's code out of the newest two nor
+ * hand out fresh tries at it.
  */
 async function checkCode(ctx: CoreContext, secret: string, email: string, code: string, purpose: CodeRow['purpose']): Promise<CodeRow> {
   const now = ctx.now();
@@ -319,17 +369,21 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
       ),
     )
     .orderBy(desc(schema.emailLoginCodes.createdAt))
-    .limit(2);
-  const [newest] = live;
-  if (!newest) throw invalid;
-  const spent = await ctx.db
-    .update(schema.emailLoginCodes)
-    .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
-    .where(and(eq(schema.emailLoginCodes.id, newest.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
-    .returning({ id: schema.emailLoginCodes.id });
-  if (spent.length === 0) throw invalid;
+    .limit(MAX_CODES_HARD + MAX_CODES_PER_WINDOW);
+  const pairs = [live.filter((r) => !isWrongPasswordCode(r)).slice(0, 2), live.filter(isWrongPasswordCode).slice(0, 2)].filter((p) => p.length > 0);
+  if (pairs.length === 0) throw invalid;
+  const candidates: CodeRow[] = [];
+  for (const pair of pairs) {
+    const spent = await ctx.db
+      .update(schema.emailLoginCodes)
+      .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
+      .where(and(eq(schema.emailLoginCodes.id, pair[0]!.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
+      .returning({ id: schema.emailLoginCodes.id });
+    if (spent.length > 0) candidates.push(...pair);
+  }
+  if (candidates.length === 0) throw invalid;
   const b = Buffer.from(hashCode(secret, email, code), 'hex');
-  const row = live.find((r) => {
+  const row = candidates.find((r) => {
     const a = Buffer.from(r.codeHash, 'hex');
     return a.length === b.length && timingSafeEqual(a, b);
   });
@@ -378,8 +432,19 @@ export async function verifyEmailLogin(
   const row = await checkCode(ctx, secret, email, input.code, 'login');
   if (row.pendingPasswordHash === WRONG_PASSWORD) {
     // The code proved the inbox, so now it's safe to say the password was wrong. The code is
-    // used up: trying another password sends a new one.
-    await consumeCode(ctx.db, row, now);
+    // used up: trying another password sends a new one. Codes asked for with the right password
+    // stand: this one may be a stranger's doing, and the owner's own is still in their inbox.
+    await ctx.db
+      .update(schema.emailLoginCodes)
+      .set({ consumedAt: now })
+      .where(
+        and(
+          eq(schema.emailLoginCodes.email, email),
+          eq(schema.emailLoginCodes.purpose, 'login'),
+          eq(schema.emailLoginCodes.pendingPasswordHash, WRONG_PASSWORD),
+          isNull(schema.emailLoginCodes.consumedAt),
+        ),
+      );
     throw new DomainError('WRONG_PASSWORD', 'Wrong password. Try again.', { field: 'password' });
   }
 
@@ -407,32 +472,41 @@ export async function verifyEmailLogin(
  * but a code row is written either way (so the per-email budget behaves the same) and the caller
  * answers the same, so the endpoint doesn't reveal who has an account. `outcome` is null when
  * there's nobody to email.
+ *
+ * Asking needs only the address, so anyone can spend its five codes per 15 minutes. Past five
+ * the ask is dropped without a word while a reset code can still be entered (it is in the
+ * owner's inbox, and the newest two work); see `budgetSpent`. Null when dropped.
  */
 export async function startPasswordReset(
   db: Db,
   secret: string,
   rawEmail: string,
   now: Date,
-): Promise<{ email: string; code: string; codeId: string; outcome: 'code' | null }> {
+): Promise<{ email: string; code: string; codeId: string; outcome: 'code' | null } | null> {
   const email = normalizeEmail(rawEmail);
-  await assertCodeBudget(db, email, 'password_reset', now);
   const [user] = await db
     .select({ id: schema.users.id })
     .from(schema.users)
     .where(and(eq(schema.users.email, email), isNull(schema.users.deletedAt), isNull(schema.users.blockedAt)));
   const outcome = user ? 'code' : null;
   const code = newCode(RESET_CODE_DIGITS);
-  const [row] = await db
-    .insert(schema.emailLoginCodes)
-    .values({
-      email,
-      codeHash: hashCode(secret, email, code),
-      purpose: 'password_reset',
-      expiresAt: new Date(now.getTime() + CODE_TTL_MS),
-      createdAt: now,
-    })
-    .returning({ id: schema.emailLoginCodes.id });
-  return { email, code, codeId: row!.id, outcome };
+  const row = await inTransaction(db, async (tx) => {
+    await lockCodeBudget(tx, email);
+    const recent = await recentCodes(tx, email, 'password_reset', now);
+    if (budgetSpent(recent, now)) return null;
+    const [inserted] = await tx
+      .insert(schema.emailLoginCodes)
+      .values({
+        email,
+        codeHash: hashCode(secret, email, code),
+        purpose: 'password_reset',
+        expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+        createdAt: now,
+      })
+      .returning({ id: schema.emailLoginCodes.id });
+    return inserted!;
+  });
+  return row ? { email, code, codeId: row.id, outcome } : null;
 }
 
 /**

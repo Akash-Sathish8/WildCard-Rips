@@ -397,6 +397,21 @@ describe('which requests the edge treats as signed out', () => {
     expect(Object.fromEntries(sent)).toEqual({ origin: 'https://ripwildcard.com', accept: 'application/json' });
   });
 
+  it('where the API trusts the region header (the soak copy), the shared ask carries it and the key holds it', () => {
+    const nc = new Headers({ 'x-dev-region': 'US-NC', cookie: '_ga=1', 'x-ops-secret': 's' });
+    const ca = new Headers({ 'x-dev-region': 'US-CA' });
+    // Production: the header is not passed on and cannot split or steer the key.
+    expect(Object.fromEntries(sharedAskHeaders(nc))).toEqual({});
+    expect(edgeCatalogKey('GET', url('/packs'), nc, GEO)).toBe(edgeCatalogKey('GET', url('/packs'), ca, GEO));
+    // Soak: the API reads the region from it, so it goes with the ask (alone) and into the key.
+    expect(Object.fromEntries(sharedAskHeaders(nc, true))).toEqual({ 'x-dev-region': 'US-NC' });
+    const keys = [nc, ca, new Headers()].map((h) => edgeCatalogKey('GET', url('/packs'), h, GEO, true));
+    expect(new Set(keys).size).toBe(3);
+    expect(keys[0]).toBe('https://edge-catalog.internal/v2/packs?__geo=dev%3AUS-NC&__origin=');
+    // A signed-in request is still never keyed there.
+    expect(edgeCatalogKey('GET', url('/packs'), new Headers({ 'x-dev-region': 'US-NC', authorization: `Bearer ${TOKEN}` }), GEO, true)).toBeNull();
+  });
+
   it('keeps regions, origins, pages and queries apart, and reads no copy stored before this version', () => {
     const base = key({});
     expect(base).toBe('https://edge-catalog.internal/v2/packs?__geo=US-NC&__origin=');

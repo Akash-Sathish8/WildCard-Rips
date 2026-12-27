@@ -147,14 +147,18 @@ export const EDGE_KEY_VERSION = 'v2';
 /** The only headers of the visitor's request the API sees on a shared catalog read. */
 const SHARED_ASK_HEADERS = ['accept', 'origin'];
 
+/** The header a development API (GEOIP_PROVIDER=header: the soak copy, never production) reads the region from. */
+export const DEV_REGION_HEADER = 'x-dev-region';
+
 /**
  * The headers for the API call whose answer is shared: nothing of the visitor's but what the answer
  * is keyed on. No Cookie, no Authorization, no client-set header the API could act on, so the API
- * cannot build a signed-in answer here even if the check above were wrong.
+ * cannot build a signed-in answer here even if the check above were wrong. `devRegion` (the soak
+ * copy only) also passes the region header that API trusts; it is then part of the key too.
  */
-export function sharedAskHeaders(headers: Headers): Headers {
+export function sharedAskHeaders(headers: Headers, devRegion = false): Headers {
   const out = new Headers();
-  for (const name of SHARED_ASK_HEADERS) {
+  for (const name of devRegion ? [...SHARED_ASK_HEADERS, DEV_REGION_HEADER] : SHARED_ASK_HEADERS) {
     const value = headers.get(name);
     if (value !== null) out.set(name, value);
   }
@@ -165,15 +169,22 @@ export function sharedAskHeaders(headers: Headers): Headers {
  * The edge cache key for a signed-out catalog read (GET /packs, /packs/:id, /categories), or null.
  * What a signed-out visitor sees depends only on the URL and their region (category flags), and
  * CORS echoes their origin, so all three are in the key. Signed-in requests always reach the API.
+ * With `devRegion` the API takes the region from the visitor's header, so the key does as well.
  */
-export function edgeCatalogKey(method: string, url: URL, headers: Headers, geo: { country?: string; regionCode?: string } | undefined): string | null {
+export function edgeCatalogKey(
+  method: string,
+  url: URL,
+  headers: Headers,
+  geo: { country?: string; regionCode?: string } | undefined,
+  devRegion = false,
+): string | null {
   if (method !== 'GET') return null;
   const p = url.pathname;
   if (!(p === '/packs' || p === '/categories' || /^\/packs\/[0-9a-f-]{36}$/i.test(p))) return null;
   if (presentsCredentials(headers)) return null;
   const key = new URL(`https://edge-catalog.internal/${EDGE_KEY_VERSION}${p}`);
   key.search = url.search;
-  key.searchParams.set('__geo', `${geo?.country ?? ''}-${geo?.regionCode ?? ''}`);
+  key.searchParams.set('__geo', devRegion ? `dev:${headers.get(DEV_REGION_HEADER) ?? ''}` : `${geo?.country ?? ''}-${geo?.regionCode ?? ''}`);
   key.searchParams.set('__origin', headers.get('origin') ?? '');
   return key.toString();
 }

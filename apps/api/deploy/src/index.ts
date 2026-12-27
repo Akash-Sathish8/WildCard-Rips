@@ -246,9 +246,12 @@ export class ApiContainer extends DurableObject<Env> {
 
 
 
+/** The soak copy's API takes the region from a request header (never production: env.ts refuses it). */
+const trustsRegionHeader = (env: Env) => env.GEOIP_PROVIDER === 'header';
+
 function forApi(request: Request, env: Env, shared = false): Request {
   // A shared catalog read carries nothing that could sign it in (edge-cache.ts).
-  const headers = shared ? sharedAskHeaders(request.headers) : new Headers(request.headers);
+  const headers = shared ? sharedAskHeaders(request.headers, trustsRegionHeader(env)) : new Headers(request.headers);
   for (const h of TRUSTED_HEADERS) headers.delete(h);
   const cf = request.cf as { country?: string; regionCode?: string } | undefined;
   const ip = request.headers.get('cf-connecting-ip');
@@ -346,7 +349,7 @@ export default {
     // A visitor with no session: the 401 from here, so the shop opens without the API (signed-out.ts).
     if (isSignedOutMe(request, path)) return signedOutMe(request, env.WEB_ORIGINS);
     try {
-      const edgeKey = edgeCatalogKey(request.method, url, request.headers, request.cf as { country?: string; regionCode?: string } | undefined);
+      const edgeKey = edgeCatalogKey(request.method, url, request.headers, request.cf as { country?: string; regionCode?: string } | undefined, trustsRegionHeader(env));
       if (edgeKey) return await cachedCatalog(request, env, edgeKey, ctx);
       return await api(env).fetch(forApi(request, env));
     } catch (err) {

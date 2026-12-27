@@ -177,6 +177,39 @@ interface PackDetail extends PackSummary {
 }
 ```
 
+### Odds history
+
+No endpoint: this is the database record behind the odds above. `pack_odds_revisions` holds one row
+each time what a pack offers changes (a rebalance, a pool or weight edit, an item taken out or put
+back, a price or payout-target change, a pause or resume), written in the same transaction as the
+change, so a change that rolls back leaves no row and a repeat that changes nothing adds none. Rows
+are never updated or deleted, and a revision nobody bought is kept like any other.
+
+```ts
+{
+  packId: string; revision: number;            // 1, 2, 3, … per pack; in force from createdAt until the next one
+  status: 'draft' | 'active' | 'paused' | 'archived';   // only 'active' revisions were on sale
+  priceCents: string; targetEvBps: number; evBandLowBps: number; evBandHighBps: number; classicShape: string;
+  oddsVersions: Record<Volatility, string | null>;      // the `oddsVersion` each level showed
+  entries: {                                   // the active pool, ascending itemId
+    entryId: string; itemId: string;
+    weight: number; weightSteady: number | null; weightWild: number | null;
+    fmvCents: string | null; fmvSource: string | null;  // the value shown, and where it came from
+    categoryId: string; title: string; attributes: unknown; photos: unknown; photoCredit: string | null;
+  }[];
+  cause: string;                               // 'pack.rebalanced', 'pool.weights_changed', 'purchase', …
+  createdAt: string;
+}
+```
+
+A level's odds for a revision are its entries with that level's weight: chance = weight / total
+weight, and `[{ entryId, itemId, weight }]` is the pool a draw at that level used
+(`pulls.pool_snapshot_hash`). `pulls.odds_revision_id` names the revision a pull was bought from.
+History starts when the table was added: earlier offers are not reconstructed, and pulls from
+before it have no revision (their own pool snapshot still verifies them). A pack already on sale
+gets its first revision at its next change or purchase. Changes made outside a rebalance, a pool
+edit or a purchase (a manual price override, a title or photo edit) are recorded at the next of those.
+
 ### Fragrance item cards
 
 Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"` sends:

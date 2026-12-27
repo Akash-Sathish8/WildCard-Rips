@@ -13,7 +13,7 @@ import { copyItem } from '../inventory/items';
 import { postInventoryIntake, postPackSale } from '../ledger/operations';
 import { formatUsd, type Cents } from '../money';
 import type { EvCheck } from './ev';
-import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack } from './pool';
+import { applyEvGuard, enforceEvBand, firstLevelFailure, loadActivePool, lockPack, recordOddsRevision } from './pool';
 import { poolAt, VOLATILITY_LABEL, type Volatility } from './volatility';
 
 export interface PurchaseInput {
@@ -108,6 +108,10 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           const notAvailable = pool.find((p) => p.itemStatus !== 'available');
           if (notAvailable) throw new Error(`integrity: pooled item ${notAvailable.itemId} is ${notAvailable.itemStatus}`);
 
+          // The offer being bought, on record before the draw (a pack on sale since before revisions
+          // were kept gets its first one here). Stored and linked only: the draw below is unchanged.
+          const offer = await recordOddsRevision(tx, pack, pool, 'purchase', now);
+
           const cash = await lockUserCash(tx, input.userId);
           // Spending plays through deposited money first. After the cash lock: deposits take the cash
           // row, then the user row, and the same order here means the two never deadlock.
@@ -173,6 +177,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             totalWeight: result.totalWeight,
             poolSnapshot: [],
             poolSnapshotHash: snap.hash,
+            oddsRevisionId: offer.id,
             selectedIndex: result.selectedIndex,
             volatility: level,
             purchaseTransactionId: sale.transactionId,

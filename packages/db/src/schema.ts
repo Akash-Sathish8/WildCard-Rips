@@ -732,6 +732,60 @@ export const poolEntries = pgTable(
   ],
 );
 
+/** One pool entry as it stood in a revision (packOddsRevisions.entries). Cents are decimal strings. */
+export interface OddsRevisionEntry {
+  entryId: string;
+  itemId: string;
+  /** Classic, Steady and Wild weights; null where that level was not offered. */
+  weight: number;
+  weightSteady: number | null;
+  weightWild: number | null;
+  /** What the odds table showed for the item: its value and where it came from, and what its card is drawn from. */
+  fmvCents: string | null;
+  fmvSource: string | null;
+  categoryId: string;
+  title: string;
+  attributes: unknown;
+  photos: unknown;
+  photoCredit: string | null;
+}
+
+/**
+ * The history of what each pack offered: one row every time its pool, weights, displayed values,
+ * price, payout target or status changed (written in the transaction that made the change, under
+ * the pack lock). Rows are never updated or deleted. A revision is in force from its createdAt
+ * until the next revision of the same pack; one that was never bought is still here. History
+ * starts at the first change after this table was added: nothing earlier is inferred.
+ */
+export const packOddsRevisions = pgTable(
+  'pack_odds_revisions',
+  {
+    id: id(),
+    packId: uuid('pack_id')
+      .notNull()
+      .references(() => packs.id),
+    /** 1, 2, 3, … per pack. */
+    revision: integer('revision').notNull(),
+    /** sha256 hex of the revision's content (pack terms and entries); equal to the previous revision's means nothing changed. */
+    contentHash: text('content_hash').notNull(),
+    /** The pack's status from this revision on: only 'active' revisions were on sale. */
+    status: packStatus('status').notNull(),
+    priceCents: money('price_cents').notNull(),
+    targetEvBps: integer('target_ev_bps').notNull(),
+    evBandLowBps: integer('ev_band_low_bps').notNull(),
+    evBandHighBps: integer('ev_band_high_bps').notNull(),
+    classicShape: text('classic_shape').notNull(),
+    /** oddsVersionOf each level's `itemId:weight` lines, as the apps were shown it; null where the level was not offered. */
+    oddsVersions: json<{ steady: string | null; classic: string | null; wild: string | null }>('odds_versions').notNull(),
+    /** The active pool in canonical order (ascending itemId). */
+    entries: json<OddsRevisionEntry[]>('entries').notNull(),
+    /** What made the change: the audit action ('pack.rebalanced', 'pool.items_added', …) or the EV guard trigger. */
+    cause: text('cause').notNull(),
+    createdAt: ts('created_at').notNull().default(NOW_MS),
+  },
+  (t) => [uniqueIndex('pack_odds_revisions_pack_revision_uq').on(t.packId, t.revision)],
+);
+
 export const fairnessSeedStatus = pgEnum('fairness_seed_status', ['active', 'revealed']);
 
 export const fairnessSeeds = pgTable(
@@ -814,6 +868,8 @@ export const pulls = pgTable(
      */
     poolSnapshot: json<unknown>('pool_snapshot').notNull(),
     poolSnapshotHash: text('pool_snapshot_hash').references(() => poolSnapshots.hash),
+    /** The offer this pull was bought from (packOddsRevisions). Null for pulls made before revisions were kept. */
+    oddsRevisionId: uuid('odds_revision_id').references(() => packOddsRevisions.id),
     selectedIndex: integer('selected_index').notNull(),
     /** The odds the player picked: 'steady' | 'classic' | 'wild'. poolSnapshot holds that level's weights. */
     volatility: text('volatility').notNull().default('classic'),

@@ -39,6 +39,9 @@ interface WithdrawSheetProps {
   signInFirst?: boolean;
 }
 
+/** Asked again within this long, the same amount is the same withdrawal. Later, it's a new one they mean. */
+const SAME_WITHDRAWAL_MS = 60 * 60_000;
+
 /** How much to withdraw. Only deposits used on rips (and sell-backs) can go. */
 export function WithdrawSheet(props: WithdrawSheetProps) {
   // A fresh sheet (amount, key, sent state) every time it opens, like a SwiftUI sheet's @State.
@@ -140,7 +143,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
       // The same amount asked for before with no answer (the sheet closed, a refresh): that same
       // request, so it goes once. Another amount is another withdrawal.
       const before = readAttempt<string>('withdraw', app.user?.id);
-      const use = before?.request === amount.toString() ? before.key : key;
+      const use = before?.request === amount.toString() && Date.now() - before.since < SAME_WITHDRAWAL_MS ? before.key : key;
       if (app.user) saveAttempt('withdraw', { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
       const res = await api.withdraw(amount.toString(), use);
       settleAttempt('withdraw');

@@ -116,6 +116,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
     try {
       // An earlier rip of this pack whose answer never got here (a refresh, Back, a lost signal):
       // that one first, as it was asked. Already kept, sold or shipped, or never bought: a new one.
+      // (If players can pick the odds on the web again: an old request with other odds must not be sent.)
       const before = readAttempt<PurchaseRequest>(what, userId);
       let res: Awaited<ReturnType<typeof api.purchase>> | null = null;
       if (before && before.key !== purchaseKey.current) {

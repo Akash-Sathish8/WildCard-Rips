@@ -10,7 +10,7 @@ import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { ensureUserReceivableAccount, lockUserCash, userReceivableAccountCode } from '../ledger/ledger';
-import { depositReversalKey, postDepositReversed, postDepositRestored, postReceivableCollected } from '../ledger/operations';
+import { depositReversalKey, depositRestoreKey, postDepositReversed, postDepositRestored, postReceivableCollected } from '../ledger/operations';
 import type { Cents } from '../money';
 import { settleDepositTx, type DepositRow } from './deposits';
 
@@ -68,17 +68,27 @@ async function reverseDepositTx(tx: Tx, now: Date, actor: Actor, depositId: stri
     const owedCents = BigInt(m.owedCents ?? '0');
     return { depositId: dep.id, userId: dep.userId, amountCents: fromCashCents + owedCents, fromCashCents, owedCents, replayed: true };
   }
+  // A refund or dispute that took nothing when it came is on record too: it is not taken again
+  // once a restore of another reversal has left room for it (that restore kept its money back).
+  if (opts.eventKey && (await coveredReversal(tx, dep.id, opts.eventKey))) {
+    return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
+  }
   // Every reversal of this deposit so far (each refund and dispute), less what ops restored
   // (restoreDeposit): together never more than it.
   const left = dep.amountCents - (await reversedSoFar(tx, dep.id));
-  if (left <= 0n) return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
+  if (left <= 0n) {
+    // Nothing left to take, but this refund or dispute still stands against the deposit: record
+    // it (once), so winning another dispute does not hand back the money this one is for.
+    if (opts.eventKey) await writeAudit(tx, { actor, action: COVERED_REVERSAL, entityType: 'deposit', entityId: dep.id, reason, after: { eventKey: opts.eventKey, askedCents: opts.amountCents ?? dep.amountCents } });
+    return { depositId: dep.id, userId: dep.userId, amountCents: 0n, fromCashCents: 0n, owedCents: 0n, replayed: true };
+  }
 
   const asked = opts.amountCents ?? left;
   if (asked <= 0n) throw new DomainError('VALIDATION', 'Nothing to reverse');
   const amount = asked > left ? left : asked;
   const fromCash = cash.available < amount ? cash.available : amount;
   if (fromCash < amount) await ensureUserReceivableAccount(tx, dep.userId);
-  await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason, eventKey: opts.eventKey });
+  await postDepositReversed(tx, { depositId: dep.id, userId: dep.userId, amount, fromCash, reason, eventKey: opts.eventKey, asked });
   await tx
     .update(schema.users)
     .set({ unplayedDepositCents: sql`GREATEST(${schema.users.unplayedDepositCents} - ${amount}, 0)` })
@@ -153,10 +163,68 @@ async function reversedSoFar(tx: Tx, depositId: string): Promise<Cents> {
   return BigInt(row?.reversed ?? '0') - BigInt(row?.restored ?? '0');
 }
 
+const COVERED_REVERSAL = 'deposit.reversal_covered';
+const COVERED_REVERSAL_RESTORED = 'deposit.reversal_covered_restored';
+
+interface CoveredReversal extends Record<string, unknown> {
+  event_key: string;
+  asked: string;
+  reason: string | null;
+  restored: boolean;
+}
+
+/**
+ * A refund or dispute that found the whole deposit taken back already moves no money, so the ledger
+ * has no row for it. It is kept in the audit log, once per event (callers hold the deposit row's
+ * lock), and so is its restore. All of the deposit's, or the one with this event key.
+ */
+function coveredReversals(tx: Tx, depositId: string, eventKey?: string): Promise<CoveredReversal[]> {
+  return tx.execute<CoveredReversal>(
+    sql`SELECT c.after->>'eventKey' AS event_key, c.after->>'askedCents' AS asked, c.reason,
+          EXISTS (SELECT 1 FROM audit_log w WHERE w.action = ${COVERED_REVERSAL_RESTORED} AND w.entity_type = 'deposit' AND w.entity_id = ${depositId} AND w.after->>'eventKey' = c.after->>'eventKey') AS restored
+        FROM audit_log c
+        WHERE c.action = ${COVERED_REVERSAL} AND c.entity_type = 'deposit' AND c.entity_id = ${depositId}
+          AND (${eventKey ?? null}::text IS NULL OR c.after->>'eventKey' = ${eventKey ?? null}::text)
+        ORDER BY c.id`,
+  );
+}
+
+async function coveredReversal(tx: Tx, depositId: string, eventKey: string): Promise<CoveredReversal | undefined> {
+  return (await coveredReversals(tx, depositId, eventKey))[0];
+}
+
+/** The name a restore of a refund or dispute that took nothing is posted under (it has no ledger transaction). */
+const coveredReversalId = (eventKey: string): string => `covered:${eventKey}`;
+
+/**
+ * What the deposit's other refunds and disputes are for in all, leaving out the one being restored
+ * (`except`: its ledger transaction id, or its event key when it took nothing) and every reversal
+ * already restored (by name, or by a whole-deposit restore from before 2026-12-27). A reversal from
+ * before `askedCents` was recorded counts for what it took.
+ */
+async function standingClaims(tx: Tx, depositId: string, except: { reversalId?: string; eventKey?: string }): Promise<Cents> {
+  const [ledger] = await tx.execute<{ total: string }>(
+    sql`SELECT COALESCE(SUM(COALESCE((r.metadata->>'askedCents')::bigint, (r.metadata->>'fromCashCents')::bigint + (r.metadata->>'owedCents')::bigint)), 0)::text AS total
+        FROM ledger_transactions r
+        WHERE r.kind = 'deposit_reversed' AND r.metadata->>'depositId' = ${depositId} AND r.id::text IS DISTINCT FROM ${except.reversalId ?? null}::text
+          AND NOT EXISTS (
+            SELECT 1 FROM ledger_transactions t
+            WHERE t.kind = 'deposit_restored' AND t.metadata->>'depositId' = ${depositId}
+              AND (t.metadata->>'reversalTransactionId' = r.id::text
+                OR (t.metadata->>'reversalTransactionId' IS NULL
+                  AND (SELECT MAX(e.id) FROM ledger_entries e WHERE e.transaction_id = t.id) > (SELECT MIN(e.id) FROM ledger_entries e WHERE e.transaction_id = r.id))))`,
+  );
+  let total = BigInt(ledger?.total ?? '0');
+  for (const c of await coveredReversals(tx, depositId)) if (!c.restored && c.event_key !== except.eventKey) total += BigInt(c.asked);
+  return total;
+}
+
 export interface DepositRestore {
   depositId: string;
   userId: string;
-  /** Given back in all. */
+  /** The reversal that was undone: its ledger transaction, or `covered:<refund or dispute id>` for one that took nothing. */
+  reversalTransactionId: string;
+  /** Given back in all: what is taken back off the deposit, less what its other refunds and disputes still cover (0 when they cover it all). */
   amountCents: Cents;
   /** Of it, what went back to the balance. */
   toCashCents: Cents;
@@ -164,14 +232,39 @@ export interface DepositRestore {
   forgivenCents: Cents;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface ReversalRow extends Record<string, unknown> {
+  id: string;
+  kind: string;
+  idempotency_key: string;
+  deposit_id: string | null;
+  reason: string | null;
+  from_cash: string | null;
+  owed: string | null;
+  asked: string | null;
+}
+
+const reversalColumns = sql`id, kind, idempotency_key, metadata->>'depositId' AS deposit_id, metadata->>'reason' AS reason,
+  metadata->>'fromCashCents' AS from_cash, metadata->>'owedCents' AS owed, metadata->>'askedCents' AS asked`;
+
 /**
- * Undo a deposit's reversal (deposit:restore): a dispute we won, a refund that never went through.
- * Everything taken back off it and not yet restored comes back: first cancelling what the user
- * still owes us, the rest to their balance. Unplayed deposit money goes back up by the same amount
- * (it must be played before it can be withdrawn, like any deposit). Run again, it restores nothing.
- * The payments hold the reversal placed stays: ops lift it (user:release) after a look.
+ * Undo ONE reversal of a deposit (deposit:restore): a dispute we won, a refund that never went
+ * through. `reversal` names it: the processor's refund or dispute id it was taken back under, or
+ * the reversal's ledger transaction id. What comes back is what is taken back off the deposit, less
+ * what its other refunds and disputes that still stand are for (never more than this one was for).
+ * So a refund that came after a dispute of the whole deposit stays taken back when the dispute is
+ * won, and a refund or dispute that took nothing (the deposit was all taken back when it came)
+ * can be restored too: it gives back whatever it alone still holds back, which may be nothing.
+ * The money first cancels what the user still owes us, the rest goes to their balance. Every other refund or dispute of the
+ * same deposit stays taken back. Unplayed deposit money goes back up by the same amount (it must
+ * be played before it can be withdrawn, like any deposit). A reversal is restored once: again, it
+ * is refused. The payments hold the reversal placed stays: ops lift it (user:release) after a look.
+ *
+ * Until 2026-12-27 a restore gave back everything reversed on the deposit, so winning a dispute
+ * also handed back a refund the cardholder had really received.
  */
-export async function restoreDeposit(ctx: CoreContext, actor: Actor, depositId: string, reason: string): Promise<DepositRestore> {
+export async function restoreDeposit(ctx: CoreContext, actor: Actor, depositId: string, reversal: string, reason: string): Promise<DepositRestore> {
   const result = await inTransaction(ctx.db, async (tx): Promise<DepositRestore> => {
     const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
     if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
@@ -179,26 +272,98 @@ export async function restoreDeposit(ctx: CoreContext, actor: Actor, depositId: 
     const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     if (dep.status !== 'succeeded') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}; only a credited deposit that was reversed can be restored`);
-    const amount = await reversedSoFar(tx, dep.id);
-    if (amount <= 0n) throw new DomainError('INVALID_STATE', 'Nothing to restore: this deposit is not reversed (or was restored already)');
+
+    const name = reversal.trim();
+    if (!name) throw new DomainError('VALIDATION', 'Name the reversal to restore: the refund or dispute id, or its ledger transaction id');
+    let [rev] = await tx.execute<ReversalRow>(sql`SELECT ${reversalColumns} FROM ledger_transactions WHERE idempotency_key = ${depositReversalKey(dep.id, name)}`);
+    if (!rev && UUID.test(name)) [rev] = await tx.execute<ReversalRow>(sql`SELECT ${reversalColumns} FROM ledger_transactions WHERE id = ${name}::uuid`);
+    const covered = rev ? undefined : await coveredReversal(tx, dep.id, name);
+    if (!rev && !covered) {
+      const all = await tx.execute<ReversalRow>(
+        sql`SELECT ${reversalColumns} FROM ledger_transactions WHERE kind = 'deposit_reversed' AND metadata->>'depositId' = ${dep.id} ORDER BY created_at, id`,
+      );
+      const prefix = `${depositReversalKey(dep.id)}:`;
+      const list = all.map((r) => `${r.idempotency_key.startsWith(prefix) ? r.idempotency_key.slice(prefix.length) : r.id} (${usd(BigInt(r.from_cash ?? '0') + BigInt(r.owed ?? '0'))}, ${r.reason ?? 'no reason'})`);
+      for (const c of await coveredReversals(tx, dep.id)) list.push(`${c.event_key} (took nothing, for ${usd(BigInt(c.asked))}, ${c.reason ?? 'no reason'})`);
+      throw new DomainError('NOT_FOUND', `No reversal "${name}" on this deposit. ${list.length ? `Its reversals: ${list.join('; ')}` : 'It was never reversed'}`);
+    }
+
+    /** The most this restore may give back: what the refund or dispute was for. */
+    let cap: Cents;
+    let reversalId: string;
+    let reversalKey: string;
+    if (rev) {
+      if (rev.kind !== 'deposit_reversed') throw new DomainError('VALIDATION', `Ledger transaction ${rev.id} is a ${rev.kind}, not a deposit reversal`);
+      if (rev.deposit_id !== dep.id) throw new DomainError('VALIDATION', `Reversal ${rev.id} belongs to another deposit (${rev.deposit_id ?? 'unknown'})`);
+      if (rev.from_cash === null || rev.owed === null) throw new DomainError('INVALID_STATE', `Reversal ${rev.id} does not record what it took: work it out by hand`);
+      const took = BigInt(rev.from_cash) + BigInt(rev.owed);
+      if (took <= 0n) throw new DomainError('INVALID_STATE', 'Nothing to restore: this reversal took nothing');
+      cap = rev.asked === null ? took : BigInt(rev.asked);
+      reversalId = rev.id;
+      reversalKey = rev.idempotency_key;
+
+      const [done] = await tx.select({ id: schema.ledgerTransactions.id }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, depositRestoreKey(dep.id, rev.id)));
+      if (done) throw new DomainError('INVALID_STATE', 'Nothing to restore: this reversal was restored already');
+      // A restore from before 2026-12-27 names no reversal: it gave back everything reversed until
+      // then. Both hold the user's cash lock, so their ledger entries are in the order they happened.
+      const [legacy] = await tx.execute<{ id: string }>(
+        sql`SELECT t.id FROM ledger_transactions t
+            WHERE t.kind = 'deposit_restored' AND t.metadata->>'depositId' = ${dep.id} AND t.metadata->>'reversalTransactionId' IS NULL
+              AND (SELECT MAX(e.id) FROM ledger_entries e WHERE e.transaction_id = t.id) > (SELECT MIN(e.id) FROM ledger_entries e WHERE e.transaction_id = ${rev.id}::uuid)
+            LIMIT 1`,
+      );
+      if (legacy) throw new DomainError('INVALID_STATE', `Nothing to restore: an earlier whole-deposit restore (${legacy.id}) already gave this reversal back`);
+    } else {
+      if (covered!.restored) throw new DomainError('INVALID_STATE', 'Nothing to restore: this reversal was restored already');
+      cap = BigInt(covered!.asked);
+      reversalId = coveredReversalId(covered!.event_key);
+      reversalKey = depositReversalKey(dep.id, covered!.event_key);
+    }
+
+    // What must stay taken back is what the deposit's other refunds and disputes that still stand
+    // are for, up to the deposit. The rest of what is taken back now is this reversal's alone, in
+    // whatever order they came and are restored: a dispute of the whole deposit then a refund of
+    // part, the dispute won, gives back the rest and not the part the cardholder was refunded.
+    const outstanding = await reversedSoFar(tx, dep.id);
+    const standing = await standingClaims(tx, dep.id, rev ? { reversalId: rev.id } : { eventKey: covered!.event_key });
+    const mustStay = standing > dep.amountCents ? dep.amountCents : standing;
+    const free = outstanding - mustStay;
+    const amount = free < cap ? (free > 0n ? free : 0n) : cap;
+    if (amount <= 0n) {
+      // A reversal that took money waits for the ones covering it (restore those first). One that
+      // took nothing just stops standing, so it no longer holds back a later restore.
+      if (rev) throw new DomainError('INVALID_STATE', `Nothing to restore: the deposit's other refunds and disputes (${usd(standing)}) still cover all ${usd(outstanding)} that is taken back`);
+      await writeAudit(tx, { actor, action: COVERED_REVERSAL_RESTORED, entityType: 'deposit', entityId: dep.id, reason, after: { eventKey: covered!.event_key, amountCents: 0n } });
+      return { depositId: dep.id, userId: dep.userId, reversalTransactionId: reversalId, amountCents: 0n, toCashCents: 0n, forgivenCents: 0n };
+    }
+
     const owedRows = await tx.execute<{ balance: string }>(
       sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(dep.userId)} FOR UPDATE`,
     );
     const owed = BigInt(owedRows[0]?.balance ?? '0');
     const forgiven = owed < amount ? (owed > 0n ? owed : 0n) : amount;
-    await postDepositRestored(tx, { depositId: dep.id, userId: dep.userId, amount, forgiven, reason, seq: randomUUID() });
+    const posted = await postDepositRestored(tx, { depositId: dep.id, userId: dep.userId, amount, forgiven, reason, reversalTransactionId: reversalId, reversalKey });
+    if (posted.replayed) throw new DomainError('INVALID_STATE', 'Nothing to restore: this reversal was restored already');
     await tx
       .update(schema.users)
       .set({ unplayedDepositCents: sql`${schema.users.unplayedDepositCents} + ${amount}` })
       .where(eq(schema.users.id, dep.userId));
-    await writeAudit(tx, { actor, action: 'deposit.restored', entityType: 'deposit', entityId: dep.id, reason, after: { amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven } });
-    return { depositId: dep.id, userId: dep.userId, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven };
+    if (covered) await writeAudit(tx, { actor, action: COVERED_REVERSAL_RESTORED, entityType: 'deposit', entityId: dep.id, reason, after: { eventKey: covered.event_key, amountCents: amount } });
+    await writeAudit(tx, {
+      actor,
+      action: 'deposit.restored',
+      entityType: 'deposit',
+      entityId: dep.id,
+      reason,
+      after: { reversalTransactionId: reversalId, reversalKey, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven },
+    });
+    return { depositId: dep.id, userId: dep.userId, reversalTransactionId: reversalId, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven };
   });
   await ctx.alerts.send({
     severity: 'warning',
     code: 'DEPOSIT_RESTORED',
-    message: `Deposit restored (${reason}): ${usd(result.amountCents)} given back, ${usd(result.toCashCents)} to the balance${result.forgivenCents > 0n ? `, ${usd(result.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays until \`ops user:release\`.`,
-    data: { depositId: result.depositId, userId: result.userId, amountCents: result.amountCents.toString(), toCashCents: result.toCashCents.toString(), forgivenCents: result.forgivenCents.toString() },
+    message: `Deposit reversal restored (${reason}): ${usd(result.amountCents)} given back, ${usd(result.toCashCents)} to the balance${result.forgivenCents > 0n ? `, ${usd(result.forgivenCents)} of what they owed cancelled` : ''}. Other refunds or disputes of the deposit stay taken back. Their payments hold stays until \`ops user:release\`.`,
+    data: { depositId: result.depositId, userId: result.userId, reversalTransactionId: result.reversalTransactionId, amountCents: result.amountCents.toString(), toCashCents: result.toCashCents.toString(), forgivenCents: result.forgivenCents.toString() },
   });
   return result;
 }

@@ -53,8 +53,10 @@
  *                                            out of the balance, the rest owed; holds the user
  *   deposit:credit <whop payment id>         credit one payment Whop took, whatever its age (deposit:check looks back
  *                                            48 hours); reopens a deposit closed uncredited. Same amount check, once
- *   deposit:restore <depositId> <reason...>  undo a reversal (a dispute won): what's owed is cancelled, the rest goes
- *                                            back to the balance. The hold stays: user:release after a look
+ *   deposit:restore <depositId> <reversal> <reason...>  undo ONE reversal (a dispute won), named by its refund or
+ *                                            dispute id (or the reversal's ledger transaction id): only what it took
+ *                                            comes back, what's owed is cancelled first, the rest goes to the balance.
+ *                                            Other refunds and disputes stay taken back. The hold stays: user:release
  *   wd:return <id> <reason...>               a paid withdrawal came back: money returns to the balance
  *   catalog:restock --images <base> [--packs a,b] [--dry-run]  add catalog products packs on sale lack, sync descriptions, re-solve
  *   pool:remove --keys <file> [--packs a,b] <reason...>
@@ -896,10 +898,10 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'deposit:restore'(args) {
-      need(args, 2, 'deposit:restore <depositId> <reason...>');
-      const r = await restoreDeposit(ctx, await adminActor(), args[0]!, args.slice(1).join(' '));
+      need(args, 3, 'deposit:restore <depositId> <refund or dispute id> <reason...>');
+      const r = await restoreDeposit(ctx, await adminActor(), args[0]!, args[1]!, args.slice(2).join(' '));
       io.out(
-        `Deposit ${r.depositId} restored: ${usd(r.amountCents)} given back, ${usd(r.toCashCents)} to the balance${r.forgivenCents > 0n ? `, ${usd(r.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays: user:release when it's fine.`,
+        `Deposit ${r.depositId}: reversal ${args[1]} restored: ${usd(r.amountCents)} given back, ${usd(r.toCashCents)} to the balance${r.forgivenCents > 0n ? `, ${usd(r.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays: user:release when it's fine.`,
       );
     },
 

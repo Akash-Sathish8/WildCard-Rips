@@ -1,13 +1,13 @@
 /** Alert reminders kept in Postgres (src/reminders.ts): a restart or a second container never repeats one early. */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
-import type { Alert, CoreContext, PaymentsProvider } from '@rip/core';
+import { checkLedgerInvariants, ensureSystemAccounts, type Alert, type CoreContext, type PaymentsProvider } from '@rip/core';
 import { creditMissedDeposits } from '../src/deposit-watch';
-import { watchSentPayouts } from '../src/payout-watch';
-import type { PayoutsProvider } from '../src/payouts';
+import { applyPayoutState, watchSentPayouts } from '../src/payout-watch';
+import type { PayoutsProvider, PayoutState } from '../src/payouts';
 import { firstSeenAt, forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from '../src/reminders';
 import type { DeliverableAlertSink } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -395,5 +395,97 @@ describe('alerts still to tell once the money has moved', () => {
     expect(box.delivered).toEqual([]);
     for (const h of [1.2, 1.3, 30]) await watchSentPayouts(contextAt(box.sink, h), payouts, quiet);
     expect(box.delivered.map((a) => a.data?.withdrawalId)).toEqual([id]);
+  });
+
+  /** A $50 withdrawal the bank is about to send back, and Whop's word that it did. */
+  const bouncing = async (status: 'paid' | 'requested' = 'paid') => {
+    await ensureSystemAccounts(handle.db);
+    const userId = randomUUID();
+    const id = randomUUID();
+    await handle.db.insert(schema.users).values({ id: userId, email: `${userId}@example.com` });
+    const [w] = await handle.db.insert(schema.withdrawals).values({ id, userId, amountCents: 5000n, status, payoutMethod: 'whop_bank', idempotencyKey: randomUUID(), reference: 'po_1', createdAt: at(0), decidedAt: at(0) }).returning();
+    const state: PayoutState = { reference: 'po_1', withdrawalId: id, phase: 'bounced', status: 'reversed', failure: null, expectedAt: null, expectedBy: null, receiveCents: null, delayed: false, traceCode: null };
+    const back = async () => {
+      expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [] });
+      const [row] = await handle.db.select({ cents: sql<string>`(-balance)::text` }).from(schema.ledgerAccounts).where(eq(schema.ledgerAccounts.userId, userId));
+      return Number(row?.cents ?? 0);
+    };
+    const statusNow = async () => (await handle.db.select({ status: schema.withdrawals.status }).from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!.status;
+    const marker = () => handle.db.select().from(schema.alertReminders).where(eq(schema.alertReminders.key, `withdrawal_returned_retry:${id}`));
+    return { id, w: w!, state, back, statusNow, marker, asked: { ...payouts, payoutState: async () => state } satisfies PayoutsProvider };
+  };
+
+  for (const [when, claimed] of [['before it claims the alert', false], ['right after it claims the alert', true]] as const) {
+    for (const from of ['paid', 'requested'] as const) {
+      it(`a ${from} withdrawal that bounces, in a process that dies ${when}: money back once, and a later tick tells ops once`, async () => {
+        const { id, w, state, back, marker } = await bouncing(from);
+        const box = mailbox();
+        box.up = true;
+        const died = gate();
+        // Every database call of a dead process: never answered, however it is chained.
+        const never: unknown = new Proxy(() => undefined, { get: (_, p) => (p === 'then' ? () => died.open() : never), apply: () => never });
+        const real = { insert: handle.db.insert.bind(handle.db), select: handle.db.select.bind(handle.db) };
+        let dead = false;
+        const spies = [
+          vi.spyOn(handle.db, 'select').mockImplementation(((...a: []) => (dead ? never : real.select(...a))) as never),
+          vi.spyOn(handle.db, 'insert').mockImplementation(((table: typeof schema.alertReminders) => {
+            if (dead) return never;
+            const q = real.insert(table);
+            const values = q.values.bind(q);
+            q.values = ((rows: { key?: string }[]) => {
+              if (Array.isArray(rows) && rows[0]?.key === `withdrawal_returned_told:${id}`) {
+                dead = true;
+                if (!claimed) return never;
+              }
+              return values(rows as never);
+            }) as never;
+            return q;
+          }) as never),
+        ];
+        await Promise.race([died.opened, applyPayoutState(contextAt(box.sink, 1), 'whop', w, state, quiet)]).finally(() => spies.forEach((s) => s.mockRestore()));
+        expect(dead).toBe(true);
+
+        expect(await back()).toBe(5000);
+        expect(box.delivered).toEqual([]);
+        for (const h of [1.2, 1.3, 30]) await watchSentPayouts(contextAt(box.sink, h), payouts, quiet);
+        expect(box.delivered.map((a) => [a.code, a.data?.withdrawalId])).toEqual([['WITHDRAWAL_RETURNED', id]]);
+        expect(await marker()).toEqual([]);
+        expect(await back()).toBe(5000);
+      });
+    }
+  }
+
+  it('a bounce whose retry marker cannot be written, with alert email down: money back once and ops told once, when both are back', async () => {
+    const { id, asked, back, statusNow, marker } = await bouncing();
+    const box = mailbox();
+    await handle.db.execute(sql`ALTER TABLE alert_reminders ADD CONSTRAINT no_returned_retry CHECK (key NOT LIKE 'withdrawal_returned_retry:%')`);
+    try {
+      await watchSentPayouts(contextAt(box.sink, 1), asked, quiet);
+      // Never money back with nothing left to say so.
+      expect([await statusNow(), await back()]).toEqual(['paid', 0]);
+    } finally {
+      await handle.db.execute(sql`ALTER TABLE alert_reminders DROP CONSTRAINT no_returned_retry`);
+    }
+    await watchSentPayouts(contextAt(box.sink, 1.5), asked, quiet);
+    expect([await statusNow(), await back()]).toEqual(['returned', 5000]);
+    expect(box.delivered).toEqual([]);
+
+    box.up = true;
+    for (const h of [1.6, 2, 30]) await watchSentPayouts(contextAt(box.sink, h), asked, quiet);
+    expect(box.delivered.map((a) => [a.code, a.data?.withdrawalId])).toEqual([['WITHDRAWAL_RETURNED', id]]);
+    expect(await marker()).toEqual([]);
+    expect(await back()).toBe(5000);
+  });
+
+  it('a webhook and ticks at once on one bounce, and one that read it before it closed: money back once, ops told once, no marker left', async () => {
+    const { id, w, state, asked, back, marker } = await bouncing();
+    const box = mailbox();
+    box.up = true;
+    await Promise.all([applyPayoutState(contextAt(box.sink, 1), 'whop', w, state, quiet), watchSentPayouts(contextAt(box.sink, 1), asked, quiet), watchSentPayouts(contextAt(box.sink, 1), asked, quiet)]);
+    await applyPayoutState(contextAt(box.sink, 1.1), 'whop', w, state, quiet); // `w` still says paid
+    expect(await marker()).toEqual([]);
+    for (const h of [1.5, 30]) await watchSentPayouts(contextAt(box.sink, h), asked, quiet);
+    expect(box.delivered.map((a) => [a.code, a.data?.withdrawalId])).toEqual([['WITHDRAWAL_RETURNED', id]]);
+    expect(await back()).toBe(5000);
   });
 });

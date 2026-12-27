@@ -300,6 +300,21 @@ test.describe('two tabs or two phones', () => {
     expect(context.pages()).toHaveLength(1);
   });
 
+  test('sold on one while the other is about to ship it: nothing charged, and it says so', async ({ page }) => {
+    const user = await ready('two-ship', 100, page);
+    await ripPack(user, PACK.slug);
+    const id = sql(`select id from pulls where user_id = '${user.id}'`);
+    await page.goto(`/collection?pull=${id}&sheet=ship`);
+    const sheet = page.getByRole('dialog', { name: 'Ship to me' });
+    await expect(sheet.getByRole('button', { name: 'Ship it' })).toBeEnabled();
+    await apiCall(user, 'POST', `/pulls/${id}/sell`, {}, true);
+    const had = await balance(user);
+    await sheet.getByRole('button', { name: 'Ship it' }).click();
+    await expect(sheet.getByRole('alert')).toHaveText('It’s no longer in your collection.');
+    expect(count('shipments', user)).toBe(0);
+    expect(await balance(user)).toBe(had);
+  });
+
   test('the money was spent on the other one: Add funds, with the real balance', async ({ page }) => {
     const user = await ready('two-spent', 30, page);
     await openPack(page);
@@ -333,8 +348,9 @@ test.describe('the pack moves while it is open', () => {
     await ripButton(page).click();
     await skipOpening(stageOf(page));
     // The nightly store check finds it sold out.
-    const item = sql(`select item_id from pulls where user_id = '${user.id}'`);
-    sql(`update items set status = status where id = '${item}'`);
+    sql(`insert into product_prices (product_key, as_of, updated_at, in_stock, retail_cents, source)
+         select i.product_key, now(), now(), false, i.fmv_cents, 'e2e' from pulls p join items i on i.id = p.item_id where p.user_id = '${user.id}' and i.product_key is not null
+         on conflict do nothing`);
     await stageOf(page).getByRole('button', { name: /^Ship it/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Ship to me' });
     await sheet.getByRole('button', { name: 'Ship it' }).click();
@@ -367,6 +383,19 @@ test.describe('a deploy in the middle', () => {
     await again.click();
     await skipOpening(stageOf(page));
     expect(pulls(user)).toBe(1);
+  });
+
+  test('everything is down as they arrive: it says so, and Try again opens the site, still signed in', async ({ page }) => {
+    await ready('deploy-all', 100, page);
+    let up = false;
+    await page.route((url) => url.port === String(API_PORT), (r) => (up ? r.fallback() : down(r)));
+    await page.goto(`/packs/${PACK.slug}`);
+    const again = page.getByRole('button', { name: 'Try again' });
+    await expect(again).toBeVisible({ timeout: 20_000 });
+    up = true;
+    await again.click();
+    await expect(ripButton(page)).toBeEnabled();
+    await expect(page.getByText('$100.00').first()).toBeVisible();
   });
 
   test('keeping through a 503: it is kept', async ({ page }) => {

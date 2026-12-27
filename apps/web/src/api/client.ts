@@ -143,10 +143,18 @@ interface SendOptions {
   timeoutMs?: number;
   body?: unknown;
   idempotencyKey?: string;
+  /** A write without a key that changes nothing the second time (keeping what is kept): tried again like a keyed one. */
+  repeatable?: boolean;
   /** False for sign-in calls: a 401 there is a wrong password or code, not an expired session. */
   authed?: boolean;
   signal?: AbortSignal;
 }
+
+/**
+ * A write the server answers from its own database (buy, sell, keep, ship): no answer by then is a dropped
+ * connection. It used to wait for ever on one that never answered. Sent again it does nothing twice.
+ */
+const WRITE_TIMEOUT_MS = 20_000;
 
 /** Retries for a keyed write the server was too busy for (or the network dropped). */
 const BUSY_RETRIES = 2;
@@ -166,7 +174,7 @@ async function send<T>(method: string, path: string, opts: SendOptions = {}): Pr
       return await sendOnce<T>(method, path, opts);
     } catch (err) {
       const busy = err instanceof ApiError && ((err.status === 503 && err.code !== 'MAINTENANCE') || err.code === 'NETWORK');
-      const retries = opts.idempotencyKey ? BUSY_RETRIES : opts.retryBusy && method === 'GET' ? 1 : 0;
+      const retries = opts.idempotencyKey || opts.repeatable ? BUSY_RETRIES : opts.retryBusy && method === 'GET' ? 1 : 0;
       if (!busy || attempt >= retries || opts.signal?.aborted) throw err;
       // 1-2 s, then 2-4 s: a busy server gets room to recover, not every write again within a
       // second (the server asks for 2-5 s; its Retry-After isn't readable across origins).
@@ -295,6 +303,7 @@ export const api = {
         ...(expectedOfferVersion ? { expectedOfferVersion } : {}),
       },
       idempotencyKey,
+      timeoutMs: WRITE_TIMEOUT_MS,
     }).catch((err: unknown) => {
       if (err instanceof ApiError && PACK_MOVED.has(err.code)) catalogFreshUntil = Date.now() + EDGE_KEEP_MS;
       throw err;
@@ -307,14 +316,16 @@ export const api = {
     send<{ pull: PullView; balanceCents: string; soldForCents: string }>('POST', `/pulls/${pullId}/sell`, {
       body: { expectedOfferCents },
       idempotencyKey,
+      timeoutMs: WRITE_TIMEOUT_MS,
     }),
-  keep: (pullId: string) => send<{ pull: PullView }>('POST', `/pulls/${pullId}/vault`, { body: {} }),
+  keep: (pullId: string) => send<{ pull: PullView }>('POST', `/pulls/${pullId}/vault`, { body: {}, repeatable: true, timeoutMs: WRITE_TIMEOUT_MS }),
   vault: () => send<{ items: PullView[]; totalValueCents: string }>('GET', '/vault'),
   shipQuote: (pullId: string) => send<{ quote: ShipQuote }>('GET', `/pulls/${pullId}/ship-quote`),
   ship: (pullId: string, expectedFeeCents: string, idempotencyKey: string) =>
     send<{ shipment: Shipment; pull: PullView; balanceCents: string }>('POST', `/pulls/${pullId}/ship`, {
       body: { expectedFeeCents },
       idempotencyKey,
+      timeoutMs: WRITE_TIMEOUT_MS,
     }),
   shipments: () => send<{ shipments: Shipment[] }>('GET', '/shipments'),
 

@@ -10,6 +10,7 @@
  */
 import { useEffect, useState } from 'react';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
+import { neverHappened, readAttempt, saveAttempt, settleAttempt } from '../../lib/attempts';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
 import { ChevronRight } from '../../design/icons';
 import { useApp } from '../../app/model';
@@ -136,7 +137,13 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
     setWorking(true);
     setError(null);
     try {
-      const res = await api.withdraw(amount.toString(), key);
+      // The same amount asked for before with no answer (the sheet closed, a refresh): that same
+      // request, so it goes once. Another amount is another withdrawal.
+      const before = readAttempt<string>('withdraw', app.user?.id);
+      const use = before?.request === amount.toString() ? before.key : key;
+      if (app.user) saveAttempt('withdraw', { key: use, userId: app.user.id, request: amount.toString(), since: Date.now() });
+      const res = await api.withdraw(amount.toString(), use);
+      settleAttempt('withdraw');
       app.applyBalance(cents(res.balanceCents));
       if (res.withdrawal.status === 'rejected') {
         setKey(newIdempotencyKey('withdraw'));
@@ -159,6 +166,7 @@ function WithdrawBody({ onClose, withdrawable, account: initialAccount, options 
       }
       // The same key is replayed on a retry; a definite refusal changed nothing, so the next try is new.
       if (e instanceof ApiError && e.isDefiniteRefusal) setKey(newIdempotencyKey('withdraw'));
+      if (e instanceof ApiError && neverHappened(e)) settleAttempt('withdraw');
       setError(message(e));
     } finally {
       // Every way out, including back from the bank form: never a spinner that stays.

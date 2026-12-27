@@ -144,6 +144,21 @@
 }
 
 /* The purchase failed. */
+/* Where Skip will be, once there is a pull to skip to. */
+.rip-slow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-bottom) + 24px);
+  z-index: 3;
+  margin: 0;
+  padding: 0 24px;
+  text-align: center;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--stage-secondary);
+  pointer-events: none;
+}
 .rip-error-wrap {
   position: absolute;
   left: 0;

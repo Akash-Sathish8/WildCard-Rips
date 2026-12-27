@@ -151,16 +151,25 @@ describe('a read that never answers', () => {
     }
   });
 
-  it("leaves a write alone: it can be slow on purpose, and giving up wouldn't say whether it happened", async () => {
+  it("leaves a payout alone: Whop can be slow, and giving up wouldn't say whether it happened", async () => {
     const calls = fakeFetch('never');
     let settled = false;
-    void api.sell('pull-1', '2500', 'sell-key').then(
+    void api.withdraw('2500', 'withdraw-key').then(
       () => (settled = true),
       () => (settled = true),
     );
     await vi.advanceTimersByTimeAsync(SLOW_READ_TIMEOUT_MS * 4);
     expect(settled).toBe(false);
     expect(calls[0]!.init.signal ?? null).toBeNull();
+  });
+
+  it('a sale that never answers is sent again with the same key, then says so', async () => {
+    const calls = fakeFetch('never');
+    const sale = expect(api.sell('pull-1', '2500', 'sell-key')).rejects.toMatchObject({ code: 'NETWORK' });
+    await vi.advanceTimersByTimeAsync(90_000);
+    await sale;
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls.map((c) => (c.init.headers as Record<string, string>)['idempotency-key']))).toEqual(new Set(['sell-key']));
   });
 });
 

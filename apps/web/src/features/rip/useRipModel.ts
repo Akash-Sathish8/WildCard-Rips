@@ -3,8 +3,9 @@
  * Owns the idempotency keys, so a retry after a dropped connection never double-charges: a key
  * is replaced only once the server has definitely refused (4xx), and reused otherwise.
  */
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, NETWORK_MESSAGE, api, newIdempotencyKey } from '../../api/client';
+import { neverHappened, purchaseAttempt, readAttempt, saveAttempt, settleAttempt } from '../../lib/attempts';
 import type { PackSummary, PullView, Shipment, Volatility } from '../../api/types';
 import { cents, type Cents } from '../../lib/money';
 
@@ -42,7 +43,16 @@ export interface RipModel {
   reset(): void;
 }
 
-export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, onHoldingsChanged: () => void, volatility: Volatility = 'classic'): RipModel {
+/** What a purchase asked for, kept until its answer is seen (lib/attempts.ts). */
+interface PurchaseRequest {
+  packId: string;
+  priceCents: string;
+  volatility: Volatility;
+  oddsVersion: string | null;
+  offerVersion: string | null;
+}
+
+export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, onHoldingsChanged: () => void, volatility: Volatility = 'classic', userId: string | null = null): RipModel {
   const [purchase, setPurchaseState] = useState<Purchase>({ kind: 'idle' });
   const [decision, setDecisionState] = useState<Decision>({ kind: 'none' });
   // Mirrors of the state for the async flows (and the double-tap guard).
@@ -55,6 +65,14 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
   onHoldingsRef.current = onHoldingsChanged;
   const purchaseKey = useRef(newIdempotencyKey('purchase'));
   const sellKey = useRef(newIdempotencyKey('sell'));
+  // Closed before the answer came: nobody saw it, so it stays unsettled.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   const setPurchase = useCallback((p: Purchase) => {
     purchaseRef.current = p;
@@ -77,21 +95,65 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
   const purchaseFrom = useCallback(async (from: readonly Purchase['kind'][]) => {
     if (!from.includes(purchaseRef.current.kind)) return;
     setPurchase({ kind: 'buying' });
+    const what = purchaseAttempt(pack.id);
+    const send = async (key: string, request: PurchaseRequest) => {
+      if (userId) saveAttempt<PurchaseRequest>(what, { key, userId, request, since: Date.now() });
+      try {
+        const res = await api.purchase(request.packId, request.priceCents, key, request.volatility, request.oddsVersion, request.offerVersion);
+        if (here.current) settleAttempt(what);
+        return res;
+      } catch (e) {
+        // Settled only when the server refused this very request: nothing was bought, and the next
+        // try is new. A dropped connection, a 5xx or a session that ended may follow a completed
+        // purchase, so asking again sends the same request and gets that same pull back.
+        if (neverHappened(asApiError(e))) {
+          settleAttempt(what);
+          purchaseKey.current = newIdempotencyKey('purchase');
+        }
+        throw e;
+      }
+    };
     try {
-      const res = await api.purchase(pack.id, pack.priceCents, purchaseKey.current, volatility, oddsVersion, offerVersion);
+      // An earlier rip of this pack whose answer never got here (a refresh, Back, a lost signal):
+      // that one first, as it was asked. Already kept, sold or shipped, or never bought: a new one.
+      const before = readAttempt<PurchaseRequest>(what, userId);
+      let res: Awaited<ReturnType<typeof api.purchase>> | null = null;
+      if (before && before.key !== purchaseKey.current) {
+        res = await send(before.key, before.request).catch((e: unknown) => {
+          if (neverHappened(asApiError(e))) return null;
+          throw e;
+        });
+        if (res && res.pull.status !== 'revealed') res = null;
+      }
+      res ??= await send(purchaseKey.current, { packId: pack.id, priceCents: pack.priceCents, volatility, oddsVersion, offerVersion });
       setPurchase({ kind: 'bought', pull: res.pull });
       onBalanceRef.current(cents(res.balanceCents));
     } catch (e) {
-      const error = asApiError(e);
-      setPurchase({ kind: 'failed', error });
-      // A new key only when the server answered with a refusal: nothing was bought. A dropped
-      // connection or a 5xx may follow a completed purchase, so a retry reuses the key and gets
-      // that same pull back.
-      if (error.isDefiniteRefusal) purchaseKey.current = newIdempotencyKey('purchase');
+      setPurchase({ kind: 'failed', error: asApiError(e) });
     }
-  }, [pack.id, pack.priceCents, volatility, oddsVersion, offerVersion, setPurchase]);
+  }, [pack.id, pack.priceCents, volatility, oddsVersion, offerVersion, userId, setPurchase]);
   const buy = useCallback(() => purchaseFrom(['idle']), [purchaseFrom]);
   const retry = useCallback(() => purchaseFrom(['failed']), [purchaseFrom]);
+
+  /**
+   * Refused because it was already decided: sold, kept or shipped on another phone or tab, or by a tap
+   * whose answer was lost. Then that is the outcome, said as one, never an error over dead buttons.
+   */
+  const settleElsewhere = async (pull: PullView, error: ApiError): Promise<Decision> => {
+    let d: Decision = { kind: 'failed', error };
+    if (error.code === 'INVALID_STATE') {
+      const fresh = await api.pull(pull.id).catch(() => null);
+      if (fresh && fresh.status !== 'revealed') {
+        setPurchase({ kind: 'bought', pull: fresh });
+        if (fresh.status === 'sold') d = { kind: 'sold', amount: cents(fresh.soldForCents ?? '0') };
+        else if (fresh.status === 'vaulted') d = { kind: 'vaulted' };
+        else d = { kind: 'shipped' };
+        onHoldingsRef.current();
+      }
+    }
+    setDecision(d);
+    return d;
+  };
 
   const sell = useCallback(async (): Promise<Decision> => {
     const pull = currentPull();
@@ -112,9 +174,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
         const fresh = await api.pull(pull.id).catch(() => null);
         if (fresh) setPurchase({ kind: 'bought', pull: fresh });
       }
-      const d: Decision = { kind: 'failed', error };
-      setDecision(d);
-      return d;
+      return settleElsewhere(pull, error);
     }
   }, [setDecision, setPurchase]);
 
@@ -130,9 +190,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
       onHoldingsRef.current();
       return d;
     } catch (e) {
-      const d: Decision = { kind: 'failed', error: asApiError(e) };
-      setDecision(d);
-      return d;
+      return settleElsewhere(pull, asApiError(e));
     }
   }, [setDecision, setPurchase]);
 

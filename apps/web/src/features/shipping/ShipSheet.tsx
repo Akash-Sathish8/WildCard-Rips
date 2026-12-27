@@ -83,6 +83,17 @@ function ShipBody({ pull, onClose, onShipped }: ShipSheetProps) {
       if (e instanceof ApiError) {
         if (e.isDefiniteRefusal) key.current = newIdempotencyKey('ship');
         switch (e.code) {
+          case 'INVALID_STATE': {
+            // Already asked for (a tap whose answer was lost, or another phone): that shipment, not an error.
+            const mine = await api.shipments().then((r) => r.shipments.find((s) => s.pullId === pull.id && s.status !== 'canceled'), () => undefined);
+            const fresh = mine ? await api.pull(pull.id).catch(() => null) : null;
+            if (mine && fresh) {
+              setShipped(mine);
+              onShipped?.({ shipment: mine, pull: fresh, balance: app.balance });
+              void app.refresh();
+            } else setError('It’s no longer in your collection.');
+            break;
+          }
           case 'INSUFFICIENT_FUNDS':
             // The balance here was out of date (or the fee went up): the server's is the one that
             // counts. With it, the footer says what's short and offers Add funds.

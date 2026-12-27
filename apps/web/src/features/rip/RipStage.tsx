@@ -32,6 +32,7 @@ import { tierClass } from '../packs/theme';
 import { DecisionPanel } from './DecisionPanel';
 import { Wallet, XMark } from './icons';
 import { useRipModel } from './useRipModel';
+import { SLOW_AFTER_MS } from '../../design/SlowNote';
 import './rip.css';
 
 export interface RipStageProps {
@@ -92,7 +93,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const vanity = isVanity(pack.palette);
   /** The share sheet is over the stage: the panel's keys (S sells) wait. */
   const sharing = useRef(false);
-  const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility);
+  const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility, app.user?.id ?? null);
   /** Bumped by "Rip another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
   // Someone on their third pack of the visit knows how it goes, whichever pack page they came from.
@@ -404,6 +405,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
         </div>
       )}
 
+      {model.purchase.kind === 'buying' && <SlowPurchase key={run} />}
+
       {error && (
         <div className="rip-error-wrap">
           <div className="rip-error" role="alert">
@@ -484,6 +487,20 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
       )}
     </div>
     </OverlayLayer.Provider>
+  );
+}
+
+/** Still no answer after a few seconds: that it's slow, and that waiting or leaving can't charge twice. */
+function SlowPurchase() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(id);
+  }, []);
+  return (
+    <p className="rip-slow" role="status">
+      {slow && 'Taking longer than usual. You’re only charged once.'}
+    </p>
   );
 }
 

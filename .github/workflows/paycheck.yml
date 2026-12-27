@@ -1,0 +1,22 @@
+name: Pay Check
+
+# Loads Whop's, Google Pay's, and Plaid's real browser scripts in Chrome under apps/web/public/_headers.
+# Moves no money and contacts neither the live site nor the live API (apps/web/paycheck/run.mjs).
+# Scheduled + manual so transient third-party CDN hiccups do not block unrelated PR merges.
+on:
+  schedule:
+    - cron: '0 13 * * 1'
+  workflow_dispatch:
+
+jobs:
+  paycheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @rip/web paycheck

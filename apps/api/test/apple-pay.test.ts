@@ -17,6 +17,7 @@ import { whopErrorAlerts, whopPayments } from '../src/whop';
 import { applyMissedReversals } from '../src/reversal-watch';
 import { creditMissedDeposits, creditPaymentByHand } from '../src/deposit-watch';
 import { testIdentity } from './identity-keys';
+import { withWhopContract } from './whop-contract';
 import { whopSignedHeaders } from './whop-sign';
 
 const handle = createTestDb();
@@ -51,7 +52,7 @@ let refundsDown = false;
 const madeAtWhop = new Map<string, Record<string, unknown>>();
 /** Whop has this payment, paid and not refunded: what a payment.succeeded webhook says. */
 const knownAtWhop = (id: string, over: Record<string, unknown> = {}) => void madeAtWhop.set(id, { id, status: 'paid', refunded_amount: { amount: '0.00', currency: 'usd' }, ...over });
-const fakeWhop = (async (url: string, init: RequestInit) => {
+const rawFakeWhop = async (url: string, init: RequestInit): Promise<Response> => {
   const c: Call = {
     method: init.method ?? 'GET',
     path: url.replace(/^https:\/\/sandbox-api\.whop\.com\/api\/v1/, ''),
@@ -103,7 +104,8 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
     return json(made);
   }
   return json({ error: { message: `fake Whop has no ${c.method} ${c.path}` } }, 404);
-}) as unknown as typeof fetch;
+};
+const fakeWhop = withWhopContract(rawFakeWhop, { apiKey: 'whop_test', primaryAccountId: 'biz_ours' }).fetch;
 
 let app: FastifyInstance;
 let whop: PaymentsProvider;

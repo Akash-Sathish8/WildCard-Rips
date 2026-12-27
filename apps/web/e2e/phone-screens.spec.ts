@@ -199,3 +199,31 @@ test.describe('390x660', () => {
     await expectOpen('Details');
   });
 });
+
+/** How tall the part of a control is that a finger really hits, straight up and down from its middle. */
+const tapHeight = (el: Locator) =>
+  el.evaluate((node) => {
+    const r = node.getBoundingClientRect();
+    const x = r.x + r.width / 2;
+    const y = r.y + r.height / 2;
+    const mine = (at: number) => node.contains(document.elementFromPoint(x, at));
+    let up = 0;
+    let down = 0;
+    while (up < 60 && mine(y - up - 0.5)) up += 0.5;
+    while (down < 60 && mine(y + down + 0.5)) down += 0.5;
+    return up + down;
+  });
+
+test('signed out, every control above the boxes takes a 44px tap', async ({ page }) => {
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.goto('/packs');
+    await expect(page.getByRole('button', { name: /^View pack|^See pack/ }).or(page.locator('.pk-box-btn')).first()).toBeVisible();
+    const controls = [page.getByRole('button', { name: 'How It Works' }), ...(await page.locator('.pk-segmented button').all())];
+    expect(controls.length).toBeGreaterThan(3);
+    for (const c of controls) {
+      await settledBox(c);
+      expect(await tapHeight(c), `${await c.textContent()} at ${size.width}x${size.height}`).toBeGreaterThanOrEqual(43.5);
+    }
+  }
+});

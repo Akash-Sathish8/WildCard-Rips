@@ -103,6 +103,10 @@
   position: relative;
   z-index: 1;
 }
+/* The shelf switch's tap area hangs a little over the shelf below it, so it goes on top. */
+.pk-shelf-page > .pk-segmented {
+  z-index: 2;
+}
 @media (max-width: 767px) {
   /* iOS 26 toolbar items sit right at the top of the navigation bar. */
   .pk-shelf-page .page-toolbar {
@@ -196,6 +200,8 @@
 /* The category row on a shared shelf (For Him: Fragrances, Wallets): text tabs under the shelf
    switch, not a second capsule, so the two rows read as shelf, then category. */
 .pk-segmented.pk-categories {
+  /* Over the boxes (the middle one is at 1), for the same reason. */
+  z-index: 2;
   display: flex;
   justify-content: center;
   gap: 28px;
@@ -217,6 +223,11 @@
   letter-spacing: 0;
   color: var(--text-tertiary);
   transition: color var(--dur-snappy) var(--ease-press);
+}
+/* Its 44px tap area reaches down, off the shelf switch's own just above. */
+.pk-segmented.pk-categories button::after {
+  top: 0;
+  bottom: -10px;
 }
 /* The picked category: bright text over an accent underline (::before; ::after is the 44pt hit area in base.css). */
 .pk-segmented.pk-categories button::before {
@@ -1220,11 +1231,12 @@
   -webkit-tap-highlight-color: transparent;
   transition: color var(--dur-fade) var(--ease-fade);
 }
-/* One line tall, so the shelf keeps its room on a short phone; the tap area is bigger than the line. */
+/* One line tall, so the shelf keeps its room on a short phone; the tap area is 44px. It takes the
+   room above (the title), not below, where it would eat into the shelf switch's own 44px. */
 .pk-how::after {
   content: '';
   position: absolute;
-  inset: -12px -8px;
+  inset: -18px -8px -6px;
 }
 @media (hover: hover) {
   .pk-how:hover {

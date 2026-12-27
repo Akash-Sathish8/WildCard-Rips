@@ -16,7 +16,7 @@ import { buildRegistry } from '../src/registry';
 import { whopErrorAlerts, whopPayments } from '../src/whop';
 import { applyMissedReversals } from '../src/reversal-watch';
 import { creditMissedDeposits, creditPaymentByHand } from '../src/deposit-watch';
-import { REFUNDED_BEFORE_CREDIT } from '../src/deposit-credit';
+import { REFUNDED_BEFORE_CREDIT, creditDepositPayment } from '../src/deposit-credit';
 import { testIdentity } from './identity-keys';
 import { withWhopContract } from './whop-contract';
 import { whopSignedHeaders } from './whop-sign';
@@ -813,6 +813,31 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     expect(sentAlerts).toEqual([]);
     expect(await balance(p)).toBe('0');
     expect(await postings(depositId)).toEqual([]);
+    await ledgerOk();
+  });
+
+  it('a refunded payment and a second, still paid one for the same deposit, no webhooks: the watch credits the paid one', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('100.00', [['rf_w3', '100.00']]);
+    const second = newPaymentId();
+    paidAtWhop.push(payment(second, depositId, '100.00', '0.00', 20, { total: money('107.25') }));
+    const { out } = await depositWatch();
+    expect(out).toMatchObject({ credited: 1 });
+    expect(await deposit(depositId)).toMatchObject({ status: 'succeeded', providerRef: second });
+    expect(await balance(p)).toBe('10000');
+    expect(calls.filter((c) => c.method === 'POST' && /\/refund$/.test(c.path) && (c.path.includes(paymentId) || c.path.includes(second)))).toEqual([]);
+    await ledgerOk();
+  });
+
+  it('credited by another worker while this one was reading the refund: the credited payment is not refunded as ours', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('100.00', [['rf_w4', '100.00']]);
+    const args = { depositId, paymentId, amountCents: 10_000n, currency: 'usd', settlesAt: null };
+    // The other worker asked Whop before the refund and credits; this one asks after it.
+    const racing = { ...whop, paymentRefundedCents: async () => (await creditDepositPayment(ctx, { ...whop, paymentRefundedCents: async () => 0n }, quiet, args), 10_000n) };
+    await creditDepositPayment(ctx, racing, quiet, args);
+    expect(await deposit(depositId)).toMatchObject({ status: 'succeeded' });
+    expect(await balance(p)).toBe('10000');
+    expect(calls.filter((c) => c.method === 'POST' && c.path === `/payments/${paymentId}/refund`)).toEqual([]);
+    expect(await ctx.db.select().from(schema.depositRefunds).where(eq(schema.depositRefunds.paymentRef, paymentId))).toEqual([]);
     await ledgerOk();
   });
 

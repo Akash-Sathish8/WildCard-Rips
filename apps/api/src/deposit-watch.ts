@@ -97,7 +97,9 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
   const named = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId));
   const forDeposits = named.filter((p) => !refundedInFull(p));
   result.seen = forDeposits.length;
-  if (!opts.dryRun) await closeRefundedAway(ctx, payments, log, named.filter((p) => refundedInFull(p) && now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS));
+  // Not a deposit another payment still stands for: that one credits it below.
+  const paidFor = new Set(forDeposits.map((p) => p.depositId!));
+  if (!opts.dryRun) await closeRefundedAway(ctx, payments, log, named.filter((p) => refundedInFull(p) && !paidFor.has(p.depositId!) && now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS));
   const paid = forDeposits.filter((p) => now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS);
   result.waiting = forDeposits.length - paid.length;
   if (paid.length === 0) return result;

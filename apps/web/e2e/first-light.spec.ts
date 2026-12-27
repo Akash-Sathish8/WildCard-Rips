@@ -159,7 +159,8 @@ test('several in a row: one tap keeps this one and opens the next, quicker', asy
   const from = Date.now();
   await expect(stage.locator('.vault-door')).toBeHidden({ timeout: 10_000 });
   expect(Date.now() - from).toBeLessThan(4_000);
-  await stage.getByRole('button', { name: 'Skip', exact: true }).click();
+  // This late, a tap on Skip races the end of the opening: let it end by itself.
+  await expect(offered(stage)).toBeVisible({ timeout: 10_000 });
   await stage.getByRole('button', { name: /^Keep/ }).click();
   await expect(stage.getByText('In your collection')).toBeVisible();
   await expect(stage.locator('.vault-settled.kept')).toBeVisible();

@@ -219,7 +219,7 @@ export async function applyPayoutState(
     await record();
     // The money moved back once whoever got here (reversePaidWithdrawal and rejectWithdrawal lock the
     // withdrawal); only the first to finish says so.
-    return (await sendReturnedWithdrawalAlert(ctx, provider, w, { reference: state.reference, status: state.status, failure: state.failure }, log)) ? 'bounced' : 'ignored';
+    return (await sendReturnedWithdrawalAlert(ctx, provider, w, { reference: state.reference, status: state.status, failure: state.failure }, log)) === 'ignored' ? 'ignored' : 'bounced';
   }
 
   // Not recorded as sent yet (the sender is mid-flight, or died before recording it): the retry
@@ -311,7 +311,6 @@ export interface PayoutWatchReport {
 export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvider, log: FastifyBaseLogger, opts: { all?: boolean } = {}): Promise<PayoutWatchReport> {
   const report: PayoutWatchReport = { asked: 0, arrived: 0, bounced: 0, late: 0, failed: 0 };
   if (!payouts.payoutState) return report;
-  await retryPendingReturnAlerts(ctx, payouts.name, log);
   const now = ctx.now();
   const ago = (ms: number) => new Date(now.getTime() - ms);
   const sent = and(eq(schema.withdrawals.status, 'paid'), inArray(schema.withdrawals.payoutMethod, [...WHOP_PAYOUT_METHODS]), isNotNull(schema.withdrawals.reference));
@@ -418,6 +417,7 @@ export async function watchSentPayouts(ctx: CoreContext, payouts: PayoutsProvide
   }
   await tellOpsWatchFailing(ctx, payouts.name, { ...report, failed: report.failed + waiting }, log).catch((err: unknown) => log.error({ err }, 'could not tell ops the payout watch is failing'));
   await tellOpsAboutLatePayouts(ctx, payouts.name, late, log).catch((err: unknown) => log.error({ err }, 'could not tell ops about late payouts'));
+  await retryPendingReturnAlerts(ctx, payouts.name, log).catch((err: unknown) => log.error({ err }, 'could not retry pending returned-withdrawal alerts'));
   return report;
 }
 
@@ -476,13 +476,13 @@ async function sendReturnedWithdrawalAlert(
   w: Pick<WithdrawalRow, 'id' | 'userId' | 'amountCents'>,
   info: { reference: string; status: string; failure: string | null },
   log: FastifyBaseLogger,
-): Promise<boolean> {
+): Promise<'delivered' | 'failed' | 'ignored'> {
   const returnedAt = ctx.now();
   const returnedReminder = returnedToldKey(w.id);
   const retryKey = returnedRetryKey(w.id);
   if (!(await reminderDue(ctx.db, returnedReminder, returnedAt, ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) {
     await forgetReminders(ctx.db, [retryKey]).catch(() => undefined);
-    return false;
+    return 'ignored';
   }
   // A deleted account's money isn't credited back (nobody can use it): it was booked to revenue.
   // Deletion waits for payouts on their way, so this is one that came back after arriving.
@@ -516,10 +516,10 @@ async function sendReturnedWithdrawalAlert(
       );
   if (delivered) {
     await forgetReminders(ctx.db, [retryKey]).catch(() => undefined);
-  } else {
-    await ctx.db.insert(schema.alertReminders).values({ key: retryKey, toldAt: returnedAt }).onConflictDoNothing().catch(() => undefined);
+    return 'delivered';
   }
-  return true;
+  await ctx.db.insert(schema.alertReminders).values({ key: retryKey, toldAt: returnedAt }).onConflictDoNothing().catch(() => undefined);
+  return 'failed';
 }
 
 /** Retry any return alerts whose initial delivery failed after the withdrawal had already closed. */
@@ -528,7 +528,7 @@ async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log:
     .select({ key: schema.alertReminders.key })
     .from(schema.alertReminders)
     .where(like(schema.alertReminders.key, `${RETURNED_RETRY_PREFIX}%`))
-    .limit(50);
+    .limit(10);
   for (const row of pending) {
     const withdrawalId = row.key.slice(RETURNED_RETRY_PREFIX.length);
     const [w] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, withdrawalId));
@@ -536,13 +536,15 @@ async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log:
       await forgetReminders(ctx.db, [row.key]).catch(() => undefined);
       continue;
     }
-    await sendReturnedWithdrawalAlert(
+    const res = await sendReturnedWithdrawalAlert(
       ctx,
       provider,
       w,
       { reference: w.reference ?? 'unknown', status: w.payoutStatus ?? w.status, failure: null },
       log,
     );
+    // Stop on the first delivery failure so an email outage does not stall the tick with serial timeouts.
+    if (res === 'failed') break;
   }
 }
 

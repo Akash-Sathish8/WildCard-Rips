@@ -27,7 +27,7 @@ import { schema } from '@rip/db';
 import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
 import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
-import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
+import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue, SENDING_MS, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
 const UNTRACKED = 'untracked';
@@ -469,21 +469,29 @@ async function tellOpsAboutLatePayouts(
   });
 }
 
-/** Tell ops a withdrawal came back; if delivery fails, queue a retry marker so watchSentPayouts retries it on the next tick. */
+/**
+ * Tell ops a withdrawal came back. The retry marker is written before the send and removed only by
+ * the sender that delivered, so watchSentPayouts retries it whatever stops this one. `againMs`: how
+ * old another sender's claim must be before this one may send.
+ */
 async function sendReturnedWithdrawalAlert(
   ctx: CoreContext,
   provider: string,
   w: Pick<WithdrawalRow, 'id' | 'userId' | 'amountCents'>,
   info: { reference: string; status: string; failure: string | null },
   log: FastifyBaseLogger,
+  againMs = ONCE_MS,
 ): Promise<'delivered' | 'failed' | 'ignored'> {
   const returnedAt = ctx.now();
   const returnedReminder = returnedToldKey(w.id);
   const retryKey = returnedRetryKey(w.id);
-  if (!(await reminderDue(ctx.db, returnedReminder, returnedAt, ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) {
-    await forgetReminders(ctx.db, [retryKey]).catch(() => undefined);
-    return 'ignored';
-  }
+  // Told already, or being told right now by another tick whose send may still fail: the marker is its to remove.
+  if (!(await reminderDue(ctx.db, returnedReminder, returnedAt, againMs, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) return 'ignored';
+  await ctx.db
+    .insert(schema.alertReminders)
+    .values({ key: retryKey, toldAt: returnedAt })
+    .onConflictDoNothing()
+    .catch((err: unknown) => log.error({ err, withdrawalId: w.id }, 'could not record the withdrawal-returned alert as still to tell'));
   // A deleted account's money isn't credited back (nobody can use it): it was booked to revenue.
   // Deletion waits for payouts on their way, so this is one that came back after arriving.
   const [owner] = await ctx.db.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, w.userId));
@@ -518,11 +526,10 @@ async function sendReturnedWithdrawalAlert(
     await forgetReminders(ctx.db, [retryKey]).catch(() => undefined);
     return 'delivered';
   }
-  await ctx.db.insert(schema.alertReminders).values({ key: retryKey, toldAt: returnedAt }).onConflictDoNothing().catch(() => undefined);
   return 'failed';
 }
 
-/** Retry any return alerts whose initial delivery failed after the withdrawal had already closed. */
+/** Retry any return alerts still to tell after the withdrawal had already closed (the send failed, or its sender died). */
 async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log: FastifyBaseLogger): Promise<void> {
   const pending = await ctx.db
     .select({ key: schema.alertReminders.key })
@@ -542,6 +549,7 @@ async function retryPendingReturnAlerts(ctx: CoreContext, provider: string, log:
       w,
       { reference: w.reference ?? 'unknown', status: w.payoutStatus ?? w.status, failure: null },
       log,
+      SENDING_MS,
     );
     // Stop on the first delivery failure so an email outage does not stall the tick with serial timeouts.
     if (res === 'failed') break;

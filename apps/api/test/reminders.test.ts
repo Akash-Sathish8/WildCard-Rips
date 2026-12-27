@@ -1,10 +1,13 @@
 /** Alert reminders kept in Postgres (src/reminders.ts): a restart or a second container never repeats one early. */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import type { Alert, CoreContext, PaymentsProvider } from '@rip/core';
 import { creditMissedDeposits } from '../src/deposit-watch';
+import { watchSentPayouts } from '../src/payout-watch';
+import type { PayoutsProvider } from '../src/payouts';
 import { firstSeenAt, forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from '../src/reminders';
 import type { DeliverableAlertSink } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -151,5 +154,178 @@ describe('sendReminderAlert & sendAlertSafely', () => {
     expect(delivered.filter((a) => a.code === 'DEPOSIT_PAID_TWICE')).toHaveLength(1);
     await creditMissedDeposits(ctx, payments, quiet);
     expect(delivered.filter((a) => a.code === 'DEPOSIT_PAID_TWICE')).toHaveLength(1);
+  });
+});
+
+describe('alerts still to tell once the money has moved', () => {
+  const quiet = { info() {}, error() {}, warn() {} } as never;
+  /** Ops email that can be down, or held in the middle of a send. */
+  const mailbox = () => {
+    const box: { up: boolean; delivered: Alert[]; whileSending: () => Promise<void>; sink: DeliverableAlertSink } = {
+      up: false,
+      delivered: [],
+      whileSending: async () => undefined,
+      sink: {
+        send: async () => undefined,
+        sendDelivered: async (a: Alert) => {
+          const up = box.up;
+          await box.whileSending();
+          if (up) box.delivered.push(a);
+          return up;
+        },
+      },
+    };
+    return box;
+  };
+  const contextAt = (sink: DeliverableAlertSink, hours: number, db = handle.db): CoreContext => ({ db, registry: buildRegistry({}), seedKey: randomBytes(32), alerts: sink, now: () => at(hours) });
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    return { open, opened };
+  };
+
+  /** A credited $25 deposit whose second payment Whop refunds, and then lists as refunded in full. */
+  const paidTwice = async (outcome: 'refunded now' | 'already refunded' = 'refunded now') => {
+    const userId = randomUUID();
+    const depositId = randomUUID();
+    await handle.db.insert(schema.users).values({ id: userId, email: `${userId}@example.com` });
+    await handle.db.insert(schema.deposits).values({ id: depositId, userId, amountCents: 2500n, provider: 'whop', providerRef: 'pay_first', status: 'succeeded', idempotencyKey: randomUUID(), createdAt: at(0) });
+    const whop = { refunds: 0, listsRefund: true, down: false };
+    const payments: PaymentsProvider = {
+      name: 'whop',
+      createPayment: async () => { throw new Error('unused'); },
+      paidPayments: async () => {
+        if (whop.down) throw new Error('whop is down');
+        const refunded = whop.refunds > 0 && whop.listsRefund;
+        return [{ paymentId: 'pay_second', depositId, amountCents: 2500n, currency: 'USD', paidAt: at(0), refunded, refundedCents: refunded ? 2500n : 0n }];
+      },
+      refundPayment: async () => {
+        whop.refunds++;
+        return outcome === 'refunded now' ? { refundId: 'rfnd_1', kind: 'refund', amountCents: 2500n } : null;
+      },
+    };
+    return { depositId, payments, whop };
+  };
+  const told = (depositId: string) => [{ severity: 'critical', code: 'DEPOSIT_PAID_TWICE', message: 'A second payment arrived for one deposit; refunded', data: { depositId, paymentId: 'pay_second', refunded: true } }];
+
+  it.each([
+    ['Whop lists the payment as refunded', true],
+    ['Whop still lists the payment as standing', false],
+  ])('a second payment refunded while alert email is down: refunded once, and ops told once when email is back (%s)', async (_, listsRefund) => {
+    const { depositId, payments, whop } = await paidTwice();
+    whop.listsRefund = listsRefund;
+    const box = mailbox();
+    for (const h of [1, 1.1, 1.2]) await creditMissedDeposits(contextAt(box.sink, h), payments, quiet);
+    expect(box.delivered).toEqual([]);
+
+    box.up = true;
+    await creditMissedDeposits(contextAt(box.sink, 1.3), payments, quiet);
+    expect(box.delivered).toEqual(told(depositId));
+    for (const h of [1.4, 8, 15, 40]) await creditMissedDeposits(contextAt(box.sink, h), payments, quiet);
+    expect(box.delivered).toHaveLength(1);
+    expect(whop.refunds).toBe(1);
+    expect(await handle.db.select().from(schema.depositRefunds)).toHaveLength(1);
+  });
+
+  it('is told of a second payment someone had already refunded, though no refund of ours is recorded', async () => {
+    const { depositId, payments } = await paidTwice('already refunded');
+    const box = mailbox();
+    await creditMissedDeposits(contextAt(box.sink, 1), payments, quiet);
+    box.up = true;
+    for (const h of [1.1, 1.2, 8]) await creditMissedDeposits(contextAt(box.sink, h), payments, quiet);
+    expect(box.delivered).toEqual(told(depositId));
+  });
+
+  it('is told while Whop is down, never by a dry run, and once by overlapping ticks', async () => {
+    const { depositId, payments, whop } = await paidTwice();
+    const box = mailbox();
+    await creditMissedDeposits(contextAt(box.sink, 1), payments, quiet);
+    box.up = true;
+    await creditMissedDeposits(contextAt(box.sink, 1.1), payments, quiet, { dryRun: true });
+    expect(box.delivered).toEqual([]);
+    whop.down = true;
+    const ticks = await Promise.allSettled([1, 2, 3].map(() => creditMissedDeposits(contextAt(box.sink, 1.1), payments, quiet)));
+    expect(ticks.map((t) => t.status)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(box.delivered).toEqual(told(depositId));
+  });
+
+  it('a tick that dies while telling ops leaves the alert to a later tick', async () => {
+    const { depositId, payments } = await paidTwice();
+    const box = mailbox();
+    const sending = gate();
+    box.whileSending = () => {
+      sending.open();
+      return new Promise<void>(() => undefined);
+    };
+    void creditMissedDeposits(contextAt(box.sink, 1), payments, quiet);
+    await sending.opened;
+    box.whileSending = async () => undefined;
+    box.up = true;
+    await creditMissedDeposits(contextAt(box.sink, 1.1), payments, quiet); // 6 minutes: it may still be sending
+    expect(box.delivered).toEqual([]);
+    await creditMissedDeposits(contextAt(box.sink, 1.2), payments, quiet);
+    expect(box.delivered).toEqual(told(depositId));
+  });
+
+  const payouts: PayoutsProvider = { name: 'whop', auto: true, payoutAccount: async () => null, sendPayout: async () => { throw new Error('unused'); }, payoutState: async () => { throw new Error('unused'); } };
+  /** A returned withdrawal whose alert is still to tell. */
+  const returned = async () => {
+    const userId = randomUUID();
+    const id = randomUUID();
+    await handle.db.insert(schema.users).values({ id: userId, email: `${userId}@example.com` });
+    await handle.db.insert(schema.withdrawals).values({ id, userId, amountCents: 5000n, status: 'returned', idempotencyKey: randomUUID(), reference: 'po_1', payoutStatus: 'reversed', createdAt: at(0) });
+    await handle.db.insert(schema.alertReminders).values({ key: `withdrawal_returned_retry:${id}`, toldAt: at(0) });
+    return id;
+  };
+
+  it('a tick that finds a returned withdrawal being told by another leaves its retry marker, so a failed send is retried', async () => {
+    const id = await returned();
+    const box = mailbox();
+    const sending = gate();
+    const fail = gate();
+    box.whileSending = () => {
+      sending.open();
+      return fail.opened;
+    };
+    const first = watchSentPayouts(contextAt(box.sink, 1), payouts, quiet);
+    await sending.opened;
+
+    // The second tick asks for the claim, finds it taken, and anything it deletes after that lands once the first has failed.
+    const wantsDelete = gate();
+    const firstDone = gate();
+    let asked = false;
+    const slowDb = new Proxy(handle.db, {
+      get(db, prop) {
+        if (prop === 'insert') return (table: typeof schema.alertReminders) => { asked = true; return db.insert(table); };
+        if (prop === 'delete' && asked) return (table: typeof schema.alertReminders) => ({ where: async (cond: ReturnType<typeof eq>) => { wantsDelete.open(); await firstDone.opened; await db.delete(table).where(cond); } });
+        const value = Reflect.get(db, prop) as unknown;
+        return typeof value === 'function' ? value.bind(db) : value;
+      },
+    });
+    const second = watchSentPayouts(contextAt(box.sink, 1, slowDb), payouts, quiet);
+    await Promise.race([second, wantsDelete.opened]);
+    expect(asked).toBe(true);
+    fail.open();
+    await first;
+    firstDone.open();
+    await second;
+    expect(box.delivered).toEqual([]);
+
+    box.whileSending = async () => undefined;
+    box.up = true;
+    for (const h of [1.1, 1.2, 30]) await watchSentPayouts(contextAt(box.sink, h), payouts, quiet);
+    expect(box.delivered.map((a) => [a.code, a.data?.withdrawalId])).toEqual([['WITHDRAWAL_RETURNED', id]]);
+    expect(await handle.db.select().from(schema.alertReminders).where(eq(schema.alertReminders.key, `withdrawal_returned_retry:${id}`))).toEqual([]);
+  });
+
+  it('a returned withdrawal whose sender died while telling ops is told by a later tick', async () => {
+    const id = await returned();
+    await handle.db.insert(schema.alertReminders).values({ key: `withdrawal_returned_told:${id}`, toldAt: at(1) });
+    const box = mailbox();
+    box.up = true;
+    await watchSentPayouts(contextAt(box.sink, 1.1), payouts, quiet); // 6 minutes: it may still be sending
+    expect(box.delivered).toEqual([]);
+    for (const h of [1.2, 1.3, 30]) await watchSentPayouts(contextAt(box.sink, h), payouts, quiet);
+    expect(box.delivered.map((a) => a.data?.withdrawalId)).toEqual([id]);
   });
 });

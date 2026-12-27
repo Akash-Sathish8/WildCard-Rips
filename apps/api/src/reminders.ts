@@ -63,6 +63,9 @@ export async function firstSeenAt(db: DbOrTx, key: string, now: Date, onError: (
 /** Told once, never again (until forgotten): long enough to outlive anything it is about. */
 export const ONCE_MS = 365 * 24 * 60 * 60_000;
 
+/** Longer than any one alert takes to send: a "still to tell" record claimed longer ago than this has no live sender (it died, or couldn't clear the record). */
+export const SENDING_MS = 10 * 60_000;
+
 /**
  * Send an alert and report whether delivery succeeded or was intentionally skipped/throttled.
  * Uses `sendDelivered` when the sink implements `DeliverableAlertSink` (e.g. `emailAlerts`, which

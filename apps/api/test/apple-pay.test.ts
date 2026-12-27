@@ -865,6 +865,16 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     expect(await deposit(depositId)).toMatchObject({ status: 'pending' });
     expect(await balance(p)).toBe('0');
     expect(await postings(depositId)).toEqual([]);
+    // The next tick tries again without telling ops again; once Whop's list agrees, a tick credits it.
+    const second = await depositWatch();
+    expect(second.out).toMatchObject({ credited: 0, unresolved: 1 });
+    expect(second.alerts).toEqual([]);
+    const other = await paidAndRefunded('30.00', [['rf_u9', '20.00']]);
+    await depositWatch();
+    refundsAtWhop = [refund('rf_u9', other.paymentId, '30.00')];
+    expect((await depositWatch()).out).toMatchObject({ credited: 1, unresolved: 0 });
+    expect(await balance(other.p)).toBe('7000');
+    paidAtWhop = [payment(paymentId, depositId, '100.00', '30.00')];
     // A refund without an amount, an amount Whop garbles, and the refund list down: the same.
     refundsAtWhop = [refund('rf_u1', paymentId, '20.00'), refund('rf_u2', paymentId, '10.00', 20, { amount: null })];
     expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(500);
@@ -916,7 +926,7 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
     expect(await postings(depositId)).toEqual([]);
     expect(criticals()).toEqual(['DEPOSIT_REFUND_FAILED']);
-    expect(sentAlerts[0]!.message).toMatch(/\$30\.00 of it was already refunded: refund the other \$70\.00/);
+    expect(sentAlerts[0]!.message).toMatch(/\$30\.00 of it was already refunded: refund all that is left of the charge, tax included/);
     await ledgerOk();
   });
 });

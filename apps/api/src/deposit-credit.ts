@@ -107,7 +107,7 @@ export async function creditDepositPayment(
     await ctx.alerts.send({
       severity: 'critical',
       code: 'DEPOSIT_REFUND_FAILED',
-      message: `A payment succeeded for a deposit that will not be credited${settled.failureReason ? ` (${settled.failureReason})` : ''}, and ${formatUsd(before.refundedCents)} of it was already refunded: refund the other ${formatUsd(dep.amountCents - before.refundedCents)} in the ${payments.name} dashboard (payment ${p.paymentId}).`,
+      message: `A payment succeeded for a deposit that will not be credited${settled.failureReason ? ` (${settled.failureReason})` : ''}, and ${formatUsd(before.refundedCents)} of it was already refunded: refund all that is left of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}).`,
       data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString(), refundedCents: before.refundedCents.toString() },
     });
     return settled;

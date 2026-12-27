@@ -242,3 +242,38 @@ test("Whop's checkout that never loads stops spinning after 20 s, says so with T
   await expect(sheet.getByRole('alert')).toHaveCount(0);
   await expect(sheet.locator('.deposit-checkout-loading')).toBeVisible();
 });
+
+test('when GET /wallet returns 500, Balance shows an unavailable state instead of fake $0.00 and recovers on Try again', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'wallet-500' }));
+  let failWallet = true;
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet',
+    (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      if (!failWallet) return route.fallback();
+      return route.fulfill({
+        status: 500,
+        json: { error: { code: 'INTERNAL', message: 'Internal server error' } },
+      });
+    },
+  );
+
+  await page.goto('/wallet');
+
+  const activity = page.getByRole('region', { name: 'Activity' });
+  const retry = activity.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+
+  const balance = page.getByRole('region', { name: 'Balance' });
+  await expect(balance).not.toContainText('$0.00');
+  await expect(balance).toContainText('—');
+  await expect(balance).toContainText('Balance unavailable.');
+  await expect(balance.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+
+  failWallet = false;
+  await retry.click();
+
+  await expect(balance).toContainText('$0.00');
+  await expect(balance).not.toContainText('Balance unavailable.');
+  await expect(activity.getByText('No activity yet')).toBeVisible();
+});

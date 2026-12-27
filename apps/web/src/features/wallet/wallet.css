@@ -100,6 +100,9 @@ button.ig-row:active:not(:disabled) {
   gap: 10px;
   margin-top: 12px;
 }
+.wallet-balance-unavailable {
+  color: var(--text-secondary);
+}
 .wallet-balance-note {
   margin: 4px 0 0;
   font-size: var(--text-footnote);

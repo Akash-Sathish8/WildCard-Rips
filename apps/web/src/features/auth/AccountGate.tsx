@@ -65,7 +65,7 @@ const session = (): Storage | null => {
 // Only for someone signing in: every first page waited for them too.
 const AccountStep = lazyRetry(() => import('./AccountStep').then((m) => ({ default: m.AccountStep })));
 const EligibilityStep = lazyRetry(() => import('../onboarding/EligibilityStep').then((m) => ({ default: m.EligibilityStep })));
-const Wait = <div className="gate-finishing" aria-busy="true"><span className="spinner tertiary" role="status" aria-label="Loading" /></div>;
+const wait = (className = '') => <div className={`gate-finishing ${className}`} aria-busy="true"><span className="spinner tertiary" role="status" aria-label="Loading" /></div>;
 
 export function AccountGate({ children }: { children: ReactNode }) {
   const app = useApp();
@@ -155,13 +155,14 @@ export function AccountGate({ children }: { children: ReactNode }) {
         <div className="gate-body">
           {step === 'account' ? (
             <div className="sheet-step" key="account">
-              <Suspense fallback={Wait}>
+              {/* As tall as the step: the sheet doesn't jump under a finger when it arrives. */}
+              <Suspense fallback={wait('for-account')}>
                 <AccountStep variant="sheet" reason={reason} />
               </Suspense>
             </div>
           ) : step === 'eligibility' ? (
             <div className="gate-eligibility step-fade" key="eligibility">
-              <Suspense fallback={Wait}>
+              <Suspense fallback={wait()}>
                 <EligibilityStep onSaved={(user) => app.updateUser(user)} />
               </Suspense>
             </div>

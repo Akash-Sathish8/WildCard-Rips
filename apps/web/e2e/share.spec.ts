@@ -22,6 +22,37 @@ const phoneShare = (page: Page) =>
   });
 const sent = (page: Page) => page.evaluate(() => (window as unknown as { sent: Sent[] }).sent);
 
+/** A browser that can't record a canvas (GitHub's WebKit, older Safari). */
+const noClips = (page: Page) =>
+  page.addInitScript(() => {
+    Object.defineProperty(window, 'MediaRecorder', { value: undefined, configurable: true });
+  });
+
+/** One that can: its own recorder where it has one, else a stand-in that hands back a clip-sized file. */
+const withClips = (page: Page) =>
+  page.addInitScript(() => {
+    const types = ['video/mp4', 'video/webm'];
+    if (typeof MediaRecorder !== 'undefined' && 'captureStream' in HTMLCanvasElement.prototype && types.some((t) => MediaRecorder.isTypeSupported(t))) return;
+    class StandIn {
+      static isTypeSupported = (t: string) => t.startsWith('video/mp4');
+      state = 'inactive';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        setTimeout(() => {
+          this.ondataavailable?.({ data: new Blob([new Uint8Array(50_000)]) });
+          this.onstop?.();
+        });
+      }
+    }
+    Object.defineProperty(window, 'MediaRecorder', { value: StandIn, configurable: true });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', { value: () => ({ getTracks: () => [] }), configurable: true });
+  });
+
 const BOTTLE = readFileSync(new URL('./fixtures/bottle.webp', import.meta.url));
 
 /** The seeded items have no photo; a real pull always does. */
@@ -54,6 +85,7 @@ test('the picture and the clip go out with a link to the pack, and nothing about
   await deposit(user, 1_000);
   await signIn(context, user);
   await phoneShare(page);
+  await withClips(page);
   const { stage, sheet } = await pulled(page);
 
   await sheet.getByRole('radio', { name: 'Image' }).click();
@@ -62,13 +94,12 @@ test('the picture and the clip go out with a link to the pack, and nothing about
   await sheet.getByRole('button', { name: 'Share', exact: true }).click();
   await expect.poll(async () => (await sent(page)).length).toBe(1);
 
-  if (await sheet.getByRole('radio', { name: 'Clip' }).isVisible()) {
-    await sheet.getByRole('radio', { name: 'Clip' }).click();
-    // It plays through once first.
-    await expect(sheet.getByRole('button', { name: 'Share', exact: true })).toBeEnabled({ timeout: 20_000 });
-    await sheet.getByRole('button', { name: 'Share', exact: true }).click();
-    await expect.poll(async () => (await sent(page)).length).toBe(2);
-  }
+  await sheet.getByRole('radio', { name: 'Clip' }).click();
+  // It plays through once first.
+  await expect(sheet.getByRole('button', { name: 'Share', exact: true })).toBeEnabled({ timeout: 20_000 });
+  await sheet.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect.poll(async () => (await sent(page)).length).toBe(2);
+  expect((await sent(page)).map((x) => x.files[0]!.name)).toEqual(['wildcard-pull.png', expect.stringMatching(/\.(mp4|webm)$/)]);
   for (const s of await sent(page)) {
     expect(s.text).toMatch(/^I pulled .+ \((Common|Uncommon|Rare|Epic|Legendary)\) from the Ace pack\. https:\/\/ripwildcard\.com\/packs\/her-niche-reserve$/);
     expect(s.files).toHaveLength(1);
@@ -83,7 +114,30 @@ test('the picture and the clip go out with a link to the pack, and nothing about
   await page.keyboard.press('k');
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
-  await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeEnabled();
+  // The opening is still there, and not on its way out: the choice can still be made.
+  await expect(stage).not.toHaveClass(/leaving/);
+  await page.keyboard.press('p');
+  const ship = page.getByRole('dialog').last();
+  await expect(ship).not.toHaveAccessibleName(`Opening ${PACK.name}`);
+  await page.keyboard.press('Escape');
+  await expect(ship).toHaveAccessibleName(`Opening ${PACK.name}`);
+  await expect(stage).not.toHaveClass(/leaving/);
+  await stage.getByRole('button', { name: /^Keep/ }).click();
+  await expect(stage.getByText('In your collection')).toBeVisible();
+});
+
+test('a phone that can’t record a clip still shares the picture', async ({ page, context }) => {
+  const user = createUser({ tag: 'share-still' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await phoneShare(page);
+  await noClips(page);
+  const { sheet } = await pulled(page);
+  await sheet.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect.poll(async () => (await sent(page)).length).toBe(1);
+  expect((await sent(page))[0]!.files).toEqual([expect.objectContaining({ name: 'wildcard-pull.png', type: 'image/png' })]);
+  expect((await sent(page))[0]!.text).toContain('https://ripwildcard.com/packs/her-niche-reserve');
+  await expect(sheet.getByRole('radio')).toHaveCount(0);
 });
 
 test('where nothing can be shared or saved, it says so and never claims it did', async ({ page, context }) => {
@@ -97,10 +151,10 @@ test('where nothing can be shared or saved, it says so and never claims it did',
   const user = createUser({ tag: 'share-in-app' });
   await deposit(user, 1_000);
   await signIn(context, user);
+  await noClips(page);
   let downloaded = false;
   page.on('download', () => (downloaded = true));
   const { sheet } = await pulled(page);
-  await sheet.getByRole('radio', { name: 'Image' }).click();
   await sheet.getByRole('button', { name: 'Share', exact: true }).click();
   await expect(sheet.getByRole('status')).toHaveText('Can’t share from here. Open the site in your browser.');
   await sheet.getByRole('button', { name: 'Copy link to this pack' }).click();

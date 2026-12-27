@@ -289,7 +289,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   // act on the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (verifying || shipping || sharing.current || e.metaKey || e.ctrlKey || e.altKey) return;
+      // A sheet over the stage took it (Escape closes only that sheet).
+      if (e.defaultPrevented || verifying || shipping || sharing.current || e.metaKey || e.ctrlKey || e.altKey) return;
       trapTab(e, rootRef.current);
       if (e.key === 'Tab') return;
       const target = e.target as HTMLElement | null;

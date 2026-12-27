@@ -375,8 +375,11 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
     const onKey = (e: KeyboardEvent) => {
       // Esc closes only the topmost sheet; Tab stays inside it.
       if (coveredRef.current) return;
-      if (e.key === 'Escape') closeRef.current();
-      else trapTab(e, ref.current);
+      if (e.key === 'Escape') {
+        // Used up here: whatever the sheet is over must not close on the same press.
+        e.preventDefault();
+        closeRef.current();
+      } else trapTab(e, ref.current);
     };
     document.addEventListener('keydown', onKey);
     return () => {

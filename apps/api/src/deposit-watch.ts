@@ -15,9 +15,9 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { formatUsd, reopenDeposit, writeAudit, type Actor, type Cents, type CoreContext, type PaymentsProvider } from '@rip/core';
-import { creditDepositPayment } from './deposit-credit';
-import { reminderDue } from './reminders';
+import { formatUsd, reopenDeposit, writeAudit, type Actor, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
+import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundsBeforeCredit } from './deposit-credit';
+import { forgetReminders, reminderDue } from './reminders';
 
 /** How far back Whop's payments are checked each tick. */
 const LOOKBACK_MS = 48 * 60 * 60_000;
@@ -29,9 +29,17 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** Which missed payments were acted on, kept in Postgres (reminders.ts): a restart neither repeats nor forgets them. */
 const missedKey = (paymentId: string) => `deposit_missed:${paymentId}`;
+/** A credit that threw is tried again next tick; ops hear of it this often, not every tick. */
+const failedKey = (paymentId: string) => `deposit_credit_failed:${paymentId}`;
+
+/**
+ * Given back in full (the deposit is the price before tax, so a refund of the whole charge is at
+ * least it): nothing is left to credit. One refunded in part still has money the player paid.
+ */
+const refundedInFull = (p: PaidPayment) => p.refundedCents !== null && p.amountCents !== null && p.refundedCents > 0n && p.refundedCents >= p.amountCents;
 
 export interface DepositWatchResult {
-  /** Payments the processor took for a deposit in the window (not refunded). */
+  /** Payments the processor took for a deposit in the window (not refunded in full). */
   seen: number;
   /** Paid too recently to judge: the webhook may still be on its way. */
   waiting: number;
@@ -53,7 +61,7 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
   if (!payments.paidPayments) return result;
   const now = ctx.now().getTime();
 
-  const forDeposits = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId) && !p.refunded);
+  const forDeposits = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId) && !refundedInFull(p));
   result.seen = forDeposits.length;
   const paid = forDeposits.filter((p) => now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS);
   result.waiting = forDeposits.length - paid.length;
@@ -79,7 +87,8 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       result.unresolved++;
       continue;
     }
-    if (!(await reminderDue(ctx.db, missedKey(p.paymentId), ctx.now(), AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the missed-payment reminder; acting on it anyway')))) {
+    const askedAt = ctx.now();
+    if (!(await reminderDue(ctx.db, missedKey(p.paymentId), askedAt, AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the missed-payment reminder; acting on it anyway')))) {
       result.unresolved++;
       continue;
     }
@@ -88,14 +97,17 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
 
     if (dep.status === 'pending') {
       let credited = false;
+      let threw = false;
       let why = 'it could not be credited (see the alert before this one, if any)';
       try {
         credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
       } catch (err) {
+        threw = true;
         why = `crediting it failed (${err instanceof Error ? err.message : String(err)})`;
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not credit a paid deposit the webhook missed');
       }
       if (credited) {
+        await forgetReminders(ctx.db, [failedKey(p.paymentId)]).catch(() => undefined);
         result.credited++;
         await ctx.alerts.send({
           severity: 'critical',
@@ -106,6 +118,12 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
         continue;
       }
       result.unresolved++;
+      if (threw) {
+        // Whop didn't answer, or its refunds don't add up yet: the next tick tries again (as the
+        // reversal watch does), and ops hear now and every six hours while it keeps failing.
+        await forgetReminders(ctx.db, [missedKey(p.paymentId)], askedAt).catch(() => undefined);
+        if (!(await reminderDue(ctx.db, failedKey(p.paymentId), ctx.now(), AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
+      }
       await ctx.alerts.send({
         severity: 'critical',
         code: 'DEPOSIT_PAID_NOT_CREDITED',
@@ -137,7 +155,11 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
     await ctx.alerts.send({
       severity: 'critical',
       code: 'DEPOSIT_PAID_NOT_CREDITED',
-      message: `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and the payment has not been refunded. Refund it in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`,
+      message: p.refunded && dep.failureReason === REFUNDED_BEFORE_CREDIT && dep.providerRef === p.paymentId
+        ? `A player paid ${formatUsd(dep.amountCents)} ${minutes} minutes ago for a deposit that was closed as refunded, but ${payments.name} shows only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment refunded: the rest is theirs and is not credited. Run \`ops deposit:credit ${p.paymentId}\` to credit what is left, or refund the rest in the ${payments.name} dashboard.`
+        : p.refunded
+          ? `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment has been refunded. Refund the rest of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`
+          : `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and the payment has not been refunded. Refund it in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`,
       data,
     });
   }
@@ -148,8 +170,9 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
  * ops deposit:credit <payment id>: one payment the processor took, credited by hand whatever its
  * age (the watch above looks back 48 hours). Through the same creditDepositPayment as the webhook
  * and the watch (same amount check, credited once however often it runs). A deposit closed
- * uncredited (expired, a failed try) is opened again first, unless the account was deleted or we
- * refunded that payment ourselves. Throws, in words, whenever it won't credit.
+ * uncredited (expired, a failed try, or closed as refunded when only part was) is opened again
+ * first, unless the account was deleted or we refunded that payment ourselves. A payment refunded
+ * in part is credited what is left of it. Throws, in words, whenever it won't credit.
  */
 export async function creditPaymentByHand(
   ctx: CoreContext,
@@ -157,15 +180,14 @@ export async function creditPaymentByHand(
   log: FastifyBaseLogger,
   actor: Actor,
   paymentId: string,
-): Promise<{ outcome: 'credited' | 'already'; depositId: string; userId: string; amountCents: Cents }> {
+): Promise<{ outcome: 'credited' | 'already'; depositId: string; userId: string; amountCents: Cents; /** Refunded before the credit and taken back off it: the balance got the rest. */ refundedCents: Cents }> {
   if (!payments.paidPayment) throw new Error(`${payments.name} can't look up one payment`);
   const p = await payments.paidPayment(paymentId);
   if (!p) throw new Error(`${payments.name} doesn't show ${paymentId} as paid on our account: nothing to credit`);
-  if (p.refunded) throw new Error(`${payments.name} shows ${paymentId} refunded (some or all of it): not credited`);
   if (!p.depositId || !UUID_RE.test(p.depositId)) throw new Error(`${paymentId} names no deposit of ours: refund it in ${payments.name} instead`);
   const [dep] = await ctx.db.select().from(schema.deposits).where(eq(schema.deposits.id, p.depositId));
   if (!dep) throw new Error(`${paymentId} is for deposit ${p.depositId}, which is not in this database`);
-  const done = { depositId: dep.id, userId: dep.userId, amountCents: dep.amountCents };
+  const done = { depositId: dep.id, userId: dep.userId, amountCents: dep.amountCents, refundedCents: 0n };
   if (dep.status === 'succeeded') {
     if (dep.providerRef === paymentId) return { outcome: 'already', ...done };
     throw new Error(`Deposit ${dep.id} was credited with another payment (${dep.providerRef}): ${paymentId} is a second payment for it. Refund it in ${payments.name}.`);
@@ -174,6 +196,10 @@ export async function creditPaymentByHand(
   if (p.currency.toUpperCase() !== 'USD' || p.amountCents !== dep.amountCents) {
     throw new Error(`${paymentId} paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${p.currency} for a ${formatUsd(dep.amountCents)} deposit: not credited. Refund it in ${payments.name}.`);
   }
+  // Refunded in full: nothing to credit. In part: what is left is credited (creditDepositPayment
+  // takes each refund back off the deposit). Unclear: throws, before a closed deposit is opened.
+  const before = await refundsBeforeCredit(payments, dep, paymentId);
+  if (before.kind === 'full') throw new Error(`${payments.name} shows ${paymentId} refunded in full (${formatUsd(before.refundedCents)}): not credited`);
   if (dep.status === 'failed') {
     const [ours] = await ctx.db
       .select({ id: schema.depositRefunds.id })
@@ -188,5 +214,5 @@ export async function creditPaymentByHand(
     throw new Error(`Not credited: deposit ${dep.id} is ${settled?.status ?? 'missing'}${settled?.failureReason ? ` (${settled.failureReason})` : ''}. See the alert emails.`);
   }
   await writeAudit(ctx.db, { actor, action: 'deposit.credited_by_hand', entityType: 'deposit', entityId: dep.id, after: { paymentId } });
-  return { outcome: 'credited', ...done };
+  return { outcome: 'credited', ...done, refundedCents: before.kind === 'partial' ? before.refundedCents : 0n };
 }

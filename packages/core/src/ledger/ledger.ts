@@ -87,7 +87,8 @@ export async function ensureUserCashAccount(db: DbOrTx, userId: string): Promise
   await db
     .insert(schema.ledgerAccounts)
     .values({ code, kind: 'user_cash', type: 'liability', userId })
-    .onConflictDoNothing({ target: schema.ledgerAccounts.code });
+    // No target: two first movements racing can meet on the code or on (user, kind), and either is "already there".
+    .onConflictDoNothing();
   return code;
 }
 

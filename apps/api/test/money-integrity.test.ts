@@ -7,7 +7,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
@@ -61,7 +61,17 @@ const whopLike: PaymentsProvider = {
     refunded.push(id);
     return { kind: 'refund', refundId: `${id}:refund`, amountCents: null };
   },
+  // What Whop shows refunded of a payment (nothing unless a test says so), and its refund list.
+  async paymentRefundedCents(id) {
+    const shown = refundsShown.get(id);
+    if (shown?.down) throw new Error('Whop is not answering');
+    return shown ? shown.refundedCents : 0n;
+  },
+  async paymentRefunds(id) {
+    return refundsShown.get(id)?.refunds ?? [];
+  },
 };
+const refundsShown = new Map<string, { refundedCents: bigint | null; refunds: Array<{ id: string; amountCents: bigint | null }>; down?: boolean }>();
 
 let app: FastifyInstance;
 
@@ -360,6 +370,89 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     alerts.length = 0;
     await whopWebhook('dispute.created', { id: 'dspt_3', payment: { id: 'pay_unknown' }, amount: 10, status: 'needs_response' });
     expect(codes()).toEqual(['CHARGEBACK_OPENED']);
+  });
+});
+
+describe('A payment refunded in part before its deposit was credited (fix plan #2)', () => {
+  const deposited = async (depositId: string) =>
+    (await handle.db.select({ kind: schema.ledgerTransactions.kind, key: schema.ledgerTransactions.idempotencyKey }).from(schema.ledgerTransactions).where(like(schema.ledgerTransactions.idempotencyKey, `deposit:${depositId}%`)))
+      .map((t) => `${t.kind} ${t.key.replace(depositId, 'D')}`)
+      .sort();
+
+  it('duplicate paid webhooks at once credit the deposit once and take the refund back once: the player has what is left', async () => {
+    const u = await newUser();
+    const depositId = await openDeposit(u, '10000');
+    refundsShown.set('pay_pre_a', { refundedCents: 3_000n, refunds: [{ id: 'rf_pre_a', amountCents: 3_000n }] });
+    alerts.length = 0;
+    const answers = await Promise.all([1, 2, 3, 4, 5].map(() => whopWebhook('payment.succeeded', paid(depositId, 'pay_pre_a', '100.00'))));
+    expect(answers.map((a) => a.statusCode)).toEqual([200, 200, 200, 200, 200]);
+    expect(await balance(u)).toBe(7_000n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    expect(await deposited(depositId)).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf_pre_a']);
+    expect(codes().sort()).toEqual(['DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT', 'DEPOSIT_REVERSED']);
+    expect(refunded).not.toContain('pay_pre_a');
+    const row = await userRow(u.id);
+    expect(row.unplayedDepositCents).toBe(7_000n);
+    expect(row.paymentsHoldAt).not.toBeNull();
+    // The refund's own event, and another full-payment dispute: the first takes nothing, the second only the $70 left.
+    await whopWebhook('refund.created', { id: 'rf_pre_a', payment_id: 'pay_pre_a', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' } });
+    expect(await balance(u)).toBe(7_000n);
+    await whopWebhook('dispute.created', { id: 'dspt_pre_a', payment: { id: 'pay_pre_a' }, amount: 100, status: 'needs_response' });
+    expect(await balance(u)).toBe(0n);
+    expect(await getUserReceivable(handle.db, u.id)).toBe(0n);
+    await expectBalancedBooks();
+  });
+
+  it('Whop not answering halfway leaves the deposit open and uncredited; the retry credits what is left', async () => {
+    const u = await newUser();
+    const depositId = await openDeposit(u, '5000');
+    refundsShown.set('pay_pre_b', { refundedCents: 1_250n, refunds: [{ id: 'rf_pre_b', amountCents: 1_250n }], down: true });
+    expect((await whopWebhook('payment.succeeded', paid(depositId, 'pay_pre_b', '50.00'))).statusCode).toBe(500);
+    expect(await depositRow(depositId)).toMatchObject({ status: 'pending', providerRef: 'pay_pre_b' });
+    expect(await balance(u)).toBe(0n);
+    // It shows a refund it cannot size, then refunds that do not add up: still nothing, on a guess.
+    refundsShown.set('pay_pre_b', { refundedCents: null, refunds: [] });
+    expect((await whopWebhook('payment.succeeded', paid(depositId, 'pay_pre_b', '50.00'))).statusCode).toBe(500);
+    refundsShown.set('pay_pre_b', { refundedCents: 1_250n, refunds: [{ id: 'rf_pre_b', amountCents: 1_000n }] });
+    expect((await whopWebhook('payment.succeeded', paid(depositId, 'pay_pre_b', '50.00'))).statusCode).toBe(500);
+    expect(await depositRow(depositId)).toMatchObject({ status: 'pending' });
+    expect(await deposited(depositId)).toEqual([]);
+    refundsShown.set('pay_pre_b', { refundedCents: 1_250n, refunds: [{ id: 'rf_pre_b', amountCents: 1_250n }] });
+    expect((await whopWebhook('payment.succeeded', paid(depositId, 'pay_pre_b', '50.00'))).statusCode).toBe(200);
+    expect(await balance(u)).toBe(3_750n);
+    await expectBalancedBooks();
+  });
+
+  it('a second payment for that deposit is still refunded, not credited, and our own refund of it is not taken off the deposit', async () => {
+    const u = await newUser();
+    const depositId = await openDeposit(u, '4000');
+    refundsShown.set('pay_pre_c', { refundedCents: 1_000n, refunds: [{ id: 'rf_pre_c', amountCents: 1_000n }] });
+    await whopWebhook('payment.succeeded', paid(depositId, 'pay_pre_c', '40.00'));
+    expect(await balance(u)).toBe(3_000n);
+    alerts.length = 0;
+    await whopWebhook('payment.succeeded', paid(depositId, 'pay_pre_c2', '40.00'));
+    expect(refunded).toContain('pay_pre_c2');
+    expect(codes()).toEqual(['DEPOSIT_PAID_TWICE']);
+    await whopWebhook('refund.created', { id: 'rf_own_c2', payment_id: 'pay_pre_c2', status: 'succeeded', amount: { amount: '40.00', currency: 'usd' } });
+    expect(await balance(u)).toBe(3_000n);
+    expect(await deposited(depositId)).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf_pre_c']);
+    await expectBalancedBooks();
+  });
+
+  it('a payment refunded in full is closed and never credited; one with nothing refunded is credited in full', async () => {
+    const u = await newUser();
+    const closed = await openDeposit(u, '2500');
+    refundsShown.set('pay_pre_d', { refundedCents: 2_500n, refunds: [{ id: 'rf_pre_d', amountCents: 2_500n }] });
+    alerts.length = 0;
+    for (let i = 0; i < 2; i++) expect((await whopWebhook('payment.succeeded', paid(closed, 'pay_pre_d'))).statusCode).toBe(200);
+    expect(await depositRow(closed)).toMatchObject({ status: 'failed' });
+    expect(codes()).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT']);
+    expect(await balance(u)).toBe(0n);
+    const whole = await openDeposit(u, '2500');
+    await whopWebhook('payment.succeeded', paid(whole, 'pay_pre_e'));
+    expect(await balance(u)).toBe(2_500n);
+    expect(await deposited(whole)).toEqual(['deposit deposit:D']);
+    await expectBalancedBooks();
   });
 });
 

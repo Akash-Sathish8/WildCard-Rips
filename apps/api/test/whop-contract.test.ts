@@ -121,7 +121,13 @@ function makeContractFake() {
 
 const memoryStore = (): PayoutMethodStore => {
   const saved = new Map<string, PayoutAccount>();
-  return { get: async (u) => saved.get(u) ?? null, set: async (u, a) => void saved.set(u, a), setOwn: async (u, a) => void saved.set(u, a) };
+  // As the real store answers: when it replaced a destination, null for the first.
+  const save = async (u: string, a: PayoutAccount): Promise<Date | null> => {
+    const changedAt = saved.has(u) ? new Date() : null;
+    saved.set(u, a);
+    return changedAt;
+  };
+  return { get: async (u) => saved.get(u) ?? null, set: save, setOwn: save };
 };
 
 const cfg = (doFetch: typeof fetch, over: Partial<WhopConfig> = {}): WhopConfig => ({

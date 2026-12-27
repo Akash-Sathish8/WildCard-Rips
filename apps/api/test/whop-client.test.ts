@@ -187,7 +187,7 @@ describe("Whop payouts to a player's bank", () => {
   ];
   const memoryStore = (): PayoutMethodStore & { saved: Map<string, PayoutAccount> } => {
     const saved = new Map<string, PayoutAccount>();
-    return { saved, get: async (u) => saved.get(u) ?? null, set: async (u, a) => void saved.set(u, a), setOwn: async (u, a) => void saved.set(u, a) };
+    return { saved, get: async (u) => saved.get(u) ?? null, set: async (u, a) => (saved.set(u, a), null), setOwn: async (u, a) => (saved.set(u, a), null) };
   };
 
   it('saves the bank as a recipient payout method in the legal name, filling the fields Whop asks for', async () => {
@@ -201,7 +201,7 @@ describe("Whop payouts to a player's bank", () => {
     const store = memoryStore();
     const payouts = whopPayouts(cfg(doFetch), store);
     expect(payouts.auto).toBe(true);
-    expect(await payouts.saveBank!({ userId: 'user-1', bank: BANK, recipient: RECIPIENT })).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789', kind: 'bank' });
+    expect(await payouts.saveBank!({ userId: 'user-1', bank: BANK, recipient: RECIPIENT })).toEqual({ account: { token: 'potk_abc', label: 'JPMorgan Chase ••6789', kind: 'bank' }, changedAt: null });
     expect(store.saved.get('user-1')).toEqual({ token: 'potk_abc', label: 'JPMorgan Chase ••6789', kind: 'bank' });
     expect(requests.map((r) => `${r.method} ${path(r).split('?')[0]}`)).toEqual(['GET /payouts/supported_methods', 'GET /payouts/supported_methods', 'POST /payouts/methods']);
     expect(requests[1]!.url).toContain('supported_payout_method_id=podst_ach');

@@ -16,9 +16,9 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { inTransaction, schema } from '@rip/db';
 import type { Env } from './env';
-import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider } from './payouts';
+import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount } from './payouts';
 
 export type WhopEnv = 'sandbox' | 'production';
 
@@ -453,66 +453,84 @@ async function listAll<T>(call: ReturnType<typeof whopClient>, path: string, par
  */
 export interface PayoutMethodStore {
   get(userId: string): Promise<PayoutAccount | null>;
-  set(userId: string, account: PayoutAccount): Promise<void>;
-  /** A method saved on the player's own sub-account (account.source, account.kind, account.supportedId set). */
-  setOwn(userId: string, account: PayoutAccount): Promise<void>;
+  /**
+   * Save the destination. Returns when it changed if it replaced one, null if it is the first. Whether
+   * it replaced one is decided with the write, from what is saved then (two saves at once can't both
+   * be the first), and that time is written with it (users.payout_changed_at: the 48-hour wait).
+   */
+  set(userId: string, account: PayoutAccount): Promise<Date | null>;
+  /** A method saved on the player's own sub-account (account.source, account.kind, account.supportedId set). Returns as `set` does. */
+  setOwn(userId: string, account: PayoutAccount): Promise<Date | null>;
 }
 
 export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
+  const columns = {
+    ref: schema.users.payoutProviderAccountId,
+    ownId: schema.users.payoutOwnMethodId,
+    ownKind: schema.users.payoutOwnKind,
+    ownLabel: schema.users.payoutOwnLabel,
+    ownSupported: schema.users.payoutOwnSupportedId,
+    source: schema.users.whopAccountId,
+  };
+  const accountOfRow = (u: { ref: string | null; ownId: string | null; ownKind: string | null; ownLabel: string | null; ownSupported: string | null; source: string | null }): PayoutAccount | null => {
+    if (u.ownId && u.source && u.ownKind !== 'venmo') {
+      return {
+        token: u.ownId,
+        label: u.ownLabel ?? 'Bank',
+        kind: 'bank',
+        source: u.source,
+        ...(u.ownSupported ? { supportedId: u.ownSupported } : {}),
+      };
+    }
+    const [token, ...label] = (u.ref ?? '').split('|');
+    return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank', kind: 'bank' } : null;
+  };
+  /**
+   * The destination and, when it replaces one, the time of the change, in one transaction with the
+   * player's row locked: saves for one player go one after another, each sees what the one before
+   * saved, and a withdrawal never sees a replacement without its wait. The time never moves back.
+   */
+  const save = (userId: string, values: Partial<typeof schema.users.$inferInsert>): Promise<Date | null> =>
+    inTransaction(ctx.db, async (tx) => {
+      const [u] = await tx
+        .select({ ...columns, changedAt: schema.users.payoutChangedAt })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .for('update');
+      if (!u) return null;
+      const now = ctx.now();
+      const changedAt = accountOfRow(u) ? (u.changedAt && u.changedAt > now ? u.changedAt : now) : null;
+      await tx
+        .update(schema.users)
+        .set({ ...values, ...(changedAt ? { payoutChangedAt: changedAt } : {}) })
+        .where(eq(schema.users.id, userId));
+      return changedAt;
+    });
   return {
     async get(userId) {
-      const [u] = await ctx.db
-        .select({
-          ref: schema.users.payoutProviderAccountId,
-          ownId: schema.users.payoutOwnMethodId,
-          ownKind: schema.users.payoutOwnKind,
-          ownLabel: schema.users.payoutOwnLabel,
-          ownSupported: schema.users.payoutOwnSupportedId,
-          source: schema.users.whopAccountId,
-        })
-        .from(schema.users)
-        .where(eq(schema.users.id, userId));
-      if (!u) return null;
-      if (u.ownId && u.source && u.ownKind !== 'venmo') {
-        return {
-          token: u.ownId,
-          label: u.ownLabel ?? 'Bank',
-          kind: 'bank',
-          source: u.source,
-          ...(u.ownSupported ? { supportedId: u.ownSupported } : {}),
-        };
-      }
-      const [token, ...label] = (u.ref ?? '').split('|');
-      return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank', kind: 'bank' } : null;
+      const [u] = await ctx.db.select(columns).from(schema.users).where(eq(schema.users.id, userId));
+      return u ? accountOfRow(u) : null;
     },
-    async set(userId, account) {
-      await ctx.db
-        .update(schema.users)
-        // A new bank clears any instant method left from 2026-12-13/15 (Instant payouts are gone),
-        // and any method on the player's own sub-account: one destination at a time.
-        .set({
-          payoutProviderAccountId: `${account.token}|${account.label}`,
-          payoutInstantMethodId: null,
-          payoutOwnMethodId: null,
-          payoutOwnKind: null,
-          payoutOwnLabel: null,
-          payoutOwnSupportedId: null,
-        })
-        .where(eq(schema.users.id, userId));
-    },
-    async setOwn(userId, account) {
-      await ctx.db
-        .update(schema.users)
-        .set({
-          payoutOwnMethodId: account.token,
-          payoutOwnKind: account.kind ?? 'bank',
-          payoutOwnLabel: account.label,
-          payoutOwnSupportedId: account.supportedId ?? null,
-          payoutProviderAccountId: null,
-          payoutInstantMethodId: null,
-        })
-        .where(eq(schema.users.id, userId));
-    },
+    // A new bank clears any instant method left from 2026-12-13/15 (Instant payouts are gone),
+    // and any method on the player's own sub-account: one destination at a time.
+    set: (userId, account) =>
+      save(userId, {
+        payoutProviderAccountId: `${account.token}|${account.label}`,
+        payoutInstantMethodId: null,
+        payoutOwnMethodId: null,
+        payoutOwnKind: null,
+        payoutOwnLabel: null,
+        payoutOwnSupportedId: null,
+      }),
+    setOwn: (userId, account) =>
+      save(userId, {
+        payoutOwnMethodId: account.token,
+        payoutOwnKind: account.kind ?? 'bank',
+        payoutOwnLabel: account.label,
+        payoutOwnSupportedId: account.supportedId ?? null,
+        payoutProviderAccountId: null,
+        payoutInstantMethodId: null,
+      }),
   };
 }
 
@@ -908,14 +926,13 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     return pick;
   };
 
-  const saveOwn = async (userId: string, source: string, supportedId: string, body: Record<string, unknown>, label: (m: SavedMethod) => string): Promise<PayoutAccount> => {
+  const saveOwn = async (userId: string, source: string, supportedId: string, body: Record<string, unknown>, label: (m: SavedMethod) => string): Promise<SavedPayoutAccount> => {
     const saved = await call<SavedMethod>('POST', '/payouts/methods', {
       body: { account_id: source, supported_payout_method_id: supportedId, destination_currency: 'usd', is_default: false, ...body },
     });
     if (!saved.id) throw new Error('Whop returned no payout method');
     const account: PayoutAccount = { token: saved.id, label: label(saved), kind: 'bank', source, supportedId };
-    await store.setOwn(userId, account);
-    return account;
+    return { account, changedAt: await store.setOwn(userId, account) };
   };
 
   // Asked of Whop, not assumed: until our key may move money between balances, a withdrawal to
@@ -1090,8 +1107,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       }
       if (!saved.id) throw new Error('Whop returned no payout method');
       const account = { token: saved.id, label: labelOf(saved, bank.accountNumber), kind: 'bank' as const };
-      await store.set(userId, account);
-      return account;
+      return { account, changedAt: await store.set(userId, account) };
     },
 
     // Standard bank payouts only (1 to 5 business days): Instant was taken out on 2026-12-15 (Akash).

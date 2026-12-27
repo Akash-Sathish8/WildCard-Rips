@@ -95,8 +95,10 @@ const testPayouts: PayoutsProvider = {
     return b ? { token: `potk_${userId.slice(0, 8)}`, label: `Test Bank ••${b.bank.accountNumber.slice(-4)}` } : null;
   },
   async saveBank({ userId, bank, recipient }) {
+    const changedAt = banks.has(userId) ? new Date() : null;
+    if (changedAt) await handle.db.update(schema.users).set({ payoutChangedAt: changedAt }).where(eq(schema.users.id, userId));
     banks.set(userId, { bank, holder: `${recipient.firstName} ${recipient.lastName}` });
-    return (await this.payoutAccount(userId))!;
+    return { account: (await this.payoutAccount(userId))!, changedAt };
   },
   async quote({ amount }) {
     return { amountCents: amount, feeCents: 250n, receiveCents: amount - 250n };

@@ -30,7 +30,8 @@ import { buildApp } from '../src/app';
 import { checkWebhookCoverage } from '../src/deposit-credit';
 import { makeOps } from '../src/ops/commands';
 import type { Env } from '../src/env';
-import { manualPayouts } from '../src/payouts';
+import { watchSentPayouts } from '../src/payout-watch';
+import { manualPayouts, type PayoutsProvider } from '../src/payouts';
 import { headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { declineWatch } from '../src/decline-watch';
@@ -640,6 +641,49 @@ describe('Deleting an account while a Whop payout is on its way, or a prize is t
     expect(alerts[0]!.message).toMatch(/deleted their account/);
     const [w] = await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, wd.id));
     expect(w!.status).toBe('returned');
+    await expectBalancedBooks();
+  });
+
+  it('a payout returned to the balance, spent, and the account then deleted: the late alert never says revenue, so nobody pays it a second time', async () => {
+    const { item } = await intakeItem(ctx, OPS, {
+      categoryId: 'fragrances',
+      title: 'Bought With A Return',
+      attributes: { brand: 'Test House', name: 'Bought With A Return', concentration: 'edp', sizeMl: 100, condition: 'sealed', fillPercent: 100, family: 'woody', discontinued: false, guideValueCents: '1000' },
+      costBasisCents: 500n,
+    });
+    const pack = await createPack(ctx, OPS, { slug: `returned-${randomUUID().slice(0, 8)}`, name: 'Returned then spent', categoryId: 'fragrances', tier: 'starter', priceCents: 2_500n, targetEvBps: 9000, evBandLowBps: 0, evBandHighBps: 9_999 });
+    await addToPool(ctx, OPS, pack.id, [{ itemId: item.id, weight: 1 }]);
+    await activatePack(ctx, OPS, pack.id);
+    const u = await newUser();
+    await credited(u, 'pay_RETSPENT');
+    await makeWithdrawable(u);
+    const wd = (await withdraw(u, '2500')).json().withdrawal;
+    await markWithdrawalPaid(ctx, OPS, wd.id, 'wdrl_retspent');
+    await handle.db.update(schema.withdrawals).set({ payoutMethod: 'whop_bank' }).where(eq(schema.withdrawals.id, wd.id));
+
+    // The bank sends it back while alert email is down.
+    const working = ctx.alerts;
+    ctx.alerts = { send: async () => { throw new Error('email is down'); } };
+    try {
+      expect((await whopWebhook('payout.reversed', { id: 'wdrl_retspent', status: 'reversed', metadata: { withdrawal_id: wd.id } })).statusCode).toBe(200);
+    } finally {
+      ctx.alerts = working;
+    }
+    expect(await balance(u)).toBe(2500n);
+    const buy = await app.inject({ method: 'POST', url: `/packs/${pack.id}/purchase`, headers: u.h({ 'idempotency-key': `buy-${randomUUID()}` }), payload: {} });
+    expect(buy.statusCode, buy.body).toBe(200);
+    await pausePack(ctx, OPS, pack.id, 'test');
+    const gone = await app.inject({ method: 'DELETE', url: '/me', headers: u.h(), payload: { expectedBalanceCents: '0', expectedItems: 1 } });
+    expect(gone.json()).toMatchObject({ ok: true, forfeitedCents: '0' });
+
+    alerts.length = 0;
+    const unused = async () => { throw new Error('unused'); };
+    const payouts: PayoutsProvider = { name: 'whop', auto: true, payoutAccount: async () => null, sendPayout: unused, payoutState: unused };
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    for (const minutes of [20, 40]) await watchSentPayouts({ ...ctx, now: () => new Date(clock.now.getTime() + minutes * 60_000) }, payouts, quiet);
+    const aboutIt = alerts.filter((a) => a.data?.withdrawalId === wd.id);
+    expect(aboutIt).toEqual([expect.objectContaining({ severity: 'warning', code: 'WITHDRAWAL_RETURNED' })]);
+    expect(aboutIt[0]!.message).not.toMatch(/by hand|revenue/);
     await expectBalancedBooks();
   });
 

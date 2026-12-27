@@ -497,7 +497,7 @@ export function Sheet({ open, onClose, onExited, onSettled, label, children, det
       m.resize?.cancel();
       const shift = current + (wide ? delta / 2 : delta);
       // Shrinking lifts a bottom sheet off the bottom for a moment: its own colour fills under it.
-      if (!wide && shift < 0) panel.style.boxShadow = `0 ${Math.ceil(-shift) + 24}px 0 var(--sheet-surface)`;
+      if (!wide && shift < 0) panel.style.boxShadow = `0 ${Math.ceil(-shift) + 24}px 0 var(--sheet-surface), var(--sheet-edge)`;
       const a = panel.animate([{ transform: `translateY(${shift}px) ${rest}`.trim() }, { transform: rest || 'none' }], curveTiming(Motion.sheet()));
       m.resize = a;
       a.onfinish = a.oncancel = () => {

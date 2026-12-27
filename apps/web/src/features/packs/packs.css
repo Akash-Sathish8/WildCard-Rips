@@ -215,6 +215,12 @@
 .pk-categories .pk-segmented-thumb {
   display: none;
 }
+/* 44px to tap. */
+.pk-categories button::after {
+  content: '';
+  position: absolute;
+  inset: -5px -8px;
+}
 .pk-segmented.pk-categories button {
   border-radius: 4px;
   padding: 0 2px;
@@ -1395,6 +1401,8 @@
    line, so the shelf below stands where it did. */
 .pk-intro {
   display: flex;
+  /* Larger text: the link on its own line, never off the edge. */
+  flex-wrap: wrap;
   gap: 8px;
   margin: -4px 0 12px;
   font-size: var(--text-subheadline);

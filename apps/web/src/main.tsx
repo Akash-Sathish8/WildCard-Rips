@@ -7,6 +7,7 @@ import './design/components.css';
 import './app/shell.css';
 import { App } from './app/App';
 import { AppProvider } from './app/model';
+import { followTextSize } from './design/textSize';
 import { applyParity } from './app/parity';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { installPreloadRecovery } from './app/recovery';
@@ -20,6 +21,7 @@ installPreloadRecovery();
 installProblemReports();
 applyParity();
 installViewportVars();
+followTextSize();
 
 const queryClient = new QueryClient({
   defaultOptions: {

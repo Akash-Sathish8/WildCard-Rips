@@ -157,7 +157,7 @@ export function VaultView({ packs, categories, category, onCategoryChange }: {
         className="vv-card"
         data-soon={isSoon || undefined}
         onClick={() => go(p)}
-        aria-label={`${c.displayName} ${p.name}${shelf ? ` ${shelf}` : ''}, ${formatMoney(cents(p.priceCents))}${isSoon ? ', coming soon' : ''}`}
+        aria-label={`${c.displayName} ${p.name}, ${formatMoney(cents(p.priceCents))}${shelf ? ` · ${shelf}` : ''}${isSoon ? ', coming soon' : ''}`}
       >
         {/* One look in the Vault: every box in the brand's dark, For Her too, so the rows don't flip colour. */}
         <PackBox pack={{ ...p, palette: 'standard' }} front={p.topItems[0] ?? null} className="vv-box" deferFace />
@@ -203,7 +203,7 @@ export function VaultView({ packs, categories, category, onCategoryChange }: {
           <h2 className="vv-heading">Coming soon</h2>
           <div className="vv-soon-grid">
             {soon.map(({ category: c, packs: all }) => (
-              <button key={c.id} type="button" className="vv-soon-tile" onClick={() => onCategoryChange(c.id)} aria-label={`${c.displayName}, coming soon`}>
+              <button key={c.id} type="button" className="vv-soon-tile" onClick={() => onCategoryChange(c.id)} aria-label={`${c.displayName}, Coming soon`}>
                 <span className="vv-soon-thumbs" aria-hidden="true">
                   {previews(all).map((i) => (
                     <img key={i.id} src={i.url} alt="" loading="lazy" decoding="async" onError={(e) => (e.currentTarget.hidden = true)} />

@@ -15,13 +15,16 @@ async function breakApi(page: Page, answer: (route: Route) => unknown): Promise<
   );
 }
 
+/** A collector's page is a sheet over the visitor's own collection, which is waiting too. */
+const over = (page: Page, path: string) => (path.startsWith('/u/') ? page.getByRole('dialog', { name: '@somebody' }) : page);
+
 for (const path of SCREENS) {
   test(`${path} failing: it says so, and Try again brings it back`, async ({ page, context }) => {
     await signIn(context, createUser({ tag: 'broken' }));
     let broken = true;
     await breakApi(page, (route) => (broken ? route.fulfill({ status: 500, json: { error: { code: 'INTERNAL', message: 'Something went wrong on our side. Try again.' } } }) : route.fallback()));
     await page.goto(path);
-    const again = page.getByRole('button', { name: 'Try again' });
+    const again = over(page, path).getByRole('button', { name: 'Try again' });
     await expect(again).toHaveCount(1, { timeout: 20_000 });
     await expect(again).toBeInViewport({ ratio: 1 });
     broken = false;
@@ -34,7 +37,7 @@ for (const path of SCREENS) {
     // Never answered.
     await breakApi(page, () => undefined);
     await page.goto(path, { waitUntil: 'commit' });
-    await expect(page.getByText('Taking longer than usual.')).toBeInViewport({ ratio: 1, timeout: 14_000 });
-    await expect(page.getByRole('button', { name: 'Reload' })).toHaveCount(1);
+    await expect(over(page, path).getByText('Taking longer than usual.')).toBeInViewport({ ratio: 1, timeout: 14_000 });
+    await expect(over(page, path).getByRole('button', { name: 'Reload' })).toHaveCount(1);
   });
 }

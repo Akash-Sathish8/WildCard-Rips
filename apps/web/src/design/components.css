@@ -287,6 +287,8 @@
   max-height: calc(100dvh - var(--safe-top) - 12px);
   overflow: auto;
   overscroll-behavior: contain;
+  /* The pinned action is over the sheet's end, its bar over the start: focus stops clear of both. */
+  scroll-padding: 72px 0 150px;
   background: var(--background);
   color: var(--text-primary);
   border-radius: var(--radius-large) var(--radius-large) 0 0;

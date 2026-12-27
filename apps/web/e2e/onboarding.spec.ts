@@ -54,6 +54,15 @@ test('signed out: browse packs and odds, personal tabs ask to sign in', async ({
   expect(calls.filter((p) => p !== '/me')).toEqual([]);
 });
 
+test('signed out, Collection shows its empty shelves, and Sign in there opens the sheet', async ({ page }) => {
+  await page.goto('/collection');
+  await expect(page.getByRole('heading', { level: 1, name: 'Collection' })).toBeVisible();
+  await expect(page.locator('.shelf-row').first()).toBeVisible();
+  await expect(page.getByText('Sign in to see your collection.')).toBeInViewport();
+  await page.locator('.shelves-empty').getByRole('button', { name: 'Sign in' }).click();
+  await expect(gate(page)).toBeVisible();
+});
+
 test('invite gate, then sign-up at Rip and back on the pack with the payment open', async ({ page }) => {
   const email = uniqueEmail('invite');
   await page.goto(`/packs/${PACK.slug}`);

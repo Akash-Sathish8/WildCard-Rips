@@ -9,6 +9,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar } from '../../design/components';
+import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { useApp } from '../../app/model';
 import { payingNow } from '../../app/problems';
 import { waitForCredit as waitForDepositCredit } from '../../lib/creditWait';
@@ -479,6 +480,7 @@ function DepositBody({
             {DEPOSIT_RULE}
           </p>
         )}
+        {!locked && <OpenInBrowser paying />}
         <div className="sheet-cta">
           {paidAwaitingCredit ? (
             <>

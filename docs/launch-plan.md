@@ -282,7 +282,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   `pnpm --filter @rip/web og` draws them from the live shelf into public/og and deploy/og-images.json;
   the worker sets og:image, og:image:alt and twitter:image. Re-run it after adding a pack or changing
   its top items, then deploy the web app.)*
-- [ ] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
+- [x] **W7 (P1) An "Open in Safari" banner in in-app browsers** *(27 Dec 2026: on the pack page, the sign-in sheet and the payment; not yet tried inside the real apps.)* *(Iteration 7: Threads, LINE and WeChat now count as in-app; a browser that drops the session cookie says so on the sign-in sheet and alerts `WEB_SIGNIN_NOT_KEPT`.)* (Instagram, TikTok), before the pay
   sheet (D9).
 - [ ] **W8 (P1) Add funds shows the right balance** (D9).
 - [x] **W9 (P1) Fewer steps to the first rip**. *(27 Dec 2026, email sign-up from a pack link with $0:

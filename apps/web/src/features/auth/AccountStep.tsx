@@ -6,6 +6,7 @@
  * 8-digit code + new password) and the invite gate (INVITE_REQUIRED, from Google) as on iOS.
  */
 import { IN_APP } from './inApp';
+import { OpenInBrowser } from './OpenInBrowser';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { ApiError, api } from '../../api/client';
 import type { User } from '../../api/types';
@@ -74,8 +75,6 @@ const DevLogin = {
 const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
-
-const IN_APP_HINT = 'For Apple, Google or Apple Pay, open this page in Safari or Chrome (tap ••• then Open in browser).';
 
 /** Sheet titles by what the visitor was doing when it asked. */
 const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', verify: 'Sign in to verify', account: 'Sign in' } as const;
@@ -422,7 +421,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton disabled={working !== null} onClick={() => switchTo('email')}>
                 Continue with email
               </PrimaryButton>
-              <p className="acct-hint">{IN_APP_HINT}</p>
+              <OpenInBrowser />
             </div>
           )}
           {mode === 'providers' && !IN_APP && (
@@ -513,7 +512,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
                   Other options
                 </button>
               ) : IN_APP ? (
-                <p className="acct-hint">{IN_APP_HINT}</p>
+                <OpenInBrowser />
               ) : null}
             </form>
           )}

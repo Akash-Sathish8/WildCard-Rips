@@ -18,6 +18,7 @@ import { useApp } from '../../app/model';
 import { lazyRetry } from '../../app/recovery';
 import { PackBox, tiltBandTransform } from '../../art/PackBox';
 import { Hairline, PrimaryButton, SecondaryButton, usePresence } from '../../design/components';
+import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
@@ -341,6 +342,7 @@ function PackContent({
         <div className="pk-detail-head">
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
           <PackLine detail={pack} />
+          <OpenInBrowser />
         </div>
         {buyBar}
       </div>

@@ -11,11 +11,11 @@ No legal page was changed.
 | An opened pack is final; sell it back instead | Terms; Help, "Refunds" |
 | Full value 2 minutes, 90% until 24 hours, then 80% | `packages/core/src/buyback/policy.ts` |
 | $9.99 an item, US only, usually 5–10 business days | Terms; Help, "Shipping" |
-| Sold out: we buy it from another store and ship it | Akash, 2026-12-27; [#43](https://github.com/Akash-Sathish8/WildCard-Rips/pull/43), **still open** |
+| Sold out: we buy it from another store and ship it | Akash, 2026-12-27; [#43](https://github.com/Akash-Sathish8/WildCard-Rips/pull/43), in `overnight/integration` |
 | From $10, US bank in your name, ID check, packs first | Terms, "Your balance"; `packages/core/src/payments/withdrawals.ts` |
 | Wildcard Inc., Wilmington, Delaware; two business days | Terms; Help |
 
-**Before launch:** merge #43, or take the sold-out line out. Someone has to read that inbox daily for the reply time to be true.
+**Before launch:** the API with #43 is deployed before this page is (`docs/launch-release.md`). Someone has to read that inbox daily for the reply time to be true.
 
 ## For the lawyer
 

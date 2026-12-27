@@ -793,6 +793,58 @@ describe('proof of the awarded item and the odds shown', () => {
     expect(res).toMatchObject({ valid: true, problems: [], scope: 'award-and-odds', claims: { draw: true, award: true, oddsShown: true } });
   });
 
+  it('an item edited at the instant it is drawn still sells: the proof holds the product as it was copied', async () => {
+    const user = await createUser(env, 10_000n);
+    const [itemId] = await createItems(env, [800n]);
+    const packId = await createActivePack(env, [{ itemId: itemId!, weight: 1 }], { priceCents: 1000n });
+    const [original] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, itemId!));
+
+    // Hold the purchase right after it has copied the drawn item (a trigger waiting on a lock this
+    // test holds), commit an edit to that item from another connection, then let the purchase go on.
+    const sql = env.handle.runtime.sql;
+    const GATE = 727_274;
+    await sql.unsafe(`CREATE FUNCTION test_hold_copy() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(${GATE}); RETURN NULL; END $$`);
+    await sql.unsafe(`CREATE TRIGGER test_hold_copy AFTER INSERT ON items FOR EACH ROW WHEN (NEW.owner_user_id IS NOT NULL) EXECUTE FUNCTION test_hold_copy()`);
+    const gate = await sql.reserve();
+    let pullId: string;
+    try {
+      await gate.unsafe(`SELECT pg_advisory_lock(${GATE})`);
+      const buying = purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+      buying.catch(() => undefined);
+      try {
+        await expect
+          .poll(async () => (await sql.unsafe(`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`)).length, { timeout: 10_000 })
+          .toBe(1);
+        await env.ctx.db.update(schema.items).set({ title: 'Edited mid-draw' }).where(eq(schema.items.id, itemId!));
+      } finally {
+        await gate.unsafe(`SELECT pg_advisory_unlock(${GATE})`);
+      }
+      ({ pullId } = await buying);
+    } finally {
+      gate.release();
+      await sql.unsafe(`DROP TRIGGER test_hold_copy ON items`);
+      await sql.unsafe(`DROP FUNCTION test_hold_copy()`);
+    }
+
+    // Charged once, and the buyer holds the product as it stood when it was drawn and copied.
+    expect((await getWallet(env.ctx, user)).balanceCents).toBe('9000');
+    await expectLedgerClean();
+    const [pull] = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    const prov = pull!.proofProvenance!;
+    expect(prov.source.itemId).toBe(itemId);
+    expect(prov.source.product).toEqual(productIdentityOf(original!));
+    expect(prov.award.product.hash).toBe(prov.source.product.hash);
+    const [won] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, prov.award.itemId));
+    expect(won!.title).toBe(original!.title);
+    expect(productIdentityOf(won!)).toEqual(prov.award.product);
+    const [edited] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, itemId!));
+    expect(edited!.title).toBe('Edited mid-draw');
+
+    await rotateSeed(env.ctx, user);
+    const res = verifyPull(inputFor(await getPullView(env.ctx, pullId, user)));
+    expect(res).toMatchObject({ valid: true, problems: [], claims: { draw: true, award: true, oddsShown: true } });
+  });
+
   it('a wrong award or a wrong odds version fails only its own claim', async () => {
     const { user, items, packId } = await setup();
     const shown = await shownFor(packId, user);

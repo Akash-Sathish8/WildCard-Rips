@@ -201,8 +201,8 @@ test("Add funds from a pack's balance pill comes back to that pack after a hoste
   await page.goto('/packs/her-niche-reserve');
   await page.getByRole('button', { name: /^Balance .*Add funds$/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Add funds' });
-  await sheet.getByRole('button', { name: '$100', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Add $100.00' }).click();
+  await sheet.getByRole('button', { name: '$250 1 pack' }).click();
+  await sheet.getByRole('button', { name: 'Add $250.00' }).click();
   await page.waitForURL((u) => u.pathname === '/terms.html');
   const stored = await page.evaluate(() => ({ pending: sessionStorage.getItem('wallet.pendingDeposit'), resume: sessionStorage.getItem('wallet.resumeOpen') }));
   expect(JSON.parse(stored.pending ?? '{}')).toMatchObject({ depositId: 'dep-hosted', resumeTo: '/packs/her-niche-reserve' });

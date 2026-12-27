@@ -2,7 +2,7 @@
  * The shelves: every bottle you own, four to a shelf on phones (six to eight on wide screens). The
  * wall gains a shelf as the collection grows, and scrolls with the page. Port of ShelfScene.swift.
  */
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { startTransition, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import type { PullView } from '../../api/types';
 import { SecondaryButton } from '../../design/components';
@@ -22,6 +22,10 @@ export type ShelfEntry = Pick<PullView, 'id' | 'item' | 'rarity'>;
  * The shelves. With `onSelect` each bottle is a button that opens it; without (someone else's
  * public collection) they're read-only, `describe` adding to what a screen reader hears of each.
  */
+/** Shelves drawn at once (more than any screen holds), then how many each step adds. */
+const FIRST_SHELVES = 8;
+const MORE_SHELVES = 3;
+
 /** The shelves' entrance has played on this page: later visits to the tab show them at rest. */
 let shelvesEntered = false;
 
@@ -60,9 +64,18 @@ export function CollectionShelves<T extends ShelfEntry>({
   const per = metrics.perShelf;
   const rows = shelves(pulls, per, spanFor);
   const count = shelfCount(pulls.length, per, rows.length);
+  // A large collection: the first screens at once, the rest a few shelves at a time while nothing else
+  // is going on. Each item is two canvases, and all of 300 at once held a
+  // slow phone still for 0.9 s. The empty ones keep their height, so nothing moves.
+  const [drawn, setDrawn] = useState(FIRST_SHELVES);
+  useEffect(() => {
+    if (!loaded || drawn >= count) return;
+    const id = window.setTimeout(() => startTransition(() => setDrawn((n) => n + MORE_SHELVES)), 32);
+    return () => window.clearTimeout(id);
+  }, [loaded, drawn, count]);
   return (
     <div className={`shelves${still ? ' still' : ''}`} style={{ width: metrics.width }}>
-      {Array.from({ length: count }, (_, index) => (
+      {Array.from({ length: count }, (_, index) => index >= drawn ? <div key={index} style={{ height: metrics.rowHeight }} /> : (
         <ShelfRow
           key={index}
           pulls={rows[index] ?? []}

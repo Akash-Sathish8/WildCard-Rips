@@ -107,7 +107,7 @@ export function NotFound({ title }: { title: string }) {
   return (
     <div className="pk-error pk-empty pk-not-found" role="status">
       <ShippingBoxIcon size={48} strokeWidth={1.3} />
-      <h2>{title}</h2>
+      <h1>{title}</h1>
       <p>It may have moved, or the link has a typo.</p>
       <Link to="/packs" className="btn btn-secondary btn-compact">
         <span>See packs</span>

@@ -4,12 +4,13 @@
  * 8 digits, moving the shipping address needs a recent sign-in, and rate limits count IPv6 by /64.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, eq } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import { ensureSystemAccounts, type Alert, type CoreContext } from '@rip/core';
-import { hash as hashPassword } from '@node-rs/argon2';
+import { hash as hashPassword, verify as verifyPassword } from '@node-rs/argon2';
 import { buildApp } from '../src/app';
 import { headerGeoProvider, fakePayments, rateLimitIp, type AccountNotice } from '../src/providers';
 import { buildRegistry } from '../src/registry';
@@ -21,6 +22,8 @@ const START = new Date('2026-11-06T15:00:00.000Z');
 const clock = { now: START };
 const alerts: Alert[] = [];
 let noticesFail = false;
+let codesFail = false;
+const emailUnavailable = () => Object.assign(new Error('Resend is not answering'), { code: 'EMAIL_UNAVAILABLE' });
 const ctx: CoreContext = {
   db: handle.db,
   registry: buildRegistry({}),
@@ -57,9 +60,11 @@ beforeAll(async () => {
     email: {
       name: 'test',
       async sendLoginCode(to, code) {
+        if (codesFail) throw emailUnavailable();
         mail.push({ to, kind: 'login', code });
       },
       async sendPasswordResetCode(to, code) {
+        if (codesFail) throw emailUnavailable();
         mail.push({ to, kind: 'reset', code });
       },
       async sendNotice(to, notice) {
@@ -93,8 +98,9 @@ const start = (email: string, password = PASSWORD, from = ip()) => {
   clock.now = new Date(clock.now.getTime() + 1000);
   return app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password }, headers: { ...REGION, 'x-test-ip': from } });
 };
-const verify = (email: string, code: string) =>
-  app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code }, headers: { ...REGION, 'x-test-ip': ip() } });
+/** `password`: what the person entering the code typed. Left out, it is an app from before verify took one. */
+const verify = (email: string, code: string, password?: string) =>
+  app.inject({ method: 'POST', url: '/auth/email/verify', payload: { email, code, password }, headers: { ...REGION, 'x-test-ip': ip() } });
 const wrongCode = (code: string, digits = 6) => String((Number(code) + 1) % 10 ** digits).padStart(digits, '0');
 
 /** An email account with PASSWORD, made directly in the database. */
@@ -106,7 +112,7 @@ async function passwordAccount(): Promise<string> {
 
 async function signIn(email: string, password = PASSWORD): Promise<string> {
   expect((await start(email, password)).statusCode).toBe(200);
-  const res = await verify(email, lastCode(email, 'login')!);
+  const res = await verify(email, lastCode(email, 'login')!, password);
   expect(res.statusCode).toBe(200);
   return res.json().token as string;
 }
@@ -182,7 +188,11 @@ describe('The password is judged after the code', () => {
       expect((await start(email, `wrong guess number ${i}`)).statusCode).toBe(200);
       expect((await verify(email, lastCode(email, 'login')!)).json().error.code).toBe('WRONG_PASSWORD');
     }
-    expect((await start(email, 'wrong guess number 6')).json().error.code).toBe('RATE_LIMITED');
+    // A sixth is answered like the rest and sends nothing.
+    const sent = mail.length;
+    const sixth = await start(email, 'wrong guess number 6');
+    expect([sixth.statusCode, sixth.json()]).toEqual([200, { ok: true }]);
+    expect(mail.length).toBe(sent);
     // The way out is still open.
     const reset = await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
     expect(reset.statusCode).toBe(200);
@@ -353,15 +363,278 @@ describe('Rate limit keys', () => {
     }
   });
 
-  it('caps password checks for one email across any number of IPs', async () => {
-    const email = `${randomUUID()}@test.local`;
-    for (let i = 0; i < 20; i++) await start(email, PASSWORD, `203.0.113.${i + 1}`);
-    // The per-email code budget has reset by now, but the password-check cap hasn't.
-    clock.now = new Date(START.getTime() + 16 * 60_000);
-    const capped = await start(email, PASSWORD, '203.0.113.200');
+  it('caps password checks per IP and email, and never on the email alone', async () => {
+    const email = await passwordAccount();
+    // Argon2 runs at most ten times per IP for one email...
+    for (let i = 0; i < 10; i++) expect((await start(email, `not the password ${i}`, '203.0.113.201')).statusCode).toBe(200);
+    const capped = await start(email, PASSWORD, '203.0.113.201');
     expect(capped.statusCode).toBe(429);
     expect(capped.json().error.code).toBe('RATE_LIMITED');
-    expect((await start(`${randomUUID()}@test.local`, PASSWORD, '203.0.113.200')).statusCode).toBe(200);
+    // ...and however many IPs try an email, its owner is not refused from theirs.
+    for (let i = 0; i < 20; i++) expect((await start(email, `not the password ${i}`, `203.0.113.${i + 1}`)).statusCode).toBe(200);
+    await signIn(email);
+  });
+});
+
+describe("A stranger can't use up an email's codes", () => {
+  const sentTo = (email: string, kind: 'login' | 'reset') => mail.filter((m) => m.to === email && m.kind === kind).length;
+  const codeRows = (email: string, purpose: 'login' | 'password_reset') =>
+    handle.db
+      .select()
+      .from(schema.emailLoginCodes)
+      .where(and(eq(schema.emailLoginCodes.email, email), eq(schema.emailLoginCodes.purpose, purpose)));
+  const resetStart = (email: string) => {
+    clock.now = new Date(clock.now.getTime() + 1000);
+    return app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
+  };
+  const resetFinish = (email: string, code: string) =>
+    app.inject({ method: 'POST', url: '/auth/password/reset/finish', payload: { email, code, newPassword: PASSWORD }, headers: { ...REGION, 'x-test-ip': ip() } });
+
+  it('thirty wrong-password starts send five emails, and the owner still signs in', async () => {
+    const email = await passwordAccount();
+    for (let i = 0; i < 30; i++) {
+      const res = await start(email, `a stranger's guess ${i}`);
+      expect([res.statusCode, res.json()]).toEqual([200, { ok: true }]);
+    }
+    expect(sentTo(email, 'login')).toBe(5);
+    expect(await codeRows(email, 'login')).toHaveLength(5);
+    await signIn(email);
+    expect(sentTo(email, 'login')).toBe(6);
+  });
+
+  it("the owner's code survives a stranger's five, and a wrong-password code uses up only its own kind", async () => {
+    const email = await passwordAccount();
+    expect((await start(email)).statusCode).toBe(200);
+    const mine = lastCode(email, 'login')!;
+    for (let i = 0; i < 5; i++) await start(email, `a stranger's guess ${i}`);
+    // The owner mistypes once too, and is told so by that code.
+    expect((await verify(email, lastCode(email, 'login')!)).json().error.code).toBe('WRONG_PASSWORD');
+    const res = await verify(email, mine);
+    expect(res.statusCode, res.body).toBe(200);
+  });
+
+  it('wrong guesses at every code still leave the owner a new one, up to ten emails', async () => {
+    const email = await passwordAccount();
+    // With a code that still works in the inbox, a sixth start sends nothing.
+    for (let i = 0; i < 6; i++) expect((await start(email)).statusCode).toBe(200);
+    expect(sentTo(email, 'login')).toBe(5);
+    // A stranger spends its tries (the newest's tries cover the pair): now the owner gets another.
+    for (let n = 0; n < 5; n++) expect((await verify(email, wrongCode(lastCode(email, 'login')!))).statusCode).toBe(401);
+    await signIn(email);
+    expect(sentTo(email, 'login')).toBe(6);
+    // And so on, but never past ten.
+    for (let i = 0; i < 8; i++) {
+      expect((await start(email)).statusCode).toBe(200);
+      for (let n = 0; n < 5; n++) await verify(email, wrongCode(lastCode(email, 'login')!));
+    }
+    expect(sentTo(email, 'login')).toBe(10);
+    expect(await codeRows(email, 'login')).toHaveLength(10);
+  });
+
+  it('twenty reset asks send five emails; the one in the inbox works, and a guessed-out one is replaced', async () => {
+    const email = await passwordAccount();
+    for (let i = 0; i < 20; i++) {
+      const res = await resetStart(email);
+      expect([res.statusCode, res.json()]).toEqual([200, { ok: true }]);
+    }
+    await expect.poll(() => sentTo(email, 'reset')).toBe(5);
+    expect(await codeRows(email, 'password_reset')).toHaveLength(5);
+    // A stranger guesses the newest out; the owner asks again and gets one that works.
+    const newest = lastCode(email, 'reset')!;
+    for (let n = 0; n < 5; n++) expect((await resetFinish(email, wrongCode(newest, 8))).statusCode).toBe(401);
+    expect((await resetFinish(email, newest)).statusCode).toBe(401);
+    expect((await resetStart(email)).statusCode).toBe(200);
+    await expect.poll(() => sentTo(email, 'reset')).toBe(6);
+    const done = await resetFinish(email, lastCode(email, 'reset')!);
+    expect(done.statusCode, done.body).toBe(200);
+    // Wrong passwords at sign-in never touched the reset budget, and the other way round.
+    await signIn(email);
+  });
+
+  it('past ten reset emails in the window nothing more is sent', async () => {
+    const email = await passwordAccount();
+    for (let i = 0; i < 14; i++) {
+      expect((await resetStart(email)).statusCode).toBe(200);
+      await expect.poll(async () => (await codeRows(email, 'password_reset')).length).toBe(Math.min(i + 1, 10));
+      const [newest] = (await codeRows(email, 'password_reset')).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      await handle.db.update(schema.emailLoginCodes).set({ attempts: 5 }).where(eq(schema.emailLoginCodes.id, newest!.id));
+      clock.now = new Date(clock.now.getTime() + 1000);
+    }
+    expect(sentTo(email, 'reset')).toBe(10);
+  });
+
+  it('over budget, every start answers alike: account or not, right password or wrong, email up or down', async () => {
+    const email = await passwordAccount();
+    const stranger = `${randomUUID()}@test.local`;
+    for (let i = 0; i < 5; i++) await start(email, `a stranger's guess ${i}`);
+    for (let i = 0; i < 5; i++) await start(stranger);
+    codesFail = true;
+    try {
+      const answers = [await start(email), await start(email, 'still not the password'), await start(stranger), await resetStart(email), await resetStart(stranger)];
+      for (const res of answers) expect([res.statusCode, res.json()]).toEqual([200, { ok: true }]);
+      // The owner's unsent code is taken back, so it didn't cost one of their five.
+      await expect.poll(async () => (await codeRows(email, 'login')).length).toBe(5);
+      await expect.poll(async () => (await codeRows(email, 'password_reset')).length).toBe(0);
+    } finally {
+      codesFail = false;
+    }
+    for (let i = 0; i < 5; i++) expect((await start(email)).statusCode).toBe(200);
+    await expect.poll(() => sentTo(email, 'login')).toBe(10);
+  });
+
+  it("a code that couldn't be sent says so and gives its slot back, whatever a stranger has spent", async () => {
+    const email = await passwordAccount();
+    for (let i = 0; i < 4; i++) await start(email, `a stranger's guess ${i}`);
+    codesFail = true;
+    try {
+      // The fifth for this email, of either kind, still waits for the email and reports it.
+      const res = await start(email);
+      expect([res.statusCode, res.json().error.code]).toEqual([503, 'EMAIL_UNAVAILABLE']);
+      expect(await codeRows(email, 'login')).toHaveLength(4);
+    } finally {
+      codesFail = false;
+    }
+    for (let i = 0; i < 5; i++) expect((await start(email)).statusCode).toBe(200);
+    expect(sentTo(email, 'login')).toBe(9);
+  });
+
+  it('the team still hears of guessing when a guess counts against both kinds of code and steps over 20', async () => {
+    const email = await passwordAccount();
+    const before = alerts.length;
+    const guess = async (times: number) => {
+      for (let n = 0; n < times; n++) expect((await verify(email, wrongCode(lastCode(email, 'login')!))).statusCode).toBe(401);
+    };
+    await start(email);
+    await guess(1); // 1
+    await start(email, 'not the password');
+    await guess(4); // 9
+    await start(email);
+    await guess(1); // 11
+    await start(email, 'still not the password');
+    await guess(4); // 19
+    await start(email);
+    await guess(1); // 21
+    await guess(2);
+    expect(alerts.slice(before).filter((a) => a.code === 'AUTH_CODE_GUESSING')).toHaveLength(1);
+  });
+
+  it('a burst of starts or reset asks at once still sends five', async () => {
+    const email = await passwordAccount();
+    const burst = await Promise.all(Array.from({ length: 12 }, () => start(email)));
+    expect(burst.every((r) => r.statusCode === 200)).toBe(true);
+    expect(await codeRows(email, 'login')).toHaveLength(5);
+    const asks = await Promise.all(Array.from({ length: 12 }, () => resetStart(email)));
+    expect(asks.every((r) => r.statusCode === 200)).toBe(true);
+    expect(await codeRows(email, 'password_reset')).toHaveLength(5);
+    await expect.poll(() => sentTo(email, 'reset')).toBe(5);
+  });
+});
+
+describe('A first password is saved only when the person entering the code typed it', () => {
+  const OWN = 'the owner chose this one';
+  const THEIRS = 'the stranger chose this one';
+  const sentTo = (email: string) => mail.filter((m) => m.to === email && m.kind === 'login').length;
+  const savedHash = async (email: string) =>
+    (await handle.db.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email)))[0]?.passwordHash ?? null;
+  const sessions = async (email: string) =>
+    (await handle.runtime.sql`SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ${email}`).length;
+  beforeEach(() => {
+    signup.inviteOnly = false;
+  });
+  afterEach(() => {
+    signup.inviteOnly = true;
+  });
+
+  /** An email with no password yet: nobody's (a new sign-up), or an account made with Apple. */
+  const kinds = {
+    'a new sign-up': async () => `${randomUUID()}@test.local`,
+    'an Apple account': async () => {
+      const email = `${randomUUID()}@test.local`;
+      const apple = await app.inject({
+        method: 'POST',
+        url: '/auth/apple',
+        headers: REGION,
+        payload: await ids.apple({ sub: `apple-${randomUUID()}`, email, email_verified: 'true' }),
+      });
+      expect(apple.statusCode).toBe(200);
+      return email;
+    },
+  };
+
+  /** The owner's password, and only it, is the account's from here on. */
+  const expectOwnPassword = async (email: string) => {
+    expect(await verifyPassword((await savedHash(email))!, OWN)).toBe(true);
+    await signIn(email, OWN);
+    expect((await start(email, THEIRS)).statusCode).toBe(200);
+    expect((await verify(email, lastCode(email, 'login')!, THEIRS)).json().error.code).toBe('WRONG_PASSWORD');
+  };
+
+  for (const [kind, make] of Object.entries(kinds)) {
+    it(`${kind}: a stranger asked first, five times, and the owner's own ask was dropped`, async () => {
+      const email = await make();
+      const before = await sessions(email);
+      for (let i = 0; i < 5; i++) expect((await start(email, THEIRS)).statusCode).toBe(200);
+      expect(sentTo(email)).toBe(5);
+      // The owner's ask answers the same, and no code is written for it.
+      expect((await start(email, OWN)).json()).toEqual({ ok: true });
+      expect(sentTo(email)).toBe(5);
+      // The newest code in the inbox is the stranger's: it must not make their password the account's.
+      const refused = await verify(email, lastCode(email, 'login')!, OWN);
+      expect(refused.statusCode).toBe(401);
+      expect(refused.json().error.code).toBe('WRONG_PASSWORD');
+      expect(await savedHash(email)).toBeNull();
+      expect(await sessions(email)).toBe(before);
+      // The stranger's codes ended with it, so typing the password again is sent a code that works.
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      expect(sentTo(email)).toBe(6);
+      expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+      await expectOwnPassword(email);
+    });
+
+    it(`${kind}: a stranger asked after the owner, and the owner enters the stranger's code`, async () => {
+      const email = await make();
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      expect((await start(email, THEIRS)).statusCode).toBe(200);
+      const refused = await verify(email, lastCode(email, 'login')!, OWN);
+      expect(refused.json().error.code).toBe('WRONG_PASSWORD');
+      expect(await savedHash(email)).toBeNull();
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+      await expectOwnPassword(email);
+    });
+
+    it(`${kind}: a stranger asked after the owner, and the owner enters their own code`, async () => {
+      const email = await make();
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      const own = lastCode(email, 'login')!;
+      expect((await start(email, THEIRS)).statusCode).toBe(200);
+      expect((await verify(email, own, OWN)).statusCode).toBe(200);
+      await expectOwnPassword(email);
+    });
+
+    it(`${kind}: an app that sends no password with the code is signed in, and no password is saved`, async () => {
+      const email = await make();
+      expect((await start(email, THEIRS)).statusCode).toBe(200);
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      // Either code: the app can't say which password its person typed.
+      const res = await verify(email, lastCode(email, 'login')!);
+      expect(res.statusCode).toBe(200);
+      expect(res.json().user.email).toBe(email);
+      expect(await savedHash(email)).toBeNull();
+      // Signing in again from an app that does send it sets the password.
+      expect((await start(email, OWN)).statusCode).toBe(200);
+      expect((await verify(email, lastCode(email, 'login')!, OWN)).statusCode).toBe(200);
+      await expectOwnPassword(email);
+    });
+  }
+
+  it('an account that has a password signs in with or without it sent again', async () => {
+    const email = await passwordAccount();
+    expect((await start(email)).statusCode).toBe(200);
+    expect((await verify(email, lastCode(email, 'login')!)).statusCode).toBe(200);
+    expect((await start(email)).statusCode).toBe(200);
+    // What is sent with the code is not a second password check: the code was asked for with the right one.
+    expect((await verify(email, lastCode(email, 'login')!, 'anything else at all')).statusCode).toBe(200);
   });
 });
 

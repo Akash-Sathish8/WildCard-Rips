@@ -103,9 +103,6 @@ const IdParams = z.object({ id: Uuid });
  * session alone can't wipe balance and collection, or redirect bottles).
  */
 export const REAUTH_WINDOW_MS = 10 * 60_000;
-/** Password checks (argon2) per email per 15 minutes, from any IP. */
-const PASSWORD_CHECKS_PER_EMAIL = 20;
-
 /**
  * Whether an action guarded by assertRecentSignIn should ask for a fresh sign-in before the
  * player starts typing: the window has passed, or ends within `margin` (time to fill a form).
@@ -263,16 +260,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const resetStartPerIp = ipLimit('reset-start');
   const resetFinishPerIp = ipLimit('reset-finish');
   const socialPerIp = ipLimit('social');
-  // Password checks for one email from many IPs: a cap on the email alone.
-  const passwordLimiter = app.createRateLimit({
-    max: PASSWORD_CHECKS_PER_EMAIL,
-    timeWindow: '15 minutes',
-    keyGenerator: (req) => `password|${normalizeEmail((req.body as { email: string }).email)}`,
-  });
-  const passwordChecksPerEmail = async (req: FastifyRequest) => {
-    const result = await passwordLimiter(req);
-    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
-  };
   // Payout quotes and bank saves call Whop: a cap per signed-in user.
   const payoutLimiter = app.createRateLimit({ max: 30, timeWindow: '15 minutes', keyGenerator: (req) => `payout|${req.user?.id ?? limitIp(req)}` });
   const payoutPerUser = async (req: FastifyRequest) => {
@@ -360,7 +347,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     {
       // `email` is an email address, or a demo account's login name (src/demo.ts).
       schema: { body: z.object({ email: z.string().trim().min(1).max(254), password: z.string().min(1).max(PASSWORD_MAX) }) },
-      // Password guesses: 10 per address per IP per 15 minutes (@fastify/rate-limit).
+      // Password checks (argon2): 10 per address per IP per 15 minutes (@fastify/rate-limit), and
+      // `startPerIp` across addresses. Nothing here is keyed on the email alone: anyone can type
+      // an email, so such a cap would let a stranger lock its owner out. A stranger's guesses are
+      // bounded where they could pay off, by the codes a wrong password can have sent (auth.ts).
       config: {
         rateLimit: {
           max: 10,
@@ -372,7 +362,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     },
     async (req, reply) => {
       await startPerIp(req);
-      await passwordChecksPerEmail(req);
       if (!req.body.email.includes('@')) {
         // A demo login signs in here and now: no code, no onboarding.
         const demo = await signInDemo(ctx, req.body.email, req.body.password, sessionMeta(req));
@@ -385,29 +374,45 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // App Review's account gets its fixed code and no email; the password check is the same.
       const review = deps.reviewAccount;
       const fixedCode = review && normalizeEmail(req.body.email) === normalizeEmail(review.email) ? review.code : undefined;
-      const { email, code, codeId, outcome } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
+      const { email, issued, quiet } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
         fixedCode,
         policy: signup,
       });
       // The same answer whatever the email: whether it has an account, needs an invite, or the
       // password was right is for its inbox (and the verify step) to know.
-      if (!fixedCode) {
-        if (outcome === 'code') await sendOrWithdrawCode(ctx.db, codeId, () => deps.email.sendLoginCode(email, code));
-        else await deps.email.sendNotice?.(email, { kind: 'invite_only' });
+      if (issued && !fixedCode) {
+        const { code, codeId, outcome } = issued;
+        const send = async () => {
+          if (outcome === 'code') await sendOrWithdrawCode(ctx.db, codeId, () => deps.email.sendLoginCode(email, code));
+          else await deps.email.sendNotice?.(email, { kind: 'invite_only' });
+        };
+        if (!quiet) await send();
+        else {
+          // Some starts for this email are being dropped by now, so none may wait on its email.
+          void send().catch((err: unknown) => {
+            req.log.error({ err }, 'sign-in email failed');
+            if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') hooks.emailDown(err, '/auth/email/start');
+          });
+        }
       }
-      return deps.exposeDevCodes && outcome === 'code' ? { ok: true, devCode: code } : { ok: true };
+      return deps.exposeDevCodes && issued?.outcome === 'code' ? { ok: true, devCode: issued.code } : { ok: true };
     },
   );
 
   app.post(
     '/auth/email/verify',
-    { schema: { body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/) }) } },
+    {
+      // `password`: the one typed with the code's request. Apps from before it was sent leave it out.
+      schema: {
+        body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(1).max(PASSWORD_MAX).optional() }),
+      },
+    },
     async (req, reply) => {
       await verifyPerIp(req);
       const { token, user } = await verifyEmailLogin(
         ctx,
         deps.sessionSecret,
-        { email: req.body.email, code: req.body.code, ...sessionMeta(req) },
+        { email: req.body.email, code: req.body.code, password: req.body.password, ...sessionMeta(req) },
         signup,
       );
       return issueSession(req, reply, token, user);
@@ -422,7 +427,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     // later (the send queue, Resend) or with "couldn't send", and that says it has an account.
     // A send that fails is logged, ops hear, and an unsent code doesn't count toward the five.
     const send =
-      reset.outcome === 'code'
+      reset?.outcome === 'code'
         ? () => sendOrWithdrawCode(ctx.db, reset.codeId, async () => deps.email.sendPasswordResetCode?.(reset.email, reset.code))
         : null;
     if (send) {
@@ -431,7 +436,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         hooks.emailDown(err, '/auth/password/reset/start');
       });
     }
-    return deps.exposeDevCodes && reset.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
+    return deps.exposeDevCodes && reset?.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
   });
 
   app.post(

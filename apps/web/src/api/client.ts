@@ -241,7 +241,12 @@ export const api = {
   // Auth
   startEmailAuth: (email: string, password: string) =>
     send<{ ok: true; devCode?: string; user?: User }>('POST', '/auth/email/start', { body: { email, password }, authed: false }),
-  verifyEmailAuth: (email: string, code: string) => send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code }, authed: false }),
+  /**
+   * `password`: the one the code was asked for with; a new account's password is saved only when
+   * it matches. Empty after a reload on the code step (it is never stored): the code still signs in.
+   */
+  verifyEmailAuth: (email: string, code: string, password: string) =>
+    send<{ user: User }>('POST', '/auth/email/verify', { body: { email, code, password: password || undefined }, authed: false }),
   signInWithApple: (body: { identityToken: string; rawNonce: string; authorizationCode: string; redirectUri: string; firstName?: string; lastName?: string }) =>
     send<{ user: User }>('POST', '/auth/apple', { body, authed: false }),
   signInWithGoogle: (idToken: string, rawNonce: string) => send<{ user: User }>('POST', '/auth/google', { body: { idToken, rawNonce }, authed: false }),

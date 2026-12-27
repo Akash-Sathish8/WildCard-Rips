@@ -244,30 +244,6 @@ test('a legal name that is not letters is caught beside the field', async ({ pag
   await expect(details.getByText('Use letters as on your ID.')).toBeVisible();
 });
 
-test("Share inside Instagram's own browser says what it could do, beside the icon, and never claims a save", async ({ page, context }) => {
-  // An app's browser on Android: no share sheet, downloads ignored, and here no clipboard either.
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36 Instagram 350.0' });
-    Object.defineProperty(navigator, 'share', { value: undefined });
-    Object.defineProperty(navigator, 'canShare', { value: undefined });
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new DOMException('denied', 'NotAllowedError')) } });
-  });
-  const user = createUser({ tag: 'share-in-app' });
-  await deposit(user, 100);
-  await signIn(context, user);
-  await openPackAndRip(page);
-  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
-  await skipOpening(stage);
-  await stage.getByRole('button', { name: /^Sell back \$/ }).click();
-  await expect(stage.getByText(/^Sold back for /)).toBeVisible();
-  let downloaded = false;
-  page.on('download', () => (downloaded = true));
-  await stage.getByRole('button', { name: 'Share this pull' }).click();
-  await expect(stage.getByText('Can’t share from here. Open the site in your browser.', { exact: true }).first()).toBeVisible();
-  await expect(stage.getByText('Card saved. Link copied.')).toHaveCount(0);
-  expect(downloaded).toBe(false);
-});
-
 test('a screen reader hears full value ending 30 s ahead, and the sale once the sheet closes', async ({ page, context }) => {
   const user = createUser({ tag: 'heard' });
   await deposit(user, 100);

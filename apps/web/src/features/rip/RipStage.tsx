@@ -90,6 +90,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const finish = vaultFinishFor(pack);
   // A For Her pack: the same dark stage, lit in the vanity's colours.
   const vanity = isVanity(pack.palette);
+  /** The share sheet is over the stage: the panel's keys (S sells) wait. */
+  const sharing = useRef(false);
   const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility);
   /** Bumped by "Rip another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
@@ -287,7 +289,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   // act on the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (verifying || shipping || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (verifying || shipping || sharing.current || e.metaKey || e.ctrlKey || e.altKey) return;
       trapTab(e, rootRef.current);
       if (e.key === 'Tab') return;
       const target = e.target as HTMLElement | null;
@@ -453,6 +455,8 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
               requireAccount(undefined, 'rip');
             }}
             onOfferExpired={() => void model.refreshOffer()}
+            packSlug={pack.slug}
+            onSharing={(on) => (sharing.current = on)}
             reduced={reduced}
             light={vanity ? 'vanity' : 'kit'}
             context={

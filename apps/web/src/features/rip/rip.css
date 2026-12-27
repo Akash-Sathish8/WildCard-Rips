@@ -770,49 +770,30 @@
 }
 
 /* Share, in the outcome card's corner: 44px to tap, the icon alone. */
-.outcome-share {
-  position: absolute;
-  top: 4px;
-  right: 4px;
+/* Share, beside the odds: the pull is theirs to show from the moment it lands. */
+.decision-share {
+  position: relative;
+  flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
+  width: 32px;
+  height: 32px;
+  margin: -2px 0;
   border-radius: 999px;
-  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--stage-hairline);
   color: var(--stage-text, #f2f5f3);
-  cursor: pointer;
 }
-@media (hover: hover) and (pointer: fine) {
-  .outcome-share:hover {
-    background: rgb(255 255 255 / 0.06);
-  }
-}
-.outcome-share:focus-visible {
-  outline: 2px solid var(--positive);
-  outline-offset: 0;
-}
-.outcome-share:disabled {
-  opacity: 0.5;
-}
-.outcome-share svg {
-  width: 18px;
-  height: 18px;
-}
-/* What Share did, under the icon for a moment (the icon has no room for words). */
-.share-pull-tip {
+.decision-share::after {
+  content: '';
   position: absolute;
-  top: 46px;
-  right: 4px;
-  z-index: 1;
-  max-width: min(240px, calc(100% - 8px));
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: rgb(10 14 12 / 0.92);
-  color: var(--stage-text, #f2f5f3);
-  text-align: right;
-  pointer-events: none;
+  inset: -6px;
+}
+.decision-share svg {
+  width: 15px;
+  height: 15px;
+}
+.decision-row > :first-child {
+  margin-right: auto;
 }
 
 /* A refused decision: the message settles into place above the choices. */

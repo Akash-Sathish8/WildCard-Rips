@@ -49,6 +49,10 @@ export interface DecisionPanelProps {
   onSignIn?: () => void;
   /** The sell offer's window ran out: the owner fetches the pull so the button shows the new offer. */
   onOfferExpired?: () => void;
+  /** The pack's slug, for the link a shared pull carries. */
+  packSlug?: string;
+  /** The share sheet is up: S, K and P must not act on the pull under it. */
+  onSharing?: (open: boolean) => void;
   reduced: boolean;
   /** The stage's light: the kit's, or a For Her pack's (rose, then champagne). */
   light?: StageLight;
@@ -171,6 +175,7 @@ export function DecisionPanel(p: DecisionPanelProps) {
               <CheckShield size={14} />
               <span>Provable Odds</span>
             </button>
+            <SharePullButton pull={pull} slug={p.packSlug} onOpenChange={p.onSharing} iconOnly className="decision-share pressable" />
           </div>
           <div className="decision-name-row">
             <div className="decision-name">
@@ -318,7 +323,6 @@ function Outcome(p: { pull: PullView; badge: KitBadgeName; title: string; detail
   return (
     <div className="outcome">
       <div className="outcome-card">
-        <SharePullButton pull={p.pull} iconOnly className="outcome-share" />
         <KitBadge name={p.badge} size={64} className="outcome-badge" />
         <span className="outcome-text">
           <span ref={titleRef} className="outcome-title" tabIndex={-1}>

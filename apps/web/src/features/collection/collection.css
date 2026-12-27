@@ -388,9 +388,6 @@
   width: 16px;
   height: 16px;
 }
-.share-pull-note {
-  text-align: center;
-}
 /*
  * Short phones (Safari with its bars): the bottle card steps down (its width follows the height,
  * CollectionItemSheet) and the gaps tighten, so the value card sits whole above Sell back and Ship it.

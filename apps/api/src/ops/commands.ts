@@ -154,12 +154,67 @@ export interface OpsIO {
   err: (...parts: unknown[]) => void;
 }
 
+export interface OpsOptions {
+  readTextFile?: (path: string) => Promise<string>;
+}
+
+export type OpsFileSlot =
+  | { kind: 'positional'; index: number; label: string }
+  | { kind: 'flag'; flags: readonly string[]; label: string };
+
+export interface OpsFileArg {
+  argIndex: number;
+  name: string;
+  label: string;
+}
+
+/** Explicit file-argument slots for ops commands that read a caller-supplied file. */
+export const OPS_FILE_SLOTS: Readonly<Record<string, readonly OpsFileSlot[]>> = {
+  'invite:import': [{ kind: 'positional', index: 0, label: '<file>' }],
+  reprice: [{ kind: 'flag', flags: ['--feed', '--sku-feed'], label: '--feed or --sku-feed' }],
+  'pool:remove': [{ kind: 'flag', flags: ['--keys'], label: '--keys' }],
+};
+
+/** Resolve the declared file-argument slots for one ops command, rejecting missing or ambiguous flags. */
+export function resolveOpsFileArgs(command: string, args: readonly string[]): OpsFileArg[] {
+  const slots = OPS_FILE_SLOTS[command];
+  if (!slots) return [];
+  const resolved: OpsFileArg[] = [];
+  for (const slot of slots) {
+    if (slot.kind === 'positional') {
+      const name = args[slot.index];
+      if (!name) throw new Error(`missing file argument for ${command} (${slot.label})`);
+      if (command === 'invite:import' && args.length > 1) throw new Error('usage: invite:import <file>');
+      resolved.push({ argIndex: slot.index, name, label: slot.label });
+      continue;
+    }
+    for (const arg of args) {
+      if (slot.flags.some((f) => arg.startsWith(`${f}=`))) {
+        throw new Error(`pass ${slot.label} as two arguments, not with "="`);
+      }
+    }
+    const matches: number[] = [];
+    for (let i = 0; i < args.length; i++) {
+      if (slot.flags.includes(args[i]!)) matches.push(i);
+    }
+    if (matches.length === 0) throw new Error(`missing file argument for ${command} (${slot.label})`);
+    if (matches.length > 1) throw new Error(`duplicate or conflicting file flag for ${command} (${slot.label})`);
+    const flagIndex = matches[0]!;
+    const argIndex = flagIndex + 1;
+    const name = args[argIndex];
+    if (!name) throw new Error(`missing file path after ${args[flagIndex]}`);
+    resolved.push({ argIndex, name, label: slot.label });
+  }
+  return resolved;
+}
+
 /**
  * The ops commands, bound to a database. Run in the API process (see routes /ops) or locally in
  * development. `email`: how players are told; absent locally, where nothing is sent.
  */
-export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: string, email?: EmailSender): Record<string, (args: string[]) => Promise<void>> {
+export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: string, email?: EmailSender, opts?: OpsOptions): Record<string, (args: string[]) => Promise<void>> {
   const db = ctx.db;
+  const readTextFile = opts?.readTextFile ?? ((path: string) => readFile(path, 'utf8'));
 
   const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 
@@ -266,8 +321,9 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
     async 'invite:import'(args) {
       need(args, 1, 'invite:import <file>');
-      const emails = parseEmails(await readFile(args[0]!, 'utf8'));
-      if (emails.length === 0) throw new Error(`No email addresses in ${args[0]}`);
+      if (args.length > 1) throw new Error('usage: invite:import <file>');
+      const emails = parseEmails(await readTextFile(args[0]!));
+      if (emails.length === 0) throw new Error(`No email addresses in ${basename(args[0]!)}`);
       printInvites(await addInvites(ctx, await adminActor(), `import:${basename(args[0]!)}`, emails));
     },
 
@@ -675,9 +731,11 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     async reprice(args) {
       const at = args.indexOf('--feed');
       const skuAt = args.indexOf('--sku-feed');
+      if (at >= 0 && skuAt >= 0) throw new Error('Pass either --feed or --sku-feed, not both');
+      if (args.filter((a) => a === '--feed' || a === '--sku-feed').length > 1) throw new Error('Pass --feed or --sku-feed only once');
       const file = at >= 0 ? args[at + 1] : skuAt >= 0 ? args[skuAt + 1] : undefined;
       if (!file) throw new Error('Usage: reprice (--feed <our csv> | --sku-feed <supplier file>) [--category <id>[,<id>]] [--dry-run] [--accept-moves]');
-      const text = await readFile(file, 'utf8');
+      const text = await readTextFile(file);
       const rows =
         skuAt >= 0
           ? parseSkuFeed(text, { keysBySku: productKeysBySku(await loadCatalogs(ctx.registry)), source: basename(file), asOf: ctx.now() })
@@ -1024,6 +1082,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
     },
 
     async 'pool:remove'(args) {
+      if (args.filter((a) => a === '--keys').length > 1) throw new Error('Pass --keys only once');
       const at = args.indexOf('--keys');
       const file = at >= 0 ? args[at + 1] : undefined;
       const pi = args.indexOf('--packs');
@@ -1032,7 +1091,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
       if (!file || !reason || (slugs && slugs.length === 0)) {
         throw new Error('Usage: pool:remove --keys <file: one product_key per line> [--packs a,b] <reason...>  (for good; then re-solves those packs)');
       }
-      const keys = (await readFile(file, 'utf8')).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
+      const keys = (await readTextFile(file)).split(/\r?\n/).map((l) => l.trim().split(/\s+/)[0] ?? '').filter((k) => k && !k.startsWith('#'));
       let packIds: string[] | undefined;
       if (slugs) {
         const found = await db.select({ id: schema.packs.id, slug: schema.packs.slug }).from(schema.packs).where(inArray(schema.packs.slug, slugs));

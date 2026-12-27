@@ -290,6 +290,7 @@ struct DepositSheet: View {
     @State private var detent: PresentationDetent = .medium
     @State private var fittedHeight: CGFloat = 360
     @State private var flow = DepositFlow()
+    @State private var showingProcessing = false
     /// This iPhone has Apple Pay set up: the sheet's Apple Pay button shows.
     @State private var applePayReady = false
     @Namespace private var presetRing
@@ -311,6 +312,12 @@ struct DepositSheet: View {
     var body: some View {
         switch app.depositsEnabled {
         case false?: DepositsClosedSheet(title: title)
+        // A payment from before (this sheet closed, or the app did) is still going through. Once shown it
+        // stays until the sheet closes: it must not turn into a pay button the moment the money lands.
+        case true? where showingProcessing || (app.depositInFlight != nil && !flow.working && flow.awaitingNote == nil):
+            DepositProcessingSheet(title: title)
+                .onAppear { showingProcessing = true }
+                .onChange(of: app.depositInFlight) { _, held in if held == nil { dismiss() } }
         case true?: form
         case nil:
             // Not known yet (no wallet loaded this session): ask once.
@@ -365,8 +372,8 @@ struct DepositSheet: View {
                     Text("Up to \(Cents.maxDeposit.formattedCompact) at a time").font(.ripFootnote).foregroundStyle(Theme.textSecondary)
                 }
             } footer: {
-                if flow.paidAwaitingCredit {
-                    Text("Processing. Your balance updates when the payment clears.")
+                if let note = flow.awaitingNote {
+                    Text(note)
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                     Button("Done") { dismiss() }.buttonStyle(.primary)
@@ -436,12 +443,12 @@ struct DepositSheet: View {
                         }
                     }
                 }
-                .disabled(flow.working || flow.paidAwaitingCredit)
+                .disabled(flow.working || flow.awaitingNote != nil)
                 TextField("Other amount", text: $custom)
                     .keyboardType(.decimalPad)
                     .focused($customFocused)
                     .ripInput(focused: customFocused)
-                    .disabled(flow.working || flow.paidAwaitingCredit)
+                    .disabled(flow.working || flow.awaitingNote != nil)
                     .onChange(of: custom) { _, new in if let c = Cents.parse(new) { amount = c } }
     }
 
@@ -473,6 +480,43 @@ private struct DetailsRequest: Identifiable {
 /// amount. Same words as the web's DepositGate.
 struct DepositsClosedSheet: View {
     var title = "Add funds"
+
+    var body: some View {
+        DepositNoticeSheet(
+            title: title,
+            icon: "clock",
+            headline: "Adding funds opens soon",
+            message: "Card payments are almost ready. Until then, look around: every pack, what's in it and its odds are open.",
+            button: "Got it"
+        )
+    }
+}
+
+/// A payment that's still going through, or may be: said instead of offering a second one. Same words
+/// as the web's DepositSheet.
+struct DepositProcessingSheet: View {
+    var title = "Add funds"
+
+    var body: some View {
+        DepositNoticeSheet(
+            title: title,
+            icon: "hourglass",
+            headline: "Payment processing",
+            message: "Your balance updates when it goes through.",
+            button: "Done",
+            // Not "Cancel": closing the sheet doesn't cancel the payment.
+            dismissLabel: "Close"
+        )
+    }
+}
+
+private struct DepositNoticeSheet: View {
+    let title: String
+    let icon: String
+    let headline: String
+    let message: String
+    let button: String
+    var dismissLabel: String?
     @Environment(\.dismiss) private var dismiss
     @State private var detent: PresentationDetent = .medium
     @State private var fittedHeight: CGFloat = 320
@@ -481,16 +525,16 @@ struct DepositsClosedSheet: View {
         NavigationStack {
             SheetScaffold(onHeight: { fittedHeight = $0 }) {
                 VStack(spacing: 12) {
-                    Image(systemName: "clock")
+                    Image(systemName: icon)
                         .font(.system(size: 26, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(width: 56, height: 56)
                         .background(Theme.surfaceRaised, in: .circle)
                         .accessibilityHidden(true)
-                    Text("Adding funds opens soon")
+                    Text(headline)
                         .font(.ripHeadline)
                         .foregroundStyle(Theme.textPrimary)
-                    Text("Card payments are almost ready. Until then, look around: every pack, what's in it and its odds are open.")
+                    Text(message)
                         .font(.ripSubheadline)
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
@@ -499,9 +543,9 @@ struct DepositsClosedSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 8)
             } footer: {
-                Button("Got it") { dismiss() }.buttonStyle(.primary)
+                Button(button) { dismiss() }.buttonStyle(.primary)
             }
-            .sheetChrome(title, role: .task) { dismiss() }
+            .sheetChrome(title, role: .task, dismissLabel: dismissLabel) { dismiss() }
         }
         .fittedDetent(fittedHeight, selection: $detent)
     }

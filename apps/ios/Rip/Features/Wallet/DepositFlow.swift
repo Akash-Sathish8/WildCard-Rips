@@ -22,7 +22,8 @@ final class DepositFlow {
 
     private(set) var working = false
     private(set) var error: String?
-    private(set) var paidAwaitingCredit = false
+    /// Not credited within the sheet's own wait: what it says while the app keeps watching.
+    private(set) var awaitingNote: String?
     /// The money is in the balance: the sheet closes.
     private(set) var credited = false
     var checkout: Checkout?
@@ -40,8 +41,9 @@ final class DepositFlow {
         self.pause = pause
     }
 
-    /// A payment is still going through: no other one can start.
-    func locked(_ app: AppModel) -> Bool { paidAwaitingCredit }
+    /// A payment is still going through, or may be: no other one can start.
+    func locked(_ app: AppModel) -> Bool { awaitingNote != nil || app.depositInFlight != nil }
+    private func canStart(_ app: AppModel) -> Bool { !working && !locked(app) }
 
     func amountChanged() {
         key = IdempotencyKey.make("deposit")
@@ -49,6 +51,7 @@ final class DepositFlow {
     }
 
     func payByCard(amount: Cents, app: AppModel) async {
+        guard canStart(app) else { return }
         payingByApplePay = false
         await submit(amount: amount, app: app)
     }
@@ -61,6 +64,7 @@ final class DepositFlow {
     }
 
     private func submit(amount: Cents, app: AppModel) async {
+        guard canStart(app) else { return }
         working = true
         error = nil
         do {
@@ -97,6 +101,7 @@ final class DepositFlow {
     /// Apple Pay: the deposit as for the card, priced by Whop (tax inside the price), paid in Whop's Apple Pay
     /// sheet, then credited by Whop's webhook like any deposit.
     func payWithApplePay(amount: Cents, app: AppModel, sheet: ApplePaySheet) async {
+        guard canStart(app) else { return }
         payingByApplePay = true
         working = true
         error = nil
@@ -114,6 +119,11 @@ final class DepositFlow {
                 return
             }
             let depositId = res.deposit.id
+            if res.checkoutUrl == nil, res.checkoutId == nil {
+                // Pending with nothing left to pay: it's paid already, and waiting for the credit.
+                await waitForCredit(depositId, app: app)
+                return
+            }
             let quote: ApplePayQuote
             do {
                 quote = try await app.api.applePayQuote(depositId: depositId)
@@ -139,19 +149,29 @@ final class DepositFlow {
                 fail("Apple Pay didn't open. Pay by card instead.")
                 return
             }
+            // Before the charge goes out: the app may be closed before the answer comes back.
+            app.holdDeposit(depositId)
+            var note = Self.processing
             do {
                 let charge = try await app.api.payWithApplePay(depositId: depositId, quoteId: quote.quoteId, confirmationToken: approval.token)
-                let going = ["paid", "pending", "processing", "succeeded"].contains(charge.status)
-                approval.complete(going)
-                if going {
-                    await waitForCredit(depositId, app: app)
-                } else {
+                if ApplePayOutcome.isDecline(charge.status) {
+                    approval.complete(false)
+                    app.releaseDeposit(depositId)
                     fail("That payment didn't go through. Try again or pay by card.")
+                    return
                 }
             } catch {
-                approval.complete(false)
-                fail(error.localizedDescription)
+                guard ApplePayOutcome.mayHaveCharged(error) else {
+                    approval.complete(false)
+                    app.releaseDeposit(depositId)
+                    fail(error.localizedDescription)
+                    return
+                }
+                note = Self.unconfirmed
             }
+            // Maybe charged closes Apple's sheet as done: "failed" there offers paying again.
+            approval.complete(true)
+            await waitForCredit(depositId, app: app, note: note)
         } catch let failure as APIError where failure.code == "IDENTITY_DETAILS_REQUIRED" {
             working = false
             askingDetails = true
@@ -159,6 +179,9 @@ final class DepositFlow {
             fail(error.localizedDescription)
         }
     }
+
+    private static let processing = "Processing. Your balance updates when the payment clears."
+    private static let unconfirmed = "We couldn't confirm that payment yet. If it went through, it's added within 10 minutes."
 
     private static func isCancel(_ error: Error) -> Bool {
         error is CancellationError || String(describing: error).localizedCaseInsensitiveContains("cancel")
@@ -177,8 +200,10 @@ final class DepositFlow {
         }
     }
 
-    /// Whop tells the server a moment after the checkout finishes. Check for up to ~20 s.
-    private func waitForCredit(_ id: String, app: AppModel) async {
+    /// Whop tells the server a moment after the checkout finishes. Check for up to ~20 s; the app keeps
+    /// watching after that, and across launches.
+    private func waitForCredit(_ id: String, app: AppModel, note: String = processing) async {
+        app.holdDeposit(id)
         working = true
         for attempt in 0..<20 {
             if Task.isCancelled { return }
@@ -186,9 +211,11 @@ final class DepositFlow {
             guard let res = try? await app.api.depositStatus(id: id) else { continue }
             switch res.deposit.status {
             case "succeeded":
+                app.releaseDeposit(id)
                 finish(balance: res.balanceCents, app: app)
                 return
             case "failed":
+                app.releaseDeposit(id)
                 key = IdempotencyKey.make("deposit")
                 fail("That payment didn't go through. Try again.")
                 return
@@ -197,8 +224,7 @@ final class DepositFlow {
             }
         }
         working = false
-        paidAwaitingCredit = true
-        app.watchDeposit(id)
+        awaitingNote = note
     }
 
     private func finish(balance: Cents, app: AppModel) {

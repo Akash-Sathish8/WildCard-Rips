@@ -55,13 +55,13 @@ for (const signedIn of [false, true]) {
   });
 }
 
-test('signed-out Packs draws without the vault code; How It Works loads it when opened', async ({ page }) => {
+test('signed-out Packs draws without the vault code; How it works loads it when opened', async ({ page }) => {
   const vault: string[] = [];
   page.on('request', (r) => /VaultLoop|HowItWorks\./.test(r.url()) && vault.push(r.url()));
   await page.goto('/packs');
-  await expect(page.getByRole('button', { name: 'How It Works' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'How it works' })).toBeVisible();
   expect(vault, 'nothing of How it works fetched before it is opened').toEqual([]);
-  await page.getByRole('button', { name: 'How It Works' }).click();
+  await page.getByRole('button', { name: 'How it works' }).click();
   const sheet = page.getByRole('dialog', { name: 'How it works' });
   await expect(sheet.locator('.spinner')).toHaveCount(0, { timeout: 10_000 });
   await expect(sheet.getByRole('button', { name: 'Next' })).toBeVisible();

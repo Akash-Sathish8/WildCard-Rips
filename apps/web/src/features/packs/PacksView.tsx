@@ -292,10 +292,13 @@ export default function PacksView() {
         <AccountPill onAddFunds={() => setAddingFunds(true)} />
       </div>
       {signedOut && (
-        <button type="button" className="pk-how" onPointerDown={preloadHowItWorks} onClick={() => setShowHowItWorks(true)}>
-          How It Works
-          <ChevronRight size={14} aria-hidden="true" />
-        </button>
+        <div className="pk-intro">
+          <p>One random item per pack.</p>
+          <button type="button" className="pk-how" onPointerDown={preloadHowItWorks} onClick={() => setShowHowItWorks(true)}>
+            How it works
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </div>
       )}
 
       {groups.length + (vaultOn ? 1 : 0) > 1 && (group || inVault) ? (

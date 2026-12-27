@@ -268,10 +268,11 @@ describe('the feed', () => {
     const few = buildFeed({ products: many, reads: Object.fromEntries(many.slice(0, 6).map((p) => [p.key, ok(1500, false)])), state, today });
     expect(few.stores.ulta!.trusted).toBe(false);
     expect(few.rows.every((r) => r.retailCents === 1000 && r.inStock === true)).toBe(true);
-    // All read, half sold out: prices taken, stock not believed.
-    const sold = buildFeed({ products: many, reads: Object.fromEntries(many.map((p, i) => [p.key, ok(1100, i % 2 === 0)])), state, today });
+    // All read, half sold out: prices taken, stock not believed (and original stock date kept so stale stock stays visible).
+    const oldState = Object.fromEntries(many.map((p) => [p.key, { regularCents: 1000, currentCents: 1000, inStock: true, readAt: '2026-12-16T00:00:00Z' }]));
+    const sold = buildFeed({ products: many, reads: Object.fromEntries(many.map((p, i) => [p.key, ok(1100, i % 2 === 0)])), state: oldState, today });
     expect(sold.stores.ulta).toMatchObject({ trusted: true, stockTrusted: false });
-    expect(sold.rows.every((r) => r.retailCents === 1100 && r.inStock === true)).toBe(true);
+    expect(sold.rows.every((r) => r.retailCents === 1100 && r.inStock === true && r.asOf === '2026-12-16')).toBe(true);
     expect(sold.changes.soldOut).toEqual([]);
   });
 

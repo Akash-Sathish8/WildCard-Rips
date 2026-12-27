@@ -229,7 +229,14 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
     if (fixed.includes(p.retailer)) {
       entry = { regularCents: before?.regularCents ?? p.valueCents, currentCents: before?.currentCents ?? p.valueCents, inStock: true, readAt: now.toISOString() };
     } else if (r?.status === 'ok' && s.trusted) {
-      entry = { regularCents: r.regularCents, currentCents: r.currentCents, inStock: s.stockTrusted ? r.inStock : (before?.inStock ?? null), readAt: now.toISOString() };
+      // When stock readings fail validation, keep the prior stock and its readAt so stale stock
+      // stays visibly old in product_prices and still triggers stale-stock warnings and win flags.
+      entry = {
+        regularCents: r.regularCents,
+        currentCents: r.currentCents,
+        inStock: s.stockTrusted ? r.inStock : (before?.inStock ?? null),
+        readAt: s.stockTrusted ? now.toISOString() : (before?.readAt ?? now.toISOString()),
+      };
       if (entry.inStock === false && before?.inStock !== false) changes.soldOut.push(p.key);
       if (entry.inStock === true && before?.inStock === false) changes.back.push(p.key);
       const was = before?.regularCents ?? p.valueCents;

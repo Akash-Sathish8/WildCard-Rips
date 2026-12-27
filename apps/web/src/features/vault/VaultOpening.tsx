@@ -1618,6 +1618,12 @@ export function VaultOpening(props: VaultOpeningProps) {
     }
   }
 
+  /** The pull's own height over its width (its cutout's, where that's known). */
+  function tallness(): number {
+    const c = relight.current?.subject?.box ?? { w: 1, h: 1 };
+    return (box.height * c.h) / (box.width * c.w);
+  }
+
   const label = useMemo(() => {
     if (!item || !rarity || !announced) return 'Opening the vault';
     return `Vault open. ${itemLabel(item)}, ${rarity[0]!.toUpperCase()}${rarity.slice(1)}`;
@@ -1676,13 +1682,7 @@ export function VaultOpening(props: VaultOpeningProps) {
               <i className="shelf" />
             </>
           ) : (
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-              {/* The front, then the lid and the side it is folded from, then the tape. */}
-              <path className="box-face" d="M-9 -4H109V104H-9Z" />
-              <path pathLength={1} d="M-9 104V-4H109V104Z" />
-              <path pathLength={1} d="M-9 -4L7 -13H125L109 -4M125 -13V95L109 104" />
-              <path pathLength={1} className="box-tape" d="M58 -13L42 -4V14H58V-4" />
-            </svg>
+            <ShippingBox tall={tallness()} />
           )}
         </div>
       )}
@@ -1737,6 +1737,23 @@ export function VaultOpening(props: VaultOpeningProps) {
       <div ref={flashRef} className="vault-flash" aria-hidden="true" />
     </div>
     </>
+  );
+}
+
+/** The box going round it: the front, the lid and side it folds from, then the tape. 100 wide, as tall as the pull. */
+function ShippingBox({ tall }: { tall: number }) {
+  const h = 100 * tall;
+  const [l, r, t, b] = [-8, 108, -0.02 * h, 1.025 * h];
+  const [dx, dy] = [13, 0.045 * h];
+  const mid = (l + r) / 2;
+  return (
+    <svg viewBox={`0 0 100 ${h}`}>
+      <path className="box-face" d={`M${l} ${t}H${r}V${b}H${l}Z`} />
+      <path pathLength={1} d={`M${l} ${b}V${t}H${r}V${b}Z`} />
+      <path pathLength={1} d={`M${l} ${t}L${l + dx} ${t - dy}H${r + dx}L${r} ${t}`} />
+      <path pathLength={1} d={`M${r + dx} ${t - dy}V${b - dy}L${r} ${b}`} />
+      <path pathLength={1} className="box-tape" d={`M${mid + dx + 5} ${t - dy}L${mid + 5} ${t}V${t + 0.09 * h}H${mid - 5}V${t}L${mid + dx - 5} ${t - dy}`} />
+    </svg>
   );
 }
 

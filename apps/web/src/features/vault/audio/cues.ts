@@ -83,7 +83,8 @@ export function cuesFor(tl: VaultTimeline, finish: VaultFinish, rank: number): C
         break;
       case 'tier': {
         const step = Math.min(Math.max(beat.step, 1), 4);
-        add({ sound: `tier${step}`, at, bus: 'music', gain: 0.85, pan: 0 });
+        // By hand each step has its bolts' knock with it, so the note sits back.
+        add({ sound: `tier${step}`, at, bus: 'music', gain: tl.lookAt !== null ? 0.55 : 0.85, pan: 0 });
         break;
       }
       case 'inner': {
@@ -100,9 +101,9 @@ export function cuesFor(tl: VaultTimeline, finish: VaultFinish, rank: number): C
         // By hand a common is one good lamp switched on, and a legendary is all eight bolts at once.
         const byHand = tl.lookAt !== null && tl.lookAt < at;
         if (byHand && rk === 0) add({ sound: 'lamp', at, bus: 'music', gain: 0.9, pan: 0 });
-        else add({ sound: `reveal${rk}`, at, bus: 'music', gain: 1, pan: 0 });
-        if (byHand && rk === 4) add({ sound: 'ignition', at, bus: 'impact', gain: 0.8, pan: 0 });
-        if (rk === 4) add({ sound: 'legend-pad', at: at + 0.05, bus: 'music', gain: 0.35, pan: 0 });
+        else add({ sound: `reveal${rk}`, at, bus: 'music', gain: byHand ? 0.5 : 1, pan: 0 });
+        if (byHand && rk === 4) add({ sound: 'ignition', at, bus: 'impact', gain: 0.3, pan: 0 });
+        if (rk === 4) add({ sound: 'legend-pad', at: at + 0.05, bus: 'music', gain: byHand ? 0.22 : 0.35, pan: 0 });
         break;
       }
       case 'dark':
@@ -116,10 +117,10 @@ export function cuesFor(tl: VaultTimeline, finish: VaultFinish, rank: number): C
       case 'bolts':
         // One either side, a step higher for every pair.
         for (const side of [-1, 1])
-          add({ sound: 'bolt-on', at: at + (side > 0 ? 0.012 : 0), bus: 'mech', gain: 0.5 + 0.07 * beat.pair, pan: side * 0.55, rate: 0.94 + 0.06 * beat.pair, key: `bolt-on${side}@${r3(at)}` });
+          add({ sound: 'bolt-on', at: at + (side > 0 ? 0.012 : 0), bus: 'mech', gain: 0.32 + 0.05 * beat.pair, pan: side * 0.55, rate: 0.94 + 0.06 * beat.pair, key: `bolt-on${side}@${r3(at)}` });
         break;
       case 'heartbeat':
-        add({ sound: 'heartbeat', at, bus: 'impact', gain: 0.95, pan: 0, duck: 0.5, duckFor: 0.12 });
+        add({ sound: 'heartbeat', at, bus: 'impact', gain: 0.65, pan: 0, duck: 0.5, duckFor: 0.12 });
         break;
       case 'hush':
         hushAt = at;

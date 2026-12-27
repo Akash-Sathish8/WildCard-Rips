@@ -37,6 +37,24 @@ final class MockAPIClient: APIClient {
     /// Starts true (the demo balance is a deposit). False: the next deposit asks for the legal name,
     /// birthday and address first, as the API does for a new account.
     var hasDeposited = true
+    /// How Whop answers an Apple Pay charge. Set: deposits wait for Whop (pending, with a checkout) as in
+    /// production. Nil: they settle at once.
+    enum ApplePayAnswer { case status(String), error(any Error) }
+    var applePayAnswer: ApplePayAnswer?
+    enum PayStep { case deposit, quote, charge }
+    /// Runs once, while the next request of that kind is with the server and not answered yet.
+    var during: (step: PayStep, run: () async -> Void)?
+    private func pauseDuring(_ step: PayStep) async {
+        guard let during, during.step == step else { return }
+        self.during = nil
+        await during.run()
+    }
+    /// Deposit status reads fail like this (offline).
+    var depositStatusError: APIError?
+    /// The deposit of every Apple Pay charge the server was asked for, in order.
+    private(set) var applePayCharges: [String] = []
+    private var depositsByKey: [String: String] = [:]
+    var depositCount: Int { deposits.count }
     private var shipmentList: [Shipment] = []
     private var shipped: [String: ShipResponse] = [:]
     private var withdrawalList: [Withdrawal] = []
@@ -562,6 +580,15 @@ final class MockAPIClient: APIClient {
             }
         }
         hasDeposited = true
+        if applePayAnswer != nil {
+            await pauseDuring(.deposit)
+            let id = depositsByKey[idempotencyKey] ?? UUID().uuidString
+            depositsByKey[idempotencyKey] = id
+            let info = deposits[id] ?? DepositInfo(id: id, status: "pending", amountCents: amount)
+            deposits[id] = info
+            let link = info.status == "pending" ? "https://whop.com/checkout/\(id)" : nil
+            return DepositResponse(deposit: info, checkoutUrl: link, balanceCents: balance, checkoutId: link == nil ? nil : "ch_\(id)")
+        }
         balance = balance + amount
         unplayed = unplayed + amount
         transactions.append(WalletTransaction(id: UUID().uuidString, kind: "deposit", description: "Added funds", amountCents: amount, createdAt: now()))
@@ -570,17 +597,38 @@ final class MockAPIClient: APIClient {
         return DepositResponse(deposit: info, checkoutUrl: nil, balanceCents: balance)
     }
 
-    // Mock deposits settle at once, so the sheet never needs pricing here.
+    /// Whop's webhook: the payment landed (credited once), or the deposit was closed.
+    func whopSettles(_ id: String, paid: Bool = true) {
+        guard let info = deposits[id], info.status == "pending" else { return }
+        deposits[id] = DepositInfo(id: id, status: paid ? "succeeded" : "failed", amountCents: info.amountCents)
+        guard paid else { return }
+        balance = balance + info.amountCents
+        unplayed = unplayed + info.amountCents
+    }
+
     func applePayQuote(depositId: String) async throws -> ApplePayQuote {
+        await pauseDuring(.quote)
+        if let info = deposits[depositId], info.status == "pending" {
+            return ApplePayQuote(quoteId: "quote-\(depositId)", totalCents: info.amountCents, accountId: "biz_mock", environment: "sandbox")
+        }
         throw APIError.server(status: 409, code: "INVALID_STATE", message: "This deposit is already settled.")
     }
 
     func payWithApplePay(depositId: String, quoteId: String, confirmationToken: String) async throws -> ApplePayCharge {
+        if deposits[depositId]?.status == "pending", let applePayAnswer {
+            applePayCharges.append(depositId)
+            await pauseDuring(.charge)
+            switch applePayAnswer {
+            case let .status(status): return ApplePayCharge(status: status, clientSecret: nil)
+            case let .error(error): throw error
+            }
+        }
         throw APIError.server(status: 409, code: "INVALID_STATE", message: "This deposit is already settled.")
     }
 
     func depositStatus(id: String) async throws -> DepositStatusResponse {
         try await pause(short: true)
+        if let depositStatusError { throw depositStatusError }
         guard let info = deposits[id] else { throw APIError.server(status: 404, code: "NOT_FOUND", message: "Deposit not found") }
         return DepositStatusResponse(deposit: info, balanceCents: balance)
     }

@@ -35,7 +35,7 @@ const pagesFor = (noun: Noun): { title: string; body: string; art: Art }[] => [
   { title: 'Rip it open', body: `You get one ${noun.one} at random. Its value may be higher or lower than the pack price.`, art: 'rip' },
   { title: 'Keep, sell back, or ship', body: 'Sell-back offers decrease over time. You can check the current offer in your collection.', art: 'choices' },
   { title: 'Brand new', body: `Every ${noun.one} comes from a US retailer. Shipping is available within the US.`, art: 'verified' },
-  { title: 'Provable Odds', body: 'You can verify each result against the odds shown before you paid.', art: 'fair' },
+  { title: 'Provable Odds', body: 'After you reveal a seed, you can re-run each draw yourself.', art: 'fair' },
 ];
 const PAGE_COUNT = 5;
 

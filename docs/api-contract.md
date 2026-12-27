@@ -53,6 +53,10 @@ interface FairnessState {
   serverSeedHash: string;      // sha256 hex of the active server seed
   clientSeed: string;
   nextNonce: number;
+  // Who picked clientSeed. 'server': the random stand-in every new pair starts with (apps that
+  // never send a seed draw with it). 'device': sent by the player's side for this pair's hash.
+  // On GET /me, POST /fairness/client-seed and rotate's `next`; not on a pack page's copy.
+  clientSeedSource?: 'device' | 'server';
 }
 
 interface FairnessProof {
@@ -266,8 +270,8 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | POST | `/me/payout-account/link` | | `{ url }`: manual payouts only: a `mailto:` link for sending bank details to support. `403 KYC_REQUIRED` before the ID check; `409 INVALID_STATE` with Whop payouts (save the bank in the app). |
 | POST | `/wallet/deposit` | `{ amountCents }` + `Idempotency-Key` | `{ deposit: { id, status, amountCents, method }, checkoutUrl: string \| null, checkoutId?: string, balanceCents }`. $10 to $10,000. The fake provider settles instantly (`checkoutUrl` null). Whop returns `pending` plus a checkout for exactly that amount (sales tax added on top where it applies): `checkoutId` for the web's embedded checkout, `checkoutUrl` for the hosted page (iOS). When it's done Whop sends the browser to `WHOP_RETURN_URL_WEB` / `WHOP_RETURN_URL` with `status=succeeded\|failed\|canceled`. Only Whop's `payment.succeeded` webhook credits the deposit, once, on the pre-tax subtotal. Repeating the request with the same key returns the same deposit and checkout. `451 FEATURE_DISABLED` while deposits are closed (`depositsEnabled: false`). First deposit: until one has gone through, `409 IDENTITY_DETAILS_REQUIRED` with `details.missing` (any of `name`, `birthday`, `address`) while the legal name, birthday or home address is missing, and no deposit is made; the app saves them (`PUT /me/profile`, `PUT /me/address`) and repeats the request with the same key. A blocked region gets `451` first. |
 | GET | `/wallet/deposits/:id` | none | `{ deposit: { id, status, amountCents }, balanceCents }` (the caller's own deposits only; the app checks this after paying until `status` is `succeeded`) |
-| POST | `/fairness/client-seed` | `{ clientSeed }` | `FairnessState`. Racing a rotate from another device, it applies to the new active seed. |
-| POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }` (the new pair gets a fresh random client seed); `409 INVALID_STATE` when another rotate for the same user committed while this one waited (refetch `/me` and the pulls) |
+| POST | `/fairness/client-seed` | `{ clientSeed, serverSeedHash?, onlyIfServerPicked? }` | `FairnessState` with `clientSeedSource: 'device'`. `serverSeedHash` is the commitment the device was shown: the seed is taken only for that pair, else `409 INVALID_STATE` (refetch `/me`). `onlyIfServerPicked: true` (the app's automatic seed for a new pair) leaves a seed the player's side already set in place and returns it. Without `serverSeedHash` (apps from before 2026-12-27), it applies to whichever pair is active, including a new one after a rotate from another device. |
+| POST | `/fairness/rotate` | none | `{ revealed: { serverSeed, serverSeedHash, clientSeed, noncesUsed }, next: FairnessState }` (the new pair starts on a random stand-in client seed the server picked, `clientSeedSource: 'server'`; the app then sends its own for `next.serverSeedHash`); `409 INVALID_STATE` when another rotate for the same user committed while this one waited (refetch `/me` and the pulls) |
 
 ```ts
 interface User {

@@ -6,6 +6,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, setCatalogShared, setTermsRequiredHandler, setUnauthenticatedHandler } from '../api/client';
+import { ensureDeviceClientSeed } from '../features/fairness/deviceSeed';
 import { confirmSignOut } from '../lib/signOut';
 import type { FairnessState, User } from '../api/types';
 import { cents, type Cents } from '../lib/money';
@@ -110,6 +111,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setUser(me.user);
       setBalanceState(cents(me.balanceCents));
       setFairness(me.fairness);
+      // A new pair is on the server's stand-in seed: send this device's own for the hash just shown.
+      void ensureDeviceClientSeed(me.fairness, api.setDeviceClientSeed).then((own) => {
+        if (own) setFairness((cur) => (cur?.serverSeedHash === own.serverSeedHash ? own : cur));
+      });
       setPhase(phaseFor(me.user));
     },
     [qc],

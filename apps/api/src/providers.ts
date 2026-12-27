@@ -120,11 +120,12 @@ export type AccountNotice =
 
 export interface EmailSender {
   readonly name: string;
-  sendLoginCode(to: string, code: string): Promise<void>;
+  /** `maxWaitMs`: how long the email may wait for its turn to go out (the sender's own, short, default). */
+  sendLoginCode(to: string, code: string, maxWaitMs?: number): Promise<void>;
   /** Forgot password. Optional so test doubles can leave it out; then nothing is sent. */
-  sendPasswordResetCode?(to: string, code: string): Promise<void>;
+  sendPasswordResetCode?(to: string, code: string, maxWaitMs?: number): Promise<void>;
   /** Optional so test doubles can leave it out; then nothing is sent. */
-  sendNotice?(to: string, notice: AccountNotice): Promise<void>;
+  sendNotice?(to: string, notice: AccountNotice, maxWaitMs?: number): Promise<void>;
 }
 
 /** The carrier's tracking page, or null for a carrier we don't know (web: ShipmentsView.tsx says the same). */
@@ -213,6 +214,17 @@ export function consoleEmailSender(log: (msg: string) => void): EmailSender {
 /** The email provider couldn't take the email (down, over quota, too slow): the API answers 503. */
 export class EmailUnavailable extends Error {
   readonly code = 'EMAIL_UNAVAILABLE';
+  /**
+   * `pace`: Resend was not asked, because this email's turn at our own pace was too far off
+   * (`turnInMs` from now).
+   */
+  constructor(
+    message: string,
+    readonly reason: 'provider' | 'pace' = 'provider',
+    readonly turnInMs: number | null = null,
+  ) {
+    super(message);
+  }
 }
 
 /**
@@ -242,6 +254,11 @@ export class SendPacer {
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
   ) {}
 
+  /** How far off the next turn is. */
+  turnInMs(): number {
+    return Math.max(0, this.nextAt - this.now());
+  }
+
   /** Wait for a turn; false (no turn taken) when it would be later than `maxWaitMs` from now. */
   async take(maxWaitMs: number): Promise<boolean> {
     const t = this.now();
@@ -253,8 +270,14 @@ export class SendPacer {
   }
 }
 
-/** How long a sign-in email may wait for its turn before the player is told to try again. */
+/** How long an answer waits for its email's turn. */
 const EMAIL_TURN_WAIT_MS = 6_000;
+/**
+ * How long an email sent behind its answer may wait for its turn: a crowd signing up in the same
+ * seconds gets its codes in order over the next minute (480 at 8 a second) instead of "try again".
+ * The queue is this process's memory: a restart loses what is waiting, and the player asks again.
+ */
+export const EMAIL_QUEUE_WAIT_MS = 60_000;
 
 /** Resend's `retry-after` (seconds), else the default, at most 3 s, with jitter so a crowd doesn't retry at once. */
 function retryDelay(res: Response | null, defaultMs: number): number {
@@ -264,8 +287,9 @@ function retryDelay(res: Response | null, defaultMs: number): number {
 }
 
 export function resendEmailSender(apiKey: string, from: string, doFetch: typeof fetch = fetch, retryDelayMs = 1_000, pacer?: SendPacer): EmailSender {
-  const attempt = async (to: string, subject: string, text: string): Promise<{ ok: true } | { ok: false; retry: boolean; why: string; res: Response | null }> => {
-    if (pacer && !(await pacer.take(EMAIL_TURN_WAIT_MS))) return { ok: false, retry: false, why: 'too many emails going out right now (our own pace for Resend)', res: null };
+  type Attempt = { ok: true } | { ok: false; retry: boolean; why: string; res: Response | null; turnInMs?: number };
+  const attempt = async (to: string, subject: string, text: string, maxWaitMs: number): Promise<Attempt> => {
+    if (pacer && !(await pacer.take(maxWaitMs))) return { ok: false, retry: false, why: 'too many emails going out right now (our own pace for Resend)', res: null, turnInMs: pacer.turnInMs() };
     try {
       const res = await doFetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -279,34 +303,36 @@ export function resendEmailSender(apiKey: string, from: string, doFetch: typeof 
       return { ok: false, retry: true, why: `Resend unreachable: ${(err as Error).message}`, res: null };
     }
   };
-  const send = async (to: string, subject: string, text: string) => {
-    let r = await attempt(to, subject, text);
+  const send = async (to: string, subject: string, text: string, maxWaitMs = EMAIL_TURN_WAIT_MS) => {
+    let r = await attempt(to, subject, text, maxWaitMs);
     if (!r.ok && r.retry) {
       const wait = retryDelayMs === 0 ? 0 : retryDelay(r.res, retryDelayMs);
       await new Promise((done) => setTimeout(done, wait));
-      r = await attempt(to, subject, text);
+      r = await attempt(to, subject, text, maxWaitMs);
     }
-    if (!r.ok) throw new EmailUnavailable(r.why);
+    if (!r.ok) throw new EmailUnavailable(r.why, r.turnInMs === undefined ? 'provider' : 'pace', r.turnInMs ?? null);
   };
   return {
     name: 'resend',
-    async sendLoginCode(to, code) {
+    async sendLoginCode(to, code, maxWaitMs) {
       await send(
         to,
         `${code} is your Wildcard code`,
         `Your Wildcard sign-in code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask for it, you can ignore this email.`,
+        maxWaitMs,
       );
     },
-    async sendPasswordResetCode(to, code) {
+    async sendPasswordResetCode(to, code, maxWaitMs) {
       await send(
         to,
         `${code} resets your Wildcard password`,
         `Your Wildcard password reset code is ${code}.\n\nIt expires in 10 minutes. If you didn't ask to reset your password, ignore this email. Your password stays the same.`,
+        maxWaitMs,
       );
     },
-    async sendNotice(to, notice) {
+    async sendNotice(to, notice, maxWaitMs) {
       const { subject, text } = noticeEmail(notice);
-      await send(to, subject, text);
+      await send(to, subject, text, maxWaitMs);
     },
   };
 }

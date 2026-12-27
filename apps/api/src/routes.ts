@@ -87,7 +87,7 @@ import {
   updateAddress,
   updateProfile,
 } from './profile';
-import { DEPOSITS_CLOSED_MESSAGE, rateLimitIp } from './providers';
+import { DEPOSITS_CLOSED_MESSAGE, EMAIL_QUEUE_WAIT_MS, EmailUnavailable, rateLimitIp } from './providers';
 import { REPORT_REASONS, publicCollection, reportUser, setCollectionVisibility, setUsername } from './community';
 import { fakePayouts, payWithdrawal, validRoutingNumber, type PayoutAccount } from './payouts';
 import { WhopError, verifyWhopWebhook, type WhopEvent } from './whop';
@@ -382,16 +382,29 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // password was right is for its inbox (and the verify step) to know.
       if (issued && !fixedCode) {
         const { code, codeId, outcome } = issued;
-        const send = async () => {
-          if (outcome === 'code') await sendOrWithdrawCode(ctx.db, codeId, () => deps.email.sendLoginCode(email, code));
-          else await deps.email.sendNotice?.(email, { kind: 'invite_only' });
+        // A code that never went is taken back (it reached nobody); the other email has no code.
+        const send = (maxWaitMs?: number, onRefused?: (err: unknown) => void) => {
+          const theEmail = async () => {
+            const sent = outcome === 'code' ? deps.email.sendLoginCode(email, code, maxWaitMs) : deps.email.sendNotice?.(email, { kind: 'invite_only' }, maxWaitMs);
+            await (onRefused ? sent?.catch(onRefused) : sent);
+          };
+          return outcome === 'code' ? sendOrWithdrawCode(ctx.db, codeId, theEmail) : theEmail();
         };
-        if (!quiet) await send();
-        else {
-          // Some starts for this email are being dropped by now, so none may wait on its email.
-          void send().catch((err: unknown) => {
+        const sendBehind = () =>
+          void send(EMAIL_QUEUE_WAIT_MS).catch((err: unknown) => {
             req.log.error({ err }, 'sign-in email failed');
             if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') hooks.emailDown(err, '/auth/email/start');
+          });
+        // Some starts for this email are being dropped by now, so none may wait on its email.
+        if (quiet) sendBehind();
+        else {
+          // A crowd signing up at once is not an outage: an email whose turn at our pace for
+          // Resend is more than a few seconds off, and under a minute, goes out in that turn,
+          // behind this answer, whichever of the two emails it is. Anything Resend itself
+          // refuses, and a turn further off than that, is still told here.
+          await send(undefined, (err) => {
+            if (!(err instanceof EmailUnavailable && err.reason === 'pace' && err.turnInMs !== null && err.turnInMs <= EMAIL_QUEUE_WAIT_MS)) throw err;
+            sendBehind();
           });
         }
       }
@@ -428,7 +441,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     // A send that fails is logged, ops hear, and an unsent code doesn't count toward the five.
     const send =
       reset?.outcome === 'code'
-        ? () => sendOrWithdrawCode(ctx.db, reset.codeId, async () => deps.email.sendPasswordResetCode?.(reset.email, reset.code))
+        ? () => sendOrWithdrawCode(ctx.db, reset.codeId, async () => deps.email.sendPasswordResetCode?.(reset.email, reset.code, EMAIL_QUEUE_WAIT_MS))
         : null;
     if (send) {
       void send().catch((err: unknown) => {

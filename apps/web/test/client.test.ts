@@ -65,6 +65,26 @@ describe('the catalog asked for without the cookie', () => {
   });
 });
 
+describe('a purchase', () => {
+  const bought = () => ok({ pull: {}, balanceCents: '0', replayed: false });
+  const bodyOf = (call: { init: RequestInit }) => JSON.parse(call.init.body as string) as Record<string, unknown>;
+
+  it('sends the price, the odds version and the offer version the player was shown', async () => {
+    const calls = fakeFetch(bought);
+    await api.purchase('p', '1500', 'buy-shown-1', 'classic', 'a'.repeat(64), 'b'.repeat(64));
+    expect(bodyOf(calls[0]!)).toEqual({ expectedPriceCents: '1500', expectedOddsVersion: 'a'.repeat(64), expectedOfferVersion: 'b'.repeat(64) });
+    await api.purchase('p', '1500', 'buy-shown-2', 'wild', 'a'.repeat(64), 'b'.repeat(64));
+    expect(bodyOf(calls[1]!)).toEqual({ expectedPriceCents: '1500', volatility: 'wild', expectedOddsVersion: 'a'.repeat(64), expectedOfferVersion: 'b'.repeat(64) });
+  });
+
+  it('leaves out a version an older server did not give, rather than sending an empty one', async () => {
+    const calls = fakeFetch(bought);
+    await api.purchase('p', '1500', 'buy-old-1', 'classic', 'a'.repeat(64));
+    await api.purchase('p', '1500', 'buy-old-2', 'classic', null, null);
+    expect(calls.map(bodyOf)).toEqual([{ expectedPriceCents: '1500', expectedOddsVersion: 'a'.repeat(64) }, { expectedPriceCents: '1500' }]);
+  });
+});
+
 describe('after a purchase refused because the pack moved', () => {
   const refused = (code: string) => () => new Response(JSON.stringify({ error: { code, message: 'x' } }), { status: 409 });
 

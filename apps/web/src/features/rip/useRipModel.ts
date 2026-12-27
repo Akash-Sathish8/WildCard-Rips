@@ -69,13 +69,16 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
   const mayDecide = () => decisionRef.current.kind === 'none' || decisionRef.current.kind === 'failed';
 
   /** The odds the player was shown for this level (sent so the server refuses if they changed). */
-  const oddsVersion = pack.volatilities?.find((v) => v.id === volatility)?.oddsVersion ?? null;
+  const shown = pack.volatilities?.find((v) => v.id === volatility);
+  const oddsVersion = shown?.oddsVersion ?? null;
+  /** The price, odds and item values shown for this level (absent from an older server: then unsent). */
+  const offerVersion = shown?.offerVersion ?? null;
 
   const purchaseFrom = useCallback(async (from: readonly Purchase['kind'][]) => {
     if (!from.includes(purchaseRef.current.kind)) return;
     setPurchase({ kind: 'buying' });
     try {
-      const res = await api.purchase(pack.id, pack.priceCents, purchaseKey.current, volatility, oddsVersion);
+      const res = await api.purchase(pack.id, pack.priceCents, purchaseKey.current, volatility, oddsVersion, offerVersion);
       setPurchase({ kind: 'bought', pull: res.pull });
       onBalanceRef.current(cents(res.balanceCents));
     } catch (e) {
@@ -86,7 +89,7 @@ export function useRipModel(pack: PackSummary, onBalance: (b: Cents) => void, on
       // that same pull back.
       if (error.isDefiniteRefusal) purchaseKey.current = newIdempotencyKey('purchase');
     }
-  }, [pack.id, pack.priceCents, volatility, oddsVersion, setPurchase]);
+  }, [pack.id, pack.priceCents, volatility, oddsVersion, offerVersion, setPurchase]);
   const buy = useCallback(() => purchaseFrom(['idle']), [purchaseFrom]);
   const retry = useCallback(() => purchaseFrom(['failed']), [purchaseFrom]);
 

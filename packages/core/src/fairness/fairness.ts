@@ -61,6 +61,20 @@ export function oddsVersionOf(entries: readonly { itemId: string; weight: number
   return createHash('sha256').update(oddsVersionText(entries), 'utf8').digest('hex');
 }
 
+/**
+ * The version of everything a player is shown for one level of a pack, as the hex sha256 of the
+ * price, then one `itemId:weight:value` line per entry in the odds version's order. It moves when
+ * the price, an item's shown value (so its tier, the pack's payout and "worth the price" chance),
+ * the pool or a weight moves. The odds version (the pool a draw uses) is left as it is: this is
+ * only compared, never drawn from or stored on a pull.
+ */
+export function offerVersionOf(priceCents: bigint, entries: readonly { itemId: string; weight: number; fmvCents: bigint | string | null }[]): string {
+  const lines = [...entries]
+    .sort((a, b) => (a.itemId < b.itemId ? -1 : a.itemId > b.itemId ? 1 : a.weight - b.weight))
+    .map((e) => `${e.itemId}:${e.weight}:${e.fmvCents === null ? '' : e.fmvCents.toString()}\n`);
+  return createHash('sha256').update(`offer-v1\nprice:${priceCents.toString()}\n${lines.join('')}`, 'utf8').digest('hex');
+}
+
 /** Canonical order (ascending itemId), keeping only the snapshot's fields. */
 export function canonicalizePool(entries: readonly PoolSnapshotEntry[]): PoolSnapshotEntry[] {
   return canonicalOrder(entries.map((e) => ({ entryId: e.entryId, itemId: e.itemId, weight: e.weight })));

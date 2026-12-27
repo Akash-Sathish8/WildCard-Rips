@@ -280,7 +280,7 @@ export const api = {
   packs: () => send<{ packs: PackSummary[]; categories: CategoryManifest[]; features?: { vault?: boolean } }>('GET', '/packs', { catalog: true }),
   /** Its `fairness` is null when the catalog is shared (asked without the cookie): GET /me has the player's own. */
   pack: (id: string) => send<PackDetail>('GET', `/packs/${id}`, { catalog: true }),
-  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null) =>
+  purchase: (packId: string, expectedPriceCents: string, idempotencyKey: string, volatility: Volatility = 'classic', expectedOddsVersion?: string | null, expectedOfferVersion?: string | null) =>
     send<{ pull: PullView; balanceCents: string; replayed: boolean }>('POST', `/packs/${packId}/purchase`, {
       // Classic goes unsent: the same request as before volatility, so older servers accept it.
       // The odds version the player saw: the server refuses with ODDS_CHANGED if they moved since.
@@ -288,6 +288,8 @@ export const api = {
         expectedPriceCents,
         ...(volatility === 'classic' ? {} : { volatility }),
         ...(expectedOddsVersion ? { expectedOddsVersion } : {}),
+        // The price, odds and item values the player saw: refused the same way if any of them moved.
+        ...(expectedOfferVersion ? { expectedOfferVersion } : {}),
       },
       idempotencyKey,
     }).catch((err: unknown) => {

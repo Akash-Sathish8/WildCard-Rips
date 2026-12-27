@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
 import { inTransaction, openDb, rawAll } from '@rip/db';
 import { createTestDb, testDatabaseUrl, truncateAll } from '@rip/db/testing';
-import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
+import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, forgetCatalog, intakeItem, type CoreContext } from '@rip/core';
 import { and, eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app';
 import type { Env } from '../src/env';
@@ -365,6 +365,65 @@ describe('A purchase refused because the pack moved', () => {
       expect(shelf.find((p) => p.id === packId)!.priceCents).toBe(now);
     } finally {
       await handle.db.update(schema.packs).set({ priceCents: before!.priceCents }).where(eq(schema.packs.id, packId));
+      ctx.catalogCacheMs = undefined;
+    }
+  });
+
+  it('refuses an item value that changed under the same odds, charges nothing, and still serves an app that sends no versions', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-offer-0001' }), payload: { amountCents: '50000' } });
+    const userId = (await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().user.id as string;
+    const balance = async () => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents as string;
+    const pulls = async () => (await handle.db.select().from(schema.pulls).where(eq(schema.pulls.userId, userId))).length;
+    const nonces = async () => (await handle.db.select().from(schema.fairnessSeeds).where(eq(schema.fairnessSeeds.userId, userId))).reduce((n, s) => n + s.nextNonce, 0);
+    const classicOf = (detail: { volatilities: { id: string; oddsVersion: string; offerVersion: string }[] }) => detail.volatilities.find((v) => v.id === 'classic')!;
+    const buyWith = (key: string, payload: Record<string, string>) =>
+      app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': key }), payload });
+
+    // Start from the pack as it is, not a copy an earlier test left cached.
+    forgetCatalog(ctx, packId);
+    ctx.catalogCacheMs = 60_000;
+    const [entry] = await handle.db.select().from(schema.poolEntries).where(and(eq(schema.poolEntries.packId, packId), eq(schema.poolEntries.status, 'active')));
+    const [item] = await handle.db.select().from(schema.items).where(eq(schema.items.id, entry!.itemId));
+    try {
+      const seen = (await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) })).json();
+      const shown = classicOf(seen);
+      expect(shown.offerVersion).toMatch(/^[0-9a-f]{64}$/);
+      expect(shown.offerVersion).not.toBe(shown.oddsVersion);
+      const shelf = (await app.inject({ method: 'GET', url: '/packs', headers: auth(token) })).json().packs as { id: string; volatilities: { id: string; oddsVersion: string; offerVersion: string }[] }[];
+      expect(classicOf(shelf.find((p) => p.id === packId)!).offerVersion).toBe(shown.offerVersion);
+      const before = { balance: await balance(), pulls: await pulls(), nonces: await nonces() };
+
+      // One item is now shown at a different value; no weight moved.
+      await handle.db.update(schema.items).set({ fmvOverrideCents: item!.fmvCents! + 1n, fmvOverrideReason: 'test', fmvOverrideAt: new Date() }).where(eq(schema.items.id, item!.id));
+      const sent = { expectedPriceCents: seen.priceCents as string, expectedOddsVersion: shown.oddsVersion, expectedOfferVersion: shown.offerVersion };
+      const stale = await buyWith('buy-offer-0001', sent);
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json().error).toMatchObject({ code: 'ODDS_CHANGED', details: { oddsVersion: shown.oddsVersion } });
+      // The same request again is refused again, and nothing was charged, claimed or created.
+      expect((await buyWith('buy-offer-0001', sent)).statusCode).toBe(409);
+      expect({ balance: await balance(), pulls: await pulls(), nonces: await nonces() }).toEqual(before);
+      expect((await buyWith('buy-offer-bad1', { expectedOfferVersion: 'nope' })).statusCode).toBe(400);
+
+      // The refusal dropped the cached pack: going back shows the offer as it is now, and that buys.
+      const fresh = classicOf((await app.inject({ method: 'GET', url: `/packs/${packId}`, headers: auth(token) })).json());
+      expect(fresh.oddsVersion).toBe(shown.oddsVersion);
+      expect(fresh.offerVersion).toBe(stale.json().error.details.offerVersion);
+      expect(fresh.offerVersion).not.toBe(shown.offerVersion);
+      const ok = await buyWith('buy-offer-0001', { ...sent, expectedOfferVersion: fresh.offerVersion });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json().replayed).toBe(false);
+      const replay = await buyWith('buy-offer-0001', { ...sent, expectedOfferVersion: fresh.offerVersion });
+      expect(replay.json()).toMatchObject({ replayed: true, pull: { id: ok.json().pull.id } });
+      expect({ pulls: await pulls(), nonces: await nonces() }).toEqual({ pulls: before.pulls + 1, nonces: before.nonces + 1 });
+
+      // An older app: no price, no versions. It buys.
+      const legacy = await buyWith('buy-offer-0002', {});
+      expect(legacy.statusCode).toBe(200);
+      expect(await pulls()).toBe(before.pulls + 2);
+      expect(BigInt(await balance())).toBe(BigInt(before.balance) - 2n * BigInt(seen.priceCents as string));
+    } finally {
+      await handle.db.update(schema.items).set({ fmvOverrideCents: item!.fmvOverrideCents, fmvOverrideReason: item!.fmvOverrideReason, fmvOverrideAt: item!.fmvOverrideAt }).where(eq(schema.items.id, item!.id));
       ctx.catalogCacheMs = undefined;
     }
   });

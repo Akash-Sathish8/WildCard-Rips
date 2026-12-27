@@ -160,6 +160,7 @@ interface PackSummary {
     id: Volatility; label: string; available: boolean;   // available false until that level is solved for the pool
     evRatioBps: number; chanceAtLeastPricePpm: number;
     oddsVersion: string | null;  // sha256 hex of the level's `itemId:weight\n` lines in ascending itemId order; null when not offered
+    offerVersion: string | null; // sha256 hex of `offer-v1\nprice:<priceCents>\n` then the level's `itemId:weight:fmvCents\n` lines in the same order (empty value when unpriced): everything shown, not only the odds; null when not offered
   }[];
 }
 
@@ -252,7 +253,7 @@ Apps lay cards out from `display` only. For reference, `categoryId: "fragrances"
 | GET | `/categories` | none | `{ categories: CategoryManifest[] }` (enabled for caller's region) |
 | GET | `/packs?category=` | none | `{ packs: PackSummary[], categories: CategoryManifest[] }` (active and paused; paused shows as unavailable) |
 | GET | `/packs/:id` | none | `PackDetail` |
-| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility?, expectedOddsVersion? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level and odds version; `409 PRICE_CHANGED` / `409 ODDS_CHANGED` (`details.oddsVersion`) when the price or that level's odds moved since the app showed them) | `{ pull: PullView, balanceCents, replayed: boolean }` |
+| POST | `/packs/:id/purchase` | `{ expectedPriceCents?, volatility?, expectedOddsVersion?, expectedOfferVersion? }` + `Idempotency-Key` (`volatility` defaults to `classic`; `400 VALIDATION` for a level the pack doesn't offer; a key replays only for the same level and versions; `409 PRICE_CHANGED` / `409 ODDS_CHANGED` (`details.oddsVersion`, `details.offerVersion`) when the price, that level's odds, or an item value shown beside them moved since the app showed them, with nothing charged; each expected field is checked only when sent, so apps that send none still buy) | `{ pull: PullView, balanceCents, replayed: boolean }` |
 | GET | `/pulls?limit=&include=pool` | none | `{ pulls: PullView[] }` newest first; `include=pool` adds each pull's `poolSnapshot` |
 | GET | `/pulls/:id` | none | `PullView` |
 | POST | `/pulls/:id/sell` | `{ expectedOfferCents? }` + `Idempotency-Key` | `{ pull: PullView, balanceCents, soldForCents }` |

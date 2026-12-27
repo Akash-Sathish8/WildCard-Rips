@@ -5,7 +5,7 @@
  * address (first shipment), the fee, Ship it → Profile > Shipments lists it.
  */
 import { expect, test, type Page, type Response } from '@playwright/test';
-import { createUser, deposit, signIn } from './support/backend';
+import { apiCall, createUser, deposit, signIn } from './support/backend';
 import { openTab } from './support/ui';
 import { formatUsd } from './support/money';
 
@@ -154,3 +154,54 @@ test('keep, sell and ship three pulls', async ({ page, context }, testInfo) => {
 function escape(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
+
+/**
+ * A rip sends the price and the versions of the odds and the offer the pack page showed. When the
+ * pack moved since (here the request is made to carry an offer the server no longer has), the rip
+ * is refused with nothing charged, says so, and the only way on is back to the pack, reloaded.
+ */
+test('a rip on terms that moved is refused, charges nothing, and goes back to the reloaded pack', async ({ page, context }, testInfo) => {
+  const isPhone = testInfo.project.name.endsWith('-phone');
+  const user = createUser({ tag: 'rip-moved' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+  await page.goto(`/packs/${PACK.slug}`);
+  await expect(page.getByRole('heading', { name: PACK.name, level: 2 })).toBeVisible();
+
+  const sent: Record<string, string>[] = [];
+  await page.route('**/purchase', async (route) => {
+    const body = route.request().postDataJSON() as Record<string, string>;
+    sent.push(body);
+    await route.continue({ postData: JSON.stringify({ ...body, expectedOfferVersion: 'f'.repeat(64) }) });
+  });
+  let purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const refused = await purchase;
+  expect(refused.status()).toBe(409);
+  expect(((await refused.json()) as { error: { code: string } }).error.code).toBe('ODDS_CHANGED');
+  // What the page showed went with the request: the price and both versions.
+  expect(sent[0]!.expectedPriceCents).toBe(String(PACK.price));
+  expect(sent[0]!.expectedOddsVersion).toMatch(/^[0-9a-f]{64}$/);
+  expect(sent[0]!.expectedOfferVersion).toMatch(/^[0-9a-f]{64}$/);
+
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  await expect(stage.getByRole('alert')).toContainText('This pack just changed. Check it and open again.');
+  await expect(stage.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  // Nothing was charged and nothing was pulled.
+  const wallet = await apiCall<{ balanceCents: string }>(user, 'GET', '/wallet');
+  expect(wallet.balanceCents).toBe('100000');
+  expect((await apiCall<{ pulls: unknown[] }>(user, 'GET', '/pulls?limit=5')).pulls).toHaveLength(0);
+
+  // Back to pack asks for the pack again, as this account (past any shared copy).
+  await page.unroute('**/purchase');
+  const reloaded = page.waitForResponse((r) => /\/packs\/[^/?]+$/.test(new URL(r.url()).pathname) && r.request().method() === 'GET');
+  await stage.getByRole('button', { name: 'Back to pack' }).click();
+  expect((await reloaded).status()).toBe(200);
+  await expect(stage).toBeHidden();
+
+  // The reloaded pack rips, once, at its price.
+  purchase = purchased(page);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const bought = await openAndSkip(page, isPhone, purchase);
+  expect(bought.balance).toBe(100_000 - PACK.price);
+});

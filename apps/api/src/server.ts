@@ -27,6 +27,7 @@ import { applyMissedReversals } from './reversal-watch';
 import { watchSentPayouts } from './payout-watch';
 import { watchShipments } from './shipment-watch';
 import { openDatabase, verifyLedger } from './database';
+import { defaultOpsActorEmail } from './ops/commands';
 import { opsRunner } from './ops/run';
 import { RequestMetrics, startMetricsLog, trafficAlerts } from './metrics';
 import { runtimeOf } from '@rip/db';
@@ -73,6 +74,8 @@ const email = env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API
 const metrics = new RequestMetrics();
 startMetricsLog(metrics, () => runtimeOf(db).takeStats(), 60_000, trafficAlerts(ctx.alerts));
 
+// The one admin OPS_SECRET acts as (/ops/run): set here, on the API, never taken from a request.
+const opsActor = defaultOpsActorEmail();
 const app = await buildApp({
   ctx,
   logLevel: env.LOG_LEVEL,
@@ -105,7 +108,7 @@ const app = await buildApp({
   payoutLinking: env.PAYOUT_LINKING,
   payouts,
   kyc: kycProviderFor(env.KYC_PROVIDER, { alerts: ctx.alerts, whop, ctx }),
-  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, run: opsRunner(env, ctx, email) } : undefined,
+  ops: env.OPS_SECRET ? { secret: env.OPS_SECRET, actor: opsActor, run: opsRunner(env, ctx, email, { actor: opsActor }) } : undefined,
   jobs: env.JOB_SECRET
     ? {
         secret: env.JOB_SECRET,

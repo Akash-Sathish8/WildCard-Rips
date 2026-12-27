@@ -67,6 +67,57 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   await expect(page.getByRole('region', { name: 'Balance' })).toContainText('$100.00');
 });
 
+test('wallet activity filter chips meet the 44x44px touch target rule on phone', async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(context, createUser({ tag: 'wallet-filter-chips' }));
+  const now = new Date().toISOString();
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const res = await route.fetch().catch(() => null);
+      const body = res && ((await res.json().catch(() => null)) as Record<string, unknown> | null);
+      if (!res || !body) return;
+      await route
+        .fulfill({
+          response: res,
+          json: {
+            ...body,
+            balanceCents: '11500',
+            transactions: [
+              { id: 'tx-1', kind: 'deposit', description: 'Added funds', amountCents: '10000', createdAt: now },
+              { id: 'tx-2', kind: 'pack_purchase', description: 'Jack pack', amountCents: '-2500', createdAt: now, detail: { itemTitle: 'Creed Aventus' } },
+              { id: 'tx-3', kind: 'buyback', description: 'Sold back', amountCents: '5000', createdAt: now, detail: { itemTitle: 'Creed Aventus' } },
+              { id: 'tx-4', kind: 'shipping_fee', description: 'Shipping', amountCents: '-1000', createdAt: now },
+            ],
+          },
+        })
+        .catch(() => undefined);
+    },
+  );
+
+  await page.goto('/wallet');
+  const filters = page.getByRole('radiogroup', { name: 'Show activity' });
+  const chips = filters.getByRole('radio');
+  await expect(chips).toHaveText(['All', 'Funds', 'Rips', 'Sales', 'Shipping']);
+
+  const count = await chips.count();
+  for (let i = 0; i < count; i++) {
+    const chip = chips.nth(i);
+    await chip.scrollIntoViewIfNeeded();
+    const box = await chip.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(44);
+    expect(box!.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await chips.filter({ hasText: 'Rips' }).click();
+  await expect(chips.filter({ hasText: 'Rips' })).toHaveAttribute('aria-checked', 'true');
+  const activity = page.getByRole('region', { name: 'Activity' });
+  await expect(activity.getByRole('listitem')).toHaveCount(1);
+  await expect(activity.getByRole('listitem').first()).toContainText('Jack pack');
+});
+
 test('with Apple Pay / Google Pay on, the first deposit comes back priced after the details, not straight to the card', async ({ page, context }) => {
   await signIn(context, createUser({ tag: 'deposit-priced' }));
   // The processor takes wallet payments (the fake one doesn't): the sheet asks for quotes.
@@ -241,4 +292,39 @@ test("Whop's checkout that never loads stops spinning after 20 s, says so with T
   await alert.getByRole('button', { name: 'Try again' }).click();
   await expect(sheet.getByRole('alert')).toHaveCount(0);
   await expect(sheet.locator('.deposit-checkout-loading')).toBeVisible();
+});
+
+test('when GET /wallet returns 500, Balance shows an unavailable state instead of fake $0.00 and recovers on Try again', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'wallet-500' }));
+  let failWallet = true;
+  await page.route(
+    (url) => url.port === String(API_PORT) && url.pathname === '/wallet',
+    (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      if (!failWallet) return route.fallback();
+      return route.fulfill({
+        status: 500,
+        json: { error: { code: 'INTERNAL', message: 'Internal server error' } },
+      });
+    },
+  );
+
+  await page.goto('/wallet');
+
+  const activity = page.getByRole('region', { name: 'Activity' });
+  const retry = activity.getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+
+  const balance = page.getByRole('region', { name: 'Balance' });
+  await expect(balance).not.toContainText('$0.00');
+  await expect(balance).toContainText('—');
+  await expect(balance).toContainText('Balance unavailable.');
+  await expect(balance.getByRole('button', { name: 'Withdraw' })).toBeDisabled();
+
+  failWallet = false;
+  await retry.click();
+
+  await expect(balance).toContainText('$0.00');
+  await expect(balance).not.toContainText('Balance unavailable.');
+  await expect(activity.getByText('No activity yet')).toBeVisible();
 });

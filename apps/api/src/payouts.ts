@@ -38,6 +38,16 @@ export interface PayoutAccount {
   supportedId?: string;
 }
 
+/**
+ * A destination just saved. `changedAt`: when it replaced another one (the 48-hour wait runs from
+ * then), null when it is the player's first. The provider decides which as it saves, from what was
+ * saved at that moment, and writes users.payout_changed_at with it: never from an earlier read.
+ */
+export interface SavedPayoutAccount {
+  account: PayoutAccount;
+  changedAt: Date | null;
+}
+
 /** Banks linked by signing in (Plaid), saved on the player's own sub-account. */
 export interface OwnPayoutMethods {
   /**
@@ -48,7 +58,7 @@ export interface OwnPayoutMethods {
   /** A Plaid Link token for the player's sub-account: Plaid opens on our page with it. */
   plaidLinkToken(p: { userId: string; source: string }): Promise<string>;
   /** Save the bank the player linked in Plaid (Plaid's one-time public token). */
-  savePlaid(p: { userId: string; source: string; publicToken: string }): Promise<PayoutAccount>;
+  savePlaid(p: { userId: string; source: string; publicToken: string }): Promise<SavedPayoutAccount>;
 }
 
 /** A US bank account typed into the app. Sent straight to the provider; never stored or logged. */
@@ -166,7 +176,7 @@ export interface PayoutsProvider {
   /** The player's saved payout account, or null if there isn't one yet. */
   payoutAccount(userId: string): Promise<PayoutAccount | null>;
   /** Save (or replace) the player's bank. Throws DomainError VALIDATION when the provider refuses the details. */
-  saveBank?(p: { userId: string; bank: BankDetails; recipient: PayoutRecipient }): Promise<PayoutAccount>;
+  saveBank?(p: { userId: string; bank: BankDetails; recipient: PayoutRecipient }): Promise<SavedPayoutAccount>;
   /** The fee and what arrives, for `amount` to `account` (a standard bank payout, 1 to 5 business days). */
   quote?(p: { amount: Cents; account: PayoutAccount }): Promise<PayoutQuote>;
   /** Present when players can link a bank by signing in (their own sub-account). */
@@ -205,7 +215,7 @@ export interface PayoutsProvider {
    * was sent back (bounced). Returns the transfer's id. Idempotent per withdrawal. Throws when it
    * isn't back yet (the sub-account doesn't hold it) or the transfer fails: nothing is refunded then.
    */
-  reclaim?(p: { withdrawalId: string; userId: string; source: string; amount: Cents }): Promise<string>;
+  reclaim?(p: { withdrawalId: string; userId: string; source: string; amount: Cents; createdAt?: Date }): Promise<string>;
   /**
    * The transfer the provider made into the player's sub-account for a withdrawal, or null when it
    * made none. Throws when it can't tell. Settles a TRANSFER_STARTED marker.
@@ -519,7 +529,7 @@ export async function reclaimWithdrawal(ctx: CoreContext, payouts: PayoutsProvid
     // Already paid out of the sub-account (recorded or not): there is nothing there to bring back.
     const sent = await payouts.findPayout?.({ withdrawalId: w.id, createdAt: w.createdAt, source: w.payoutSource });
     if (sent && sent.phase !== 'bounced') throw new Error(`${payouts.name} already has payout ${sent.reference} for it (${sent.status}): it was sent, nothing to bring back. The tick records it as paid.`);
-    const back = await payouts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource, amount: w.amountCents });
+    const back = await payouts.reclaim({ withdrawalId: w.id, userId: w.userId, source: w.payoutSource, amount: w.amountCents, createdAt: w.createdAt });
     await ctx.db.update(schema.withdrawals).set({ payoutReturnTransferId: back }).where(eq(schema.withdrawals.id, w.id));
     await rejectWithdrawal(ctx, actor, w.id, reason, { duringSend: true });
     return { transferId: back, amountCents: w.amountCents };

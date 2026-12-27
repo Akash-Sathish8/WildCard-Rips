@@ -300,6 +300,12 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   (`deposit:credit` refuses these on purpose), and tell the player.
 - `DEPOSIT_REFUNDED_BEFORE_CREDIT`: it was refunded before it could be credited. Nothing to do, unless that
   refund was a mistake.
+- `DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT`: part of the payment was refunded before its credit landed. The
+  deposit is credited and each refund taken back off it, so the player has what is left, and they are on a
+  payments hold like after any refund: look, then `ops user:release`. If Whop's refund list and its refunded
+  total don't agree yet, nothing is credited (`DEPOSIT_PAID_NOT_CREDITED` says so) and it is tried again
+  every tick. A deposit closed as refunded before 2026-12-27 when only part was: `ops deposit:credit <pay_…>`
+  credits the rest.
 
 ### 4.5 Withdrawals not going out
 - **See:** `WITHDRAWALS_NOT_PAID` (unpaid after 30 minutes, with the reason; repeats every 6 hours),
@@ -330,6 +336,12 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   `ops wd:returned <id> <ctt_…>`, then `ops wd:reject` or `ops wd:return`.
 - `WITHDRAWAL_PAYOUT_MISMATCH` or `WITHDRAWAL_PAYOUT_STATUS_UNKNOWN`: nothing was changed. Look at Whop before
   you touch it. `WITHDRAWAL_WATCH_FAILING`: Whop can't be read, so bounces go unseen until it can be.
+- A bank can send a payout back weeks after it arrived. The tick keeps asking Whop about every `paid`
+  payout: twice a day for the first week, daily until day 90, weekly after that (25 of these per tick, the
+  longest unasked first). So a return whose webhook never came is put back within a day (a week past day
+  90) with the same alerts as above. One Whop can't answer for is retried after 15 minutes, behind the
+  others. `ops wd:check` asks now, due or not: the 25 longest
+  unasked each run, so run it again to go further down the list.
 - `ops wd:return <id> <reason>`: a paid withdrawal came back some other way.
 
 ### 4.7 Stolen cards, cash-out attempts
@@ -364,17 +376,24 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   changed. Read the alert. Nothing is unsafe; packs stay on their old prices.
 
 ### 5.2 A prize is sold out at its store, or can't be shipped
-- Decided 2026-12-19: we find it at another store and buy it by hand.
-- If it can't be had anywhere: `ops ship:cancel <id> <reason>` (refunds the $9.99 fee, item back in their
-  collection), then `ops pull:buyout <shipment id> <reason>`: 100% of its value at the reveal goes to their
-  balance, booked like a sell-back. Tell the player first.
+- Decided 2026-12-19, reaffirmed 2026-12-27: when a won product is out of stock or has stale/unverified
+  stock (e.g., won between stock checks), we find it at another site and ship it — no wallet credit
+  and no substitute.
+- `SOLD_OUT_WIN`: a player won (or requested shipping for) a product whose latest stock reading is
+  out of stock, stale (3+ days), or unverified. Source the exact item from another site and ship it:
+  `ops ship:list` for the address, then `ops ship:mark <id> <carrier> <tracking>` (that emails the
+  player). Always emailed (exempt from the hourly cap) and retried on delivery failure.
+- Last resort only (if Akash confirms it truly cannot be had anywhere): `ops ship:cancel <id> <reason>`
+  (refunds the $9.99 fee, item back in their collection), then `ops pull:buyout <shipment id> <reason>`:
+  100% of its value at the reveal goes to their balance, booked like a sell-back. Tell the player first.
 - `SHIPMENT_CANCELLED_BY_DELETION`: a player deleted their account with a shipment waiting. If you already
   bought the item, keep it for stock; nothing goes to the player.
 - `SHIPMENTS_WAITING`: a shipment has waited over a day. `ops ship:list`, buy it, then
   `ops ship:mark <id> <carrier> <tracking>` (that emails the player).
-- Fewer of these: the evening store check (docs/stock-check.md) takes sold-out items out of their packs.
-  `store_check_stale`: it hasn't run, or couldn't read a store it names, for two evenings. Run it on the
-  Mac; for one store, read its run log (docs/stock-check.md).
+- Fewer of these: the evening store check (`docs/stock-check.md`) takes sold-out items out of their
+  packs. `store_check_stale` means it hasn't run, or couldn't read a store it names, for two evenings;
+  `store_check_stale_products` names individual products unread for 3+ days. Run the check on the Mac
+  or inspect its run log (`docs/stock-check.md`).
 
 ### 5.3 Sign-in
 - **Codes not arriving** (`EMAIL_UNAVAILABLE`, players see "We couldn't send the email just now"): almost
@@ -434,8 +453,9 @@ by hand: `ops wd:list`, `ops deposit:check --dry-run`, `ops db:verify`, and the 
 - `DEPOSIT_RESTORED`: someone ran `deposit:restore`. Check it was meant, then `user:release` when it's fine.
 - Routine, no action: `WITHDRAWAL_REQUESTED`, `WITHDRAWAL_SENT`, `WITHDRAWAL_ARRIVED`, `SHIPMENT_REQUESTED`
   (buy it and `ship:mark`, 5.2), `daily_reprice`.
-- Pricing, no rush (packs keep their old prices): `prices_not_refreshed`, `store_check_stale` (5.2), `live_price_failed`,
-  `maintenance_failed` (the nightly cleanup; the next tick retries).
+- Fulfilment sourcing: `SOLD_OUT_WIN` (5.2 — buy from another site and ship).
+- Pricing, no rush (packs keep their old prices): `prices_not_refreshed`, `store_check_stale` (5.2),
+  `store_check_stale_products` (5.2), `live_price_failed`, `maintenance_failed` (the nightly cleanup; the next tick retries).
 
 ---
 

@@ -14,11 +14,11 @@
  * account API key as a Bearer token.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentReversal, type PaymentsProvider } from '@rip/core';
+import { DomainError, type AlertSink, type Cents, type ClientKind, type CoreContext, type PaidPayment, type Payer, type PaymentRefund, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { eq } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { inTransaction, schema } from '@rip/db';
 import type { Env } from './env';
-import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider } from './payouts';
+import { PayoutRefused, PayoutWaiting, type BankDetails, type OwnPayoutMethods, type PayoutAccount, type PayoutPhase, type PayoutRecipient, type PayoutState, type PayoutsProvider, type SavedPayoutAccount } from './payouts';
 
 export type WhopEnv = 'sandbox' | 'production';
 
@@ -257,7 +257,14 @@ function taxAddress(payer: Payer) {
  */
 export const WHOP_CLEARING_FALLBACK_MS = 5 * 86_400_000;
 
-type PaymentRow = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
+type PaymentRow = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; total?: Money; refunded_amount?: Money; refundable?: boolean | null };
+
+/** How much of a payment Whop shows refunded: 0 when it names none, null when what it names can't be read. */
+function refundedCentsOf(r: PaymentRow): bigint | null {
+  if (r.refunded_amount === undefined || r.refunded_amount === null) return 0n;
+  const cents = centsFromDecimal(r.refunded_amount.amount);
+  return cents === null || cents < 0n ? null : cents;
+}
 
 /** A Whop payment as one we took, or null when it isn't paid or isn't on our account. */
 function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
@@ -275,7 +282,8 @@ function paidFrom(r: PaymentRow, accountId: string): PaidPayment | null {
     currency: r.subtotal?.currency ?? r.currency ?? '',
     paidAt: new Date(at),
     settlesAt: r.settlement_time_at ? new Date(r.settlement_time_at) : null,
-    refunded: (centsFromDecimal(r.refunded_amount?.amount) ?? 0n) > 0n,
+    refunded: refundedCentsOf(r) !== 0n,
+    refundedCents: refundedCentsOf(r),
   };
 }
 
@@ -330,16 +338,38 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
     },
     async refundPayment(paymentId) {
       const path = `/payments/${encodeURIComponent(paymentId)}`;
-      const payment = await call<{ refunded_amount?: Money }>('GET', path);
-      if ((centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) > 0n) return null;
-      // The key stops a repeated webhook refunding twice.
+      const payment = await call<PaymentRow>('GET', path);
+      const refunded = refundedCentsOf(payment);
+      // The charge a refund is counted against: the price plus any tax on top.
+      const total = centsFromDecimal(payment.total?.amount);
+      if (refunded === null) throw new Error(`Whop shows a refund on ${paymentId} without a readable amount: nothing sent`);
+      if (refunded > 0n) {
+        // A partial refund is not a full refund: only the whole charge given back is "already refunded".
+        // `refundable: false` is not that: Whop also says it of a payment it will not refund the rest of.
+        if (total !== null && refunded >= total) return null;
+        if (total !== null && payment.refundable === false) throw new Error(`${(Number(total - refunded) / 100).toFixed(2)} of ${paymentId} is not refunded and Whop will not refund it (${(Number(refunded) / 100).toFixed(2)} was): nothing sent`);
+        if (total === null) throw new Error(`Whop shows ${(Number(refunded) / 100).toFixed(2)} of ${paymentId} refunded and not the charge it is against: what is left can't be told, nothing sent`);
+      }
+      // No partial_amount: Whop refunds the rest of the payment. The key stops a repeated webhook refunding twice.
       await call('POST', `${path}/refund`, { idempotencyKey: `refund:${paymentId}`, body: {} });
       // Whop answers with the payment, not the refund: our record is keyed by the payment.
-      return { kind: 'refund', refundId: `${paymentId}:refund`, amountCents: null };
+      return { kind: 'refund', refundId: `${paymentId}:refund`, amountCents: total === null ? null : total - refunded };
     },
-    async paymentRefunded(paymentId) {
-      const payment = await call<{ refunded_amount?: Money }>('GET', `/payments/${encodeURIComponent(paymentId)}`);
-      return (centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) > 0n;
+    async paymentRefundedCents(paymentId) {
+      return refundedCentsOf(await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`));
+    },
+    async paymentRefunds(paymentId) {
+      const payment = await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`);
+      // Whop lists refunds by when they were made: none of this payment's is older than the payment.
+      const since = dateOrNull(payment.created_at) ?? dateOrNull(payment.paid_at);
+      if (!since) throw new Error(`Whop gave no date for payment ${paymentId}: its refunds can't be listed`);
+      const out: PaymentRefund[] = [];
+      for (const r of await listAll<RefundRow>(call, '/refunds', { account_id: cfg.accountId, created_after: since.toISOString(), order: 'created_at', direction: 'desc' })) {
+        // The same reading as `reversals` below, so each refund is known by one id everywhere.
+        if (!r.id || r.payment_id !== paymentId || r.status !== 'succeeded' || (r.account_id && r.account_id !== cfg.accountId)) continue;
+        out.push({ id: r.id, amountCents: centsFromDecimal(r.amount?.amount) });
+      }
+      return out;
     },
     async paymentStanding(paymentId) {
       const payment = await call<{ refunded_amount?: Money; status?: string }>('GET', `/payments/${encodeURIComponent(paymentId)}`);
@@ -423,66 +453,84 @@ async function listAll<T>(call: ReturnType<typeof whopClient>, path: string, par
  */
 export interface PayoutMethodStore {
   get(userId: string): Promise<PayoutAccount | null>;
-  set(userId: string, account: PayoutAccount): Promise<void>;
-  /** A method saved on the player's own sub-account (account.source, account.kind, account.supportedId set). */
-  setOwn(userId: string, account: PayoutAccount): Promise<void>;
+  /**
+   * Save the destination. Returns when it changed if it replaced one, null if it is the first. Whether
+   * it replaced one is decided with the write, from what is saved then (two saves at once can't both
+   * be the first), and that time is written with it (users.payout_changed_at: the 48-hour wait).
+   */
+  set(userId: string, account: PayoutAccount): Promise<Date | null>;
+  /** A method saved on the player's own sub-account (account.source, account.kind, account.supportedId set). Returns as `set` does. */
+  setOwn(userId: string, account: PayoutAccount): Promise<Date | null>;
 }
 
 export function dbPayoutMethodStore(ctx: CoreContext): PayoutMethodStore {
+  const columns = {
+    ref: schema.users.payoutProviderAccountId,
+    ownId: schema.users.payoutOwnMethodId,
+    ownKind: schema.users.payoutOwnKind,
+    ownLabel: schema.users.payoutOwnLabel,
+    ownSupported: schema.users.payoutOwnSupportedId,
+    source: schema.users.whopAccountId,
+  };
+  const accountOfRow = (u: { ref: string | null; ownId: string | null; ownKind: string | null; ownLabel: string | null; ownSupported: string | null; source: string | null }): PayoutAccount | null => {
+    if (u.ownId && u.source && u.ownKind !== 'venmo') {
+      return {
+        token: u.ownId,
+        label: u.ownLabel ?? 'Bank',
+        kind: 'bank',
+        source: u.source,
+        ...(u.ownSupported ? { supportedId: u.ownSupported } : {}),
+      };
+    }
+    const [token, ...label] = (u.ref ?? '').split('|');
+    return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank', kind: 'bank' } : null;
+  };
+  /**
+   * The destination and, when it replaces one, the time of the change, in one transaction with the
+   * player's row locked: saves for one player go one after another, each sees what the one before
+   * saved, and a withdrawal never sees a replacement without its wait. The time never moves back.
+   */
+  const save = (userId: string, values: Partial<typeof schema.users.$inferInsert>): Promise<Date | null> =>
+    inTransaction(ctx.db, async (tx) => {
+      const [u] = await tx
+        .select({ ...columns, changedAt: schema.users.payoutChangedAt })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .for('update');
+      if (!u) return null;
+      const now = ctx.now();
+      const changedAt = accountOfRow(u) ? (u.changedAt && u.changedAt > now ? u.changedAt : now) : null;
+      await tx
+        .update(schema.users)
+        .set({ ...values, ...(changedAt ? { payoutChangedAt: changedAt } : {}) })
+        .where(eq(schema.users.id, userId));
+      return changedAt;
+    });
   return {
     async get(userId) {
-      const [u] = await ctx.db
-        .select({
-          ref: schema.users.payoutProviderAccountId,
-          ownId: schema.users.payoutOwnMethodId,
-          ownKind: schema.users.payoutOwnKind,
-          ownLabel: schema.users.payoutOwnLabel,
-          ownSupported: schema.users.payoutOwnSupportedId,
-          source: schema.users.whopAccountId,
-        })
-        .from(schema.users)
-        .where(eq(schema.users.id, userId));
-      if (!u) return null;
-      if (u.ownId && u.source && u.ownKind !== 'venmo') {
-        return {
-          token: u.ownId,
-          label: u.ownLabel ?? 'Bank',
-          kind: 'bank',
-          source: u.source,
-          ...(u.ownSupported ? { supportedId: u.ownSupported } : {}),
-        };
-      }
-      const [token, ...label] = (u.ref ?? '').split('|');
-      return token?.startsWith('potk_') ? { token, label: label.join('|') || 'Bank', kind: 'bank' } : null;
+      const [u] = await ctx.db.select(columns).from(schema.users).where(eq(schema.users.id, userId));
+      return u ? accountOfRow(u) : null;
     },
-    async set(userId, account) {
-      await ctx.db
-        .update(schema.users)
-        // A new bank clears any instant method left from 2026-12-13/15 (Instant payouts are gone),
-        // and any method on the player's own sub-account: one destination at a time.
-        .set({
-          payoutProviderAccountId: `${account.token}|${account.label}`,
-          payoutInstantMethodId: null,
-          payoutOwnMethodId: null,
-          payoutOwnKind: null,
-          payoutOwnLabel: null,
-          payoutOwnSupportedId: null,
-        })
-        .where(eq(schema.users.id, userId));
-    },
-    async setOwn(userId, account) {
-      await ctx.db
-        .update(schema.users)
-        .set({
-          payoutOwnMethodId: account.token,
-          payoutOwnKind: account.kind ?? 'bank',
-          payoutOwnLabel: account.label,
-          payoutOwnSupportedId: account.supportedId ?? null,
-          payoutProviderAccountId: null,
-          payoutInstantMethodId: null,
-        })
-        .where(eq(schema.users.id, userId));
-    },
+    // A new bank clears any instant method left from 2026-12-13/15 (Instant payouts are gone),
+    // and any method on the player's own sub-account: one destination at a time.
+    set: (userId, account) =>
+      save(userId, {
+        payoutProviderAccountId: `${account.token}|${account.label}`,
+        payoutInstantMethodId: null,
+        payoutOwnMethodId: null,
+        payoutOwnKind: null,
+        payoutOwnLabel: null,
+        payoutOwnSupportedId: null,
+      }),
+    setOwn: (userId, account) =>
+      save(userId, {
+        payoutOwnMethodId: account.token,
+        payoutOwnKind: account.kind ?? 'bank',
+        payoutOwnLabel: account.label,
+        payoutOwnSupportedId: account.supportedId ?? null,
+        payoutProviderAccountId: null,
+        payoutInstantMethodId: null,
+      }),
   };
 }
 
@@ -878,14 +926,13 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
     return pick;
   };
 
-  const saveOwn = async (userId: string, source: string, supportedId: string, body: Record<string, unknown>, label: (m: SavedMethod) => string): Promise<PayoutAccount> => {
+  const saveOwn = async (userId: string, source: string, supportedId: string, body: Record<string, unknown>, label: (m: SavedMethod) => string): Promise<SavedPayoutAccount> => {
     const saved = await call<SavedMethod>('POST', '/payouts/methods', {
       body: { account_id: source, supported_payout_method_id: supportedId, destination_currency: 'usd', is_default: false, ...body },
     });
     if (!saved.id) throw new Error('Whop returned no payout method');
     const account: PayoutAccount = { token: saved.id, label: label(saved), kind: 'bank', source, supportedId };
-    await store.setOwn(userId, account);
-    return account;
+    return { account, changedAt: await store.setOwn(userId, account) };
   };
 
   // Asked of Whop, not assumed: until our key may move money between balances, a withdrawal to
@@ -1060,8 +1107,7 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       }
       if (!saved.id) throw new Error('Whop returned no payout method');
       const account = { token: saved.id, label: labelOf(saved, bank.accountNumber), kind: 'bank' as const };
-      await store.set(userId, account);
-      return account;
+      return { account, changedAt: await store.set(userId, account) };
     },
 
     // Standard bank payouts only (1 to 5 business days): Instant was taken out on 2026-12-15 (Akash).
@@ -1144,8 +1190,8 @@ export function whopPayouts(cfg: WhopConfig, store: PayoutMethodStore): PayoutsP
       return whopPayoutState(await earlierPayout(withdrawalId, createdAt, source ?? cfg.accountId));
     },
 
-    async reclaim({ withdrawalId, userId, source, amount }) {
-      return bringBack(withdrawalId, userId, source, amount);
+    async reclaim({ withdrawalId, userId, source, amount, createdAt }) {
+      return bringBack(withdrawalId, userId, source, amount, createdAt);
     },
 
     async findTransfer({ withdrawalId, source, createdAt }) {

@@ -108,6 +108,31 @@ describe('volatility', () => {
     }
   });
 
+  it('tells a tier under 1 in a million from one nobody can pull', async () => {
+    // Price 1000: 400 is Common, 3000 Epic, 6000 Legendary. Uncommon and Rare are empty.
+    const items = await createItems(env, [400n, 3000n, 6000n]);
+    const packId = await createActivePack(env, [
+      { itemId: items[0]!, weight: 2_999_996 },
+      { itemId: items[1]!, weight: 3 },
+      { itemId: items[2]!, weight: 1 },
+    ]);
+    const detail = await getPackDetail(env.ctx, packId, null);
+    expect(detail.totalWeight).toBe('3000000');
+    const expected = [
+      { rarity: 'common', probabilityPpm: 999_998, belowOnePpm: false },
+      { rarity: 'uncommon', probabilityPpm: 0, belowOnePpm: false },
+      { rarity: 'rare', probabilityPpm: 0, belowOnePpm: false },
+      // Exactly 1 in a million: an exact figure, not a bound.
+      { rarity: 'epic', probabilityPpm: 1, belowOnePpm: false },
+      // 1 in 3 million: still floored to 0, never rounded up, but marked as winnable.
+      { rarity: 'legendary', probabilityPpm: 0, belowOnePpm: true },
+    ];
+    expect(detail.rarityOdds).toEqual(expected);
+    expect(detail.rarityOddsBy.classic).toEqual(expected);
+    // The draw's own numbers are untouched.
+    expect(detail.odds.map((o) => [o.item.id, o.weight, o.probabilityPpm])).toEqual([[items[2], 1, 0], [items[1], 3, 1], [items[0], 2_999_996, 999_998]]);
+  });
+
   it('won’t put a pack on sale while any offered level is out of its band', async () => {
     const items = await createItems(env, [500n, 1300n]);
     const pack = await createPack(env.ctx, env.admin, {

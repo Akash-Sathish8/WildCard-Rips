@@ -200,13 +200,21 @@ export interface OddsRow {
   probabilityPpmBy?: Record<Volatility, number | null>;
 }
 
+export interface RarityOdds {
+  rarity: Rarity;
+  /** Floored to whole parts per million. */
+  probabilityPpm: number;
+  /** The tier can be drawn, but its chance is under 1 in a million. Absent from older servers. */
+  belowOnePpm?: boolean;
+}
+
 export interface PackDetail extends PackSummary {
   totalWeight: string;
   evBand: { targetBps: number; lowBps: number; highBps: number };
   odds: OddsRow[];
-  rarityOdds: { rarity: Rarity; probabilityPpm: number }[];
+  rarityOdds: RarityOdds[];
   /** Tier odds at each level (null where the level isn't offered). */
-  rarityOddsBy?: Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>;
+  rarityOddsBy?: Record<Volatility, RarityOdds[] | null>;
   fairness: FairnessState | null;
 }
 

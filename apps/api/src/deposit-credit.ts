@@ -1,13 +1,17 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, gte, isNull, or, sql } from 'drizzle-orm';
 import { schema } from '@rip/db';
-import { ACCOUNT_DELETED_REASON, failDeposit, isDomainError, settleDeposit, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
+import { ACCOUNT_DELETED_REASON, failDeposit, formatUsd, isDomainError, settleDeposit, settleDepositNetOfRefunds, type Cents, type CoreContext, type DepositRow, type PaymentsProvider } from '@rip/core';
 
 /**
  * A processor reports `paymentId` paid `amountCents` (USD) for a deposit: credit it exactly once.
  * Safe to call again for the same payment (the synchronous answer and the webhook both land here).
  * - A different amount or currency is never credited (critical alert).
  * - The first payment to claim the deposit is credited; any other payment for it is refunded.
+ * - A payment refunded in full before its credit is not credited. One refunded in part is credited
+ *   and each refund taken back off it at once (the player gets what is left), the same from the
+ *   webhook, the watch and ops. When the processor can't say exactly what was refunded, nothing is
+ *   credited and this throws: asked again on the next retry or tick.
  * - A deposit closed meanwhile (account deleted) is not credited; its payment is refunded.
  * - A deposit made with another processor is never credited here (critical alert, never silent).
  * Returns the deposit as it stands, or null when there's no such deposit or it isn't this provider's.
@@ -58,9 +62,11 @@ export async function creditDepositPayment(
   }
 
   // Refunded before its credit landed (Whop retries a missed "paid" event for days, and ops may
-  // have refunded the player meanwhile): never credited as well. Asked of Whop, not of the event,
-  // which is the payment as it was when it was paid. Failing to ask throws: asked again on retry.
-  if (claimed.status === 'pending' && payments.paymentRefunded && (await payments.paymentRefunded(p.paymentId))) {
+  // have refunded the player meanwhile). Asked of Whop, not of the event, which is the payment as
+  // it was when it was paid. Failing to ask, or an answer that doesn't add up, throws: asked again
+  // on retry, and nothing is credited or closed on a guess.
+  const before = claimed.status === 'pending' ? await refundsBeforeCredit(payments, claimed, p.paymentId) : { kind: 'none' as const };
+  if (before.kind === 'full') {
     await failDeposit(ctx, dep.id, REFUNDED_BEFORE_CREDIT);
     await ctx.alerts.send({
       severity: 'critical',
@@ -68,16 +74,45 @@ export async function creditDepositPayment(
       message: `${payments.name} shows payment ${p.paymentId} refunded before deposit ${dep.id} was credited: not credited. If the refund was a mistake, credit it by hand.`,
       data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString() },
     });
-    return (await read())!;
+    // Only once it is closed for that: one another worker credited meanwhile keeps its payment, and
+    // the refund's own event takes it back.
+    const closed = (await read())!;
+    if (closed.status === 'failed' && closed.failureReason === REFUNDED_BEFORE_CREDIT) await refundRestOfClosed(ctx, payments, log, closed, p.paymentId, before.refundedCents);
+    return closed;
   }
 
   // Card money clears when the processor settles it (or after its fallback, when it doesn't say):
   // playable now, withdrawable then. A processor that can't pull money back has no clearing.
   const clearsAt = payments.clearingMs === undefined ? null : clearsAtFor(p.settlesAt ?? null, ctx.now(), payments.clearingMs);
-  const settled = await settleDeposit(ctx, dep.id, { clearsAt }).catch(async (err: unknown) => {
+  const closedMeanwhile = async (err: unknown) => {
     if (!isDomainError(err) || err.code !== 'INVALID_STATE') throw err;
     return (await read())!;
-  });
+  };
+  let settled: DepositRow;
+  if (before.kind === 'partial') {
+    // A partial refund is not a full refund: the rest of the payment is the player's. Credited and
+    // taken back in one transaction, each refund under its own id, as when it follows the credit.
+    const net = await settleDepositNetOfRefunds(ctx, PROCESSOR_ACTOR(payments.name), dep.id, { clearsAt, reason: `${payments.name} refund before the credit`, refunds: before.refunds }).catch(closedMeanwhile);
+    settled = 'deposit' in net ? net.deposit : net;
+    if ('reversals' in net && net.reversals.some((r) => !r.replayed)) {
+      await ctx.alerts.send({
+        severity: 'critical',
+        code: 'DEPOSIT_PARTLY_REFUNDED_BEFORE_CREDIT',
+        message: `${payments.name} shows ${formatUsd(before.refundedCents)} of payment ${p.paymentId} refunded before its ${formatUsd(dep.amountCents)} deposit was credited: the deposit is credited and that refund taken back off it, so the player has the ${formatUsd(dep.amountCents - before.refundedCents)} left. They are on a payments hold, as after any refund: \`ops user:release\` if it is fine.`,
+        data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString(), refundedCents: before.refundedCents.toString(), refundIds: before.refunds.map((r) => r.id) },
+      });
+    }
+  } else {
+    settled = await settleDeposit(ctx, dep.id, { clearsAt }).catch(closedMeanwhile);
+  }
+  // Closed because the processor had already refunded it: told once when it was closed, and never
+  // refunded from here (if only part was refunded, ops choose: credit the rest or refund it).
+  // What is refunded when all of the deposit was: the rest of the charge (tax on top), in case the
+  // run that closed it stopped before refunding it, or that refund failed.
+  if (settled.status === 'failed' && settled.failureReason === REFUNDED_BEFORE_CREDIT) {
+    if (settled.providerRef === p.paymentId) await refundRestOfClosed(ctx, payments, log, settled, p.paymentId);
+    return settled;
+  }
   if (settled.status === 'failed') {
     const forDeleted = settled.failureReason === ACCOUNT_DELETED_REASON;
     await refundOrAlert(ctx, payments, log, {
@@ -85,11 +120,66 @@ export async function creditDepositPayment(
       depositId: dep.id,
       code: forDeleted ? 'DEPOSIT_REFUND_FAILED' : 'DEPOSIT_SUCCEEDED_AFTER_FAILED',
       message: 'A payment succeeded for a deposit that will not be credited',
-      // Refunded before its credit: told once when it was closed; Whop's retries are quiet.
-      quietIfRefunded: forDeleted || settled.failureReason === REFUNDED_BEFORE_CREDIT,
+      // A deleted account's payment is refunded without a word; a refund that fails is not.
+      quietIfRefunded: forDeleted,
     });
   }
   return settled;
+}
+
+/**
+ * A payment refunded up to its deposit's amount, for a deposit that will not be credited: "in
+ * full" is measured against the deposit (the price before tax), the charge can be more, and what is
+ * left of it is the player's too. Whop is asked; anything left is refunded once (refundOrAlert), or
+ * ops hear. Nothing when only part of the deposit's amount is refunded: ops choose then.
+ * `refundedCents`: what the processor shows refunded, when the caller already knows.
+ */
+export async function refundRestOfClosed(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, dep: Pick<DepositRow, 'id' | 'amountCents'>, paymentId: string, refundedCents?: Cents | null): Promise<void> {
+  if (!payments.refundPayment) return;
+  const refunded = refundedCents ?? (payments.paymentRefundedCents ? await payments.paymentRefundedCents(paymentId) : null);
+  if (refunded === null || refunded < dep.amountCents) return;
+  await refundOrAlert(ctx, payments, log, {
+    paymentId,
+    depositId: dep.id,
+    code: 'DEPOSIT_REFUND_INCOMPLETE',
+    message: `Payment ${paymentId} was refunded ${formatUsd(refunded)} and its ${formatUsd(dep.amountCents)} deposit ${dep.id} is not credited to it. The rest of the charge (tax on top) is the player's too`,
+    quietIfRefunded: true,
+  });
+}
+
+const PROCESSOR_ACTOR = (name: string) => ({ type: 'system', name }) as const;
+
+export type RefundsBeforeCredit =
+  | { kind: 'none' }
+  /** Nothing of the deposit is left to credit. */
+  | { kind: 'full'; refundedCents: Cents }
+  /** Some of it is left: each refund that went through, with its id and amount. */
+  | { kind: 'partial'; refundedCents: Cents; refunds: Array<{ id: string; amountCents: Cents }> };
+
+/**
+ * What the processor shows refunded of a payment that is about to be credited to `dep`. Partial
+ * only when it is exact: every refund has an id and an amount and they add up to the refunded
+ * total. Anything else throws, in words ops can act on, and nothing is credited.
+ */
+export async function refundsBeforeCredit(payments: PaymentsProvider, dep: Pick<DepositRow, 'id' | 'amountCents'>, paymentId: string): Promise<RefundsBeforeCredit> {
+  if (!payments.paymentRefundedCents) return { kind: 'none' };
+  const refundedCents = await payments.paymentRefundedCents(paymentId);
+  if (refundedCents === null) throw new Error(`${payments.name} shows a refund on ${paymentId} without a readable amount: not credited until it does`);
+  if (refundedCents === 0n) return { kind: 'none' };
+  // The deposit is the price before tax, so a refund of the whole charge can be more than it.
+  if (refundedCents >= dep.amountCents) return { kind: 'full', refundedCents };
+  if (!payments.paymentRefunds) throw new Error(`${payments.name} shows ${formatUsd(refundedCents)} of ${paymentId} refunded and can't list its refunds: not credited`);
+  const listed = await payments.paymentRefunds(paymentId);
+  const refunds: Array<{ id: string; amountCents: Cents }> = [];
+  for (const r of listed) {
+    if (r.amountCents === null || r.amountCents <= 0n) throw new Error(`${payments.name} lists refund ${r.id} of ${paymentId} without an amount: not credited until it does`);
+    refunds.push({ id: r.id, amountCents: r.amountCents });
+  }
+  const sum = refunds.reduce((a, r) => a + r.amountCents, 0n);
+  if (new Set(refunds.map((r) => r.id)).size !== refunds.length || sum !== refundedCents) {
+    throw new Error(`${payments.name} shows ${formatUsd(refundedCents)} of ${paymentId} refunded but lists refunds for ${formatUsd(sum)}: not credited until they agree`);
+  }
+  return { kind: 'partial', refundedCents, refunds };
 }
 
 /** Never past CLEARING_MAX_MS from now, whatever the processor says: a bad date must not lock money for long. */

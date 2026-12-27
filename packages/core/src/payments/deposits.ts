@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { schema } from '@rip/db';
+import { schema, type Tx } from '@rip/db';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
@@ -48,11 +48,17 @@ export interface PaymentsProvider {
   /** Whether a captured payment still stands (not refunded). For telling whose refund a webhook reports. */
   paymentStanding?(providerRef: string, depositId: string): Promise<boolean>;
   /**
-   * True when the processor shows any of this payment given back (refunded). Asked before a payment
-   * is credited: a payment refunded before its credit landed (the webhook missed, ops refunded it,
-   * then the processor retried the old "paid" event) must not be credited as well.
+   * How much of this payment the processor shows given back, in cents (0: none of it). Null when
+   * it shows a refund it can't size. Asked before a payment is credited: one refunded in full before
+   * its credit landed (the webhook missed, ops refunded it, then the processor retried the old
+   * "paid" event) must not be credited as well, and one refunded in part is credited the rest.
    */
-  paymentRefunded?(providerRef: string): Promise<boolean>;
+  paymentRefundedCents?(providerRef: string): Promise<Cents | null>;
+  /**
+   * Every refund that went through on this payment, by the processor's own records, each with the
+   * id its webhook and `reversals` report it under. Throws when it can't read them all.
+   */
+  paymentRefunds?(providerRef: string): Promise<PaymentRefund[]>;
   /**
    * A wallet sheet in the app (Apple Pay): price the deposit with any sales tax for the payer's
    * address, so the sheet shows exactly what is charged.
@@ -88,6 +94,14 @@ export interface PaymentsProvider {
   reversals?(since: Date): Promise<PaymentReversal[]>;
 }
 
+/** One refund the processor made on a payment. */
+export interface PaymentRefund {
+  /** The processor's id for the refund: what the deposit's reversal is keyed by. */
+  id: string;
+  /** How much came back (null: the processor didn't say). */
+  amountCents: Cents | null;
+}
+
 /** A refund or a chargeback the processor made on one of our payments. */
 export interface PaymentReversal {
   kind: 'refund' | 'dispute';
@@ -112,6 +126,8 @@ export interface PaidPayment {
   settlesAt?: Date | null;
   /** Some or all of it has been given back. */
   refunded: boolean;
+  /** How much of it has been given back (0: none). Null when the processor shows a refund it can't size. */
+  refundedCents: Cents | null;
 }
 
 /** A refund or void sent to the processor. */
@@ -231,38 +247,41 @@ async function getDeposit(ctx: CoreContext, id: string): Promise<DepositRow> {
  * `clearsAt`: until then the money can be played but not withdrawn (the processor can still pull it back).
  */
 export async function settleDeposit(ctx: CoreContext, depositId: string, opts: { clearsAt?: Date | null } = {}): Promise<DepositRow> {
-  return inTransaction(ctx.db, async (tx) => {
-    const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
-    if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
-    await lockUserCash(tx, peek.userId);
-    const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
-    if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
-    if (dep.status === 'succeeded') return dep;
-    if (dep.status === 'failed') throw new DomainError('INVALID_STATE', 'Deposit already failed');
-    // Money that lands after the account was deleted would be credited to nobody. Close the
-    // deposit uncredited; the caller refunds it.
-    const [owner] = await tx.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, dep.userId));
-    if (owner?.deletedAt) {
-      const [closed] = await tx
-        .update(schema.deposits)
-        .set({ status: 'failed', failureReason: ACCOUNT_DELETED_REASON, updatedAt: ctx.now() })
-        .where(eq(schema.deposits.id, dep.id))
-        .returning();
-      return closed!;
-    }
-    const posted = await postDepositSettled(tx, { depositId: dep.id, userId: dep.userId, amount: dep.amountCents, provider: dep.provider });
-    // Deposited money has to be played before it can be withdrawn (see users.unplayedDepositCents).
-    await tx
-      .update(schema.users)
-      .set({ unplayedDepositCents: sql`${schema.users.unplayedDepositCents} + ${dep.amountCents}` })
-      .where(eq(schema.users.id, dep.userId));
-    const [updated] = await tx
+  return inTransaction(ctx.db, (tx) => settleDepositTx(tx, ctx.now(), depositId, opts));
+}
+
+/** settleDeposit inside a transaction the caller owns (reversals.ts credits and takes back in one). */
+export async function settleDepositTx(tx: Tx, now: Date, depositId: string, opts: { clearsAt?: Date | null } = {}): Promise<DepositRow> {
+  const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
+  if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
+  await lockUserCash(tx, peek.userId);
+  const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
+  if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
+  if (dep.status === 'succeeded') return dep;
+  if (dep.status === 'failed') throw new DomainError('INVALID_STATE', 'Deposit already failed');
+  // Money that lands after the account was deleted would be credited to nobody. Close the
+  // deposit uncredited; the caller refunds it.
+  const [owner] = await tx.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, dep.userId));
+  if (owner?.deletedAt) {
+    const [closed] = await tx
       .update(schema.deposits)
-      .set({ status: 'succeeded', ledgerTransactionId: posted.transactionId, clearsAt: opts.clearsAt ?? null, updatedAt: ctx.now() })
+      .set({ status: 'failed', failureReason: ACCOUNT_DELETED_REASON, updatedAt: now })
       .where(eq(schema.deposits.id, dep.id))
       .returning();
-    return updated!;
-  });
+    return closed!;
+  }
+  const posted = await postDepositSettled(tx, { depositId: dep.id, userId: dep.userId, amount: dep.amountCents, provider: dep.provider });
+  // Deposited money has to be played before it can be withdrawn (see users.unplayedDepositCents).
+  await tx
+    .update(schema.users)
+    .set({ unplayedDepositCents: sql`${schema.users.unplayedDepositCents} + ${dep.amountCents}` })
+    .where(eq(schema.users.id, dep.userId));
+  const [updated] = await tx
+    .update(schema.deposits)
+    .set({ status: 'succeeded', ledgerTransactionId: posted.transactionId, clearsAt: opts.clearsAt ?? null, updatedAt: now })
+    .where(eq(schema.deposits.id, dep.id))
+    .returning();
+  return updated!;
 }
 
 /**

@@ -66,7 +66,7 @@ const DevLogin = {
     const email = 'demo@rip.local';
     const start = await api.startEmailAuth(email, 'wildcard-demo');
     if (!start.devCode) throw new Error('Dev login needs the local API with console email.');
-    return (await api.verifyEmailAuth(email, start.devCode)).user;
+    return (await api.verifyEmailAuth(email, start.devCode, 'wildcard-demo')).user;
   },
 };
 
@@ -298,7 +298,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
     if (workingRef.current || value.length !== 6) return;
     begin('email');
     try {
-      const res = await api.verifyEmailAuth(normalizedEmail, value);
+      const res = await api.verifyEmailAuth(normalizedEmail, value, password);
       await signedIn(res.user);
     } catch (e) {
       fail(e);

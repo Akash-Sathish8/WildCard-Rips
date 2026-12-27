@@ -103,9 +103,6 @@ const IdParams = z.object({ id: Uuid });
  * session alone can't wipe balance and collection, or redirect bottles).
  */
 export const REAUTH_WINDOW_MS = 10 * 60_000;
-/** Password checks (argon2) per email per 15 minutes, from any IP. */
-const PASSWORD_CHECKS_PER_EMAIL = 20;
-
 /**
  * Whether an action guarded by assertRecentSignIn should ask for a fresh sign-in before the
  * player starts typing: the window has passed, or ends within `margin` (time to fill a form).
@@ -263,16 +260,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const resetStartPerIp = ipLimit('reset-start');
   const resetFinishPerIp = ipLimit('reset-finish');
   const socialPerIp = ipLimit('social');
-  // Password checks for one email from many IPs: a cap on the email alone.
-  const passwordLimiter = app.createRateLimit({
-    max: PASSWORD_CHECKS_PER_EMAIL,
-    timeWindow: '15 minutes',
-    keyGenerator: (req) => `password|${normalizeEmail((req.body as { email: string }).email)}`,
-  });
-  const passwordChecksPerEmail = async (req: FastifyRequest) => {
-    const result = await passwordLimiter(req);
-    if (!result.isAllowed && result.isExceeded) throw new DomainError('RATE_LIMITED', 'Too many tries. Try again in a few minutes.');
-  };
   // Payout quotes and bank saves call Whop: a cap per signed-in user.
   const payoutLimiter = app.createRateLimit({ max: 30, timeWindow: '15 minutes', keyGenerator: (req) => `payout|${req.user?.id ?? limitIp(req)}` });
   const payoutPerUser = async (req: FastifyRequest) => {
@@ -360,7 +347,10 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     {
       // `email` is an email address, or a demo account's login name (src/demo.ts).
       schema: { body: z.object({ email: z.string().trim().min(1).max(254), password: z.string().min(1).max(PASSWORD_MAX) }) },
-      // Password guesses: 10 per address per IP per 15 minutes (@fastify/rate-limit).
+      // Password checks (argon2): 10 per address per IP per 15 minutes (@fastify/rate-limit), and
+      // `startPerIp` across addresses. Nothing here is keyed on the email alone: anyone can type
+      // an email, so such a cap would let a stranger lock its owner out. A stranger's guesses are
+      // bounded where they could pay off, by the codes a wrong password can have sent (auth.ts).
       config: {
         rateLimit: {
           max: 10,
@@ -372,7 +362,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     },
     async (req, reply) => {
       await startPerIp(req);
-      await passwordChecksPerEmail(req);
       if (!req.body.email.includes('@')) {
         // A demo login signs in here and now: no code, no onboarding.
         const demo = await signInDemo(ctx, req.body.email, req.body.password, sessionMeta(req));
@@ -385,29 +374,45 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       // App Review's account gets its fixed code and no email; the password check is the same.
       const review = deps.reviewAccount;
       const fixedCode = review && normalizeEmail(req.body.email) === normalizeEmail(review.email) ? review.code : undefined;
-      const { email, code, codeId, outcome } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
+      const { email, issued, quiet } = await startEmailLogin(ctx.db, deps.sessionSecret, req.body.email, req.body.password, ctx.now(), {
         fixedCode,
         policy: signup,
       });
       // The same answer whatever the email: whether it has an account, needs an invite, or the
       // password was right is for its inbox (and the verify step) to know.
-      if (!fixedCode) {
-        if (outcome === 'code') await sendOrWithdrawCode(ctx.db, codeId, () => deps.email.sendLoginCode(email, code));
-        else await deps.email.sendNotice?.(email, { kind: 'invite_only' });
+      if (issued && !fixedCode) {
+        const { code, codeId, outcome } = issued;
+        const send = async () => {
+          if (outcome === 'code') await sendOrWithdrawCode(ctx.db, codeId, () => deps.email.sendLoginCode(email, code));
+          else await deps.email.sendNotice?.(email, { kind: 'invite_only' });
+        };
+        if (!quiet) await send();
+        else {
+          // Some starts for this email are being dropped by now, so none may wait on its email.
+          void send().catch((err: unknown) => {
+            req.log.error({ err }, 'sign-in email failed');
+            if ((err as { code?: string }).code === 'EMAIL_UNAVAILABLE') hooks.emailDown(err, '/auth/email/start');
+          });
+        }
       }
-      return deps.exposeDevCodes && outcome === 'code' ? { ok: true, devCode: code } : { ok: true };
+      return deps.exposeDevCodes && issued?.outcome === 'code' ? { ok: true, devCode: issued.code } : { ok: true };
     },
   );
 
   app.post(
     '/auth/email/verify',
-    { schema: { body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/) }) } },
+    {
+      // `password`: the one typed with the code's request. Apps from before it was sent leave it out.
+      schema: {
+        body: z.object({ email: z.string().email().max(254), code: z.string().regex(/^\d{6}$/), password: z.string().min(1).max(PASSWORD_MAX).optional() }),
+      },
+    },
     async (req, reply) => {
       await verifyPerIp(req);
       const { token, user } = await verifyEmailLogin(
         ctx,
         deps.sessionSecret,
-        { email: req.body.email, code: req.body.code, ...sessionMeta(req) },
+        { email: req.body.email, code: req.body.code, password: req.body.password, ...sessionMeta(req) },
         signup,
       );
       return issueSession(req, reply, token, user);
@@ -422,7 +427,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     // later (the send queue, Resend) or with "couldn't send", and that says it has an account.
     // A send that fails is logged, ops hear, and an unsent code doesn't count toward the five.
     const send =
-      reset.outcome === 'code'
+      reset?.outcome === 'code'
         ? () => sendOrWithdrawCode(ctx.db, reset.codeId, async () => deps.email.sendPasswordResetCode?.(reset.email, reset.code))
         : null;
     if (send) {
@@ -431,7 +436,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         hooks.emailDown(err, '/auth/password/reset/start');
       });
     }
-    return deps.exposeDevCodes && reset.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
+    return deps.exposeDevCodes && reset?.outcome === 'code' ? { ok: true, devCode: reset.code } : { ok: true };
   });
 
   app.post(
@@ -689,10 +694,22 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // Catalog
   // -------------------------------------------------------------------------
 
-  // Each category's manifest (noun, shelves, art kind): everything the apps need to show it.
-  app.get('/categories', async (req) => ({ categories: await listCategories(ctx, deps.geo.regionFor(req), req.user?.id ?? null) }));
+  /**
+   * The edge (deploy/src/edge-cache.ts) stores and shares a catalog answer only if it says `public`.
+   * Said only for a request that carried nothing that could sign it in: no session, no Authorization
+   * header and no cookie at all. Everything else keeps the default no-store (app.ts).
+   */
+  const sharedByEveryone = <T>(req: FastifyRequest, reply: FastifyReply, body: T): T => {
+    if (!req.user && req.headers.authorization === undefined && req.headers.cookie === undefined) reply.header('cache-control', 'public, max-age=0');
+    return body;
+  };
 
-  app.get('/packs', { schema: { querystring: z.object({ category: z.string().max(32).optional() }) } }, async (req) => {
+  // Each category's manifest (noun, shelves, art kind): everything the apps need to show it.
+  app.get('/categories', async (req, reply) =>
+    sharedByEveryone(req, reply, { categories: await listCategories(ctx, deps.geo.regionFor(req), req.user?.id ?? null) }),
+  );
+
+  app.get('/packs', { schema: { querystring: z.object({ category: z.string().max(32).optional() }) } }, async (req, reply) => {
     const region = deps.geo.regionFor(req);
     const userId = req.user?.id ?? null;
     const [packs, categories, features] = await Promise.all([
@@ -701,11 +718,11 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       viewerFeatures(ctx, region, userId),
     ]);
     // The manifests ride along so the Packs screen builds its shelves from one request.
-    return { packs, categories, features };
+    return sharedByEveryone(req, reply, { packs, categories, features });
   });
 
-  app.get('/packs/:id', { schema: { params: IdParams } }, async (req) =>
-    getPackDetail(ctx, req.params.id, req.user?.id ?? null, { region: deps.geo.regionFor(req) }),
+  app.get('/packs/:id', { schema: { params: IdParams } }, async (req, reply) =>
+    sharedByEveryone(req, reply, await getPackDetail(ctx, req.params.id, req.user?.id ?? null, { region: deps.geo.regionFor(req) })),
   );
 
   /** Purchase refusals that mean the player's copy of the pack is out of date. */
@@ -896,7 +913,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     standardOnly(req.body.speed);
     // A destination that just replaced another waits 48 hours (an account taken over can't swap in a
     // bank and cash out before the player reads the email about it). Read after the destination, and
-    // from the database, not the session's copy: a change writes its time before the destination.
+    // from the database, not the session's copy: a change writes its time with the destination.
     const [changed] = await ctx.db.select({ at: schema.users.payoutChangedAt }).from(schema.users).where(eq(schema.users.id, user.id));
     const readyAt = account ? payoutReadyAt(changed?.at ?? null) : null;
     if (readyAt) {
@@ -1015,27 +1032,6 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       ?.catch((err: unknown) => noticeNotSent(req, user.id, 'payout_destination_changed', err));
     return at;
   };
-  /**
-   * Save a new destination. A replaced one's change time is written before the new destination, not
-   * after: a withdrawal reads the destination, then the change time, so one that sees the new
-   * destination always sees its wait too (the other order let a withdrawal in between pay the new
-   * one at once). If saving fails, the old change time is put back.
-   */
-  const changeDestination = async <T,>(user: UserRow, before: PayoutAccount | null, save: () => Promise<T>): Promise<{ account: T; changedAt: Date | null }> => {
-    const changedAt = before ? ctx.now() : null;
-    if (changedAt) await ctx.db.update(schema.users).set({ payoutChangedAt: changedAt }).where(eq(schema.users.id, user.id));
-    try {
-      return { account: await save(), changedAt };
-    } catch (err) {
-      if (changedAt) {
-        await ctx.db
-          .update(schema.users)
-          .set({ payoutChangedAt: user.payoutChangedAt ?? null })
-          .where(and(eq(schema.users.id, user.id), eq(schema.users.payoutChangedAt, changedAt)));
-      }
-      throw err;
-    }
-  };
   const recordNewDestination = async (req: FastifyRequest, user: UserRow, before: PayoutAccount | null, account: PayoutAccount, changedAt: Date | null): Promise<Date | null> => {
     await writeAudit(ctx.db, {
       actor: { type: 'user', userId: user.id },
@@ -1057,7 +1053,9 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   app.put('/me/payout-account/plaid', { schema: { body: z.object({ publicToken: z.string().trim().regex(/^public-[A-Za-z0-9-]{8,200}$/, 'Link your bank again') }) } }, async (req) => {
     const { user, own, source } = await ownMethodsFor(req);
     const before = await payouts.payoutAccount(user.id);
-    const { account, changedAt } = await changeDestination(user, before, () => own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken }));
+    // Whether it replaced one (and so waits) is decided as it is saved, not from `before`: two saves
+    // at once can both read "none yet".
+    const { account, changedAt } = await own.savePlaid({ userId: user.id, source, publicToken: req.body.publicToken });
     await recordNewDestination(req, user, before, account, changedAt);
     return { account: accountDto(account, changedAt) };
   });
@@ -1092,7 +1090,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       const before = await payouts.payoutAccount(user.id);
       const firstName = user.legalFirstName;
       const lastName = user.legalLastName;
-      const { account, changedAt } = await changeDestination(user, before, () => payouts.saveBank!({
+      const { account, changedAt } = await payouts.saveBank!({
         userId: user.id,
         bank: req.body,
         recipient: {
@@ -1101,7 +1099,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
           email: user.email,
           address: { line1: address.line1, city: address.city, region: address.region, postalCode: address.postalCode, country: address.country },
         },
-      }));
+      });
       await writeAudit(ctx.db, {
         actor: { type: 'user', userId: user.id },
         action: 'payout_account.changed',

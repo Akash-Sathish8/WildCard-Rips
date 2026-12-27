@@ -53,8 +53,20 @@ final class AppModel {
         return true
     }
 
-    init(api: APIClient) {
+    private let flights: DepositInFlightStore
+    private let now: () -> Date
+    private let pause: (Duration) async -> Void
+
+    init(
+        api: APIClient,
+        defaults: UserDefaults = .standard,
+        now: @escaping () -> Date = { Date() },
+        pause: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    ) {
         self.api = api
+        self.flights = DepositInFlightStore(defaults: defaults)
+        self.now = now
+        self.pause = pause
     }
 
     static func makeDefault() -> AppModel {
@@ -98,6 +110,7 @@ final class AppModel {
     func sessionExpired() {
         guard phase == .signedIn || phase == .onboarding || phase == .unreachable else { return }
         user = nil
+        restoreDepositsInFlight()
         balance = .zero
         categories = []
         phase = .signedOut
@@ -107,6 +120,7 @@ final class AppModel {
     func didBecomeActive() async {
         guard phase == .signedIn || phase == .onboarding else { return }
         await refresh()
+        await checkDepositsInFlight()
     }
 
     /// True when the in-memory API is in use (Debug QA); sign-in providers return canned credentials.
@@ -130,6 +144,7 @@ final class AppModel {
             user = me.user
             balance = me.balanceCents
             fairness = me.fairness
+            restoreDepositsInFlight()
             phase = Self.phase(for: me.user)
         } catch APIError.unauthenticated {
             phase = .signedOut
@@ -140,6 +155,7 @@ final class AppModel {
 
     func didSignIn(_ user: User) async {
         self.user = user
+        restoreDepositsInFlight()
         // Categories are per person now (a hidden category is on for testers and admins).
         async let manifests: Void = loadCategories(force: true)
         await refresh()
@@ -164,6 +180,7 @@ final class AppModel {
             AppleAccount.forget()
         }
         user = nil
+        restoreDepositsInFlight()
         balance = .zero
         phase = .signedOut
     }
@@ -176,7 +193,9 @@ final class AppModel {
             await GoogleSignInFlow.disconnect()
             AppleAccount.forget()
         }
+        if let user { flights.clear(user.id) }
         user = nil
+        restoreDepositsInFlight()
         balance = .zero
         phase = .signedOut
     }
@@ -195,13 +214,96 @@ final class AppModel {
         self.balance = balance
     }
 
-    /// A card payment went through but the server hadn't credited it when the sheet gave up
-    /// waiting. Keep checking for a couple of minutes so the balance updates on its own.
+    /// Deposits that are paid, or may be, and not credited yet. While there is one, no other payment starts.
+    /// More than one only when a checkout already open was paid while another deposit was held.
+    private(set) var depositsInFlight: [DepositInFlight] = []
+    var depositInFlight: DepositInFlight? { depositsInFlight.first }
+
+    /// Hold a deposit as in flight, saved before anything else happens: from here on it may be charged,
+    /// whatever becomes of the app. Watched until the server says how it ended. False: another deposit is
+    /// held, so this one must not be charged. One that's `paid` already is held as well.
+    @discardableResult
+    func holdDeposit(_ id: String, paid: Bool = false) -> Bool {
+        if depositsInFlight.contains(where: { $0.depositId == id }) { return true }
+        guard paid || depositsInFlight.isEmpty else { return false }
+        depositsInFlight.append(DepositInFlight(depositId: id, since: now()))
+        saveDepositsInFlight()
+        watchDepositsInFlight()
+        return true
+    }
+
+    /// It's credited, or it was certainly never charged.
+    func releaseDeposit(_ id: String) {
+        guard depositsInFlight.contains(where: { $0.depositId == id }) else { return }
+        depositsInFlight.removeAll { $0.depositId == id }
+        saveDepositsInFlight()
+        if depositsInFlight.isEmpty { flightWatch?.cancel() }
+    }
+
+    private func saveDepositsInFlight() {
+        if let user { flights.write(depositsInFlight, for: user.id) }
+    }
+
+    /// The signed-in account's deposits in flight, as saved on this phone. Signed out: none.
+    private func restoreDepositsInFlight() {
+        var saved = user.map { flights.read($0.id) } ?? []
+        // A clock set back since must not hold them any longer.
+        for i in saved.indices { saved[i].since = min(saved[i].since, now()) }
+        guard saved.map(\.depositId) != depositsInFlight.map(\.depositId) else { return }
+        depositsInFlight = saved
+        flightWatch?.cancel()
+        if !saved.isEmpty { watchDepositsInFlight() }
+    }
+
+    private func watchDepositsInFlight() {
+        flightWatch?.cancel()
+        flightWatch = Task { [weak self] in
+            var checks = 0
+            while !Task.isCancelled {
+                // Every 3 s for a couple of minutes, then every 15 s.
+                await self?.pause(.seconds(checks < 40 ? 3 : 15))
+                guard let self, !Task.isCancelled else { return }
+                await self.checkDepositsInFlight()
+                checks += 1
+            }
+        }
+    }
+
+    /// Ask the server how the deposits in flight ended. No answer (offline) changes nothing.
+    func checkDepositsInFlight() async {
+        for deposit in depositsInFlight { await check(deposit.depositId) }
+    }
+
+    private func check(_ id: String) async {
+        var res: DepositStatusResponse?
+        do {
+            res = try await api.depositStatus(id: id)
+        } catch let error as APIError where error.code == "NOT_FOUND" {
+            // Not one of this server's deposits: nothing will ever settle it, so only time releases it.
+        } catch {
+            return
+        }
+        guard let held = depositsInFlight.first(where: { $0.depositId == id }) else { return }
+        switch res?.deposit.status {
+        case "succeeded":
+            releaseDeposit(id)
+            if let res { apply(balance: res.balanceCents) }
+        case "failed":
+            releaseDeposit(id)
+        default:
+            if now().timeIntervalSince(held.since) >= DepositInFlight.releaseAfter { releaseDeposit(id) }
+        }
+    }
+
+    private var flightWatch: Task<Void, Never>?
+
+    /// A checkout was closed, maybe after paying. Keep checking for a couple of minutes so the balance
+    /// updates on its own.
     func watchDeposit(_ id: String) {
         depositWatch?.cancel()
         depositWatch = Task { [weak self] in
             for _ in 0..<40 {
-                try? await Task.sleep(for: .seconds(3))
+                await self?.pause(.seconds(3))
                 guard let self, !Task.isCancelled else { return }
                 guard let res = try? await self.api.depositStatus(id: id) else { continue }
                 if res.deposit.status == "succeeded" { self.apply(balance: res.balanceCents); return }

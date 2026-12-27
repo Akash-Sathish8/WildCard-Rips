@@ -26,6 +26,18 @@ export interface VerifiedIdentity {
    * Services ID. Apple's token endpoints need the same client id for that sign-in's code.
    */
   clientId?: string;
+  /**
+   * The one ID token this identity was read from. A token signs in once: the sign-in records
+   * `tokenHash` and refuses a token it has seen, so a captured token can't be sent again.
+   */
+  assertion: IdentityAssertion;
+}
+
+export interface IdentityAssertion {
+  /** sha256 (hex) of the token's signed part, the same however its signature is encoded. */
+  tokenHash: string;
+  /** The token's own expiry (`exp`). No verifier accepts it after this, so the record can go then. */
+  expiresAt: Date;
 }
 
 /** What Apple tells our server about a Sign in with Apple account, outside of any sign-in. */
@@ -83,6 +95,14 @@ async function verify(token: string, keys: JWTVerifyGetKey, issuer: string | str
   }
 }
 
+/** What marks this token as used. A token with no expiry could never be forgotten, so it is refused. */
+function assertionOf(token: string, p: JWTPayload): IdentityAssertion {
+  if (typeof p.exp !== 'number' || !Number.isFinite(p.exp)) throw rejected();
+  // The signature covers exactly `header.payload`; its own base64url has spare bits, so it is left out.
+  const signed = token.slice(0, token.lastIndexOf('.'));
+  return { tokenHash: createHash('sha256').update(signed).digest('hex'), expiresAt: new Date(p.exp * 1000) };
+}
+
 /** The token must carry the sha256 of the nonce the app made for this sign-in (replay protection). */
 function checkNonce(p: JWTPayload, rawNonce: string): void {
   const expected = createHash('sha256').update(rawNonce).digest('hex');
@@ -114,6 +134,7 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
         givenName: null,
         familyName: null,
         clientId: aud,
+        assertion: assertionOf(identityToken, p),
       };
     },
 
@@ -149,6 +170,7 @@ export function jwtIdentityVerifier(opts: JwtIdentityOptions): IdentityVerifier 
         emailAuthoritative: (email?.endsWith('@gmail.com') ?? false) || str(p.hd) !== null,
         givenName: str(p.given_name),
         familyName: str(p.family_name),
+        assertion: assertionOf(idToken, p),
       };
     },
   };

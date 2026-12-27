@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
@@ -95,8 +95,10 @@ const testPayouts: PayoutsProvider = {
     return b ? { token: `potk_${userId.slice(0, 8)}`, label: `Test Bank ••${b.bank.accountNumber.slice(-4)}` } : null;
   },
   async saveBank({ userId, bank, recipient }) {
+    const changedAt = banks.has(userId) ? new Date() : null;
+    if (changedAt) await handle.db.update(schema.users).set({ payoutChangedAt: changedAt }).where(eq(schema.users.id, userId));
     banks.set(userId, { bank, holder: `${recipient.firstName} ${recipient.lastName}` });
-    return (await this.payoutAccount(userId))!;
+    return { account: (await this.payoutAccount(userId))!, changedAt };
   },
   async quote({ amount }) {
     return { amountCents: amount, feeCents: 250n, receiveCents: amount - 250n };
@@ -1042,8 +1044,21 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
   /** Earlier tests' sent withdrawals, out of the way: arrived long ago, so the watch leaves them be. */
   const settleEarlierPayouts = async () => {
     await resetPayoutWatch(handle.db);
-    await handle.db.update(schema.withdrawals).set({ payoutArrivedAt: new Date(0) }).where(and(eq(schema.withdrawals.status, 'paid'), isNull(schema.withdrawals.payoutArrivedAt)));
+    await handle.db.delete(schema.alertReminders).where(like(schema.alertReminders.key, 'withdrawal_payout_unread:%'));
+    // Not asked about again ("untracked", as one paid by hand): arrived payouts are watched whatever their age.
+    await handle.db.update(schema.withdrawals).set({ payoutArrivedAt: new Date(0), payoutStatus: 'untracked' }).where(eq(schema.withdrawals.status, 'paid'));
   };
+  const DAY = 24 * 60 * 60_000;
+  /** A sent withdrawal Whop finished `days` ago, last asked about `checkedDays` ago. */
+  const arrivedLongAgo = async (payouts: ReturnType<typeof whopPayouts>, days: number, checkedDays: number) => {
+    const w = await waitingWithdrawal();
+    await retryWithdrawalPayouts({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + 60_000) }, payouts, { info() {}, error() {}, warn() {} } as never);
+    const payout = payoutFor(w.id);
+    payout.status = 'completed';
+    await handle.db.update(schema.withdrawals).set({ payoutStatus: 'completed', payoutArrivedAt: new Date(Date.now() - days * DAY), payoutCheckedAt: new Date(Date.now() - checkedDays * DAY) }).where(eq(schema.withdrawals.id, w.id));
+    return { ...w, payout };
+  };
+  const reversed = { status: 'reversed', failure: { code: 'account_closed', message: 'Account closed' } };
   const rowOf = async (id: string) => (await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, id)))[0]!;
   const balanceOf = async (token: string) => BigInt((await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().balanceCents);
   const walletWithdrawal = async (token: string, id: string) => (await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) })).json().withdrawals.find((w: { id: string }) => w.id === id);
@@ -1221,6 +1236,184 @@ describe("Withdrawals with Whop's ID check, end to end", () => {
     expect(await retryWithdrawalPayouts(at(1), payouts, quiet)).toBe(0);
     expect((await rowOf(c.id)).status).toBe('requested');
     expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('a payout the bank sends back more than 7 days after it arrived, with no webhook: the tick finds it and the money returns once', async () => {
+    await settleEarlierPayouts();
+    const alerts: { code: string; severity: string }[] = [];
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const a = await arrivedLongAgo(payouts, 9, 2);
+    const old = await arrivedLongAgo(payouts, 200, 8); // past the daily watch: weekly
+    const fresh = await arrivedLongAgo(payouts, 200, 2); // asked two days ago: not yet
+    const before = await balanceOf(a.token);
+    const beforeOld = await balanceOf(old.token);
+    alerts.length = 0;
+
+    // Still completed at Whop: asked, nothing changes.
+    expect(await watchSentPayouts(at(1), payouts, quiet)).toMatchObject({ asked: 2, bounced: 0, failed: 0 });
+    expect(await rowOf(a.id)).toMatchObject({ status: 'paid', payoutStatus: expect.stringMatching(/^completed/) });
+    // Asked a moment ago: not again for a day.
+    expect((await watchSentPayouts(at(60), payouts, quiet)).asked).toBe(0);
+
+    // The bank sends all three back. No webhook reaches us.
+    for (const w of [a, old, fresh]) Object.assign(w.payout, reversed);
+    // A status nobody can act on yet (Whop unreadable): nothing is put back.
+    const unreadable = { ...payouts, payoutState: async () => { throw new Error('Whop error 503'); } };
+    expect(await watchSentPayouts(at(DAY / 60_000 + 5), unreadable, quiet)).toMatchObject({ asked: 0, bounced: 0, failed: 1 });
+    expect(await rowOf(a.id)).toMatchObject({ status: 'paid', payoutStatus: expect.stringMatching(/^completed/) });
+    expect(await balanceOf(a.token)).toBe(before);
+
+    // Readable again: two ticks at once (two containers) and a third after put it back once.
+    const t = DAY / 60_000 + 30;
+    const both = await Promise.all([watchSentPayouts(at(t), payouts, quiet), watchSentPayouts(at(t), payouts, quiet)]);
+    expect(both[0].failed + both[1].failed).toBe(0);
+    expect(both[0].bounced + both[1].bounced).toBe(1);
+    await watchSentPayouts(at(t + 30), payouts, quiet, { all: true });
+    expect(await rowOf(a.id)).toMatchObject({ status: 'returned', payoutStatus: expect.stringMatching(/^reversed/) });
+    expect(await balanceOf(a.token)).toBe(before + 1000n);
+    // { all: true } (ops wd:check) reached the other two as well; each once.
+    expect(await balanceOf(old.token)).toBe(beforeOld + 1000n);
+    expect((await rowOf(fresh.id)).status).toBe('returned');
+    expect(alerts.filter((x) => x.code === 'WITHDRAWAL_RETURNED')).toHaveLength(3);
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('a late return on a payout past 90 days is found within a week, and one for a deleted account goes to revenue, not to the player', async () => {
+    await settleEarlierPayouts();
+    const alerts: { code: string; severity: string }[] = [];
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: (a: { code: string; severity: string }) => void alerts.push(a) }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const old = await arrivedLongAgo(payouts, 200, 6);
+    const gone = await arrivedLongAgo(payouts, 30, 2);
+    const cash = async (userId: string) => (await handle.db.select({ b: schema.ledgerAccounts.balance }).from(schema.ledgerAccounts).where(and(eq(schema.ledgerAccounts.userId, userId), eq(schema.ledgerAccounts.kind, 'user_cash'))))[0]!.b;
+    const goneBefore = await cash(gone.userId);
+    await handle.db.update(schema.users).set({ deletedAt: new Date() }).where(eq(schema.users.id, gone.userId));
+    const before = await balanceOf(old.token);
+    for (const w of [old, gone]) Object.assign(w.payout, reversed);
+    alerts.length = 0;
+
+    // Asked six days ago: the weekly one is not due yet; the deleted account's (daily) is.
+    expect(await watchSentPayouts(at(1), payouts, quiet)).toMatchObject({ asked: 1, bounced: 1 });
+    expect((await rowOf(gone.id)).status).toBe('returned');
+    expect(await cash(gone.userId)).toBe(goneBefore);
+    expect(alerts.map((x) => `${x.severity} ${x.code}`)).toEqual(['critical WITHDRAWAL_RETURNED_TO_REVENUE']);
+    expect(await balanceOf(old.token)).toBe(before);
+
+    expect(await watchSentPayouts(at((1.1 * DAY) / 60_000), payouts, quiet)).toMatchObject({ asked: 1, bounced: 1 });
+    expect(await balanceOf(old.token)).toBe(before + 1000n);
+    // Again, and from ops: nothing more moves.
+    await watchSentPayouts(at((9 * DAY) / 60_000), payouts, quiet, { all: true });
+    expect(await balanceOf(old.token)).toBe(before + 1000n);
+    expect(await cash(gone.userId)).toBe(goneBefore);
+    expect(alerts).toHaveLength(2);
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('long-arrived payouts take a bounded share of each tick, and ones Whop can\'t answer for never hold up the rest', async () => {
+    await settleEarlierPayouts();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    // 27 that arrived weeks ago; the 25 asked longest ago can't be read at Whop.
+    const all: Awaited<ReturnType<typeof arrivedLongAgo>>[] = [];
+    for (let i = 0; i < 27; i++) all.push(await arrivedLongAgo(payouts, 20, 5 - i / 100));
+    const stuck = new Set(all.slice(0, 25).map((w) => w.payout.id));
+    const last = all[26]!;
+    const before = await balanceOf(last.token);
+    Object.assign(last.payout, reversed);
+    // One on its way keeps its place whatever the backlog.
+    const onItsWay = await waitingWithdrawal();
+    await retryWithdrawalPayouts(at(1), payouts, quiet);
+    const asked: string[] = [];
+    const flaky = { ...payouts, payoutState: async (ref: string) => { asked.push(ref); if (stuck.has(ref)) throw new Error('Whop error 500'); return payouts.payoutState!(ref); } };
+
+    // Tick 1: the on-its-way one and 25 of the long-arrived, no more.
+    expect(await watchSentPayouts(at(6), flaky, quiet)).toMatchObject({ asked: 1, failed: 25, bounced: 0 });
+    expect(asked).toHaveLength(26);
+    expect(asked).toContain(payoutFor(onItsWay.id).id);
+    // Tick 2: the 25 that failed wait their turn; the two behind them are asked (with the one on its way), and the return is found.
+    asked.length = 0;
+    expect(await watchSentPayouts(at(11), flaky, quiet)).toMatchObject({ asked: 3, failed: 0, bounced: 1 });
+    expect(asked.sort()).toEqual([all[25]!.payout.id, last.payout.id, payoutFor(onItsWay.id).id].sort());
+    expect(await balanceOf(last.token)).toBe(before + 1000n);
+    // Tick 3: nothing due.
+    asked.length = 0;
+    await watchSentPayouts(at(13), flaky, quiet);
+    expect(asked.filter((ref) => ref !== payoutFor(onItsWay.id).id)).toEqual([]);
+    // Later the 25 are tried again; readable now, each is asked once and none again that day.
+    stuck.clear();
+    asked.length = 0;
+    expect(await watchSentPayouts(at(30), flaky, quiet)).toMatchObject({ failed: 0 });
+    await watchSentPayouts(at(35), flaky, quiet);
+    const late = asked.filter((ref) => ref !== payoutFor(onItsWay.id).id);
+    expect(late).toHaveLength(25);
+    expect(new Set(late).size).toBe(25);
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('25 returns that can\'t be settled (the database fails) wait their turn, and the returns behind them are still found', async () => {
+    await settleEarlierPayouts();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    // 27 that arrived weeks ago; the 25 asked longest ago were sent back, and so was the last.
+    const all: Awaited<ReturnType<typeof arrivedLongAgo>>[] = [];
+    for (let i = 0; i < 27; i++) all.push(await arrivedLongAgo(payouts, 20, 5 - i / 100));
+    const first = all.slice(0, 25);
+    const last = all[26]!;
+    for (const w of [...first, last]) Object.assign(w.payout, reversed);
+    const balances = await Promise.all([...first, last].map((w) => balanceOf(w.token)));
+    const asked: string[] = [];
+    const listening = { ...payouts, payoutState: async (ref: string) => { asked.push(ref); return payouts.payoutState!(ref); } };
+    let failing = true;
+    const brokenDb = new Proxy(ctx.db, {
+      get(target, prop, receiver) {
+        if (failing && prop === 'transaction') return () => Promise.reject(new Error('connection lost'));
+        const v = Reflect.get(target, prop, receiver) as unknown;
+        return typeof v === 'function' ? v.bind(target) : v;
+      },
+    });
+
+    // Tick 1: Whop answers for all 25, and none can be settled. Nobody is credited.
+    expect(await watchSentPayouts({ ...at(6), db: brokenDb }, listening, quiet)).toMatchObject({ asked: 25, failed: 25, bounced: 0 });
+    expect(asked.sort()).toEqual(first.map((w) => w.payout.id).sort());
+    expect(await Promise.all([...first, last].map((w) => balanceOf(w.token)))).toEqual(balances);
+    // Tick 2, the database still failing for them: the 25 wait their turn and the two behind them are asked.
+    asked.length = 0;
+    expect(await watchSentPayouts({ ...at(11), db: brokenDb }, listening, quiet)).toMatchObject({ asked: 2, failed: 1 });
+    expect(asked.sort()).toEqual([all[25]!.payout.id, last.payout.id].sort());
+    // The database is back. All 26 are still waiting their turn; once it comes, each is settled, once.
+    failing = false;
+    asked.length = 0;
+    expect(await watchSentPayouts(at(16), listening, quiet)).toMatchObject({ asked: 0, failed: 0, bounced: 0 });
+    const both = await Promise.all([watchSentPayouts(at(30), listening, quiet), watchSentPayouts(at(30), listening, quiet)]);
+    expect(both[0].failed + both[1].failed).toBe(0);
+    await watchSentPayouts(at(50), listening, quiet);
+    expect(await Promise.all([...first, last].map((w) => balanceOf(w.token)))).toEqual(balances.map((b) => b + 1000n));
+    for (const w of [...first, last]) expect((await handle.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id)))[0]).toMatchObject({ status: 'returned' });
+    expect(await checkLedgerInvariants(handle.db)).toMatchObject({ totalSum: 0n, unbalancedTransactions: [], cacheMismatches: [], overdrawnUsers: [] });
+  });
+
+  it('a long-arrived payout whose answer names another withdrawal takes its turn again instead of being asked every tick', async () => {
+    await settleEarlierPayouts();
+    const at = (minutes: number) => ({ ...ctx, alerts: { send: () => undefined }, now: () => new Date(Date.now() + minutes * 60_000) });
+    const payouts = whopPayouts(whop, dbPayoutMethodStore(ctx));
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+    const w = await arrivedLongAgo(payouts, 20, 5);
+    const before = await balanceOf(w.token);
+    Object.assign(w.payout, reversed);
+    const asked: string[] = [];
+    const wrong = { ...payouts, payoutState: async (ref: string) => { asked.push(ref); const s = await payouts.payoutState!(ref); return s && { ...s, withdrawalId: 'wd_someone_elses' }; } };
+    expect(await watchSentPayouts(at(6), wrong, quiet)).toMatchObject({ asked: 1, failed: 0, bounced: 0 });
+    await watchSentPayouts(at(11), wrong, quiet);
+    expect(asked).toEqual([w.payout.id]);
+    expect(await balanceOf(w.token)).toBe(before);
+    // The next day it is asked again; answered properly now, the return is put back once.
+    expect(await watchSentPayouts(at(DAY / 60_000 + 10), payouts, quiet)).toMatchObject({ bounced: 1 });
+    expect(await balanceOf(w.token)).toBe(before + 1000n);
   });
 
   it('a transfer recorded by hand is not asked about at Whop, and reads as paid', async () => {

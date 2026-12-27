@@ -192,6 +192,24 @@ export const addresses = pgTable('addresses', {
   updatedAt: ts('updated_at').notNull().default(NOW_MS),
 });
 
+/**
+ * Apple and Google ID tokens already used to sign in. A token opens one session: the row is
+ * written in the transaction that opens it, and a second use of the same token (a replay, or a
+ * parallel request) hits the primary key and is refused. Rows may go once `expires_at` (the
+ * token's own expiry, which the verifier enforces) has passed.
+ */
+export const usedIdentityTokens = pgTable(
+  'used_identity_tokens',
+  {
+    provider: authProvider('provider').notNull(),
+    /** sha256 of the ID token. The raw token is never stored. */
+    tokenHash: text('token_hash').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+    usedAt: ts('used_at').notNull().default(NOW_MS),
+  },
+  (t) => [primaryKey({ columns: [t.provider, t.tokenHash] }), index('used_identity_tokens_expires_idx').on(t.expiresAt)],
+);
+
 export const sessions = pgTable(
   'sessions',
   {

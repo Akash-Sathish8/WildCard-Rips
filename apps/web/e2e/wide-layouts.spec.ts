@@ -10,6 +10,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createUser, deposit, signIn } from './support/backend';
+import { skipOpening } from './support/ui';
 
 const onProject = (kind: 'phone' | 'desktop') => () => {
   test.skip(!test.info().project.name.endsWith(`-${kind}`), `${kind} projects`);
@@ -82,10 +83,7 @@ test.describe('a phone on its side', () => {
     await page.getByRole('button', { name: 'Rip pack' }).click();
     const body = (await (await purchase).json()) as { pull: { item: { title: string } } };
     const stage = page.getByRole('dialog', { name: 'Opening Deuce' });
-    const vault = stage.getByRole('img', { name: /^Vault open\./ });
-    await expect(vault).toBeVisible();
-    const vb = (await vault.boundingBox())!;
-    await vault.tap({ position: { x: vb.width / 2, y: vb.height * 0.2 } });
+    await skipOpening(stage);
     await expect(stage.getByRole('button', { name: /^Sell back \$/ })).toBeVisible();
     const title = stage.locator('.decision-title');
     await settled(title);

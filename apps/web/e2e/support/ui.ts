@@ -1,5 +1,5 @@
 /** Steps several journeys share, in the words the screens use. */
-import { expect, type Page, type Response } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 
 /**
  * Signed out: the app is still there to browse, with Sign in where the balance
@@ -27,8 +27,11 @@ export async function openTab(page: Page, name: 'Packs' | 'Collection' | 'Wallet
   const tabs = page.getByRole('navigation', { name: 'Main' });
   // A pushed screen (a pack, Provable Odds, Shipments) hides the tab bar on phones, as iOS does:
   // go back to the tab's root first, the way a person would.
+  // Once the screen is up, that is: asked while the page is still loading, neither is there yet.
+  const back = page.getByRole('button', { name: /^Back/ }).first();
+  await expect(tabs.or(back).first()).toBeVisible();
   if (!(await tabs.isVisible())) {
-    await page.getByRole('button', { name: /^Back/ }).first().click();
+    await back.click();
     await expect(tabs).toBeVisible();
   }
   await tabs.getByRole('link', { name }).click();
@@ -76,4 +79,10 @@ export async function expectSignedIn(page: Page): Promise<void> {
 export async function expectPacks(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Packs' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+}
+
+/** The opening, skipped: Skip is there once the pull is in, and goes straight to the lit pull. */
+export async function skipOpening(stage: Locator): Promise<void> {
+  await stage.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(stage.getByRole('img', { name: /^Vault open\./ })).toBeVisible();
 }

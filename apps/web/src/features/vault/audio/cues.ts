@@ -101,6 +101,14 @@ export function cuesFor(tl: VaultTimeline, finish: VaultFinish, rank: number): C
         if (rk === 4) add({ sound: 'legend-pad', at: at + 0.05, bus: 'music', gain: 0.35, pan: 0 });
         break;
       }
+      case 'dark':
+        // The lights going out before a legendary: one low knock, and everything else held down under it.
+        if (beat.step === 'blackout') add({ sound: 'inner-appear', at, bus: 'impact', gain: 0.5, pan: 0, duck: 0.92, duckFor: Math.max(0.1, beat.duration - 0.12) });
+        break;
+      case 'ignite':
+        // The chord the whole climb was heading for, under the line of light.
+        add({ sound: 'inner-open', at, bus: 'music', gain: 0.6, pan: 0 });
+        break;
       case 'hush':
         hushAt = at;
         break;

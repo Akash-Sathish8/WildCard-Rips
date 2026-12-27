@@ -122,6 +122,8 @@ export const Haptics = {
     }
     vibrate(pulses(events));
   },
+  /** First Light: a part of the pull comes into the light. Barely there. */
+  lightCatch: (quarter: number) => vibrate(4 + 2 * quarter),
   /** The legendary second vault: it stands up, its dial ratchets, a bolt draws back, it opens. */
   innerAppear: () => vibrate(pulses([[0, 30], [0.12, 18]])),
   innerDial: () => vibrate(pulses(Array.from({ length: 8 }, (_, i) => [0.85 * (0.5 - 0.5 * Math.cos((Math.PI * i) / 7)), 6] as [number, number]))),

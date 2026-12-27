@@ -1,0 +1,146 @@
+/**
+ * First Light, the vault opened by hand: hold the door, let go, and find the pull with the light.
+ * Driven here with a real pointer and the real API. What the light may and may not give away is
+ * pinned in test/firstLight.test.ts.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createUser, deposit, signIn } from './support/backend';
+
+const PACK = { slug: 'her-niche-reserve', name: 'Ace' };
+
+async function rip(page: Page): Promise<{ stage: Locator; vault: Locator; cue: Locator; middle: { x: number; y: number } }> {
+  await page.goto(`/packs/${PACK.slug}`);
+  await page.getByRole('button', { name: 'Rip pack' }).click();
+  const stage = page.getByRole('dialog', { name: `Opening ${PACK.name}` });
+  const vault = stage.locator('.vault-stage');
+  await expect(vault).toBeVisible();
+  const door = (await stage.locator('.vault-door').boundingBox())!;
+  return { stage, vault, cue: stage.locator('.vault-cue .on'), middle: { x: door.x + door.width / 2, y: door.y + door.height / 2 } };
+}
+const lit = (stage: Locator) => stage.getByRole('img', { name: /^Vault open\./ });
+const offered = (stage: Locator) => stage.getByRole('button', { name: /^Sell back \$/ });
+
+test.beforeEach(async ({ context }) => {
+  const user = createUser({ tag: 'light' });
+  await deposit(user, 1_000);
+  await signIn(context, user);
+});
+
+test('hold, let go, look: the hand opens it', async ({ page }) => {
+  const { stage, cue, middle } = await rip(page);
+  await expect(cue).toHaveText('Hold');
+  await page.mouse.move(middle.x + 40, middle.y + 60);
+  await page.mouse.down();
+  // Armed: it says so, and waits for as long as it is held (up to its limit).
+  await expect(cue).toHaveText('Let go');
+  await expect(stage.locator('.vault-bottle')).toBeHidden();
+  await page.mouse.up();
+  await expect(cue).toHaveText('Move the light');
+  await expect(lit(stage)).toHaveCount(0);
+  for (let i = 0; i <= 40; i++) {
+    const u = i / 40;
+    await page.mouse.move(middle.x - 80 * Math.cos(u * Math.PI * 4), middle.y + 130 - 250 * u);
+    await page.waitForTimeout(40);
+  }
+  await expect(lit(stage)).toBeVisible();
+  await expect(offered(stage)).toBeVisible();
+  await expect(stage.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
+});
+
+test('left alone, it opens by itself, and finding the pull is felt', async ({ page }) => {
+  await page.addInitScript(() => {
+    const felt: unknown[] = ((window as unknown as { felt: unknown[] }).felt = []);
+    navigator.vibrate = (p) => felt.push(p) > 0;
+  });
+  const { stage } = await rip(page);
+  await expect(lit(stage)).toBeVisible({ timeout: 40_000 });
+  await expect(offered(stage)).toBeVisible();
+  // After the blast (the only pattern with a 400ms rumble): the first step up once, or for a common,
+  // which has none, its reveal.
+  const felt = await page.evaluate(() => (window as unknown as { felt: (number | number[])[] }).felt);
+  const blast = felt.findIndex((p) => Array.isArray(p) && p.includes(400));
+  expect(blast).toBeGreaterThan(-1);
+  const common = /, Common/.test((await lit(stage).getAttribute('aria-label'))!);
+  const steps = felt.slice(blast + 1).filter((p) => (common ? Array.isArray(p) && p.length === 1 && p[0] === 40 : p === 14));
+  expect(steps).toHaveLength(1);
+});
+
+test('a mouse that goes still lets the light search by itself', async ({ page }) => {
+  const { stage, cue, middle } = await rip(page);
+  await page.mouse.move(middle.x + 40, middle.y + 60);
+  await page.mouse.down();
+  await expect(cue).toHaveText('Let go');
+  await page.mouse.up();
+  await expect(cue).toHaveText('Move the light');
+  const from = Date.now();
+  await expect(cue).toHaveCount(0, { timeout: 15_000 });
+  // Well before the limit that ends every search (7s).
+  expect(Date.now() - from).toBeLessThan(6_000);
+  await expect(lit(stage)).toBeVisible();
+});
+
+test('a light held in a far corner still ends in the pull', async ({ page }) => {
+  const { stage, cue, middle } = await rip(page);
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await expect(cue).toHaveText('Let go');
+  await page.mouse.up();
+  await expect(cue).toHaveText('Move the light');
+  await page.mouse.move(4, 4);
+  await page.mouse.down();
+  await expect(lit(stage)).toBeVisible({ timeout: 25_000 });
+  await page.mouse.up();
+  await expect(offered(stage)).toBeVisible();
+});
+
+test('the space bar is a finger on the door; Enter goes straight to the pull', async ({ page }) => {
+  const { stage, cue } = await rip(page);
+  await page.keyboard.down('Space');
+  await expect(cue).toHaveText('Let go');
+  await page.keyboard.up('Space');
+  await expect(cue).toHaveText('Move the light');
+  await page.keyboard.press('Enter');
+  await expect(lit(stage)).toBeVisible();
+  await expect(offered(stage)).toBeVisible();
+});
+
+test('skipped before it is touched, it stays skipped', async ({ page }) => {
+  const { stage, cue } = await rip(page);
+  await expect(cue).toHaveText('Hold');
+  await stage.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(offered(stage)).toBeVisible();
+  // Past the point where an untouched door would have been pressed for them.
+  await page.waitForTimeout(4_500);
+  await expect(cue).toHaveCount(0);
+  await expect(stage.locator('.vault-door')).toBeHidden();
+  await expect(stage.locator('.vault-bottle')).toBeVisible();
+});
+
+test('held through a purchase that is refused, the door stays shut and says why', async ({ page }) => {
+  await page.route('**/purchase', async (route) => {
+    await new Promise((r) => setTimeout(r, 1_800));
+    await route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"internal","message":"x"}}' });
+  });
+  const { stage, cue, middle } = await rip(page);
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await expect(stage.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await page.mouse.up();
+  await expect(cue).toHaveCount(0);
+  await expect(stage.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
+  await expect(stage.locator('.vault-door')).toBeVisible();
+  // And it opens on the next try, by hand again.
+  await page.unroute('**/purchase');
+  await stage.getByRole('button', { name: 'Try again' }).click();
+  await expect(cue).toHaveText('Hold');
+  await stage.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(offered(stage)).toBeVisible();
+});
+
+test('Reduce Motion: nothing to hold, the pull comes in still', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { stage } = await rip(page);
+  await expect(stage.locator('.vault-cue')).toHaveCount(0);
+  await expect(lit(stage)).toBeVisible();
+  await expect(offered(stage)).toBeVisible();
+});

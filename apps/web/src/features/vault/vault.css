@@ -131,3 +131,69 @@
 .vault-caption-chip {
   display: flex;
 }
+
+/* First Light: opened by touch. The finger is the light, so the page must not pan or zoom under it. */
+.vault-stage.by-hand {
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* A mouse is the light while it searches: the arrow would sit in front of it. */
+.vault-stage.searching {
+  cursor: none;
+}
+/* The dark: one soft sprite with a hole in it, moved and scaled on the compositor. */
+.vault-veil {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 512px;
+  height: 512px;
+  max-width: none;
+  pointer-events: none;
+  visibility: hidden;
+  will-change: transform;
+}
+.vault-ember {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+  visibility: hidden;
+}
+/* No light at all: a legendary's blackout, before it lights itself. */
+.vault-shut {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+/* A word under the vault: what a hand can do next. */
+.vault-cue {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+  font-size: var(--text-subheadline);
+  line-height: normal;
+  font-weight: 500;
+  color: var(--stage-secondary);
+}
+.vault-cue span {
+  grid-area: 1 / 1;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity var(--dur-fade) var(--ease-fade),
+    transform var(--dur-fade) var(--ease-fade);
+}
+.vault-cue span.on {
+  opacity: 1;
+  transform: none;
+  transition-duration: 400ms;
+}

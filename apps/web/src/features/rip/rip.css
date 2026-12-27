@@ -120,6 +120,29 @@
   color: var(--text-secondary);
 }
 
+/* Straight to the pull. Quiet, and well under the vault: it is there to be found, not read. */
+.rip-skip-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--safe-bottom) + 12px);
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: rip-fade 400ms var(--ease-fade);
+}
+.rip-skip {
+  min-width: 88px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-size: var(--text-subheadline);
+  font-weight: 500;
+  color: var(--stage-secondary);
+  pointer-events: auto;
+}
+
 /* The purchase failed. */
 .rip-error-wrap {
   position: absolute;

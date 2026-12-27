@@ -1,4 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { schema } from '@rip/db';
@@ -7,6 +10,9 @@ import { createTestDb, testDatabaseUrl, truncateAll } from '@rip/db/testing';
 import { activatePack, addToPool, checkLedgerInvariants, createPack, ensureSystemAccounts, intakeItem, type CoreContext } from '@rip/core';
 import { and, eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app';
+import type { Env } from '../src/env';
+import { makeOps } from '../src/ops/commands';
+import { opsRunner } from '../src/ops/run';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -528,6 +534,208 @@ describe('ops', () => {
       expect((await opsApp.inject({ method: 'POST', url: '/auth/email/start', payload, headers: REGION })).statusCode).toBe(413);
     } finally {
       await opsApp.close();
+    }
+  });
+
+  it('contains remote ops file arguments to declared uploads and preserves local CLI reads', async () => {
+    const secret = 's'.repeat(32);
+    const adminEmail = `ops-admin-${randomUUID()}@test.local`;
+    await signIn(adminEmail);
+    await handle.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.email, adminEmail));
+
+    const fixtureDir = await mkdtemp(join(tmpdir(), 'ops-fixture-'));
+    const outsideInvites = join(fixtureDir, 'outside-invites.txt');
+    const outsideFeed = join(fixtureDir, 'outside-feed.csv');
+    const outsideKeys = join(fixtureDir, 'outside-keys.txt');
+    const outsideEmail = `outside-${randomUUID()}@test.local`;
+    const validFeedCsv = 'product_key,retail_cents,cost_cents,in_stock,source,as_of\n';
+    await writeFile(outsideInvites, `${outsideEmail}\n`);
+    await writeFile(outsideFeed, validFeedCsv);
+    await writeFile(outsideKeys, 'nonexistent-key\n');
+
+    const env = { NODE_ENV: 'test' } as Env;
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, run: opsRunner(env, ctx) } });
+    const post = (payload: Record<string, unknown>) =>
+      opsApp.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload });
+
+    try {
+      // Malformed files payloads are rejected at the HTTP boundary.
+      for (const badFiles of ['nope', ['a.txt'], { 'a.txt': 123 }, null]) {
+        const res = await post({ command: 'invite:import', args: ['a.txt'], files: badFiles, actor: adminEmail });
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error.code).toBe('VALIDATION');
+      }
+
+      // Unmatched local paths are rejected before reading or dispatching.
+      const unuploadedInvite = await post({ command: 'invite:import', args: [outsideInvites], files: {}, actor: adminEmail });
+      expect(unuploadedInvite.statusCode).toBe(200);
+      expect(unuploadedInvite.json().ok).toBe(false);
+      const [leak] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, outsideEmail));
+      expect(leak).toBeUndefined();
+
+      const unuploadedFeed = await post({ command: 'reprice', args: ['--feed', outsideFeed, '--dry-run'], files: {}, actor: adminEmail });
+      expect(unuploadedFeed.json().ok).toBe(false);
+
+      const unuploadedSkuFeed = await post({ command: 'reprice', args: ['--sku-feed', outsideFeed, '--dry-run'], files: {}, actor: adminEmail });
+      expect(unuploadedSkuFeed.json().ok).toBe(false);
+
+      const unuploadedKeys = await post({ command: 'pool:remove', args: ['--keys', outsideKeys, 'test reason'], files: {}, actor: adminEmail });
+      expect(unuploadedKeys.json().ok).toBe(false);
+
+      // Unexpected files on non-file and file commands are rejected.
+      const extraOnNonFile = await post({ command: 'stats', args: [], files: { 'extra.txt': 'hi' }, actor: adminEmail });
+      expect(extraOnNonFile.json().ok).toBe(false);
+
+      const extraOnFile = await post({
+        command: 'invite:import',
+        args: ['list.txt'],
+        files: { 'list.txt': `extra-${randomUUID()}@test.local\n`, 'other.txt': 'unused' },
+        actor: adminEmail,
+      });
+      expect(extraOnFile.json().ok).toBe(false);
+
+      // Duplicate/conflicting file flags and invalid upload names are rejected.
+      const conflictingFlags = await post({
+        command: 'reprice',
+        args: ['--feed', 'a.csv', '--sku-feed', 'b.csv', '--dry-run'],
+        files: { 'a.csv': 'product_key,retail_cents\n', 'b.csv': 'sku,price\n' },
+        actor: adminEmail,
+      });
+      expect(conflictingFlags.json().ok).toBe(false);
+
+      const duplicateFeed = await post({
+        command: 'reprice',
+        args: ['--feed', 'a.csv', '--feed', 'b.csv', '--dry-run'],
+        files: { 'a.csv': 'product_key,retail_cents\n', 'b.csv': 'product_key,retail_cents\n' },
+        actor: adminEmail,
+      });
+      expect(duplicateFeed.json().ok).toBe(false);
+
+      const duplicateKeys = await post({
+        command: 'pool:remove',
+        args: ['--keys', 'a.txt', '--keys', 'b.txt', 'reason'],
+        files: { 'a.txt': 'k1\n', 'b.txt': 'k2\n' },
+        actor: adminEmail,
+      });
+      expect(duplicateKeys.json().ok).toBe(false);
+
+      for (const badName of ['..', '.', 'dir/..', 'dir/', 'bad\0name']) {
+        const res = await post({ command: 'invite:import', args: [badName], files: { [badName]: 'ok@test.local\n' }, actor: adminEmail });
+        expect(res.json().ok).toBe(false);
+      }
+
+      // Valid uploads work for invite:import, reprice, and pool:remove.
+      const uploadedEmail = `uploaded-${randomUUID()}@test.local`;
+      const okInvite = await post({
+        command: 'invite:import',
+        args: ['sub/invites.txt'],
+        files: { 'sub/invites.txt': `${uploadedEmail}\n` },
+        actor: adminEmail,
+      });
+      expect(okInvite.json().ok).toBe(true);
+      const [invited] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, uploadedEmail));
+      expect(invited?.invitedBy).toBe('import:invites.txt');
+
+      const okReprice = await post({
+        command: 'reprice',
+        args: ['--feed', 'feeds/today.csv', '--dry-run'],
+        files: { 'feeds/today.csv': validFeedCsv },
+        actor: adminEmail,
+      });
+      expect(okReprice.json().ok).toBe(true);
+
+      const okRemove = await post({
+        command: 'pool:remove',
+        args: ['--keys', 'keys.txt', 'keys.txt'],
+        files: { 'keys.txt': 'no-such-product-key\n' },
+        actor: adminEmail,
+      });
+      expect(okRemove.json().ok).toBe(true);
+
+      // Temp upload dir is cleaned up even when a handler throws.
+      const beforeTmp = new Set((await readdir(tmpdir())).filter((n) => n.startsWith('ops-')));
+      const errRun = await post({
+        command: 'invite:import',
+        args: ['empty.txt'],
+        files: { 'empty.txt': 'not-an-email\n' },
+        actor: adminEmail,
+      });
+      expect(errRun.json().ok).toBe(false);
+      const afterTmp = (await readdir(tmpdir())).filter((n) => n.startsWith('ops-') && !beforeTmp.has(n));
+      expect(afterTmp).toEqual([]);
+
+      // Local CLI (makeOps directly) still reads local files on disk.
+      const out: string[] = [];
+      const localOps = makeOps(env, ctx, { out: (...p) => void out.push(p.join(' ')), err: () => {} }, adminEmail);
+      await localOps['invite:import']!([outsideInvites]);
+      const [localInvited] = await handle.db.select().from(schema.invites).where(eq(schema.invites.email, outsideEmail));
+      expect(localInvited?.invitedBy).toBe('import:outside-invites.txt');
+    } finally {
+      await opsApp.close();
+      await rm(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects bad uploads without dispatching and guards file reads to declared slots only', async () => {
+    const fixtureDir = await mkdtemp(join(tmpdir(), 'ops-guard-'));
+    const outsideFile = join(fixtureDir, 'outside.txt');
+    await writeFile(outsideFile, 'synthetic-outside-content\n');
+
+    let dispatched = 0;
+    let receivedArgs: string[] = [];
+    let outsideReadError = '';
+    const runner = opsRunner({ NODE_ENV: 'test' } as Env, ctx, undefined, {
+      makeCommands: (_env, _ctx, _io, _actor, _email, opts) => ({
+        stats: async (args) => {
+          dispatched++;
+          receivedArgs = args;
+        },
+        'invite:import': async (args) => {
+          dispatched++;
+          receivedArgs = args;
+          try {
+            await opts!.readTextFile!(outsideFile);
+          } catch (err) {
+            outsideReadError = err instanceof Error ? err.message : String(err);
+          }
+          expect(await opts!.readTextFile!(args[0]!)).toBe('a@test.local\n');
+        },
+        reprice: async (args) => {
+          dispatched++;
+          receivedArgs = args;
+        },
+        'pool:remove': async (args) => {
+          dispatched++;
+          receivedArgs = args;
+        },
+      }),
+    });
+
+    try {
+      // Every invalid request is rejected before the handler runs.
+      expect((await runner('invite:import', [outsideFile], {})).ok).toBe(false);
+      expect((await runner('invite:import', ['a.txt'], { 'a.txt': 'x', 'b.txt': 'y' })).ok).toBe(false);
+      expect((await runner('stats', [], { 'a.txt': 'x' })).ok).toBe(false);
+      expect((await runner('reprice', ['--feed', 'a.csv', '--sku-feed', 'b.csv'], { 'a.csv': '1', 'b.csv': '2' })).ok).toBe(false);
+      expect((await runner('reprice', ['--feed=a.csv'], { 'a.csv': '1' })).ok).toBe(false);
+      expect((await runner('pool:remove', ['--keys', 'a.txt', '--keys', 'b.txt', 'why'], { 'a.txt': '1', 'b.txt': '2' })).ok).toBe(false);
+      expect((await runner('invite:import', ['../..'], { '../..': 'x' })).ok).toBe(false);
+      expect(dispatched).toBe(0);
+
+      // Only the declared file slot is rewritten; matching non-file args stay untouched.
+      const removeRes = await runner('pool:remove', ['--keys', 'keys.txt', 'keys.txt'], { 'keys.txt': 'k1\n' });
+      expect(removeRes.ok).toBe(true);
+      expect(dispatched).toBe(1);
+      expect(receivedArgs[0]).toBe('--keys');
+      expect(receivedArgs[1]).not.toBe('keys.txt');
+      expect(receivedArgs[2]).toBe('keys.txt');
+
+      // Guarded readTextFile allows only the uploaded temp file and refuses paths outside it.
+      const importRes = await runner('invite:import', ['list.txt'], { 'list.txt': 'a@test.local\n' });
+      expect(importRes.ok).toBe(true);
+      expect(outsideReadError).toMatch(/outside ops uploads/i);
+    } finally {
+      await rm(fixtureDir, { recursive: true, force: true });
     }
   });
 });

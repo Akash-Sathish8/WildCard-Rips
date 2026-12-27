@@ -273,6 +273,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       if (typeof body?.command !== 'string' || !Array.isArray(body.args) || !body.args.every((a) => typeof a === 'string')) {
         return reply.status(400).send(errorBody('VALIDATION', 'command and args are required'));
       }
+      if (
+        body.files !== undefined &&
+        (typeof body.files !== 'object' ||
+          body.files === null ||
+          Array.isArray(body.files) ||
+          !Object.values(body.files as Record<string, unknown>).every((v) => typeof v === 'string'))
+      ) {
+        return reply.status(400).send(errorBody('VALIDATION', 'files must be a map of filename to text'));
+      }
       busy = true;
       try {
         const r = await ops.run(body.command, body.args as string[], (body.files ?? {}) as Record<string, string>, typeof body.actor === 'string' ? body.actor : undefined);

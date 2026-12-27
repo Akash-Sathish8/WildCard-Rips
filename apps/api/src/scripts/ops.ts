@@ -12,7 +12,7 @@ import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
 import { openDatabase } from '../database';
 import { loadEnv } from '../env';
 import { buildRegistry } from '../registry';
-import { makeOps } from '../ops/commands';
+import { makeOps, OPS_FILE_SLOTS, resolveOpsFileArgs } from '../ops/commands';
 
 const [cmd, ...rest] = process.argv.slice(2);
 const url = process.env.OPS_URL;
@@ -21,7 +21,14 @@ if (url) {
   const secret = process.env.OPS_SECRET;
   if (!secret) throw new Error('OPS_URL needs OPS_SECRET');
   const files: Record<string, string> = {};
-  for (const a of rest) if (existsSync(a) && statSync(a).isFile()) files[a] = readFileSync(a, 'utf8');
+  if (cmd && OPS_FILE_SLOTS[cmd]) {
+    for (const slot of resolveOpsFileArgs(cmd, rest)) {
+      if (!existsSync(slot.name) || !statSync(slot.name).isFile()) {
+        throw new Error(`File not found: ${slot.name}`);
+      }
+      files[slot.name] = readFileSync(slot.name, 'utf8');
+    }
+  }
   const res = await fetch(`${url.replace(/\/$/, '')}/ops/run`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-ops-secret': secret },

@@ -17,7 +17,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
 import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundsBeforeCredit } from './deposit-credit';
-import { reminderDue } from './reminders';
+import { forgetReminders, reminderDue } from './reminders';
 
 /** How far back Whop's payments are checked each tick. */
 const LOOKBACK_MS = 48 * 60 * 60_000;
@@ -29,6 +29,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /** Which missed payments were acted on, kept in Postgres (reminders.ts): a restart neither repeats nor forgets them. */
 const missedKey = (paymentId: string) => `deposit_missed:${paymentId}`;
+/** A credit that threw is tried again next tick; ops hear of it this often, not every tick. */
+const failedKey = (paymentId: string) => `deposit_credit_failed:${paymentId}`;
 
 /**
  * Given back in full (the deposit is the price before tax, so a refund of the whole charge is at
@@ -85,7 +87,8 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       result.unresolved++;
       continue;
     }
-    if (!(await reminderDue(ctx.db, missedKey(p.paymentId), ctx.now(), AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the missed-payment reminder; acting on it anyway')))) {
+    const askedAt = ctx.now();
+    if (!(await reminderDue(ctx.db, missedKey(p.paymentId), askedAt, AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the missed-payment reminder; acting on it anyway')))) {
       result.unresolved++;
       continue;
     }
@@ -94,14 +97,17 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
 
     if (dep.status === 'pending') {
       let credited = false;
+      let threw = false;
       let why = 'it could not be credited (see the alert before this one, if any)';
       try {
         credited = (await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }))?.status === 'succeeded';
       } catch (err) {
+        threw = true;
         why = `crediting it failed (${err instanceof Error ? err.message : String(err)})`;
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not credit a paid deposit the webhook missed');
       }
       if (credited) {
+        await forgetReminders(ctx.db, [failedKey(p.paymentId)]).catch(() => undefined);
         result.credited++;
         await ctx.alerts.send({
           severity: 'critical',
@@ -112,6 +118,12 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
         continue;
       }
       result.unresolved++;
+      if (threw) {
+        // Whop didn't answer, or its refunds don't add up yet: the next tick tries again (as the
+        // reversal watch does), and ops hear now and every six hours while it keeps failing.
+        await forgetReminders(ctx.db, [missedKey(p.paymentId)], askedAt).catch(() => undefined);
+        if (!(await reminderDue(ctx.db, failedKey(p.paymentId), ctx.now(), AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
+      }
       await ctx.alerts.send({
         severity: 'critical',
         code: 'DEPOSIT_PAID_NOT_CREDITED',

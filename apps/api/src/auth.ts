@@ -489,6 +489,24 @@ export async function finishPasswordReset(
 }
 
 /**
+ * An ID token signs in once. Recorded in the transaction that opens the session, so the token
+ * is used only if the sign-in succeeds, and of two requests with one token exactly one gets a session.
+ */
+async function useIdentityToken(tx: DbOrTx, identity: VerifiedIdentity): Promise<void> {
+  const used = await tx
+    .insert(schema.usedIdentityTokens)
+    .values({ provider: identity.provider, tokenHash: identity.assertion.tokenHash, expiresAt: identity.assertion.expiresAt })
+    .onConflictDoNothing()
+    .returning({ tokenHash: schema.usedIdentityTokens.tokenHash });
+  if (used.length === 0) throw new DomainError('UNAUTHENTICATED', 'Couldn’t verify that sign-in. Try again.');
+}
+
+/** Used tokens are kept a day past their expiry (the verifier allows seconds of clock drift), then dropped. */
+async function forgetExpiredIdentityTokens(db: Db): Promise<void> {
+  await db.delete(schema.usedIdentityTokens).where(lt(schema.usedIdentityTokens.expiresAt, sql`now() - interval '1 day'`));
+}
+
+/**
  * Sign in with a verified Apple or Google identity. A known identity signs in
  * its user; otherwise a verified email links to the existing account with that
  * email (only when the provider is the authority for the address); otherwise a
@@ -503,7 +521,10 @@ export async function signInWithIdentity(
   const now = ctx.now();
   const region = normalizeRegion(input.region);
   try {
-    return await signInWithIdentityTx(ctx, identity, input, policy, now, region);
+    const signedIn = await signInWithIdentityTx(ctx, identity, input, policy, now, region);
+    // Housekeeping only: the sign-in has already succeeded.
+    await forgetExpiredIdentityTokens(ctx.db).catch(() => undefined);
+    return signedIn;
   } catch (err) {
     // Outside the rolled-back transaction: an uninvited Apple/Google sign-up is a request too.
     if (isDomainError(err, 'INVITE_REQUIRED') && identity.email) await recordInviteRequest(ctx.db, normalizeEmail(identity.email), identity.provider);
@@ -520,6 +541,9 @@ function signInWithIdentityTx(
   region: string | null,
 ): Promise<{ token: string; user: UserRow }> {
   return inTransaction(ctx.db, async (tx) => {
+    // First, so a second request with the same token waits here for this one: if this sign-in
+    // commits, the other finds the token used; if it rolls back, the token is still unused.
+    await useIdentityToken(tx, identity);
     const [linked] = await tx
       .select({ user: schema.users })
       .from(schema.authIdentities)

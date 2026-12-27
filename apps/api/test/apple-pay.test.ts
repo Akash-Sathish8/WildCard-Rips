@@ -389,13 +389,15 @@ describe('a paid deposit whose webhook never arrived', () => {
     const refunded = await openDeposit(p, '1000');
     paidAtWhop = [
       paid('pay_normal1', id, '15.00', 30),
-      paid('pay_refunded1', refunded, '10.00', 30, { refunded_amount: { amount: '10.00', currency: 'usd' } }),
+      paid('pay_refunded1', refunded, '10.00', 30, { total: { amount: '10.00', currency: 'usd' }, refunded_amount: { amount: '10.00', currency: 'usd' } }),
       paid('pay_elsewhere1', randomUUID(), '10.00', 30),
       paid('pay_nodeposit1', 'not-a-deposit', '10.00', 30, { metadata: {} }),
     ];
     const { out, alerts } = await watch();
     expect(out).toMatchObject({ seen: 2, alreadyCredited: 1, unknown: 1, credited: 0, unresolved: 0, missed: [] });
-    expect(alerts).toEqual([]);
+    // The refunded one's deposit was still open (no webhook came): closed uncredited, and ops hear once.
+    expect(alerts.map((a) => a.code)).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT']);
+    expect((await watch()).alerts).toEqual([]);
     expect(await balance(p)).toBe('1500');
   });
 
@@ -799,6 +801,9 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     const first = await depositWatch();
     expect(first.alerts.map((a) => a.code)).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT']);
     expect(first.alerts[0]!.data).toMatchObject({ depositId, paymentId });
+    // The $7.25 of tax still held is refunded, once.
+    expect(calls.filter((c) => c.method === 'POST' && c.path === `/payments/${paymentId}/refund`)).toHaveLength(1);
+    expect((paidAtWhop.find((x) => x.id === paymentId)!.refunded_amount as { amount: string }).amount).toBe('107.25');
     expect(first.out).toMatchObject({ seen: 0, credited: 0 });
     expect(await deposit(depositId)).toMatchObject({ status: 'failed', failureReason: 'Refunded at the processor before it was credited' });
     // Told once: the next ticks, and a paid webhook arriving late, add nothing.
@@ -874,6 +879,35 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
       expect((await user(x.depositId)).paymentsHoldAt).not.toBeNull();
       expect((await postings(x.depositId)).map((k) => k.replace(/rf_o\d/, 'rf'))).toEqual(['deposit deposit:D', 'deposit_reversed deposit:D:reversed:rf']);
     }
+    await ledgerOk();
+  });
+
+  it('refunded up to its pre-tax price before the paid webhook: closed uncredited, and the tax still held is refunded once across three webhooks', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('100.00', [['rf_x1', '100.00']]);
+    const sent = () => calls.filter((c) => c.method === 'POST' && c.path === `/payments/${paymentId}/refund`);
+    const before = sent().length;
+    await Promise.all([0, 1, 2].map(() => paidWebhook(paymentId, depositId, '100.00')));
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed', failureReason: REFUNDED_BEFORE_CREDIT });
+    expect((paidAtWhop.find((x) => x.id === paymentId)!.refunded_amount as { amount: string }).amount).toBe('107.25');
+    expect(new Set(sent().slice(before).map((c) => c.headers['idempotency-key'])).size).toBe(1);
+    const rows = await ctx.db.select().from(schema.depositRefunds).where(eq(schema.depositRefunds.paymentRef, paymentId));
+    expect(rows.map((r) => r.amountCents)).toEqual([725n]);
+    // Webhooks racing may each say it was closed; none says a refund failed.
+    expect([...new Set(criticals())]).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT']);
+    expect(await balance(p)).toBe('0');
+    expect(await postings(depositId)).toEqual([]);
+    await ledgerOk();
+  });
+
+  it('refunded up to its pre-tax price and Whop will not refund the tax left: ops are told the refund failed', async () => {
+    const { depositId, paymentId } = await paidAndRefunded('100.00', [['rf_x2', '100.00']]);
+    paidAtWhop[0]!.refundable = false;
+    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
+    expect(criticals()).toEqual(['DEPOSIT_REFUNDED_BEFORE_CREDIT', 'DEPOSIT_REFUND_INCOMPLETE']);
+    expect(sentAlerts.find((a) => a.code === 'DEPOSIT_REFUND_INCOMPLETE')!.message).toMatch(/REFUND FAILED/);
+    expect(calls.filter((c) => c.method === 'POST' && c.path === `/payments/${paymentId}/refund`)).toEqual([]);
     await ledgerOk();
   });
 

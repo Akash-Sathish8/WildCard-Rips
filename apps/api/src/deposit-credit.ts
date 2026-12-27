@@ -74,6 +74,17 @@ export async function creditDepositPayment(
       message: `${payments.name} shows payment ${p.paymentId} refunded before deposit ${dep.id} was credited: not credited. If the refund was a mistake, credit it by hand.`,
       data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString() },
     });
+    // "Full" is measured against the deposit (the price before tax): the charge can be more, and
+    // what is left of it is the player's too. Whop is asked; anything left is refunded, or ops hear.
+    if (payments.refundPayment) {
+      await refundOrAlert(ctx, payments, log, {
+        paymentId: p.paymentId,
+        depositId: dep.id,
+        code: 'DEPOSIT_REFUND_INCOMPLETE',
+        message: `Payment ${p.paymentId} was refunded ${formatUsd(before.refundedCents)} before its ${formatUsd(dep.amountCents)} deposit ${dep.id} was credited, and the deposit is closed uncredited. The rest of the charge (tax on top) is the player's too`,
+        quietIfRefunded: true,
+      });
+    }
     return (await read())!;
   }
 

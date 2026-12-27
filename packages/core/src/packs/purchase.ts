@@ -154,13 +154,10 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           const copy = await copyItem(tx, chosen.itemId, { status: 'owned', ownerUserId: input.userId }, now);
           if (!copy) throw new Error('integrity: selected item was not available');
           // The proof's award claim: the drawn unit and the unit handed over, each read from its own
-          // row, are the same product. A copy that differed would roll the whole purchase back.
-          const [sourceRow] = await tx
-            .select({ categoryId: schema.items.categoryId, productKey: schema.items.productKey, title: schema.items.title, attributes: schema.items.attributes })
-            .from(schema.items)
-            .where(eq(schema.items.id, chosen.itemId));
-          if (!sourceRow) throw new Error('integrity: drawn item is missing');
-          const sourceProduct = productIdentityOf(sourceRow);
+          // row, are the same product. A copy that differed would roll the whole purchase back. The
+          // drawn unit is read in the statement that copied it: an edit landing at that instant
+          // changes later purchases, not this one.
+          const sourceProduct = productIdentityOf(copy.source);
           const awardProduct = productIdentityOf(copy.product);
           if (sourceProduct.hash !== awardProduct.hash) throw new Error(`integrity: awarded item ${copy.id} is not the product drawn (${chosen.itemId})`);
           await postInventoryIntake(tx, { itemId: copy.id, cost: copy.costBasisCents, demo });

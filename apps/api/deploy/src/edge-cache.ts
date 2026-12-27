@@ -131,6 +131,75 @@ export class InFlight<T> {
   }
 }
 
+/**
+ * Anything that could sign a request in: an Authorization header (iOS), or a Cookie header naming
+ * the session cookie in any spelling. The API trims and splits cookies its own way (web-session.ts);
+ * this is deliberately wider than that, so the two can never disagree in the unsafe direction.
+ * Such a request is never keyed, coalesced, stored or answered from a copy: it goes to the API alone.
+ */
+export function presentsCredentials(headers: Headers): boolean {
+  return headers.has('authorization') || /rip_session/i.test(headers.get('cookie') ?? '');
+}
+
+/** Bumped when what may be stored changes: copies under an older version are never read again. */
+export const EDGE_KEY_VERSION = 'v2';
+
+/** The only headers of the visitor's request the API sees on a shared catalog read. */
+const SHARED_ASK_HEADERS = ['accept', 'origin'];
+
+/**
+ * The headers for the API call whose answer is shared: nothing of the visitor's but what the answer
+ * is keyed on. No Cookie, no Authorization, no client-set header the API could act on, so the API
+ * cannot build a signed-in answer here even if the check above were wrong.
+ */
+export function sharedAskHeaders(headers: Headers): Headers {
+  const out = new Headers();
+  for (const name of SHARED_ASK_HEADERS) {
+    const value = headers.get(name);
+    if (value !== null) out.set(name, value);
+  }
+  return out;
+}
+
+/**
+ * The edge cache key for a signed-out catalog read (GET /packs, /packs/:id, /categories), or null.
+ * What a signed-out visitor sees depends only on the URL and their region (category flags), and
+ * CORS echoes their origin, so all three are in the key. Signed-in requests always reach the API.
+ */
+export function edgeCatalogKey(method: string, url: URL, headers: Headers, geo: { country?: string; regionCode?: string } | undefined): string | null {
+  if (method !== 'GET') return null;
+  const p = url.pathname;
+  if (!(p === '/packs' || p === '/categories' || /^\/packs\/[0-9a-f-]{36}$/i.test(p))) return null;
+  if (presentsCredentials(headers)) return null;
+  const key = new URL(`https://edge-catalog.internal/${EDGE_KEY_VERSION}${p}`);
+  key.search = url.search;
+  key.searchParams.set('__geo', `${geo?.country ?? ''}-${geo?.regionCode ?? ''}`);
+  key.searchParams.set('__origin', headers.get('origin') ?? '');
+  return key.toString();
+}
+
+const UNSHARED_DIRECTIVES = new Set(['private', 'no-store', 'no-cache']);
+const UNSHARED_VARY = new Set(['*', 'cookie', 'authorization']);
+
+/**
+ * True only for an answer the API itself marked as the same for everyone: a 200 with
+ * `Cache-Control: public`, no private/no-store/no-cache, no Set-Cookie and no Vary on credentials.
+ * The API's default is no-store (app.ts), so an answer it did not opt in is never stored and never
+ * given to another visitor.
+ */
+export function publicAnswer(a: EdgeAnswer): boolean {
+  if (a.status !== 200) return false;
+  const all = (name: string) =>
+    a.headers
+      .filter(([n]) => n.toLowerCase() === name)
+      .flatMap(([, v]) => v.toLowerCase().split(','))
+      .map((v) => v.trim());
+  if (a.headers.some(([n]) => n.toLowerCase() === 'set-cookie')) return false;
+  const directives = all('cache-control').map((d) => d.split('=')[0]!.trim());
+  if (!directives.includes('public') || directives.some((d) => UNSHARED_DIRECTIVES.has(d))) return false;
+  return !all('vary').some((v) => UNSHARED_VARY.has(v));
+}
+
 export type EdgeLabel = 'HIT' | 'STALE' | 'RESCUE' | 'MISS';
 
 /** What serveCatalog needs from the Worker (the cache, the API, the request's lifetime). */
@@ -139,7 +208,7 @@ export interface CatalogIo {
   key: string;
   match(): Promise<Response | undefined>;
   put(copy: Response): Promise<unknown>;
-  /** Ask the API. */
+  /** Ask the API, with sharedAskHeaders only: the answer may go to other visitors. */
   ask(): Promise<Response>;
   waitUntil(p: Promise<unknown>): void;
   /** The Worker's own 503 BUSY (reason edge), counted. */
@@ -148,23 +217,35 @@ export interface CatalogIo {
 }
 
 /**
- * A signed-out catalog read through the edge cache (states above): HIT and STALE from the copy (one
+ * A signed-out catalog read through the edge cache (states above). Only an answer the API marked
+ * public (publicAnswer) is stored or given to anyone but the visitor whose request fetched it.
+ * HIT and STALE from the copy (one
  * background refresh per copy, RefreshGate); otherwise one ask of the API per key (InFlight), with
  * the rescue copy, the shared answer or BUSY for everyone else. Throws only for the visitor who
  * asked, with no copy, when the API failed (the Worker answers BUSY and logs it once).
  */
 export async function serveCatalog(io: CatalogIo, gate: RefreshGate, inFlight: InFlight<EdgeAnswer>): Promise<Response> {
-  /** Ask the API once, read the answer, and keep a 200 for the next visitors. */
-  const askAndStore = async (): Promise<EdgeAnswer> => {
+  const read = async (): Promise<EdgeAnswer> => {
     const res = await io.ask();
-    const answer: EdgeAnswer = { status: res.status, statusText: res.statusText, headers: [...res.headers], body: await res.arrayBuffer() };
-    if (res.status === 200) {
+    return { status: res.status, statusText: res.statusText, headers: [...res.headers], body: await res.arrayBuffer() };
+  };
+  /** Ask the API once, read the answer, and keep it for the next visitors if the API marked it public. */
+  const askAndStore = async (): Promise<EdgeAnswer> => {
+    const answer = await read();
+    if (publicAnswer(answer)) {
       const stored = answerResponse(answer, true);
       stored.headers.set('cache-control', `public, max-age=${EDGE_RESCUE_SECONDS}`);
       stored.headers.set(STORED_AT_HEADER, String(io.now()));
       io.waitUntil(io.put(stored).catch(() => undefined));
     }
     return answer;
+  };
+  /** An answer for this visitor only. The browser never keeps a catalog answer: the edge does. */
+  const own = (a: EdgeAnswer, label?: EdgeLabel): Response => {
+    const res = answerResponse(a, false);
+    res.headers.set('cache-control', 'no-store');
+    if (label) res.headers.set('x-edge-cache', label);
+    return res;
   };
   const serve = (copy: Response, label: EdgeLabel): Response => {
     const res = new Response(copy.body, copy);
@@ -201,11 +282,21 @@ export async function serveCatalog(io: CatalogIo, gate: RefreshGate, inFlight: I
   }
   // The API is slow (starting after a deploy, or busy): the old copy now, the new one when it comes.
   if (got === null) return hit ? serve(hit, 'RESCUE') : io.busy();
-  if (got.status !== 200) {
+  if (got.status >= 400) {
     if (hit && got.status >= 500) return serve(hit, 'RESCUE');
     return answerResponse(got, !leader);
   }
+  if (!publicAnswer(got)) {
+    // Not marked public by the API: it is the asker's alone. Everyone else asks for their own.
+    if (leader) return own(got);
+    try {
+      return own(await read());
+    } catch {
+      return hit ? serve(hit, 'RESCUE') : io.busy();
+    }
+  }
   const out = answerResponse(got, !leader);
+  out.headers.set('cache-control', 'no-store');
   out.headers.set('x-edge-cache', 'MISS');
   return out;
 }

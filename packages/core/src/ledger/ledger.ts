@@ -291,13 +291,13 @@ async function auditLedger(db: DbOrTx, opts: LedgerAuditOptions): Promise<Ledger
     for (const a of accounts) if (a.stored) actual.set(a.id, 0n);
 
     if (first || actual.size > 0) {
-      for (let afterEntry = 0n; ; ) {
+      for (let afterEntry: bigint | null = null; ; ) {
         // A transaction that looks wrong within a chunk (its entries may straddle two) is recomputed
         // from all of its entries before it is reported; one whose every part sums to zero with two
         // or more entries is balanced as a whole.
         const rows = await db.execute<{ k: 'total' | 'unbalanced' | 'account'; a: string | null; b: string | null; c: string | null }>(sql`
           WITH chunk AS MATERIALIZED (
-            SELECT id, transaction_id, account_id, amount FROM ledger_entries WHERE id > ${afterEntry}::bigint ORDER BY id LIMIT ${entryChunk}
+            SELECT id, transaction_id, account_id, amount FROM ledger_entries ${afterEntry === null ? sql`` : sql`WHERE id > ${afterEntry}::bigint`} ORDER BY id LIMIT ${entryChunk}
           ), suspect AS (
             SELECT transaction_id FROM chunk WHERE ${first} GROUP BY transaction_id HAVING SUM(amount) <> 0 OR COUNT(*) < 2
           )

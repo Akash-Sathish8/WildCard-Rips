@@ -205,6 +205,22 @@ describe('the ledger audit reads everything in bounded statements', () => {
     expect(totals.map((t) => Number(t.b))).toEqual([3, 3, 3, 3, 3, 3, 2]);
   });
 
+  it('reads entries whose id is zero or negative (the column allows them)', async () => {
+    const [u] = await activity(1);
+    const txn = '55555555-5555-4555-8555-555555555555';
+    const cash = await accountId(`user:${u}:cash`);
+    await corrupt([
+      sql`INSERT INTO ledger_transactions (id, kind, idempotency_key) VALUES (${txn}::uuid, 'deposit', 'bad-neg')`,
+      sql`INSERT INTO ledger_entries (id, transaction_id, account_id, amount) VALUES (0, ${txn}::uuid, ${cash}::uuid, -5), (-1, ${txn}::uuid, ${cash}::uuid, -2)`,
+    ]);
+    for (const opts of CHUNKS) {
+      const r = await checkLedgerInvariants(env.ctx.db, opts);
+      expect(r.totalSum).toBe(-7n);
+      expect(r.unbalancedTransactions).toEqual([txn]);
+      expect(r.cacheMismatches.map((m) => m.cached - m.actual)).toEqual([7n]);
+    }
+  });
+
   it('a clean ledger is clean at every chunk size (transactions that straddle chunks are not reported)', async () => {
     await activity();
     for (const opts of CHUNKS) expect(sorted(await checkLedgerInvariants(env.ctx.db, opts))).toEqual(CLEAN);

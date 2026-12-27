@@ -75,6 +75,8 @@ const stagger = (i: number) => ({ '--i': i }) as CSSProperties;
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
+const IN_APP_HINT = 'For Apple, Google or Apple Pay, open this page in Safari or Chrome (tap ••• then Open in browser).';
+
 /** Sheet titles by what the visitor was doing when it asked. */
 const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', verify: 'Sign in to verify', account: 'Sign in' } as const;
 
@@ -85,7 +87,12 @@ const SHEET_TITLE = { rip: 'Sign in to rip', funds: 'Sign in to add funds', veri
 export function AccountStep({ variant = 'page', reason = 'account' }: { variant?: 'page' | 'sheet'; reason?: keyof typeof SHEET_TITLE } = {}) {
   const sheet = variant === 'sheet';
   const { didSignIn } = useApp();
-  const [mode, setMode] = useState<Mode>(initialMode);
+  // Email is the only way in here (no Apple or Google, or a creator's link opened inside Instagram or
+  // TikTok): the sheet opens on it, not on a screen whose one button leads to it.
+  const emailFirst = sheet && (IN_APP || !(GOOGLE_CLIENT_ID || APPLE_SERVICES_ID));
+  const [mode, setMode] = useState<Mode>(() => (emailFirst && initialMode() === 'providers' ? 'email' : initialMode()));
+  /** Opened on the email step: no keyboard over the sheet before it has been read. */
+  const opening = useRef(emailFirst);
   const [email, setEmail] = useState(() => savedCodeEmail() ?? (initialMode() === 'code' ? 'you@example.com' : ''));
   const [password, setPassword] = useState('');
   // first-timer-16: see what you typed.
@@ -195,6 +202,10 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
 
   // Focus the step's first field, like iOS's @FocusState on appear and on each switch.
   useEffect(() => {
+    if (opening.current) {
+      opening.current = false;
+      if (mode === 'email') return;
+    }
     if (mode === 'email' && focusPassword.current) passwordField.current?.focus({ preventScroll: true });
     else if (mode === 'email' || mode === 'forgot') emailField.current?.focus({ preventScroll: true });
     else if (mode === 'code' || mode === 'reset') codeField.current?.focus({ preventScroll: true });
@@ -363,7 +374,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
         signature scent.
       </>
     ),
-    email: 'Sign in with email',
+    email: emailFirst ? 'Sign up or sign in' : 'Sign in with email',
     code: 'Check your email',
     forgot: 'Reset your password',
     reset: 'Check your email',
@@ -372,7 +383,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
 
   const subtitle = {
     providers: sheet ? 'New here? This creates your account.' : 'Keep, sell back, or ship.',
-    email: 'Sign in or create an account.',
+    email: emailFirst ? "We'll email you a code." : 'Sign in or create an account.',
     code: `Check ${normalizedEmail} for a 6-digit code.`,
     forgot: "We'll email you a code to set a new password.",
     reset: `If ${normalizedEmail} has an account, we sent it a code. Enter it and choose a new password.`,
@@ -411,7 +422,7 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton disabled={working !== null} onClick={() => switchTo('email')}>
                 Continue with email
               </PrimaryButton>
-              <p className="acct-hint">For Apple, Google or Apple Pay, open this page in Safari or Chrome (tap ••• then Open in browser).</p>
+              <p className="acct-hint">{IN_APP_HINT}</p>
             </div>
           )}
           {mode === 'providers' && !IN_APP && (
@@ -497,9 +508,13 @@ export function AccountStep({ variant = 'page', reason = 'account' }: { variant?
               <PrimaryButton type="submit" loading={working === 'email'} disabled={working !== null || !canSendCode}>
                 Continue
               </PrimaryButton>
-              <button type="button" className="acct-text-btn" onClick={() => switchTo('providers')}>
-                Other options
-              </button>
+              {!emailFirst ? (
+                <button type="button" className="acct-text-btn" onClick={() => switchTo('providers')}>
+                  Other options
+                </button>
+              ) : IN_APP ? (
+                <p className="acct-hint">{IN_APP_HINT}</p>
+              ) : null}
             </form>
           )}
 

@@ -18,8 +18,8 @@ export function gate(page: Page) {
 /** Signed out: Sign in (the pill or a panel), then the email step in the sheet. */
 export async function openEmailSignIn(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Sign in', exact: true }).first().click();
-  await gate(page).getByRole('button', { name: 'Continue with email' }).click();
-  await expect(gate(page).getByRole('heading', { name: 'Sign in with email' })).toBeVisible();
+  // No Apple or Google here: the sheet opens on the email step.
+  await expect(gate(page).getByRole('heading', { name: 'Sign up or sign in' })).toBeVisible();
 }
 
 /** A tab in the main navigation (the floating tab bar on phones, the top bar on desktop). */

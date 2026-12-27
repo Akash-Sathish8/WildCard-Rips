@@ -21,6 +21,7 @@ import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
 import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
+import { InsidePack, PackLine, PackSteps } from './FirstLook';
 import { OddsPanel } from './VolatilityBoard';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
 import { RipStage } from '../rip/RipStage';
@@ -111,7 +112,7 @@ export default function PackDetailView() {
     setAfterGate(false);
     if (detail.status !== 'paused' && rippable && app.balance < price) setPaying(true);
   }, [afterGate, ready, detail, rippable, app.balance, price]);
-  const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip'));
+  const rip = (next: () => void) => (ready ? next() : requireAccount(() => setAfterGate(true), 'rip', detail ?? undefined));
 
   // Back from Whop's checkout: open the box as soon as the money is in (WalletReturn / the deposit watch credit it).
   useEffect(() => {
@@ -205,6 +206,7 @@ export default function PackDetailView() {
         <PackContent
           detail={detail}
           paused={ripping}
+          newcomer={app.phase === 'signedOut'}
           onFairness={() => setShowFairness(true)}
           onHeadOnScreen={setHeadOnScreen}
           buyBar={
@@ -289,6 +291,7 @@ function PackContent({
   onFairness,
   buyBar,
   paused,
+  newcomer,
   onHeadOnScreen,
 }: {
   detail: PackDetail;
@@ -296,6 +299,8 @@ function PackContent({
   buyBar: ReactNode;
   /** The rip covers the page: the box stops following the tilt. */
   paused: boolean;
+  /** Signed out: most likely here from a link, and has never opened one. */
+  newcomer: boolean;
   /** Whether the big pack-name heading is on screen (under the top bar counts as off). */
   onHeadOnScreen: (on: boolean) => void;
 }) {
@@ -315,11 +320,15 @@ function PackContent({
         <PackHero detail={detail} paused={paused} />
         <div className="pk-detail-head">
           <h2 ref={headRef} className={`t-pack-name ${tierClass(detail.tier)}`}>{detail.name}</h2>
+          <PackLine detail={detail} />
         </div>
         {buyBar}
       </div>
 
       <div className="pk-col pk-col-pool">
+        <InsidePack detail={detail} />
+        {newcomer && <PackSteps detail={detail} />}
+
         <OddsPanel detail={detail} />
 
         <PackExplorer key={detail.id} detail={detail} />

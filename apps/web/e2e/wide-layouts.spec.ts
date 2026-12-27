@@ -105,7 +105,6 @@ test.describe('a phone on its side', () => {
     await page.goto('/packs');
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     const gate = page.getByRole('dialog').last();
-    await gate.getByRole('button', { name: /email/i }).first().click();
     await expect(gate.getByRole('textbox', { name: 'Email' })).toBeVisible();
     await settled(gate);
     await expectOnFirstScreen(page, gate.getByRole('button', { name: 'Continue', exact: true }), 'Continue');

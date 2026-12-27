@@ -224,8 +224,6 @@ test('Home address: a short ZIP says why, and 00000 is refused', async ({ page, 
   await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await details.getByLabel('Birthday').fill('1990-04-12');
-  await details.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(details.getByRole('heading', { name: 'Home address' })).toBeVisible();
   const zip = details.getByRole('textbox', { name: 'ZIP code' });
   await zip.fill('2751');
   await expect(details.getByText('ZIP codes have 5 digits.')).toBeVisible();

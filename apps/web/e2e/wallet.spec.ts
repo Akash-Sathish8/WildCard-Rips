@@ -29,16 +29,14 @@ test('add $100 with the fake provider: balance and activity update', async ({ pa
   expect((await asked).status()).toBe(409);
   const key = (await asked).request().headers()['idempotency-key'];
 
-  // The first deposit: legal name and birthday, then the home address.
+  // The first deposit: legal name, birthday and home address, on one page.
   const details = page.getByRole('dialog', { name: 'Your details' });
-  await expect(details.getByRole('heading', { name: 'About you' })).toBeVisible();
+  await expect(details.getByRole('heading', { name: 'Your details' })).toBeVisible();
   // Why it asks, before a stranger is asked for their name as on their ID.
   await expect(details.getByTestId('identity-why')).toHaveText('Asked once, for card payments and withdrawals.');
   await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await details.getByLabel('Birthday').fill('1990-04-12');
-  await details.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(details.getByRole('heading', { name: 'Home address' })).toBeVisible();
   await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
   await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
   // The state picked at sign-up is already there.
@@ -162,7 +160,6 @@ test('with Apple Pay / Google Pay on, the first deposit comes back priced after 
   await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
   await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
   await details.getByLabel('Birthday').fill('1990-04-12');
-  await details.getByRole('button', { name: 'Continue', exact: true }).click();
   await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
   await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
   await details.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
@@ -327,4 +324,35 @@ test('when GET /wallet returns 500, Balance shows an unavailable state instead o
   await expect(balance).toContainText('$0.00');
   await expect(balance).not.toContainText('Balance unavailable.');
   await expect(activity.getByText('No activity yet')).toBeVisible();
+});
+
+test('Your details: a missing birthday is pointed at, and a refused address keeps what was typed', async ({ page, context }) => {
+  await signIn(context, createUser({ tag: 'details' }));
+  await page.goto('/wallet?sheet=deposit');
+  await page.getByRole('dialog', { name: 'Add funds' }).getByRole('button', { name: 'Add $100.00' }).click();
+  const details = page.getByRole('dialog', { name: 'Your details' });
+  await details.getByRole('textbox', { name: 'First name' }).fill('Avery');
+  await details.getByRole('textbox', { name: 'Last name' }).fill('Tester');
+  await details.getByRole('textbox', { name: 'Street address' }).fill('100 E Franklin St');
+  await details.getByRole('textbox', { name: 'City' }).fill('Chapel Hill');
+  await details.getByRole('textbox', { name: 'ZIP code' }).fill('27514');
+  const saves: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'PUT') saves.push(new URL(r.url()).pathname);
+  });
+  const go = details.getByRole('button', { name: 'Continue', exact: true });
+  await go.click();
+  await expect(details.getByText('Enter your date of birth.')).toBeVisible();
+  await expect(details.getByLabel('Birthday')).toBeFocused();
+  expect(saves).toEqual([]);
+
+  // The address fails once: the name isn't sent again, and nothing has to be typed twice.
+  await page.route('**/me/address', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"internal","message":"Try that again."}}' }), { times: 1 });
+  await details.getByLabel('Birthday').fill('1990-04-12');
+  await go.click();
+  await expect(details.getByRole('alert')).toContainText('Try that again.');
+  await expect(details.getByRole('textbox', { name: 'Street address' })).toHaveValue('100 E Franklin St');
+  await go.click();
+  await expect(details).toBeHidden();
+  expect(saves).toEqual(['/me/profile', '/me/address', '/me/address']);
 });

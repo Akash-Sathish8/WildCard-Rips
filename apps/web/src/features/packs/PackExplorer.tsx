@@ -7,6 +7,7 @@ import { itemLabel, keepUnits } from '../../lib/itemLabel';
 import { cents, formatMoney, formatMoneyCompact, percentFromPpm } from '../../lib/money';
 import { holdBackPrefetch } from '../../lib/network';
 import { rarityColor } from '../../lib/rarity';
+import { groupOdds, productKey } from './pool';
 import { BottleThumb } from './shared';
 
 type Filter = 'All' | 'Near price' | 'Saved';
@@ -21,9 +22,6 @@ function readSaved(): Set<string> {
   }
   return new Set();
 }
-
-// Independent of price and stock unit, so a reprice or a second pack can find the same item.
-const productKey = ({ item }: OddsRow) => JSON.stringify([item.categoryId, item.title, item.subtitle, item.badges]);
 
 export function PackExplorer({ detail }: { detail: PackDetail }) {
   const [filter, setFilter] = useState<Filter>('All');
@@ -143,23 +141,6 @@ export function PackExplorer({ detail }: { detail: PackDetail }) {
 /** Rows of the pool shown before "Show all", and how many more have their photos fetched ahead (its first screen). */
 const POOL_PREVIEW = 6;
 const POOL_AHEAD = 12;
-
-function groupOdds(odds: OddsRow[]): { row: OddsRow; count: number; weight: number }[] {
-  const out: { row: OddsRow; count: number; weight: number }[] = [];
-  const at = new Map<string, number>();
-  for (const row of odds) {
-    const key = JSON.stringify([productKey(row), row.item.fmvCents]);
-    const i = at.get(key);
-    if (i === undefined) {
-      at.set(key, out.length);
-      out.push({ row, count: 1, weight: row.weight });
-    } else {
-      out[i]!.count += 1;
-      out[i]!.weight += row.weight;
-    }
-  }
-  return out;
-}
 
 /** OddsRowView: the bottle, its house and name, the details (and how many), and its value. */
 function OddsRowView({ row, count, chance }: { row: OddsRow; count: number; chance: string }) {

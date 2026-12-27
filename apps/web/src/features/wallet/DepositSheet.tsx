@@ -308,6 +308,8 @@ function DepositBody({
     return res.deposit.id;
   };
 
+  // The first payment asks for a name and address before it can be priced: the button says what the tap does.
+  const detailsFirst = fixedAmount !== undefined && app.user != null && !(app.user.legalName && app.user.dateOfBirth && app.user.address);
   const locked = working || paidAwaitingCredit;
 
   // A payment from before (this sheet closed, or the page reloaded) is still going through: say so,
@@ -510,7 +512,7 @@ function DepositBody({
                 </SecondaryButton>
               ) : (
                 <PrimaryButton type="submit" loading={working} disabled={!amountAllowed}>
-                  {fixedAmount !== undefined ? payLabel(amount, tax) : amountAllowed ? `Add ${formatMoney(amount)}` : 'Add funds'}
+                  {detailsFirst ? 'Continue' : fixedAmount !== undefined ? payLabel(amount, tax) : amountAllowed ? `Add ${formatMoney(amount)}` : 'Add funds'}
                 </PrimaryButton>
               )}
             </>

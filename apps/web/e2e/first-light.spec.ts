@@ -47,9 +47,49 @@ test('hold, let go, look: the hand opens it', async ({ page }) => {
   await expect(stage.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
 });
 
-test('left alone, it opens by itself', async ({ page }) => {
+test('left alone, it opens by itself, and finding the pull is felt', async ({ page }) => {
+  await page.addInitScript(() => {
+    const felt: unknown[] = ((window as unknown as { felt: unknown[] }).felt = []);
+    navigator.vibrate = (p) => felt.push(p) > 0;
+  });
   const { stage } = await rip(page);
   await expect(lit(stage)).toBeVisible({ timeout: 40_000 });
+  await expect(offered(stage)).toBeVisible();
+  // After the blast (the only pattern with a 400ms rumble): the first step up once, or for a common,
+  // which has none, its reveal.
+  const felt = await page.evaluate(() => (window as unknown as { felt: (number | number[])[] }).felt);
+  const blast = felt.findIndex((p) => Array.isArray(p) && p.includes(400));
+  expect(blast).toBeGreaterThan(-1);
+  const common = /, Common/.test((await lit(stage).getAttribute('aria-label'))!);
+  const steps = felt.slice(blast + 1).filter((p) => (common ? Array.isArray(p) && p.length === 1 && p[0] === 40 : p === 14));
+  expect(steps).toHaveLength(1);
+});
+
+test('a mouse that goes still lets the light search by itself', async ({ page }) => {
+  const { stage, cue, middle } = await rip(page);
+  await page.mouse.move(middle.x + 40, middle.y + 60);
+  await page.mouse.down();
+  await expect(cue).toHaveText('Let go');
+  await page.mouse.up();
+  await expect(cue).toHaveText('Move the light');
+  const from = Date.now();
+  await expect(cue).toHaveCount(0, { timeout: 15_000 });
+  // Well before the limit that ends every search (7s).
+  expect(Date.now() - from).toBeLessThan(6_000);
+  await expect(lit(stage)).toBeVisible();
+});
+
+test('a light held in a far corner still ends in the pull', async ({ page }) => {
+  const { stage, cue, middle } = await rip(page);
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await expect(cue).toHaveText('Let go');
+  await page.mouse.up();
+  await expect(cue).toHaveText('Move the light');
+  await page.mouse.move(4, 4);
+  await page.mouse.down();
+  await expect(lit(stage)).toBeVisible({ timeout: 25_000 });
+  await page.mouse.up();
   await expect(offered(stage)).toBeVisible();
 });
 

@@ -298,8 +298,11 @@ export function buildTimeline(input: VaultInputs): VaultTimeline {
     // Frozen (no time given): the pull is in by now.
     // By hand, it holds for them to let go too.
     const landed = Math.max(letGo, input.rank === null ? (input.horizon ?? 30) : (input.pullAt ?? -Infinity));
+    // The horizon is for a wait with no end yet. Once the end is known, always go on to it: with the
+    // tab hidden, the purchase can land long past the last horizon that was written.
+    const until = input.rank !== null && Number.isFinite(landed) ? Infinity : (input.horizon ?? 30);
     for (let guard = 0; guard < 100_000 && now < landed; guard++) {
-      if (now > (input.horizon ?? 30)) throw new Stop();
+      if (now > until) throw new Stop();
       setLed(true);
       beat({ kind: 'tick', progress: input.reduced ? 0.5 : 1 });
       pause(on);

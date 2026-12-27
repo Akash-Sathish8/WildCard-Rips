@@ -42,6 +42,14 @@ describe('First Light: the opening by hand', () => {
     expect(beat(played({ pullAt: 6 }), 'blast')[0]!).toBeGreaterThanOrEqual(6.28);
   });
 
+  it('still opens when the purchase lands past the last horizon (the tab was hidden)', () => {
+    const tl = played({ pullAt: 45, horizon: 30 }, { releaseAt: 1.05, foundAt: null });
+    expect(beat(tl, 'blast')[0]!).toBeGreaterThanOrEqual(45);
+    expect(tl.lookAt).not.toBeNull();
+    const old = buildTimeline({ ...base, pullAt: 45, horizon: 30 });
+    expect(old.finishedAt!).toBeGreaterThan(45);
+  });
+
   it('detonates exactly as the vault that opens itself', () => {
     const names = ['screenFlash', 'doorFlight', 'hinges', 'ring', 'mines', 'scorch'] as const;
     const shape = (tl: VaultTimeline) => {

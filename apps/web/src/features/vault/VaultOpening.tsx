@@ -250,6 +250,12 @@ const PRESS_IDLE = 4;
 const PRESS_IDLE_QUICK = 2.2;
 /** Held this long past ready, it goes: the full sell-back price is on a clock. */
 const HOLD_LIMIT = 7;
+/**
+ * What the opening does for them is stamped just after the frame that does it. That frame has already
+ * played every beat up to its own time, so a beat landing exactly on it would never be felt or heard.
+ * And only once (`was ??`): the next frame can come before the render that carries the first.
+ */
+const AFTER = 0.001;
 /** A touch this short that hasn't moved is a tap: "get on with it". */
 const TAP = 0.22;
 const TAP_SLOP = 10;
@@ -989,8 +995,7 @@ export function VaultOpening(props: VaultOpeningProps) {
       const hero = VaultMetrics.hero + (VaultMetrics.heroTight - VaultMetrics.hero) * tightK;
       const from = hands ? LOOK_SCALE : 0.82;
       const fScale = from + (hero - from) * f;
-      let bob = v('bob');
-      if (la && la.bobFrom !== null && !reduced) bob = la.bobFrom + (1 - la.bobFrom) * la.curve.at(layoutAge);
+      const bob = bobNow();
       lastBob.current = bob;
       const offY = d * (0.05 + (-0.012 - 0.05) * f) + d * (0.012 - 0.024 * bob);
       const e = v('exit');
@@ -1282,6 +1287,11 @@ export function VaultOpening(props: VaultOpeningProps) {
       style(captionChipRef.current, Math.min(1, k3) * stay, reduced ? '' : `scale(${0.8 + 0.2 * k3})`);
     }
 
+    /** The bob, which comes to rest as the panel comes up. */
+    function bobNow(): number {
+      return la && la.bobFrom !== null && !reduced ? la.bobFrom + (1 - la.bobFrom) * la.curve.at(layoutAge) : v('bob');
+    }
+
     /** The bottle's box on the stage right now (px): the same sums as the bottle below. */
     function bottleBox(): Rect {
       const f = v('forward');
@@ -1290,7 +1300,7 @@ export function VaultOpening(props: VaultOpeningProps) {
       const k = S * (from + (hero - from) * f);
       const w = d * box.width * k;
       const h = d * box.height * k;
-      const offY = d * (0.05 + (-0.012 - 0.05) * f) + d * (0.012 - 0.024 * v('bob'));
+      const offY = d * (0.05 + (-0.012 - 0.05) * f) + d * (0.012 - 0.024 * bobNow());
       return { x: ox - w / 2, y: oy + S * offY - h / 2, w, h };
     }
 
@@ -1320,7 +1330,9 @@ export function VaultOpening(props: VaultOpeningProps) {
         response = 0.13;
       } else if (looking) {
         const wait = fg.touch && fg.own ? LOOK_IDLE : LOOK_IDLE * 0.4;
-        const age = t - Math.max(tl.lookAt!, frozen ? 0 : t - Math.max(0, alone - wait));
+        // How long it has been searching by itself: a still mouse counts from when it went still.
+        const by = mouseIdle ? at - fg.movedAt - LOOK_IDLE * 1.6 : alone - wait;
+        const age = t - Math.max(tl.lookAt!, frozen ? 0 : t - Math.max(0, by));
         if (mouseIdle || alone > wait || frozen) {
           const s = searchPath(b, frozen ? t - tl.lookAt! : Math.max(0, age));
           tx = s.x;
@@ -1364,7 +1376,8 @@ export function VaultOpening(props: VaultOpeningProps) {
             hf.quarter = q;
             if (haptics) Haptics.lightCatch(q);
           }
-          if (got >= 1) setFoundAt(t);
+          // A finger held in a far corner can keep even the flood off it: then it is simply found.
+          if (got >= 1 || age > LOOK_LIMIT + 0.6) setFoundAt((was) => was ?? t + AFTER);
         }
       }
       const found = Math.min(1, l.found / FOUND_AT);
@@ -1465,7 +1478,8 @@ export function VaultOpening(props: VaultOpeningProps) {
       put(el, 'visibility', up ? 'visible' : 'hidden');
       if (r && el && up) {
         // Sized once for the search and scaled by the compositor as it comes forward.
-        const base = Math.max(1, d * box.height * LOOK_SCALE);
+        // (From drawD, as the bottle: `d` changes every frame of the panel's rise.)
+        const base = Math.max(1, drawD * box.height * LOOK_SCALE);
         const w0 = (base * g.photo.w) / g.photo.h;
         r.resize(w0, base, Math.min(dpr * 1.5, 3));
         put(el, 'width', `${w0}px`);
@@ -1514,9 +1528,9 @@ export function VaultOpening(props: VaultOpeningProps) {
     if (over) {
       /* no prompt, and no press of its own */
     } else if (pressAt === null && t > (quick ? PRESS_IDLE_QUICK : PRESS_IDLE)) {
-      setPressAt(t);
-      setReleaseAt(t);
-    } else if (pressAt !== null && releaseAt === null && tl.armedAt !== null && t > tl.armedAt + HOLD_LIMIT) setReleaseAt(t);
+      setPressAt((was) => was ?? t + AFTER);
+      setReleaseAt((was) => was ?? t + AFTER);
+    } else if (pressAt !== null && releaseAt === null && tl.armedAt !== null && t > tl.armedAt + HOLD_LIMIT) setReleaseAt((was) => was ?? t + AFTER);
     let next: Cue = null;
     if (over) next = null;
     else if (pressAt === null) next = t > 0.5 ? 'hold' : null;

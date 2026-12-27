@@ -355,8 +355,19 @@ button.ig-row:active:not(:disabled) {
 /* ---------------------------------------------------------------- Activity: filters, rows, details */
 
 .wallet-filters {
-  margin: 6px calc(-1 * var(--margin, 16px)) 0;
+  margin: 10px calc(-1 * var(--margin, 16px)) 0;
   padding-inline: var(--margin, 16px);
+}
+.wallet-filters .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  height: auto;
+  margin-block: 0;
+}
+.wallet-filters .chip::after {
+  inset: 0;
 }
 /* Rows are buttons inside list items: the separator belongs to the item. */
 .wallet-tx-item {

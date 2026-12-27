@@ -255,13 +255,21 @@ export default function WalletView() {
     void load();
   };
 
+  const balanceUnavailable = !wallet && error !== null;
+
   return (
     <main className="page wallet-page">
       <h1 className="page-title">Wallet</h1>
 
       <section className="ig-section wallet-balance" aria-label="Balance">
         <span className="eyebrow">Balance</span>
-        <span className="t-value">{formatMoney(balance)}</span>
+        {balanceUnavailable ? (
+          <span className="t-value wallet-balance-unavailable" aria-label="Balance unavailable">
+            —
+          </span>
+        ) : (
+          <span className="t-value">{formatMoney(balance)}</span>
+        )}
         <div className="wallet-actions">
           <PrimaryButton className="btn-calm" onClick={() => requireAccount(() => setDepositing(true), 'funds')}>
             Add funds
@@ -270,7 +278,13 @@ export default function WalletView() {
             Withdraw
           </SecondaryButton>
         </div>
-        {withdrawFooter && <p className="wallet-balance-note">{withdrawFooter}</p>}
+        {balanceUnavailable ? (
+          <p className="wallet-balance-note" role="status">
+            Balance unavailable.
+          </p>
+        ) : (
+          withdrawFooter && <p className="wallet-balance-note">{withdrawFooter}</p>
+        )}
       </section>
 
       <section className="wallet-activity" aria-labelledby="wallet-activity">

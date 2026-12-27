@@ -210,7 +210,7 @@ function recentCodes(tx: DbOrTx, email: string, purpose: 'login' | 'password_res
         gt(schema.emailLoginCodes.createdAt, new Date(now.getTime() - CODE_WINDOW_MS)),
       ),
     )
-    .orderBy(desc(schema.emailLoginCodes.createdAt));
+    .orderBy(desc(schema.emailLoginCodes.createdAt), desc(schema.emailLoginCodes.id));
 }
 
 /**
@@ -368,18 +368,22 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
         gt(schema.emailLoginCodes.expiresAt, now),
       ),
     )
-    .orderBy(desc(schema.emailLoginCodes.createdAt))
+    .orderBy(desc(schema.emailLoginCodes.createdAt), desc(schema.emailLoginCodes.id))
     .limit(MAX_CODES_HARD + MAX_CODES_PER_WINDOW);
   const pairs = [live.filter((r) => !isWrongPasswordCode(r)).slice(0, 2), live.filter(isWrongPasswordCode).slice(0, 2)].filter((p) => p.length > 0);
   if (pairs.length === 0) throw invalid;
   const candidates: CodeRow[] = [];
+  let spentNow = 0;
   for (const pair of pairs) {
     const spent = await ctx.db
       .update(schema.emailLoginCodes)
       .set({ attempts: sql`${schema.emailLoginCodes.attempts} + 1` })
       .where(and(eq(schema.emailLoginCodes.id, pair[0]!.id), lt(schema.emailLoginCodes.attempts, MAX_ATTEMPTS)))
       .returning({ id: schema.emailLoginCodes.id });
-    if (spent.length > 0) candidates.push(...pair);
+    if (spent.length > 0) {
+      spentNow += 1;
+      candidates.push(...pair);
+    }
   }
   if (candidates.length === 0) throw invalid;
   const b = Buffer.from(hashCode(secret, email, code), 'hex');
@@ -388,7 +392,9 @@ async function checkCode(ctx: CoreContext, secret: string, email: string, code: 
     return a.length === b.length && timingSafeEqual(a, b);
   });
   if (!row) {
-    if ((await recentCodeFailures(ctx.db, email, now)) === CODE_FAILURES_ALERT) {
+    // One guess can spend a try of each kind of sign-in code, so the count may step over the mark.
+    const failures = await recentCodeFailures(ctx.db, email, now);
+    if (failures >= CODE_FAILURES_ALERT && failures - spentNow < CODE_FAILURES_ALERT) {
       // A warning, not critical: anyone can cause it (wrong guesses for addresses they made up), and
       // critical alerts are texted, so a flood of these would use up the hour's texts that money needs.
       await ctx.alerts.send({

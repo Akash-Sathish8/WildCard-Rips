@@ -382,7 +382,10 @@ describe("A stranger can't use up an email's codes", () => {
       .select()
       .from(schema.emailLoginCodes)
       .where(and(eq(schema.emailLoginCodes.email, email), eq(schema.emailLoginCodes.purpose, purpose)));
-  const resetStart = (email: string) => app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
+  const resetStart = (email: string) => {
+    clock.now = new Date(clock.now.getTime() + 1000);
+    return app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
+  };
   const resetFinish = (email: string, code: string) =>
     app.inject({ method: 'POST', url: '/auth/password/reset/finish', payload: { email, code, newPassword: PASSWORD }, headers: { ...REGION, 'x-test-ip': ip() } });
 
@@ -492,6 +495,26 @@ describe("A stranger can't use up an email's codes", () => {
     }
     for (let i = 0; i < 5; i++) expect((await start(email)).statusCode).toBe(200);
     expect(sentTo(email, 'login')).toBe(9);
+  });
+
+  it('the team still hears of guessing when a guess counts against both kinds of code and steps over 20', async () => {
+    const email = await passwordAccount();
+    const before = alerts.length;
+    const guess = async (times: number) => {
+      for (let n = 0; n < times; n++) expect((await verify(email, wrongCode(lastCode(email, 'login')!))).statusCode).toBe(401);
+    };
+    await start(email);
+    await guess(1); // 1
+    await start(email, 'not the password');
+    await guess(4); // 9
+    await start(email);
+    await guess(1); // 11
+    await start(email, 'still not the password');
+    await guess(4); // 19
+    await start(email);
+    await guess(1); // 21
+    await guess(2);
+    expect(alerts.slice(before).filter((a) => a.code === 'AUTH_CODE_GUESSING')).toHaveLength(1);
   });
 
   it('a burst of starts or reset asks at once still sends five', async () => {

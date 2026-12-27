@@ -241,7 +241,7 @@ export default function PackDetailView() {
         />
       ) : missing ? (
         // Nothing on sale where they are (a state we don't serve): say that, not "not found".
-        packs.data?.packs.length === 0 ? <NoPacks /> : <NotFound title="Pack not found" />
+        packs.data?.packs.length === 0 ? <NoPacks retry={() => void packs.refetch()} /> : <NotFound title="Pack not found" />
       ) : error ? (
         <ErrorState message={loadMessage(error)} retry={() => void (summary ? detailQuery.refetch() : packs.refetch())} />
       ) : (

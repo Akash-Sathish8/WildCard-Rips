@@ -10,6 +10,7 @@ import { OfflineIcon } from '../../design/icons';
 import { holdBackPrefetch } from '../../lib/network';
 import { ExclamationCircle } from '../rip/icons';
 import { ShippingBoxIcon } from '../wallet/icons';
+import './packs.css';
 
 /**
  * BottleArt.swift BottleThumb: the bottle on a small dark tile. While its photo loads, and if it
@@ -90,12 +91,15 @@ export function rememberedPackFocus(): string | null {
 }
 
 /** PacksView.swift's ContentUnavailableView: the load worked but nothing is on sale here (a region with no packs). */
-export function NoPacks() {
+export function NoPacks({ retry }: { retry: () => void }) {
   return (
     <div className="pk-error pk-empty" role="status">
       <ShippingBoxIcon size={48} strokeWidth={1.3} />
       <h2>No packs in your area yet</h2>
       <p>Check back soon.</p>
+      <SecondaryButton compact onClick={retry}>
+        Check again
+      </SecondaryButton>
     </div>
   );
 }

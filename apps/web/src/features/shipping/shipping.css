@@ -63,12 +63,6 @@
   min-height: 44px;
   padding: 0 12px;
 }
-.shipments-error {
-  display: grid;
-  justify-items: start;
-  gap: 12px;
-  padding: 16px;
-}
 .ship-fee {
   display: flex;
   align-items: center;

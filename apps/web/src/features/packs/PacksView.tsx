@@ -334,7 +334,7 @@ export default function PacksView() {
         ) : packs.isPending ? (
           <EarlyPage kind="shelf" titled />
         ) : packs.isSuccess && all.length === 0 ? (
-          <NoPacks />
+          <NoPacks retry={() => void packs.refetch()} />
         ) : null}
       </Stage>
 

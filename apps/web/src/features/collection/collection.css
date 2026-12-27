@@ -244,19 +244,6 @@
   color: var(--text-secondary);
 }
 
-.cx-error-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 48px 16px;
-  text-align: center;
-  color: var(--text-tertiary);
-}
-.cx-error-state p {
-  margin: 0;
-}
-
 /* Wide screens: the content column, six to eight bottles a shelf. */
 @media (min-width: 768px) {
   .collection {

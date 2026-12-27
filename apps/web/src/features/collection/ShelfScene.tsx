@@ -6,6 +6,7 @@ import { startTransition, useEffect, useState, type CSSProperties, type ReactNod
 import { useNavigate } from 'react-router';
 import type { PullView } from '../../api/types';
 import { SecondaryButton } from '../../design/components';
+import { SlowNote } from '../../design/SlowNote';
 import { ItemVisual } from '../../art/ItemVisual';
 import { cents, formatMoney } from '../../lib/money';
 import { RARITY_LABEL } from '../../lib/rarity';
@@ -89,7 +90,10 @@ export function CollectionShelves<T extends ShelfEntry>({
           {index === 0 && (
             <div className="shelves-status" style={{ height: metrics.bay }}>
               {!loaded ? (
-                <span className="spinner shelves-spinner" role="status" aria-label="Loading" />
+                <>
+                  <span className="spinner shelves-spinner" role="status" aria-label="Loading" />
+                  <SlowNote />
+                </>
               ) : pulls.length === 0 ? (
                 empty ?? <div className="shelves-empty">
                   <div>

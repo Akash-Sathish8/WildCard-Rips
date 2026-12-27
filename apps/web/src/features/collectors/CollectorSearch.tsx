@@ -4,10 +4,12 @@
  * PublicCollectionView), presented as a sheet with its own navigation.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { api } from '../../api/client';
+import { ApiError, api } from '../../api/client';
 import type { PublicCollection, ReportReason } from '../../api/types';
 import { useApp } from '../../app/model';
-import { GlassButton, PrimaryButton, Sheet, SheetBar, usePresence } from '../../design/components';
+import { GlassButton, PrimaryButton, SecondaryButton, Sheet, SheetBar, usePresence } from '../../design/components';
+import { SlowNote } from '../../design/SlowNote';
+import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
 import { ActionSheet } from '../../design/dialogs';
 import { cents, formatMoney } from '../../lib/money';
 import { normalizeUsername, usernameProblem } from '../../lib/rules';
@@ -114,7 +116,8 @@ function PublicCollectionView({
   const noun = useNoun();
   const app = useApp();
   const [collection, setCollection] = useState<PublicCollection | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; /** Nobody by that name, or not shared: asking again won't help. */ final: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const menu = usePresence(menuOpen);
   const more = useRef<HTMLButtonElement>(null);
@@ -131,12 +134,17 @@ function PublicCollectionView({
         setError(null);
       })
       .catch((err: unknown) => {
-        if (live) setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
+        if (live) setError({ message: err instanceof Error ? err.message : 'Something went wrong. Try again.', final: err instanceof ApiError && err.isDefiniteRefusal });
       });
     return () => {
       live = false;
     };
-  }, [username]);
+  }, [username, attempt]);
+  const again = () => {
+    setError(null);
+    setAttempt((n) => n + 1);
+  };
+  useRetryWhenOnline(error !== null && !error.final, again);
 
   const report = async (reason: ReportReason) => {
     setReporting(false);
@@ -267,11 +275,15 @@ function PublicCollectionView({
       {collection ? null : error ? (
         <div className="public-unavailable">
           <UnknownPersonIcon />
-          <h3>{error}</h3>
+          <h3>{error.message}</h3>
+          <SecondaryButton compact type="button" onClick={error.final ? onBack : again}>
+            {error.final ? 'Find someone else' : 'Try again'}
+          </SecondaryButton>
         </div>
       ) : (
         <div className="public-loading">
           <span className="spinner tertiary" role="status" aria-label="Loading" />
+          <SlowNote />
         </div>
       )}
 

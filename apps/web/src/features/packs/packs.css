@@ -60,7 +60,7 @@
   gap: 4px;
   padding-top: 100px;
 }
-.pk-not-found .btn {
+.pk-empty .btn {
   margin-top: 12px;
   text-decoration: none;
 }
@@ -1249,6 +1249,30 @@
   }
   .pk-hero-box {
     width: clamp(44px, calc((100dvh - 318px) * 0.6), 270px);
+  }
+  /* The two figures as one line: Rip pack stays on this screen. */
+  .pk-facts {
+    margin: 0;
+  }
+  .pk-facts > div {
+    display: flex;
+    gap: 6px;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    white-space: nowrap;
+  }
+  .pk-facts dd {
+    font-size: var(--text-footnote);
+    line-height: var(--lh-footnote);
+  }
+  .pk-facts dd + dd {
+    display: none;
+  }
+  .pk-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 .pk-buybar-rule .hairline {

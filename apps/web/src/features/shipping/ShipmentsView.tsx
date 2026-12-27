@@ -10,6 +10,9 @@ import { useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { SecondaryButton } from '../../design/components';
 import type { Shipment } from '../../api/types';
+import { SlowNote } from '../../design/SlowNote';
+import { useRetryWhenOnline } from '../../lib/useRetryWhenOnline';
+import { ErrorState } from '../packs/shared';
 import { ShippingBoxIcon } from '../wallet/icons';
 import { addressOneLine } from './address';
 import '../wallet/wallet.css';
@@ -71,19 +74,15 @@ export default function ShipmentsView() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [load]);
 
+  useRetryWhenOnline(error !== null, () => void load());
+
   if (shipments === null) {
     return error ? (
-      <div className="ig-section shipments-list shipments-error" role="alert">
-        <p className="ig-message" style={{ margin: 0 }}>
-          {error}
-        </p>
-        <SecondaryButton compact onClick={() => void load()}>
-          Try again
-        </SecondaryButton>
-      </div>
+      <ErrorState message={error} retry={() => void load()} />
     ) : (
       <div className="ig-loading shipments-list">
         <span className="spinner" role="status" aria-label="Loading" />
+        <SlowNote />
       </div>
     );
   }

@@ -5,6 +5,7 @@ import type { PackSummary } from '../api/types';
 import { changeLook, currentLook, isVanity, type Look } from '../lib/look';
 import { shelfKey } from '../lib/categories';
 import { PrimaryButton } from '../design/components';
+import { SlowNote } from '../design/SlowNote';
 import { OfflineIcon } from '../design/icons';
 import { CollectionTabIcon, PacksTabIcon, ProfileTabIcon, WalletTabIcon } from './tabIcons';
 import { EarlyPage, earlyKind } from './EarlyPage';
@@ -51,6 +52,7 @@ export function App() {
         <div className="center-screen launch-screen" aria-busy="true">
           <img className="launch-mark" src="/img/brand/wordmark-holo-2x.webp" alt="" />
           <span className="spinner tertiary" />
+          <SlowNote />
         </div>
       );
     }
@@ -121,7 +123,7 @@ function Lazy({ children }: { children: ReactNode }) {
   const early = earlyKind(pathname);
   return (
     <ErrorBoundary resetKey={pathname}>
-      <Suspense fallback={early ? <EarlyPage kind={early} /> : <div className="center-screen" aria-busy="true" />}>{children}</Suspense>
+      <Suspense fallback={early ? <EarlyPage kind={early} /> : <div className="center-screen" aria-busy="true"><SlowNote /></div>}>{children}</Suspense>
     </ErrorBoundary>
   );
 }

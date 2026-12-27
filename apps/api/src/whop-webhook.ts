@@ -145,7 +145,7 @@ export async function handleWhopEvent(
       await ctx.alerts.send({
         severity: 'warning',
         code: 'CHARGEBACK_WON',
-        message: `Whop: a dispute was won. Review the player (their deposit was reversed and they are on a hold). \`ops deposit:restore ${dep?.id ?? '<depositId>'} ${d.id ?? '<disputeId>'} <reason>\` gives back what this dispute took, and nothing else.`,
+        message: `Whop: a dispute was won. Review the player (their deposit was reversed and they are on a hold). \`ops deposit:restore ${dep?.id ?? '<depositId>'} ${d.id ?? '<disputeId>'} <reason>\` gives back what this dispute took, and nothing else. If it finds no such reversal it lists the deposit's: name the one this dispute made by the id shown.`,
         data: { disputeId: d.id ?? null, paymentId: disputedPayment, depositId: dep?.id ?? null, userId: dep?.userId ?? null },
       });
     }

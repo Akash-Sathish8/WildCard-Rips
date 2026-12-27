@@ -6,7 +6,7 @@
 import { and, asc, eq, lte } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import type { CoreContext } from '@rip/core';
-import { forgetReminders, reminderDue } from './reminders';
+import { reminderDue, sendReminderAlert } from './reminders';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** Listed in one email; the rest are counted (ops ship:list has them all). */
@@ -35,18 +35,12 @@ export async function watchShipments(ctx: CoreContext, log: { error: (obj: objec
   });
   if (waiting.length > LISTED) lines.push(`and ${waiting.length - LISTED} more`);
   const message = waiting.length === 1 ? `A shipment has waited over a day: ${waiting[0]!.title}` : `${waiting.length} shipments have waited over a day`;
-  try {
-    await ctx.alerts.send({
-      severity: 'warning',
-      code: 'SHIPMENTS_WAITING',
-      message,
-      data: { shipmentIds: waiting.map((s) => s.id) },
-      text: [`${message}.`, '', ...lines, '', 'Addresses: ops ship:list', 'When one ships: ops ship:mark <id> <carrier> <tracking number>', "Can't be bought: ops ship:cancel <id> <reason>"].join('\n'),
-    });
-  } catch (err) {
-    // Not sent: due again on the next tick, not in a day.
-    await forgetReminders(ctx.db, told, now).catch(() => undefined);
-    throw err;
-  }
+  await sendReminderAlert(ctx.db, ctx.alerts, told, now, {
+    severity: 'warning',
+    code: 'SHIPMENTS_WAITING',
+    message,
+    data: { shipmentIds: waiting.map((s) => s.id) },
+    text: [`${message}.`, '', ...lines, '', 'Addresses: ops ship:list', 'When one ships: ops ship:mark <id> <carrier> <tracking number>', "Can't be bought: ops ship:cancel <id> <reason>"].join('\n'),
+  });
   return waiting.length;
 }

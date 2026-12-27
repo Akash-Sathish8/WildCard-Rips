@@ -5,6 +5,8 @@
  */
 import { and, eq, inArray, lte } from 'drizzle-orm';
 import { schema, type DbOrTx } from '@rip/db';
+import type { Alert, AlertSink } from '@rip/core';
+import type { DeliverableAlertSink } from './providers';
 
 /**
  * True when `key` is due (never told, or told at least `everyMs` ago): it is then marked told now,
@@ -51,3 +53,57 @@ export async function firstSeenAt(db: DbOrTx, key: string, now: Date, onError: (
 
 /** Told once, never again (until forgotten): long enough to outlive anything it is about. */
 export const ONCE_MS = 365 * 24 * 60 * 60_000;
+
+/**
+ * Send an alert and report whether delivery succeeded or was intentionally skipped/throttled.
+ * Uses `sendDelivered` when the sink implements `DeliverableAlertSink` (e.g. `emailAlerts`, which
+ * logs and returns false on provider error instead of throwing).
+ */
+export async function sendAlertDelivered(alerts: AlertSink, alert: Alert): Promise<boolean> {
+  if ('sendDelivered' in alerts && typeof (alerts as DeliverableAlertSink).sendDelivered === 'function') {
+    return (alerts as DeliverableAlertSink).sendDelivered(alert);
+  }
+  await alerts.send(alert);
+  return true;
+}
+
+/**
+ * Send an alert without ever throwing (for money/ledger settlement and background loops where an
+ * alert outage must never roll back or abort the work). Returns false on delivery failure or throw.
+ */
+export async function sendAlertSafely(alerts: AlertSink, alert: Alert, onError: (err: unknown) => void): Promise<boolean> {
+  try {
+    return await sendAlertDelivered(alerts, alert);
+  } catch (err) {
+    onError(err);
+    return false;
+  }
+}
+
+/**
+ * Send a reminder-gated alert and forget `keys` (claimed at `at`) if delivery fails, so the next
+ * tick retries it instead of treating a failed send as sent. When `onError` is provided, thrown
+ * errors are logged and swallowed (returning false); otherwise thrown errors are rethrown after
+ * forgetting the reminders.
+ */
+export async function sendReminderAlert(
+  db: DbOrTx,
+  alerts: AlertSink,
+  keys: string[],
+  at: Date,
+  alert: Alert,
+  onError?: (err: unknown) => void,
+): Promise<boolean> {
+  try {
+    const delivered = await sendAlertDelivered(alerts, alert);
+    if (!delivered) await forgetReminders(db, keys, at).catch(() => undefined);
+    return delivered;
+  } catch (err) {
+    await forgetReminders(db, keys, at).catch(() => undefined);
+    if (onError) {
+      onError(err);
+      return false;
+    }
+    throw err;
+  }
+}

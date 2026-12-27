@@ -21,7 +21,7 @@ import { schema } from '@rip/db';
 import { depositReversalKey, formatUsd, type CoreContext, type PaymentReversal, type PaymentsProvider } from '@rip/core';
 import { applyWhopDispute, applyWhopRefund, type ReversalOutcome } from './whop-webhook';
 import { WEBHOOK_GRACE_MS } from './deposit-watch';
-import { forgetReminders, reminderDue } from './reminders';
+import { forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /** How far back Whop's refunds and disputes are read each tick. */
 const LOOKBACK_MS = 7 * 24 * 60 * 60_000;
@@ -110,12 +110,19 @@ export async function applyMissedReversals(ctx: CoreContext, payments: PaymentsP
       await forgetReminders(ctx.db, [handledKey(r)], now).catch(() => undefined);
       log.error({ err, reversalId: r.id, depositId: dep.id }, 'could not take back a deposit Whop refunded or charged back');
       if (await reminderDue(ctx.db, failedKey(r), now, FAILED_AGAIN_MS, (e) => log.error({ err: e }, 'could not read the reminder'))) {
-        await ctx.alerts.send({
-          severity: 'critical',
-          code: 'DEPOSIT_REVERSAL_NOT_APPLIED',
-          message: `Whop made a ${what} (${r.id}${r.amountCents === null ? '' : `, ${formatUsd(r.amountCents)}`}) on a ${formatUsd(dep.amountCents)} deposit ${minutes} minutes ago, its webhook never came, and taking it back here failed: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}. The player still has that money: hold them (ops user:hold) and look.`,
-          data,
-        });
+        await sendReminderAlert(
+          ctx.db,
+          ctx.alerts,
+          [failedKey(r)],
+          now,
+          {
+            severity: 'critical',
+            code: 'DEPOSIT_REVERSAL_NOT_APPLIED',
+            message: `Whop made a ${what} (${r.id}${r.amountCents === null ? '' : `, ${formatUsd(r.amountCents)}`}) on a ${formatUsd(dep.amountCents)} deposit ${minutes} minutes ago, its webhook never came, and taking it back here failed: ${(err instanceof Error ? err.message : String(err)).slice(0, 300)}. The player still has that money: hold them (ops user:hold) and look.`,
+            data,
+          },
+          (alertErr) => log.error({ err: alertErr, reversalId: r.id, depositId: dep.id }, 'could not send reversal-not-applied alert'),
+        );
       }
       continue;
     }
@@ -128,12 +135,16 @@ export async function applyMissedReversals(ctx: CoreContext, payments: PaymentsP
     }
     result.applied++;
     const rev = applied.reversal;
-    await ctx.alerts.send({
-      severity: 'critical',
-      code: 'DEPOSIT_REVERSED_WITHOUT_WEBHOOK',
-      message: `Whop made a ${what} (${r.id}) on a ${formatUsd(dep.amountCents)} deposit ${minutes} minutes ago and its webhook never came. It is taken back now (from Whop's own ${r.kind === 'refund' ? 'refund' : 'dispute'} list): ${formatUsd(rev.amountCents)}, ${formatUsd(rev.fromCashCents)} from the balance${rev.owedCents > 0n ? `, ${formatUsd(rev.owedCents)} still owed` : ''}, and the player is on hold. The webhook is not arriving: check its deliveries and signing key in the Whop dashboard.`,
-      data: { ...data, reversedCents: rev.amountCents.toString(), fromCashCents: rev.fromCashCents.toString(), owedCents: rev.owedCents.toString() },
-    });
+    await sendAlertSafely(
+      ctx.alerts,
+      {
+        severity: 'critical',
+        code: 'DEPOSIT_REVERSED_WITHOUT_WEBHOOK',
+        message: `Whop made a ${what} (${r.id}) on a ${formatUsd(dep.amountCents)} deposit ${minutes} minutes ago and its webhook never came. It is taken back now (from Whop's own ${r.kind === 'refund' ? 'refund' : 'dispute'} list): ${formatUsd(rev.amountCents)}, ${formatUsd(rev.fromCashCents)} from the balance${rev.owedCents > 0n ? `, ${formatUsd(rev.owedCents)} still owed` : ''}, and the player is on hold. The webhook is not arriving: check its deliveries and signing key in the Whop dashboard.`,
+        data: { ...data, reversedCents: rev.amountCents.toString(), fromCashCents: rev.fromCashCents.toString(), owedCents: rev.owedCents.toString() },
+      },
+      (alertErr) => log.error({ err: alertErr, reversalId: r.id, depositId: dep.id }, 'could not send reversal-without-webhook alert'),
+    );
   }
   return result;
 }

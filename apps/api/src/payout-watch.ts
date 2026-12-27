@@ -27,7 +27,7 @@ import { schema } from '@rip/db';
 import { formatUsd, rejectWithdrawal, reversePaidWithdrawal, type Actor, type CoreContext, type WithdrawalRow } from '@rip/core';
 import { WHOP_BOUNCED_STATUSES } from './whop';
 import { PayoutWaiting, WHOP_PAYOUT_METHODS, moneyInSubAccount, type PayoutPhase, type PayoutState, type PayoutsProvider } from './payouts';
-import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue } from './reminders';
+import { firstSeenAt, forgetReminders, ONCE_MS, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /** payout_status for a reference the provider doesn't know as its own (a transfer ops recorded by hand): never asked about again. */
 const UNTRACKED = 'untracked';
@@ -127,13 +127,22 @@ export async function applyPayoutState(
     log.warn({ withdrawalId: w.id, reference: w.reference, payout: state.reference, payoutWithdrawalId: state.withdrawalId }, 'payout does not belong to this withdrawal; ignored');
     // Two payouts for one withdrawal (one paid by hand, one by the provider) is the player paid
     // twice; a payout naming a withdrawal it isn't recorded for is worth a look either way.
-    if (await reminderDue(ctx.db, mismatchKey(w.id, state.reference), ctx.now(), ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway'))) {
-      await ctx.alerts.send({
-        severity: 'warning',
-        code: 'WITHDRAWAL_PAYOUT_MISMATCH',
-        message: `${provider} payout ${state.reference} ("${state.status}") names withdrawal ${w.id}, which is recorded with ${w.reference ? `payout ${w.reference}` : 'no payout'}. Nothing was changed. If both went out, the player was paid twice: check ${provider}.`,
-        data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, recorded: w.reference, status: state.status },
-      });
+    const mismatchAt = ctx.now();
+    const mismatchReminder = mismatchKey(w.id, state.reference);
+    if (await reminderDue(ctx.db, mismatchReminder, mismatchAt, ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway'))) {
+      await sendReminderAlert(
+        ctx.db,
+        ctx.alerts,
+        [mismatchReminder],
+        mismatchAt,
+        {
+          severity: 'warning',
+          code: 'WITHDRAWAL_PAYOUT_MISMATCH',
+          message: `${provider} payout ${state.reference} ("${state.status}") names withdrawal ${w.id}, which is recorded with ${w.reference ? `payout ${w.reference}` : 'no payout'}. Nothing was changed. If both went out, the player was paid twice: check ${provider}.`,
+          data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, recorded: w.reference, status: state.status },
+        },
+        (err) => log.error({ err, withdrawalId: w.id }, 'could not send payout mismatch alert'),
+      );
     }
     // Asked and answered, though the answer is no use: it takes its turn again like any other.
     await ctx.db.update(schema.withdrawals).set({ payoutCheckedAt: ctx.now() }).where(eq(schema.withdrawals.id, w.id));
@@ -178,13 +187,22 @@ export async function applyPayoutState(
         }
         const why = (err instanceof Error ? err.message : String(err)).slice(0, 300);
         log.error({ err, withdrawalId: w.id }, 'bounced payout: could not bring the money back from the sub-account; not refunded');
-        if (await reminderDue(ctx.db, returnStuckKey(w.id), ctx.now(), RETURN_STUCK_EVERY_MS, onDbError)) {
-          await ctx.alerts.send({
-            severity: 'critical',
-            code: 'WITHDRAWAL_RETURN_STUCK',
-            message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)}: ${provider} payout ${state.reference} came back (${state.status}${state.failure ? `: ${state.failure}` : ''}), and the money could not be moved back from the player's Whop sub-account ${w.payoutSource} (${why}). The player has NOT been refunded; the jobs tick keeps trying. Check the sub-account's balance at ${provider}.`,
-            data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, source: w.payoutSource, reason: why },
-          });
+        const stuckAt = ctx.now();
+        const stuckReminder = returnStuckKey(w.id);
+        if (await reminderDue(ctx.db, stuckReminder, stuckAt, RETURN_STUCK_EVERY_MS, onDbError)) {
+          await sendReminderAlert(
+            ctx.db,
+            ctx.alerts,
+            [stuckReminder],
+            stuckAt,
+            {
+              severity: 'critical',
+              code: 'WITHDRAWAL_RETURN_STUCK',
+              message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)}: ${provider} payout ${state.reference} came back (${state.status}${state.failure ? `: ${state.failure}` : ''}), and the money could not be moved back from the player's Whop sub-account ${w.payoutSource} (${why}). The player has NOT been refunded; the jobs tick keeps trying. Check the sub-account's balance at ${provider}.`,
+              data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, source: w.payoutSource, reason: why },
+            },
+            (e) => log.error({ err: e, withdrawalId: w.id }, 'could not send return-stuck alert'),
+          );
         }
         return 'ignored';
       }
@@ -199,25 +217,41 @@ export async function applyPayoutState(
     await record();
     // The money moved back once whoever got here (reversePaidWithdrawal and rejectWithdrawal lock the
     // withdrawal); only the first to finish says so.
-    if (!(await reminderDue(ctx.db, returnedToldKey(w.id), ctx.now(), ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) return 'ignored';
+    const returnedAt = ctx.now();
+    const returnedReminder = returnedToldKey(w.id);
+    if (!(await reminderDue(ctx.db, returnedReminder, returnedAt, ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) return 'ignored';
     // A deleted account's money isn't credited back (nobody can use it): it was booked to revenue.
     // Deletion waits for payouts on their way, so this is one that came back after arriving.
     const [owner] = await ctx.db.select({ deletedAt: schema.users.deletedAt }).from(schema.users).where(eq(schema.users.id, w.userId));
     if (owner?.deletedAt) {
-      await ctx.alerts.send({
-        severity: 'critical',
-        code: 'WITHDRAWAL_RETURNED_TO_REVENUE',
-        message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} came back (${provider} payout ${state.reference}, ${state.status}${state.failure ? `: ${state.failure}` : ''}), but the player deleted their account: the money was booked to revenue. It is still theirs: find them through the payout at ${provider} and pay it back by hand.`,
-        data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, failure: state.failure },
-      });
+      await sendReminderAlert(
+        ctx.db,
+        ctx.alerts,
+        [returnedReminder],
+        returnedAt,
+        {
+          severity: 'critical',
+          code: 'WITHDRAWAL_RETURNED_TO_REVENUE',
+          message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} came back (${provider} payout ${state.reference}, ${state.status}${state.failure ? `: ${state.failure}` : ''}), but the player deleted their account: the money was booked to revenue. It is still theirs: find them through the payout at ${provider} and pay it back by hand.`,
+          data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, failure: state.failure },
+        },
+        (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-returned-to-revenue alert'),
+      );
       return 'bounced';
     }
-    await ctx.alerts.send({
-      severity: 'warning',
-      code: 'WITHDRAWAL_RETURNED',
-      message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} did not reach the bank (${state.status}${state.failure ? `: ${state.failure}` : ''}); the money is back in the player's balance`,
-      data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, failure: state.failure },
-    });
+    await sendReminderAlert(
+      ctx.db,
+      ctx.alerts,
+      [returnedReminder],
+      returnedAt,
+      {
+        severity: 'warning',
+        code: 'WITHDRAWAL_RETURNED',
+        message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} did not reach the bank (${state.status}${state.failure ? `: ${state.failure}` : ''}); the money is back in the player's balance`,
+        data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, failure: state.failure },
+      },
+      (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-returned alert'),
+    );
     return 'bounced';
   }
 
@@ -236,23 +270,38 @@ export async function applyPayoutState(
       return 'unchanged';
     }
     await forgetReminders(ctx.db, [lateKey(w.id)]);
-    await ctx.alerts.send({
-      severity: 'info',
-      code: 'WITHDRAWAL_ARRIVED',
-      message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} arrived: ${provider} finished payout ${state.reference}${state.receiveCents !== null ? ` (${formatUsd(state.receiveCents)} to the bank)` : ''}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`,
-      data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, traceCode: state.traceCode },
-    });
+    await sendAlertSafely(
+      ctx.alerts,
+      {
+        severity: 'info',
+        code: 'WITHDRAWAL_ARRIVED',
+        message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} arrived: ${provider} finished payout ${state.reference}${state.receiveCents !== null ? ` (${formatUsd(state.receiveCents)} to the bank)` : ''}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`,
+        data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, traceCode: state.traceCode },
+      },
+      (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-arrived alert'),
+    );
     return 'arrived';
   }
 
   await record();
-  if (state.phase === 'unknown' && (await reminderDue(ctx.db, unknownStatusKey(w.id, state.status), ctx.now(), ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway')))) {
-    await ctx.alerts.send({
-      severity: 'warning',
-      code: 'WITHDRAWAL_PAYOUT_STATUS_UNKNOWN',
-      message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)}: ${provider} reports payout ${state.reference} as "${state.status}", a status the API doesn't know. Nothing was changed; check it at ${provider}.`,
-      data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status },
-    });
+  if (state.phase === 'unknown') {
+    const unknownAt = ctx.now();
+    const unknownReminder = unknownStatusKey(w.id, state.status);
+    if (await reminderDue(ctx.db, unknownReminder, unknownAt, ONCE_MS, (err) => log.error({ err, withdrawalId: w.id }, 'could not read the reminder; telling ops anyway'))) {
+      await sendReminderAlert(
+        ctx.db,
+        ctx.alerts,
+        [unknownReminder],
+        unknownAt,
+        {
+          severity: 'warning',
+          code: 'WITHDRAWAL_PAYOUT_STATUS_UNKNOWN',
+          message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)}: ${provider} reports payout ${state.reference} as "${state.status}", a status the API doesn't know. Nothing was changed; check it at ${provider}.`,
+          data: { withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status },
+        },
+        (err) => log.error({ err, withdrawalId: w.id }, 'could not send unknown-payout-status alert'),
+      );
+    }
   }
   return state.phase;
 }
@@ -267,12 +316,16 @@ export async function recordPayoutSent(ctx: CoreContext, provider: string, w: Wi
   const [after] = await ctx.db.select().from(schema.withdrawals).where(eq(schema.withdrawals.id, w.id));
   if (after?.status !== 'paid') return;
   const expected = after.payoutExpectedAt ? `expected in the bank ${day(after.payoutExpectedAt)}` : 'the arrival date follows within minutes (ops wd:list paid)';
-  await ctx.alerts.send({
-    severity: 'info',
-    code: 'WITHDRAWAL_SENT',
-    message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} was sent: ${provider} payout ${reference}${state?.receiveCents != null ? `, ${formatUsd(state.receiveCents)} to the bank` : ''}, ${expected}`,
-    data: { withdrawalId: w.id, userId: w.userId, payoutId: reference, status: state?.status ?? null, expectedAt: after.payoutExpectedAt?.toISOString() ?? null },
-  });
+  await sendAlertSafely(
+    ctx.alerts,
+    {
+      severity: 'info',
+      code: 'WITHDRAWAL_SENT',
+      message: `Withdrawal ${w.id} for ${formatUsd(w.amountCents)} was sent: ${provider} payout ${reference}${state?.receiveCents != null ? `, ${formatUsd(state.receiveCents)} to the bank` : ''}, ${expected}`,
+      data: { withdrawalId: w.id, userId: w.userId, payoutId: reference, status: state?.status ?? null, expectedAt: after.payoutExpectedAt?.toISOString() ?? null },
+    },
+    (err) => log.error({ err, withdrawalId: w.id }, 'could not send withdrawal-sent alert'),
+  );
 }
 
 export interface PayoutWatchReport {
@@ -412,16 +465,11 @@ async function tellOpsWatchFailing(ctx: CoreContext, provider: string, report: P
   if (forMs < WATCH_FAILING_AFTER_MS) return;
   if (!(await reminderDue(ctx.db, WATCH_FAILING_TOLD_KEY, now, WATCH_FAILING_EVERY_MS, onDbError))) return;
   const minutes = Math.round(forMs / 60_000);
-  await Promise.resolve(
-    ctx.alerts.send({
-      severity: 'warning',
-      code: 'WITHDRAWAL_WATCH_FAILING',
-      message: `${report.failed} sent payout(s) couldn't be read from ${provider}, for ${minutes} minutes: bounces and late payouts go unseen until this is fixed. See the API log ("could not read the payout").`,
-      data: { failed: report.failed, asked: report.asked, failingForMinutes: minutes },
-    }),
-  ).catch(async (err: unknown) => {
-    await forgetReminders(ctx.db, [WATCH_FAILING_TOLD_KEY], now).catch(() => undefined);
-    throw err;
+  await sendReminderAlert(ctx.db, ctx.alerts, [WATCH_FAILING_TOLD_KEY], now, {
+    severity: 'warning',
+    code: 'WITHDRAWAL_WATCH_FAILING',
+    message: `${report.failed} sent payout(s) couldn't be read from ${provider}, for ${minutes} minutes: bounces and late payouts go unseen until this is fixed. See the API log ("could not read the payout").`,
+    data: { failed: report.failed, asked: report.asked, failingForMinutes: minutes },
   });
 }
 
@@ -445,15 +493,11 @@ async function tellOpsAboutLatePayouts(
     const when = expectedBy ? `expected ${expectedAt ? `${day(expectedAt)} to ` : 'by '}${day(expectedBy)}` : expectedAt ? `expected ${day(expectedAt)}` : `sent ${day(w.decidedAt ?? w.createdAt)} with no arrival date`;
     return `${w.id} (${formatUsd(w.amountCents)}, ${provider} payout ${state.reference}, "${state.status}"${state.delayed ? `, ${provider} says delayed` : ''}): ${when}${state.traceCode ? `, bank trace ${state.traceCode}` : ''}`;
   };
-  await Promise.resolve(ctx.alerts.send({
+  await sendReminderAlert(ctx.db, ctx.alerts, told, now, {
     severity: 'warning',
     code: 'WITHDRAWALS_LATE',
     message: late.length === 1 ? `A sent withdrawal has not arrived: ${line(late[0]!)}. Check it at ${provider}.` : `${late.length} sent withdrawals have not arrived. ${late.map(line).join('. ')}. Check them at ${provider}.`,
     data: { withdrawals: late.map(({ w, state }) => ({ withdrawalId: w.id, userId: w.userId, payoutId: state.reference, status: state.status, expectedAt: (state.expectedAt ?? w.payoutExpectedAt)?.toISOString() ?? null, expectedBy: (state.expectedBy ?? w.payoutExpectedBy)?.toISOString() ?? null, traceCode: state.traceCode })) },
-  })).catch(async (err: unknown) => {
-    // Not sent: due again on the next tick, not in a day.
-    await forgetReminders(ctx.db, told, now).catch(() => undefined);
-    throw err;
   });
 }
 

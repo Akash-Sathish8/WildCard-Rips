@@ -24,8 +24,8 @@ import {
   type PriceFeed,
 } from '@rip/core';
 import { buildApp } from '../src/app';
-import { feedFromConfig, runTick, summarize, watchSoldOutWins } from '../src/jobs';
-import { ALERT_EMAILS_PER_HOUR, emailAlerts } from '../src/providers';
+import { createJobStepRunner, feedFromConfig, runDbVerifyTick, runTick, summarize, watchSoldOutWins } from '../src/jobs';
+import { ALERT_EMAILS_PER_HOUR, emailAlerts, type DeliverableAlertSink } from '../src/providers';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -520,5 +520,66 @@ describe('summarize', () => {
     const s = summarize({ feed: null, dryRun: false, startedAt: '', finishedAt: '', coverageBps: null, aborted: null, packs: [], held: [], otherItemsRepriced: 0 });
     expect(s.changed).toBe(false);
     expect(s.text).toMatch(/none/);
+  });
+});
+
+describe('createJobStepRunner & LEDGER_DRIFT retry on failed alert delivery', () => {
+  it('retries JOBS_FAILING on the next failing tick when alert delivery fails, then throttles hourly once delivered', async () => {
+    let canDeliver = false;
+    const delivered: Alert[] = [];
+    const sink: DeliverableAlertSink = {
+      send: async () => undefined,
+      sendDelivered: async (a) => {
+        if (!canDeliver) return false;
+        delivered.push(a);
+        return true;
+      },
+    };
+    const step = createJobStepRunner(sink, { error() {} });
+    const fail = () => Promise.reject(new Error('db timeout'));
+
+    // Ticks 1-2: below threshold (3). Tick 3: attempts alert, fails delivery -> does NOT record lastAlertedAt.
+    await step('payouts', fail);
+    await step('payouts', fail);
+    await step('payouts', fail);
+    expect(delivered).toHaveLength(0);
+
+    // Tick 4: Resend recovers -> retries immediately instead of waiting 12 ticks.
+    canDeliver = true;
+    await step('payouts', fail);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.code).toBe('JOBS_FAILING');
+
+    // Ticks 5..15 (11 more ticks): hourly cooldown holds. Tick 16 (12 after tick 4): alerts again.
+    for (let i = 0; i < 11; i++) await step('payouts', fail);
+    expect(delivered).toHaveLength(1);
+    await step('payouts', fail);
+    expect(delivered).toHaveLength(2);
+  });
+
+  it('runDbVerifyTick retries LEDGER_DRIFT on the next tick when alert delivery fails', async () => {
+    let canDeliver = false;
+    const delivered: Alert[] = [];
+    const sink: DeliverableAlertSink = {
+      send: async () => undefined,
+      sendDelivered: async (a) => {
+        if (!canDeliver) return false;
+        delivered.push(a);
+        return true;
+      },
+    };
+    const drift = async () => ({ ok: false, problems: ['unbalanced tx'], ms: 1 });
+    const at = new Date('2026-11-20T10:00:00.000Z');
+    const c: CoreContext = { ...ctx, alerts: sink, now: () => at };
+
+    // Tick 1: alert delivery returns false -> lease recorded as failed so next tick retries.
+    expect(await runDbVerifyTick(c, drift)).toEqual({ ran: true, ok: false });
+    expect(delivered).toHaveLength(0);
+
+    // Tick 2: delivery succeeds -> LEDGER_DRIFT delivered and lease succeeds; tick 3 does not re-run.
+    canDeliver = true;
+    expect(await runDbVerifyTick(c, drift)).toEqual({ ran: true, ok: false });
+    expect(delivered.filter((a) => a.code === 'LEDGER_DRIFT')).toHaveLength(1);
+    expect(await runDbVerifyTick(c, drift)).toEqual({ ran: false });
   });
 });

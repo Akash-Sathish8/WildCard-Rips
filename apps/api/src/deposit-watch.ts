@@ -17,7 +17,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
 import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit } from './deposit-credit';
-import { forgetReminders, reminderDue } from './reminders';
+import { forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /** How far back Whop's payments are checked each tick. */
 const LOOKBACK_MS = 48 * 60 * 60_000;
@@ -89,13 +89,21 @@ async function settleRefundedAway(ctx: CoreContext, payments: PaymentsProvider, 
       // Tried again next tick; ops hear now and every six hours while it keeps failing.
       log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not settle a payment that was refunded');
       await forgetReminders(ctx.db, [refundedKey(p.paymentId)], askedAt).catch(() => undefined);
-      if (!(await reminderDue(ctx.db, failedKey(p.paymentId), ctx.now(), AGAIN_MS, (e) => log.error({ err: e, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
-      await ctx.alerts.send({
-        severity: 'critical',
-        code: 'DEPOSIT_PAID_NOT_CREDITED',
-        message: `${payments.name} shows payment ${p.paymentId} refunded${p.refundedCents === null ? '' : ` (${formatUsd(p.refundedCents)})`} and its ${formatUsd(dep.amountCents)} deposit is ${dep.status === 'pending' ? 'still open' : 'not credited to it'}: looking at it failed (${err instanceof Error ? err.message : String(err)}). Nothing is credited. It is tried again; check the payment in the ${payments.name} dashboard.`,
-        data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, depositCents: dep.amountCents.toString(), refundedCents: p.refundedCents?.toString() ?? null },
-      });
+      const failedAt = ctx.now();
+      if (!(await reminderDue(ctx.db, failedKey(p.paymentId), failedAt, AGAIN_MS, (e) => log.error({ err: e, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
+      await sendReminderAlert(
+        ctx.db,
+        ctx.alerts,
+        [failedKey(p.paymentId)],
+        failedAt,
+        {
+          severity: 'critical',
+          code: 'DEPOSIT_PAID_NOT_CREDITED',
+          message: `${payments.name} shows payment ${p.paymentId} refunded${p.refundedCents === null ? '' : ` (${formatUsd(p.refundedCents)})`} and its ${formatUsd(dep.amountCents)} deposit is ${dep.status === 'pending' ? 'still open' : 'not credited to it'}: looking at it failed (${err instanceof Error ? err.message : String(err)}). Nothing is credited. It is tried again; check the payment in the ${payments.name} dashboard.`,
+          data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, depositCents: dep.amountCents.toString(), refundedCents: p.refundedCents?.toString() ?? null },
+        },
+        (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-not-credited alert'),
+      );
     }
   }
 }
@@ -157,27 +165,42 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       if (credited) {
         await forgetReminders(ctx.db, [failedKey(p.paymentId)]).catch(() => undefined);
         result.credited++;
-        await ctx.alerts.send({
-          severity: 'critical',
-          code: 'DEPOSIT_CREDITED_WITHOUT_WEBHOOK',
-          message: `A ${formatUsd(dep.amountCents)} deposit was paid ${minutes} minutes ago and ${payments.name}'s webhook never credited it. It is credited now (from ${payments.name}'s own payment list), so the player has the money, but the webhook is not arriving: check its deliveries and signing key in the ${payments.name} dashboard.`,
-          data,
-        });
+        await sendAlertSafely(
+          ctx.alerts,
+          {
+            severity: 'critical',
+            code: 'DEPOSIT_CREDITED_WITHOUT_WEBHOOK',
+            message: `A ${formatUsd(dep.amountCents)} deposit was paid ${minutes} minutes ago and ${payments.name}'s webhook never credited it. It is credited now (from ${payments.name}'s own payment list), so the player has the money, but the webhook is not arriving: check its deliveries and signing key in the ${payments.name} dashboard.`,
+            data,
+          },
+          (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send missed-deposit credited alert'),
+        );
         continue;
       }
       result.unresolved++;
+      let alertReminderKey = missedKey(p.paymentId);
+      let alertReminderAt = askedAt;
       if (threw) {
         // Whop didn't answer, or its refunds don't add up yet: the next tick tries again (as the
         // reversal watch does), and ops hear now and every six hours while it keeps failing.
         await forgetReminders(ctx.db, [missedKey(p.paymentId)], askedAt).catch(() => undefined);
-        if (!(await reminderDue(ctx.db, failedKey(p.paymentId), ctx.now(), AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
+        alertReminderKey = failedKey(p.paymentId);
+        alertReminderAt = ctx.now();
+        if (!(await reminderDue(ctx.db, alertReminderKey, alertReminderAt, AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
       }
-      await ctx.alerts.send({
-        severity: 'critical',
-        code: 'DEPOSIT_PAID_NOT_CREDITED',
-        message: `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a ${formatUsd(dep.amountCents)} deposit that is still not credited: ${why}. Credit or refund it by hand (${payments.name} payment ${p.paymentId}).`,
-        data,
-      });
+      await sendReminderAlert(
+        ctx.db,
+        ctx.alerts,
+        [alertReminderKey],
+        alertReminderAt,
+        {
+          severity: 'critical',
+          code: 'DEPOSIT_PAID_NOT_CREDITED',
+          message: `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a ${formatUsd(dep.amountCents)} deposit that is still not credited: ${why}. Credit or refund it by hand (${payments.name} payment ${p.paymentId}).`,
+          data,
+        },
+        (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-not-credited alert'),
+      );
       continue;
     }
 
@@ -188,28 +211,42 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       result.unresolved++;
       await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not refund a second payment for a credited deposit');
-        await ctx.alerts.send({
-          severity: 'critical',
-          code: 'DEPOSIT_PAID_TWICE',
-          message: `A player paid twice for one ${formatUsd(dep.amountCents)} deposit (${payments.name} payment ${p.paymentId}, ${minutes} minutes ago) and refunding the second failed: ${err instanceof Error ? err.message : String(err)}. Refund it in the ${payments.name} dashboard.`,
-          data,
-        });
+        await sendReminderAlert(
+          ctx.db,
+          ctx.alerts,
+          [missedKey(p.paymentId)],
+          askedAt,
+          {
+            severity: 'critical',
+            code: 'DEPOSIT_PAID_TWICE',
+            message: `A player paid twice for one ${formatUsd(dep.amountCents)} deposit (${payments.name} payment ${p.paymentId}, ${minutes} minutes ago) and refunding the second failed: ${err instanceof Error ? err.message : String(err)}. Refund it in the ${payments.name} dashboard.`,
+            data,
+          },
+          (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-paid-twice alert'),
+        );
       });
       continue;
     }
 
     // Closed (expired, the account deleted, a failed try) with a payment that still stands.
     result.unresolved++;
-    await ctx.alerts.send({
-      severity: 'critical',
-      code: 'DEPOSIT_PAID_NOT_CREDITED',
-      message: p.refunded && dep.failureReason === REFUNDED_BEFORE_CREDIT && dep.providerRef === p.paymentId
-        ? `A player paid ${formatUsd(dep.amountCents)} ${minutes} minutes ago for a deposit that was closed as refunded, but ${payments.name} shows only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment refunded: the rest is theirs and is not credited. Run \`ops deposit:credit ${p.paymentId}\` to credit what is left, or refund the rest in the ${payments.name} dashboard.`
-        : p.refunded
-          ? `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment has been refunded. Refund the rest of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`
-          : `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and the payment has not been refunded. Refund it in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`,
-      data,
-    });
+    await sendReminderAlert(
+      ctx.db,
+      ctx.alerts,
+      [missedKey(p.paymentId)],
+      askedAt,
+      {
+        severity: 'critical',
+        code: 'DEPOSIT_PAID_NOT_CREDITED',
+        message: p.refunded && dep.failureReason === REFUNDED_BEFORE_CREDIT && dep.providerRef === p.paymentId
+          ? `A player paid ${formatUsd(dep.amountCents)} ${minutes} minutes ago for a deposit that was closed as refunded, but ${payments.name} shows only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment refunded: the rest is theirs and is not credited. Run \`ops deposit:credit ${p.paymentId}\` to credit what is left, or refund the rest in the ${payments.name} dashboard.`
+          : p.refunded
+            ? `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and only ${p.refundedCents === null ? 'part' : formatUsd(p.refundedCents)} of the payment has been refunded. Refund the rest of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`
+            : `A player paid ${p.amountCents === null ? 'an unknown amount' : formatUsd(p.amountCents)} ${minutes} minutes ago for a deposit that was closed${dep.failureReason ? ` (${dep.failureReason})` : ''}, and the payment has not been refunded. Refund it in the ${payments.name} dashboard (payment ${p.paymentId}), or credit the player by hand.`,
+        data,
+      },
+      (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send closed-deposit alert'),
+    );
   }
   return result;
 }

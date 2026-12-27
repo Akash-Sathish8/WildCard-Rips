@@ -100,17 +100,33 @@ describe('Whop checkout', () => {
     await expect(payments.quoteWallet!({ amount: 1000n, payer: home })).rejects.toThrow(/no usable quote/);
   });
 
-  it('refunds once: skips a payment that already has refunds', async () => {
-    let refundedAmount = '0.00';
-    const { requests, doFetch } = fakeFetch((r) => (r.method === 'GET' ? { id: 'pay_1', status: 'paid', refunded_amount: { amount: refundedAmount, currency: 'usd' } } : { id: 'pay_1' }));
+  it('refunds what is left of a payment, and skips only one whose whole charge is already refunded', async () => {
+    let shown: Record<string, unknown> = { refunded_amount: { amount: '0.00', currency: 'usd' } };
+    const { requests, doFetch } = fakeFetch((r) => (r.method === 'GET' ? { id: 'pay_1', status: 'paid', ...shown } : { id: 'pay_1' }));
     const payments = whopPayments(cfg(doFetch));
+    const sent = () => requests.filter((r) => r.method === 'POST').length;
     expect(await payments.refundPayment!('pay_1', 'dep-1')).toEqual({ kind: 'refund', refundId: 'pay_1:refund', amountCents: null });
     expect(requests.map((r) => `${r.method} ${path(r)}`)).toEqual(['GET /payments/pay_1', 'POST /payments/pay_1/refund']);
     expect(requests[1]!.headers['idempotency-key']).toBe('refund:pay_1');
+    // Whop refunds the rest when no partial_amount is sent.
+    expect(requests[1]!.body).toEqual({});
     expect(await payments.paymentStanding!('pay_1', 'dep-1')).toBe(true);
-    refundedAmount = '25.00';
-    expect(await payments.refundPayment!('pay_1', 'dep-1')).toBeNull();
+    // $25.00 of a $107.25 charge already back: the other $82.25 is sent, not skipped.
+    shown = { total: { amount: '107.25', currency: 'usd' }, refunded_amount: { amount: '25.00', currency: 'usd' } };
+    expect(await payments.refundPayment!('pay_1', 'dep-1')).toEqual({ kind: 'refund', refundId: 'pay_1:refund', amountCents: 8225n });
+    expect(sent()).toBe(2);
     expect(await payments.paymentStanding!('pay_1', 'dep-1')).toBe(false);
+    // The whole charge back, by its total or by Whop's own word: nothing sent.
+    shown = { total: { amount: '107.25', currency: 'usd' }, refunded_amount: { amount: '107.25', currency: 'usd' } };
+    expect(await payments.refundPayment!('pay_1', 'dep-1')).toBeNull();
+    shown = { refundable: false, refunded_amount: { amount: '25.00', currency: 'usd' } };
+    expect(await payments.refundPayment!('pay_1', 'dep-1')).toBeNull();
+    // A refund that can't be sized, or one with no charge to measure it against: never "already refunded".
+    shown = { refunded_amount: { amount: '25.00', currency: 'usd' } };
+    await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/25\.00 of pay_1 refunded and not the charge/);
+    shown = { total: { amount: '107.25', currency: 'usd' }, refunded_amount: { amount: 'some', currency: 'usd' } };
+    await expect(payments.refundPayment!('pay_1', 'dep-1')).rejects.toThrow(/without a readable amount/);
+    expect(sent()).toBe(2);
   });
 
   it('says exactly how much of a payment is refunded, and lists its refunds by the ids their webhooks carry (fix plan #2)', async () => {

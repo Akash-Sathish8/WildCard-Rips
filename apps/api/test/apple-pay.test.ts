@@ -90,7 +90,12 @@ const fakeWhop = (async (url: string, init: RequestInit) => {
   if (one) {
     const found = paidAtWhop.find((p) => p.id === one[1]) ?? madeAtWhop.get(one[1]!);
     if (!found) return json({ error: { type: 'not_found', message: 'Payment not found' } }, 404);
-    if (c.method === 'POST' && one[2]) found.refunded_amount = found.subtotal;
+    if (c.method === 'POST' && one[2]) {
+      // No partial_amount: Whop refunds the rest of the charge (its total: the price plus tax). Nothing left: 409.
+      const charge = (found.total ?? found.subtotal) as { amount: string };
+      if (Number((found.refunded_amount as { amount: string } | undefined)?.amount ?? 0) >= Number(charge.amount)) return json({ error: { type: 'conflict', message: 'Payment is already refunded' } }, 409);
+      found.refunded_amount = charge;
+    }
     return json(found);
   }
   if (c.path === '/payments' && answerWithoutPayment) return json({ status: 'pending' });
@@ -405,7 +410,7 @@ describe('a paid deposit whose webhook never arrived', () => {
     const p = await newPlayer();
     const id = await openDeposit(p, '1000');
     // The paid webhook was missed (a deploy), ops refunded the player in Whop; then Whop retries the old event.
-    knownAtWhop('pay_refundedfirst', { refunded_amount: { amount: '10.00', currency: 'usd' } });
+    knownAtWhop('pay_refundedfirst', { total: { amount: '10.00', currency: 'usd' }, refunded_amount: { amount: '10.00', currency: 'usd' } });
     const body = JSON.stringify({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { id: 'pay_refundedfirst', status: 'paid', currency: 'usd', metadata: { deposit_id: id }, subtotal: { amount: '10.00', currency: 'usd' } } });
     sentAlerts.length = 0;
     for (let i = 0; i < 3; i++) expect((await app.inject({ method: 'POST', url: '/webhooks/whop', headers: whopSignedHeaders(body, SECRET), payload: body })).statusCode).toBe(200);
@@ -730,7 +735,8 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     const p = await newPlayer();
     const depositId = await openDeposit(p, '10000');
     const paymentId = newPaymentId();
-    paidAtWhop = [payment(paymentId, depositId, '100.00', refunded, minutes)];
+    // The charge: the $100 price plus 7.25% sales tax on top.
+    paidAtWhop = [payment(paymentId, depositId, '100.00', refunded, minutes, { total: money('107.25') })];
     refundsAtWhop = refunds.map(([id, amount]) => refund(id, paymentId, amount));
     sentAlerts.length = 0;
     return { p, depositId, paymentId };
@@ -919,14 +925,77 @@ describe('a payment refunded in part before its deposit was credited (fix plan #
     await ledgerOk();
   });
 
-  it('an account deleted meanwhile is not credited, and ops are told what is still to refund', async () => {
+  const refundCalls = (paymentId: string) => calls.filter((c) => c.method === 'POST' && c.path === `/payments/${paymentId}/refund`);
+  const ownRefunds = async (paymentId: string) => (await handle.db.select().from(schema.depositRefunds).where(eq(schema.depositRefunds.paymentRef, paymentId))).map((r) => r.amountCents);
+  const refundedAtWhop = (paymentId: string) => (paidAtWhop.find((x) => x.id === paymentId)!.refunded_amount as { amount: string }).amount;
+
+  it('an account deleted while the credit was landing is not credited, and the rest of the charge is refunded once', async () => {
     const { depositId, paymentId } = await paidAndRefunded('30.00', [['rf_d1', '30.00']]);
+    paidAtWhop = [payment(paymentId, depositId, '100.00', '30.00', 30, { total: money('107.25') })];
     await handle.db.update(schema.users).set({ deletedAt: new Date() }).where(eq(schema.users.id, (await deposit(depositId)).userId));
-    expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
     expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
     expect(await postings(depositId)).toEqual([]);
-    expect(criticals()).toEqual(['DEPOSIT_REFUND_FAILED']);
-    expect(sentAlerts[0]!.message).toMatch(/\$30\.00 of it was already refunded: refund all that is left of the charge, tax included/);
+    expect(refundCalls(paymentId)).toHaveLength(1);
+    expect(refundedAtWhop(paymentId)).toBe('107.25');
+    expect(await ownRefunds(paymentId)).toEqual([7_725n]);
+    await ledgerOk();
+  });
+
+  it('an account deleted through DELETE /me before the paid webhook: the $30 already refunded is not taken for the whole charge', async () => {
+    const { p, depositId, paymentId } = await paidAndRefunded('30.00', [['rf_d2', '30.00']]);
+    paidAtWhop = [payment(paymentId, depositId, '100.00', '30.00', 30, { total: money('107.25') })];
+    expect((await app.inject({ method: 'DELETE', url: '/me', headers: p.h(), payload: { expectedBalanceCents: '0', expectedItems: 0 } })).statusCode).toBe(200);
+    // DELETE /me closed the unpaid deposit first: the paid webhook finds it already closed.
+    expect(await deposit(depositId)).toMatchObject({ status: 'failed' });
+    sentAlerts.length = 0;
+    for (let i = 0; i < 3; i++) expect((await paidWebhook(paymentId, depositId, '100.00')).statusCode).toBe(200);
+    // The other $77.25 of the charge goes back, once; nothing is credited.
+    expect(refundCalls(paymentId)).toHaveLength(1);
+    expect(refundCalls(paymentId)[0]!.body).toEqual({});
+    expect(refundedAtWhop(paymentId)).toBe('107.25');
+    expect(await ownRefunds(paymentId)).toEqual([7_725n]);
+    expect(await postings(depositId)).toEqual([]);
+    await ledgerOk();
+  });
+
+  it('a second payment for a credited deposit, $30 of it already refunded: the rest is refunded, and "refunded" is only said when it is', async () => {
+    const p = await newPlayer();
+    const depositId = await openDeposit(p, '10000');
+    const first = newPaymentId();
+    const second = newPaymentId();
+    paidAtWhop = [payment(first, depositId, '100.00', '0.00', 40, { total: money('107.25') }), payment(second, depositId, '100.00', '30.00', 30, { total: money('107.25') })];
+    refundsAtWhop = [refund('rf_s1', second, '30.00')];
+    expect((await paidWebhook(first, depositId, '100.00')).statusCode).toBe(200);
+    expect(await balance(p)).toBe('10000');
+    sentAlerts.length = 0;
+    for (let i = 0; i < 2; i++) expect((await paidWebhook(second, depositId, '100.00')).statusCode).toBe(200);
+    expect(refundCalls(second)).toHaveLength(1);
+    expect(refundedAtWhop(second)).toBe('107.25');
+    expect(await ownRefunds(second)).toEqual([7_725n]);
+    expect(sentAlerts.map((a) => a.code)).toEqual(['DEPOSIT_PAID_TWICE']);
+    expect(sentAlerts[0]!.data).toMatchObject({ refunded: true });
+    expect(refundCalls(first)).toEqual([]);
+    expect(await balance(p)).toBe('10000');
+    await ledgerOk();
+  });
+
+  it('a second payment Whop will not refund the rest of: ops are told the refund failed, never that it is refunded', async () => {
+    const p = await newPlayer();
+    const depositId = await openDeposit(p, '10000');
+    const first = newPaymentId();
+    const second = newPaymentId();
+    // Whop names a refund on the second payment but not the charge it is against: it cannot be sized.
+    paidAtWhop = [payment(first, depositId, '100.00', '0.00', 40, { total: money('107.25') }), payment(second, depositId, '100.00', '30.00', 30)];
+    expect((await paidWebhook(first, depositId, '100.00')).statusCode).toBe(200);
+    sentAlerts.length = 0;
+    expect((await paidWebhook(second, depositId, '100.00')).statusCode).toBe(200);
+    expect(refundCalls(second)).toEqual([]);
+    expect(sentAlerts.map((a) => a.code)).toEqual(['DEPOSIT_PAID_TWICE']);
+    expect(sentAlerts[0]!.data).toMatchObject({ refunded: false });
+    expect(sentAlerts[0]!.message).toContain('REFUND FAILED');
+    expect(await ownRefunds(second)).toEqual([]);
+    expect(await balance(p)).toBe('10000');
     await ledgerOk();
   });
 });

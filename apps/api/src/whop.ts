@@ -257,7 +257,7 @@ function taxAddress(payer: Payer) {
  */
 export const WHOP_CLEARING_FALLBACK_MS = 5 * 86_400_000;
 
-type PaymentRow = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; refunded_amount?: Money };
+type PaymentRow = { id?: string; account_id?: string | null; status?: string; paid_at?: string | null; created_at?: string | null; settlement_time_at?: string | null; currency?: string | null; metadata?: Record<string, unknown> | null; subtotal?: Money; total?: Money; refunded_amount?: Money; refundable?: boolean | null };
 
 /** How much of a payment Whop shows refunded: 0 when it names none, null when what it names can't be read. */
 function refundedCentsOf(r: PaymentRow): bigint | null {
@@ -338,12 +338,21 @@ export function whopPayments(cfg: WhopConfig): PaymentsProvider {
     },
     async refundPayment(paymentId) {
       const path = `/payments/${encodeURIComponent(paymentId)}`;
-      const payment = await call<{ refunded_amount?: Money }>('GET', path);
-      if ((centsFromDecimal(payment.refunded_amount?.amount) ?? 0n) > 0n) return null;
-      // The key stops a repeated webhook refunding twice.
+      const payment = await call<PaymentRow>('GET', path);
+      const refunded = refundedCentsOf(payment);
+      // The charge a refund is counted against: the price plus any tax on top.
+      const total = centsFromDecimal(payment.total?.amount);
+      if (refunded === null) throw new Error(`Whop shows a refund on ${paymentId} without a readable amount: nothing sent`);
+      if (refunded > 0n) {
+        // A partial refund is not a full refund: only the whole charge given back is "already refunded".
+        // Whop says so itself (`refundable` is false once a paid payment is fully refunded) or by its total.
+        if (payment.refundable === false || (total !== null && refunded >= total)) return null;
+        if (total === null) throw new Error(`Whop shows ${(Number(refunded) / 100).toFixed(2)} of ${paymentId} refunded and not the charge it is against: what is left can't be told, nothing sent`);
+      }
+      // No partial_amount: Whop refunds the rest of the payment. The key stops a repeated webhook refunding twice.
       await call('POST', `${path}/refund`, { idempotencyKey: `refund:${paymentId}`, body: {} });
       // Whop answers with the payment, not the refund: our record is keyed by the payment.
-      return { kind: 'refund', refundId: `${paymentId}:refund`, amountCents: null };
+      return { kind: 'refund', refundId: `${paymentId}:refund`, amountCents: total === null ? null : total - refunded };
     },
     async paymentRefundedCents(paymentId) {
       return refundedCentsOf(await call<PaymentRow>('GET', `/payments/${encodeURIComponent(paymentId)}`));

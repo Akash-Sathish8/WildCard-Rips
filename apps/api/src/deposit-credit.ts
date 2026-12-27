@@ -101,17 +101,9 @@ export async function creditDepositPayment(
   } else {
     settled = await settleDeposit(ctx, dep.id, { clearsAt }).catch(closedMeanwhile);
   }
-  if (settled.status === 'failed' && before.kind === 'partial') {
-    // Closed meanwhile (the account was deleted) with part of the payment already refunded: the
-    // processor refunds a payment once, so the rest is not sent back from here. Never silent.
-    await ctx.alerts.send({
-      severity: 'critical',
-      code: 'DEPOSIT_REFUND_FAILED',
-      message: `A payment succeeded for a deposit that will not be credited${settled.failureReason ? ` (${settled.failureReason})` : ''}, and ${formatUsd(before.refundedCents)} of it was already refunded: refund all that is left of the charge, tax included, in the ${payments.name} dashboard (payment ${p.paymentId}).`,
-      data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString(), refundedCents: before.refundedCents.toString() },
-    });
-    return settled;
-  }
+  // Closed because the processor had already refunded it: told once when it was closed, and never
+  // refunded from here (if only part was refunded, ops choose: credit the rest or refund it).
+  if (settled.status === 'failed' && settled.failureReason === REFUNDED_BEFORE_CREDIT) return settled;
   if (settled.status === 'failed') {
     const forDeleted = settled.failureReason === ACCOUNT_DELETED_REASON;
     await refundOrAlert(ctx, payments, log, {
@@ -119,8 +111,8 @@ export async function creditDepositPayment(
       depositId: dep.id,
       code: forDeleted ? 'DEPOSIT_REFUND_FAILED' : 'DEPOSIT_SUCCEEDED_AFTER_FAILED',
       message: 'A payment succeeded for a deposit that will not be credited',
-      // Refunded before its credit: told once when it was closed; Whop's retries are quiet.
-      quietIfRefunded: forDeleted || settled.failureReason === REFUNDED_BEFORE_CREDIT,
+      // A deleted account's payment is refunded without a word; a refund that fails is not.
+      quietIfRefunded: forDeleted,
     });
   }
   return settled;

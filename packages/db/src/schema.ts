@@ -786,6 +786,36 @@ export const packOddsRevisions = pgTable(
   (t) => [uniqueIndex('pack_odds_revisions_pack_revision_uq').on(t.packId, t.revision)],
 );
 
+/** The product a unit is, as recorded on a pull's proof (pulls.proofProvenance). */
+export interface ProvenanceProduct {
+  categoryId: string;
+  productKey: string | null;
+  title: string;
+  /** sha256 hex of `product-v1` and the unit's category, product key, title and attributes (core productIdentityOf). */
+  hash: string;
+}
+
+/**
+ * What a pull's proof attests beyond the draw, written once with the pull: the pool unit the draw
+ * picked, the new unit handed to the buyer, and the odds the buyer was shown and accepted.
+ */
+export interface PullProvenance {
+  v: 1;
+  source: { entryId: string; itemId: string; product: ProvenanceProduct };
+  award: { itemId: string; product: ProvenanceProduct };
+  display: {
+    /** The pack_odds_revisions row in force (also pulls.oddsRevisionId) and its number. */
+    revisionId: string;
+    revision: number;
+    /** The odds and offer versions of the level drawn, worked out by the server at the draw. */
+    oddsVersion: string;
+    offerVersion: string;
+    /** The versions the app sent with the purchase (what it showed); null when it sent none. */
+    acceptedOddsVersion: string | null;
+    acceptedOfferVersion: string | null;
+  };
+}
+
 export const fairnessSeedStatus = pgEnum('fairness_seed_status', ['active', 'revealed']);
 
 export const fairnessSeeds = pgTable(
@@ -870,6 +900,12 @@ export const pulls = pgTable(
     poolSnapshotHash: text('pool_snapshot_hash').references(() => poolSnapshots.hash),
     /** The offer this pull was bought from (packOddsRevisions). Null for pulls made before revisions were kept. */
     oddsRevisionId: uuid('odds_revision_id').references(() => packOddsRevisions.id),
+    /**
+     * Source, award and shown-odds provenance (PullProvenance), written with the pull and never
+     * changed (pulls_proof_provenance_immutable). Null for pulls made before it was recorded: their
+     * proof covers the draw only.
+     */
+    proofProvenance: json<PullProvenance>('proof_provenance'),
     selectedIndex: integer('selected_index').notNull(),
     /** The odds the player picked: 'steady' | 'classic' | 'wild'. poolSnapshot holds that level's weights. */
     volatility: text('volatility').notNull().default('classic'),

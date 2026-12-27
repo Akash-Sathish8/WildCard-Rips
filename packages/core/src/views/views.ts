@@ -11,7 +11,7 @@ import type { BuybackPolicy, CategoryManifest, ItemDisplay, ItemPresentation } f
 import { enabledCategoriesFor } from '../compliance/regions';
 import type { CoreContext } from '../context';
 import { DomainError } from '../errors';
-import { offerVersionOf, oddsVersionOf, type PoolSnapshotEntry } from '../fairness/fairness';
+import { offerVersionOf, oddsVersionOf, type PoolSnapshotEntry, type PullProofScope, type PullProvenanceProof } from '../fairness/fairness';
 import { getActiveSeed, type PublicSeedState } from '../fairness/seeds';
 import { getUserCashBalance, getUserCashHistory } from '../ledger/ledger';
 import type { Cents } from '../money';
@@ -76,7 +76,17 @@ export interface FairnessProofDto {
    * where it would be ~25 KB per pull.
    */
   poolSnapshot?: { itemId: string; weight: number }[];
+  /** The pool unit the draw picked. The buyer receives a new unit of the same product (`awardedItemId`). */
   selectedItemId: string;
+  /** The unit the buyer received: the pull's own item. */
+  awardedItemId: string;
+  /**
+   * `award-and-odds` when the pull recorded `provenance`; `draw` for pulls made before that, whose
+   * proof shows the draw was fair and which pool unit it picked, and nothing more.
+   */
+  scope: PullProofScope;
+  /** What the pull recorded about the source unit, the awarded unit and the odds shown. Null on older pulls. */
+  provenance: PullProvenanceProof | null;
 }
 
 export type PullStatus = (typeof schema.pullStatus.enumValues)[number];
@@ -515,12 +525,16 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
       // The drawn entry's item, which the proof re-derives. Since draws are with replacement the
       // pull's own item is a copy of it.
       drawnItemId: sql<string>`${poolJson} -> ${p.selectedIndex} ->> 'itemId'`,
+      // The odds version the pull's stored revision holds for the level drawn, read from the
+      // revision row itself (not from the pull), so the proof can compare the two.
+      revisionOddsVersion: sql<string | null>`${schema.packOddsRevisions.oddsVersions} ->> ${p.volatility}`,
       packName: schema.packs.name,
       item: schema.items,
       serverSeed: schema.fairnessSeeds.serverSeedRevealed,
     })
     .from(p)
     .leftJoin(s, eq(s.hash, p.poolSnapshotHash))
+    .leftJoin(schema.packOddsRevisions, eq(schema.packOddsRevisions.id, p.oddsRevisionId))
     .innerJoin(schema.packs, eq(schema.packs.id, p.packId))
     .innerJoin(schema.items, eq(schema.items.id, p.itemId))
     .innerJoin(schema.fairnessSeeds, eq(schema.fairnessSeeds.id, p.seedId))
@@ -528,7 +542,7 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
     .orderBy(desc(p.createdAt), desc(p.id))
     .limit(limit);
   const now = ctx.now();
-  return rows.map(({ pull, pool, poolSize, drawnItemId, packName, item, serverSeed }) => {
+  return rows.map(({ pull, pool, poolSize, drawnItemId, revisionOddsVersion, packName, item, serverSeed }) => {
     const live = LIVE_STATUSES.includes(pull.status);
     const offer = live ? buybackOfferAt(pull.buybackPolicy as BuybackPolicy, pull.fmvAtRevealCents, pull.createdAt, now) : null;
     const snapshot = pool == null ? null : ((typeof pool === 'string' ? JSON.parse(pool) : pool) as PoolSnapshotEntry[]);
@@ -562,6 +576,11 @@ async function pullViews(ctx: CoreContext, where: ReturnType<typeof and>, limit:
         poolSize: Number(poolSize),
         ...(snapshot ? { poolSnapshot: snapshot.map((e) => ({ itemId: e.itemId, weight: e.weight })) } : {}),
         selectedItemId: drawnItemId ?? pull.itemId,
+        awardedItemId: pull.itemId,
+        scope: pull.proofProvenance ? 'award-and-odds' : 'draw',
+        provenance: pull.proofProvenance
+          ? { ...pull.proofProvenance, display: { ...pull.proofProvenance.display, revisionOddsVersion: revisionOddsVersion ?? null } }
+          : null,
       },
       createdAt: pull.createdAt.toISOString(),
       soldForCents: pull.soldForCents?.toString() ?? null,

@@ -1,3 +1,4 @@
+import type { ProductFields } from '../fairness/fairness';
 import { eq, sql } from 'drizzle-orm';
 import { schema, type DbOrTx, type Tx } from '@rip/db';
 import { writeAudit } from '../audit';
@@ -107,10 +108,10 @@ export async function copyItem(
   to: { status: 'available' } | { status: 'owned'; ownerUserId: string },
   now: Date,
   opts: { anyStatus?: boolean } = {},
-): Promise<{ id: string; costBasisCents: Cents } | null> {
+): Promise<{ id: string; costBasisCents: Cents; product: ProductFields } | null> {
   const owner = to.status === 'owned' ? to.ownerUserId : null;
   const statusOk = opts.anyStatus ? sql`TRUE` : sql`status = 'available'`;
-  const rows = await tx.execute<{ id: string; cost_basis_cents: string }>(sql`
+  const rows = await tx.execute<{ id: string; cost_basis_cents: string; category_id: string; product_key: string | null; title: string; attributes: unknown }>(sql`
     INSERT INTO items (
       category_id, title, product_key, attributes, status, owner_user_id, cost_basis_cents,
       oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
@@ -120,7 +121,14 @@ export async function copyItem(
       oracle_fmv_cents, oracle_fmv_source, oracle_fmv_at, fmv_override_cents, fmv_override_reason, fmv_override_at,
       auth_result, authenticated_at, vault_provider, storage_location, photos, photo_credit, ${now.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz
     FROM items WHERE id = ${templateId} AND ${statusOk}
-    RETURNING id, cost_basis_cents::text`);
+    RETURNING id, cost_basis_cents::text, category_id, product_key, title, attributes`);
   const row = rows[0];
-  return row ? { id: row.id, costBasisCents: BigInt(row.cost_basis_cents) } : null;
+  if (!row) return null;
+  // The new row as the database wrote it, so a caller can check the copy against its template.
+  const attributes = typeof row.attributes === 'string' ? (JSON.parse(row.attributes) as unknown) : row.attributes;
+  return {
+    id: row.id,
+    costBasisCents: BigInt(row.cost_basis_cents),
+    product: { categoryId: row.category_id, productKey: row.product_key, title: row.title, attributes },
+  };
 }

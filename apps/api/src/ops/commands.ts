@@ -99,6 +99,8 @@
  *   db:verify                                 recompute the ledger's invariants from every entry
  *
  * Every change writes an audit row with an admin actor (OPS_ACTOR_EMAIL, default admin@rip.local).
+ * Over HTTP that is the API's own OPS_ACTOR_EMAIL, the one identity OPS_SECRET proves: a caller
+ * can't name another admin (app.ts /ops/run).
  */
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
@@ -208,6 +210,9 @@ export function resolveOpsFileArgs(command: string, args: readonly string[]): Op
   return resolved;
 }
 
+/** The admin ops act as where nothing else names one: this process's OPS_ACTOR_EMAIL. */
+export const defaultOpsActorEmail = () => (process.env.OPS_ACTOR_EMAIL ?? 'admin@rip.local').trim().toLowerCase();
+
 /**
  * The ops commands, bound to a database. Run in the API process (see routes /ops) or locally in
  * development. `email`: how players are told; absent locally, where nothing is sent.
@@ -235,7 +240,7 @@ export function makeOps(env: Env, ctx: CoreContext, io: OpsIO, actorEmail?: stri
 
   const day = (d: Date | null) => (d ? d.toISOString().slice(0, 16).replace('T', ' ') : '');
 
-  const opsActorEmail = () => (actorEmail ?? process.env.OPS_ACTOR_EMAIL ?? 'admin@rip.local').toLowerCase();
+  const opsActorEmail = () => actorEmail?.trim().toLowerCase() ?? defaultOpsActorEmail();
 
   async function adminActor(): Promise<Actor> {
     const email = opsActorEmail();

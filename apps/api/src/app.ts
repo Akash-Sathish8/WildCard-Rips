@@ -65,8 +65,11 @@ export interface AppDeps {
   metrics?: { record(status: number, ms: number): void };
   /** Scheduled jobs (POST /internal/jobs/tick with X-Job-Secret). Absent: the route doesn't exist. */
   jobs?: { secret: string; tick: () => Promise<unknown> };
-  /** The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. */
-  ops?: { secret: string; run: (command: string, args: string[], files: Record<string, string>, actor?: string) => Promise<{ ok: boolean; output: string; error?: string }> };
+  /**
+   * The ops commands over HTTP (OPS_SECRET): `run` returns what the command printed. `actor` is the
+   * admin the secret acts as, the only one `run` audits its changes under.
+   */
+  ops?: { secret: string; actor: string; run: (command: string, args: string[], files: Record<string, string>) => Promise<{ ok: boolean; output: string; error?: string }> };
 }
 
 declare module 'fastify' {
@@ -255,6 +258,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.ops) {
     const ops = deps.ops;
     const expected = Buffer.from(ops.secret);
+    const opsActor = ops.actor.trim().toLowerCase();
     let busy = false;
     // `pnpm ops` from a laptop (see src/scripts/ops.ts): the commands run here, next to the database
     // and its settings. A wrong secret looks like no route. One command at a time per container.
@@ -282,10 +286,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ) {
         return reply.status(400).send(errorBody('VALIDATION', 'files must be a map of filename to text'));
       }
+      // The secret is shared, so it proves one identity: the admin this API was started with. A
+      // request naming anyone else is refused, not run under a name the caller chose (the audit log
+      // said whichever admin the body named). Older clients that send the same name still work.
+      if (body.actor !== undefined && body.actor !== null && (typeof body.actor !== 'string' || body.actor.trim().toLowerCase() !== opsActor)) {
+        req.log.warn({ command: body.command }, 'ops command refused: named another actor');
+        return reply.status(403).send({ ok: false, output: '', error: `this ops secret acts as ${opsActor}: leave "actor" out (OPS_ACTOR_EMAIL is set on the API, not by the caller)` });
+      }
       busy = true;
       try {
-        const r = await ops.run(body.command, body.args as string[], (body.files ?? {}) as Record<string, string>, typeof body.actor === 'string' ? body.actor : undefined);
-        req.log.info({ command: body.command, ok: r.ok }, 'ops command');
+        const r = await ops.run(body.command, body.args as string[], (body.files ?? {}) as Record<string, string>);
+        req.log.info({ command: body.command, ok: r.ok, actor: opsActor }, 'ops command');
         return r;
       } finally {
         busy = false;

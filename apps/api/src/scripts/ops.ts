@@ -3,9 +3,10 @@
  * (run with no command to list them).
  *
  * Production: set OPS_URL (https://api.ripwildcard.com) and OPS_SECRET. The command runs in the
- * API; files named in the arguments are sent along. OPS_ACTOR_EMAIL names the admin recorded in
- * the audit log.
- * Development: with no OPS_URL the command runs here against DATABASE_URL.
+ * API; files named in the arguments are sent along. The audit log names the admin the API's own
+ * OPS_ACTOR_EMAIL is set to (default admin@rip.local): the secret is shared, so the caller doesn't
+ * choose, and the API refuses a request that names anyone else.
+ * Development: with no OPS_URL the command runs here against DATABASE_URL, as OPS_ACTOR_EMAIL.
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { consoleAlerts, parseSeedKey, type CoreContext } from '@rip/core';
@@ -32,7 +33,7 @@ if (url) {
   const res = await fetch(`${url.replace(/\/$/, '')}/ops/run`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-ops-secret': secret },
-    body: JSON.stringify({ command: cmd ?? '', args: rest, files, actor: process.env.OPS_ACTOR_EMAIL }),
+    body: JSON.stringify({ command: cmd ?? '', args: rest, files }),
   });
   if (res.status === 404) throw new Error(`${url} has no ops route (OPS_SECRET wrong, or not set on the API)`);
   const body = (await res.json()) as { ok: boolean; output: string; error?: string };

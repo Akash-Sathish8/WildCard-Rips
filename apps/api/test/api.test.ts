@@ -525,7 +525,7 @@ describe('ops', () => {
   it('takes a price feed over the 64 KB the other routes allow', async () => {
     const secret = 's'.repeat(32);
     let got = 0;
-    const opsApp = await buildApp({ ...appDeps, ops: { secret, run: async (_c, _a, files) => ((got = files['feed.csv']!.length), { ok: true, output: '' }) } });
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, actor: 'admin@rip.local', run: async (_c, _a, files) => ((got = files['feed.csv']!.length), { ok: true, output: '' }) } });
     try {
       const payload = { command: 'reprice', args: ['--feed', 'feed.csv'], files: { 'feed.csv': 'x'.repeat(200_000) } };
       const res = await opsApp.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload });
@@ -554,7 +554,7 @@ describe('ops', () => {
     await writeFile(outsideKeys, 'nonexistent-key\n');
 
     const env = { NODE_ENV: 'test' } as Env;
-    const opsApp = await buildApp({ ...appDeps, ops: { secret, run: opsRunner(env, ctx) } });
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, actor: adminEmail, run: opsRunner(env, ctx, undefined, { actor: adminEmail }) } });
     const post = (payload: Record<string, unknown>) =>
       opsApp.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload });
 
@@ -736,6 +736,88 @@ describe('ops', () => {
       expect(outsideReadError).toMatch(/outside ops uploads/i);
     } finally {
       await rm(fixtureDir, { recursive: true, force: true });
+    }
+  });
+
+  it('audits remote ops as the admin the secret acts as, never one the caller names', async () => {
+    const secret = 's'.repeat(32);
+    const makeAdmin = async (label: string) => {
+      const email = `ops-${label}-${randomUUID()}@test.local`;
+      await signIn(email);
+      const [u] = await handle.db.update(schema.users).set({ role: 'admin' }).where(eq(schema.users.email, email)).returning({ id: schema.users.id });
+      return { email, id: u!.id };
+    };
+    const bound = await makeAdmin('bound');
+    const other = await makeAdmin('other');
+    const flag = `test-switch-${randomUUID()}`;
+    const env = { NODE_ENV: 'test' } as Env;
+    const opsApp = await buildApp({ ...appDeps, ops: { secret, actor: bound.email, run: opsRunner(env, ctx, undefined, { actor: bound.email }) } });
+    const post = (payload: Record<string, unknown>, headers: Record<string, string> = { 'x-ops-secret': secret }) =>
+      opsApp.inject({ method: 'POST', url: '/ops/run', headers, payload });
+    const audits = () =>
+      handle.db
+        .select({ actorUserId: schema.auditLog.actorUserId, actorType: schema.auditLog.actorType, after: schema.auditLog.after })
+        .from(schema.auditLog)
+        .where(and(eq(schema.auditLog.action, 'ops.flag_set'), eq(schema.auditLog.entityId, `${flag}@US`)))
+        .orderBy(schema.auditLog.id);
+    const flagRow = async () => (await handle.db.select().from(schema.featureFlags).where(eq(schema.featureFlags.flag, flag)))[0];
+
+    try {
+      // Naming another real admin (or anything that isn't the bound one) runs nothing and writes nothing.
+      for (const actor of [other.email, other.email.toUpperCase(), `nobody-${randomUUID()}@test.local`, '', 7, { email: bound.email }, [bound.email]]) {
+        const res = await post({ command: 'flag:set', args: [flag, 'US', 'off'], actor });
+        expect(res.statusCode).toBe(403);
+        expect(res.json()).toMatchObject({ ok: false, output: '' });
+        expect(res.json().error).toContain(bound.email);
+      }
+      expect(await flagRow()).toBeUndefined();
+      expect(await audits()).toEqual([]);
+      // A refused command doesn't leave the route busy, and a read-only one is refused the same way.
+      expect((await post({ command: 'flag:list', args: [], actor: other.email })).statusCode).toBe(403);
+
+      // The emergency switch with no actor at all (the new CLI, the runbook's curl without one).
+      const off = await post({ command: 'flag:set', args: [flag, 'US', 'off'] });
+      expect(off.statusCode).toBe(200);
+      expect(off.json().ok).toBe(true);
+      expect((await flagRow())?.enabled).toBe(false);
+
+      // An older CLI that still sends the bound admin's own name, in any letter case.
+      const on = await post({ command: 'flag:set', args: [flag, 'US', 'on'], actor: ` ${bound.email.toUpperCase()} ` });
+      expect(on.statusCode).toBe(200);
+      expect(on.json().ok).toBe(true);
+      expect((await flagRow())?.enabled).toBe(true);
+      expect((await post({ command: 'flag:set', args: [flag, 'US', 'off'], actor: null })).json().ok).toBe(true);
+
+      // Every row names the bound admin, never the other one.
+      const rows = await audits();
+      expect(rows.map((r) => r.after)).toEqual(['off', 'on', 'off']);
+      for (const r of rows) expect(r).toMatchObject({ actorUserId: bound.id, actorType: 'admin' });
+      const byOther = await handle.db.select({ id: schema.auditLog.id }).from(schema.auditLog).where(and(eq(schema.auditLog.actorUserId, other.id), sql`${schema.auditLog.action} like 'ops.%'`));
+      expect(byOther).toEqual([]);
+
+      // The runner has no per-call actor to pass: a fourth argument changes nothing.
+      const runner = opsRunner(env, ctx, undefined, { actor: bound.email }) as unknown as (c: string, a: string[], f: Record<string, string>, actor?: string) => Promise<{ ok: boolean }>;
+      expect((await runner('flag:set', [flag, 'US', 'on'], {}, other.email)).ok).toBe(true);
+      expect((await audits()).at(-1)).toMatchObject({ actorUserId: bound.id, after: 'on' });
+
+      // No secret, or a wrong one: still no route, whoever is named.
+      expect((await post({ command: 'flag:set', args: [flag, 'US', 'off'], actor: bound.email }, {})).statusCode).toBe(404);
+      expect((await post({ command: 'flag:set', args: [flag, 'US', 'off'], actor: bound.email }, { 'x-ops-secret': 'w'.repeat(32) })).statusCode).toBe(404);
+      expect((await flagRow())?.enabled).toBe(true);
+    } finally {
+      await opsApp.close();
+    }
+
+    // The bound identity must itself be an admin: one that isn't changes nothing.
+    await handle.db.update(schema.users).set({ role: 'user' }).where(eq(schema.users.id, bound.id));
+    const demoted = await buildApp({ ...appDeps, ops: { secret, actor: bound.email, run: opsRunner(env, ctx, undefined, { actor: bound.email }) } });
+    try {
+      const res = await demoted.inject({ method: 'POST', url: '/ops/run', headers: { 'x-ops-secret': secret }, payload: { command: 'flag:set', args: [flag, 'US', 'off'] } });
+      expect(res.json().ok).toBe(false);
+      expect(res.json().error).toMatch(/not an admin/);
+      expect((await flagRow())?.enabled).toBe(true);
+    } finally {
+      await demoted.close();
     }
   });
 });

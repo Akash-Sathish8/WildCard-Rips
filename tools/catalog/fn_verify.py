@@ -169,7 +169,7 @@ def main():
     print(f"{len(items)} bottles: {len(keep)} kept, {len(removed)} removed")
     for r, n in sorted(reasons.items(), key=lambda kv: -kv[1]):
         print(f"  {n:5}  {r}")
-    print(f"out of stock (kept, pulled by the feed until back): {sum(1 for f in keep.values() if 'O' in f['flags'])}")
+    print(f"out of stock (kept; they stay winnable and a win is bought elsewhere): {sum(1 for f in keep.values() if 'O' in f['flags'])}")
     for name, pool in catalog["pools"].items():
         print(f"  pool {name:<12} {len(pool)} left")
 

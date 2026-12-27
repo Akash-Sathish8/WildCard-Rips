@@ -713,8 +713,9 @@ export const poolEntries = pgTable(
     addedAt: ts('added_at').notNull().default(NOW_MS),
     removedAt: ts('removed_at'),
     /**
-     * Why the rebalance job took it out: 'unpriced' (not in the price feed), 'out_of_stock', or
-     * 'held' (a price move too large to apply unreviewed). The job restores these on its own; a
+     * Why the rebalance job took it out: 'unpriced' (not in the price feed), 'held' (a price move
+     * too large to apply unreviewed), or 'out_of_stock' (only on entries from before 2026-12-27:
+     * sold-out items now stay in). The job restores these on its own; a
      * null reason is a manual removal and is never restored.
      */
     removedReason: text('removed_reason'),

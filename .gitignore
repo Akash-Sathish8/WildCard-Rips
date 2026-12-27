@@ -28,3 +28,6 @@ tools/promo/out/
 
 # Claude Code session worktrees (other sessions work in these)
 .claude/worktrees/
+
+# Python bytecode
+__pycache__/

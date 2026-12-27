@@ -9,7 +9,7 @@ export interface FeedRow {
   productKey: string;
   retailCents: Cents;
   costCents: Cents | null;
-  /** Null when the feed doesn't say; only an explicit false takes a bottle out of its pack. */
+  /** Null when the feed doesn't say. False (sold out) never takes a bottle out of its pack: a win is flagged SOLD_OUT_WIN. */
   inStock: boolean | null;
   source: string;
   asOf: Date;

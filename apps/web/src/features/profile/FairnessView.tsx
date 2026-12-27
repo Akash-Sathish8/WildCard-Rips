@@ -4,6 +4,7 @@
  * `?sheet=proof` opens the first pull's proof (iOS DEMO_SHEET=proof).
  */
 import { isValidClientSeed, sha256Hex } from '@rip/fairness';
+import { keepUnits } from '../../lib/itemLabel';
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
@@ -254,7 +255,7 @@ function PullRow({ pull, onOpen }: { pull: PullView; onOpen: () => void }) {
     <button type="button" className="ls-row pull-row" onClick={onOpen}>
       <span className="pull-dot" style={{ background: rarityColor(pull.rarity) }} aria-hidden="true" />
       <span className="pull-text">
-        <span className="pull-title">{pull.item.title}</span>
+        <span className="pull-title">{keepUnits(pull.item.title)}</span>
         <span className="pull-nonce">Pull number {pull.fairness.nonce}</span>
       </span>
       {status}

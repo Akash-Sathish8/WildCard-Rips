@@ -4,6 +4,7 @@
  * form (with who it goes to); SHIP_REGION_BLOCKED explains ground-only.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { keepUnits } from '../../lib/itemLabel';
 import { ApiError, api, newIdempotencyKey } from '../../api/client';
 import type { PullView, ShipQuote, Shipment } from '../../api/types';
 import { GlassButton, Hairline, PrimaryButton, Sheet, SheetBar } from '../../design/components';
@@ -204,7 +205,7 @@ function Confirm({
   return (
     <div className="ship-confirm">
       <ItemFrontCard item={pull.item} rarity={pull.rarity} className="ship-card" />
-      <h2 className="t-product-headline ship-title">{pull.item.title}</h2>
+      <h2 className="t-product-headline ship-title">{keepUnits(pull.item.title)}</h2>
 
       {shipped ? (
         <>

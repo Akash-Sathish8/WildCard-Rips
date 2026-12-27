@@ -199,3 +199,20 @@ test.describe('390x660', () => {
     await expectOpen('Details');
   });
 });
+
+test('no label on Profile or Provable Odds runs off its card on a 320pt phone, and the city fits at 390', async ({ page, context }) => {
+  const user = createUser({ tag: 'labels' });
+  await deposit(user, 50); // Also saves an address in Chapel Hill.
+  await signIn(context, user);
+  const cut = (selector: string) => page.locator(selector).evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > innerWidth - 32).map((e) => e.textContent));
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const path of ['/profile', '/profile/fairness']) {
+    await page.goto(path);
+    await expect(page.locator('.ls-title').first()).toBeVisible();
+    await expect.poll(() => cut('.ls-title'), { message: path }).toEqual([]);
+  }
+  await page.setViewportSize({ width: 390, height: 660 });
+  await page.goto('/profile');
+  await expect(page.getByText('Chapel Hill', { exact: true })).toBeVisible();
+  expect(await cut('.ls-value')).toEqual([]);
+});

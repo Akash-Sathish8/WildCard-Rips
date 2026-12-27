@@ -130,6 +130,13 @@ button.ls-row:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* With nothing beside it, a long label takes a second line rather than run off a narrow card. */
+.ls-title:last-child {
+  flex-shrink: 1;
+  padding: 4px 0;
+  white-space: normal;
+  text-wrap: balance;
+}
 .ls-value {
   flex: 0 1 auto;
   min-width: 0;

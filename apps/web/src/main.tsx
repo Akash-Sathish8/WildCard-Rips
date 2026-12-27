@@ -27,7 +27,15 @@ const queryClient = new QueryClient({
 });
 
 // The shelf's packs are asked for with the page, not once the Packs screen's own script is in.
-if (location.pathname === '/' || location.pathname.startsWith('/packs')) void queryClient.prefetchQuery({ queryKey: ['packs'], queryFn: () => api.packs() });
+if (location.pathname === '/' || location.pathname.startsWith('/packs')) {
+  void queryClient.prefetchQuery({ queryKey: ['packs'], queryFn: () => api.packs() }).then(() => {
+    // A link straight to a pack: its own page is asked for as soon as the list gives its id, not
+    // once the screen's script is in too.
+    const slug = /^\/packs\/([^/]+)\/?$/.exec(location.pathname)?.[1];
+    const pack = slug && queryClient.getQueryData<Awaited<ReturnType<typeof api.packs>>>(['packs'])?.packs.find((p) => encodeURIComponent(p.slug) === slug);
+    if (pack) void queryClient.prefetchQuery({ queryKey: ['pack', pack.id], queryFn: () => api.pack(pack.id) });
+  });
+}
 // And the screen's own code, alongside the session check rather than after it (the app shows
 // nothing until /me answers, and only then would the lazy screen ask for its chunk).
 if (/^\/(packs\/?)?$/.test(location.pathname)) import('./features/packs/PacksView').catch(() => {});

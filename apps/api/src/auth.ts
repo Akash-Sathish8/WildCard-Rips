@@ -271,18 +271,27 @@ export async function startEmailLogin(
   }
 
   const code = opts.fixedCode ?? newCode();
-  const [row] = await db
-    .insert(schema.emailLoginCodes)
-    .values({
-      email,
-      codeHash: hashCode(secret, email, code),
-      pendingPasswordHash,
-      purpose: 'login',
-      expiresAt: new Date(now.getTime() + CODE_TTL_MS),
-      createdAt: now,
-    })
-    .returning({ id: schema.emailLoginCodes.id });
-  return { email, code, codeId: row!.id, outcome };
+  const judgedHash = user?.passwordHash ?? null;
+  const row = await inTransaction(db, async (tx) => {
+    // The password was judged against the hash read above. Hold the account's row while the code
+    // is written: a reset that landed in between makes this a wrong password, and one that lands
+    // after sees this code and ends it (`finishPasswordReset`).
+    const [current] = await tx.select({ passwordHash: schema.users.passwordHash }).from(schema.users).where(eq(schema.users.email, email)).for('share');
+    const stale = (current?.passwordHash ?? null) !== judgedHash;
+    const [inserted] = await tx
+      .insert(schema.emailLoginCodes)
+      .values({
+        email,
+        codeHash: hashCode(secret, email, code),
+        pendingPasswordHash: stale ? WRONG_PASSWORD : pendingPasswordHash,
+        purpose: 'login',
+        expiresAt: new Date(now.getTime() + CODE_TTL_MS),
+        createdAt: now,
+      })
+      .returning({ id: schema.emailLoginCodes.id });
+    return inserted!;
+  });
+  return { email, code, codeId: row.id, outcome };
 }
 
 type CodeRow = typeof schema.emailLoginCodes.$inferSelect;
@@ -376,9 +385,12 @@ export async function verifyEmailLogin(
 
   const region = normalizeRegion(input.region);
   return inTransaction(ctx.db, async (tx) => {
+    // The account's row first, then the code: a password reset takes them in the same order and
+    // ends every sign-in code, so this either finishes before the reset (which then revokes the
+    // session opened here) or finds its code already ended.
+    let [user] = await tx.select().from(schema.users).where(eq(schema.users.email, email)).for('no key update');
     await consumeCode(tx, row, now);
 
-    let [user] = await tx.select().from(schema.users).where(eq(schema.users.email, email));
     if (!user) {
       user = await createUser(tx, { email, passwordHash: row.pendingPasswordHash }, region, policy);
     } else if (!user.passwordHash && row.pendingPasswordHash) {
@@ -439,7 +451,8 @@ export async function sendOrWithdrawCode(db: Db, codeId: string, send: () => Pro
 
 /**
  * Forgot password, step 2: the code proves the inbox, so set the new password, end every
- * other session (a thief signed in with the old password is out), and sign this device in.
+ * other session and every sign-in code still out (a thief with the old password is out), and
+ * sign this device in.
  */
 export async function finishPasswordReset(
   ctx: CoreContext,
@@ -454,13 +467,20 @@ export async function finishPasswordReset(
   const row = await checkCode(ctx, secret, email, input.code, 'password_reset');
   const passwordHash = await hashPassword(input.newPassword);
   return inTransaction(ctx.db, async (tx) => {
-    await consumeCode(tx, row, now);
+    // The account's row is locked first (sign-in takes the same lock), so everything below sees
+    // every sign-in that got in ahead of this reset.
     const [user] = await tx
       .update(schema.users)
       .set({ passwordHash })
       .where(and(eq(schema.users.email, email), isNull(schema.users.deletedAt)))
       .returning();
     if (!user) throw new DomainError('UNAUTHENTICATED', 'That code is invalid or expired');
+    await consumeCode(tx, row, now);
+    // Sign-in codes issued under the old password are done with too.
+    await tx
+      .update(schema.emailLoginCodes)
+      .set({ consumedAt: now })
+      .where(and(eq(schema.emailLoginCodes.email, email), eq(schema.emailLoginCodes.purpose, 'login'), isNull(schema.emailLoginCodes.consumedAt)));
     await tx.update(schema.sessions).set({ revokedAt: now }).where(and(eq(schema.sessions.userId, user.id), isNull(schema.sessions.revokedAt)));
     await writeAudit(tx, { actor: { type: 'user', userId: user.id }, action: 'auth.password_reset', entityType: 'user', entityId: user.id, after: {} });
     const token = await openSession(tx, user.id, now, input);

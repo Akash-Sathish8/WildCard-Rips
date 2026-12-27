@@ -364,3 +364,138 @@ describe('Rate limit keys', () => {
     expect((await start(`${randomUUID()}@test.local`, PASSWORD, '203.0.113.200')).statusCode).toBe(200);
   });
 });
+
+describe('A password reset ends every earlier sign-in', () => {
+  const NEW_PASSWORD = 'a brand new passphrase';
+  const me = (token: string) => app.inject({ method: 'GET', url: '/me', headers: { authorization: `Bearer ${token}`, ...REGION } });
+  const resetCode = async (email: string) => {
+    const sent = () => mail.filter((m) => m.to === email && m.kind === 'reset').length;
+    const before = sent();
+    const res = await app.inject({ method: 'POST', url: '/auth/password/reset/start', payload: { email }, headers: { ...REGION, 'x-test-ip': ip() } });
+    expect(res.statusCode).toBe(200);
+    await expect.poll(sent).toBe(before + 1);
+    return lastCode(email, 'reset')!;
+  };
+  const finishReset = (email: string, code: string, newPassword = NEW_PASSWORD) =>
+    app.inject({ method: 'POST', url: '/auth/password/reset/finish', payload: { email, code, newPassword }, headers: { ...REGION, 'x-test-ip': ip() } });
+  /** Transactions waiting on a row lock right now. */
+  const waiting = async () => {
+    const [row] = await handle.runtime.sql<Array<{ n: number }>>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    return row!.n;
+  };
+
+  it('a sign-in code issued with the old password stops working, old sessions end, and the new password signs in', async () => {
+    const email = await passwordAccount();
+    const session = await signIn(email);
+    // The old password was right, and its code is still waiting in the inbox.
+    await start(email);
+    const oldCode = lastCode(email, 'login')!;
+
+    const reset = await finishReset(email, await resetCode(email));
+    expect(reset.statusCode, reset.body).toBe(200);
+
+    const late = await verify(email, oldCode);
+    expect(late.statusCode).toBe(401);
+    expect(late.json().error).toMatchObject({ code: 'UNAUTHENTICATED', message: 'That code is invalid or expired' });
+    expect(late.json().token).toBeUndefined();
+    expect((await me(session)).statusCode).toBe(401);
+    expect((await me(reset.json().token)).statusCode).toBe(200);
+
+    // The old password is now a wrong password; the new one signs in.
+    await start(email);
+    expect((await verify(email, lastCode(email, 'login')!)).json().error.code).toBe('WRONG_PASSWORD');
+    expect((await me(await signIn(email, NEW_PASSWORD))).statusCode).toBe(200);
+  });
+
+  it('a sign-in caught halfway when the reset lands leaves no session of its own', async () => {
+    const email = await passwordAccount();
+    await start(email);
+    const oldCode = lastCode(email, 'login')!;
+    const code = await resetCode(email);
+
+    // Hold the sign-in code's row, so the sign-in stops in the middle of its transaction.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const holder = handle.runtime.sql.begin(async (sql) => {
+      await sql`SELECT id FROM email_login_codes WHERE email = ${email} AND purpose = 'login' FOR UPDATE`;
+      locked();
+      await held;
+    });
+    await isLocked;
+    let login: Awaited<ReturnType<typeof verify>>;
+    let reset: Awaited<ReturnType<typeof finishReset>>;
+    try {
+      const loginDone = verify(email, oldCode);
+      await expect.poll(waiting).toBe(1);
+      // The reset runs while the sign-in is stuck: it either finishes or queues behind it.
+      let resetSettled = false;
+      const resetDone = finishReset(email, code).finally(() => (resetSettled = true));
+      await expect.poll(async () => resetSettled || (await waiting()) === 2, { timeout: 10_000 }).toBe(true);
+      release();
+      [login, reset] = await Promise.all([loginDone, resetDone]);
+    } finally {
+      release();
+      await holder;
+    }
+
+    expect(reset.statusCode, reset.body).toBe(200);
+    expect((await me(reset.json().token)).statusCode).toBe(200);
+    // Whichever way it went, the old-password sign-in holds no working session.
+    if (login.statusCode === 200) expect((await me(login.json().token)).statusCode).toBe(401);
+    else expect(login.json().error.code).toBe('UNAUTHENTICATED');
+    const live = await handle.runtime.sql`SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ${email} AND s.revoked_at IS NULL`;
+    expect(live).toHaveLength(1);
+  });
+
+  it('a reset and an old-password sign-in at the same moment leave only the reset signed in', async () => {
+    await Promise.all(
+      Array.from({ length: 12 }, async () => {
+        const email = await passwordAccount();
+        expect((await app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: { ...REGION, 'x-test-ip': ip() } })).statusCode).toBe(200);
+        const oldCode = lastCode(email, 'login')!;
+        const code = await resetCode(email);
+        const [login, reset] = await Promise.all([verify(email, oldCode), finishReset(email, code)]);
+        expect(reset.statusCode, reset.body).toBe(200);
+        if (login.statusCode === 200) expect((await me(login.json().token)).statusCode).toBe(401);
+        else expect(login.json().error.code).toBe('UNAUTHENTICATED');
+        const live = await handle.runtime.sql`SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ${email} AND s.revoked_at IS NULL`;
+        expect(live).toHaveLength(1);
+      }),
+    );
+  });
+
+  it('an old-password sign-in started while the reset lands gets no usable code', async () => {
+    for (let i = 0; i < 12; i++) {
+      const email = await passwordAccount();
+      const code = await resetCode(email);
+      const [started, reset] = await Promise.all([
+        app.inject({ method: 'POST', url: '/auth/email/start', payload: { email, password: PASSWORD }, headers: { ...REGION, 'x-test-ip': ip() } }),
+        finishReset(email, code),
+      ]);
+      expect(started.statusCode).toBe(200);
+      expect(reset.statusCode, reset.body).toBe(200);
+      // The code was either ended by the reset or marked as a wrong password: never a session.
+      const late = await verify(email, lastCode(email, 'login')!);
+      expect(late.statusCode, `round ${i}`).toBe(401);
+      expect(['UNAUTHENTICATED', 'WRONG_PASSWORD']).toContain(late.json().error.code);
+    }
+  });
+
+  it('a reset that fails partway changes nothing: the password, the sessions and the sign-in code stand', async () => {
+    const email = await passwordAccount();
+    const session = await signIn(email);
+    await start(email);
+    const loginCode = lastCode(email, 'login')!;
+    const code = await resetCode(email);
+    // A blocked account can't open the reset's session, so the whole reset rolls back.
+    await handle.runtime.sql`UPDATE users SET blocked_at = now() WHERE email = ${email}`;
+    expect((await finishReset(email, code)).json().error.code).toBe('ACCOUNT_BLOCKED');
+    await handle.runtime.sql`UPDATE users SET blocked_at = NULL WHERE email = ${email}`;
+
+    expect((await me(session)).statusCode).toBe(200);
+    const res = await verify(email, loginCode);
+    expect(res.statusCode, res.body).toBe(200);
+  });
+});

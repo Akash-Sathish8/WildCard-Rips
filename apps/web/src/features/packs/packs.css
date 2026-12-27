@@ -67,7 +67,7 @@
 .pk-empty svg {
   margin-bottom: 8px;
 }
-.pk-empty h2 {
+.pk-empty :is(h1, h2) {
   margin: 0;
   font-size: var(--text-title2);
   line-height: var(--lh-title2);
@@ -1047,8 +1047,12 @@
     margin-bottom: 16px;
     padding: 0;
   }
+  /* The name is beside the box here; the page's heading stays for screen readers. */
   .pk-navbar-title {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip: rect(0 0 0 0);
   }
   .pk-back {
     background: var(--surface-raised);

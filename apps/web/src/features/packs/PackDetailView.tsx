@@ -190,7 +190,12 @@ export default function PackDetailView() {
         <button type="button" className="pk-glass pk-back pressable" onClick={back} aria-label="Back to packs">
           <BackChevron />
         </button>
-        <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}${detail && headOnScreen ? ' away' : ''}`}>{detail?.name ?? summary?.name ?? ''}</h1>
+        {(detail ?? summary) ? (
+          <h1 className={`pk-navbar-title ${tierClass(detail?.tier ?? summary?.tier ?? '')}${detail && headOnScreen ? ' away' : ''}`}>{detail?.name ?? summary?.name}</h1>
+        ) : (
+          // Nothing to name yet (or no such pack, which says so itself): no empty heading.
+          <span className="pk-navbar-title" />
+        )}
         <div className="pk-toolbar">
           <AccountPill onAddFunds={() => setDepositing(true)} />
         </div>

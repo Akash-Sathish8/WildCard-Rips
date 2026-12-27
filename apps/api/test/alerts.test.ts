@@ -209,4 +209,36 @@ describe('Alert emails', () => {
       console.warn = origWarn;
     }
   });
+
+  it('parallel alerts enforce the hourly email and SMS caps (never sending 200 against a cap of 40)', async () => {
+    const sent: { to: string; subject: string }[] = [];
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      await new Promise((r) => setTimeout(r, 1));
+      const b = JSON.parse(String(init.body));
+      sent.push({ to: b.to[0], subject: b.subject });
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    const [origWarn, origLog] = [console.warn, console.log];
+    console.warn = () => {};
+    console.log = () => {};
+    try {
+      const sink = emailAlerts('key', 'from@x', 'ops@x', doFetch, () => 20_000_000, { smsTo: '5550001111@vtext.com' });
+      const emailResults = await Promise.all(
+        Array.from({ length: 200 }, (_, i) => sink.sendDelivered({ severity: 'warning', code: 'PRICE_FEED', message: `burst ${i}` })),
+      );
+      expect(emailResults.every(Boolean)).toBe(true);
+      const opsEmails = sent.filter((m) => m.to === 'ops@x');
+      expect(opsEmails).toHaveLength(ALERT_EMAILS_PER_HOUR + 1);
+      expect(opsEmails.filter((m) => m.subject.includes('ALERTS_SUPPRESSED'))).toHaveLength(1);
+
+      sent.length = 0;
+      await Promise.all(
+        Array.from({ length: 20 }, (_, i) => sink.sendDelivered({ severity: 'critical', code: 'PAYOUT_STUCK', message: `sms burst ${i}` })),
+      );
+      expect(sent.filter((m) => m.to === '5550001111@vtext.com')).toHaveLength(ALERT_TEXTS_PER_CODE_PER_HOUR);
+    } finally {
+      console.warn = origWarn;
+      console.log = origLog;
+    }
+  });
 });

@@ -435,18 +435,24 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
     if (sameCode >= ALERT_TEXTS_PER_CODE_PER_HOUR) return;
     let body = `${alert.code}: ${alert.message}`;
     const pausing = sameCode > 0 && textedAt.length >= ALERT_TEXTS_PER_HOUR;
+    const prevPausedAt = textsPausedAt;
     if (pausing) {
       if (t - textsPausedAt < 60 * 60_000) return;
+      textsPausedAt = t;
       body = `ALERT TEXTS PAUSED for the hour (over ${ALERT_TEXTS_PER_HOUR}). Check the alert email. Latest: ${alert.code}`;
     }
+    // Reserve the hourly SMS slot synchronously so parallel sends cannot bypass the cap; release on failure.
+    const smsSlot = { at: t, code: alert.code };
+    textedAt.push(smsSlot);
     // Carriers cut a text at about 160 characters, subject included.
     const ok = await deliver(`ALERT TEXT NOT SENT (${alert.code})`, { to: [opts.smsTo], subject: 'Wildcard', text: body.slice(0, 140) });
-    if (ok) {
-      if (pausing) textsPausedAt = t;
-      textedAt.push({ at: t, code: alert.code });
+    if (!ok) {
+      if (pausing && textsPausedAt === t) textsPausedAt = prevPausedAt;
+      const idx = textedAt.indexOf(smsSlot);
+      if (idx !== -1) textedAt.splice(idx, 1);
     }
   };
-  let sentAt: number[] = [];
+  let sentAt: { at: number }[] = [];
   let suppressed = 0;
   let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
   const sendDelivered = async (alert: Parameters<AlertSink['send']>[0]): Promise<boolean> => {
@@ -455,7 +461,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
     if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return true;
     // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
     const t = now();
-    sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
+    sentAt = sentAt.filter((s) => t - s.at < 60 * 60_000);
     // Critical alerts, money warnings, provider refusals and bottles to ship always go out. Only
     // routine ones count against the cap, so a burst of money alerts can't silence the routine ones.
     const routine = (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') || (alert.severity === 'warning' && !ALWAYS_EMAILED.test(alert.code));
@@ -463,6 +469,8 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
       suppressed++;
       // Intentionally throttled (not a delivery failure): callers keep their reminder state.
       if (t - suppressionNoticeAt < 60 * 60_000) return true;
+      const prevNoticeAt = suppressionNoticeAt;
+      suppressionNoticeAt = t;
       const notice = {
         severity: 'critical' as const,
         code: 'ALERTS_SUPPRESSED',
@@ -474,9 +482,12 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
         subject: `[Wildcard ${notice.severity}] ${notice.code}: ${notice.message}`.slice(0, 200),
         text: `${notice.message}\n\n${JSON.stringify(notice.data, null, 2)}`,
       });
-      if (noticeSent) suppressionNoticeAt = t;
+      if (!noticeSent && suppressionNoticeAt === t) suppressionNoticeAt = prevNoticeAt;
       return true;
     }
+    // Reserve the hourly email slot synchronously so parallel sends cannot bypass the cap; release on failure.
+    const emailSlot = routine ? { at: t } : null;
+    if (emailSlot) sentAt.push(emailSlot);
     // Resend saying no (a bad key, an unverified domain, the quota used up) used to vanish without
     // a log line: every money alert depends on this. Now it is retried once and, if it still
     // fails, logged loudly with Resend's answer (the alert itself is in the log above).
@@ -485,7 +496,10 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
       subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
       text: alert.text ?? `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
     });
-    if (routine && ok) sentAt.push(t);
+    if (emailSlot && !ok) {
+      const idx = sentAt.indexOf(emailSlot);
+      if (idx !== -1) sentAt.splice(idx, 1);
+    }
     return ok;
   };
   return {

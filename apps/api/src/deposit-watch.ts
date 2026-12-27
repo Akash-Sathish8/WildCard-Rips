@@ -16,7 +16,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
-import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundsBeforeCredit } from './deposit-credit';
+import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit } from './deposit-credit';
 import { forgetReminders, reminderDue } from './reminders';
 
 /** How far back Whop's payments are checked each tick. */
@@ -31,6 +31,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const missedKey = (paymentId: string) => `deposit_missed:${paymentId}`;
 /** A credit that threw is tried again next tick; ops hear of it this often, not every tick. */
 const failedKey = (paymentId: string) => `deposit_credit_failed:${paymentId}`;
+
+/** A refunded payment the watch has looked at: again in six hours, not every tick. */
+const refundedKey = (paymentId: string) => `deposit_refunded_away:${paymentId}`;
 
 /**
  * Given back in full (the deposit is the price before tax, so a refund of the whole charge is at
@@ -55,14 +58,59 @@ export interface DepositWatchResult {
   missed: string[];
 }
 
+/**
+ * Payments refunded up to the deposit's amount ("in full" by the deposit, which is the price
+ * before tax: the charge can be more) whose paid webhook may never have come. What the webhook
+ * would do is done here:
+ *  - deposit still open: closed and ops told, through the webhook's own path;
+ *  - deposit closed, or credited by another payment: what is left of the charge is refunded.
+ * A deposit this payment credited is the reversal watch's. Each payment is looked at every six
+ * hours (a wrong-amount payment already refunded must not alert every tick), sooner after a throw.
+ */
+async function settleRefundedAway(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, refundedAway: PaidPayment[], paidFor: Set<string>): Promise<void> {
+  if (refundedAway.length === 0) return;
+  const deposits = await ctx.db
+    .select({ id: schema.deposits.id, status: schema.deposits.status, amountCents: schema.deposits.amountCents, userId: schema.deposits.userId, providerRef: schema.deposits.providerRef })
+    .from(schema.deposits)
+    .where(inArray(schema.deposits.id, [...new Set(refundedAway.map((p) => p.depositId!))]));
+  const byId = new Map(deposits.map((d) => [d.id, d]));
+  for (const p of refundedAway) {
+    const dep = byId.get(p.depositId!);
+    if (!dep || (dep.status === 'succeeded' && dep.providerRef === p.paymentId)) continue;
+    // An open deposit another payment still stands for: that one credits it, and this one is settled after.
+    if (dep.status === 'pending' && paidFor.has(dep.id)) continue;
+    const askedAt = ctx.now();
+    if (!(await reminderDue(ctx.db, refundedKey(p.paymentId), askedAt, AGAIN_MS, (err) => log.error({ err, paymentId: p.paymentId }, 'could not read the refunded-payment reminder; acting on it anyway')))) continue;
+    try {
+      if (dep.status === 'pending') await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null });
+      else await refundRestOfClosed(ctx, payments, log, dep, p.paymentId, p.refundedCents);
+      await forgetReminders(ctx.db, [failedKey(p.paymentId)]).catch(() => undefined);
+    } catch (err) {
+      // Tried again next tick; ops hear now and every six hours while it keeps failing.
+      log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not settle a payment that was refunded');
+      await forgetReminders(ctx.db, [refundedKey(p.paymentId)], askedAt).catch(() => undefined);
+      if (!(await reminderDue(ctx.db, failedKey(p.paymentId), ctx.now(), AGAIN_MS, (e) => log.error({ err: e, paymentId: p.paymentId }, 'could not read the reminder')))) continue;
+      await ctx.alerts.send({
+        severity: 'critical',
+        code: 'DEPOSIT_PAID_NOT_CREDITED',
+        message: `${payments.name} shows payment ${p.paymentId} refunded${p.refundedCents === null ? '' : ` (${formatUsd(p.refundedCents)})`} and its ${formatUsd(dep.amountCents)} deposit is ${dep.status === 'pending' ? 'still open' : 'not credited to it'}: looking at it failed (${err instanceof Error ? err.message : String(err)}). Nothing is credited. It is tried again; check the payment in the ${payments.name} dashboard.`,
+        data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, depositCents: dep.amountCents.toString(), refundedCents: p.refundedCents?.toString() ?? null },
+      });
+    }
+  }
+}
+
 /** `dryRun`: look and report only; nothing is credited and nobody is alerted (`ops deposit:check --dry-run`). */
 export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, opts: { dryRun?: boolean } = {}): Promise<DepositWatchResult> {
   const result: DepositWatchResult = { seen: 0, waiting: 0, alreadyCredited: 0, unknown: 0, credited: 0, unresolved: 0, missed: [] };
   if (!payments.paidPayments) return result;
   const now = ctx.now().getTime();
 
-  const forDeposits = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId) && !refundedInFull(p));
+  const named = (await payments.paidPayments(new Date(now - LOOKBACK_MS))).filter((p) => p.depositId && UUID_RE.test(p.depositId));
+  const forDeposits = named.filter((p) => !refundedInFull(p));
   result.seen = forDeposits.length;
+  const paidFor = new Set(forDeposits.map((p) => p.depositId!));
+  if (!opts.dryRun) await settleRefundedAway(ctx, payments, log, named.filter((p) => refundedInFull(p) && now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS), paidFor);
   const paid = forDeposits.filter((p) => now - p.paidAt.getTime() >= WEBHOOK_GRACE_MS);
   result.waiting = forDeposits.length - paid.length;
   if (paid.length === 0) return result;

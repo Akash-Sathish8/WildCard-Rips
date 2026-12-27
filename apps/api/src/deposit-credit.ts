@@ -74,7 +74,11 @@ export async function creditDepositPayment(
       message: `${payments.name} shows payment ${p.paymentId} refunded before deposit ${dep.id} was credited: not credited. If the refund was a mistake, credit it by hand.`,
       data: { depositId: dep.id, paymentId: p.paymentId, userId: dep.userId, amountCents: dep.amountCents.toString() },
     });
-    return (await read())!;
+    // Only once it is closed for that: one another worker credited meanwhile keeps its payment, and
+    // the refund's own event takes it back.
+    const closed = (await read())!;
+    if (closed.status === 'failed' && closed.failureReason === REFUNDED_BEFORE_CREDIT) await refundRestOfClosed(ctx, payments, log, closed, p.paymentId, before.refundedCents);
+    return closed;
   }
 
   // Card money clears when the processor settles it (or after its fallback, when it doesn't say):
@@ -103,7 +107,12 @@ export async function creditDepositPayment(
   }
   // Closed because the processor had already refunded it: told once when it was closed, and never
   // refunded from here (if only part was refunded, ops choose: credit the rest or refund it).
-  if (settled.status === 'failed' && settled.failureReason === REFUNDED_BEFORE_CREDIT) return settled;
+  // What is refunded when all of the deposit was: the rest of the charge (tax on top), in case the
+  // run that closed it stopped before refunding it, or that refund failed.
+  if (settled.status === 'failed' && settled.failureReason === REFUNDED_BEFORE_CREDIT) {
+    if (settled.providerRef === p.paymentId) await refundRestOfClosed(ctx, payments, log, settled, p.paymentId);
+    return settled;
+  }
   if (settled.status === 'failed') {
     const forDeleted = settled.failureReason === ACCOUNT_DELETED_REASON;
     await refundOrAlert(ctx, payments, log, {
@@ -116,6 +125,26 @@ export async function creditDepositPayment(
     });
   }
   return settled;
+}
+
+/**
+ * A payment refunded up to its deposit's amount, for a deposit that will not be credited: "in
+ * full" is measured against the deposit (the price before tax), the charge can be more, and what is
+ * left of it is the player's too. Whop is asked; anything left is refunded once (refundOrAlert), or
+ * ops hear. Nothing when only part of the deposit's amount is refunded: ops choose then.
+ * `refundedCents`: what the processor shows refunded, when the caller already knows.
+ */
+export async function refundRestOfClosed(ctx: CoreContext, payments: PaymentsProvider, log: FastifyBaseLogger, dep: Pick<DepositRow, 'id' | 'amountCents'>, paymentId: string, refundedCents?: Cents | null): Promise<void> {
+  if (!payments.refundPayment) return;
+  const refunded = refundedCents ?? (payments.paymentRefundedCents ? await payments.paymentRefundedCents(paymentId) : null);
+  if (refunded === null || refunded < dep.amountCents) return;
+  await refundOrAlert(ctx, payments, log, {
+    paymentId,
+    depositId: dep.id,
+    code: 'DEPOSIT_REFUND_INCOMPLETE',
+    message: `Payment ${paymentId} was refunded ${formatUsd(refunded)} and its ${formatUsd(dep.amountCents)} deposit ${dep.id} is not credited to it. The rest of the charge (tax on top) is the player's too`,
+    quietIfRefunded: true,
+  });
 }
 
 const PROCESSOR_ACTOR = (name: string) => ({ type: 'system', name }) as const;

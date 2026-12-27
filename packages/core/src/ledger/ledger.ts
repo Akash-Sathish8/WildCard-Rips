@@ -1,5 +1,5 @@
 import { eq, inArray, sql } from 'drizzle-orm';
-import { schema, type DbOrTx, type Tx } from '@rip/db';
+import { runtimeOf, schema, type DbOrTx, type Tx } from '@rip/db';
 import { DomainError } from '../errors';
 import type { Cents } from '../money';
 
@@ -224,27 +224,115 @@ export interface LedgerInvariantReport {
   overdrawnUsers: string[];
 }
 
+export interface LedgerAuditOptions {
+  /** Ledger entries read per statement. */
+  entryChunk?: number;
+  /** Accounts reconciled per pass over the entries (what the audit holds in memory at once). */
+  accountChunk?: number;
+}
+
+const AUDIT_ENTRY_CHUNK = 200_000;
+const AUDIT_ACCOUNT_CHUNK = 100_000;
+
 /**
  * Recompute every invariant from raw entries. Used by tests and an ops health check. Only players'
  * accounts keep a stored balance; a house account's is the sum of its entries (view ledger_balances).
+ *
+ * Every entry and every player's account is read, in bounded statements: the ledger only grows, and
+ * one statement over all of it outgrows the statement timeout (which is per statement). All of them
+ * read one snapshot (a REPEATABLE READ, READ ONLY transaction), so postings that commit while the
+ * audit runs neither hide a difference nor invent one; it takes no row locks and blocks no writer.
+ * Called inside a transaction it runs on that one, under the caller's isolation level (READ COMMITTED
+ * there lets a posting committed between two statements show up as a difference).
+ * A statement that fails or times out throws: there is no partial report.
  */
-export async function checkLedgerInvariants(db: DbOrTx): Promise<LedgerInvariantReport> {
-  const [total] = await db.execute<{ s: string }>(sql`SELECT COALESCE(SUM(amount), 0)::text AS s FROM ledger_entries`);
-  const unbalanced = await db.execute<{ id: string }>(
-    sql`SELECT transaction_id AS id FROM ledger_entries GROUP BY transaction_id HAVING SUM(amount) <> 0 OR COUNT(*) < 2`,
-  );
-  const mismatches = await db.execute<{ code: string; cached: string; actual: string }>(sql`
-    SELECT a.code, a.balance::text AS cached, COALESCE(SUM(e.amount), 0)::text AS actual
-    FROM ledger_accounts a LEFT JOIN ledger_entries e ON e.account_id = a.id
-    WHERE a.user_id IS NOT NULL
-    GROUP BY a.id HAVING a.balance <> COALESCE(SUM(e.amount), 0)`);
-  const overdrawn = await db.execute<{ code: string }>(
-    sql`SELECT code FROM ledger_accounts WHERE kind = 'user_cash' AND balance > 0`,
-  );
-  return {
-    totalSum: BigInt(total?.s ?? '0'),
-    unbalancedTransactions: unbalanced.map((r) => r.id),
-    cacheMismatches: mismatches.map((r) => ({ code: r.code, cached: BigInt(r.cached), actual: BigInt(r.actual) })),
-    overdrawnUsers: overdrawn.map((r) => r.code),
-  };
+export async function checkLedgerInvariants(db: DbOrTx, opts: LedgerAuditOptions = {}): Promise<LedgerInvariantReport> {
+  const rt = runtimeOf(db);
+  if (rt.inTransaction()) return auditLedger(db, opts);
+  return (await rt.sql.begin('ISOLATION LEVEL REPEATABLE READ READ ONLY', async (tx) => {
+    // Behind the pooler the timeouts are per transaction (as Runtime sets them for its own).
+    const { lockTimeoutMs, statementTimeoutMs } = rt.opts;
+    if (lockTimeoutMs || statementTimeoutMs) {
+      await tx.unsafe(`SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)`, [`${lockTimeoutMs ?? 0}ms`, `${statementTimeoutMs ?? 0}ms`]);
+    }
+    const state = { sql: tx, open: true };
+    try {
+      return await rt.als.run(state, () => auditLedger(db, opts));
+    } finally {
+      state.open = false;
+    }
+  })) as LedgerInvariantReport;
+}
+
+function chunkSize(given: number | undefined, fallback: number): number {
+  const n = given ?? fallback;
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error(`ledger audit chunk must be a positive integer, got ${n}`);
+  return n;
+}
+
+async function auditLedger(db: DbOrTx, opts: LedgerAuditOptions): Promise<LedgerInvariantReport> {
+  const entryChunk = chunkSize(opts.entryChunk, AUDIT_ENTRY_CHUNK);
+  const accountChunk = chunkSize(opts.accountChunk, AUDIT_ACCOUNT_CHUNK);
+  let totalSum = 0n;
+  const unbalanced = new Set<string>();
+  const cacheMismatches: LedgerInvariantReport['cacheMismatches'] = [];
+  const overdrawnUsers: string[] = [];
+
+  // Accounts in id order, `accountChunk` at a time; for each batch, one pass over every entry in id
+  // order (the order they sit on disk), `entryChunk` per statement, adding up what each account in
+  // the batch received. The first pass also totals the entries and checks each transaction.
+  for (let afterAccount: string | null = null, first = true; ; first = false) {
+    const accounts: Array<{ id: string; code: string; kind: string; cached: string; stored: boolean }> = await db.execute(sql`
+      SELECT id, code, kind, balance::text AS cached, user_id IS NOT NULL AS stored FROM ledger_accounts
+      WHERE (user_id IS NOT NULL OR kind = 'user_cash') ${afterAccount === null ? sql`` : sql`AND id > ${afterAccount}::uuid`}
+      ORDER BY id LIMIT ${accountChunk}`);
+    const lastAccount = accounts.length === accountChunk ? accounts[accounts.length - 1]!.id : null;
+    const actual = new Map<string, bigint>();
+    for (const a of accounts) if (a.stored) actual.set(a.id, 0n);
+
+    if (first || actual.size > 0) {
+      for (let afterEntry = 0n; ; ) {
+        // A transaction that looks wrong within a chunk (its entries may straddle two) is recomputed
+        // from all of its entries before it is reported; one whose every part sums to zero with two
+        // or more entries is balanced as a whole.
+        const rows = await db.execute<{ k: 'total' | 'unbalanced' | 'account'; a: string | null; b: string | null; c: string | null }>(sql`
+          WITH chunk AS MATERIALIZED (
+            SELECT id, transaction_id, account_id, amount FROM ledger_entries WHERE id > ${afterEntry}::bigint ORDER BY id LIMIT ${entryChunk}
+          ), suspect AS (
+            SELECT transaction_id FROM chunk WHERE ${first} GROUP BY transaction_id HAVING SUM(amount) <> 0 OR COUNT(*) < 2
+          )
+          SELECT 'total' AS k, MAX(id)::text AS a, COUNT(*)::text AS b, COALESCE(SUM(amount), 0)::text AS c FROM chunk
+          UNION ALL
+          SELECT 'unbalanced', s.transaction_id::text, NULL, NULL FROM suspect s
+          WHERE (SELECT COALESCE(SUM(e.amount), 0) <> 0 OR COUNT(*) < 2 FROM ledger_entries e WHERE e.transaction_id = s.transaction_id)
+          UNION ALL
+          SELECT 'account', account_id::text, SUM(amount)::text, NULL FROM chunk
+          WHERE true ${afterAccount === null ? sql`` : sql`AND account_id > ${afterAccount}::uuid`} ${lastAccount === null ? sql`` : sql`AND account_id <= ${lastAccount}::uuid`}
+          GROUP BY account_id`);
+        const total = rows.find((r) => r.k === 'total');
+        if (!total || total.b === null || total.c === null) throw new Error('ledger audit: a chunk of entries returned no totals');
+        for (const r of rows) {
+          if (r.k === 'unbalanced' && r.a !== null) unbalanced.add(r.a);
+          if (r.k === 'account' && r.a !== null && r.b !== null) {
+            const sum = actual.get(r.a);
+            if (sum !== undefined) actual.set(r.a, sum + BigInt(r.b));
+          }
+        }
+        if (first) totalSum += BigInt(total.c);
+        if (total.a === null || Number(total.b) < entryChunk) break;
+        afterEntry = BigInt(total.a);
+      }
+    }
+
+    for (const a of accounts) {
+      const cached = BigInt(a.cached);
+      const sum = actual.get(a.id);
+      if (sum !== undefined && sum !== cached) cacheMismatches.push({ code: a.code, cached, actual: sum });
+      if (a.kind === 'user_cash' && cached > 0n) overdrawnUsers.push(a.code);
+    }
+    if (lastAccount === null) break;
+    afterAccount = lastAccount;
+  }
+
+  return { totalSum, unbalancedTransactions: [...unbalanced], cacheMismatches, overdrawnUsers };
 }

@@ -5,7 +5,7 @@
  * Fee: SHIPPING_FEE_CENTS on every shipment, whatever the item is worth (never free:
  * Akash, 2026-12-13), paid from the WildCard balance when the user asks.
  */
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { assertNoHold } from '../accounts/holds';
 import { writeAudit } from '../audit';
@@ -234,14 +234,32 @@ export interface ShipmentItem {
   imageUrl: string | null;
 }
 
-export async function listShipments(ctx: CoreContext, userId: string): Promise<(ShipmentRow & { item: ShipmentItem })[]> {
+/** The most shipments one answer holds, and what an app that doesn't page gets. */
+export const SHIPMENTS_MAX = 1000;
+
+/** One page of shipments, newest first. `cursor` is the last shipment id of the page before; `nextCursor` is null on the last page. */
+export async function listShipments(
+  ctx: CoreContext,
+  userId: string,
+  { limit = SHIPMENTS_MAX, cursor }: { limit?: number; cursor?: string } = {},
+): Promise<{ shipments: (ShipmentRow & { item: ShipmentItem })[]; nextCursor: string | null }> {
+  const s = schema.shipments;
+  let olderThan: SQL | undefined;
+  if (cursor !== undefined) {
+    const [row] = await ctx.db.select({ id: s.id }).from(s).where(and(eq(s.id, cursor), eq(s.userId, userId)));
+    if (!row) throw new DomainError('VALIDATION', 'Unknown cursor');
+    // Compared in Postgres: a JS Date would drop the microseconds of created_at.
+    olderThan = sql`(${s.createdAt}, ${s.id}) < (SELECT c.created_at, c.id FROM shipments c WHERE c.id = ${cursor})`;
+  }
   const rows = await ctx.db
     .select({ shipment: schema.shipments, title: schema.items.title, photos: schema.items.photos })
     .from(schema.shipments)
     .innerJoin(schema.items, eq(schema.items.id, schema.shipments.itemId))
-    .where(eq(schema.shipments.userId, userId))
-    .orderBy(desc(schema.shipments.createdAt));
-  return rows.map((r) => ({ ...r.shipment, item: { title: r.title, imageUrl: r.photos[0] ?? null } }));
+    .where(and(eq(s.userId, userId), olderThan))
+    .orderBy(desc(s.createdAt), desc(s.id))
+    .limit(limit + 1);
+  const shipments = rows.slice(0, limit).map((r) => ({ ...r.shipment, item: { title: r.title, imageUrl: r.photos[0] ?? null } }));
+  return { shipments, nextCursor: rows.length > limit ? shipments.at(-1)!.id : null };
 }
 
 async function lockShipment(tx: Tx, id: string): Promise<ShipmentRow> {

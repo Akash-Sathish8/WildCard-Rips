@@ -37,6 +37,8 @@ import {
   withdrawalLimits,
   requestWithdrawal,
   listWithdrawals,
+  listWalletTransactions,
+  withdrawalsById,
   type GeoContext,
   type Payer,
   MIN_DEPOSIT_CENTS,
@@ -831,7 +833,14 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     },
   );
 
-  app.get('/shipments', async (req) => ({ shipments: (await listShipments(ctx, requireUser(req).id)).map(shipmentDto) }));
+  app.get(
+    '/shipments',
+    { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).optional(), cursor: Uuid.optional() }) } },
+    async (req) => {
+      const { shipments, nextCursor } = await listShipments(ctx, requireUser(req).id, req.query);
+      return { shipments: shipments.map(shipmentDto), nextCursor };
+    },
+  );
 
   // -------------------------------------------------------------------------
   // Wallet
@@ -844,6 +853,21 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     amountCents: d.amountCents.toString(),
     method: 'card',
   });
+
+  const withdrawalIdsIn = (transactions: { detail: { withdrawalId?: string } }[]) => [
+    ...new Set(transactions.map((t) => t.detail.withdrawalId).filter((id): id is string => !!id)),
+  ];
+
+  // Activity older than what GET /wallet carries.
+  app.get(
+    '/wallet/transactions',
+    { schema: { querystring: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), cursor: Uuid.optional() }) } },
+    async (req) => {
+      const user = requireUser(req);
+      const page = await listWalletTransactions(ctx, user.id, req.query);
+      return { ...page, withdrawals: (await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(page.transactions))).map(withdrawalDto) };
+    },
+  );
 
   app.get('/wallet', async (req) => {
     const user = requireUser(req);
@@ -863,7 +887,8 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       listWithdrawals(ctx.db, user.id),
     ]);
     const account = deps.withdrawalsEnabled && user.kycStatus === 'verified' ? await payouts.payoutAccount(user.id) : null;
-    const listed = new Set(wallet.transactions.map((t) => t.detail.withdrawalId).filter((id): id is string => !!id));
+    const latest = new Set(withdrawals.map((w) => w.id));
+    const older = await withdrawalsById(ctx.db, user.id, withdrawalIdsIn(wallet.transactions).filter((id) => !latest.has(id)));
     return {
       ...wallet,
       withdrawableCents: limits.withdrawableCents.toString(),
@@ -891,7 +916,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
       kycMode: kyc.name,
       // The latest 20, and any older one a listed transaction points at: every withdrawal row in
       // Activity opens with its status and expected day.
-      withdrawals: withdrawals.filter((w, i) => i < 20 || listed.has(w.id)).map(withdrawalDto),
+      withdrawals: [...withdrawals, ...older].map(withdrawalDto),
     };
   });
 

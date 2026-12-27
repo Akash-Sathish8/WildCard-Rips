@@ -1,8 +1,13 @@
 /** Alert reminders kept in Postgres (src/reminders.ts): a restart or a second container never repeats one early. */
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { schema } from '@rip/db';
 import { createTestDb, truncateAll } from '@rip/db/testing';
+import type { Alert, CoreContext } from '@rip/core';
+import { creditMissedDeposits } from '../src/deposit-watch';
 import { firstSeenAt, forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from '../src/reminders';
-import type { DeliverableAlertSink } from '../src/providers';
+import type { DeliverableAlertSink, PaymentsProvider } from '../src/providers';
+import { buildRegistry } from '../src/registry';
 
 const handle = createTestDb();
 afterAll(() => handle.close());
@@ -92,5 +97,59 @@ describe('sendReminderAlert & sendAlertSafely', () => {
     const broken = { send: async () => { throw new Error('network down'); } };
     expect(await sendAlertSafely(broken, alert, (e) => logged.push(e))).toBe(false);
     expect(logged).toHaveLength(1);
+  });
+
+  it('creditMissedDeposits forgets the duplicate-payment reminder when refundOrAlert delivery fails, then retries until delivered', async () => {
+    const userId = randomUUID();
+    const depositId = randomUUID();
+    await handle.db.insert(schema.users).values({ id: userId, email: 'dup-alert@example.com' });
+    await handle.db.insert(schema.deposits).values({
+      id: depositId,
+      userId,
+      amountCents: 2500n,
+      provider: 'whop',
+      providerRef: 'pay_first',
+      status: 'succeeded',
+      idempotencyKey: randomUUID(),
+      createdAt: at(0),
+      settledAt: at(0),
+    });
+
+    let canDeliver = false;
+    const delivered: Alert[] = [];
+    const sink: DeliverableAlertSink = {
+      send: async () => undefined,
+      sendDelivered: async (a) => {
+        if (!canDeliver) return false;
+        delivered.push(a);
+        return true;
+      },
+    };
+    const payments: PaymentsProvider = {
+      name: 'whop',
+      createCheckout: async () => { throw new Error('unused'); },
+      paidPayments: async () => [{
+        paymentId: 'pay_dup_2',
+        depositId,
+        amountCents: 2500n,
+        currency: 'USD',
+        paidAt: at(0),
+        refundedCents: 0n,
+      }],
+      refundPayment: async () => { throw new Error('whop refused refund'); },
+    };
+    const ctx: CoreContext = { db: handle.db, registry: buildRegistry({}), seedKey: randomBytes(32), alerts: sink, now: () => at(1) };
+    const quiet = { info() {}, error() {}, warn() {} } as never;
+
+    // Tick 1: refund fails inside refundOrAlert and Resend refuses -> reminder must be forgotten.
+    await creditMissedDeposits(ctx, payments, quiet);
+    expect(delivered).toHaveLength(0);
+
+    // Tick 2: Resend recovers -> DEPOSIT_PAID_TWICE is delivered once; Tick 3 does not duplicate it.
+    canDeliver = true;
+    await creditMissedDeposits(ctx, payments, quiet);
+    expect(delivered.filter((a) => a.code === 'DEPOSIT_PAID_TWICE')).toHaveLength(1);
+    await creditMissedDeposits(ctx, payments, quiet);
+    expect(delivered.filter((a) => a.code === 'DEPOSIT_PAID_TWICE')).toHaveLength(1);
   });
 });

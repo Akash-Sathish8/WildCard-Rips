@@ -209,7 +209,17 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
       // deposit and its webhook never came (it would have refunded it). The same path refunds it now
       // and tells ops (DEPOSIT_PAID_TWICE). Before 2026-12-13 this counted as "already credited".
       result.unresolved++;
-      await creditDepositPayment(ctx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
+      let alertFailed = false;
+      const trackedCtx: CoreContext = {
+        ...ctx,
+        alerts: {
+          send: async (alert) => {
+            const ok = await sendAlertSafely(ctx.alerts, alert, (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-paid-twice alert'));
+            if (!ok) alertFailed = true;
+          },
+        },
+      };
+      await creditDepositPayment(trackedCtx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not refund a second payment for a credited deposit');
         await sendReminderAlert(
           ctx.db,
@@ -225,6 +235,7 @@ export async function creditMissedDeposits(ctx: CoreContext, payments: PaymentsP
           (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-paid-twice alert'),
         );
       });
+      if (alertFailed) await forgetReminders(ctx.db, [missedKey(p.paymentId)], askedAt).catch(() => undefined);
       continue;
     }
 

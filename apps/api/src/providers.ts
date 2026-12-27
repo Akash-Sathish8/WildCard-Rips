@@ -362,7 +362,7 @@ const MONEY_ALERT = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND)/;
  * player withdrawing (KYC_). Whop's are already one per kind per six hours (`whopErrorAlerts`),
  * browsers' a few an hour (`client-problems.ts`), and ID checks' one per check (kyc.ts).
  */
-const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_)/;
+const ALWAYS_EMAILED = /^(WITHDRAWAL|DEPOSIT|CHARGEBACK|LEDGER|REFUND|WHOP_|WEB_|KYC_|SOLD_OUT_WIN$)/;
 
 /** Money news, not trouble: emailed, never texted, so they can't use up the texts trouble needs. */
 const NOT_TEXTED = new Set(['WITHDRAWAL_REQUESTED']);
@@ -382,11 +382,16 @@ const ALERT_TURN_WAIT_MS = 20_000;
 /** How long one try at Resend may take: an alert is awaited by webhooks and the jobs tick. */
 const ALERT_EMAIL_TIMEOUT_MS = 10_000;
 
+export interface DeliverableAlertSink extends AlertSink {
+  /** Send an alert and report whether its email actually went out (false on Resend failure or hourly cap). */
+  sendDelivered(alert: Parameters<AlertSink['send']>[0]): Promise<boolean>;
+}
+
 /**
  * `smsTo`: a phone's email-to-text address. Critical alerts and money warnings also go there as a
  * short text (Akash, 2026-12-13: a second channel, by SMS), so one unread mailbox can't hide them.
  */
-export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: SendPacer } = {}): AlertSink {
+export function emailAlerts(apiKey: string, from: string, to: string, doFetch: typeof fetch = fetch, now: () => number = Date.now, opts: { smsTo?: string; pacer?: SendPacer } = {}): DeliverableAlertSink {
   let textedAt: { at: number; code: string }[] = [];
   let textsPausedAt = Number.NEGATIVE_INFINITY;
   /** One try at Resend, retried once unless refused for good; false (and logged) when it never went. */
@@ -438,37 +443,47 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
   let sentAt: number[] = [];
   let suppressed = 0;
   let suppressionNoticeAt = Number.NEGATIVE_INFINITY;
-  return {
-    async send(alert) {
-      consoleAlerts.send(alert);
-      await text(alert);
-      if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return;
-      // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
-      const t = now();
-      sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
-      // Critical alerts, money warnings, provider refusals and bottles to ship always go out. Only
-      // routine ones count against the cap, so a burst of money alerts can't silence the routine ones.
-      const routine = (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') || (alert.severity === 'warning' && !ALWAYS_EMAILED.test(alert.code));
-      if (routine && sentAt.length >= ALERT_EMAILS_PER_HOUR) {
-        suppressed++;
-        if (t - suppressionNoticeAt < 60 * 60_000) return;
-        suppressionNoticeAt = t;
-        alert = {
-          severity: 'critical',
-          code: 'ALERTS_SUPPRESSED',
-          message: `More than ${ALERT_EMAILS_PER_HOUR} alerts in an hour: further alert emails are paused for the hour (still in the API logs). Latest: ${alert.code}: ${alert.message}`,
-          data: { suppressedSoFar: suppressed },
-        };
-      }
-      if (routine) sentAt.push(t);
-      // Resend saying no (a bad key, an unverified domain, the quota used up) used to vanish without
-      // a log line: every money alert depends on this. Now it is retried once and, if it still
-      // fails, logged loudly with Resend's answer (the alert itself is in the log above).
+  const sendDelivered = async (alert: Parameters<AlertSink['send']>[0]): Promise<boolean> => {
+    consoleAlerts.send(alert);
+    await text(alert);
+    if (alert.severity === 'info' && !EMAILED_INFO.has(alert.code)) return true;
+    // A burst (a feed failing for every item at once) must not use up the emails sign-in needs.
+    const t = now();
+    sentAt = sentAt.filter((at) => t - at < 60 * 60_000);
+    // Critical alerts, money warnings, provider refusals and bottles to ship always go out. Only
+    // routine ones count against the cap, so a burst of money alerts can't silence the routine ones.
+    const routine = (alert.severity === 'info' && alert.code !== 'SHIPMENT_REQUESTED') || (alert.severity === 'warning' && !ALWAYS_EMAILED.test(alert.code));
+    if (routine && sentAt.length >= ALERT_EMAILS_PER_HOUR) {
+      suppressed++;
+      if (t - suppressionNoticeAt < 60 * 60_000) return false;
+      suppressionNoticeAt = t;
+      alert = {
+        severity: 'critical',
+        code: 'ALERTS_SUPPRESSED',
+        message: `More than ${ALERT_EMAILS_PER_HOUR} alerts in an hour: further alert emails are paused for the hour (still in the API logs). Latest: ${alert.code}: ${alert.message}`,
+        data: { suppressedSoFar: suppressed },
+      };
       await deliver(`ALERT EMAIL NOT SENT (${alert.code})`, {
         to: [to],
         subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
         text: alert.text ?? `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
       });
+      return false;
+    }
+    if (routine) sentAt.push(t);
+    // Resend saying no (a bad key, an unverified domain, the quota used up) used to vanish without
+    // a log line: every money alert depends on this. Now it is retried once and, if it still
+    // fails, logged loudly with Resend's answer (the alert itself is in the log above).
+    return deliver(`ALERT EMAIL NOT SENT (${alert.code})`, {
+      to: [to],
+      subject: `[Wildcard ${alert.severity}] ${alert.code}: ${alert.message}`.slice(0, 200),
+      text: alert.text ?? `${alert.message}\n\n${JSON.stringify(alert.data ?? {}, null, 2)}`,
+    });
+  };
+  return {
+    sendDelivered,
+    async send(alert) {
+      await sendDelivered(alert);
     },
   };
 }

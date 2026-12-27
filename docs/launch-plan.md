@@ -169,9 +169,7 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   more than 10 bp off target fails. Refuse any pack at or above 100% EV. Alert when a live pack drifts
   50 bp (D15; `pool.ts:400`, pricing at `pricing.ts:56-57`). *Done when* a property test over every live
   pack holds, and a price override in a test triggers a re-solve.
-- [ ] **E2 (P1) Sold-out products leave packs, and a winner whose item can't be bought gets 100% of
-  its value** *(2026-12-19: the evening store check takes sold-out items out of packs; `ops pull:buyout` pays 100% of a won item's value after `ship:cancel`. Not proven live.)* (D15). A scheduled stock check; `ops ship:cancel --refund-value`. *Done when* tested and
-  the stock job has run once in production.
+- [ ] **E2 (P1) Sold-out and stale-stock wins are flagged for manual sourcing and shipping** *(2026-12-27: per Akash's policy, wins of sold-out or stale/unverified products — e.g. between stock checks — are sourced from another site and shipped with no wallet credit or substitute; `watchSoldOutWins` flags them with `SOLD_OUT_WIN` (exempt from the hourly cap, retrying on delivery failure), `store_check_stale` / `store_check_stale_products` track stock-check freshness, and existing stock-check pool rules remain intact so published odds don't shift. Not proven live.)* (D15). *Done when* tested and the stock job has run once in production.
 - [ ] **E3 (P1) Finish the one-odds-type trim** (D14): the server part is done in the original
   worktree (uncommitted); web copy, docs and tests remain. *Done when* nothing says Steady, Classic or
   Wild.

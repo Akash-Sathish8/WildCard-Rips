@@ -22,9 +22,10 @@ import { Hairline, PrimaryButton, SecondaryButton, usePresence } from '../../des
 import { OpenInBrowser } from '../auth/OpenInBrowser';
 import { AccountPill, useAccountReady, useRequireAccount } from '../auth/AccountGate';
 import { cents, formatMoney, MIN_DEPOSIT, type Cents } from '../../lib/money';
-import { useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
+import { useCategories, useCategoryNoun, usePacks, useRippable } from '../../lib/categories';
 import { usePackLook } from '../../lib/look';
 import { PackExplorer } from './PackExplorer';
+import { cannotChoose, packKind } from './choices';
 import { InsideLoading, InsidePack, PackFacts, PackLine, PackSteps } from './FirstLook';
 import { OddsPanel } from './VolatilityBoard';
 import { FairnessInfoSheet } from '../fairness/FairnessInfoSheet';
@@ -61,7 +62,8 @@ export default function PackDetailView() {
     enabled: summary != null,
   });
   const detail = detailQuery.data ?? null;
-  usePageTitle(summary ? `${summary.name} · ${summary.shelfLabel}` : null);
+  const categories = useCategories().data;
+  usePageTitle(summary ? `${summary.name} · ${packKind(summary, categories)}` : null);
   // Back to the shelf lands on this pack, however the page was reached.
   const summaryId = summary?.id;
   useEffect(() => {
@@ -336,14 +338,18 @@ function PackContent({
     io.observe(el);
     return () => io.disconnect();
   }, [onHeadOnScreen]);
+  const kind = packKind(pack, useCategories().data);
+  const fixed = cannotChoose(pack.categoryId, detail?.odds);
   return (
     <div className="pk-detail">
       <div className="pk-col pk-col-lead">
         <PackHero detail={pack} paused={paused} />
         <div className="pk-detail-head">
+          <p className="eyebrow pk-kind">{kind}</p>
           <h2 ref={headRef} className={`t-pack-name ${tierClass(pack.tier)}`}>{pack.name}</h2>
           <PackLine detail={pack} />
           <PackFacts pack={pack} detail={detail} />
+          {fixed && <p className="pk-fixed">{fixed}</p>}
           <OpenInBrowser />
         </div>
         {buyBar}

@@ -45,3 +45,32 @@ test('the newly opened categories rip, and a pull leaves the pool as it was', as
   await expect(page.getByRole('button', { name: 'Rip pack' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Not available yet' })).toHaveCount(0);
 });
+
+/** Every category from its page to the parcel: what it is, what can't be chosen, and the exact version that ships. */
+for (const [slug, kind, fixed] of [
+  ['daily-wear', 'Fragrances · For Him', null],
+  ['lego-deuce', 'LEGO', null],
+  ['tech-deuce', 'Tech', 'You can’t choose the color or storage.'],
+  ['golf-king', 'Golf', 'Clubs are right-handed. You can’t choose flex or loft.'],
+  ['makeup-jack', 'Makeup', 'You can’t choose the shade.'],
+  ['wallets-deuce', 'Wallets', 'You can’t choose the color.'],
+] as const) {
+  test(`${kind}: from first look to shipped`, async ({ page, context }) => {
+    const user = createUser({ tag: 'walk' });
+    await deposit(user, 600);
+    await signIn(context, user);
+    await page.goto(`/packs/${slug}`);
+    await expect(page.locator('.pk-kind')).toHaveText(kind);
+    await expect(page.locator('.pk-pool-list')).toBeVisible();
+    if (fixed) await expect(page.locator('.pk-fixed')).toHaveText(fixed);
+    else await expect(page.locator('.pk-fixed')).toHaveCount(0);
+
+    await apiCall(user, 'POST', `/packs/${(await apiCall<{ packs: PackRow[] }>(user, 'GET', '/packs')).packs.find((p) => p.slug === slug)!.id}/purchase`, { expectedPriceCents: slug === 'golf-king' ? '50000' : slug === 'tech-deuce' ? '5000' : slug === 'wallets-deuce' ? '7500' : '2500' }, true);
+    const [pull] = (await apiCall<{ pulls: { id: string; item: { display: { detail: string | null } } }[] }>(user, 'GET', '/pulls?limit=1')).pulls;
+    await page.goto(`/collection?pull=${pull!.id}&sheet=ship`);
+    const sheet = page.getByRole('dialog', { name: 'Ship to me' });
+    if (pull!.item.display.detail) await expect(sheet.locator('.ship-version')).toHaveText(pull!.item.display.detail);
+    await sheet.getByRole('button', { name: 'Ship it' }).click();
+    await expect(sheet.getByRole('status')).toContainText('On its way soon');
+  });
+}

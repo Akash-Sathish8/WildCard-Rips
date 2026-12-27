@@ -1013,6 +1013,16 @@
 .pk-facts dd + dd {
   font-weight: 400;
 }
+/* What it is a pack of, over its name; and what can't be chosen, before paying. */
+.pk-kind {
+  margin: 0 0 -2px;
+}
+.pk-fixed {
+  margin: 2px 0 0;
+  font-size: var(--text-footnote);
+  line-height: var(--lh-footnote);
+  color: var(--text-secondary);
+}
 .pk-inside {
   min-width: 0;
 }

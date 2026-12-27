@@ -183,7 +183,7 @@ test('each page has its own tab title', async ({ page }) => {
   await page.goto('/packs');
   await expect(page).toHaveTitle('Packs · Wildcard');
   await page.goto(`/packs/${KING.slug}`);
-  await expect(page).toHaveTitle('King · For Him · Wildcard');
+  await expect(page).toHaveTitle('King · Fragrances · For Him · Wildcard');
   await page.getByRole('button', { name: 'Back to packs' }).click();
   await expect(page).toHaveTitle('Packs · Wildcard');
   await page.goto('/collection');

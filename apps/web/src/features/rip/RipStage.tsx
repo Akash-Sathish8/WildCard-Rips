@@ -32,6 +32,8 @@ import { tierClass } from '../packs/theme';
 import { DecisionPanel } from './DecisionPanel';
 import { Wallet, XMark } from './icons';
 import { useRipModel } from './useRipModel';
+import { packKindShort } from '../packs/choices';
+import { useCategories } from '../../lib/categories';
 import { SLOW_AFTER_MS } from '../../design/SlowNote';
 import './rip.css';
 
@@ -93,6 +95,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
   const vanity = isVanity(pack.palette);
   /** The share sheet is over the stage: the panel's keys (S sells) wait. */
   const sharing = useRef(false);
+  const kind = packKindShort(pack, useCategories().data);
   const model = useRipModel(pack, app.applyBalance, app.holdingsChanged, volatility, app.user?.id ?? null);
   /** Bumped by "Rip another" and by retrying a failed purchase: a fresh, locked vault. */
   const [run, setRun] = useState(0);
@@ -381,7 +384,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
         <div className="rip-title">
           <div className={`rip-pack ${tierClass(pack.tier)}`}>{pack.name}</div>
           <div className="rip-sub">
-            {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))}
+            {kind} · {formatMoney(cents(pack.priceCents))}
             {volatility !== 'classic' ? ` · ${VOLATILITY_LABEL[volatility]}` : ''}
           </div>
         </div>
@@ -470,7 +473,7 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
                 <>
                   <div className={`decision-context-pack ${tierClass(pack.tier)}`}>{pack.name}</div>
                   <div className="decision-context-sub">
-                    {pack.shelfLabel} · {formatMoney(cents(pack.priceCents))}
+                    {kind} · {formatMoney(cents(pack.priceCents))}
                   </div>
                 </>
               ) : undefined

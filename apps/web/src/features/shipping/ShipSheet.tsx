@@ -219,6 +219,8 @@ function Confirm({
     <div className="ship-confirm">
       <ItemFrontCard item={pull.item} rarity={pull.rarity} className="ship-card" />
       <h2 className="t-product-headline ship-title">{keepUnits(pull.item.title)}</h2>
+      {/* The exact version that comes: it can't be changed once it's asked for. */}
+      {pull.item.display.detail && <p className="ship-version">{keepUnits(pull.item.display.detail)}</p>}
 
       {shipped ? (
         <>

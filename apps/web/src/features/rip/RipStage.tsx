@@ -240,7 +240,9 @@ export function RipStage({ pack: packProp, volatility: volatilityProp = 'classic
       setRun((r) => r + 1);
     };
     const el = panelRef.current;
-    if (!el || leavingPanel.current) return reset();
+    // A second tap while the panel leaves: the first is already on its way (it used to buy a second pack).
+    if (leavingPanel.current) return;
+    if (!el) return reset();
     leavingPanel.current = true;
     const away = reduced ? { opacity: 0 } : { transform: wide ? 'translateX(100%)' : 'translateY(100%)' };
     const out = el.animate([reduced ? { opacity: 1 } : { transform: 'none' }, away], { ...(reduced ? FADE : EXIT), fill: 'forwards' });

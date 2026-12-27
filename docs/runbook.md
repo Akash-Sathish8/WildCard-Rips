@@ -334,7 +334,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
   payout: twice a day for the first week, daily until day 90, weekly after that (25 of these per tick, the
   longest unasked first). So a return whose webhook never came is put back within a day (a week past day
   90) with the same alerts as above. One Whop can't answer for is retried after 15 minutes, behind the
-  others. `ops wd:check` asks about all of them now.
+  others. `ops wd:check` asks now, due or not: the 25 longest
+  unasked each run, so run it again to go further down the list.
 - `ops wd:return <id> <reason>`: a paid withdrawal came back some other way.
 
 ### 4.7 Stolen cards, cash-out attempts

@@ -270,6 +270,19 @@ export class SendPacer {
   }
 }
 
+/** Of our pace for Resend, what is kept for alerts, so emails to players can never use it. */
+export const ALERTS_PER_SECOND = 1;
+
+/**
+ * Our pace for Resend, split in two: alerts have turns of their own, because sign-in emails may
+ * now be booked a minute ahead (EMAIL_QUEUE_WAIT_MS) and an alert waits 20 s at most. Together
+ * they never ask Resend for more than `perSecond`.
+ */
+export function resendPacers(perSecond: number): { players: SendPacer; alerts: SendPacer } {
+  const alerts = Math.min(ALERTS_PER_SECOND, perSecond / 2);
+  return { players: new SendPacer(perSecond - alerts), alerts: new SendPacer(alerts) };
+}
+
 /** How long an answer waits for its email's turn. */
 const EMAIL_TURN_WAIT_MS = 6_000;
 /**
@@ -428,7 +441,7 @@ export function emailAlerts(apiKey: string, from: string, to: string, doFetch: t
     const body = JSON.stringify({ from, ...payload });
     let why = '';
     for (let attempt = 0; attempt < 2; attempt++) {
-      // Alerts wait their turn behind sign-in codes, longer than a player would.
+      // Alerts wait their turn behind other alerts only (resendPacers).
       if (opts.pacer && !(await opts.pacer.take(ALERT_TURN_WAIT_MS))) {
         why = 'too many emails going out right now (our own pace for Resend)';
         break;

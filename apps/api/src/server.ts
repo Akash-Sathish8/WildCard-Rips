@@ -11,7 +11,7 @@ import {
   noPayments,
   headerGeoProvider,
   resendEmailSender,
-  SendPacer,
+  resendPacers,
 } from './providers';
 import { fakePayouts, manualPayouts, retryWithdrawalPayouts } from './payouts';
 import { dbPayoutMethodStore, whopConfigFromEnv, whopErrorAlerts, whopPayments, whopPayouts } from './whop';
@@ -33,10 +33,10 @@ import { RequestMetrics, startMetricsLog, trafficAlerts } from './metrics';
 import { runtimeOf } from '@rip/db';
 
 const env = loadEnv();
-// One pace for everything this process sends through Resend: sign-in codes, notices and alerts.
-const resendPacer = new SendPacer(env.RESEND_PER_SECOND);
+// One pace for everything this process sends through Resend, with a share kept for alerts.
+const resendPace = resendPacers(env.RESEND_PER_SECOND);
 function alertSink() {
-  return env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL, fetch, Date.now, { smsTo: env.ALERT_SMS_EMAIL, pacer: resendPacer }) : consoleAlerts;
+  return env.ALERT_EMAIL ? emailAlerts(env.RESEND_API_KEY!, env.EMAIL_FROM!, env.ALERT_EMAIL, fetch, Date.now, { smsTo: env.ALERT_SMS_EMAIL, pacer: resendPace.alerts }) : consoleAlerts;
 }
 const whop = whopConfigFromEnv(env);
 const { db, close } = await openDatabase(env);
@@ -69,7 +69,7 @@ const activePayments =
 const payouts =
   env.PAYOUTS_PROVIDER === 'whop' ? whopPayouts(whop!, dbPayoutMethodStore(ctx)) : env.PAYOUTS_PROVIDER === 'manual' ? manualPayouts({ supportEmail: env.SUPPORT_EMAIL! }) : fakePayouts;
 
-const email = env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!, fetch, 1_000, resendPacer) : consoleEmailSender((m) => app.log.info(m));
+const email = env.EMAIL_PROVIDER === 'resend' ? resendEmailSender(env.RESEND_API_KEY!, env.EMAIL_FROM!, fetch, 1_000, resendPace.players) : consoleEmailSender((m) => app.log.info(m));
 
 const metrics = new RequestMetrics();
 startMetricsLog(metrics, () => runtimeOf(db).takeStats(), 60_000, trafficAlerts(ctx.alerts));

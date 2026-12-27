@@ -1,5 +1,45 @@
 import { describe, expect, it } from 'vitest';
-import { ALERT_EMAILS_PER_HOUR, ALERT_TEXTS_PER_CODE_PER_HOUR, ALERT_TEXTS_PER_HOUR, emailAlerts } from '../src/providers';
+import { ALERT_EMAILS_PER_HOUR, ALERT_TEXTS_PER_CODE_PER_HOUR, ALERT_TEXTS_PER_HOUR, EMAIL_QUEUE_WAIT_MS, SendPacer, emailAlerts, resendEmailSender, resendPacers } from '../src/providers';
+
+describe('alerts while a crowd’s sign-in emails are booked a minute ahead', () => {
+  // The real sender and the real alert sink on one frozen clock: a pacer's sleep is recorded, not slept.
+  const crowd = async (pace: { players: SendPacer; alerts: SendPacer }) => {
+    const calls: string[] = [];
+    const doFetch = (async (_url: unknown, init?: RequestInit) => {
+      calls.push(String((JSON.parse(String(init?.body)) as { subject: string }).subject));
+      return new Response('{"id":"1"}', { status: 200 });
+    }) as typeof fetch;
+    const sender = resendEmailSender('key', 'from@x', doFetch, 0, pace.players);
+    const codes = await Promise.allSettled(Array.from({ length: 400 }, (_, i) => sender.sendLoginCode(`p${i}@x.test`, '123456', EMAIL_QUEUE_WAIT_MS)));
+    const sink = emailAlerts('key', 'from@x', 'ops@x', doFetch, Date.now, { smsTo: 'sms@x', pacer: pace.alerts });
+    const before = calls.length;
+    const delivered = await sink.sendDelivered({ severity: 'critical', code: 'LEDGER_DRIFT', message: 'the books do not add up' });
+    return { queued: codes.filter((c) => c.status === 'fulfilled').length, backlogMs: pace.players.turnInMs(), delivered, alertCalls: calls.length - before };
+  };
+  const frozen = 1_800_000_000_000;
+  const pacer = (perSecond: number, waits: number[]) => new SendPacer(perSecond, () => frozen, async (ms) => void waits.push(ms));
+
+  it('LEDGER_DRIFT is emailed and texted within a second: alerts have turns of their own', async () => {
+    const real = resendPacers(8);
+    expect(real.players.perSecond + real.alerts.perSecond).toBe(8);
+    expect(resendPacers(1).players.perSecond + resendPacers(1).alerts.perSecond).toBe(1);
+    const waits: number[] = [];
+    const r = await crowd({ players: pacer(real.players.perSecond, []), alerts: pacer(real.alerts.perSecond, waits) });
+    expect(r.queued).toBe(400);
+    expect(r.backlogMs).toBeGreaterThan(50_000);
+    expect(r.delivered).toBe(true);
+    expect(r.alertCalls).toBe(2); // the email and its text
+    expect(Math.max(0, ...waits)).toBeLessThanOrEqual(1000 / real.alerts.perSecond);
+  });
+
+  it('with one pace for both, as before, the same alert never reached Resend', async () => {
+    const one = pacer(8, []);
+    const r = await crowd({ players: one, alerts: one });
+    expect(r.queued).toBe(400);
+    expect(r.delivered).toBe(false);
+    expect(r.alertCalls).toBe(0);
+  });
+});
 
 describe('Alert emails', () => {
   it('stop after the hourly cap with one notice, then resume an hour later', async () => {

@@ -232,7 +232,8 @@ the post, **P1** lands before the post if at all possible (else in week 1), **P2
   sign-up, 89 Busy on deposit), 260 people failed. Worst bottleneck: at 8 emails a second, a
   sign-in email whose turn was over 6 s off was refused, so 236 of 450 people signing up at once
   got an error from an inbox provider that was up. Now such an email goes out in its turn, up to
-  a minute behind an OK answer (`EMAIL_QUEUE_WAIT_MS`; past a minute it is still refused). After,
+  a minute behind an OK answer (`EMAIL_QUEUE_WAIT_MS`; past a minute it is still refused), and
+  alerts keep 1 of the 8 turns a second for themselves so that queue cannot hold them up. After,
   spike: 422/s, p95 631 ms, error rate 0.125% (164 of 131,292, every one Busy on deposit from
   Whop's 429), 0 sign-up errors (458 of 458 emails sent), 44 people failed. Surge (arrivals over 5
   minutes, 10 minutes): before 339/s, p95 317 ms, 0.001% (3 of 207,306); after 342/s, p95 175 ms,

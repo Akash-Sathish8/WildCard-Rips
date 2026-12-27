@@ -282,6 +282,8 @@ struct VolatilityOption: Codable, Hashable, Sendable, Identifiable {
     let chanceAtLeastPricePpm: Int
     /// Hash of this level's odds (FairnessVerifier.oddsVersion); sent back with a purchase. Nil when not offered or from older servers.
     var oddsVersion: String? = nil
+    /// Hash of the price and this level's odds and item values as shown; sent back with a purchase. Nil when not offered or from older servers.
+    var offerVersion: String? = nil
 }
 
 struct RarityOdds: Codable, Hashable, Sendable {

@@ -167,6 +167,8 @@ export interface VolatilityOption {
   chanceAtLeastPricePpm: number;
   /** Hash of this level's odds; send it back with a purchase. Null when not offered, absent from older servers. */
   oddsVersion?: string | null;
+  /** Hash of the price and this level's odds and item values as shown; send it back with a purchase. Null when not offered, absent from older servers. */
+  offerVersion?: string | null;
 }
 
 export type PackStatus = 'active' | 'paused';

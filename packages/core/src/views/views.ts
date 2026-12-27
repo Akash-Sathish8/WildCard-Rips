@@ -11,7 +11,7 @@ import type { BuybackPolicy, CategoryManifest, ItemDisplay, ItemPresentation } f
 import { enabledCategoriesFor } from '../compliance/regions';
 import type { CoreContext } from '../context';
 import { DomainError } from '../errors';
-import { oddsVersionOf, type PoolSnapshotEntry } from '../fairness/fairness';
+import { offerVersionOf, oddsVersionOf, type PoolSnapshotEntry } from '../fairness/fairness';
 import { getActiveSeed, type PublicSeedState } from '../fairness/seeds';
 import { getUserCashBalance, getUserCashHistory } from '../ledger/ledger';
 import type { Cents } from '../money';
@@ -136,6 +136,8 @@ export interface VolatilityDto {
   chanceAtLeastPricePpm: number;
   /** sha256 of this level's `itemId:weight` lines (oddsVersionOf); null when not offered. Send it back with a purchase. */
   oddsVersion: string | null;
+  /** sha256 of the price and this level's `itemId:weight:value` lines (offerVersionOf): what the player is shown; null when not offered. Send it back with a purchase. */
+  offerVersion: string | null;
 }
 
 export interface OddsRowDto {
@@ -225,6 +227,7 @@ function volatilityDto(pack: PackRow, pool: readonly PoolRow[], level: Volatilit
     evRatioBps: ev ? Number((ev.weightedSum * 10_000n) / (ev.totalWeight * pack.priceCents)) : 0,
     chanceAtLeastPricePpm: ev ? chanceAtLeastPpm(entries, pack.priceCents) : 0,
     oddsVersion: ev ? oddsVersionOf(entries) : null,
+    offerVersion: ev ? offerVersionOf(pack.priceCents, entries) : null,
   };
 }
 

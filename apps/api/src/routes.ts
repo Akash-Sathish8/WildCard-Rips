@@ -729,7 +729,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   const PACK_MOVED = new Set(['PRICE_CHANGED', 'ODDS_CHANGED', 'PACK_UNAVAILABLE']);
   app.post(
     '/packs/:id/purchase',
-    { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional() }) } },
+    { schema: { params: IdParams, body: z.object({ expectedPriceCents: CentsString.optional(), volatility: z.enum(VOLATILITIES).optional(), expectedOddsVersion: z.string().regex(/^[0-9a-f]{64}$/).optional(), expectedOfferVersion: z.string().regex(/^[0-9a-f]{64}$/).optional() }) } },
     async (req) => {
       const user = requireUser(req);
       if (!(await demoTopUp(req))) {
@@ -744,6 +744,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
         expectedPriceCents: req.body.expectedPriceCents === undefined ? undefined : BigInt(req.body.expectedPriceCents),
         volatility: req.body.volatility,
         expectedOddsVersion: req.body.expectedOddsVersion,
+        expectedOfferVersion: req.body.expectedOfferVersion,
       }).catch((err: unknown) => {
         // The player saw this pack as it was: the page they go back to must show it as it is.
         if (err instanceof DomainError && PACK_MOVED.has(err.code)) forgetCatalog(ctx, req.params.id);

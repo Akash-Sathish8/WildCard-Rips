@@ -5,7 +5,7 @@ import { isDemoAccount } from '../accounts/demo';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { alertInBackground, inTransaction, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
-import { draw, oddsVersionOf, poolSnapshotKey } from '../fairness/fairness';
+import { draw, offerVersionOf, oddsVersionOf, poolSnapshotKey } from '../fairness/fairness';
 import { claimNonce } from '../fairness/seeds';
 import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
@@ -27,6 +27,11 @@ export interface PurchaseInput {
   volatility?: Volatility;
   /** The odds version (oddsVersionOf) the client showed for that level. If the odds changed since, the purchase is refused. */
   expectedOddsVersion?: string;
+  /**
+   * The offer version (offerVersionOf) the client showed for that level: the price and every item's
+   * odds and value. If any of it changed since, the purchase is refused. Older apps leave it out.
+   */
+  expectedOfferVersion?: string;
 }
 
 export interface PurchaseResult {
@@ -79,6 +84,7 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             expectedPriceCents: input.expectedPriceCents,
             ...(level !== 'classic' ? { volatility: level } : {}),
             ...(input.expectedOddsVersion !== undefined ? { expectedOddsVersion: input.expectedOddsVersion } : {}),
+            ...(input.expectedOfferVersion !== undefined ? { expectedOfferVersion: input.expectedOfferVersion } : {}),
           },
         },
         async () => {
@@ -103,6 +109,14 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             const oddsVersion = oddsVersionOf(odds);
             if (oddsVersion !== input.expectedOddsVersion) {
               throw new DomainError('ODDS_CHANGED', 'The odds just changed. Check them and open again.', { oddsVersion, volatility: level });
+            }
+          }
+          if (input.expectedOfferVersion !== undefined) {
+            // The values shown beside the odds (and the tiers and payout worked out from them) are part
+            // of what the player agreed to: the same weights over different values is a different offer.
+            const offerVersion = offerVersionOf(pack.priceCents, odds);
+            if (offerVersion !== input.expectedOfferVersion) {
+              throw new DomainError('ODDS_CHANGED', 'This pack just changed. Check it and open again.', { offerVersion, oddsVersion: oddsVersionOf(odds), volatility: level });
             }
           }
           const notAvailable = pool.find((p) => p.itemStatus !== 'available');

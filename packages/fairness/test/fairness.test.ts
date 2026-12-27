@@ -86,6 +86,10 @@ describe('WebCrypto verifier', () => {
         hmacMatches: null,
         rollMatches: null,
         winnerMatches: null,
+        // No provenance on this proof: it is labelled draw-only, and the two newer claims are not applicable.
+        scope: 'draw',
+        awardMatches: null,
+        oddsShownMatch: null,
         valid: false,
         recomputed: null,
       });

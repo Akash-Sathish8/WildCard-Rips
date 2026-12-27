@@ -23,13 +23,43 @@ nonisolated enum FairnessVerifier {
         let hmacMatches: Bool?
         let rollMatches: Bool?
         let winnerMatches: Bool?
+        /// Whether the pull recorded provenance. Without it the proof covers the draw only, and the
+        /// two checks below are nil: not recorded, not failed.
+        var coversAwardAndOdds = false
+        /// The unit awarded is the product drawn.
+        var awardMatches: Bool? = nil
+        /// The pool drawn from is the odds revision shown for the pull.
+        var oddsShownMatch: Bool? = nil
         let recomputed: Draw?
         /// The draw wasn't re-run because the pool is missing.
         var isIncomplete: Bool { hmacMatches == nil || rollMatches == nil || winnerMatches == nil }
-        /// Every check ran and passed.
-        var isValid: Bool { commitmentMatches && hmacMatches == true && rollMatches == true && winnerMatches == true }
+        /// Every check ran and passed. A pull without provenance is judged on the draw alone, as before.
+        var isValid: Bool {
+            commitmentMatches && hmacMatches == true && rollMatches == true && winnerMatches == true
+                && awardMatches != false && oddsShownMatch != false
+        }
         /// A check ran and failed. An incomplete report with a good commitment hasn't failed.
-        var isFailed: Bool { !commitmentMatches || hmacMatches == false || rollMatches == false || winnerMatches == false }
+        var isFailed: Bool {
+            !commitmentMatches || hmacMatches == false || rollMatches == false || winnerMatches == false
+                || awardMatches == false || oddsShownMatch == false
+        }
+    }
+
+    /// The two claims provenance adds, each on its own (@rip/fairness checkProvenance).
+    static func checkProvenance(_ p: PullProvenance, recomputedWinnerId: String, awardedItemId: String?, poolOddsVersion: String) -> (award: Bool, oddsShown: Bool) {
+        let d = p.display
+        let award = p.v == 1
+            && p.source.itemId == recomputedWinnerId
+            && p.award.itemId == awardedItemId
+            && p.award.itemId != p.source.itemId
+            && !p.source.product.hash.isEmpty
+            && p.source.product.hash == p.award.product.hash
+        let oddsShown = p.v == 1
+            && d.oddsVersion == poolOddsVersion
+            && d.revisionOddsVersion == poolOddsVersion
+            && (d.acceptedOddsVersion == nil || d.acceptedOddsVersion == d.oddsVersion)
+            && (d.acceptedOfferVersion == nil || d.acceptedOfferVersion == d.offerVersion)
+        return (award, oddsShown)
     }
 
     /// The server's rule for a client seed: ^[A-Za-z0-9_-]{1,64}$ (as @rip/fairness isValidClientSeed).
@@ -91,19 +121,28 @@ nonisolated enum FairnessVerifier {
     /// Verify a pull's proof. Requires the revealed server seed.
     static func verify(_ proof: FairnessProof, serverSeed: String) -> Report {
         let commitment = sha256Hex(serverSeed) == proof.serverSeedHash
+        let provenance = proof.provenance
+        let covers = provenance != nil
         guard let pool = proof.poolSnapshot else {
             // Lists (GET /vault) leave the pool out: nothing to re-run, which is not a failure.
-            return Report(commitmentMatches: commitment, hmacMatches: nil, rollMatches: nil, winnerMatches: nil, recomputed: nil)
+            return Report(commitmentMatches: commitment, hmacMatches: nil, rollMatches: nil, winnerMatches: nil, coversAwardAndOdds: covers, recomputed: nil)
         }
         guard let d = draw(serverSeed: serverSeed, clientSeed: proof.clientSeed, nonce: proof.nonce, pool: pool) else {
             // A pool that is there but empty or weightless can't have produced this pull.
-            return Report(commitmentMatches: commitment, hmacMatches: false, rollMatches: false, winnerMatches: false, recomputed: nil)
+            return Report(commitmentMatches: commitment, hmacMatches: false, rollMatches: false, winnerMatches: false,
+                          coversAwardAndOdds: covers, awardMatches: covers ? false : nil, oddsShownMatch: covers ? false : nil, recomputed: nil)
+        }
+        let extra = provenance.map {
+            checkProvenance($0, recomputedWinnerId: d.selectedItemId, awardedItemId: proof.awardedItemId, poolOddsVersion: oddsVersion(pool))
         }
         return Report(
             commitmentMatches: commitment,
             hmacMatches: d.hmacHex == proof.hmacHex,
             rollMatches: String(d.roll) == proof.roll,
             winnerMatches: d.selectedItemId == proof.selectedItemId,
+            coversAwardAndOdds: covers,
+            awardMatches: extra?.award,
+            oddsShownMatch: extra?.oddsShown,
             recomputed: d
         )
     }

@@ -177,7 +177,42 @@ struct FairnessProof: Codable, Hashable, Sendable {
     let poolSize: Int
     /// The pool the pull was drawn from. Always on a single pull; on lists only with `include=pool`.
     let poolSnapshot: [PoolEntry]?
+    /// The pool unit the draw picked; the buyer gets a new unit of the same product (`awardedItemId`).
     let selectedItemId: String
+    /// The unit the buyer received. Nil from an API that predates it.
+    var awardedItemId: String? = nil
+    /// "award-and-odds" when `provenance` was recorded; "draw" or nil on older pulls, whose proof covers the draw only.
+    var scope: String? = nil
+    var provenance: PullProvenance? = nil
+}
+
+/// What a pull recorded beyond the draw (@rip/fairness PullProvenanceProof): the pool unit drawn,
+/// the new unit awarded, and the odds shown. Older pulls have none.
+struct PullProvenance: Codable, Hashable, Sendable {
+    struct Product: Codable, Hashable, Sendable {
+        let categoryId: String
+        let productKey: String?
+        let title: String
+        let hash: String
+    }
+    struct Unit: Codable, Hashable, Sendable {
+        var entryId: String? = nil
+        let itemId: String
+        let product: Product
+    }
+    struct Display: Codable, Hashable, Sendable {
+        var revisionId: String? = nil
+        let revision: Int
+        let oddsVersion: String
+        let offerVersion: String
+        let acceptedOddsVersion: String?
+        let acceptedOfferVersion: String?
+        let revisionOddsVersion: String?
+    }
+    let v: Int
+    let source: Unit
+    let award: Unit
+    let display: Display
 }
 
 enum PullStatus: String, Codable, Sendable {

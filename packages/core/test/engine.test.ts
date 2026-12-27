@@ -20,6 +20,7 @@ import {
   isDomainError,
   listPacks,
   oddsVersionOf,
+  productIdentityOf,
   purchasePack,
   refreshItemPrice,
   rotateSeed,
@@ -719,6 +720,212 @@ describe('sell-back and vault', () => {
     expect(item).toMatchObject({ status: 'available', ownerUserId: null });
     expect((await getPackDetail(env.ctx, packId, null)).poolSize).toBe(3);
     await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    await expectLedgerClean();
+  });
+});
+
+/**
+ * Finding 10: the proof used to cover the draw only. A pull now records, in the purchase
+ * transaction, the pool unit drawn, the new unit awarded, and the odds revision and versions
+ * shown; verifyPull checks each as its own claim. Pulls without that record verify as before.
+ */
+describe('proof of the awarded item and the odds shown', () => {
+  async function setup() {
+    const user = await createUser(env, 100_000n);
+    const items = await createItems(env, Array.from({ length: 8 }, (_, i) => BigInt(400 + i * 150)));
+    const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: 1 + (i % 3) })), { priceCents: 1000n });
+    return { user, items, packId };
+  }
+  const shownFor = async (packId: string, user: string) => (await getPackDetail(env.ctx, packId, user)).volatilities.find((v) => v.id === 'classic')!;
+  function inputFor(v: Awaited<ReturnType<typeof getPullView>>) {
+    return {
+      serverSeed: v.fairness.serverSeed!,
+      serverSeedHash: v.fairness.serverSeedHash,
+      clientSeed: v.fairness.clientSeed,
+      nonce: v.fairness.nonce,
+      poolSnapshot: v.fairness.poolSnapshot!.map((e) => ({ entryId: '', ...e })),
+      selectedItemId: v.fairness.selectedItemId,
+      awardedItemId: v.fairness.awardedItemId,
+      provenance: v.fairness.provenance,
+    };
+  }
+
+  it('a new pull proves the draw, the source-to-copy identity, and the odds revision shown', async () => {
+    const { user, items, packId } = await setup();
+    const shown = await shownFor(packId, user);
+    const { pullId } = await purchasePack(env.ctx, {
+      userId: user, packId, idempotencyKey: idem(), geo: GEO_NC,
+      expectedPriceCents: 1000n, expectedOddsVersion: shown.oddsVersion!, expectedOfferVersion: shown.offerVersion!,
+    });
+    await rotateSeed(env.ctx, user);
+    const v = await getPullView(env.ctx, pullId, user);
+    const prov = v.fairness.provenance!;
+    expect(v.fairness.scope).toBe('award-and-odds');
+
+    // Source: the pool unit the draw picked. Award: a different, new unit, owned by the buyer, of the same product.
+    expect(prov.source.itemId).toBe(v.fairness.selectedItemId);
+    expect(items).toContain(prov.source.itemId);
+    expect(prov.award.itemId).toBe(v.item.id);
+    expect(prov.award.itemId).toBe(v.fairness.awardedItemId);
+    expect(prov.award.itemId).not.toBe(prov.source.itemId);
+    const [src] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, prov.source.itemId));
+    const [won] = await env.ctx.db.select().from(schema.items).where(eq(schema.items.id, prov.award.itemId));
+    expect(won!.ownerUserId).toBe(user);
+    expect(productIdentityOf(src!)).toEqual(prov.source.product);
+    expect(productIdentityOf(won!)).toEqual(prov.award.product);
+    expect(prov.award.product.hash).toBe(prov.source.product.hash);
+
+    // Display: the stored revision (PR #35's row), its odds version, and what the app sent.
+    const [row] = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId));
+    const [rev] = await env.ctx.db.select().from(schema.packOddsRevisions).where(eq(schema.packOddsRevisions.id, row!.oddsRevisionId!));
+    expect(prov.display).toEqual({
+      revisionId: rev!.id,
+      revision: rev!.revision,
+      oddsVersion: shown.oddsVersion,
+      offerVersion: shown.offerVersion,
+      acceptedOddsVersion: shown.oddsVersion,
+      acceptedOfferVersion: shown.offerVersion,
+      revisionOddsVersion: rev!.oddsVersions.classic,
+    });
+    expect(oddsVersionOf(v.fairness.poolSnapshot!)).toBe(prov.display.oddsVersion);
+
+    const res = verifyPull(inputFor(v));
+    expect(res).toMatchObject({ valid: true, problems: [], scope: 'award-and-odds', claims: { draw: true, award: true, oddsShown: true } });
+  });
+
+  it('a wrong award or a wrong odds version fails only its own claim', async () => {
+    const { user, items, packId } = await setup();
+    const shown = await shownFor(packId, user);
+    const { pullId } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC, expectedOddsVersion: shown.oddsVersion!, expectedOfferVersion: shown.offerVersion! });
+    await rotateSeed(env.ctx, user);
+    const good = inputFor(await getPullView(env.ctx, pullId, user));
+    const prov = good.provenance!;
+    const claims = (over: Partial<typeof good>) => verifyPull({ ...good, ...over }).claims;
+    const other = items.find((id) => id !== prov.source.itemId)!;
+
+    // Award: a different unit handed over, a different product, or a source that is not the unit drawn.
+    expect(claims({ awardedItemId: other })).toEqual({ draw: true, award: false, oddsShown: true });
+    expect(claims({ provenance: { ...prov, award: { ...prov.award, product: { ...prov.award.product, hash: 'f'.repeat(64) } } } })).toEqual({ draw: true, award: false, oddsShown: true });
+    expect(claims({ provenance: { ...prov, source: { ...prov.source, itemId: other } } })).toEqual({ draw: true, award: false, oddsShown: true });
+    expect(claims({ provenance: { ...prov, award: { ...prov.award, itemId: prov.source.itemId } }, awardedItemId: prov.source.itemId })).toEqual({ draw: true, award: false, oddsShown: true });
+
+    // Odds shown: another revision's version, a tampered recorded version, or terms the app did not accept.
+    const d = prov.display;
+    for (const display of [
+      { ...d, revisionOddsVersion: '0'.repeat(64) },
+      { ...d, revisionOddsVersion: null },
+      { ...d, oddsVersion: '0'.repeat(64) },
+      { ...d, acceptedOddsVersion: '0'.repeat(64) },
+      { ...d, acceptedOfferVersion: '0'.repeat(64) },
+      { ...d, offerVersion: '0'.repeat(64) },
+    ]) {
+      const res = verifyPull({ ...good, provenance: { ...prov, display } });
+      expect(res.claims).toEqual({ draw: true, award: true, oddsShown: false });
+      expect(res.valid).toBe(false);
+    }
+    // A pool whose weights are not the revision's: the odds claim fails (and so does the draw's recorded roll or winner, or not, but never the award's product identity alone).
+    const reweighted = good.poolSnapshot.map((e, i) => (i === 0 ? { ...e, weight: e.weight + 1 } : e));
+    expect(verifyPull({ ...good, poolSnapshot: reweighted }).claims.oddsShown).toBe(false);
+
+    // A wrong draw record still fails the draw claim alone.
+    expect(claims({ serverSeedHash: '0'.repeat(64) })).toEqual({ draw: false, award: true, oddsShown: true });
+  });
+
+  it('a pull drawn after the odds changed records the new revision, and the old one no longer fits it', async () => {
+    const { user, items, packId } = await setup();
+    const first = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    await setPoolWeights(env.ctx, env.admin, packId, [{ itemId: items[0]!, weight: 5 }]);
+    const second = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    await rotateSeed(env.ctx, user);
+    const a = inputFor(await getPullView(env.ctx, first.pullId, user));
+    const b = inputFor(await getPullView(env.ctx, second.pullId, user));
+    expect(b.provenance!.display.revision).toBeGreaterThan(a.provenance!.display.revision);
+    expect(b.provenance!.display.oddsVersion).not.toBe(a.provenance!.display.oddsVersion);
+    // No versions were sent with these purchases: recorded as null, and the claim rests on the revision.
+    expect(a.provenance!.display.acceptedOddsVersion).toBeNull();
+    expect(verifyPull(a).valid).toBe(true);
+    expect(verifyPull(b).valid).toBe(true);
+    // The first pull's revision does not prove the second pull's odds.
+    expect(verifyPull({ ...b, provenance: { ...b.provenance!, display: a.provenance!.display } }).claims).toEqual({ draw: true, award: true, oddsShown: false });
+  });
+
+  it('a legacy pull (no provenance) still verifies, at draw scope, through the same call as before', async () => {
+    const { user, packId } = await setup();
+    const { pullId } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    // As pulls were before this change: no provenance and, before PR #35, no odds revision either.
+    // (The column is write-once, so the test lifts that guard to put the row in its old shape.)
+    await env.ctx.db.execute(sql`ALTER TABLE pulls DISABLE TRIGGER pulls_proof_provenance_immutable`);
+    try {
+      await env.ctx.db.execute(sql`UPDATE pulls SET proof_provenance = NULL, odds_revision_id = NULL WHERE id = ${pullId}`);
+    } finally {
+      await env.ctx.db.execute(sql`ALTER TABLE pulls ENABLE TRIGGER pulls_proof_provenance_immutable`);
+    }
+    await rotateSeed(env.ctx, user);
+    const v = await getPullView(env.ctx, pullId, user);
+    expect(v.fairness.scope).toBe('draw');
+    expect(v.fairness.provenance).toBeNull();
+    // The exact input older callers pass: no new fields at all.
+    const res = verifyPull({
+      serverSeed: v.fairness.serverSeed!,
+      serverSeedHash: v.fairness.serverSeedHash,
+      clientSeed: v.fairness.clientSeed,
+      nonce: v.fairness.nonce,
+      poolSnapshot: v.fairness.poolSnapshot!.map((e) => ({ entryId: '', ...e })),
+      selectedItemId: v.fairness.selectedItemId,
+    });
+    expect(res).toMatchObject({ valid: true, problems: [], scope: 'draw', claims: { draw: true, award: null, oddsShown: null } });
+    expect(res.recomputed).toMatchObject({ hmacHex: v.fairness.hmacHex, roll: v.fairness.roll, selectedItemId: v.fairness.selectedItemId });
+    // And with the DTO's own (null) fields passed through, the result is the same.
+    expect(verifyPull(inputFor(v))).toEqual(res);
+  });
+
+  it('provenance cannot be rewritten after the pull is saved', async () => {
+    const { user, packId } = await setup();
+    const { pullId } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    const before = (await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId)))[0]!.proofProvenance;
+    await expect(env.ctx.db.execute(sql`UPDATE pulls SET proof_provenance = '{"v":1}'::jsonb WHERE id = ${pullId}`)).rejects.toThrow();
+    await expect(env.ctx.db.execute(sql`UPDATE pulls SET proof_provenance = NULL WHERE id = ${pullId}`)).rejects.toThrow();
+    // Other columns still update (selling, vaulting and shipping all write the pull).
+    await vaultPull(env.ctx, user, pullId);
+    const after = (await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, pullId)))[0]!;
+    expect(after.status).toBe('vaulted');
+    expect(after.proofProvenance).toEqual(before);
+  });
+
+  it('a retry saves no second proof, and a purchase that fails halfway saves none at all', async () => {
+    const { user, packId } = await setup();
+    const counts = async () => {
+      const [r] = await rawAll<{ pulls: string; proofs: string; owned: string; nonce: string }>(env.ctx.db, sql`
+        SELECT (SELECT count(*) FROM pulls WHERE user_id = ${user})::text AS pulls,
+               (SELECT count(*) FROM pulls WHERE user_id = ${user} AND proof_provenance IS NOT NULL)::text AS proofs,
+               (SELECT count(*) FROM items WHERE owner_user_id = ${user})::text AS owned,
+               (SELECT COALESCE(max(next_nonce), 0) FROM fairness_seeds WHERE user_id = ${user} AND status = 'active')::text AS nonce`);
+      return { pulls: Number(r!.pulls), proofs: Number(r!.proofs), owned: Number(r!.owned), nonce: Number(r!.nonce) };
+    };
+
+    // Halfway: the charge, nonce claim, draw and copy are done, then saving the pull fails.
+    const key = idem();
+    await env.ctx.db.execute(sql.raw(`
+      CREATE FUNCTION test_fail_pull() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'test: pull insert fails'; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER test_fail_pull BEFORE INSERT ON pulls FOR EACH ROW WHEN (NEW.user_id = '${user}') EXECUTE FUNCTION test_fail_pull();`));
+    try {
+      await expect(purchasePack(env.ctx, { userId: user, packId, idempotencyKey: key, geo: GEO_NC })).rejects.toThrow();
+    } finally {
+      await env.ctx.db.execute(sql.raw(`DROP TRIGGER test_fail_pull ON pulls; DROP FUNCTION test_fail_pull();`));
+    }
+    expect(await counts()).toEqual({ pulls: 0, proofs: 0, owned: 0, nonce: 0 });
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(100_000n);
+    await expectLedgerClean();
+
+    // The retry with the same key now goes through once; sequential and concurrent replays add nothing.
+    const first = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: key, geo: GEO_NC });
+    expect(first.replayed).toBe(false);
+    const saved = (await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, first.pullId)))[0]!.proofProvenance;
+    const replays = await Promise.all(Array.from({ length: 5 }, () => purchasePack(env.ctx, { userId: user, packId, idempotencyKey: key, geo: GEO_NC })));
+    for (const r of replays) expect(r).toMatchObject({ pullId: first.pullId, replayed: true });
+    expect(await counts()).toEqual({ pulls: 1, proofs: 1, owned: 1, nonce: 1 });
+    expect((await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.id, first.pullId)))[0]!.proofProvenance).toEqual(saved);
+    expect(await getUserCashBalance(env.ctx.db, user)).toBe(99_000n);
     await expectLedgerClean();
   });
 });

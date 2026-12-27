@@ -874,7 +874,8 @@ final class MockAPIClient: APIClient {
         let proof = revealedSeed == nil ? f : FairnessProof(
             serverSeedHash: f.serverSeedHash, clientSeed: f.clientSeed, nonce: f.nonce, hmacHex: f.hmacHex, roll: f.roll,
             totalWeight: f.totalWeight, selectedIndex: f.selectedIndex, serverSeed: revealedSeed, poolSize: f.poolSize,
-            poolSnapshot: f.poolSnapshot, selectedItemId: f.selectedItemId)
+            poolSnapshot: f.poolSnapshot, selectedItemId: f.selectedItemId,
+            awardedItemId: f.awardedItemId, scope: f.scope, provenance: f.provenance)
         return PullView(id: v.id, packId: v.packId, packName: v.packName, status: status ?? v.status, priceCents: v.priceCents,
                         fmvAtRevealCents: v.fmvAtRevealCents, rarity: v.rarity, item: v.item, buyback: v.buyback,
                         fairness: proof, createdAt: v.createdAt, soldForCents: soldFor ?? v.soldForCents)

@@ -53,13 +53,19 @@ struct PullFairnessSheet: View {
                     ProofRow(label: "HMAC-SHA256", value: pull.fairness.hmacHex)
                     ProofRow(label: "Draw", value: "\(pull.fairness.roll) mod \(pull.fairness.totalWeight)")
                     ProofRow(label: "Odds", value: (pull.volatility ?? .classic).label)
+                    if let provenance = pull.fairness.provenance {
+                        ProofRow(label: "Odds version", value: provenance.display.oddsVersion)
+                        ProofRow(label: "Drawn item", value: provenance.source.itemId)
+                        ProofRow(label: "Your item", value: provenance.award.itemId)
+                        ProofRow(label: "Product hash", value: provenance.award.product.hash)
+                    }
                 } header: {
                     Text("Proof").eyebrow()
                 }
                 .listRowBackground(Theme.surface)
 
                 Section {
-                    Text("We publish the server seed's hash before you buy. Your draw is HMAC-SHA256(server seed, \"client seed:nonce\") mod the pool's total weight, which picks the item. The weights are the odds you picked (Steady, Classic or Wild). Starting a new seed reveals this one so you can confirm the result.")
+                    Text("We publish the server seed's hash before you buy. Your draw is HMAC-SHA256(server seed, \"client seed:nonce\") mod the pool's total weight, which picks the item. The weights are the odds you picked (Steady, Classic or Wild). Starting a new seed reveals this one so you can confirm the result. New pulls also record the item you got and the odds version you were shown, and the check compares both. Older pulls prove the draw only.")
                         .font(.ripFootnote)
                         .foregroundStyle(Theme.textSecondary)
                 } header: {
@@ -90,6 +96,14 @@ struct PullFairnessSheet: View {
             VerifyRow(ok: report.commitmentMatches, text: "Seed matches the hash shown before purchase")
             VerifyRow(ok: rolled, text: "Draw recomputed: \(pull.fairness.roll) of \(pull.fairness.totalWeight)")
             VerifyRow(ok: report.winnerMatches, text: "This draw picks this item from \(pull.fairness.poolSize) in the pool")
+            if let provenance = pull.fairness.provenance {
+                VerifyRow(ok: report.awardMatches, text: "The item you got is the product drawn")
+                VerifyRow(ok: report.oddsShownMatch, text: "Drawn from the odds shown for this pull (revision \(provenance.display.revision))")
+            } else {
+                Text("Older pull: this proof covers the draw only. It did not record the item handed over or the odds shown.")
+                    .font(.ripFootnote)
+                    .foregroundStyle(Theme.textSecondary)
+            }
             if report.isIncomplete {
                 retryRow(loadFailed ? "Couldn’t load this pull to re-run the draw." : "This pull’s pool isn’t loaded, so the draw wasn’t re-run.")
             }

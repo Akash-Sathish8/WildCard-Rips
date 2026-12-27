@@ -3,6 +3,9 @@
  * then this file. Money stays a string here ("2500"); convert with `cents()` where it's used.
  */
 
+import type { PullProofScope, PullProvenanceProof } from '@rip/fairness';
+
+export type { PullProofScope, PullProvenanceProof };
 export type CentsString = string;
 export type IsoDate = string;
 
@@ -133,7 +136,13 @@ export interface FairnessProof {
    * failed check: fetch `api.pull(id)` before verifying (PullFairnessSheet does).
    */
   poolSnapshot?: PoolEntry[];
+  /** The pool unit the draw picked; the buyer gets a new unit of the same product (`awardedItemId`). */
   selectedItemId: string;
+  /** The unit the buyer received. Absent from an API that predates it. */
+  awardedItemId?: string;
+  /** `draw` (or absent) on pulls made before provenance was recorded: the proof covers the draw only. */
+  scope?: PullProofScope;
+  provenance?: PullProvenanceProof | null;
 }
 
 export type PullStatus = 'revealed' | 'vaulted' | 'sold' | 'ship_requested' | 'shipped';

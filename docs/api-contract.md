@@ -80,7 +80,36 @@ interface FairnessProof {
   // The pool entry the draw landed on (poolSnapshot[selectedIndex].itemId). Packs draw with
   // replacement, so the pull's own item is a new unit of it with a different id.
   selectedItemId: string;
+  // The unit the buyer received (the pull's item).
+  awardedItemId: string;
+  // 'award-and-odds' when the pull recorded `provenance`. 'draw' for pulls made before that:
+  // their proof shows the draw was fair and which pool unit it picked, and nothing more.
+  scope: 'draw' | 'award-and-odds';
+  // Written once, in the purchase transaction, and never changed. Null on older pulls. The
+  // verifier adds two checks from it, each on its own: the unit awarded is the product drawn
+  // (source.itemId is the recomputed winner, award.itemId is awardedItemId, and the two product
+  // hashes are equal), and the pool drawn from is the odds revision shown (sha256 of the pool's
+  // itemId:weight lines equals display.oddsVersion and display.revisionOddsVersion, and the
+  // versions the app sent with the purchase, when it sent any, equal the ones recorded).
+  provenance: {
+    v: 1;
+    source: { entryId: string; itemId: string; product: ProvenanceProduct };
+    award: { itemId: string; product: ProvenanceProduct };
+    display: {
+      revisionId: string;          // the pack's odds revision in force at the pull
+      revision: number;
+      oddsVersion: string;         // of the level drawn, worked out by the server at the draw
+      offerVersion: string;
+      acceptedOddsVersion: string | null;   // what the app sent with the purchase; null if none
+      acceptedOfferVersion: string | null;
+      revisionOddsVersion: string | null;   // read from the stored revision for the level drawn
+    };
+  } | null;
 }
+
+// product.hash = sha256_hex("product-v1\n" + JSON of { attributes, categoryId, productKey, title }
+// with object keys sorted). Two units with the same hash are the same product.
+interface ProvenanceProduct { categoryId: string; productKey: string | null; title: string; hash: string }
 
 type PullStatus = 'revealed' | 'vaulted' | 'sold' | 'ship_requested' | 'shipped';
 

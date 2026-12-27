@@ -5,7 +5,7 @@ import { isDemoAccount } from '../accounts/demo';
 import { assertRegionAllows, type GeoContext } from '../compliance/regions';
 import { alertInBackground, inTransaction, type Alert, type CoreContext } from '../context';
 import { DomainError } from '../errors';
-import { draw, offerVersionOf, oddsVersionOf, poolSnapshotKey } from '../fairness/fairness';
+import { draw, offerVersionOf, oddsVersionOf, poolSnapshotKey, productIdentityOf } from '../fairness/fairness';
 import { claimNonce } from '../fairness/seeds';
 import { withIdempotency } from '../idempotency';
 import { lockUserCash } from '../ledger/ledger';
@@ -153,6 +153,16 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
           // new unit of the same product (we drop ship), booked into inventory and straight out again.
           const copy = await copyItem(tx, chosen.itemId, { status: 'owned', ownerUserId: input.userId }, now);
           if (!copy) throw new Error('integrity: selected item was not available');
+          // The proof's award claim: the drawn unit and the unit handed over, each read from its own
+          // row, are the same product. A copy that differed would roll the whole purchase back.
+          const [sourceRow] = await tx
+            .select({ categoryId: schema.items.categoryId, productKey: schema.items.productKey, title: schema.items.title, attributes: schema.items.attributes })
+            .from(schema.items)
+            .where(eq(schema.items.id, chosen.itemId));
+          if (!sourceRow) throw new Error('integrity: drawn item is missing');
+          const sourceProduct = productIdentityOf(sourceRow);
+          const awardProduct = productIdentityOf(copy.product);
+          if (sourceProduct.hash !== awardProduct.hash) throw new Error(`integrity: awarded item ${copy.id} is not the product drawn (${chosen.itemId})`);
           await postInventoryIntake(tx, { itemId: copy.id, cost: copy.costBasisCents, demo });
 
           // The pool is stored once and shared by every pull drawn from it (see schema.poolSnapshots).
@@ -192,6 +202,20 @@ export async function purchasePack(ctx: CoreContext, input: PurchaseInput): Prom
             poolSnapshot: [],
             poolSnapshotHash: snap.hash,
             oddsRevisionId: offer.id,
+            // Recorded only: nothing above (the pool, its order, the weights, the roll) reads it.
+            proofProvenance: {
+              v: 1,
+              source: { entryId: result.selected.entryId, itemId: chosen.itemId, product: sourceProduct },
+              award: { itemId: copy.id, product: awardProduct },
+              display: {
+                revisionId: offer.id,
+                revision: offer.revision,
+                oddsVersion: oddsVersionOf(result.snapshot),
+                offerVersion: offerVersionOf(pack.priceCents, odds),
+                acceptedOddsVersion: input.expectedOddsVersion ?? null,
+                acceptedOfferVersion: input.expectedOfferVersion ?? null,
+              },
+            },
             selectedIndex: result.selectedIndex,
             volatility: level,
             purchaseTransactionId: sale.transactionId,

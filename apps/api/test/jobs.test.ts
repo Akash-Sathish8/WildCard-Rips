@@ -6,6 +6,7 @@ import { createTestDb, truncateAll } from '@rip/db/testing';
 import {
   activatePack,
   addToPool,
+  cancelShipment,
   checkEvBand,
   createPack,
   ensureSystemAccounts,
@@ -386,6 +387,50 @@ describe('watchSoldOutWins', () => {
 
     await watchSoldOutWins(ctx);
     expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(2);
+  });
+
+  it('re-alerts when a canceled shipment is requested again and when a vault win transitions to a new sold-out reason', async () => {
+    const win = await winProduct('prod-recheck', 'recheck');
+    // Starts as unverified_stock in the vault.
+    await handle.db.insert(schema.productPrices).values({
+      productKey: 'prod-recheck',
+      retailCents: 2250n,
+      costCents: 1800n,
+      inStock: null,
+      source: 'store-check:ulta',
+      asOf: new Date('2026-11-20T00:00:00.000Z'),
+    });
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+
+    // Comes back in stock, then later goes sold_out in the vault: must re-alert for the new reason.
+    await handle.db
+      .update(schema.productPrices)
+      .set({ inStock: true })
+      .where(eq(schema.productPrices.productKey, 'prod-recheck'));
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(1);
+
+    await handle.db
+      .update(schema.productPrices)
+      .set({ inStock: false })
+      .where(eq(schema.productPrices.productKey, 'prod-recheck'));
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(2);
+    expect(alerts.at(-1)!.message).toContain('out of stock');
+
+    // Request shipment #1 -> alerts; cancel it and request shipment #2 -> must alert again with shipment #2's id.
+    const { shipment: ship1 } = await requestShipment(ctx, { userId: win.userId, pullId: win.pullId, idempotencyKey: randomUUID(), geo });
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(3);
+    expect(alerts.at(-1)!.text).toContain(ship1.id);
+
+    await cancelShipment(ctx, actor, ship1.id, 're-requesting');
+    const { shipment: ship2 } = await requestShipment(ctx, { userId: win.userId, pullId: win.pullId, idempotencyKey: randomUUID(), geo });
+    expect(ship2.id).not.toBe(ship1.id);
+    await watchSoldOutWins(ctx);
+    expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(4);
+    expect(alerts.at(-1)!.text).toContain(ship2.id);
   });
 });
 

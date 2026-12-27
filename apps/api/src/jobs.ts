@@ -238,7 +238,8 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
   const told: string[] = [];
   for (const f of flags) {
     if (due.length >= SOLD_OUT_WIN_LISTED) break;
-    const key = `sold_out_win:${f.pullId}:${f.stage}`;
+    const stageKey = f.stage === 'ship_requested' && f.shipmentId ? `ship_requested:${f.shipmentId}` : f.stage;
+    const key = `sold_out_win:${f.pullId}:${stageKey}:${f.reason}`;
     if (await reminderDue(ctx.db, key, now, ONCE_MS, () => undefined)) {
       due.push(f);
       told.push(key);

@@ -76,7 +76,10 @@ export async function creditDepositPayment(
     });
     // "Full" is measured against the deposit (the price before tax): the charge can be more, and
     // what is left of it is the player's too. Whop is asked; anything left is refunded, or ops hear.
-    if (payments.refundPayment) {
+    // Only once it is closed for that: one another worker credited meanwhile keeps its payment, and
+    // the refund's own event takes it back.
+    const closed = (await read())!;
+    if (payments.refundPayment && closed.status === 'failed' && closed.failureReason === REFUNDED_BEFORE_CREDIT) {
       await refundOrAlert(ctx, payments, log, {
         paymentId: p.paymentId,
         depositId: dep.id,
@@ -85,7 +88,7 @@ export async function creditDepositPayment(
         quietIfRefunded: true,
       });
     }
-    return (await read())!;
+    return closed;
   }
 
   // Card money clears when the processor settles it (or after its fallback, when it doesn't say):

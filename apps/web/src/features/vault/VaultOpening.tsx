@@ -255,6 +255,11 @@ const PRESS_IDLE_QUICK = 2.2;
 /** Held this long past ready, it goes: the full sell-back price is on a clock. */
 const HOLD_LIMIT = 7;
 /**
+ * The most one frame can add to a wait for the player. A phone that froze (or a tab that was away)
+ * showed them nothing: that time isn't theirs, so the door doesn't go by itself the moment it's back.
+ */
+const LONGEST_LOOK = 0.25;
+/**
  * What the opening does for them is stamped just after the frame that does it. That frame has already
  * played every beat up to its own time, so a beat landing exactly on it would never be felt or heard.
  * And only once (`was ??`): the next frame can come before the render that carries the first.
@@ -403,6 +408,8 @@ export function VaultOpening(props: VaultOpeningProps) {
   const relight = useRef<Relight | null>(null);
   /** The frame before this one (for the light's spring), when the light last lost the hand, and what was drawn of it. */
   const handFrame = useRef({ at: 0, aloneAt: null as number | null, quarter: 0, shown: 0, glints: '', cue: null as Cue, humming: false });
+  /** What the opening is waiting for the player to do, and how long they have had it on screen. */
+  const wait = useRef({ on: null as 'press' | 'letGo' | 'look' | null, seen: 0, at: 0 });
   /** The door's glints and the sheen, drawn once per size. */
   const metal = useRef<{ key: string; glints: HTMLCanvasElement; sheen: HTMLCanvasElement } | null>(null);
 
@@ -1428,6 +1435,8 @@ export function VaultOpening(props: VaultOpeningProps) {
       const amount = v('hand');
       if (looking && tl.lookAt !== null && t >= tl.lookAt && foundAt === null) {
         const age = t - tl.lookAt;
+        const late = wait.current.on === 'look' && wait.current.seen > LOOK_LIMIT;
+        const over = wait.current.on === 'look' && wait.current.seen > LOOK_LIMIT + 0.6;
         if (frozen) {
           l.reset();
           for (let q = 0; q < age; q += 0.05) {
@@ -1437,8 +1446,8 @@ export function VaultOpening(props: VaultOpeningProps) {
           l.place(tx, ty);
         } else {
           // Alone, it's a little quicker than a hand; past the limit, it floods.
-          const rate = (quick ? 6.5 : 3.4) * (theirs ? 1 : 1.35) * (age > LOOK_LIMIT ? 8 : 1);
-          l.expose(b, dt, d * POOL_LOOK * (quick ? 1 : 0.8) * (age > LOOK_LIMIT ? 4 : 1), rate);
+          const rate = (quick ? 6.5 : 3.4) * (theirs ? 1 : 1.35) * (late ? 8 : 1);
+          l.expose(b, dt, d * POOL_LOOK * (quick ? 1 : 0.8) * (late ? 4 : 1), rate);
           const got = l.found / FOUND_AT;
           // Each quarter of it found is felt in the fingertip.
           const q = Math.min(3, Math.floor(got * 4));
@@ -1449,7 +1458,7 @@ export function VaultOpening(props: VaultOpeningProps) {
           // And heard: a glass rim under the light, rising as more of it is found.
           if (haptics) Sounds.hold('light-hum', 0.3 * amount * Math.min(1, l.onto * 1.6), 1 + 0.5 * Math.min(1, got));
           // A finger held in a far corner can keep even the flood off it: then it is simply found.
-          if (got >= 1 || age > LOOK_LIMIT + 0.6) setFoundAt((was) => was ?? t + AFTER);
+          if (got >= 1 || over) setFoundAt((was) => was ?? t + AFTER);
         }
       }
       if ((foundAt !== null || skipAt !== null || failed) && hf.humming) Sounds.stop('light-hum', 0.12);
@@ -1599,12 +1608,23 @@ export function VaultOpening(props: VaultOpeningProps) {
   function prompt(tl: VaultTimeline, t: number) {
     // Skipped, refused or shown: there is nothing left to do by hand.
     const over = skipAt !== null || failed || announcedRef.current;
+    const w = wait.current;
+    const on = over
+      ? null
+      : pressAt === null
+        ? 'press'
+        : releaseAt === null
+          ? tl.armedAt !== null && t >= tl.armedAt ? 'letGo' : null
+          : tl.lookAt !== null && t >= tl.lookAt && foundAt === null ? 'look' : null;
+    w.seen = on !== w.on ? 0 : w.seen + Math.min(LONGEST_LOOK, Math.max(0, clock.current - w.at));
+    w.on = on;
+    w.at = clock.current;
     if (over) {
       /* no prompt, and no press of its own */
-    } else if (pressAt === null && t > (quick ? PRESS_IDLE_QUICK : PRESS_IDLE)) {
+    } else if (on === 'press' && w.seen > (quick ? PRESS_IDLE_QUICK : PRESS_IDLE)) {
       setPressAt((was) => was ?? t + AFTER);
       setReleaseAt((was) => was ?? t + AFTER);
-    } else if (pressAt !== null && releaseAt === null && tl.armedAt !== null && t > tl.armedAt + HOLD_LIMIT) setReleaseAt((was) => was ?? t + AFTER);
+    } else if (on === 'letGo' && w.seen > HOLD_LIMIT) setReleaseAt((was) => was ?? t + AFTER);
     let next: Cue = null;
     if (over) next = null;
     else if (pressAt === null) next = t > 0.5 ? 'hold' : null;

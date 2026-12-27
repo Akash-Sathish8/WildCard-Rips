@@ -47,6 +47,24 @@ test('hold, let go, look: the hand opens it', async ({ page }) => {
   await expect(stage.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
 });
 
+test('a phone that freezes mid-hold still gets to let go', async ({ page }) => {
+  const { stage, cue, middle } = await rip(page);
+  await expect(cue).toHaveText('Hold');
+  await page.mouse.move(middle.x + 40, middle.y + 60);
+  await page.mouse.down();
+  await expect(cue).toHaveText('Let go');
+  // Longer than the hold's own limit, with nothing drawn: none of it was the player's time.
+  await page.evaluate(() => {
+    const until = performance.now() + 8_000;
+    while (performance.now() < until);
+  });
+  await page.waitForTimeout(300);
+  await expect(cue).toHaveText('Let go');
+  await page.mouse.up();
+  await expect(cue).toHaveText('Move the light');
+  await expect(offered(stage)).toBeVisible({ timeout: 40_000 });
+});
+
 test('left alone, it opens by itself, and finding the pull is felt', async ({ page }) => {
   await page.addInitScript(() => {
     const felt: unknown[] = ((window as unknown as { felt: unknown[] }).felt = []);

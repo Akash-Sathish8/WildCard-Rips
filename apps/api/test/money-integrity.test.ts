@@ -395,6 +395,24 @@ describe('Reversing refunded and disputed deposits (#11, #15, #22)', () => {
     await expectBalancedBooks();
   });
 
+  it('a dispute of the whole deposit, a late refund, the dispute won: deposit:restore keeps the refund back (review of #1)', async () => {
+    const u = await newUser();
+    const depositId = await credited(u, 'pay_RW2', '10000');
+    await handle.db.insert(schema.users).values({ email: 'restore-admin@rip.local', role: 'admin', displayName: 'Admin' }).onConflictDoNothing();
+    const ops = makeOps({ NODE_ENV: 'test' } as Env, ctx, { out: () => {}, err: () => {} }, 'restore-admin@rip.local');
+    await whopWebhook('dispute.created', { id: 'dspt_w2', payment: { id: 'pay_RW2' }, amount: 100, status: 'needs_response' });
+    expect(await balance(u)).toBe(0n);
+    await whopWebhook('refund.created', { id: 'rf_w2', payment_id: 'pay_RW2', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' } });
+    await whopWebhook('refund.updated', { id: 'rf_w2', payment_id: 'pay_RW2', status: 'succeeded', amount: { amount: '30.00', currency: 'usd' } }); // again
+    await whopWebhook('dispute.updated', { id: 'dspt_w2', payment: { id: 'pay_RW2' }, amount: 100, status: 'won' });
+    await ops['deposit:restore']!([depositId, 'dspt_w2', 'dispute', 'won']);
+    expect(await balance(u)).toBe(7000n);
+    await expect(ops['deposit:restore']!([depositId, 'dspt_w2', 'again'])).rejects.toThrow(/restored already/);
+    expect(await balance(u)).toBe(7000n);
+    await releaseHold(ctx, OPS, u.id);
+    await expectBalancedBooks();
+  });
+
   it('a dispute on a payment no deposit was credited with alerts ops', async () => {
     alerts.length = 0;
     await whopWebhook('dispute.created', { id: 'dspt_3', payment: { id: 'pay_unknown' }, amount: 10, status: 'needs_response' });

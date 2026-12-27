@@ -185,7 +185,7 @@ export function postShippingFeeRefunded(
  */
 export function postDepositReversed(
   tx: Tx,
-  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string; eventKey?: string },
+  p: { depositId: string; userId: string; amount: Cents; fromCash: Cents; reason: string; eventKey?: string; asked?: Cents },
 ): Promise<PostedTransaction> {
   const owed = p.amount - p.fromCash;
   const lines: PostingLine[] = [credit(sys('processor_clearing'), p.amount)];
@@ -196,7 +196,9 @@ export function postDepositReversed(
     // One per refund or dispute (`eventKey`, the processor's id for it); without one, once per deposit.
     idempotencyKey: depositReversalKey(p.depositId, p.eventKey),
     description: 'Deposit reversed',
-    metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString() },
+    // `askedCents`: what the refund or dispute was for, which is more than it took when part of it was
+    // taken back already. A restore of another reversal must leave that much taken back.
+    metadata: { depositId: p.depositId, reason: p.reason, fromCashCents: p.fromCash.toString(), owedCents: owed.toString(), askedCents: (p.asked ?? p.amount).toString() },
     lines,
   });
 }

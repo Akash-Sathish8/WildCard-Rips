@@ -286,7 +286,8 @@ cloudflarestatus.com, then go through section 4.1 afterwards (`ops deposit:check
 - `CHARGEBACK_WON`: the deposit stays reversed and the player stays held.
   `ops deposit:restore <depositId> <disputeId> <reason>` gives back what that one dispute took (what they still
   owe is cancelled first, the rest goes to the balance; once per dispute). A refund or another dispute on the
-  same deposit stays taken back. Run it with a wrong id and it lists the deposit's reversals. A reversal made
+  same deposit stays taken back, also one that came after the dispute and found nothing left to take (a
+  $100 dispute, then a $30 refund: the dispute won gives back $70). Run it with a wrong id and it lists the deposit's reversals. A reversal made
   by hand (`deposit:reverse`) has no dispute id: name it by the ledger transaction id from that list. The hold
   stays: `user:release` after a look.
 - `DEPOSIT_PAID_TWICE`, `DEPOSIT_SUCCEEDED_AFTER_FAILED`, `DEPOSIT_REFUND_FAILED`: a payment that won't be

@@ -55,6 +55,6 @@ export function buildFeed(input: { products: Product[]; reads: Record<string, Re
   rows: FeedRow[];
   state: Record<string, Reading>;
   stores: Record<string, StoreSummary>;
-  changes: { soldOut: string[]; back: string[]; prices: Array<{ key: string; from: number; to: number }>; stale: string[]; dropped: string[]; carried: number };
+  changes: { soldOut: string[]; back: string[]; prices: Array<{ key: string; from: number; to: number }>; dropped: string[]; carried: number };
 };
 export function feedCsv(rows: FeedRow[]): string;

@@ -252,25 +252,12 @@ describe('repriceAndRebalance', () => {
     expect((await ratio(packId)).ok).toBe(true);
   });
 
-  it('keeps out-of-stock bottles winnable without changing odds, records in_stock=false, restores legacy out_of_stock removals, and never restores a manual removal', async () => {
+  it('takes out-of-stock bottles out, and never restores a manual removal', async () => {
     const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
-    const weightsBefore = (await loadActivePool(env.ctx.db, packId)).map((p) => [p.itemId, p.weight]);
-    const r1 = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }, { k3: { inStock: false } }) });
-    expect(r1.packs[0]!.pulled).toEqual([]);
-    expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'active', removedReason: null });
-    expect((await packRow(packId)).status).toBe('active');
-    expect((await loadActivePool(env.ctx.db, packId)).map((p) => [p.itemId, p.weight])).toEqual(weightsBefore);
-    const [priceRow] = await env.ctx.db.select().from(schema.productPrices).where(eq(schema.productPrices.productKey, 'k3'));
-    expect(priceRow!.inStock).toBe(false);
+    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }, { k3: { inStock: false } }) });
+    expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'removed', removedReason: 'out_of_stock' });
 
-    // A legacy out_of_stock removal is restored automatically on the next feed run.
-    await env.ctx.db.update(schema.poolEntries).set({ status: 'removed', removedReason: 'out_of_stock' }).where(eq(schema.poolEntries.itemId, ids[3]!));
-    const r2 = await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }, { k3: { inStock: false } }) });
-    expect(r2.packs[0]!.restored).toEqual([{ itemId: ids[3], productKey: 'k3' }]);
-    expect(await entryOf(packId, ids[3]!)).toMatchObject({ status: 'active', removedReason: null });
-
-    // A manual removal (removedReason = null) is still never restored.
-    await env.ctx.db.update(schema.poolEntries).set({ status: 'removed', removedReason: null }).where(eq(schema.poolEntries.itemId, ids[3]!));
+    await env.ctx.db.update(schema.poolEntries).set({ removedReason: null }).where(eq(schema.poolEntries.itemId, ids[3]!)); // as if removed by hand
     await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }) });
     expect((await entryOf(packId, ids[3]!)).status).toBe('removed');
   });
@@ -489,20 +476,14 @@ describe('repriceAndRebalance', () => {
     expect((await packRow(packId)).status).toBe('paused');
   });
 
-  it('a hand price brings back a bottle the feed left unpriced, and restores a legacy out_of_stock removal', async () => {
+  it('a hand price brings back a bottle the feed left unpriced, never one the store says is sold out', async () => {
     const { ids, packId } = await keyedPack([400n, 600n, 900n, 1500n, 3000n]);
-    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k4: 3000n }) });
-    expect((await entryOf(packId, ids[3]!)).removedReason).toBe('unpriced');
+    await repriceAndRebalance(env.ctx, env.admin, { feed: feedOf({ k0: 400n, k1: 600n, k2: 900n, k3: 1500n, k4: 3000n }, { k3: { inStock: false } }) });
+    expect((await entryOf(packId, ids[3]!)).removedReason).toBe('out_of_stock');
     await setPriceOverride(env.ctx, env.admin, ids[3]!, 1500n, 'Priced by hand');
+    expect((await entryOf(packId, ids[3]!)).status).toBe('removed');
     await repriceAndRebalance(env.ctx, env.admin, { feed: null });
-    expect((await entryOf(packId, ids[3]!)).status).toBe('active');
-    // A legacy out_of_stock row (from before sold-out items stayed winnable) also comes back on override.
-    await env.ctx.db
-      .update(schema.poolEntries)
-      .set({ status: 'removed', removedReason: 'out_of_stock' })
-      .where(eq(schema.poolEntries.itemId, ids[3]!));
-    await repriceAndRebalance(env.ctx, env.admin, { feed: null });
-    expect((await entryOf(packId, ids[3]!)).status).toBe('active');
+    expect((await entryOf(packId, ids[3]!)).status).toBe('removed');
   });
 
   it('prices every unit of a product before re-solving their pack once', async () => {

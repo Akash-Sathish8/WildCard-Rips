@@ -21,12 +21,23 @@ import {
   repriceAndRebalance,
   skuFeed,
   type Actor,
+  type Alert,
+  type AlertSink,
   type CoreContext,
   type PackDrift,
   type PriceFeed,
   type RebalanceReport,
 } from '@rip/core';
+import type { DeliverableAlertSink } from './providers';
 import { forgetReminders, ONCE_MS, reminderDue } from './reminders';
+
+async function sendAlertDelivered(alerts: AlertSink, alert: Alert): Promise<boolean> {
+  if ('sendDelivered' in alerts && typeof (alerts as DeliverableAlertSink).sendDelivered === 'function') {
+    return (alerts as DeliverableAlertSink).sendDelivered(alert);
+  }
+  await alerts.send(alert);
+  return true;
+}
 
 const ACTOR: Actor = { type: 'system', name: 'reprice' };
 /** A run still "running" after this long is assumed dead and may be taken over. */
@@ -256,7 +267,7 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
         ? `Sold-out or stale-stock win needs manual sourcing: ${due[0]!.title} (${REASON_LABEL[due[0]!.reason]})`
         : `${due.length} sold-out or stale-stock wins need manual sourcing`;
     try {
-      await ctx.alerts.send({
+      const delivered = await sendAlertDelivered(ctx.alerts, {
         severity: 'warning',
         code: 'SOLD_OUT_WIN',
         message,
@@ -272,6 +283,7 @@ export async function watchSoldOutWins(ctx: CoreContext): Promise<SoldOutWinFlag
           ...(hasShip ? ['Addresses: ops ship:list', 'When it ships: ops ship:mark <id> <carrier> <tracking number>'] : ['If the player requests shipping, buy it elsewhere and run ops ship:mark <id> <carrier> <tracking number>.']),
         ].join('\n'),
       });
+      if (!delivered) await forgetReminders(ctx.db, told, now).catch(() => undefined);
     } catch (err) {
       await forgetReminders(ctx.db, told, now).catch(() => undefined);
       throw err;

@@ -25,6 +25,7 @@ import {
 } from '@rip/core';
 import { buildApp } from '../src/app';
 import { feedFromConfig, runTick, summarize, watchSoldOutWins } from '../src/jobs';
+import { ALERT_EMAILS_PER_HOUR, emailAlerts } from '../src/providers';
 import { fakePayments, headerGeoProvider } from '../src/providers';
 import { buildRegistry } from '../src/registry';
 import { testIdentity } from './identity-keys';
@@ -431,6 +432,86 @@ describe('watchSoldOutWins', () => {
     await watchSoldOutWins(ctx);
     expect(alerts.filter((a) => a.code === 'SOLD_OUT_WIN')).toHaveLength(4);
     expect(alerts.at(-1)!.text).toContain(ship2.id);
+  });
+
+  it('retries SOLD_OUT_WIN with real emailAlerts after Resend 500 until delivered, then deduplicates', async () => {
+    await winProduct('prod-resend-500', 'resend500');
+    await handle.db.insert(schema.productPrices).values({
+      productKey: 'prod-resend-500',
+      retailCents: 2250n,
+      costCents: 1800n,
+      inStock: false,
+      source: 'store-check:target',
+      asOf: new Date('2026-11-20T00:00:00.000Z'),
+    });
+
+    let fail = true;
+    const deliveredSubjects: string[] = [];
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      if (fail) return new Response('upstream error', { status: 500 });
+      deliveredSubjects.push(JSON.parse(String(init.body)).subject);
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    const realCtx: CoreContext = {
+      ...ctx,
+      alerts: emailAlerts('key', 'from@x', 'to@x', doFetch, () => ctx.now().getTime()),
+    };
+    const [origErr, origWarn] = [console.error, console.warn];
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      // Tick 1: Resend returns 500 (retried once inside emailAlerts, still fails). Reminder must NOT stick.
+      await watchSoldOutWins(realCtx);
+      expect(deliveredSubjects).toEqual([]);
+
+      // Tick 2: Resend recovers -> email goes out!
+      fail = false;
+      await watchSoldOutWins(realCtx);
+      expect(deliveredSubjects).toHaveLength(1);
+      expect(deliveredSubjects[0]).toContain('SOLD_OUT_WIN');
+
+      // Tick 3: Now deduplicated.
+      await watchSoldOutWins(realCtx);
+      expect(deliveredSubjects).toHaveLength(1);
+    } finally {
+      console.error = origErr;
+      console.warn = origWarn;
+    }
+  });
+
+  it('never drops SOLD_OUT_WIN under real emailAlerts after 41 routine warnings hit the hourly cap', async () => {
+    await winProduct('prod-over-cap', 'overcap');
+    await handle.db.insert(schema.productPrices).values({
+      productKey: 'prod-over-cap',
+      retailCents: 2250n,
+      costCents: 1800n,
+      inStock: false,
+      source: 'store-check:target',
+      asOf: new Date('2026-11-20T00:00:00.000Z'),
+    });
+
+    const deliveredSubjects: string[] = [];
+    const doFetch = (async (_url: string, init: RequestInit) => {
+      deliveredSubjects.push(JSON.parse(String(init.body)).subject);
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    const sink = emailAlerts('key', 'from@x', 'to@x', doFetch, () => ctx.now().getTime());
+    const realCtx: CoreContext = { ...ctx, alerts: sink };
+    const origWarn = console.warn;
+    console.warn = () => {};
+    try {
+      for (let i = 0; i < ALERT_EMAILS_PER_HOUR + 1; i++) {
+        await sink.send({ severity: 'warning', code: 'PRICE_FEED', message: `routine ${i}` });
+      }
+      expect(deliveredSubjects.at(-1)).toContain('ALERTS_SUPPRESSED');
+
+      await watchSoldOutWins(realCtx);
+      expect(deliveredSubjects.some((s) => s.includes('SOLD_OUT_WIN'))).toBe(true);
+    } finally {
+      console.warn = origWarn;
+    }
   });
 });
 

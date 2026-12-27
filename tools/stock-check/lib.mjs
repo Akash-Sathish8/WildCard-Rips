@@ -189,12 +189,9 @@ export const MAX_SOLD_OUT_SHARE = 0.4;
  * currentCents, inStock, readAt (ISO) } from earlier days; fixed: retailers not read at all (Apple:
  * its prices only move with new models), which keep their value and count as in stock.
  *
- * A product we couldn't read today keeps its last reading with its original read date; after
- * CARRY_DAYS on a trusted store it stays in the feed (so it remains winnable without shifting
- * approved odds) with unverified stock (or false if already known sold out / not found) and is
- * listed in `changes.stale` so stale-stock warnings and win flags stay accurate. A whole store we
- * couldn't read keeps every reading, however old. A product never read starts from its catalog
- * value, counted from today.
+ * A product we couldn't read today keeps its last reading for CARRY_DAYS, then leaves the feed (the
+ * reprice takes it out of its packs as unpriced until it's read again), unless its whole store went
+ * unread: then every reading stays. A product never read starts from its catalog value, counted from today.
  */
 export function buildFeed({ products, reads, state, today, fixed = [] }) {
   const now = new Date(today);
@@ -215,12 +212,12 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
   for (const [retailer, s] of Object.entries(stores)) {
     if (fixed.includes(retailer)) continue;
     s.trusted = s.products > 0 && s.read / s.products >= MIN_READ_SHARE;
-    s.stockTrusted = s.trusted && (s.soldOut + s.notFound) / Math.max(1, s.read + s.notFound) <= MAX_SOLD_OUT_SHARE;
+    s.stockTrusted = s.trusted && s.soldOut / Math.max(1, s.read) <= MAX_SOLD_OUT_SHARE;
   }
 
   const rows = [];
   const next = { ...state };
-  const changes = { soldOut: [], back: [], prices: [], stale: [], dropped: [], carried: 0 };
+  const changes = { soldOut: [], back: [], prices: [], dropped: [], carried: 0 };
   for (const p of products) {
     const before = state[p.key];
     const r = reads[p.key];
@@ -229,43 +226,24 @@ export function buildFeed({ products, reads, state, today, fixed = [] }) {
     if (fixed.includes(p.retailer)) {
       entry = { regularCents: before?.regularCents ?? p.valueCents, currentCents: before?.currentCents ?? p.valueCents, inStock: true, readAt: now.toISOString() };
     } else if (r?.status === 'ok' && s.trusted) {
-      // When stock readings fail validation, keep the prior stock and its readAt so stale stock
-      // stays visibly old in product_prices and still triggers stale-stock warnings and win flags.
-      entry = {
-        regularCents: r.regularCents,
-        currentCents: r.currentCents,
-        inStock: s.stockTrusted ? r.inStock : (before?.inStock ?? null),
-        readAt: s.stockTrusted ? now.toISOString() : (before?.readAt ?? now.toISOString()),
-      };
+      entry = { regularCents: r.regularCents, currentCents: r.currentCents, inStock: s.stockTrusted ? r.inStock : (before?.inStock ?? null), readAt: now.toISOString() };
       if (entry.inStock === false && before?.inStock !== false) changes.soldOut.push(p.key);
       if (entry.inStock === true && before?.inStock === false) changes.back.push(p.key);
       const was = before?.regularCents ?? p.valueCents;
       if (Math.abs(entry.regularCents - was) >= 100) changes.prices.push({ key: p.key, from: was, to: entry.regularCents });
-    } else if (r?.status === 'notfound' && s.stockTrusted) {
-      // The store has no page for it any more (and its stock readings passed validation): keep its
-      // last price and read date so it stays winnable without shifting odds, and mark inStock=false
-      // immediately so wins are flagged.
-      const base = before ?? { regularCents: p.valueCents, currentCents: p.valueCents, inStock: null, readAt: now.toISOString() };
-      entry = { ...base, inStock: false };
-      if (before?.inStock !== false) changes.soldOut.push(p.key);
-      const since = before?.readAt ? new Date(before.readAt) : null;
-      if (since && (now - since) / 86_400_000 > CARRY_DAYS) changes.stale.push(p.key);
-      changes.carried++;
     } else {
-      // A product its store didn't give us today keeps its last reading and original read date so
-      // it stays winnable without shifting odds. Past CARRY_DAYS on a trusted store, mark stock
-      // unverified (unless already known sold out) and report it in changes.stale so ops and win
-      // flags catch it. A whole store we couldn't read keeps every reading as-is; store_check_stale
-      // names the store once its readings age out.
+      // A product its store didn't give us today, while the store gave us the rest: after CARRY_DAYS
+      // it leaves the feed. A whole store we couldn't read (blocked, changed) keeps every reading,
+      // however old: emptying a category is worse than old prices, and the API's store_check_stale
+      // alert names a store whose readings get old.
       const since = before?.readAt ? new Date(before.readAt) : null;
       const fresh = !s.trusted || (since ? (now - since) / 86_400_000 <= CARRY_DAYS : true);
-      changes.carried++;
-      if (!fresh && before) {
-        changes.stale.push(p.key);
-        entry = { ...before, inStock: before.inStock === false ? false : null };
-      } else {
-        entry = before ?? { regularCents: p.valueCents, currentCents: p.valueCents, inStock: null, readAt: now.toISOString() };
+      if (!fresh) {
+        changes.dropped.push(p.key);
+        continue;
       }
+      changes.carried++;
+      entry = before ?? { regularCents: p.valueCents, currentCents: p.valueCents, inStock: null, readAt: now.toISOString() };
     }
     next[p.key] = entry;
     // as_of is when it was read, so an old reading looks old.

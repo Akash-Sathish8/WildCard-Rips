@@ -2,8 +2,7 @@
 /**
  * The daily store check: reads today's price and stock for every product of the store-bought
  * categories (tech, golf, LEGO, makeup, wallets) from the store itself, writes the feed, and hands
- * it to `ops reprice`. Items stay winnable (wins of sold-out or stale products are flagged for
- * manual sourcing and shipping); prices follow the store.
+ * it to `ops reprice`. Sold-out items leave their packs until they're back; prices follow the store.
  *
  *   node tools/stock-check/check.mjs [--upload dry|apply] [--only target,lego] [--limit 5]
  *
@@ -244,7 +243,7 @@ console.log(`  sold out today: ${changes.soldOut.length ? changes.soldOut.join('
 console.log(`  back in stock: ${changes.back.length ? changes.back.join(', ') : 'none'}`);
 for (const c of changes.prices.slice(0, 20)) console.log(`  price ${c.key}: ${money(c.from)} -> ${money(c.to)}`);
 if (changes.prices.length > 20) console.log(`  ...and ${changes.prices.length - 20} more price changes (runs/${day}.json)`);
-if (changes.stale.length) console.log(`  not read for over 3 days, kept in packs as stale (wins flagged for manual sourcing): ${changes.stale.join(', ')}`);
+if (changes.dropped.length) console.log(`  not read for over 3 days, left out (they leave their packs): ${changes.dropped.join(', ')}`);
 console.log(`Feed: ${feedPath}`);
 
 const problems = Object.entries(stores).filter(([store, s]) => !FIXED.includes(store) && (!s.trusted || !s.stockTrusted)).map(([store]) => store);

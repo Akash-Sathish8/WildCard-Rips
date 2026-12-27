@@ -3,8 +3,8 @@
 Every evening at 6 PM, the Mac reads today's price and stock for every tech, golf, LEGO, makeup and
 wallet product from the store that sells it, and the site follows:
 
-- **Sold out** at the store: the item stays winnable in its packs (approved odds don't change). Its
-  `in_stock = false` status is recorded in `product_prices`, and any win or shipment request for it
+- **Sold out** at the store: the item leaves its packs on the next reprice and comes back on its own
+  when the store has it. Any win that happened before it left (or while stock was stale/unverified)
   triggers a `SOLD_OUT_WIN` alert so ops can source it from another site and ship it (no wallet
   credit or substitute).
 - **Price changed**: the item's value follows the store's regular price (a sale doesn't lower it).
@@ -40,11 +40,9 @@ uploaded).
 
 ## When a store can't be read
 
-- A product its store didn't give (while giving the rest) keeps its last reading with its original
-  read date so it stays winnable without shifting approved odds. If the store returns 404/not found,
-  it is marked `in_stock = false` immediately; after 3 days unread, its stock is marked unverified
-  (`null`, unless already known sold out), flagged in `store_check_stale_products`, and any win is
-  flagged (`SOLD_OUT_WIN`) for manual sourcing.
+- A product its store didn't give (while giving the rest) keeps its last reading for 3 days, then
+  leaves its packs until it's read again. Individual readings 3+ days old also trigger
+  `store_check_stale_products`, and any active win triggers `SOLD_OUT_WIN` for manual sourcing.
 - A store it read less than 70% of is treated as unread for the day (a changed or blocked site), and
   keeps all its readings, however old: emptying a category would be worse than old prices.
 - A store saying more than 40% is sold out isn't believed for stock that day (a misread page).

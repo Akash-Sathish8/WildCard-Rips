@@ -196,7 +196,7 @@ describe('the feed', () => {
     ]);
   });
 
-  it('keeps a product its store left out for over 3 days in the feed as stale instead of dropping it from packs', () => {
+  it('carries a product its store left out for 3 days, then leaves it out', () => {
     const many = Array.from({ length: 10 }, (_, i): Product => ({ key: `p${i}`, retailer: 'lego', valueCents: 1000 }));
     const state: Record<string, Reading> = {
       p0: { regularCents: 1200, currentCents: 1200, inStock: false, readAt: '2026-12-18T23:00:00Z' },
@@ -204,46 +204,11 @@ describe('the feed', () => {
     };
     const reads = Object.fromEntries(many.slice(2).map((p) => [p.key, ok(1000)]));
     const { rows, changes } = buildFeed({ products: many, reads: { ...reads, p0: { status: 'error', why: 'timeout' } }, state, today });
-    // Read 8 of 10: the store is trusted. p0 (2 days old) keeps its reading; p1 (4 days old) stays
-    // in the feed with its original read date and unverified stock so it stays winnable and flags wins.
+    // Read 8 of 10: the store is trusted, so p0 (2 days old) stays with its old date, p1 (4 days) goes.
     expect(rows.find((r) => r.key === 'p0')).toMatchObject({ retailCents: 1200, inStock: false, asOf: '2026-12-18' });
-    expect(rows.find((r) => r.key === 'p1')).toMatchObject({ retailCents: 2000, inStock: null, asOf: '2026-12-16' });
+    expect(rows.find((r) => r.key === 'p1')).toBeUndefined();
     expect(rows.find((r) => r.key === 'p2')).toMatchObject({ asOf: '2026-12-20' });
-    expect(changes.stale).toEqual(['p1']);
-    expect(changes.dropped).toEqual([]);
-  });
-
-  it('marks a notfound product on a trusted store as out of stock immediately while keeping its last price and read date', () => {
-    const many = Array.from({ length: 10 }, (_, i): Product => ({ key: `p${i}`, retailer: 'lego', valueCents: 1000 }));
-    const state: Record<string, Reading> = {
-      p0: { regularCents: 1500, currentCents: 1500, inStock: true, readAt: '2026-12-19T23:00:00Z' },
-    };
-    const reads = Object.fromEntries(many.slice(1).map((p) => [p.key, ok(1000)]));
-    const { rows, changes, state: next } = buildFeed({
-      products: many,
-      reads: { ...reads, p0: { status: 'notfound', why: '404' } },
-      state,
-      today,
-    });
-    expect(rows.find((r) => r.key === 'p0')).toMatchObject({ retailCents: 1500, inStock: false, asOf: '2026-12-19' });
-    expect(changes.soldOut).toEqual(['p0']);
-    // When it comes back, it reports back in stock with today's date.
-    const back = buildFeed({ products: many, reads: { ...reads, p0: ok(1500, true) }, state: next, today });
-    expect(back.rows.find((r) => r.key === 'p0')).toMatchObject({ retailCents: 1500, inStock: true, asOf: '2026-12-20' });
-    expect(back.changes.back).toEqual(['p0']);
-
-    // Missing pages count toward MAX_SOLD_OUT_SHARE and do not mark sold out when stockTrusted is false.
-    const badStockReads: Record<string, Read> = {
-      ...Object.fromEntries(many.slice(0, 7).map((p, i) => [p.key, ok(1000, i >= 3)])),
-      p7: { status: 'notfound', why: '404' },
-      p8: { status: 'notfound', why: '404' },
-      p9: { status: 'notfound', why: '404' },
-    };
-    const badState = Object.fromEntries(many.map((p) => [p.key, { regularCents: 1000, currentCents: 1000, inStock: true, readAt: '2026-12-19T23:00:00Z' }]));
-    const rejected = buildFeed({ products: many, reads: badStockReads, state: badState, today });
-    expect(rejected.stores.lego).toMatchObject({ trusted: true, stockTrusted: false });
-    expect(rejected.rows.find((r) => r.key === 'p7')).toMatchObject({ inStock: true, asOf: '2026-12-19' });
-    expect(rejected.changes.soldOut).toEqual([]);
+    expect(changes.dropped).toEqual(['p1']);
   });
 
   it("keeps every reading of a store it couldn't read, however old, dated when it was read", () => {
@@ -268,11 +233,10 @@ describe('the feed', () => {
     const few = buildFeed({ products: many, reads: Object.fromEntries(many.slice(0, 6).map((p) => [p.key, ok(1500, false)])), state, today });
     expect(few.stores.ulta!.trusted).toBe(false);
     expect(few.rows.every((r) => r.retailCents === 1000 && r.inStock === true)).toBe(true);
-    // All read, half sold out: prices taken, stock not believed (and original stock date kept so stale stock stays visible).
-    const oldState = Object.fromEntries(many.map((p) => [p.key, { regularCents: 1000, currentCents: 1000, inStock: true, readAt: '2026-12-16T00:00:00Z' }]));
-    const sold = buildFeed({ products: many, reads: Object.fromEntries(many.map((p, i) => [p.key, ok(1100, i % 2 === 0)])), state: oldState, today });
+    // All read, half sold out: prices taken, stock not believed.
+    const sold = buildFeed({ products: many, reads: Object.fromEntries(many.map((p, i) => [p.key, ok(1100, i % 2 === 0)])), state, today });
     expect(sold.stores.ulta).toMatchObject({ trusted: true, stockTrusted: false });
-    expect(sold.rows.every((r) => r.retailCents === 1100 && r.inStock === true && r.asOf === '2026-12-16')).toBe(true);
+    expect(sold.rows.every((r) => r.retailCents === 1100 && r.inStock === true)).toBe(true);
     expect(sold.changes.soldOut).toEqual([]);
   });
 

@@ -11,6 +11,7 @@ import type { PayoutsProvider } from '../src/payouts';
 import { firstSeenAt, forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from '../src/reminders';
 import type { DeliverableAlertSink } from '../src/providers';
 import { buildRegistry } from '../src/registry';
+import { handleWhopEvent } from '../src/whop-webhook';
 
 const handle = createTestDb();
 afterAll(() => handle.close());
@@ -166,7 +167,8 @@ describe('alerts still to tell once the money has moved', () => {
       delivered: [],
       whileSending: async () => undefined,
       sink: {
-        send: async () => undefined,
+        // As emailAlerts: a refusal is not thrown, so a caller of send never hears of it.
+        send: async (a: Alert) => void (await box.sink.sendDelivered(a)),
         sendDelivered: async (a: Alert) => {
           const up = box.up;
           await box.whileSending();
@@ -190,18 +192,22 @@ describe('alerts still to tell once the money has moved', () => {
     const depositId = randomUUID();
     await handle.db.insert(schema.users).values({ id: userId, email: `${userId}@example.com` });
     await handle.db.insert(schema.deposits).values({ id: depositId, userId, amountCents: 2500n, provider: 'whop', providerRef: 'pay_first', status: 'succeeded', idempotencyKey: randomUUID(), createdAt: at(0) });
-    const whop = { refunds: 0, listsRefund: true, down: false };
+    const whop = { refunds: 0, givenBack: false, listsRefund: true, down: false };
     const payments: PaymentsProvider = {
       name: 'whop',
       createPayment: async () => { throw new Error('unused'); },
       paidPayments: async () => {
         if (whop.down) throw new Error('whop is down');
-        const refunded = whop.refunds > 0 && whop.listsRefund;
+        const refunded = whop.givenBack && whop.listsRefund;
         return [{ paymentId: 'pay_second', depositId, amountCents: 2500n, currency: 'USD', paidAt: at(0), refunded, refundedCents: refunded ? 2500n : 0n }];
       },
       refundPayment: async () => {
+        // As src/whop.ts: a payment already given back in full is not refunded again.
+        const nothingLeft = whop.givenBack || outcome === 'already refunded';
+        whop.givenBack = true;
+        if (nothingLeft) return null;
         whop.refunds++;
-        return outcome === 'refunded now' ? { refundId: 'rfnd_1', kind: 'refund', amountCents: 2500n } : null;
+        return { refundId: 'rfnd_1', kind: 'refund', amountCents: 2500n };
       },
     };
     return { depositId, payments, whop };
@@ -265,6 +271,68 @@ describe('alerts still to tell once the money has moved', () => {
     expect(box.delivered).toEqual([]);
     await creditMissedDeposits(contextAt(box.sink, 1.2), payments, quiet);
     expect(box.delivered).toEqual(told(depositId));
+  });
+
+  /** Whop's "paid" webhook for the second payment. */
+  const paidWebhook = (ctx: CoreContext, payments: PaymentsProvider, depositId: string) =>
+    handleWhopEvent(ctx, payments, { type: 'payment.succeeded', data: { id: 'pay_second', currency: 'usd', metadata: { deposit_id: depositId }, subtotal: { amount: '25.00', currency: 'usd' } } }, quiet);
+
+  it('a second payment the webhook refunds while alert email is down: refunded once, and a later tick tells ops once', async () => {
+    const { depositId, payments, whop } = await paidTwice();
+    const box = mailbox();
+    // Whop delivers at least once: the repeat is quiet, and must not lose the alert either.
+    for (const h of [1, 1.05]) await paidWebhook(contextAt(box.sink, h), payments, depositId);
+    await creditMissedDeposits(contextAt(box.sink, 1.1), payments, quiet);
+    expect(box.delivered).toEqual([]);
+
+    box.up = true;
+    await creditMissedDeposits(contextAt(box.sink, 1.2), payments, quiet);
+    expect(box.delivered).toEqual(told(depositId));
+    await paidWebhook(contextAt(box.sink, 1.25), payments, depositId);
+    for (const h of [1.3, 8, 40]) await creditMissedDeposits(contextAt(box.sink, h), payments, quiet);
+    expect(box.delivered).toHaveLength(1);
+    expect(whop.refunds).toBe(1);
+    expect(await handle.db.select().from(schema.depositRefunds)).toHaveLength(1);
+  });
+
+  it('a tick that overlaps the webhook telling ops leaves the alert owed when that send fails', async () => {
+    const { depositId, payments, whop } = await paidTwice();
+    const box = mailbox();
+    const sending = gate();
+    const fail = gate();
+    box.whileSending = () => {
+      sending.open();
+      return fail.opened;
+    };
+    const webhook = paidWebhook(contextAt(box.sink, 1), payments, depositId);
+    await sending.opened;
+    await creditMissedDeposits(contextAt(box.sink, 1), payments, quiet);
+    fail.open();
+    await webhook;
+    box.whileSending = async () => undefined;
+    box.up = true;
+    for (const h of [1.1, 1.2, 8]) await creditMissedDeposits(contextAt(box.sink, h), payments, quiet);
+    expect(box.delivered).toEqual(told(depositId));
+    expect(whop.refunds).toBe(1);
+  });
+
+  it('a webhook that dies as it records the refund leaves the alert to a later tick', async () => {
+    const { depositId, payments, whop } = await paidTwice();
+    const box = mailbox();
+    box.up = true;
+    const died = gate();
+    const dyingDb = new Proxy(handle.db, {
+      get(db, prop) {
+        if (prop === 'insert') return (table: typeof schema.depositRefunds) => (table === schema.depositRefunds ? { values: () => ({ onConflictDoNothing: () => { died.open(); return new Promise(() => undefined); } }) } : db.insert(table));
+        const value = Reflect.get(db, prop) as unknown;
+        return typeof value === 'function' ? value.bind(db) : value;
+      },
+    });
+    void paidWebhook(contextAt(box.sink, 1, dyingDb), payments, depositId);
+    await died.opened;
+    for (const h of [1.2, 1.3, 8]) await creditMissedDeposits(contextAt(box.sink, h), payments, quiet);
+    expect(box.delivered).toEqual(told(depositId));
+    expect(whop.refunds).toBe(1);
   });
 
   const payouts: PayoutsProvider = { name: 'whop', auto: true, payoutAccount: async () => null, sendPayout: async () => { throw new Error('unused'); }, payoutState: async () => { throw new Error('unused'); } };

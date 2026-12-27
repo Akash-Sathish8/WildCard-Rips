@@ -13,11 +13,12 @@
  * can't be credited (the amount differs, the deposit was closed) is never touched: critical alert.
  */
 import type { FastifyBaseLogger } from 'fastify';
-import { and, asc, eq, inArray, like, lte } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { schema } from '@rip/db';
 import { formatUsd, reopenDeposit, writeAudit, type Actor, type Alert, type Cents, type CoreContext, type PaidPayment, type PaymentsProvider } from '@rip/core';
-import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit } from './deposit-credit';
-import { forgetReminders, reminderDue, SENDING_MS, sendAlertSafely, sendReminderAlert } from './reminders';
+import { REFUNDED_BEFORE_CREDIT, creditDepositPayment, refundRestOfClosed, refundsBeforeCredit, retryPaidTwiceAlerts } from './deposit-credit';
+import type { DeliverableAlertSink } from './providers';
+import { forgetReminders, reminderDue, sendAlertSafely, sendReminderAlert } from './reminders';
 
 /** How far back Whop's payments are checked each tick. */
 const LOOKBACK_MS = 48 * 60 * 60_000;
@@ -105,48 +106,6 @@ async function settleRefundedAway(ctx: CoreContext, payments: PaymentsProvider, 
         (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-not-credited alert'),
       );
     }
-  }
-}
-
-/**
- * A second payment that was refunded, with ops still to be told. Nothing else brings that alert
- * back: the refund is recorded, so the payment is quiet from then on. The row is there from before
- * the send until it is delivered. Its told_at is the claim of whoever is sending; FREE when nobody is.
- */
-const paidTwicePrefix = (provider: string) => `deposit_paid_twice_retry:${provider}:`;
-const FREE = new Date(0);
-/** Owed alerts retried per tick. */
-const OWED_PER_TICK = 10;
-
-/** Send an owed alert claimed at `at`: forgotten once delivered, free for the next tick when not. Never throws. */
-async function sendOwed(ctx: CoreContext, log: FastifyBaseLogger, key: string, at: Date, alert: Alert): Promise<boolean> {
-  const delivered = await sendAlertSafely(ctx.alerts, alert, (err) => log.error({ err, ...alert.data }, 'could not send deposit-paid-twice alert'));
-  const settle = delivered
-    ? forgetReminders(ctx.db, [key], at)
-    : ctx.db.insert(schema.alertReminders).values({ key, toldAt: FREE }).onConflictDoUpdate({ target: schema.alertReminders.key, set: { toldAt: FREE }, setWhere: eq(schema.alertReminders.toldAt, at) });
-  await settle.catch((err: unknown) => log.error({ err, ...alert.data }, 'could not update the deposit-paid-twice alert still to tell'));
-  return delivered;
-}
-
-/** Tell ops of refunded second payments whose alert never went out. Only tells: no payment is looked at or refunded again. */
-async function retryPaidTwiceAlerts(ctx: CoreContext, provider: string, log: FastifyBaseLogger): Promise<void> {
-  const prefix = paidTwicePrefix(provider);
-  const free = () => lte(schema.alertReminders.toldAt, new Date(ctx.now().getTime() - SENDING_MS));
-  const owed = await ctx.db
-    .select({ key: schema.alertReminders.key })
-    .from(schema.alertReminders)
-    .where(and(like(schema.alertReminders.key, `${prefix}%`), free()))
-    .orderBy(asc(schema.alertReminders.toldAt), asc(schema.alertReminders.key))
-    .limit(OWED_PER_TICK);
-  for (const { key } of owed) {
-    const at = ctx.now();
-    // Claimed by updating, never inserting: one another tick just delivered is gone and stays gone.
-    const claimed = await ctx.db.update(schema.alertReminders).set({ toldAt: at }).where(and(eq(schema.alertReminders.key, key), free())).returning({ key: schema.alertReminders.key });
-    if (!claimed.length) continue;
-    const [depositId, ...rest] = key.slice(prefix.length).split(':');
-    const paymentId = rest.join(':');
-    // The first failure ends it: an email outage must not hold the tick up once per alert.
-    if (!(await sendOwed(ctx, log, key, at, { severity: 'critical', code: 'DEPOSIT_PAID_TWICE', message: 'A second payment arrived for one deposit; refunded', data: { depositId, paymentId, refunded: true } }))) return;
   }
 }
 
@@ -261,21 +220,14 @@ async function checkPaidDeposits(ctx: CoreContext, payments: PaymentsProvider, l
       // and tells ops (DEPOSIT_PAID_TWICE). Before 2026-12-13 this counted as "already credited".
       result.unresolved++;
       let alertFailed = false;
-      const trackedCtx: CoreContext = {
-        ...ctx,
-        alerts: {
-          send: async (alert) => {
-            if (alert.code === 'DEPOSIT_PAID_TWICE' && alert.data?.refunded === true) {
-              const key = `${paidTwicePrefix(payments.name)}${dep.id}:${p.paymentId}`;
-              const at = ctx.now();
-              if (await reminderDue(ctx.db, key, at, SENDING_MS, (err) => log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not record the deposit-paid-twice alert as still to tell; sending it anyway'))) await sendOwed(ctx, log, key, at, alert);
-              return;
-            }
-            const ok = await sendAlertSafely(ctx.alerts, alert, (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-paid-twice alert'));
-            if (!ok) alertFailed = true;
-          },
-        },
+      const sendDelivered = async (alert: Alert) => {
+        const ok = await sendAlertSafely(ctx.alerts, alert, (alertErr) => log.error({ err: alertErr, depositId: dep.id, paymentId: p.paymentId }, 'could not send deposit-paid-twice alert'));
+        // Once refunded, the alert is owed on its own (retryPaidTwiceAlerts): the payment needs no second look.
+        if (!ok && alert.data?.refunded !== true) alertFailed = true;
+        return ok;
       };
+      const alerts: DeliverableAlertSink = { sendDelivered, send: async (alert) => void (await sendDelivered(alert)) };
+      const trackedCtx: CoreContext = { ...ctx, alerts };
       await creditDepositPayment(trackedCtx, payments, log, { depositId: dep.id, paymentId: p.paymentId, amountCents: p.amountCents, currency: p.currency, settlesAt: p.settlesAt ?? null }).catch(async (err: unknown) => {
         log.error({ err, depositId: dep.id, paymentId: p.paymentId }, 'could not refund a second payment for a credited deposit');
         await sendReminderAlert(

@@ -10,7 +10,7 @@ import { writeAudit } from '../audit';
 import { inTransaction, type Actor, type CoreContext } from '../context';
 import { DomainError } from '../errors';
 import { ensureUserReceivableAccount, lockUserCash, userReceivableAccountCode } from '../ledger/ledger';
-import { depositReversalKey, postDepositReversed, postDepositRestored, postReceivableCollected } from '../ledger/operations';
+import { depositReversalKey, depositRestoreKey, postDepositReversed, postDepositRestored, postReceivableCollected } from '../ledger/operations';
 import type { Cents } from '../money';
 
 const usd = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
@@ -122,7 +122,9 @@ async function reversedSoFar(tx: Tx, depositId: string): Promise<Cents> {
 export interface DepositRestore {
   depositId: string;
   userId: string;
-  /** Given back in all. */
+  /** The reversal that was undone: its ledger transaction. */
+  reversalTransactionId: string;
+  /** Given back in all: what that one reversal took. */
   amountCents: Cents;
   /** Of it, what went back to the balance. */
   toCashCents: Cents;
@@ -130,14 +132,34 @@ export interface DepositRestore {
   forgivenCents: Cents;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface ReversalRow extends Record<string, unknown> {
+  id: string;
+  kind: string;
+  idempotency_key: string;
+  deposit_id: string | null;
+  reason: string | null;
+  from_cash: string | null;
+  owed: string | null;
+}
+
+const reversalColumns = sql`id, kind, idempotency_key, metadata->>'depositId' AS deposit_id, metadata->>'reason' AS reason,
+  metadata->>'fromCashCents' AS from_cash, metadata->>'owedCents' AS owed`;
+
 /**
- * Undo a deposit's reversal (deposit:restore): a dispute we won, a refund that never went through.
- * Everything taken back off it and not yet restored comes back: first cancelling what the user
- * still owes us, the rest to their balance. Unplayed deposit money goes back up by the same amount
- * (it must be played before it can be withdrawn, like any deposit). Run again, it restores nothing.
- * The payments hold the reversal placed stays: ops lift it (user:release) after a look.
+ * Undo ONE reversal of a deposit (deposit:restore): a dispute we won, a refund that never went
+ * through. `reversal` names it: the processor's refund or dispute id it was taken back under, or
+ * the reversal's ledger transaction id. Only what that reversal took comes back: first cancelling
+ * what the user still owes us, the rest to their balance. Every other refund or dispute of the
+ * same deposit stays taken back. Unplayed deposit money goes back up by the same amount (it must
+ * be played before it can be withdrawn, like any deposit). A reversal is restored once: again, it
+ * is refused. The payments hold the reversal placed stays: ops lift it (user:release) after a look.
+ *
+ * Until 2026-12-27 a restore gave back everything reversed on the deposit, so winning a dispute
+ * also handed back a refund the cardholder had really received.
  */
-export async function restoreDeposit(ctx: CoreContext, actor: Actor, depositId: string, reason: string): Promise<DepositRestore> {
+export async function restoreDeposit(ctx: CoreContext, actor: Actor, depositId: string, reversal: string, reason: string): Promise<DepositRestore> {
   const result = await inTransaction(ctx.db, async (tx): Promise<DepositRestore> => {
     const [peek] = await tx.select({ userId: schema.deposits.userId }).from(schema.deposits).where(eq(schema.deposits.id, depositId));
     if (!peek) throw new DomainError('NOT_FOUND', 'Deposit not found');
@@ -145,26 +167,65 @@ export async function restoreDeposit(ctx: CoreContext, actor: Actor, depositId: 
     const [dep] = await tx.select().from(schema.deposits).where(eq(schema.deposits.id, depositId)).for('update');
     if (!dep) throw new DomainError('NOT_FOUND', 'Deposit not found');
     if (dep.status !== 'succeeded') throw new DomainError('INVALID_STATE', `Deposit is ${dep.status}; only a credited deposit that was reversed can be restored`);
-    const amount = await reversedSoFar(tx, dep.id);
-    if (amount <= 0n) throw new DomainError('INVALID_STATE', 'Nothing to restore: this deposit is not reversed (or was restored already)');
+
+    const name = reversal.trim();
+    if (!name) throw new DomainError('VALIDATION', 'Name the reversal to restore: the refund or dispute id, or its ledger transaction id');
+    let [rev] = await tx.execute<ReversalRow>(sql`SELECT ${reversalColumns} FROM ledger_transactions WHERE idempotency_key = ${depositReversalKey(dep.id, name)}`);
+    if (!rev && UUID.test(name)) [rev] = await tx.execute<ReversalRow>(sql`SELECT ${reversalColumns} FROM ledger_transactions WHERE id = ${name}::uuid`);
+    if (!rev) {
+      const all = await tx.execute<ReversalRow>(
+        sql`SELECT ${reversalColumns} FROM ledger_transactions WHERE kind = 'deposit_reversed' AND metadata->>'depositId' = ${dep.id} ORDER BY created_at, id`,
+      );
+      const prefix = `${depositReversalKey(dep.id)}:`;
+      const list = all.map((r) => `${r.idempotency_key.startsWith(prefix) ? r.idempotency_key.slice(prefix.length) : r.id} (${usd(BigInt(r.from_cash ?? '0') + BigInt(r.owed ?? '0'))}, ${r.reason ?? 'no reason'})`);
+      throw new DomainError('NOT_FOUND', `No reversal "${name}" on this deposit. ${list.length ? `Its reversals: ${list.join('; ')}` : 'It was never reversed'}`);
+    }
+    if (rev.kind !== 'deposit_reversed') throw new DomainError('VALIDATION', `Ledger transaction ${rev.id} is a ${rev.kind}, not a deposit reversal`);
+    if (rev.deposit_id !== dep.id) throw new DomainError('VALIDATION', `Reversal ${rev.id} belongs to another deposit (${rev.deposit_id ?? 'unknown'})`);
+    if (rev.from_cash === null || rev.owed === null) throw new DomainError('INVALID_STATE', `Reversal ${rev.id} does not record what it took: work it out by hand`);
+    const amount = BigInt(rev.from_cash) + BigInt(rev.owed);
+    if (amount <= 0n) throw new DomainError('INVALID_STATE', 'Nothing to restore: this reversal took nothing');
+
+    const [done] = await tx.select({ id: schema.ledgerTransactions.id }).from(schema.ledgerTransactions).where(eq(schema.ledgerTransactions.idempotencyKey, depositRestoreKey(dep.id, rev.id)));
+    if (done) throw new DomainError('INVALID_STATE', 'Nothing to restore: this reversal was restored already');
+    // A restore from before 2026-12-27 names no reversal: it gave back everything reversed until
+    // then. Both hold the user's cash lock, so their ledger entries are in the order they happened.
+    const [legacy] = await tx.execute<{ id: string }>(
+      sql`SELECT t.id FROM ledger_transactions t
+          WHERE t.kind = 'deposit_restored' AND t.metadata->>'depositId' = ${dep.id} AND t.metadata->>'reversalTransactionId' IS NULL
+            AND (SELECT MAX(e.id) FROM ledger_entries e WHERE e.transaction_id = t.id) > (SELECT MIN(e.id) FROM ledger_entries e WHERE e.transaction_id = ${rev.id}::uuid)
+          LIMIT 1`,
+    );
+    if (legacy) throw new DomainError('INVALID_STATE', `Nothing to restore: an earlier whole-deposit restore (${legacy.id}) already gave this reversal back`);
+    const outstanding = await reversedSoFar(tx, dep.id);
+    if (amount > outstanding) throw new DomainError('INVALID_STATE', `This reversal took ${usd(amount)} but only ${usd(outstanding)} of the deposit is still taken back: work it out by hand`);
+
     const owedRows = await tx.execute<{ balance: string }>(
       sql`SELECT balance::text AS balance FROM ledger_accounts WHERE code = ${userReceivableAccountCode(dep.userId)} FOR UPDATE`,
     );
     const owed = BigInt(owedRows[0]?.balance ?? '0');
     const forgiven = owed < amount ? (owed > 0n ? owed : 0n) : amount;
-    await postDepositRestored(tx, { depositId: dep.id, userId: dep.userId, amount, forgiven, reason, seq: randomUUID() });
+    const posted = await postDepositRestored(tx, { depositId: dep.id, userId: dep.userId, amount, forgiven, reason, reversalTransactionId: rev.id, reversalKey: rev.idempotency_key });
+    if (posted.replayed) throw new DomainError('INVALID_STATE', 'Nothing to restore: this reversal was restored already');
     await tx
       .update(schema.users)
       .set({ unplayedDepositCents: sql`${schema.users.unplayedDepositCents} + ${amount}` })
       .where(eq(schema.users.id, dep.userId));
-    await writeAudit(tx, { actor, action: 'deposit.restored', entityType: 'deposit', entityId: dep.id, reason, after: { amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven } });
-    return { depositId: dep.id, userId: dep.userId, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven };
+    await writeAudit(tx, {
+      actor,
+      action: 'deposit.restored',
+      entityType: 'deposit',
+      entityId: dep.id,
+      reason,
+      after: { reversalTransactionId: rev.id, reversalKey: rev.idempotency_key, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven },
+    });
+    return { depositId: dep.id, userId: dep.userId, reversalTransactionId: rev.id, amountCents: amount, toCashCents: amount - forgiven, forgivenCents: forgiven };
   });
   await ctx.alerts.send({
     severity: 'warning',
     code: 'DEPOSIT_RESTORED',
-    message: `Deposit restored (${reason}): ${usd(result.amountCents)} given back, ${usd(result.toCashCents)} to the balance${result.forgivenCents > 0n ? `, ${usd(result.forgivenCents)} of what they owed cancelled` : ''}. Their payments hold stays until \`ops user:release\`.`,
-    data: { depositId: result.depositId, userId: result.userId, amountCents: result.amountCents.toString(), toCashCents: result.toCashCents.toString(), forgivenCents: result.forgivenCents.toString() },
+    message: `Deposit reversal restored (${reason}): ${usd(result.amountCents)} given back, ${usd(result.toCashCents)} to the balance${result.forgivenCents > 0n ? `, ${usd(result.forgivenCents)} of what they owed cancelled` : ''}. Other refunds or disputes of the deposit stay taken back. Their payments hold stays until \`ops user:release\`.`,
+    data: { depositId: result.depositId, userId: result.userId, reversalTransactionId: result.reversalTransactionId, amountCents: result.amountCents.toString(), toCashCents: result.toCashCents.toString(), forgivenCents: result.forgivenCents.toString() },
   });
   return result;
 }

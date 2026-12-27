@@ -201,14 +201,17 @@ export function postDepositReversed(
   });
 }
 
+/** The ledger's idempotency key for the one restore of one reversal (by the reversal's ledger transaction id). */
+export const depositRestoreKey = (depositId: string, reversalTransactionId: string): string => `deposit:${depositId}:restored:${reversalTransactionId}`;
+
 /**
- * A reversed deposit was wrong (a dispute we won, a refund that never went through): the processor
- * has the money again. What the reversal left owed is cancelled (`forgiven`), the rest goes back to
- * the user's cash. `seq` makes each restore its own posting.
+ * One reversal of a deposit was wrong (a dispute we won, a refund that never went through): the
+ * processor has that money again. What the user still owes is cancelled (`forgiven`), the rest goes
+ * back to their cash. Keyed by the reversal it undoes, so each reversal is restored at most once.
  */
 export function postDepositRestored(
   tx: Tx,
-  p: { depositId: string; userId: string; amount: Cents; forgiven: Cents; reason: string; seq: string },
+  p: { depositId: string; userId: string; amount: Cents; forgiven: Cents; reason: string; reversalTransactionId: string; reversalKey: string },
 ): Promise<PostedTransaction> {
   const toCash = p.amount - p.forgiven;
   const lines: PostingLine[] = [debit(sys('processor_clearing'), p.amount)];
@@ -216,9 +219,17 @@ export function postDepositRestored(
   if (p.forgiven > 0n) lines.push(credit(userReceivableAccountCode(p.userId), p.forgiven));
   return postTransaction(tx, {
     kind: 'deposit_restored',
-    idempotencyKey: `deposit:${p.depositId}:restored:${p.seq}`,
+    idempotencyKey: depositRestoreKey(p.depositId, p.reversalTransactionId),
     description: 'Deposit restored',
-    metadata: { depositId: p.depositId, reason: p.reason, amountCents: p.amount.toString(), toCashCents: toCash.toString(), forgivenCents: p.forgiven.toString() },
+    metadata: {
+      depositId: p.depositId,
+      reason: p.reason,
+      reversalTransactionId: p.reversalTransactionId,
+      reversalKey: p.reversalKey,
+      amountCents: p.amount.toString(),
+      toCashCents: toCash.toString(),
+      forgivenCents: p.forgiven.toString(),
+    },
     lines,
   });
 }

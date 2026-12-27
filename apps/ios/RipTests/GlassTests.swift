@@ -131,6 +131,8 @@ import UIKit
         }
         let maps = try #require(GlassMaps.maps(for: image))
         let node = try #require(ARBottle.node(image: image, maps: maps, heightCm: 13))
+        let shape = try #require(node.geometry as? SCNShape)
+        #expect(shape.materials.count >= 5, "chamfered SCNShape has 5 geometry elements (front, back, side, front/back chamfers)")
         let file = try #require(ARBottle.usdz(node, name: "test-bottle"))
         print("AR_TEST_USDZ \(file.path)")
         let scene = try SCNScene(url: file, options: nil)

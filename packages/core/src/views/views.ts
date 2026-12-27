@@ -147,13 +147,21 @@ export interface OddsRowDto {
   probabilityPpmBy: Record<Volatility, number | null>;
 }
 
+export interface RarityOddsDto {
+  rarity: Rarity;
+  /** Floored to whole parts per million, so 0 covers both "none" and "under 1 in a million". */
+  probabilityPpm: number;
+  /** The tier can be drawn, but its chance is under 1 in a million (`probabilityPpm` is 0). */
+  belowOnePpm: boolean;
+}
+
 export interface PackDetailDto extends PackSummaryDto {
   totalWeight: string;
   evBand: { targetBps: number; lowBps: number; highBps: number };
   odds: OddsRowDto[];
-  rarityOdds: { rarity: Rarity; probabilityPpm: number }[];
+  rarityOdds: RarityOddsDto[];
   /** Tier odds at each level (null where the level isn't offered). `rarityOdds` is Classic. */
-  rarityOddsBy: Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>;
+  rarityOddsBy: Record<Volatility, RarityOddsDto[] | null>;
   fairness: FairnessStateDto | null;
 }
 
@@ -220,7 +228,7 @@ function volatilityDto(pack: PackRow, pool: readonly PoolRow[], level: Volatilit
   };
 }
 
-function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): { rarity: Rarity; probabilityPpm: number }[] {
+function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): RarityOddsDto[] {
   const byRarity = new Map<Rarity, bigint>(RARITIES.map((r) => [r, 0n]));
   let total = 0n;
   for (const p of pool) {
@@ -228,7 +236,11 @@ function rarityOddsOf(pack: PackRow, pool: readonly PoolRow[]): { rarity: Rarity
     byRarity.set(r, byRarity.get(r)! + BigInt(p.weight));
     total += BigInt(p.weight);
   }
-  return RARITIES.map((rarity) => ({ rarity, probabilityPpm: total === 0n ? 0 : Number((byRarity.get(rarity)! * 1_000_000n) / total) }));
+  return RARITIES.map((rarity) => {
+    const weight = byRarity.get(rarity)!;
+    const probabilityPpm = total === 0n ? 0 : Number((weight * 1_000_000n) / total);
+    return { rarity, probabilityPpm, belowOnePpm: weight > 0n && probabilityPpm === 0 };
+  });
 }
 
 /**
@@ -475,7 +487,7 @@ async function computePackDetailBase(ctx: CoreContext, packId: string): Promise<
     evBand: { targetBps: pack.targetEvBps, lowBps: pack.evBandLowBps, highBps: pack.evBandHighBps },
     odds,
     rarityOdds: rarityOddsOf(pack, pool),
-    rarityOddsBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? rarityOddsOf(pack, levelPools[level]) : null])) as Record<Volatility, { rarity: Rarity; probabilityPpm: number }[] | null>,
+    rarityOddsBy: Object.fromEntries(VOLATILITIES.map((level) => [level, levelPools[level] ? rarityOddsOf(pack, levelPools[level]) : null])) as Record<Volatility, RarityOddsDto[] | null>,
   };
   return { categoryId: pack.categoryId, detail };
 }

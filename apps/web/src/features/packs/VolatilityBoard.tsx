@@ -47,31 +47,50 @@ function boardPercent(ppm: number): string {
   return `${(ppm / 10_000).toFixed(1)}%`;
 }
 
-/** A tier's chance at the standard odds (the one level the web offers since 13 Dec 2026). */
-const chance = (detail: PackDetail, rarity: Rarity): number => rarityOddsAt(detail, 'classic').find((r) => r.rarity === rarity)?.probabilityPpm ?? 0;
+/** Under 1 in a million, but not zero: a bound, never a rounded figure. */
+export const BELOW_ONE_PPM_LABEL = '< 0.0001%';
+
+export interface BoardTier extends TierRange {
+  ppm: number;
+  /** Winnable, at under 1 in a million. */
+  belowOnePpm: boolean;
+  percent: string;
+}
+
+/** The board's rows at the standard odds (the one level the web offers since 13 Dec 2026). */
+export function boardTiers(detail: PackDetail): BoardTier[] {
+  const odds = rarityOddsAt(detail, 'classic');
+  return tierRanges(detail)
+    .map((r) => {
+      const row = odds.find((o) => o.rarity === r.rarity);
+      const ppm = row?.probabilityPpm ?? 0;
+      const belowOnePpm = ppm === 0 && row?.belowOnePpm === true;
+      return { ...r, ppm, belowOnePpm, percent: belowOnePpm ? BELOW_ONE_PPM_LABEL : boardPercent(ppm) };
+    })
+    // A tier nobody can pull isn't listed (first-timer-18: a 0% Legendary read as a worse pack).
+    .filter((t) => t.ppm > 0 || t.belowOnePpm);
+}
 
 function OddsBoard({ detail }: { detail: PackDetail }) {
-  // A tier nobody can pull isn't listed (first-timer-18: a 0% Legendary read as a worse pack).
-  const ranges = tierRanges(detail).filter((r) => chance(detail, r.rarity) > 0);
-  const scale = Math.max(1, ...ranges.map((r) => chance(detail, r.rarity)));
+  const tiers = boardTiers(detail);
+  const scale = Math.max(1, ...tiers.map((t) => t.ppm));
   return (
     <ul className="vb-board" aria-label="Odds by tier">
-      {ranges.map((r, i) => {
-        const ppm = chance(detail, r.rarity);
+      {tiers.map((r, i) => {
         const label = rangeLabel(r);
         return (
           <li
             key={r.rarity}
             className="vb-row"
-            style={{ '--tier': rarityColor(r.rarity), '--fill': ppm === 0 ? 0 : Math.max(0.008, Math.min(1, ppm / scale)) } as CSSProperties}
-            aria-label={`${RARITY_LABEL[r.rarity]}, ${label.replace('–', 'to')}, ${boardPercent(ppm)} chance`}
+            style={{ '--tier': rarityColor(r.rarity), '--fill': Math.max(0.008, Math.min(1, r.ppm / scale)) } as CSSProperties}
+            aria-label={`${RARITY_LABEL[r.rarity]}, ${label.replace('–', 'to')}, ${r.belowOnePpm ? 'less than 0.0001%' : r.percent} chance`}
           >
             <div className="vb-row-top" aria-hidden="true">
               <div className="vb-row-left">
                 <span className="vb-stamp">{RARITY_LABEL[r.rarity]}</span>
                 <span className="vb-range">{label}</span>
               </div>
-              <span className={`vb-pct${i === 0 && ppm > 0 ? ' top' : ''}${ppm === 0 ? ' none' : ''}`}>{boardPercent(ppm)}</span>
+              <span className={`vb-pct${i === 0 ? ' top' : ''}`}>{r.percent}</span>
             </div>
             <span className="vb-bar" aria-hidden="true">
               <span />

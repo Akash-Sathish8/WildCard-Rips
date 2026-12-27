@@ -528,7 +528,7 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
     return {
       user: await loadUserDto(ctx.db, user),
       balanceCents: balance.toString(),
-      fairness: fairnessStateDto(seed),
+      fairness: { ...fairnessStateDto(seed), clientSeedSource: seed.clientSeedSource },
       catalogShared: catalogSharedFor(viewer),
     };
   });
@@ -1288,15 +1288,24 @@ export async function registerRoutes(root: FastifyInstance, deps: AppDeps, hooks
   // Fairness
   // -------------------------------------------------------------------------
 
-  app.post('/fairness/client-seed', { schema: { body: z.object({ clientSeed: z.string() }) } }, async (req) =>
-    fairnessStateDto(await setClientSeed(ctx, requireUser(req).id, req.body.clientSeed)),
-  );
+  // `serverSeedHash` is the commitment the device was shown: the seed is taken only for that pair.
+  // Apps from before device-picked seeds send neither field and keep working as they did.
+  const ClientSeedBody = z.object({
+    clientSeed: z.string(),
+    serverSeedHash: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+    onlyIfServerPicked: z.boolean().optional(),
+  });
+  app.post('/fairness/client-seed', { schema: { body: ClientSeedBody } }, async (req) => {
+    const { clientSeed, serverSeedHash, onlyIfServerPicked } = req.body;
+    const seed = await setClientSeed(ctx, requireUser(req).id, clientSeed, { serverSeedHash, onlyIfServerPicked });
+    return { ...fairnessStateDto(seed), clientSeedSource: seed.clientSeedSource };
+  });
 
   app.post('/fairness/rotate', async (req) => {
     const { revealed, next } = await rotateSeed(ctx, requireUser(req).id);
     return {
       revealed: { serverSeed: revealed.serverSeed, serverSeedHash: revealed.serverSeedHash, clientSeed: revealed.clientSeed, noncesUsed: revealed.noncesUsed },
-      next: fairnessStateDto(next),
+      next: { ...fairnessStateDto(next), clientSeedSource: next.clientSeedSource },
     };
   });
 

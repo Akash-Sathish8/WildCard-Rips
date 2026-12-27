@@ -106,6 +106,11 @@ export interface FairnessState {
   serverSeedHash: string;
   clientSeed: string;
   nextNonce: number;
+  /**
+   * Who picked `clientSeed`: this side ('device'), or the server's stand-in on a new pair. On
+   * GET /me and the fairness calls; absent on a pack page's copy and from older servers.
+   */
+  clientSeedSource?: 'device' | 'server';
 }
 
 export interface PoolEntry {

@@ -56,6 +56,66 @@ test('rotate and reveal the server seed: recent pulls verify', async ({ page, co
 });
 
 /**
+ * The client seed comes from this device, after the server seed's hash is on the device: on first
+ * use and again after a reset. Before, the server picked both seeds and the app never sent one.
+ */
+test('the device sends its own client seed for the committed hash, on first use and after a reset', async ({ page, context }) => {
+  const user = createUser({ tag: 'fair-device' });
+  await deposit(user, 200);
+  await signIn(context, user);
+
+  type Sent = { clientSeed: string; serverSeedHash: string; onlyIfServerPicked: boolean };
+  type State = { serverSeedHash: string; clientSeed: string; clientSeedSource: string };
+  const seedCall = () => page.waitForResponse((r) => r.url().endsWith('/fairness/client-seed'));
+  const me = page.waitForResponse((r) => new URL(r.url()).pathname === '/me' && r.status() === 200);
+  const first = seedCall();
+  await page.goto('/');
+  await expectPacks(page);
+
+  // The commitment arrives first, with the server's stand-in seed and nothing of the server seed.
+  const committed = ((await (await me).json()) as { fairness: State & Record<string, unknown> }).fairness;
+  expect(committed.clientSeedSource).toBe('server');
+  expect(committed).not.toHaveProperty('serverSeed');
+  // Then the device answers that hash with a seed of its own.
+  const firstRes = await first;
+  const sent = firstRes.request().postDataJSON() as Sent;
+  expect(sent.serverSeedHash).toBe(committed.serverSeedHash);
+  expect(sent.onlyIfServerPicked).toBe(true);
+  expect(sent.clientSeed).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  expect(sent.clientSeed).not.toBe(committed.clientSeed);
+  expect((await firstRes.json()) as State).toMatchObject({ serverSeedHash: committed.serverSeedHash, clientSeed: sent.clientSeed, clientSeedSource: 'device' });
+
+  // A pull made now is drawn with the device's seed.
+  await ripPack(user, 'designer-edit');
+
+  await openTab(page, 'Profile');
+  await page.getByRole('link', { name: 'Provable Odds' }).click();
+  const seeds = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Your seeds', exact: true }) });
+  await expect(seeds.getByRole('textbox')).toHaveValue(sent.clientSeed);
+  await expect(seeds.getByText('Your client seed was set from your device.', { exact: false })).toBeVisible();
+  await expect(seeds.getByText(committed.serverSeedHash, { exact: true })).toBeVisible();
+
+  // Reset: the old seed is revealed, and the device answers the new hash with a new seed.
+  const rotated = page.waitForResponse((r) => r.url().endsWith('/fairness/rotate'));
+  const second = seedCall();
+  await seeds.getByRole('button', { name: 'Reveal seed and start a new one' }).click();
+  const rotate = (await (await rotated).json()) as { revealed: { serverSeedHash: string; clientSeed: string }; next: State };
+  expect(rotate.revealed.serverSeedHash).toBe(committed.serverSeedHash);
+  expect(rotate.revealed.clientSeed).toBe(sent.clientSeed);
+  expect(rotate.next.clientSeedSource).toBe('server');
+  const secondRes = await second;
+  const resent = secondRes.request().postDataJSON() as Sent;
+  expect(resent.serverSeedHash).toBe(rotate.next.serverSeedHash);
+  expect(resent.clientSeed).not.toBe(sent.clientSeed);
+  expect(((await secondRes.json()) as State).clientSeedSource).toBe('device');
+  await expect(seeds.getByRole('textbox')).toHaveValue(resent.clientSeed);
+  await expect(seeds.getByText(rotate.next.serverSeedHash, { exact: true })).toBeVisible();
+  // The pull drawn with the first device seed re-runs clean.
+  const recent = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Recent pulls', exact: true }) }).getByRole('button');
+  await expect(recent.filter({ hasText: 'Verified' })).toHaveCount(1);
+});
+
+/**
  * FAIR-1 / WEB-COLL-1: the Collection loads pulls without their pool, and its proof sheet used to
  * re-run the draw without it: an honest pull showed red "Failed" rows once the seed was revealed.
  * The sheet now fetches the single pull (GET /pulls/:id), says "Checking…", then shows all green.

@@ -4,12 +4,13 @@
  * `?sheet=proof` opens the first pull's proof (iOS DEMO_SHEET=proof).
  */
 import { isValidClientSeed, sha256Hex } from '@rip/fairness';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
 import type { PullView } from '../../api/types';
 import { useApp } from '../../app/model';
 import { rarityColor } from '../../lib/rarity';
+import { clientSeedSourceNote, ensureDeviceClientSeed } from '../fairness/deviceSeed';
 import { ProofRow, VerifyRow, useVerification } from '../fairness/ProofRow';
 import { PullFairnessSheet } from '../fairness/PullFairnessSheet';
 import '../fairness/fairness.css';
@@ -60,9 +61,14 @@ export default function FairnessView() {
     void refresh();
   }, [refresh]);
 
-  // The seed field starts from the current seed once the session has it.
+  // The seed field starts from the current seed once the session has it, and follows it while
+  // untouched (the device's own seed replaces the server's stand-in a moment after a new pair).
+  const shownSeed = useRef(fairness?.clientSeed ?? '');
   useEffect(() => {
-    if (fairness) setClientSeed((s) => (s === '' ? fairness.clientSeed : s));
+    if (!fairness) return;
+    const last = shownSeed.current;
+    shownSeed.current = fairness.clientSeed;
+    setClientSeed((s) => (s === '' || s === last ? fairness.clientSeed : s));
   }, [fairness]);
 
   useEffect(() => {
@@ -99,7 +105,7 @@ export default function FairnessView() {
     }
     setWorking(true);
     try {
-      app.applyFairness(await api.setClientSeed(clientSeed));
+      app.applyFairness(await api.setClientSeed(clientSeed, fairness?.serverSeedHash));
       setError(null);
     } catch (err) {
       setError(message(err));
@@ -118,6 +124,12 @@ export default function FairnessView() {
       // The Collection's pulls now have a revealed seed: let it reload them.
       app.holdingsChanged();
       setClientSeed(res.next.clientSeed);
+      // The new pair is committed: now this device sends its own seed for it.
+      const own = await ensureDeviceClientSeed(res.next, api.setDeviceClientSeed);
+      if (own) {
+        app.applyFairness(own);
+        setClientSeed(own.clientSeed);
+      }
       await loadPulls();
       setError(null);
     } catch (err) {
@@ -136,7 +148,7 @@ export default function FairnessView() {
     <>
       <NavBar title="Provable Odds" inline />
       <main className="page pushed profile-column">
-        <ListSection header="Your seeds" footer="Reveals the seed behind your past pulls so you can check them.">
+        <ListSection header="Your seeds" footer={[clientSeedSourceNote(fairness), 'Starting a new seed reveals the old one so you can re-run your past draws.'].filter(Boolean).join(' ')}>
           {fairness && (
             <>
               <ProofRow label="Active server seed hash" value={fairness.serverSeedHash} />

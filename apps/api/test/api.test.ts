@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -202,6 +202,62 @@ describe('API main flow', () => {
 
     const wallet = await app.inject({ method: 'GET', url: '/wallet', headers: auth(token) });
     expect(wallet.json().transactions.map((t: { kind: string }) => t.kind)).toEqual(['buyback', 'pack_purchase', 'deposit']);
+  });
+
+  it('fairness: the device seed is taken only for the committed hash, and no server seed leaks before a rotate', async () => {
+    const token = await signIn();
+    const post = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/fairness/client-seed', headers: auth(token), payload });
+    const me = await app.inject({ method: 'GET', url: '/me', headers: auth(token) });
+    const committed = me.json().fairness as { serverSeedHash: string; clientSeed: string; clientSeedSource: string };
+    // A new pair starts on the server's stand-in seed, and says so.
+    expect(committed.clientSeedSource).toBe('server');
+    expect(me.body).not.toContain('serverSeed"');
+    expect(me.body).not.toContain('serverSeedEnc');
+
+    // A seed for some other commitment is refused and changes nothing.
+    const stale = await post({ clientSeed: 'device-seed-1', serverSeedHash: 'a'.repeat(64), onlyIfServerPicked: true });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe('INVALID_STATE');
+    expect((await post({ clientSeed: 'device-seed-1', serverSeedHash: 'not-a-hash' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/me', headers: auth(token) })).json().fairness).toMatchObject({ clientSeed: committed.clientSeed, clientSeedSource: 'server' });
+
+    const set = await post({ clientSeed: 'device-seed-1', serverSeedHash: committed.serverSeedHash, onlyIfServerPicked: true });
+    expect(set.statusCode).toBe(200);
+    expect(set.json()).toEqual({ serverSeedHash: committed.serverSeedHash, clientSeed: 'device-seed-1', nextNonce: 0, clientSeedSource: 'device' });
+    // A second device launching later does not replace it.
+    const second = await post({ clientSeed: 'device-seed-2', serverSeedHash: committed.serverSeedHash, onlyIfServerPicked: true });
+    expect(second.json()).toMatchObject({ clientSeed: 'device-seed-1', clientSeedSource: 'device' });
+    // An app from before this sends only the seed: still accepted.
+    expect((await post({ clientSeed: 'typed_by_hand' })).json()).toMatchObject({ clientSeed: 'typed_by_hand', clientSeedSource: 'device', serverSeedHash: committed.serverSeedHash });
+
+    // Reset: the old seed is revealed, the new pair is sealed and back on a stand-in until the device answers its hash.
+    const rotate = await app.inject({ method: 'POST', url: '/fairness/rotate', headers: auth(token) });
+    const { revealed, next } = rotate.json();
+    expect(revealed.serverSeedHash).toBe(committed.serverSeedHash);
+    expect(createHash('sha256').update(revealed.serverSeed, 'utf8').digest('hex')).toBe(committed.serverSeedHash);
+    expect(next.clientSeedSource).toBe('server');
+    expect(next.serverSeedHash).not.toBe(committed.serverSeedHash);
+    expect(Object.keys(next).sort()).toEqual(['clientSeed', 'clientSeedSource', 'nextNonce', 'serverSeedHash']);
+    expect((await post({ clientSeed: 'device-seed-3', serverSeedHash: committed.serverSeedHash, onlyIfServerPicked: true })).statusCode).toBe(409);
+    const reset = await post({ clientSeed: 'device-seed-3', serverSeedHash: next.serverSeedHash, onlyIfServerPicked: true });
+    expect(reset.json()).toEqual({ serverSeedHash: next.serverSeedHash, clientSeed: 'device-seed-3', nextNonce: 0, clientSeedSource: 'device' });
+    expect(reset.body).not.toContain('serverSeed"');
+  });
+
+  it('fairness: concurrent first purchases from an app that sends no seed claim nonces 0..n-1 on one pair', async () => {
+    const token = await signIn();
+    await app.inject({ method: 'POST', url: '/wallet/deposit', headers: auth(token, { 'idempotency-key': 'dep-first-race' }), payload: { amountCents: '10000' } });
+    const buy = (key: string) => app.inject({ method: 'POST', url: `/packs/${packId}/purchase`, headers: auth(token, { 'idempotency-key': key }), payload: {} });
+    // No /me first: the purchases create the pair. One key is sent twice.
+    const res = await Promise.all([buy('first-race-1'), buy('first-race-2'), buy('first-race-3'), buy('first-race-3')]);
+    expect(res.map((r) => r.statusCode)).toEqual([200, 200, 200, 200]);
+    expect(res[2]!.json().pull.id).toBe(res[3]!.json().pull.id);
+    const proofs = res.slice(0, 3).map((r) => r.json().pull.fairness as { nonce: number; serverSeedHash: string; serverSeed: string | null });
+    expect(proofs.map((f) => f.nonce).sort()).toEqual([0, 1, 2]);
+    expect(new Set(proofs.map((f) => f.serverSeedHash)).size).toBe(1);
+    for (const f of proofs) expect(f.serverSeed).toBeNull();
+    const me = await app.inject({ method: 'GET', url: '/me', headers: auth(token) });
+    expect(me.json().fairness).toMatchObject({ serverSeedHash: proofs[0]!.serverSeedHash, nextNonce: 3, clientSeedSource: 'server' });
   });
 
   it('vault, pull history and seed rotation reveal', async () => {

@@ -356,7 +356,12 @@ export const api = {
   payoutAccountLinkURL: async () => (await send<{ url: string }>('POST', '/me/payout-account/link', { body: {} })).url,
 
   // Fairness
-  setClientSeed: (clientSeed: string) => send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed } }),
+  /** `serverSeedHash`: the commitment on screen; a 409 means another pair is active now. */
+  setClientSeed: (clientSeed: string, serverSeedHash?: string) =>
+    send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed, serverSeedHash } }),
+  /** This device's automatic seed for a new pair: never replaces one the player's side already set. */
+  setDeviceClientSeed: (clientSeed: string, serverSeedHash: string) =>
+    send<FairnessState>('POST', '/fairness/client-seed', { body: { clientSeed, serverSeedHash, onlyIfServerPicked: true } }),
   rotateSeed: () =>
     send<{ revealed: { serverSeed: string; serverSeedHash: string; clientSeed: string; noncesUsed: number }; next: FairnessState }>(
       'POST',

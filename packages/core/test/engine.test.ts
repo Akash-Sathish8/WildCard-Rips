@@ -277,6 +277,160 @@ describe('fairness', () => {
     await expectCode(setClientSeed(env.ctx, user, 'has spaces'), 'VALIDATION');
     await expectCode(setClientSeed(env.ctx, user, 'a'.repeat(65)), 'VALIDATION');
   });
+
+  // The player's device picks the client seed, and only after the server seed's hash is committed.
+  const DEVICE_SEED = 'device-AbC_123';
+  const activeRows = (user: string) =>
+    env.ctx.db
+      .select()
+      .from(schema.fairnessSeeds)
+      .where(and(eq(schema.fairnessSeeds.userId, user), eq(schema.fairnessSeeds.status, 'active')));
+
+  it('first use: the pair starts on a disclosed server stand-in, then takes the device seed for the committed hash', async () => {
+    const user = await createUser(env);
+    const committed = await getActiveSeed(env.ctx, user);
+    expect(committed.clientSeedSource).toBe('server');
+    const [row] = await activeRows(user);
+    // Committed before any device seed is accepted, and still sealed.
+    expect(row!.serverSeedHash).toBe(committed.serverSeedHash);
+    expect(row!.serverSeedRevealed).toBeNull();
+
+    const set = await setClientSeed(env.ctx, user, DEVICE_SEED, { serverSeedHash: committed.serverSeedHash, onlyIfServerPicked: true });
+    expect(set).toMatchObject({ clientSeed: DEVICE_SEED, clientSeedSource: 'device', serverSeedHash: committed.serverSeedHash, nextNonce: 0 });
+    expect(await getActiveSeed(env.ctx, user)).toMatchObject({ clientSeed: DEVICE_SEED, clientSeedSource: 'device' });
+    // Accepting it did not touch the commitment.
+    const [after] = await activeRows(user);
+    expect(after!.serverSeedEnc).toBe(row!.serverSeedEnc);
+    expect(after!.serverSeedHash).toBe(row!.serverSeedHash);
+    expect(after!.serverSeedRevealed).toBeNull();
+  });
+
+  it('a device seed is refused for a commitment that is not the active one', async () => {
+    const user = await createUser(env);
+    const first = await getActiveSeed(env.ctx, user);
+    await expectCode(setClientSeed(env.ctx, user, DEVICE_SEED, { serverSeedHash: 'f'.repeat(64) }), 'INVALID_STATE');
+    const { next } = await rotateSeed(env.ctx, user);
+    // The hash the device saw before the rotate is stale now: nothing changes on the new pair.
+    await expectCode(setClientSeed(env.ctx, user, DEVICE_SEED, { serverSeedHash: first.serverSeedHash }), 'INVALID_STATE');
+    expect(await getActiveSeed(env.ctx, user)).toMatchObject({ clientSeed: next.clientSeed, clientSeedSource: 'server' });
+    const audits = await env.ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'fairness.client_seed_changed'));
+    expect(audits).toHaveLength(0);
+  });
+
+  it('reset: the new pair is back on a server stand-in until the device sends a seed for the new hash', async () => {
+    const user = await createUser(env);
+    const first = await getActiveSeed(env.ctx, user);
+    await setClientSeed(env.ctx, user, DEVICE_SEED, { serverSeedHash: first.serverSeedHash, onlyIfServerPicked: true });
+    const { next } = await rotateSeed(env.ctx, user);
+    expect(next.clientSeedSource).toBe('server');
+    expect(next.clientSeed).not.toBe(DEVICE_SEED);
+    const set = await setClientSeed(env.ctx, user, 'device-second', { serverSeedHash: next.serverSeedHash, onlyIfServerPicked: true });
+    expect(set).toMatchObject({ clientSeed: 'device-second', clientSeedSource: 'device', serverSeedHash: next.serverSeedHash });
+  });
+
+  it("an automatic device seed never replaces one the player's side already set", async () => {
+    const user = await createUser(env);
+    const { serverSeedHash } = await getActiveSeed(env.ctx, user);
+    await setClientSeed(env.ctx, user, 'my-own-seed');
+    const kept = await setClientSeed(env.ctx, user, DEVICE_SEED, { serverSeedHash, onlyIfServerPicked: true });
+    expect(kept).toMatchObject({ clientSeed: 'my-own-seed', clientSeedSource: 'device' });
+    // Two devices launching at once: one seed wins, the other is told which.
+    const other = await createUser(env);
+    const hash = (await getActiveSeed(env.ctx, other)).serverSeedHash;
+    const both = await Promise.all(['dev-a', 'dev-b'].map((s) => setClientSeed(env.ctx, other, s, { serverSeedHash: hash, onlyIfServerPicked: true })));
+    expect(both[0]!.clientSeed).toBe(both[1]!.clientSeed);
+    expect((await getActiveSeed(env.ctx, other)).clientSeed).toBe(both[0]!.clientSeed);
+  });
+
+  it('older apps: no seed sent, the server stand-in draws and the pull still verifies', async () => {
+    const user = await createUser(env, 10_000n);
+    const items = await createItems(env, [300n, 500n, 900n, 2000n]);
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
+    // No /me first either: the purchase itself creates the pair.
+    const { pullId } = await purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    const active = await getActiveSeed(env.ctx, user);
+    expect(active).toMatchObject({ clientSeedSource: 'server', nextNonce: 1 });
+    const sealed = await getPullView(env.ctx, pullId, user);
+    expect(sealed.fairness.serverSeed).toBeNull();
+    expect(sealed.fairness.clientSeed).toBe(active.clientSeed);
+    await rotateSeed(env.ctx, user);
+    const v = await getPullView(env.ctx, pullId, user);
+    const res = verifyPull({
+      serverSeed: v.fairness.serverSeed!,
+      serverSeedHash: v.fairness.serverSeedHash,
+      clientSeed: v.fairness.clientSeed,
+      nonce: v.fairness.nonce,
+      poolSnapshot: v.fairness.poolSnapshot!.map((e) => ({ entryId: '', ...e })),
+      selectedItemId: v.fairness.selectedItemId,
+    });
+    expect(res.problems).toEqual([]);
+  });
+
+  it('pulls before and after the device seed lands each verify with the seed they recorded', async () => {
+    const user = await createUser(env, 100_000n);
+    const items = await createItems(env, Array.from({ length: 8 }, (_, i) => BigInt(300 + i * 150)));
+    const packId = await createActivePack(env, items.map((itemId, i) => ({ itemId, weight: 1 + (i % 3) })), { priceCents: 1000n });
+    const committed = await getActiveSeed(env.ctx, user);
+    const buy = () => purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC });
+    const old = [await buy(), await buy()];
+    await setClientSeed(env.ctx, user, DEVICE_SEED, { serverSeedHash: committed.serverSeedHash, onlyIfServerPicked: true });
+    const fresh = [await buy(), await buy()];
+    // Sealed until the rotate, whichever seed drew.
+    for (const p of [...old, ...fresh]) expect((await getPullView(env.ctx, p.pullId, user)).fairness.serverSeed).toBeNull();
+    const { revealed } = await rotateSeed(env.ctx, user);
+    expect(revealed.serverSeedHash).toBe(committed.serverSeedHash);
+    for (const [i, p] of [...old, ...fresh].entries()) {
+      const v = await getPullView(env.ctx, p.pullId, user);
+      expect(v.fairness.nonce).toBe(i);
+      expect(v.fairness.clientSeed).toBe(i < 2 ? committed.clientSeed : DEVICE_SEED);
+      const res = verifyPull({
+        serverSeed: v.fairness.serverSeed!,
+        serverSeedHash: v.fairness.serverSeedHash,
+        clientSeed: v.fairness.clientSeed,
+        nonce: v.fairness.nonce,
+        poolSnapshot: v.fairness.poolSnapshot!.map((e) => ({ entryId: '', ...e })),
+        selectedItemId: v.fairness.selectedItemId,
+      });
+      expect(res.problems).toEqual([]);
+      expect(res.recomputed?.hmacHex).toBe(v.fairness.hmacHex);
+    }
+  });
+
+  it('concurrent first purchases racing the device seed: one pair, nonces 0..n-1, no gap on rollback or replay', async () => {
+    const items = await createItems(env, [300n, 500n, 900n, 2000n]);
+    const packId = await createActivePack(env, items.map((itemId) => ({ itemId, weight: 1 })), { priceCents: 1000n });
+    for (let round = 0; round < 3; round++) {
+      // Money for 6 of the 8 purchases: two roll back after claiming nothing they keep.
+      const user = await createUser(env, 6000n);
+      const key = idem();
+      const buys = [
+        ...Array.from({ length: 7 }, () => purchasePack(env.ctx, { userId: user, packId, idempotencyKey: idem(), geo: GEO_NC })),
+        // The same purchase sent twice.
+        purchasePack(env.ctx, { userId: user, packId, idempotencyKey: key, geo: GEO_NC }),
+        purchasePack(env.ctx, { userId: user, packId, idempotencyKey: key, geo: GEO_NC }),
+      ];
+      const seedSet = getActiveSeed(env.ctx, user).then((s) =>
+        setClientSeed(env.ctx, user, `device-race-${round}`, { serverSeedHash: s.serverSeedHash, onlyIfServerPicked: true }),
+      );
+      const settled = await Promise.allSettled(buys);
+      const set = await seedSet;
+      expect(set.clientSeedSource).toBe('device');
+
+      const rows = await env.ctx.db.select().from(schema.fairnessSeeds).where(eq(schema.fairnessSeeds.userId, user));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.serverSeedRevealed).toBeNull();
+      const pulls = await env.ctx.db.select().from(schema.pulls).where(eq(schema.pulls.userId, user));
+      expect(pulls).toHaveLength(6);
+      expect(pulls.map((p) => p.nonce).sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5]);
+      expect(rows[0]!.nextNonce).toBe(6);
+      expect(settled.filter((r) => r.status === 'fulfilled').length).toBeGreaterThanOrEqual(6);
+      expect(await getUserCashBalance(env.ctx.db, user)).toBe(0n);
+      // Every pull drew with the stand-in or the device seed, whichever was active when it locked the pair.
+      const standIn = pulls.map((p) => p.clientSeed).filter((c) => c !== `device-race-${round}`);
+      expect(new Set(standIn).size).toBeLessThanOrEqual(1);
+    }
+    await expectLedgerClean();
+  }, 60_000);
 });
 
 describe('expected-value guard', () => {
